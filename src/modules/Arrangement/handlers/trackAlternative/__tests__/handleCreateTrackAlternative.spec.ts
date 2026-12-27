@@ -239,7 +239,22 @@ describe('handleCreateTrackAlternative', () => {
 
         expect(desc.inverseAction).toEqual({
             type: 'deleteTrackAlternative',
-            payload: { trackId: 't1', alternativeId: 'alt-fixed', fallbackAlternativeId: 'alt1' },
+            payload: {
+                trackId: 't1',
+                alternativeId: 'alt-fixed',
+                fallbackAlternativeId: 'alt1',
+                expectedActiveAlternativeId: 'alt-fixed',
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'createTrackAlternative',
+            payload: {
+                trackId: 't1',
+                name: 'New Alt',
+                duplicateActive: false,
+                alternativeId: 'alt-fixed',
+                expectedActiveAlternativeId: 'alt1',
+            },
         });
         const newState = mocks.setTrackStoreState.mock.calls[0]?.[0];
         expect(newState.tracks[0].activeAlternativeId).toBe('alt-fixed');
@@ -293,6 +308,27 @@ describe('handleCreateTrackAlternative', () => {
 
         expect(result).toEqual({ status: 'no-write' });
         expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict without allocating ids when expectedActiveAlternativeId diverges', () => {
+        const randomUuid = vi.spyOn(crypto, 'randomUUID');
+        try {
+            const result = handleCreateTrackAlternative.execute({
+                type: 'createTrackAlternative',
+                payload: {
+                    trackId: 't1',
+                    name: 'Diverged',
+                    duplicateActive: false,
+                    expectedActiveAlternativeId: 'alt-stale',
+                },
+            });
+
+            expect(result).toEqual({ status: 'conflict' });
+            expect(randomUuid).not.toHaveBeenCalled();
+            expect(mocks.setTrackStoreState).not.toHaveBeenCalled();
+        } finally {
+            randomUuid.mockRestore();
+        }
     });
 
     it('returns no-write when the caller-supplied alternative id already exists', () => {

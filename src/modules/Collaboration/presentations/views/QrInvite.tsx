@@ -48,7 +48,7 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
                 title="Invite too long for QR"
                 description="Use Copy Invite instead."
                 action={
-                    <Button variant="outline" size="xs" onClick={handleCopy} className="w-full gap-1.5">
+                    <Button variant="default" size="xs" onClick={handleCopy} className="w-full gap-1.5">
                         {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                         {copied ? 'Copied' : 'Copy Invite'}
                     </Button>
@@ -72,7 +72,7 @@ export const QrInvite = ({ inviteString }: QrInviteProps): ReactElement => {
             <DawInlineHint className="px-0 py-0 text-[10px] text-muted-foreground/70">
                 Scan this QR code to join, or copy the invite text
             </DawInlineHint>
-            <Button variant="outline" size="xs" onClick={handleCopy} className="w-full gap-1.5">
+            <Button variant="default" size="xs" onClick={handleCopy} className="w-full gap-1.5">
                 {copied ? <Check className="size-3" /> : <Copy className="size-3" />}
                 {copied ? 'Copied' : 'Copy Invite'}
             </Button>

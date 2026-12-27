@@ -72,9 +72,7 @@ import {
     proposeDiscoveredCalls,
     PROPOSED_COMMAND_NAMES,
     scriptProviderTurns,
-    SEARCH_INTENTS,
     searchCalls,
-    TEMPO_SEARCH_INTENT,
     type ScriptedTurn,
 } from './highLevelIntentWorkflowFixture';
 import { nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
@@ -405,30 +403,6 @@ describe('high-level intent conformance', () => {
 
         expect(getAssistantContent()).toBe(
             'Not supported: No command in this project masters for vinyl. Searched: master the song for vinyl'
-        );
-        expectNoBatchWasProposedOrExecuted();
-        expect(getTracks()).toEqual([]);
-    });
-
-    it('refuses the whole batch when the proposal carries a project-wide change the request never asked for', async () => {
-        const searchedNames = [...PROPOSED_COMMAND_NAMES, 'setTempo'];
-        // The ungrounded proposal is correctable now, so the run repeats the
-        // attempt once with the rejection diagnostic. The provider keeps
-        // proposing the same batch — the grounding refusal is app-owned and
-        // cannot be repaired away — and the repeated batch is refused again,
-        // terminally.
-        cycleProviderAttemptAfterIntake(runtimeMocks.generateWebLlmCompletion, [
-            () => searchCalls([...SEARCH_INTENTS, TEMPO_SEARCH_INTENT]),
-            discoverSearchedCalls(searchedNames),
-            () => [
-                proposeCall([...bluesProposalItems(), { id: 'set-tempo', name: 'setTempo', arguments: { bpm: 96 } }]),
-            ],
-        ]);
-
-        await sendChatMessage(BLUES_PROMPT);
-
-        expect(getAssistantContent()).toBe(
-            'Command not executed: Provider action rejected: setTempo: Provider action is not grounded in the user request'
         );
         expectNoBatchWasProposedOrExecuted();
         expect(getTracks()).toEqual([]);

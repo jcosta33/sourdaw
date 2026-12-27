@@ -1,4 +1,6 @@
 import { clampFaderGain } from '#/utils/audioLevelLaw';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
+import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
 import { DAW_PROJECT_XML_TAGS } from './dawProjectXmlTagNames';
 import { type ProjectClip, type ProjectData, type ProjectMidiNote, type ProjectTrack } from './projectDataContract';
@@ -169,18 +171,29 @@ function buildTrackTree(tracks: ReadonlyArray<ProjectTrack>): TrackTreeNode[] {
     return roots;
 }
 
-function renderTrackNode(node: TrackTreeNode, indent: string): string {
-    const { track, children } = node;
-    const parts: string[] = [];
-    parts.push(
-        `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(track.color || '#64748b')}">`
-    );
-    parts.push(renderChannelXml(track, `${indent}    `));
-    for (const child of children) {
-        parts.push(renderTrackNode(child, `${indent}    `));
+function renderTrackNode(node: TrackTreeNode, indent: string, ancestors: Set<TrackTreeNode> = new Set()): string {
+    if (ancestors.has(node)) {
+        return '';
     }
-    parts.push(`${indent}</${TRACK}>`);
-    return parts.join('\n');
+    ancestors.add(node);
+    try {
+        const { track, children } = node;
+        const parts: string[] = [];
+        parts.push(
+            `${indent}<${TRACK} id="${escapeXml(track.id)}" name="${escapeXml(track.name)}" contentType="${contentTypeForKind(track.kind)}"${typeAttributeForKind(track.kind)} color="${escapeXml(track.color || '#64748b')}">`
+        );
+        parts.push(renderChannelXml(track, `${indent}    `));
+        for (const child of children) {
+            const childXml = renderTrackNode(child, `${indent}    `, ancestors);
+            if (childXml) {
+                parts.push(childXml);
+            }
+        }
+        parts.push(`${indent}</${TRACK}>`);
+        return parts.join('\n');
+    } finally {
+        ancestors.delete(node);
+    }
 }
 
 function renderNotesXml(notes: ProjectMidiNote[], indent: string): string {
@@ -222,7 +235,7 @@ function renderClipXml(
         const lines: string[] = [];
         lines.push(`${header}>`);
         lines.push(`${indent}    <${AUDIO}>`);
-        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}"/>`);
+        lines.push(`${indent}        <${FILE} path="${escapeXml(path)}" external="false"/>`);
         lines.push(`${indent}    </${AUDIO}>`);
         lines.push(`${indent}</${CLIP}>`);
         return lines.join('\n');
@@ -308,7 +321,7 @@ function renderMarkersXml(project: ProjectData, indent: string): string {
 
 export function serializeProjectXml(input: SerializeProjectXmlInput): string {
     const { project, audioPathByBufferId } = input;
-    const tracks = project.arrangement.tracks;
+    const tracks = breakTrackParentCycles(deduplicateTrackIds(project.arrangement.tracks));
     const notesByClipId = project.midi.notesByClipId;
 
     const structureTree = buildTrackTree(tracks);

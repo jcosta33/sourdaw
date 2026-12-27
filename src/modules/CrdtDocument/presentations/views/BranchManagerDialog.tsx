@@ -66,7 +66,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
 
     const handleCreate = async () => {
         const requestedName = newBranchName.trim();
-        if (!requestedName) {
+        if (!requestedName || creating) {
             return;
         }
         setCreating(true);
@@ -119,9 +119,10 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
         >
             <DialogContent
                 showCloseButton={false}
+                frame="none"
                 aria-modal="true"
                 aria-label="Branches"
-                className="w-full max-w-sm sm:max-w-sm p-0 border-none bg-transparent shadow-none"
+                className="w-full max-w-sm sm:max-w-sm"
             >
                 <DawUtilityPanel className="w-full">
                     <DawHeaderBand
@@ -173,7 +174,7 @@ export const BranchManagerDialog = ({ onClose }: BranchManagerDialogProps): Reac
                                 }}
                             />
                             <Button
-                                variant="outline"
+                                variant="default"
                                 size="xs"
                                 onClick={() => void handleCreate()}
                                 disabled={!newBranchName.trim() || creating}

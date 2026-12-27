@@ -1,7 +1,7 @@
 name: Audit
 description: Findings against frozen code. No prescriptions. Bug children for Blocker and Major.
 title: "audit(scope): "
-labels: ["status:tracking"]
+labels: ["tracking"]
 body:
   - type: markdown
     attributes:

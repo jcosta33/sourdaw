@@ -136,11 +136,7 @@ function declaredKneadState(value: DeclaredKneadState | undefined): DeclaredKnea
  * 2. Nothing recomputes a clip field on a schedule, a render pass or a subscription.
  *    `buildTimelineRenderModel` reads these fields into a view model and writes none
  *    of them back — including `isLinkedInstance`, which it derives from
- *    `parentClipId` for display only. The one derived store write is
- *    `propagateParentChanges`, pushing a parent's `midiOffsetBeats` onto a linked
- *    instance: a real change to project truth that the restore would undo, so
- *    conflicting on it is correct, and it is gated behind an inequality test so it
- *    cannot churn.
+ *    `parentClipId` for display only.
  * 3. The writes that land asynchronously still carry an authored change. A recording
  *    buffer resolving onto `audioBufferId`, and a Knead pitch analysis resolving onto
  *    `kneadState`, both arrive on a later tick — but each follows from the musician
@@ -177,6 +173,10 @@ const CLIP_FIELD_COMPARATORS: ClipFieldComparators = {
     midiOffsetBeats: (live, expected) => live.midiOffsetBeats === expected.midiOffsetBeats,
     fadeInBeats: (live, expected) => live.fadeInBeats === expected.fadeInBeats,
     fadeOutBeats: (live, expected) => live.fadeOutBeats === expected.fadeOutBeats,
+    fadeInStartGain: (live, expected) => live.fadeInStartGain === expected.fadeInStartGain,
+    fadeInEndGain: (live, expected) => live.fadeInEndGain === expected.fadeInEndGain,
+    fadeOutStartGain: (live, expected) => live.fadeOutStartGain === expected.fadeOutStartGain,
+    fadeOutEndGain: (live, expected) => live.fadeOutEndGain === expected.fadeOutEndGain,
     gain: (live, expected) => live.gain === expected.gain,
     color: (live, expected) => live.color === expected.color,
     locked: (live, expected) => live.locked === expected.locked,
@@ -202,6 +202,8 @@ const CLIP_FIELD_COMPARATORS: ClipFieldComparators = {
     isInlineEditing: notCompared,
     parentClipId: (live, expected) => live.parentClipId === expected.parentClipId,
     isLinkedInstance: (live, expected) => live.isLinkedInstance === expected.isLinkedInstance,
+    skipMicroFadeIn: (live, expected) => live.skipMicroFadeIn === expected.skipMicroFadeIn,
+    skipMicroFadeOut: (live, expected) => live.skipMicroFadeOut === expected.skipMicroFadeOut,
     sourceKeyRoot: (live, expected) => live.sourceKeyRoot === expected.sourceKeyRoot,
     sourceScaleName: (live, expected) => live.sourceScaleName === expected.sourceScaleName,
     overrides: (live, expected) => structuralValueMatches(live.overrides, expected.overrides),

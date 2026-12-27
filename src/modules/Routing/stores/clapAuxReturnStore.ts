@@ -3,6 +3,8 @@ import { getBackend, getConflicts, getHeads, getObjectId, type Doc } from '@auto
 import { createStore } from '#/infra/store/createStore';
 import { AutomergeStorageWriteConflictError } from '#/infra/store/storage/automergeStorageErrors';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
+import { projectPendingFlush } from '#/infra/store/storage/projectPendingFlush';
+import { type CrdtSlotPresence } from '#/infra/store/storage/reconcileCrdtSlot';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClapAuxReturn } from '../events/routingAppActions';
@@ -85,6 +87,21 @@ function projectReturns(routesByBusId: RoutesByBusId): ClapAuxReturn[] {
 
 export function getClapAuxReturns(routesByBusId = clapAuxReturnStore.value?.routesByBusId): ClapAuxReturn[] {
     return projectReturns(routesByBusId ?? empty.routesByBusId);
+}
+
+/**
+ * Reads one route from the document the way the store reads an inbound slot:
+ * a conflicted `clapAuxReturn` slot is resolved over its alternatives first.
+ */
+export function readClapAuxReturnFromDocument(
+    document: Readonly<Record<string, unknown>>,
+    busId: string
+): ClapAuxReturn | null {
+    const conflicts = getConflicts(document as Doc<Readonly<Record<string, unknown>>>, 'clapAuxReturn');
+    if (conflicts) {
+        return readClapAuxReturn(busId, resolveSlotConflicts(Object.values(conflicts)).routesByBusId);
+    }
+    return readClapAuxReturn(busId, sanitize(document.clapAuxReturn).routesByBusId);
 }
 
 export function readClapAuxReturn(
@@ -231,6 +248,43 @@ function writeReturnRow(maps: Record<string, unknown>[], busId: string, route: C
     }
 }
 
+/**
+ * The pending routes rebased over the document's authority by the flush's own
+ * three-way reconcile (issue 5521): a route the peer changed and another the
+ * write changed both survive, because the `routesByBusId` map is keyed by its
+ * row identity.
+ */
+function rebasePendingClapAuxReturns(input: {
+    baseValue: ClapAuxReturnState | null;
+    pendingValue: ClapAuxReturnState | null;
+    hydratedValue: ClapAuxReturnState;
+    flushBaseUnknown: boolean;
+    baseDocumentPresence: CrdtSlotPresence | undefined;
+}): ClapAuxReturnState | null {
+    if (input.pendingValue === null) {
+        return null;
+    }
+    if (input.baseValue === null || input.flushBaseUnknown) {
+        return input.hydratedValue;
+    }
+    let documentPresence: CrdtSlotPresence | undefined;
+    if (input.baseDocumentPresence !== undefined) {
+        documentPresence = { slot: sanitize(input.baseDocumentPresence.slot) };
+    }
+    return (
+        projectPendingFlush({
+            key: 'clapAuxReturn',
+            baseValue: input.baseValue,
+            pendingValue: input.hydratedValue,
+            authorityValue: input.pendingValue,
+            replayable: true,
+            toDurable: (value) => value,
+            identityByField: undefined,
+            documentPresence,
+        }) ?? input.hydratedValue
+    );
+}
+
 export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
     storage: createAutomergeStorage(DOC_PREFIX_ROOT, 'clapAuxReturn', {
         hydrateMissing: () => empty,
@@ -253,6 +307,7 @@ export const clapAuxReturnStore = createStore<ClapAuxReturnState>({
             }
             writeChangedRows(slots, maps, current.routesByBusId, value.routesByBusId);
         },
+        rebasePending: rebasePendingClapAuxReturns,
     }),
     initialData: empty,
     sanitize,

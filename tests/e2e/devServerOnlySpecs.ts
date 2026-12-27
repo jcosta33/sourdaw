@@ -1,8 +1,9 @@
 /**
  * Browser files that must run against the Vite dev server: they, or a helper
  * they import, load `/src/...` module URLs at runtime, and a production build
- * serves no such URLs. CI browser shards serve a production-mode build and
- * route these files to a dev server instead (see ../../playwright.config.ts).
+ * serves no such URLs. A built shard run (CI together with E2E_SPECS; no
+ * workflow uses it now, see #8657) serves a production-mode build and
+ * routes these files to a dev server instead (see ../../playwright.config.ts).
  * scripts/__tests__/e2eDevServerOnlySpecs.spec.ts keeps this list honest in
  * both directions.
  */
@@ -17,8 +18,12 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/audioToMidiCommitAcceptance.spec.ts',
     'tests/e2e/browserAiWebGpuAdmission.spec.ts',
     'tests/e2e/browserDisplayScale.spec.ts',
+    'tests/e2e/chordTrackAlignment.spec.ts',
+    'tests/e2e/timelineHeaderRows.spec.ts',
+    'tests/e2e/timelineHeaderForcedColors.spec.ts',
     'tests/e2e/builtinDeviceAutomationOffline.spec.ts',
     'tests/e2e/compressorAutoMakeupRender.spec.ts',
+    'tests/e2e/compressorBeatZeroExport.spec.ts',
     'tests/e2e/controlGallery.spec.ts',
     'tests/e2e/controlledRecipesEffect.spec.ts',
     'tests/e2e/crossfadeSourceTimingAcceptance.spec.ts',
@@ -45,6 +50,7 @@ export const devServerOnlySpecs: readonly string[] = [
     'tests/e2e/projectWorkingView.spec.ts',
     'tests/e2e/recording-folder-reopen.spec.ts',
     'tests/e2e/repitchReference.spec.ts',
+    'tests/e2e/sidechainCompressorKeyInput.spec.ts',
     'tests/e2e/sidechainCompressorOfflineParity.spec.ts',
     'tests/e2e/smoke.spec.ts',
     'tests/e2e/spatialPannerArrangementTestId.spec.ts',

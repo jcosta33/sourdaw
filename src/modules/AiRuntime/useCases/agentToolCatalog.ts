@@ -47,6 +47,7 @@ import {
 } from '../models/CommandBatchDecline';
 import { DEVICE_MANIFEST_PARAMETER_PAGE_LIMIT } from '../models/DeviceManifestPageLimits';
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../models/LlmActionLimits';
+import { PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA } from '../models/PerceptualConstraint';
 import {
     RECIPE_EXPANSION_MAX_IDENTIFIER_LENGTH,
     RECIPE_EXPANSION_MAX_STEP_INDEX,
@@ -432,6 +433,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                     description:
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
                 },
+                constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
                 plan: {
                     type: 'object',
                     properties: {
@@ -556,9 +558,10 @@ function getBriefCompileSchema(): ToolSchema {
     });
     return tool(
         BRIEF_COMPILE_TOOL_NAME,
-        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals and roles for tracks that have none. Call it only after the creative interpretation admitted mode brief. The application records the request's protective clauses as hard constraints itself, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
+        "Compose the next revision of the project's production brief from a whole-project request: its vision, named references, preferences, section goals, structured perceptual constraints and roles for tracks that have none. Call it only after the creative interpretation admitted mode brief. Pass any protective clauses from the request in constraints so the application records them as hard constraints, keeps every lock and decision unchanged, never replaces a role already set, and refuses ids the project does not hold. This is a preview: nothing is written until the user confirms. Propose its callId alone in command.batch.propose compiledCallIds, with an empty commands list.",
         {
             mixIntent: getBriefMixIntentSchema(),
+            constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
             vision: { type: 'string', minLength: 1, maxLength: limits.visionMaxLength },
             references: entries(
                 {

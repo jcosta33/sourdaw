@@ -1,0 +1,264 @@
+import { createCrdtPersistenceReplacementConflictError } from '../errors/CrdtPersistenceReplacementConflictError';
+import { type DocId, type DocumentBundle } from '../models/CrdtDocumentTypes';
+import { automergeRepository } from '../repositories/automergeRepository';
+import { type CrdtPersistenceAuthority } from '../repositories/crdtPersistence/persistenceAuthorityModel';
+import { saveAllToIdb, type SaveAllToIdbResult } from '../repositories/crdtPersistence/saveAllToIdb';
+
+import {
+    type AuthorityCheckResult,
+    type CrdtPersistenceQueueState,
+    type FlushOutcome,
+    type PendingFullSnapshot,
+    type PersistenceAttempt,
+} from './crdtPersistenceQueueTypes';
+import { crdtProjectCompactionState } from './crdtProjectCompactionState';
+
+type PersistFullSnapshotCallbacks = {
+    ensureAuthorityOrDetached: (generation: number, allowDetached: boolean) => Promise<AuthorityCheckResult>;
+    checkConflictDetachedOrMerge: (input: {
+        expectedAuthority: CrdtPersistenceAuthority;
+        conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+        allowDetached: boolean;
+    }) => FlushOutcome | null;
+    detachedOutcomeFromCheck: (authorityCheck: AuthorityCheckResult) => FlushOutcome | null;
+    assertSamePersistenceMembership: (localDocumentIds: Iterable<DocId>, durableBundle: DocumentBundle) => void;
+    recordPersistenceCommit: (
+        attempt: PersistenceAttempt,
+        authority: CrdtPersistenceAuthority,
+        generation: number
+    ) => void;
+    setCrdtPersistenceAuthority: (authority: CrdtPersistenceAuthority) => void;
+    observeSupersededPersistenceCommit: (result: SaveAllToIdbResult) => void;
+    getActiveDocIds: () => DocId[];
+};
+
+type FullSnapshotStepResult =
+    | { kind: 'committed' }
+    | { kind: 'outcome'; outcome: FlushOutcome }
+    | { kind: 'retry'; pending: PendingFullSnapshot };
+
+function hasSameDocumentIds(bundle: DocumentBundle, docIds: DocId[]): boolean {
+    if (bundle.size !== docIds.length) {
+        return false;
+    }
+
+    return docIds.every((id) => bundle.has(id));
+}
+
+function retainPendingFullSnapshot(state: CrdtPersistenceQueueState, pending: PendingFullSnapshot): void {
+    state.pendingFullSnapshot = pending;
+    if (pending.headsByDoc) {
+        state.exportFrontiers = new Map(pending.headsByDoc);
+    }
+}
+
+function completePendingFullSnapshot(state: CrdtPersistenceQueueState, currentPending: PendingFullSnapshot): void {
+    if (currentPending.generation === state.persistenceGeneration && state.pendingFullSnapshot === currentPending) {
+        state.pendingFullSnapshot = null;
+        state.persistedBaseDocIds.clear();
+        for (const id of currentPending.bundle.keys()) {
+            state.persistedBaseDocIds.add(id);
+        }
+        crdtProjectCompactionState.incrementalSaveCount = 0;
+    }
+}
+
+async function mergeFullSnapshotConflict({
+    state,
+    expectedAuthority,
+    conflict,
+    currentPending,
+    allowDetached,
+    callbacks,
+}: {
+    state: CrdtPersistenceQueueState;
+    expectedAuthority: CrdtPersistenceAuthority;
+    conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+    currentPending: PendingFullSnapshot;
+    allowDetached: boolean;
+    callbacks: PersistFullSnapshotCallbacks;
+}): Promise<{ kind: 'outcome'; outcome: FlushOutcome } | { kind: 'retry'; pending: PendingFullSnapshot }> {
+    if (state.replacementEpoch !== null) {
+        throw createCrdtPersistenceReplacementConflictError({
+            expected: expectedAuthority,
+            actual: conflict.authority,
+        });
+    }
+    const detached = callbacks.checkConflictDetachedOrMerge({ expectedAuthority, conflict, allowDetached });
+    if (detached) {
+        return { kind: 'outcome', outcome: detached };
+    }
+    callbacks.assertSamePersistenceMembership(callbacks.getActiveDocIds(), conflict.bundle);
+    await automergeRepository.mergeBundle(conflict.bundle, {
+        shouldCommit: () => currentPending.generation === state.persistenceGeneration,
+    });
+    if (currentPending.generation !== state.persistenceGeneration) {
+        return { kind: 'outcome', outcome: { kind: 'done' } };
+    }
+    const captured = await automergeRepository.capturePersistenceBundle();
+    if (currentPending.generation !== state.persistenceGeneration) {
+        return { kind: 'outcome', outcome: { kind: 'done' } };
+    }
+    state.authority = conflict.authority;
+    const updated = { ...currentPending, ...captured };
+    retainPendingFullSnapshot(state, updated);
+    return { kind: 'retry', pending: updated };
+}
+
+async function attemptPersistFullSnapshotStep({
+    state,
+    currentPending,
+    attempt,
+    allowDetached,
+    generationSignal,
+    callbacks,
+}: {
+    state: CrdtPersistenceQueueState;
+    currentPending: PendingFullSnapshot;
+    attempt: PersistenceAttempt;
+    allowDetached: boolean;
+    generationSignal: AbortSignal;
+    callbacks: PersistFullSnapshotCallbacks;
+}): Promise<FullSnapshotStepResult> {
+    const authorityCheck = await callbacks.ensureAuthorityOrDetached(currentPending.generation, allowDetached);
+    const earlyOutcome = callbacks.detachedOutcomeFromCheck(authorityCheck);
+    if (earlyOutcome || authorityCheck.kind !== 'ready') {
+        return { kind: 'outcome', outcome: earlyOutcome ?? { kind: 'done' } };
+    }
+    const expectedAuthority = authorityCheck.authority;
+    const result = await saveAllToIdb(currentPending.bundle, {
+        expectedAuthority,
+        nextEpoch: state.replacementEpoch ?? expectedAuthority.epoch,
+        nextRootLineage: state.nextRootLineage ?? expectedAuthority.rootLineage,
+        signal: generationSignal,
+    });
+    if (result.status === 'committed') {
+        callbacks.recordPersistenceCommit(attempt, result.authority, currentPending.generation);
+    }
+    if (currentPending.generation !== state.persistenceGeneration) {
+        callbacks.observeSupersededPersistenceCommit(result);
+        return { kind: 'outcome', outcome: { kind: 'done' } };
+    }
+    if (result.status === 'committed') {
+        callbacks.setCrdtPersistenceAuthority(result.authority);
+        return { kind: 'committed' };
+    }
+    return mergeFullSnapshotConflict({
+        state,
+        expectedAuthority,
+        conflict: result,
+        currentPending,
+        allowDetached,
+        callbacks,
+    });
+}
+
+/** Keep a serialized full bundle pending until its replace transaction commits. */
+async function persistFullSnapshot({
+    state,
+    pending,
+    attempt,
+    allowDetached,
+    callbacks,
+}: {
+    state: CrdtPersistenceQueueState;
+    pending: PendingFullSnapshot;
+    attempt: PersistenceAttempt;
+    allowDetached: boolean;
+    callbacks: PersistFullSnapshotCallbacks;
+}): Promise<FlushOutcome> {
+    if (pending.generation !== state.persistenceGeneration) {
+        return { kind: 'done' };
+    }
+
+    const generationSignal = state.persistenceAbortController.signal;
+    let currentPending = pending;
+    retainPendingFullSnapshot(state, currentPending);
+
+    try {
+        while (currentPending.generation === state.persistenceGeneration) {
+            const step = await attemptPersistFullSnapshotStep({
+                state,
+                currentPending,
+                attempt,
+                allowDetached,
+                generationSignal,
+                callbacks,
+            });
+            if (step.kind === 'outcome') {
+                return step.outcome;
+            }
+            if (step.kind === 'committed') {
+                break;
+            }
+            currentPending = step.pending;
+        }
+    } catch (error: unknown) {
+        if (pending.generation !== state.persistenceGeneration && generationSignal.aborted) {
+            return { kind: 'done' };
+        }
+        if (pending.generation === state.persistenceGeneration) {
+            state.pendingFullSnapshot = currentPending;
+        }
+        throw error;
+    }
+
+    completePendingFullSnapshot(state, currentPending);
+    return { kind: 'done' };
+}
+
+async function flushPendingFullSnapshot({
+    state,
+    generation,
+    attempt,
+    allowDetached,
+    callbacks,
+}: {
+    state: CrdtPersistenceQueueState;
+    generation: number;
+    attempt: PersistenceAttempt;
+    allowDetached: boolean;
+    callbacks: PersistFullSnapshotCallbacks;
+}): Promise<FlushOutcome> {
+    const pending = state.pendingFullSnapshot;
+    if (!pending || pending.generation !== generation) {
+        return { kind: 'done' };
+    }
+
+    if (!hasSameDocumentIds(pending.bundle, callbacks.getActiveDocIds())) {
+        // An obsolete full bundle can contain a document removed since the
+        // failed attempt. Supersede it before retrying so a crash cannot leave
+        // the deleted document as the latest durable state.
+        state.exportFrontiers.clear();
+        state.pendingFullSnapshot = null;
+        return { kind: 'done' };
+    }
+
+    return persistFullSnapshot({ state, pending, attempt, allowDetached, callbacks });
+}
+
+function areDocumentBundlesEqual(left: DocumentBundle, right: DocumentBundle): boolean {
+    if (left.size !== right.size) {
+        return false;
+    }
+
+    for (const [id, leftBytes] of left) {
+        const rightBytes = right.get(id);
+        if (!rightBytes || leftBytes.length !== rightBytes.length) {
+            return false;
+        }
+        for (let index = 0; index < leftBytes.length; index++) {
+            if (leftBytes[index] !== rightBytes[index]) {
+                return false;
+            }
+        }
+    }
+
+    return true;
+}
+
+export const crdtFullSnapshotPersistence = Object.freeze({
+    flushPending: flushPendingFullSnapshot,
+    persist: persistFullSnapshot,
+    areBundlesEqual: areDocumentBundlesEqual,
+});

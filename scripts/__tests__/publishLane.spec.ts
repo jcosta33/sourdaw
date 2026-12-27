@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
 import {
     chmodSync,
@@ -20,22 +20,18 @@ import { registerCustomLane } from '../customLanePath.ts';
 import {
     AUTHOR_BOT_COMMIT_EMAIL,
     AUTHOR_BOT_COMMIT_NAME,
+    AUTHOR_BOT_NODE_ID,
     AUTHOR_LOCK_REASON,
     GITHUB_HTTPS_REMOTE,
-    ORCHESTRATOR_USER_NODE_ID,
     createGhSession,
     githubAuthorizationGitEnv,
     githubChildEnv,
+    parseJson,
     resolvePrimaryRoot,
     type GhSession,
 } from '../githubAppIdentity.ts';
 import { AUTHOR_MODEL_PATTERN as OPEN_LANE_MODEL_PATTERN, AUTHOR_MODEL_RULE } from '../openLane.ts';
-import {
-    TRUSTED_GH_PATH_ENV,
-    composePublishBody,
-    readGuardFailureReceipt,
-    type GuardFailureReceipt,
-} from '../prContract.ts';
+import { composePublishBody, readGuardFailureReceipt, type GuardFailureReceipt } from '../prContract.ts';
 import {
     AUTHOR_MODEL_PATTERN,
     addPullRequestProjectsArgs,
@@ -45,12 +41,10 @@ import {
     canonicalProjectTitle,
     conflictingPathsFromMergeTree,
     derivedLabelFromSubject,
-    derivedProjectFromSubject,
     descriptiveLabelNames,
     ensureModelLabelArgs,
     existingOpenPullRequestArgs,
     isProductScopeChange,
-    issueProjectItemsArgs,
     issueTrackerMetadataArgs,
     labelListArgs,
     labelRowsFromListing,
@@ -66,7 +60,6 @@ import {
     pullRequestMergeabilityArgs,
     pullRequestMetadataArgs,
     pullRequestLabelMetadataFromRow,
-    pullRequestProjectItemsArgs,
     runPublishLaneCli,
     trackerMetadataFromIssueRow,
     updatePullRequestArgs,
@@ -78,9 +71,11 @@ import {
     parsePublishLaneArgs,
     parsePublishWorktrees,
     PUBLISH_LANE_TEST_GUIDANCE,
+    pullRequestProjectItemsArgs,
     PUBLISH_LANE_USAGE,
     fetchPublishBaseSha,
     publishLane,
+    readyLanePullRequest,
     resolveAuthorLane,
     shellPort,
     localAdoptionPort,
@@ -94,10 +89,14 @@ import {
     type PublishWorktree,
     type RemoteBranchRead,
 } from '../publishLane.ts';
+import {
+    MARK_PULL_REQUEST_READY_MUTATION,
+    type BranchPullRequestReadiness,
+    type MarkedPullRequestReady,
+} from '../pullRequestReadiness.ts';
 import { detectAuthorLane, writeGuardFailureReceipt } from '../resourceGuard.ts';
 import { changedReviewPaths, type ReviewChangedPath } from '../reviewDiffSummary.ts';
 import { runSharedConfigWrite } from '../sharedGitConfig.ts';
-import { CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL } from '../testInstructions.ts';
 import { trustedDependencyPaths } from '../trustedGithubWriteBootstrap.ts';
 
 import { launcherFixtureOrigin, publishLauncherOrigin, writeLocalLauncher } from './fixtures/trustedLauncherOrigin.ts';
@@ -278,12 +277,11 @@ type FakeInput = {
     guardFailure?: (laneName: string) => GuardFailureReceipt | undefined;
     /** `branch.<branch>.sourdaw-author-model` as publish reads it back; `null` records no model. */
     authorModel?: string | null;
-    /** Raw `gh issue view` rows for both reads — the App's and the operator's — as one fixture. */
+    /** Raw `gh issue view` rows for the tracker metadata fixture. */
     issueTracker?: { labels?: unknown[]; milestone?: { title?: unknown } | null; projectItems?: unknown[] };
     openMilestoneTitles?: string[];
+    /** The owner's live project titles as the verified operator credential would list them. */
     knownProjects?: string[];
-    /** When set, `gh project list` fails, as it does without a usable operator credential. */
-    projectListError?: string;
     /** The repository label list `gh label list --limit 200 --json name,description` would answer. */
     repositoryLabels?: LabelRow[];
     /** Current pull-request metadata `gh pr view` would answer; defaults to a complete state. */
@@ -291,7 +289,7 @@ type FakeInput = {
         labels: string[];
         fencedAuthorLabels?: string[];
         milestoneTitle?: string;
-        projectTitles: string[];
+        projectTitles?: string[];
     };
 };
 
@@ -301,7 +299,7 @@ function fakePort(input: FakeInput = {}) {
     const bodies: string[] = [];
     const dirty = input.dirty ?? false;
     const subject = input.subject === undefined ? DEFAULT_SUBJECT : (input.subject ?? undefined);
-    const currentMetadata = input.currentMetadata ?? { labels: [modelLabelName('glm-5.3')], projectTitles: [] };
+    const currentMetadata = input.currentMetadata ?? { labels: [modelLabelName('glm-5.3')] };
     let pullRequestQueries = 0;
     const port: PublishLanePort = {
         baseSha: () => input.baseSha ?? 'base',
@@ -399,14 +397,11 @@ function fakePort(input: FakeInput = {}) {
         },
         knownProjectTitles: () => {
             calls.push('projectList');
-            if (input.projectListError !== undefined) {
-                throw new Error(input.projectListError);
-            }
             return input.knownProjects ?? [];
         },
-        readIssueProjectTitles: (issue) => {
-            calls.push(`issueProjects:${issue}`);
-            return projectTitlesFromRow(input.issueTracker ?? {});
+        readPullRequestProjectTitles: (number) => {
+            calls.push(`prProjects:${number}`);
+            return currentMetadata.projectTitles ?? [];
         },
         knownLabels: () => {
             calls.push('labelList');
@@ -424,16 +419,15 @@ function fakePort(input: FakeInput = {}) {
             }
             return metadata;
         },
-        readPullRequestProjectTitles: (number) => {
-            calls.push(`prProjects:${number}`);
-            return currentMetadata.projectTitles;
-        },
         applyPullRequestMetadata: (number, plan) => {
             calls.push(
                 `metaEdit:${number}:${plan.addLabels.join(',') || '-'}:${plan.milestoneTitle ?? '-'}:${
-                    plan.addProjectTitles.join(',') || '-'
-                }:${plan.removeLabels.join(',') || '-'}`
+                    plan.removeLabels.join(',') || '-'
+                }`
             );
+            if (plan.addProjectTitles.length > 0) {
+                calls.push(`projectEdit:${number}:${plan.addProjectTitles.join(',')}`);
+            }
         },
         // Logging is ordered against the mutating calls, so it shares their ledger.
         log: (message) => {
@@ -655,58 +649,6 @@ describe('stack publication fencing', () => {
         );
         expect(retarget.calls.some((call) => call.startsWith('push:'))).toBe(false);
     });
-
-    it('classifies the how-to-test gate from the stack parent head, not origin/main', () => {
-        // Product scope shows up only in the parent-head..head range; a gate that read base..head
-        // (origin/main) instead would see no paths at all and never refuse. Only a gate reading the
-        // resolved comparisonHead (the parent head here) can tell the two ranges apart.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'agent/parent',
-            head: 'parent-head',
-            parentNumber: 11,
-            parentState: 'OPEN',
-            parentHead: 'parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'parent-head' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:parent-head:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
-
-    it('classifies the how-to-test gate from the landed stack head (main), never the recorded parent head', () => {
-        // After the parent pull request lands, stackPublicationBase resolves stack.head to
-        // origin/main while stack.parentHead keeps the parent's recorded pre-land sha — the one
-        // stack state where the two differ. Only the main..head range carries product scope here,
-        // so a gate reading the recorded parent head instead of the resolved comparison head would
-        // classify an empty range and publish the command-only --test this refusal stops.
-        const { port, calls } = fakePort({ existing: 41 });
-        port.stackBase = () => ({
-            branch: 'main',
-            head: 'base',
-            parentNumber: 11,
-            parentState: 'MERGED',
-            parentHead: 'landed-parent-head',
-        });
-        port.changedPaths = (lane, base, head) => {
-            calls.push(`changedPaths:${lane}:${base}:${head}`);
-            return base === 'base' ? [PRODUCT_SCOPE_PATH] : [];
-        };
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-
-        expect(calls).toContain(`changedPaths:${ISSUE_LANE}:base:abc`);
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-    });
 });
 
 /**
@@ -720,6 +662,45 @@ function refusalMessage(run: () => unknown): string {
         return error instanceof Error ? error.message : String(error);
     }
     throw new Error('expected a refusal, but resolution succeeded');
+}
+
+/**
+ * The single-record pflag StringSlice read: `gh` hands each flag value to Go's CSV reader before
+ * appending its fields. This mirrors that read, including Go's CRLF-to-LF normalization, so the
+ * test proves a quoted title is one field.
+ */
+function pflagStringSliceFields(value: string): string[] {
+    const fields: string[] = [];
+    let field = '';
+    let quoted = false;
+    for (let index = 0; index < value.length; index += 1) {
+        const character = value.charAt(index);
+        if (quoted) {
+            if (character === '\r' && value.charAt(index + 1) === '\n') {
+                // Go encoding/csv drops the CR of a CRLF pair even inside a quoted field.
+                continue;
+            }
+            if (character === '"') {
+                if (value.charAt(index + 1) === '"') {
+                    field += '"';
+                    index += 1;
+                } else {
+                    quoted = false;
+                }
+            } else {
+                field += character;
+            }
+        } else if (character === '"' && field === '') {
+            quoted = true;
+        } else if (character === ',') {
+            fields.push(field);
+            field = '';
+        } else {
+            field += character;
+        }
+    }
+    fields.push(field);
+    return fields;
 }
 
 const REFUSED_PUBLISH_CASES: Array<[string, FakeInput, RegExp]> = [
@@ -927,12 +908,11 @@ describe('lane publish', () => {
                     "else if (args[0] === 'api' && args.at(-1) === 'user') console.log(JSON.stringify({ type: 'User', node_id: 'MDQ6VXNlcjg5NzgyNzA=' }));\n" +
                     "else if (args[0] === 'api' && String(args[1]).includes('/issues/')) console.log(JSON.stringify({ number: 12, isPullRequest: false }));\n" +
                     "else if (args[0] === 'api') console.log('[]');\n" +
-                    "else if (args[0] === 'issue' && args[1] === 'view') console.log(JSON.stringify({ milestone: null, projectItems: [] }));\n" +
-                    "else if (args[0] === 'project' && args[1] === 'list') console.log(JSON.stringify({ projects: [], totalCount: 0 }));\n" +
+                    "else if (args[0] === 'issue' && args[1] === 'view') console.log(JSON.stringify({ labels: [], milestone: null }));\n" +
                     "else if (args[0] === 'label' && args[1] === 'list') console.log(JSON.stringify([{ name: 'glm-5.3', description: 'Authored by glm-5.3' }]));\n" +
                     "else if (args[0] === 'label' && args[1] === 'create') process.exit(0);\n" +
                     "else if (args[0] === 'pr' && args[1] === 'list') console.log('[]');\n" +
-                    "else if (args[0] === 'pr' && args[1] === 'view') console.log(JSON.stringify({ labels: [{ name: 'glm-5.3' }], milestone: null, projectItems: [] }));\n" +
+                    "else if (args[0] === 'pr' && args[1] === 'view') console.log(JSON.stringify({ labels: [{ name: 'glm-5.3' }], milestone: null }));\n" +
                     "else if (args[0] === 'pr' && args[1] === 'create') { appendFileSync(process.env.TEST_EVENT_LOG, 'pr-write\\n'); appendFileSync(process.env.TEST_PR_LOG, JSON.stringify(args) + '\\n'); console.log('https://github.com/jcosta33/sourdaw/pull/88'); }\n" +
                     "else if (args[0] === 'pr' && args[1] === 'edit') { appendFileSync(process.env.TEST_EVENT_LOG, 'pr-write\\n'); appendFileSync(process.env.TEST_PR_LOG, JSON.stringify(args) + '\\n'); }\n" +
                     "else { console.error('unexpected gh ' + args.join(' ')); process.exit(1); }\n"
@@ -1569,6 +1549,168 @@ describe('lane publish', () => {
         expect(relatedSection).toBe('Closes #12');
     });
 
+    it('preserves existing additional prose notes on flagless and --relates updates', () => {
+        const notes = [
+            'Evidence summary:',
+            '  - Observed sample peak stayed below -1.2 dBFS.',
+            '    - Nested detail stays indented.',
+            '',
+            '<!-- review-anchor:evidence -->',
+        ].join('\n');
+        const existingBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nCloses #12\n\n${notes}\n`;
+
+        const flagless = fakePort({ existing: 41, existingBody });
+        publishLane(12, flagless.port);
+        const firstComposed = flagless.bodies.at(-1);
+        expect(firstComposed).toBe(existingBody);
+
+        const repeat = fakePort({ existing: 41, existingBody: firstComposed });
+        publishLane(12, repeat.port);
+        expect(repeat.bodies.at(-1)).toBe(firstComposed);
+
+        const relates = fakePort({ existing: 41, existingBody });
+        publishLane(12, relates.port, 'relates');
+        expect(relates.bodies.at(-1)).toBe(existingBody.replace('Closes #12', 'Related #12'));
+
+        const updatedSummary = 'Preserve evidence notes across every body recomposition.';
+        const updatedTest = 'Re-publish an existing pull request and verify its notes stay intact.';
+        const replaced = fakePort({ existing: 41, existingBody });
+        publishLane(12, replaced.port, 'relates', updatedTest, updatedSummary);
+        expect(replaced.bodies.at(-1)).toBe(
+            `### 🎯 What does this PR do?\n${updatedSummary}\n\n` +
+                `### 🧪 How to test\n${updatedTest}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\n\n${notes}\n`
+        );
+    });
+
+    it('preserves additional notes on issueless updates and legacy Related tickets headings', () => {
+        const notes = 'Audit note:\n  - Retained across update.';
+        const issuelessBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related issues & additional notes\nNone.\n\n${notes}\n`;
+        const issueless = fakePort({
+            trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+            cwd: CLEANUP_LANE,
+            existing: 41,
+            existingBody: issuelessBody,
+        });
+        publishLane(undefined, issueless.port);
+        expect(issueless.bodies.at(-1)).toBe(issuelessBody);
+
+        const legacyBody =
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+            `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${notes}\n`;
+        const legacy = fakePort({ existing: 41, existingBody: legacyBody });
+        publishLane(12, legacy.port);
+        expect(legacy.bodies.at(-1)).toBe(
+            legacyBody.replace('### 📌 Related tickets & additional notes', '### 📌 Related issues & additional notes')
+        );
+    });
+
+    it('refuses an oversized existing PR body with additional notes before any remote mutation', () => {
+        const longSummary = `Summary detail: ${'Keep complete evidence context. '.repeat(16)}`.trim();
+        const longTest =
+            `Verification steps: ${'Inspect the published pull-request body carefully. '.repeat(14)}`.trim();
+        const noteBody = `Evidence log:\n${'Measured steady output across repeated passes.\n'.repeat(75)}`.trimEnd();
+        const existingBody =
+            `### 🎯 What does this PR do?\n${longSummary}\n\n` +
+            `### 🧪 How to test\n${longTest}\n\n` +
+            `### 📌 Related tickets & additional notes\nCloses #12\n\n${noteBody}\n`;
+        const originalBytes = Buffer.byteLength(existingBody, 'utf8');
+        expect(originalBytes).toBeGreaterThan(4000);
+        expect(originalBytes).toBeLessThan(5200);
+
+        for (const relationship of [undefined, 'relates'] as const) {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship)).toThrow(/4000 bytes.*PR comment/s);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+
+        const shortened = fakePort({ existing: 41, existingBody });
+        const shortSummary = 'Compact summary preserving notes.';
+        const shortTest = 'Inspect the PR body and confirm all notes remain.';
+        publishLane(12, shortened.port, 'relates', shortTest, shortSummary);
+        const written = shortened.bodies.at(-1) ?? '';
+        expect(Buffer.byteLength(written, 'utf8')).toBeLessThanOrEqual(4000);
+        expect(written).toContain(`Related #12\n\n${noteBody}\n`);
+    });
+
+    it.each([
+        [
+            'preamble before What',
+            `Stray preamble\n\n### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported preamble/,
+        ],
+        [
+            'non-None retired Screenshots content',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 🖼️ Screenshots\nKeep this caption.\n\n### 📌 Related issues & additional notes\nCloses #12\n`,
+            undefined,
+            undefined,
+            undefined,
+            /content under retired/,
+        ],
+        [
+            'missing Related section with explicit flags',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n### 🧪 How to test\n${TEST_INSTRUCTIONS}\n`,
+            'relates',
+            TEST_INSTRUCTIONS,
+            DEFAULT_SUMMARY,
+            /exactly one Related issues section/,
+        ],
+        [
+            'foreign closing keyword inside notes on --relates',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nRelated #12\nCloses #99\n`,
+            'relates',
+            undefined,
+            undefined,
+            /unexpected issue-closing references/,
+        ],
+        [
+            'inline template heading inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\nMention \`### 🎯 What does this PR do?\` here.\n`,
+            undefined,
+            undefined,
+            undefined,
+            /unsupported content after Related issues section/,
+        ],
+        [
+            'fenced Related line inside Related notes',
+            `### 🎯 What does this PR do?\n${DEFAULT_SUMMARY}\n\n` +
+                `### 🧪 How to test\n${TEST_INSTRUCTIONS}\n\n` +
+                `### 📌 Related issues & additional notes\nCloses #12\n\n\`\`\`text\nRelated #7\n\`\`\`\n`,
+            undefined,
+            undefined,
+            undefined,
+            /canonical issue relationship/,
+        ],
+    ] as const)(
+        'refuses unsupported existing body (%s) before any remote mutation',
+        (_label, existingBody, relationship, testInstructions, summary, pattern) => {
+            const { port, calls } = fakePort({ existing: 41, existingBody });
+            expect(() => publishLane(12, port, relationship, testInstructions, summary)).toThrow(pattern);
+            expect(calls.some((call) => /^(?:push:|create:|edit:|label:|metaEdit:|projectEdit:)/.test(call))).toBe(
+                false
+            );
+        }
+    );
+
     it('skips recovering a relationship from a body naming a different issue when --relates is explicit', () => {
         const { port, bodies } = fakePort({
             existing: 41,
@@ -1630,26 +1772,13 @@ describe('lane publish', () => {
         expect(bodies.at(-1)).not.toContain(TEST_INSTRUCTIONS);
     });
 
-    it('refuses a product-scope publish whose --test only narrates commands, before any remote write', () => {
-        const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('publishes a product-scope change when --test contains command-like prose', () => {
+        const { port, calls, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        // The gate read the lane's own diff over the exact base and head the port carries before
-        // refusing, so the classification is the lane's, not a guess — and it read after the
-        // object-store verification, so no rewrite can split what the gate reads from what the
-        // push packs. Requiring the store read itself in the ledger is what pins the order: a
-        // read that ran before the store verification would refuse without the store read ever
-        // landing in the ledger.
-        expect(calls).toContain('objectStoreRewrites');
-        expect(calls.indexOf(`changedPaths:${ISSUE_LANE}:base:abc`)).toBeGreaterThan(
-            calls.indexOf('objectStoreRewrites')
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
+
+        expect(calls).toContain('push:agent/12/work');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('publishes a product-scope change whose --test teaches an observable step', () => {
@@ -1721,13 +1850,12 @@ describe('lane publish', () => {
             expect(bodies.at(-1)).toContain(steps);
         });
 
-        it('still refuses a check command on the same line as a screenshot', () => {
-            const { port, calls } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+        it('accepts a valid screenshot alongside written steps that mention a command', () => {
+            const { port, bodies } = fakePort({ changedPaths: [PRODUCT_SCOPE_PATH] });
+            const steps = `\`pnpm typecheck\` ${screenshot}`;
 
-            expect(() => publishLane(12, port, undefined, `\`pnpm typecheck\` ${screenshot}`, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
+            expect(publishLane(12, port, undefined, steps, DEFAULT_SUMMARY)).toBe(88);
+            expect(bodies.at(-1)).toContain(steps);
         });
 
         it.each([
@@ -1750,14 +1878,13 @@ describe('lane publish', () => {
         });
     });
 
-    it('refuses an explicit command-only --test on a product-scope update of an existing pull request', () => {
-        const { port, calls } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
+    it('accepts an explicit command-like --test on a product-scope update of an existing pull request', () => {
+        const { port, calls, bodies } = fakePort({ existing: 41, changedPaths: [PRODUCT_SCOPE_PATH] });
 
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST)).toBe(41);
+
+        expect(calls).toContain('edit:41');
+        expect(bodies.at(-1)).toContain(`### 🧪 How to test\n${COMMAND_ONLY_TEST}`);
     });
 
     it('preserves a body verbatim through a product-scope update without re-judging it', () => {
@@ -1797,22 +1924,6 @@ describe('lane publish', () => {
         expect([...PRODUCT_SCOPE_PREFIXES]).toEqual(PRODUCT_SCOPE_PREFIXES_UNDER_TEST);
     });
 
-    // One iteration per product prefix, so trimming PRODUCT_SCOPE_PREFIXES to any proper subset
-    // reddens the iterations whose prefixes it dropped.
-    it.each(PRODUCT_SCOPE_PREFIXES_UNDER_TEST)(
-        'refuses a command-only --test under the product prefix %s',
-        (prefix) => {
-            const { port, calls } = fakePort({
-                changedPaths: [{ path: `${prefix}x.ts`, group: 'handwritten', added: 1, deleted: 0, binary: false }],
-            });
-
-            expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-                CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-            );
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        }
-    );
-
     it('skips the gate for test files under a product tree', () => {
         const { port, calls } = fakePort({
             changedPaths: [
@@ -1831,30 +1942,6 @@ describe('lane publish', () => {
 
         expect(publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toBe(88);
         expect(calls).toContain('push:agent/12/work');
-    });
-
-    it('refuses a command-only --test when the only product change is a rename out of a product tree', () => {
-        // A numstat rename record names the source beside the destination; the record below carries
-        // no product-tree destination, so only the source can fire the gate — the same refusal a
-        // straight deletion of src/components/Meter.tsx would raise (#4743).
-        const { port, calls } = fakePort({
-            changedPaths: [
-                {
-                    path: 'src/app/Meter.tsx',
-                    group: 'handwritten',
-                    added: 2,
-                    deleted: 1,
-                    binary: false,
-                    previous: { path: 'src/components/Meter.tsx', group: 'handwritten' },
-                },
-            ],
-        });
-
-        expect(() => publishLane(12, port, undefined, COMMAND_ONLY_TEST, DEFAULT_SUMMARY)).toThrow(
-            CHECK_NARRATION_TEST_INSTRUCTIONS_REFUSAL
-        );
-        expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-        expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
     });
 
     it('publishes a command-only --test when a rename touches no product tree on either side', () => {
@@ -2330,7 +2417,7 @@ describe('lane publish', () => {
         expect(calls.some((call) => /^(push:|edit:|create:)/.test(call))).toBe(false);
     });
 
-    it('derives labels, projects and the branch warning from the explicitly corrected title', () => {
+    it('derives labels and the branch warning from the explicitly corrected title', () => {
         const { port, calls, logs } = fakePort({
             trees: [worktree({ path: CLEANUP_LANE, branch: 'docs/cleanup' })],
             cwd: CLEANUP_LANE,
@@ -2338,13 +2425,12 @@ describe('lane publish', () => {
             existingTitle: 'feat(foo): add knob',
             existingBody: composePublishBody(undefined, 'feat(foo): add knob', DEFAULT_SUMMARY, TEST_INSTRUCTIONS),
             subject: 'docs(foo): explain knob',
-            knownProjects: ['Sourdaw Bugs', 'Sourdaw Roadmap'],
-            currentMetadata: { labels: [], projectTitles: [] },
+            currentMetadata: { labels: [] },
         });
 
         publishLane(undefined, port, undefined, undefined, undefined, undefined, undefined, 'fix(foo): tighten knob');
 
-        expect(calls).toContain('metaEdit:41:glm-5.3,bug:-:Sourdaw Bugs:-');
+        expect(calls).toContain('metaEdit:41:glm-5.3,bug:-:-');
         expect(logs.find((line) => line.startsWith('warning:'))).toContain('fix(foo): tighten knob');
         expect(calls.some((call) => call.includes('enhancement'))).toBe(false);
     });
@@ -2376,8 +2462,7 @@ describe('lane publish', () => {
             existingTitle: 'constructor: x',
             existingBody: composePublishBody(undefined, DEFAULT_SUBJECT, DEFAULT_SUMMARY, TEST_INSTRUCTIONS),
             subject: 'docs(foo): explain knob',
-            knownProjects: ['Sourdaw Bugs', 'Sourdaw Roadmap'],
-            currentMetadata: { labels: [], projectTitles: [] },
+            currentMetadata: { labels: [] },
         });
 
         expect(
@@ -2395,7 +2480,7 @@ describe('lane publish', () => {
 
         expect(calls).toContain('push:docs/cleanup');
         expect(calls).toContain('edit:41');
-        expect(calls).toContain('metaEdit:41:glm-5.3,documentation:-:Sourdaw Roadmap:-');
+        expect(calls).toContain('metaEdit:41:glm-5.3,documentation:-:-');
     });
 
     it('refuses an explicit --title carrying a newline before anything is written', () => {
@@ -2579,6 +2664,17 @@ describe('lane publish', () => {
             help: false,
         });
         expect(parsePublishLaneArgs(['--relates'])).toEqual({ relationship: 'relates', help: false });
+        expect(parsePublishLaneArgs(['12', '--model', 'GLM-5.3', '--milestone', 'v1.2'])).toEqual({
+            issue: 12,
+            model: 'glm-5.3',
+            milestone: 'v1.2',
+            help: false,
+        });
+        expect(parsePublishLaneArgs(['12', '--project', 'Roadmap'])).toEqual({
+            issue: 12,
+            projects: ['Roadmap'],
+            help: false,
+        });
         expect(
             parsePublishLaneArgs([
                 '12',
@@ -2602,6 +2698,8 @@ describe('lane publish', () => {
             projects: ['Roadmap'],
             help: false,
         });
+        expect(() => parsePublishLaneArgs(['12', '--project'])).toThrow(/usage/);
+        expect(() => parsePublishLaneArgs(['12', '--project', '--label'])).toThrow(/usage/);
         expect(parsePublishLaneArgs(['12', '--label', 'bug', '--label', 'ENHANCEMENT', '--label', 'bug'])).toEqual({
             issue: 12,
             labels: ['bug', 'ENHANCEMENT'],
@@ -2670,89 +2768,7 @@ describe('lane publish', () => {
         expect(shellPort(session).cwd()).toBe(process.cwd());
     });
 
-    /**
-     * Installation tokens cannot reach user-owned Projects v2, so the split between the two
-     * credentials is the whole fix: a fake port can prove which port member is called, but only a
-     * real `gh` child can prove which token each call carries.
-     */
-    it('carries the operator token on every project call and the App token on the rest', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-operator-'));
-        try {
-            const log = join(root, 'gh.log');
-            const ghPath = join(root, 'gh');
-            writeFileSync(
-                ghPath,
-                '#!/usr/bin/env node\n' +
-                    "import { appendFileSync } from 'node:fs';\n" +
-                    'const args = process.argv.slice(2);\n' +
-                    `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');\n` +
-                    "if (args[0] === 'project') console.log(JSON.stringify({ projects: [{ title: 'Sourdaw Bugs' }], totalCount: 1 }));\n" +
-                    "else if (args[1] === 'view') console.log(JSON.stringify({ projectItems: [{ title: 'Sourdaw Roadmap' }] }));\n"
-            );
-            chmodSync(ghPath, 0o700);
-            const app: GhSession = {
-                configDir: join(root, 'app'),
-                env: { PATH: process.env.PATH, GH_TOKEN: 'app-token' },
-                dispose: () => {},
-            };
-            let operatorSessions = 0;
-            const operator = operatorSessionAccess({}, () => {
-                operatorSessions += 1;
-                return {
-                    session: {
-                        configDir: join(root, 'operator'),
-                        env: { PATH: process.env.PATH, GH_TOKEN: 'operator-token' },
-                        dispose: () => {},
-                    },
-                };
-            });
-            const port = shellPort(app, root, root, { git: 'git', gh: ghPath }, operator);
-
-            expect(port.knownProjectTitles()).toEqual(['Sourdaw Bugs']);
-            expect(port.readIssueProjectTitles(12)).toEqual(['Sourdaw Roadmap']);
-            expect(port.readPullRequestProjectTitles(88)).toEqual(['Sourdaw Roadmap']);
-            port.readPullRequestMetadata(88);
-            port.applyPullRequestMetadata(88, {
-                addLabels: ['bug'],
-                removeLabels: [],
-                addProjectTitles: ['Sourdaw Bugs'],
-            });
-
-            const entries = readFileSync(log, 'utf8')
-                .trim()
-                .split('\n')
-                .map((line) => JSON.parse(line) as { token: string; args: string[] });
-            const touchesProjects = (entry: { args: string[] }) =>
-                entry.args[0] === 'project' ||
-                entry.args.includes('projectItems') ||
-                entry.args.includes('--add-project');
-            // The listing, both membership reads, and the board write.
-            expect(entries.filter(touchesProjects)).toHaveLength(4);
-            for (const entry of entries) {
-                expect(entry.token).toBe(touchesProjects(entry) ? 'operator-token' : 'app-token');
-            }
-            // Two edits, never one: the App writes labels and milestone, the operator writes the
-            // board. A single edit carrying both would fail whole under either token.
-            const edits = entries.filter((entry) => entry.args[0] === 'pr' && entry.args[1] === 'edit');
-            expect(edits).toEqual([
-                { token: 'app-token', args: ['pr', 'edit', '88', '--repo', 'jcosta33/sourdaw', '--add-label', 'bug'] },
-                {
-                    token: 'operator-token',
-                    args: ['pr', 'edit', '88', '--repo', 'jcosta33/sourdaw', '--add-project', 'Sourdaw Bugs'],
-                },
-            ]);
-            // One credential for the whole publish, opened on its first project call.
-            expect(operatorSessions).toBe(1);
-        } finally {
-            rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
-        }
-    });
-
-    /**
-     * A fake `gh` that only logs its token and argv per call, shared by the two guard cases below:
-     * one proves the App edit stays silent on a project-only plan, the other proves the operator
-     * edit stays silent on a board-less plan. Neither case needs stdout, so the script never prints.
-     */
+    /** A fake `gh` that only logs its token and argv per call; its cases need no stdout. */
     function realGhHarness(root: string): {
         ghPath: string;
         readEntries: () => { token: string; args: string[] }[];
@@ -2776,221 +2792,6 @@ describe('lane publish', () => {
                     .map((line) => JSON.parse(line) as { token: string; args: string[] }),
         };
     }
-
-    /**
-     * A plan that only touches project membership must never fire the App edit: the call-site
-     * guard exists precisely because `gh pr edit` with no `--add-label`/`--remove-label`/
-     * `--milestone` flag is refused, so an unguarded call would still reach a real `gh` with
-     * nothing to do. Only a real `gh` child proves the App edit never happened at all.
-     */
-    it('carries a project-only plan through the operator edit alone, never the App edit', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-project-only-'));
-        try {
-            const { ghPath, readEntries } = realGhHarness(root);
-            const app: GhSession = {
-                configDir: join(root, 'app'),
-                env: { PATH: process.env.PATH, GH_TOKEN: 'app-token' },
-                dispose: () => {},
-            };
-            const operator = operatorSessionAccess({}, () => ({
-                session: {
-                    configDir: join(root, 'operator'),
-                    env: { PATH: process.env.PATH, GH_TOKEN: 'operator-token' },
-                    dispose: () => {},
-                },
-            }));
-            const port = shellPort(app, root, root, { git: 'git', gh: ghPath }, operator);
-
-            port.applyPullRequestMetadata(88, {
-                addLabels: [],
-                removeLabels: [],
-                addProjectTitles: ['Sourdaw Bugs'],
-            });
-
-            const edits = readEntries().filter((entry) => entry.args[0] === 'pr' && entry.args[1] === 'edit');
-            expect(edits.filter((entry) => entry.token === 'app-token')).toEqual([]);
-            expect(edits).toEqual([
-                {
-                    token: 'operator-token',
-                    args: ['pr', 'edit', '88', '--repo', 'jcosta33/sourdaw', '--add-project', 'Sourdaw Bugs'],
-                },
-            ]);
-        } finally {
-            rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
-        }
-    });
-
-    /**
-     * The mirror of the case above: a plan with no project titles must never fire the operator
-     * edit. The call-site guard on `plan.addProjectTitles.length > 0` exists precisely because
-     * `gh pr edit --add-project` with no title still reaches a real `gh` with nothing to add, and
-     * would needlessly mint an operator session for a plan that never touches the board. Only a
-     * real `gh` child proves the operator edit never happened at all.
-     */
-    it('keeps a board-less plan on the App edit alone, never the operator edit', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-board-less-'));
-        try {
-            const { ghPath, readEntries } = realGhHarness(root);
-            const app: GhSession = {
-                configDir: join(root, 'app'),
-                env: { PATH: process.env.PATH, GH_TOKEN: 'app-token' },
-                dispose: () => {},
-            };
-            const operator = operatorSessionAccess({}, () => ({
-                session: {
-                    configDir: join(root, 'operator'),
-                    env: { PATH: process.env.PATH, GH_TOKEN: 'operator-token' },
-                    dispose: () => {},
-                },
-            }));
-            const port = shellPort(app, root, root, { git: 'git', gh: ghPath }, operator);
-
-            port.applyPullRequestMetadata(88, {
-                addLabels: ['bug'],
-                removeLabels: [],
-                addProjectTitles: [],
-            });
-
-            const edits = readEntries().filter((entry) => entry.args[0] === 'pr' && entry.args[1] === 'edit');
-            expect(edits.filter((entry) => entry.token === 'operator-token')).toEqual([]);
-            expect(edits).toEqual([
-                {
-                    token: 'app-token',
-                    args: ['pr', 'edit', '88', '--repo', 'jcosta33/sourdaw', '--add-label', 'bug'],
-                },
-            ]);
-        } finally {
-            rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
-        }
-    });
-
-    /**
-     * A pull request already on its board must not be re-added: `assertPullRequestMetadata` reads
-     * `readPullRequestProjectTitles` and folds it into the plan precisely so a rerun converges
-     * instead of re-issuing the operator edit. Labels and milestone are already right too, so the
-     * only way an edit could fire here is the project read being discarded.
-     */
-    it('issues no operator edit when the pull request already carries its derived board', () => {
-        const laneBranch = 'agent/fix-board';
-        const lanePath = '/repo/.agents/worktrees/agent--fix-board';
-        const title = 'fix(delivery): keep pull requests on their board';
-        const { port, calls } = fakePort({
-            trees: [worktree({ path: lanePath, branch: laneBranch })],
-            cwd: lanePath,
-            existing: 88,
-            existingTitle: title,
-            // Issueless: the body's Related issues section must read `None.`, not the fixture
-            // default's `Closes #12`.
-            existingBody: composePublishBody(undefined, title, DEFAULT_SUMMARY, TEST_INSTRUCTIONS),
-            knownProjects: ['Sourdaw Bugs'],
-            currentMetadata: {
-                labels: [modelLabelName('glm-5.3'), 'bug'],
-                fencedAuthorLabels: [modelLabelName('glm-5.3')],
-                projectTitles: ['Sourdaw Bugs'],
-            },
-        });
-
-        expect(publishLane(undefined, port)).toBe(88);
-
-        expect(calls).toContain('prProjects:88');
-        expect(calls.some((call) => call.startsWith('metaEdit:'))).toBe(false);
-    });
-
-    it('refuses the project reads when the operator identity is unverifiable or absent', () => {
-        const session: GhSession = { configDir: '/tmp/sourdaw-gh', env: {}, dispose: () => {} };
-        const here = import.meta.dirname;
-        const unverifiable = shellPort(
-            session,
-            here,
-            here,
-            { git: 'git', gh: 'gh' },
-            operatorSessionAccess({}, () => {
-                throw new Error('invalid orchestrator identity');
-            })
-        );
-
-        expect(() => unverifiable.knownProjectTitles()).toThrow(/invalid orchestrator identity/);
-        expect(() => shellPort(session, here, here).knownProjectTitles()).toThrow(
-            /project membership needs the verified operator credential/
-        );
-    });
-
-    /**
-     * `runPublishLaneCli` disposes the operator access unconditionally in its `finally`, but
-     * `operatorSessionAccess` opens the underlying session lazily on first `session()` call: a
-     * publish that never reads project membership must never authenticate at all, and one that
-     * does must dispose the real session exactly once no matter how many times `dispose` is
-     * called afterward.
-     */
-    it('disposes the lazily opened operator session exactly once, and never authenticates unopened', () => {
-        let authenticateCalls = 0;
-        let disposeCalls = 0;
-        const fakeSession: GhSession = {
-            configDir: '/tmp/sourdaw-operator',
-            env: {},
-            dispose: () => {
-                disposeCalls += 1;
-            },
-        };
-        const access = operatorSessionAccess({}, () => {
-            authenticateCalls += 1;
-            return { session: fakeSession };
-        });
-
-        access.dispose();
-        expect(authenticateCalls).toBe(0);
-        expect(disposeCalls).toBe(0);
-
-        access.session();
-        access.session();
-        expect(authenticateCalls).toBe(1);
-        expect(disposeCalls).toBe(0);
-
-        access.dispose();
-        expect(disposeCalls).toBe(1);
-
-        access.dispose();
-        expect(disposeCalls).toBe(1);
-    });
-
-    /**
-     * Every other `operatorSessionAccess` case in this file injects its own `authenticate`, which
-     * proves the split against a fake session but never proves what the omitted default resolves
-     * to. `runPublishLaneCli` is the only production caller and always omits it, so this drives a
-     * real `gh` child through the unmodified default binding, `authenticateOrchestratorSession`,
-     * and checks it both refuses a foreign identity and accepts the verified one.
-     */
-    it('binds the verified orchestrator authenticator by default and refuses a foreign identity', () => {
-        const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-orchestrator-default-'));
-        try {
-            const ghScript = (actor: { type: string; node_id: string }) =>
-                '#!/usr/bin/env node\n' +
-                'const args = process.argv.slice(2);\n' +
-                "if (args[0] === 'auth') console.log('stored-token');\n" +
-                `else console.log(${JSON.stringify(JSON.stringify(actor))});\n`;
-
-            const foreignGhPath = join(root, 'gh-foreign');
-            writeFileSync(foreignGhPath, ghScript({ type: 'User', node_id: 'foreign-user' }));
-            chmodSync(foreignGhPath, 0o700);
-
-            const realGhPath = join(root, 'gh-real');
-            writeFileSync(realGhPath, ghScript({ type: 'User', node_id: ORCHESTRATOR_USER_NODE_ID }));
-            chmodSync(realGhPath, 0o700);
-
-            const foreign = operatorSessionAccess({ PATH: process.env.PATH, [TRUSTED_GH_PATH_ENV]: foreignGhPath });
-            expect(() => foreign.session()).toThrow(/orchestrator/);
-
-            const real = operatorSessionAccess({ PATH: process.env.PATH, [TRUSTED_GH_PATH_ENV]: realGhPath });
-            const session = real.session();
-            expect(session.env.GH_TOKEN).toBe('stored-token');
-            const configDir = session.configDir;
-            expect(existsSync(configDir)).toBe(true);
-            real.dispose();
-            expect(existsSync(configDir)).toBe(false);
-        } finally {
-            rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
-        }
-    });
 
     /**
      * The regression this pins is a real merge commit, so it is measured against real git history:
@@ -3993,13 +3794,13 @@ describe('lane publish', () => {
         it('applies metadata to a legacy pull request only when --model is explicit', () => {
             // The flag is the one thing that proves the operator wants the mechanism applied to a
             // pull request this script never authored. Even then, its title and body stay
-            // untouched: only label, milestone, and project membership are asserted, against the
+            // untouched: only label and milestone are asserted, against the
             // existing pull request number the legacy path already re-proved open.
             const { port, calls, bodies } = fakePort({
                 trees: [...otherAuthorLanes(), legacyWorktree()],
                 cwd: LEGACY_LANE,
                 existing: 2275,
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(
@@ -4009,7 +3810,7 @@ describe('lane publish', () => {
             expect(calls).toContain(`saveModel:${LEGACY_BRANCH}:kimi-k2.5`);
             expect(calls).toContain('label:kimi-k2.5');
             expect(calls).toContain('prMeta:2275');
-            expect(calls).toContain('metaEdit:2275:kimi-k2.5:-:-:-');
+            expect(calls).toContain('metaEdit:2275:kimi-k2.5:-:-');
             expect(calls.some((call) => call.startsWith('edit:'))).toBe(false);
             expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
             expect(bodies).toEqual([]);
@@ -4017,7 +3818,7 @@ describe('lane publish', () => {
 
         it('refuses metadata flags on a legacy lane without --model instead of dropping them', () => {
             // A parsed-then-silently-dropped flag is the worst outcome: the operator believes the
-            // milestone, project, or label was applied and the publish exits 0. Without --model the
+            // milestone or label was applied and the publish exits 0. Without --model the
             // whole mechanism is opted out for this lane, so the flags must refuse loudly.
             const milestone = fakePort({
                 trees: [...otherAuthorLanes(), legacyWorktree()],
@@ -4031,19 +3832,6 @@ describe('lane publish', () => {
                 })
             ).toThrow(/metadata flags require --model on a legacy lane/);
             expect(milestone.calls.some((call) => call.startsWith('push:'))).toBe(false);
-
-            const project = fakePort({
-                trees: [...otherAuthorLanes(), legacyWorktree()],
-                cwd: LEGACY_LANE,
-                existing: 2275,
-            });
-
-            expect(() =>
-                publishLane(undefined, project.port, undefined, undefined, undefined, undefined, {
-                    projects: ['Roadmap'],
-                })
-            ).toThrow(/metadata flags require --model on a legacy lane/);
-            expect(project.calls.some((call) => call.startsWith('push:'))).toBe(false);
 
             const label = fakePort({
                 trees: [...otherAuthorLanes(), legacyWorktree()],
@@ -4236,8 +4024,6 @@ describe('lane publish', () => {
         });
 
         it('builds the metadata reads against the required repository', () => {
-            // Labels and milestone are the author App's to read; projectItems is split off because
-            // only the operator credential can reach user-owned Projects v2.
             expect(issueTrackerMetadataArgs(12)).toEqual([
                 'issue',
                 'view',
@@ -4247,17 +4033,7 @@ describe('lane publish', () => {
                 '--json',
                 'labels,milestone',
             ]);
-            expect(issueProjectItemsArgs(12)).toEqual([
-                'issue',
-                'view',
-                '12',
-                '--repo',
-                'jcosta33/sourdaw',
-                '--json',
-                'projectItems',
-            ]);
             expect(openMilestoneTitlesArgs()).toEqual(['api', 'repos/jcosta33/sourdaw/milestones?state=open']);
-            expect(projectListArgs('jcosta33')).toEqual(['project', 'list', '--owner', 'jcosta33', '--format', 'json']);
             // gh's default page is 30; the limit keeps a growing label set from being truncated,
             // and the description is what the authorship fence reads.
             expect(labelListArgs()).toEqual([
@@ -4279,18 +4055,9 @@ describe('lane publish', () => {
                 '--json',
                 'labels,milestone',
             ]);
-            expect(pullRequestProjectItemsArgs(41)).toEqual([
-                'pr',
-                'view',
-                '41',
-                '--repo',
-                'jcosta33/sourdaw',
-                '--json',
-                'projectItems',
-            ]);
         });
 
-        it('parses tracker, milestone, project, label, and pull-request rows defensively', () => {
+        it('parses tracker, milestone, label, and pull-request rows defensively', () => {
             expect(
                 trackerMetadataFromIssueRow({
                     labels: [
@@ -4311,14 +4078,8 @@ describe('lane publish', () => {
                 ],
             });
             expect(trackerMetadataFromIssueRow({ milestone: null })).toEqual({ labels: [] });
-            expect(
-                projectTitlesFromRow({ projectItems: [{ title: 'Roadmap' }, { title: 'Roadmap' }, {}, { title: 3 }] })
-            ).toEqual(['Roadmap']);
-            expect(projectTitlesFromRow({ projectItems: undefined })).toEqual([]);
             expect(openMilestoneTitlesFromRows([{ title: 'v1.2' }, { title: 3 }, 'bare'])).toEqual(['v1.2']);
             expect(() => openMilestoneTitlesFromRows({})).toThrow(/malformed/);
-            expect(projectTitlesFromListing({ projects: [{ title: 'Roadmap' }], totalCount: 1 })).toEqual(['Roadmap']);
-            expect(() => projectTitlesFromListing([{ title: 'Roadmap' }])).toThrow(/malformed/);
             expect(
                 labelRowsFromListing([
                     { name: 'bug', description: "Something isn't working" },
@@ -4387,24 +4148,11 @@ describe('lane publish', () => {
         });
 
         it.each(['constructor: x', 'toString: x', '__proto__: x', 'hasOwnProperty: x', 'valueOf(scope): x'])(
-            'derives no label or board from an object-prototype key posing as a type: %s',
+            'derives no label from an object-prototype key posing as a type: %s',
             (subject) => {
                 expect(derivedLabelFromSubject(subject)).toBeUndefined();
-                expect(derivedProjectFromSubject(subject)).toBeUndefined();
             }
         );
-
-        it('derives the board an issueless lane belongs on from its type label', () => {
-            expect(derivedProjectFromSubject('fix(audio): repair dropout')).toBe('Sourdaw Bugs');
-            expect(derivedProjectFromSubject('feat(vcs): add identities')).toBe('Sourdaw Roadmap');
-            expect(derivedProjectFromSubject('docs: explain lanes')).toBe('Sourdaw Roadmap');
-            expect(derivedProjectFromSubject('fix(ui)!: urgent regression')).toBe('Sourdaw Bugs');
-            // A type outside the label map names work that is none of the three, so it names no
-            // board either — the same deliberately small map, read once.
-            expect(derivedProjectFromSubject('chore(build): bump')).toBeUndefined();
-            expect(derivedProjectFromSubject('refactor: simplify')).toBeUndefined();
-            expect(derivedProjectFromSubject('Knob polishing pass')).toBeUndefined();
-        });
 
         it('resolves --label values to the canonical live spelling', () => {
             const known: LabelRow[] = [
@@ -4442,7 +4190,6 @@ describe('lane publish', () => {
             const plan = metadataEditPlan(target, {
                 labels: ['glm-5.3', 'glm-5.3-flash'],
                 fencedAuthorLabels: ['glm-5.3', 'glm-5.3-flash'],
-                projectTitles: [],
             });
             expect(plan).toEqual({ addLabels: [], removeLabels: ['glm-5.3-flash'], addProjectTitles: [] });
             // Every stale fence goes, not just the first.
@@ -4450,7 +4197,6 @@ describe('lane publish', () => {
                 metadataEditPlan(target, {
                     labels: ['glm-5.3', 'glm-5.3-flash', 'claude-opus-5'],
                     fencedAuthorLabels: ['glm-5.3', 'glm-5.3-flash', 'claude-opus-5'],
-                    projectTitles: [],
                 })?.removeLabels
             ).toEqual(['glm-5.3-flash', 'claude-opus-5']);
             if (plan === undefined) {
@@ -4471,7 +4217,6 @@ describe('lane publish', () => {
                 metadataEditPlan(target, {
                     labels: ['glm-5.3'],
                     fencedAuthorLabels: ['GLM-5.3'],
-                    projectTitles: [],
                 })
             ).toBeUndefined();
             // Matching fences alone produce no edit at all.
@@ -4479,7 +4224,6 @@ describe('lane publish', () => {
                 metadataEditPlan(target, {
                     labels: ['glm-5.3'],
                     fencedAuthorLabels: ['glm-5.3'],
-                    projectTitles: [],
                 })
             ).toBeUndefined();
         });
@@ -4501,25 +4245,22 @@ describe('lane publish', () => {
                 model: 'glm-5.3',
                 labels: ['glm-5.3', 'bug'],
                 milestoneTitle: 'v1.2',
-                projectTitles: ['Roadmap', 'Triage'],
+                projectTitles: [],
             };
             const plan = metadataEditPlan(target, {
                 labels: ['glm-5.3', 'enhancement'],
                 fencedAuthorLabels: ['glm-5.3'],
                 milestoneTitle: 'v1.0',
-                projectTitles: ['Triage'],
             });
             expect(plan).toEqual({
                 addLabels: ['bug'],
                 removeLabels: [],
                 milestoneTitle: 'v1.2',
-                addProjectTitles: ['Roadmap'],
+                addProjectTitles: [],
             });
             if (plan === undefined) {
                 throw new Error('expected a metadata edit plan');
             }
-            // The App edit carries labels and milestone only: --add-project needs the operator
-            // credential, and one gh call cannot hold both identities.
             expect(applyPullRequestMetadataArgs(41, plan)).toEqual([
                 'pr',
                 'edit',
@@ -4531,32 +4272,13 @@ describe('lane publish', () => {
                 '--milestone',
                 'v1.2',
             ]);
-            expect(addPullRequestProjectsArgs(41, plan.addProjectTitles)).toEqual([
-                'pr',
-                'edit',
-                '41',
-                '--repo',
-                'jcosta33/sourdaw',
-                '--add-project',
-                'Roadmap',
-            ]);
-            expect(addPullRequestProjectsArgs(41, ['Sourdaw Bugs', 'Sourdaw Roadmap'])).toEqual([
-                'pr',
-                'edit',
-                '41',
-                '--repo',
-                'jcosta33/sourdaw',
-                '--add-project',
-                'Sourdaw Bugs',
-                '--add-project',
-                'Sourdaw Roadmap',
-            ]);
+            expect(applyPullRequestMetadataArgs(41, plan)).not.toContain('--add-project');
         });
 
         it('composes one edit carrying every missing label', () => {
             const plan = metadataEditPlan(
                 { model: 'glm-5.3', labels: ['glm-5.3', 'bug', 'security'], projectTitles: [] },
-                { labels: [], fencedAuthorLabels: [], projectTitles: [] }
+                { labels: [], fencedAuthorLabels: [] }
             );
             if (plan === undefined) {
                 throw new Error('expected a metadata edit plan');
@@ -4582,20 +4304,53 @@ describe('lane publish', () => {
                     model: 'glm-5.3',
                     labels: ['glm-5.3', 'bug'],
                     milestoneTitle: 'v1.2',
-                    projectTitles: ['Roadmap'],
+                    projectTitles: [],
                 },
                 {
                     labels: ['bug', 'glm-5.3'],
                     fencedAuthorLabels: ['glm-5.3'],
                     milestoneTitle: 'v1.2',
-                    projectTitles: ['Roadmap'],
                 }
             );
             expect(complete).toBeUndefined();
         });
 
+        it('plans only missing project links separately from the App-owned metadata edit', () => {
+            const target = {
+                model: 'glm-5.3',
+                labels: ['glm-5.3'],
+                projectTitles: ['Roadmap', 'Sourdaw Bugs'],
+            };
+            const plan = metadataEditPlan(target, {
+                labels: ['glm-5.3'],
+                fencedAuthorLabels: ['glm-5.3'],
+                projectTitles: ['Sourdaw Bugs'],
+            });
+            expect(plan).toEqual({ addLabels: [], removeLabels: [], addProjectTitles: ['Roadmap'] });
+            if (plan === undefined) {
+                throw new Error('expected a metadata edit plan');
+            }
+            expect(applyPullRequestMetadataArgs(41, plan)).not.toContain('--add-project');
+            expect(addPullRequestProjectsArgs(41, plan.addProjectTitles)).toEqual([
+                'pr',
+                'edit',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--add-project',
+                'Roadmap',
+            ]);
+            expect(
+                metadataEditPlan(target, {
+                    labels: ['glm-5.3'],
+                    fencedAuthorLabels: ['glm-5.3'],
+                    projectTitles: ['Sourdaw Bugs', 'Roadmap'],
+                })
+            ).toBeUndefined();
+        });
+
         it('labels and asserts metadata on a freshly created pull request', () => {
-            const { port, calls } = fakePort({ currentMetadata: { labels: [], projectTitles: [] } });
+            const { port, calls } = fakePort({ currentMetadata: { labels: [] } });
 
             expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
 
@@ -4605,7 +4360,7 @@ describe('lane publish', () => {
             expect(labelIndex).toBeGreaterThan(calls.indexOf('push:agent/12/work'));
             expect(labelIndex).toBeLessThan(createIndex);
             expect(calls).toContain('prMeta:88');
-            expect(calls).toContain('metaEdit:88:glm-5.3:-:-:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3:-:-');
         });
 
         it('makes no metadata call at all when the pull request is already complete', () => {
@@ -4619,13 +4374,13 @@ describe('lane publish', () => {
         });
 
         it('backfills an explicit --model into the branch config and lets it override the recorded one', () => {
-            const { port, calls } = fakePort({ currentMetadata: { labels: [], projectTitles: [] } });
+            const { port, calls } = fakePort({ currentMetadata: { labels: [] } });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, { model: 'kimi-k2.5' });
 
             expect(calls).toContain('saveModel:agent/12/work:kimi-k2.5');
             expect(calls).toContain('label:kimi-k2.5');
-            expect(calls).toContain('metaEdit:88:kimi-k2.5:-:-:-');
+            expect(calls).toContain('metaEdit:88:kimi-k2.5:-:-');
             expect(calls.some((call) => call.startsWith('label:glm-5.3'))).toBe(false);
         });
 
@@ -4640,14 +4395,11 @@ describe('lane publish', () => {
             expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
         });
 
-        it('skips an inherited milestone that is no longer open and dedupes inherited projects', () => {
+        it('skips an inherited milestone that is no longer open', () => {
             const { port, calls, logs } = fakePort({
-                issueTracker: {
-                    milestone: { title: 'v1.2' },
-                    projectItems: [{ title: 'Roadmap' }, { title: 'Roadmap' }, { title: 'Triage' }],
-                },
+                issueTracker: { milestone: { title: 'v1.2' } },
                 openMilestoneTitles: ['v1.1'],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
@@ -4656,48 +4408,44 @@ describe('lane publish', () => {
             expect(logs).toContain(
                 'milestone "v1.2" on the lane\'s issue is no longer open; leaving the pull request milestone unset'
             );
-            expect(calls).toContain('metaEdit:88:glm-5.3:-:Roadmap,Triage:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3:-:-');
         });
 
         it('carries an open inherited milestone onto the pull request', () => {
             const { port, calls } = fakePort({
-                issueTracker: { milestone: { title: 'v1.2' }, projectItems: [] },
+                issueTracker: { milestone: { title: 'v1.2' } },
                 openMilestoneTitles: ['V1.2'],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
 
-            expect(calls).toContain('metaEdit:88:glm-5.3:v1.2:-:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3:v1.2:-');
         });
 
-        it('lets --milestone and --project flags override what the issue carries', () => {
+        it('lets --milestone override what the issue carries', () => {
             const { port, calls } = fakePort({
-                issueTracker: { milestone: { title: 'v1.2' }, projectItems: [{ title: 'Roadmap' }] },
+                issueTracker: { milestone: { title: 'v1.2' } },
                 openMilestoneTitles: ['v1.2', 'v1.3'],
-                knownProjects: ['Backlog'],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
                 milestone: 'v1.3',
-                projects: ['Backlog'],
             });
 
-            expect(calls).toContain('metaEdit:88:glm-5.3:v1.3:Backlog:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3:v1.3:-');
         });
 
         it('resolves flag titles to the canonical spelling the tracker reports', () => {
             expect(canonicalMilestoneTitle('V1.2', ['v1.1', 'v1.2'])).toBe('v1.2');
             expect(() => canonicalMilestoneTitle('v9.9', ['v1.2'])).toThrow(/matches no open milestone/);
-            expect(canonicalProjectTitle('ROADMAP', ['Roadmap', 'Triage'])).toBe('Roadmap');
-            expect(() => canonicalProjectTitle('Nope', ['Roadmap'])).toThrow(/matches no project/);
         });
 
         it('carries the canonical milestone spelling so a case-variant flag converges', () => {
             const { port, calls } = fakePort({
                 openMilestoneTitles: ['v1.2'],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
@@ -4706,7 +4454,7 @@ describe('lane publish', () => {
 
             // The edit carries the canonical 'v1.2', so a pull request that already stores it is
             // complete and the second publish issues no metadata edit at all.
-            expect(calls).toContain('metaEdit:88:glm-5.3:v1.2:-:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3:v1.2:-');
             const afterFirst = calls.length;
             port.readPullRequestMetadata = () => ({
                 labels: ['glm-5.3'],
@@ -4719,20 +4467,6 @@ describe('lane publish', () => {
             });
 
             expect(calls.slice(afterFirst).some((call) => call.startsWith('metaEdit:'))).toBe(false);
-        });
-
-        it('applies one project once across repeated case-variant --project spellings', () => {
-            const { port, calls } = fakePort({
-                knownProjects: ['Roadmap'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
-                projects: ['Roadmap', 'ROADMAP'],
-            });
-
-            expect(calls).toContain('metaEdit:88:glm-5.3:-:Roadmap:-');
-            expect(calls).not.toContain('metaEdit:88:glm-5.3:-:Roadmap,Roadmap:-');
         });
 
         it('does not persist the model when a metadata validation refuses the run', () => {
@@ -4760,17 +4494,16 @@ describe('lane publish', () => {
                         { name: 'glm-5.3', description: 'Authored by glm-5.3' },
                     ],
                     milestone: null,
-                    projectItems: [],
                 },
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
 
-            // Exactly bug joins the model label — once: the boards' namespaces stay on the issue,
+            // Exactly bug joins the model label — once: the retired workflow namespaces stay on the issue,
             // and an authorship label is this lane's own record, never inherited, so the issue's
             // authorship labels contribute nothing and the head of the list is not duplicated.
-            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-');
             expect(calls.some((call) => call.includes('priority:'))).toBe(false);
             expect(calls.some((call) => call.includes('status:'))).toBe(false);
             expect(calls.some((call) => call.includes('kimi'))).toBe(false);
@@ -4780,43 +4513,13 @@ describe('lane publish', () => {
             const { port, calls } = fakePort({
                 trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
                 cwd: CLEANUP_LANE,
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
 
             expect(calls.some((call) => call.startsWith('issueView:'))).toBe(false);
-            expect(calls).toContain('metaEdit:88:glm-5.3,enhancement:-:-:-');
-        });
-
-        it('puts an issueless fix lane on the bugs board its type label names', () => {
-            const { port, calls } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                subject: 'fix(audio): repair the dropout',
-                knownProjects: ['Sourdaw Bugs', 'Sourdaw Roadmap'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(calls).toContain('projectList');
-            expect(calls.some((call) => call.startsWith('issueProjects:'))).toBe(false);
-            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:Sourdaw Bugs:-');
-        });
-
-        it('carries the live spelling of a derived board, not the table spelling', () => {
-            const { port, calls } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                subject: 'docs: explain the lane contract',
-                knownProjects: ['SOURDAW ROADMAP'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(calls).toContain('metaEdit:88:glm-5.3,documentation:-:SOURDAW ROADMAP:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3,enhancement:-:-');
         });
 
         it('derives from the frozen existing title on a republish, not the newest subject', () => {
@@ -4829,12 +4532,12 @@ describe('lane publish', () => {
                 existingTitle: 'feat(foo): add knob',
                 existingBody: composePublishBody(undefined, 'feat(foo): add knob', DEFAULT_SUMMARY, TEST_INSTRUCTIONS),
                 subject: 'fix(foo): tighten knob',
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(publishLane(undefined, port)).toBe(41);
 
-            expect(calls).toContain('metaEdit:41:glm-5.3,enhancement:-:-:-');
+            expect(calls).toContain('metaEdit:41:glm-5.3,enhancement:-:-');
             expect(calls.some((call) => call.includes('bug'))).toBe(false);
         });
 
@@ -4845,7 +4548,7 @@ describe('lane publish', () => {
                 existing: 41,
                 existingTitle: 'Knob polishing pass',
                 existingBody: composePublishBody(undefined, 'Knob polishing pass', DEFAULT_SUMMARY, TEST_INSTRUCTIONS),
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             };
             const refused = fakePort(input);
             expect(() => publishLane(undefined, refused.port)).toThrow(/pass --title "<conventional-subject>"/);
@@ -4865,7 +4568,7 @@ describe('lane publish', () => {
                 )
             ).toBe(41);
 
-            expect(calls).toContain('metaEdit:41:glm-5.3:-:-:-');
+            expect(calls).toContain('metaEdit:41:glm-5.3:-:-');
         });
 
         it('refuses a --label that resolves to an authored-by label before any write', () => {
@@ -4926,21 +4629,21 @@ describe('lane publish', () => {
             // name no label holds creates fresh.
             const own = fakePort({
                 repositoryLabels: [{ name: 'glm-5.3', description: 'Authored by glm-5.3' }],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(publishLane(12, own.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
             expect(own.calls).toContain('label:glm-5.3');
-            expect(own.calls).toContain('metaEdit:88:glm-5.3:-:-:-');
+            expect(own.calls).toContain('metaEdit:88:glm-5.3:-:-');
 
             const fresh = fakePort({
                 repositoryLabels: [{ name: 'security', description: 'Something is not working' }],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             expect(publishLane(12, fresh.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
             expect(fresh.calls).toContain('label:glm-5.3');
-            expect(fresh.calls).toContain('metaEdit:88:glm-5.3:-:-:-');
+            expect(fresh.calls).toContain('metaEdit:88:glm-5.3:-:-');
         });
 
         it('refuses an unknown --label before writing anything, naming the live list', () => {
@@ -4963,13 +4666,9 @@ describe('lane publish', () => {
 
         it('unions canonical --label flags with inheritance, deduped, in one edit', () => {
             const { port, calls } = fakePort({
-                issueTracker: {
-                    labels: [{ name: 'bug' }, { name: 'enhancement' }],
-                    milestone: null,
-                    projectItems: [],
-                },
+                issueTracker: { labels: [{ name: 'bug' }, { name: 'enhancement' }] },
                 repositoryLabels: [{ name: 'bug' }, { name: 'enhancement' }, { name: 'security' }],
-                currentMetadata: { labels: [], projectTitles: [] },
+                currentMetadata: { labels: [] },
             });
 
             publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
@@ -4979,18 +4678,14 @@ describe('lane publish', () => {
             expect(calls).toContain('labelList');
             // bug is inherited, enhancement arrives as a case-variant flag and dedupes against the
             // inherited spelling, security comes from the flag: all missing labels in ONE edit.
-            expect(calls).toContain('metaEdit:88:glm-5.3,bug,enhancement,security:-:-:-');
+            expect(calls).toContain('metaEdit:88:glm-5.3,bug,enhancement,security:-:-');
             expect(calls.filter((call) => call.startsWith('metaEdit:'))).toHaveLength(1);
         });
 
         it('issues no metadata edit when the pull request already carries every label', () => {
             const { port, calls } = fakePort({
-                issueTracker: {
-                    labels: [{ name: 'bug' }],
-                    milestone: null,
-                    projectItems: [],
-                },
-                currentMetadata: { labels: ['glm-5.3', 'bug'], projectTitles: [] },
+                issueTracker: { labels: [{ name: 'bug' }] },
+                currentMetadata: { labels: ['glm-5.3', 'bug'] },
             });
 
             expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
@@ -4999,176 +4694,7 @@ describe('lane publish', () => {
             expect(calls.some((call) => call.startsWith('metaEdit:'))).toBe(false);
         });
 
-        it("fails an explicit --project when the owner's projects cannot be listed", () => {
-            const { port, calls } = fakePort({ projectListError: 'cannot verify orchestrator authentication' });
-
-            expect(() =>
-                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
-                    projects: ['Roadmap'],
-                })
-            ).toThrow(/installation tokens cannot access user-owned Projects v2/);
-            expect(calls).toContain('projectList');
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
-        });
-
-        it('skips project inheritance loudly when the operator credential cannot list projects', () => {
-            // Without a usable operator credential the owner's user-owned projects are unreadable,
-            // so the bound issue's own membership cannot be read either. The probe must fire before
-            // the inherited read, not after it, or the publish dies where it should warn.
-            const { port, calls, logs } = fakePort({
-                issueTracker: { milestone: { title: 'v1.2' }, projectItems: [{ title: 'Sourdaw Roadmap' }] },
-                openMilestoneTitles: ['v1.2'],
-                projectListError: 'cannot verify orchestrator authentication',
-                currentMetadata: { labels: [], milestoneTitle: 'v1.0', projectTitles: [] },
-            });
-
-            expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(calls).toContain('projectList');
-            expect(calls.some((call) => call.startsWith('issueProjects:'))).toBe(false);
-            expect(logs).toContain(
-                "cannot list the owner's projects with the verified operator credential " +
-                    "(cannot verify orchestrator authentication); leaving the pull request's project " +
-                    'membership to the operator backfill'
-            );
-            // Label and milestone still asserted, with no --add-project piece: the skip must not
-            // drop the whole metadata assertion.
-            expect(calls).toContain('metaEdit:88:glm-5.3:v1.2:-:-');
-        });
-
-        it('applies no projects and stays quiet when a bound issue reads empty and the list succeeds', () => {
-            const { port, calls, logs } = fakePort({
-                issueTracker: { milestone: null, projectItems: [] },
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
-
-            expect(calls).toContain('projectList');
-            expect(calls).toContain('issueProjects:12');
-            expect(logs.some((line) => line.startsWith("cannot list the owner's projects"))).toBe(false);
-            expect(calls).toContain('metaEdit:88:glm-5.3:-:-:-');
-            // Nothing to add, so the pull request's own membership is never read either.
-            expect(calls.some((call) => call.startsWith('prProjects:'))).toBe(false);
-        });
-
-        it('skips the project-list probe entirely when nothing can name a project', () => {
-            // No issue, no flags, and a subject type that derives neither a label nor a board.
-            const { port, calls } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                subject: 'chore(build): bump the toolchain',
-            });
-
-            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(calls.some((call) => call === 'projectList')).toBe(false);
-            expect(calls.some((call) => call.startsWith('issueView:'))).toBe(false);
-        });
-
-        it("applies a canonical --project on an issueless lane when the owner's projects list", () => {
-            // The flags half of the probe trigger: nothing is inherited on this lane, so the
-            // project piece of the edit can only come from the flag through the probe. If the
-            // probe's guard ignored flags, the edit would carry no project piece at all. The
-            // board this feat subject would derive is in the listing too, so the flag has to
-            // replace it rather than join it.
-            const { port, calls } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                knownProjects: ['Roadmap', 'Sourdaw Roadmap'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            expect(
-                publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
-                    model: 'glm-5.3',
-                    projects: ['ROADMAP'],
-                })
-            ).toBe(88);
-
-            expect(calls).toContain('projectList');
-            expect(calls.some((call) => call.startsWith('issueView:'))).toBe(false);
-            // The default fixture subject is feat(...), so the derived enhancement label rides in
-            // the same single edit as the model label and the canonicalized project.
-            expect(calls).toContain('metaEdit:88:glm-5.3,enhancement:-:Roadmap:-');
-        });
-
-        it("fails an explicit --project on an issueless lane when the owner's projects cannot be listed", () => {
-            const { port, calls } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                projectListError: 'cannot verify orchestrator authentication',
-            });
-
-            expect(() =>
-                publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
-                    model: 'glm-5.3',
-                    projects: ['Roadmap'],
-                })
-            ).toThrow(/installation tokens cannot access user-owned Projects v2.*operator backfill/);
-            expect(calls).toContain('projectList');
-            expect(calls.some((call) => call.startsWith('push:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('create:'))).toBe(false);
-            expect(calls.some((call) => call.startsWith('metaEdit:'))).toBe(false);
-        });
-
-        it("applies inherited projects when the operator credential can list the owner's projects", () => {
-            const { port, calls } = fakePort({
-                issueTracker: { milestone: null, projectItems: [{ title: 'Roadmap' }] },
-                knownProjects: ['Roadmap'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY);
-
-            // The probe proves the credential before the issue's own membership is read through it.
-            expect(calls.indexOf('projectList')).toBeGreaterThanOrEqual(0);
-            expect(calls.indexOf('issueProjects:12')).toBeGreaterThan(calls.indexOf('projectList'));
-            expect(calls).toContain('prProjects:88');
-            expect(calls).toContain('metaEdit:88:glm-5.3:-:Roadmap:-');
-        });
-
-        it('leaves the pull request off every board when its derived project does not exist', () => {
-            const { port, calls, logs } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                subject: 'fix(audio): repair the dropout',
-                knownProjects: ['Sourdaw Roadmap'],
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(logs).toContain(
-                'no project named "Sourdaw Bugs" exists for jcosta33/sourdaw\'s owner; leaving this ' +
-                    "issueless lane's pull request off every board"
-            );
-            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-:-');
-        });
-
-        it('skips the derived project loudly when the operator credential cannot list projects', () => {
-            const { port, calls, logs } = fakePort({
-                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
-                cwd: CLEANUP_LANE,
-                subject: 'fix(audio): repair the dropout',
-                projectListError: 'cannot read stored orchestrator authentication',
-                currentMetadata: { labels: [], projectTitles: [] },
-            });
-
-            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
-
-            expect(calls).toContain('projectList');
-            expect(logs).toContain(
-                "cannot list the owner's projects with the verified operator credential " +
-                    "(cannot read stored orchestrator authentication); leaving the pull request's " +
-                    'project membership to the operator backfill'
-            );
-            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-:-');
-        });
-
-        it('refuses an unknown --milestone or --project before writing anything', () => {
+        it('refuses an unknown --milestone before writing anything', () => {
             const unknownMilestone = fakePort({ openMilestoneTitles: ['v1.2'] });
 
             expect(() =>
@@ -5179,20 +4705,387 @@ describe('lane publish', () => {
             expect(unknownMilestone.calls.some((call) => call.startsWith('push:'))).toBe(false);
             expect(unknownMilestone.calls.some((call) => call.startsWith('create:'))).toBe(false);
             expect(unknownMilestone.calls.some((call) => call.startsWith('label:'))).toBe(false);
+        });
 
-            const unknownProject = fakePort({ knownProjects: ['Roadmap'] });
+        it('makes no project calls without --project on a bound issue, including when the issue has project items', () => {
+            const { port, calls } = fakePort({
+                issueTracker: {
+                    labels: [{ name: 'bug' }],
+                    milestone: null,
+                    projectItems: [{ title: 'Issue Board' }],
+                },
+                knownProjects: ['Issue Board'],
+                currentMetadata: { labels: [] },
+            });
+
+            expect(publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(
+                calls.some(
+                    (call) =>
+                        call === 'projectList' || call.startsWith('prProjects:') || call.startsWith('projectEdit:')
+                )
+            ).toBe(false);
+            expect(calls).toContain('metaEdit:88:glm-5.3,bug:-:-');
+        });
+
+        it('makes no project calls without --project on an issueless lane whose subject could have derived one', () => {
+            const { port, calls } = fakePort({
+                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+                cwd: CLEANUP_LANE,
+                subject: 'fix(ui): urgent regression',
+                knownProjects: ['Sourdaw Bugs'],
+                currentMetadata: { labels: [] },
+            });
+
+            expect(publishLane(undefined, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY)).toBe(88);
+
+            expect(
+                calls.some(
+                    (call) =>
+                        call === 'projectList' || call.startsWith('prProjects:') || call.startsWith('projectEdit:')
+                )
+            ).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:'))).toBe(true);
+        });
+
+        it('resolves explicit --project titles case-insensitively and links only those titles', () => {
+            const { port, calls } = fakePort({
+                issueTracker: { labels: [{ name: 'bug' }], projectItems: [{ title: 'Issue Board' }] },
+                knownProjects: ['Explicit Board', 'Sourdaw Roadmap', 'Issue Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+
+            expect(
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['explicit board', 'EXPLICIT BOARD', 'sourdaw roadmap'],
+                })
+            ).toBe(88);
+
+            expect(calls).toContain('projectList');
+            expect(calls.indexOf('projectList')).toBeLessThan(calls.indexOf('push:agent/12/work'));
+            expect(calls).toContain('prProjects:88');
+            expect(calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board,Sourdaw Roadmap',
+            ]);
+            expect(calls.join('\n')).not.toContain('Issue Board');
+        });
+
+        it('refuses an unknown --project title before any write', () => {
+            const { port, calls } = fakePort({ knownProjects: ['Roadmap'], currentMetadata: { labels: [] } });
 
             expect(() =>
-                publishLane(12, unknownProject.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
                     projects: ['Nope'],
                 })
-            ).toThrow(/--project "Nope" matches no project/);
-            expect(unknownProject.calls.some((call) => call.startsWith('push:'))).toBe(false);
-            expect(unknownProject.calls.some((call) => call.startsWith('label:'))).toBe(false);
+            ).toThrow(/--project "Nope" matches no project in gh project list/);
+
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
+        });
+
+        it('fails an explicit --project before writes when the operator project listing is unavailable', () => {
+            const { port, calls } = fakePort({ currentMetadata: { labels: [] } });
+            port.knownProjectTitles = () => {
+                calls.push('projectList');
+                throw new Error('cannot read stored orchestrator authentication');
+            };
+
+            expect(() =>
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['Roadmap'],
+                })
+            ).toThrow(
+                /cannot list the owner's projects with the verified operator credential \(cannot read stored orchestrator authentication\); an explicit --project link requires that credential/
+            );
+
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
+        });
+
+        it('adds only missing project links and is a no-op when the pull request already carries them', () => {
+            const partial = fakePort({
+                knownProjects: ['Roadmap', 'Sourdaw Bugs'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: ['Roadmap'] },
+            });
+            expect(
+                publishLane(12, partial.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['roadmap', 'sourdaw bugs'],
+                })
+            ).toBe(88);
+            expect(partial.calls).toContain('prProjects:88');
+            expect(partial.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Sourdaw Bugs',
+            ]);
+
+            const complete = fakePort({
+                knownProjects: ['Roadmap'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: ['Roadmap'] },
+            });
+            expect(
+                publishLane(12, complete.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: ['ROADMAP'],
+                })
+            ).toBe(88);
+            expect(complete.calls).toContain('projectList');
+            expect(complete.calls).toContain('prProjects:88');
+            expect(complete.calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(
+                false
+            );
+        });
+
+        it('resolves a closed project title and skips an existing closed-project membership', () => {
+            const title = 'Sourdaw Board (retired)';
+            const existing = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [title] },
+            });
+            expect(
+                publishLane(12, existing.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toBe(88);
+            expect(existing.calls).toContain('projectList');
+            expect(existing.calls).toContain('prProjects:88');
+            expect(existing.calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(
+                false
+            );
+
+            const missing = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            expect(
+                publishLane(12, missing.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toBe(88);
+            expect(missing.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Sourdaw Board (retired)',
+            ]);
+        });
+
+        it('CSV-quotes comma and quote project titles as one gh StringSlice field', () => {
+            const commaTitle = 'Foo, Bar';
+            const quoteTitle = 'The "Big" Board';
+            const commaArgs = addPullRequestProjectsArgs(41, [commaTitle]);
+            const quoteArgs = addPullRequestProjectsArgs(41, [quoteTitle]);
+            const commaAt = commaArgs.indexOf('--add-project');
+            const quoteAt = quoteArgs.indexOf('--add-project');
+            expect(commaAt).toBeGreaterThanOrEqual(0);
+            expect(quoteAt).toBeGreaterThanOrEqual(0);
+            const commaField = commaArgs[commaAt + 1] ?? '';
+            const quoteField = quoteArgs[quoteAt + 1] ?? '';
+            expect(commaField).toBe('"Foo, Bar"');
+            expect(quoteField).toBe('"The ""Big"" Board"');
+            expect(pflagStringSliceFields(commaField)).toEqual([commaTitle]);
+            expect(pflagStringSliceFields(quoteField)).toEqual([quoteTitle]);
+            expect(commaArgs).not.toContain(commaTitle);
+            expect(quoteArgs).not.toContain(quoteTitle);
+            // The Go reader's quoted-CRLF normalization is why resolution refuses CR/LF titles.
+            expect(pflagStringSliceFields('"A\r\nB"')).toEqual(['A\nB']);
+        });
+
+        it('refuses a resolved project title containing CRLF before any PR or metadata write', () => {
+            const title = 'A\r\nB';
+            const { port, calls } = fakePort({
+                knownProjects: [title],
+                currentMetadata: { labels: [] },
+            });
+            expect(() =>
+                publishLane(12, port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                    projects: [title.toLowerCase()],
+                })
+            ).toThrow(/contains a CR or LF line break; refusing a title gh cannot round-trip/);
+            expect(calls).toContain('projectList');
+            expect(calls.some((call) => call.startsWith('push:') || call.startsWith('create:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('label:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('metaEdit:') || call.startsWith('projectEdit:'))).toBe(false);
+        });
+
+        it('never inherits issue membership or derives a project from the subject type', () => {
+            const bound = fakePort({
+                issueTracker: { projectItems: [{ title: 'Issue Board' }] },
+                knownProjects: ['Issue Board', 'Sourdaw Bugs', 'Explicit Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            publishLane(12, bound.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                projects: ['Explicit Board'],
+            });
+            expect(bound.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board',
+            ]);
+            expect(bound.calls.join('\n')).not.toContain('Issue Board');
+            expect(bound.calls.join('\n')).not.toContain('Sourdaw Bugs');
+
+            const issueless = fakePort({
+                trees: [...otherAuthorLanes(), worktree({ path: CLEANUP_LANE, branch: 'agent/cleanup' })],
+                cwd: CLEANUP_LANE,
+                subject: 'fix(ui): urgent regression',
+                knownProjects: ['Sourdaw Bugs', 'Explicit Board'],
+                currentMetadata: { labels: [modelLabelName('glm-5.3')], projectTitles: [] },
+            });
+            publishLane(undefined, issueless.port, undefined, TEST_INSTRUCTIONS, DEFAULT_SUMMARY, undefined, {
+                projects: ['Explicit Board'],
+            });
+            expect(issueless.calls.filter((call) => call.startsWith('projectEdit:'))).toEqual([
+                'projectEdit:88:Explicit Board',
+            ]);
+        });
+
+        it('parses project rows and arguments and canonicalizes against the live listing', () => {
+            expect(projectTitlesFromListing({ projects: [{ title: 'Roadmap' }, { title: 'Bugs' }] })).toEqual([
+                'Roadmap',
+                'Bugs',
+            ]);
+            expect(projectTitlesFromRow({ projectItems: [{ title: 'Roadmap' }, {}, { title: 'Roadmap' }] })).toEqual([
+                'Roadmap',
+            ]);
+            expect(canonicalProjectTitle('ROADMAP', ['Roadmap'])).toBe('Roadmap');
+            expect(() => canonicalProjectTitle('Nope', ['Roadmap'])).toThrow(
+                /--project "Nope" matches no project in gh project list/
+            );
+            const projectList = projectListArgs('jcosta33');
+            expect(projectList).toEqual([
+                'project',
+                'list',
+                '--owner',
+                'jcosta33',
+                '--format',
+                'json',
+                '--limit',
+                '1000',
+                '--closed',
+            ]);
+            expect(Number(projectList[projectList.indexOf('--limit') + 1])).toBeGreaterThan(30);
+            expect(pullRequestProjectItemsArgs(41)).toEqual([
+                'pr',
+                'view',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--json',
+                'projectItems',
+            ]);
+            expect(addPullRequestProjectsArgs(41, ['Sourdaw Bugs', 'Roadmap'])).toEqual([
+                'pr',
+                'edit',
+                '41',
+                '--repo',
+                'jcosta33/sourdaw',
+                '--add-project',
+                'Sourdaw Bugs',
+                '--add-project',
+                'Roadmap',
+            ]);
+        });
+
+        it('uses the operator token for explicit project calls and the App token for the rest', () => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-publish-project-operator-'));
+            try {
+                const log = join(root, 'gh.log');
+                const ghPath = join(root, 'gh');
+                writeFileSync(
+                    ghPath,
+                    [
+                        '#!/usr/bin/env node',
+                        "import { appendFileSync } from 'node:fs';",
+                        'const args = process.argv.slice(2);',
+                        `appendFileSync(${JSON.stringify(log)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                        "if (args[0] === 'project') console.log(JSON.stringify({ projects: [{ title: 'Sourdaw Bugs' }], totalCount: 1 }));",
+                        "else if (args[0] === 'pr' && args[1] === 'view' && args.includes('projectItems')) console.log(JSON.stringify({ projectItems: [] }));",
+                    ].join('\n')
+                );
+                chmodSync(ghPath, 0o700);
+                const app: GhSession = {
+                    configDir: join(root, 'app'),
+                    env: { PATH: process.env.PATH, GH_TOKEN: 'app-token' },
+                    dispose: () => undefined,
+                };
+                let sessions = 0;
+                let disposed = 0;
+                const operator = operatorSessionAccess({}, () => {
+                    sessions += 1;
+                    return {
+                        session: {
+                            configDir: join(root, 'operator'),
+                            env: { PATH: process.env.PATH, GH_TOKEN: 'operator-token' },
+                            dispose: () => {
+                                disposed += 1;
+                            },
+                        },
+                    };
+                });
+                const port = shellPort(app, root, root, { git: 'git', gh: ghPath }, operator);
+
+                expect(port.knownProjectTitles()).toEqual(['Sourdaw Bugs']);
+                expect(port.readPullRequestProjectTitles(88)).toEqual([]);
+                port.applyPullRequestMetadata(88, {
+                    addLabels: ['bug'],
+                    removeLabels: [],
+                    addProjectTitles: ['Sourdaw Bugs'],
+                });
+                operator.dispose();
+
+                expect(sessions).toBe(1);
+                expect(disposed).toBe(1);
+                const entries = readFileSync(log, 'utf8')
+                    .trim()
+                    .split('\n')
+                    .map((line) => parseJson<{ token: string; args: string[] }>(line, 'gh call log line'));
+                expect(entries).toHaveLength(4);
+                const isProjectCall = (entry: { args: string[] }) =>
+                    entry.args[0] === 'project' ||
+                    entry.args.includes('projectItems') ||
+                    entry.args.includes('--add-project');
+                for (const entry of entries.filter(isProjectCall)) {
+                    expect(entry.token).toBe('operator-token');
+                }
+                for (const entry of entries.filter((entry) => !isProjectCall(entry))) {
+                    expect(entry.token).toBe('app-token');
+                }
+            } finally {
+                rmSync(root, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+            }
+        });
+
+        it('opens operatorSessionAccess only on first use and disposes it once', () => {
+            let authCalls = 0;
+            let disposeCalls = 0;
+            const access = operatorSessionAccess({}, () => {
+                authCalls += 1;
+                return {
+                    session: {
+                        configDir: '/tmp/sourdaw-operator',
+                        env: {},
+                        dispose: () => {
+                            disposeCalls += 1;
+                        },
+                    },
+                };
+            });
+
+            access.dispose();
+            expect(authCalls).toBe(0);
+            expect(disposeCalls).toBe(0);
+
+            access.session();
+            access.session();
+            expect(authCalls).toBe(1);
+            expect(disposeCalls).toBe(0);
+
+            access.dispose();
+            expect(disposeCalls).toBe(1);
+            access.dispose();
+            expect(disposeCalls).toBe(1);
         });
 
         it('reports a failed metadata edit as safely re-assertable', () => {
-            const { port, calls } = fakePort({ currentMetadata: { labels: [], projectTitles: [] } });
+            const { port, calls } = fakePort({ currentMetadata: { labels: [] } });
             port.applyPullRequestMetadata = () => {
                 throw new Error('gh: Label does not exist');
             };
@@ -5282,12 +5175,8 @@ describe('push delta authorship gate', { timeout: 20_000 }, () => {
             ensureModelLabel: () => undefined,
             readIssueTrackerMetadata: () => trackerMetadataFromIssueRow({}),
             openMilestoneTitles: () => [],
-            knownProjectTitles: () => {
-                throw new Error('fixture holds no operator credential');
-            },
             knownLabels: () => [],
             readPullRequestMetadata: () => ({ labels: [], fencedAuthorLabels: [] }),
-            readPullRequestProjectTitles: () => [],
             applyPullRequestMetadata: () => undefined,
         };
         return { fixtureRoot, primary, lane, remote, baseSha, port, session };
@@ -6221,12 +6110,8 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
                 ensureModelLabel: () => undefined,
                 readIssueTrackerMetadata: () => trackerMetadataFromIssueRow({}),
                 openMilestoneTitles: () => [],
-                knownProjectTitles: () => {
-                    throw new Error('no op');
-                },
                 knownLabels: () => [],
                 readPullRequestMetadata: () => ({ labels: [], fencedAuthorLabels: [] }),
-                readPullRequestProjectTitles: () => [],
                 applyPullRequestMetadata: () => undefined,
             };
 
@@ -6345,6 +6230,55 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
         }
     });
 
+    it('fetches baseSha via fetchPublishBaseSha without auto-following an annotated tag into the shared object store', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-publish-base-no-tags-'));
+        const primary = join(fixtureRoot, 'primary');
+        const writer = join(fixtureRoot, 'writer');
+        const remote = join(fixtureRoot, 'remote.git');
+        const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+
+        try {
+            execFileSync(systemGit, ['init', '--bare', remote], {
+                cwd: fixtureRoot,
+                env: fixtureGitEnv(),
+                encoding: 'utf8',
+            });
+            fixtureGit(fixtureRoot, ['clone', remote, writer]);
+            fixtureGit(writer, ['config', 'user.name', 'Fixture']);
+            fixtureGit(writer, ['config', 'user.email', 'fixture@example.com']);
+            fixtureGit(writer, ['checkout', '-b', 'main']);
+            writeFileSync(join(writer, 'base.txt'), 'base\n');
+            fixtureGit(writer, ['add', 'base.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: base']);
+            fixtureGit(writer, ['push', '-u', 'origin', 'main']);
+            fixtureGit(fixtureRoot, ['clone', remote, primary]);
+
+            writeFileSync(join(writer, 'm2.txt'), 'm2\n');
+            fixtureGit(writer, ['add', 'm2.txt']);
+            fixtureGit(writer, ['commit', '--no-gpg-sign', '-m', 'chore: m2']);
+            const m2 = fixtureGit(writer, ['rev-parse', 'HEAD']);
+            fixtureGit(writer, ['tag', '-a', 'v-m2', '-m', 'annotated m2']);
+            const tagSha = fixtureGit(writer, ['rev-parse', 'refs/tags/v-m2']);
+            fixtureGit(writer, ['push', 'origin', 'main', 'refs/tags/v-m2']);
+
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', m2], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+
+            const hook = fetchHookGit(fixtureRoot, remote);
+            expect(fetchPublishBaseSha(hook.wrapper, primary, fixtureGitEnv())).toBe(m2);
+            expect(fixtureGit(primary, ['for-each-ref', 'refs/tags'])).toBe('');
+            expect(
+                spawnSync(systemGit, ['cat-file', '-e', tagSha], { cwd: primary, env: fixtureGitEnv() }).status
+            ).not.toBe(0);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        }
+    });
+
     it('changed-ref refusal when remote refs/heads/main advances after mint while primary refs/remotes/origin/main stays pinned', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-concurrent-3-'));
         const primary = join(fixtureRoot, 'primary');
@@ -6394,12 +6328,8 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
                 ensureModelLabel: () => undefined,
                 readIssueTrackerMetadata: () => trackerMetadataFromIssueRow({}),
                 openMilestoneTitles: () => [],
-                knownProjectTitles: () => {
-                    throw new Error('no op');
-                },
                 knownLabels: () => [],
                 readPullRequestMetadata: () => ({ labels: [], fencedAuthorLabels: [] }),
-                readPullRequestProjectTitles: () => [],
                 applyPullRequestMetadata: () => undefined,
             };
 
@@ -6422,4 +6352,450 @@ describe('isolated baseSha fetch under concurrent tracking-ref writers', { timeo
             rmSync(fixtureRoot, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
         }
     });
+});
+
+describe('draft-to-ready transition (--ready)', () => {
+    const READY_HEAD = 'a'.repeat(40);
+    const READY_OTHER = 'b'.repeat(40);
+    const READY_BASE = 'c'.repeat(40);
+    const READY_PR_ID = 'PR_kwDO5491Draft';
+
+    function readinessRow(overrides: Partial<BranchPullRequestReadiness> = {}): BranchPullRequestReadiness {
+        return {
+            number: 77,
+            id: READY_PR_ID,
+            state: 'open',
+            merged: false,
+            isDraft: true,
+            authorNodeId: AUTHOR_BOT_NODE_ID,
+            authorType: 'Bot',
+            authorLogin: 'hplovecraft208[bot]',
+            headRefName: 'agent/12/work',
+            headSha: READY_HEAD,
+            baseRefName: 'main',
+            ...overrides,
+        };
+    }
+
+    function readyPort(
+        input: FakeInput & {
+            rows?: BranchPullRequestReadiness[];
+            marked?: MarkedPullRequestReady;
+        } = {}
+    ) {
+        const base = fakePort({
+            headSha: READY_HEAD,
+            baseSha: READY_BASE,
+            remoteRead: { kind: 'present', sha: READY_HEAD },
+            authorModel: null,
+            ...input,
+        });
+        base.port.readBranchPullRequests = (branch) => {
+            base.calls.push(`readBranchPrs:${branch}`);
+            return input.rows ?? [readinessRow()];
+        };
+        base.port.markPullRequestReady = (pullRequestId, number) => {
+            base.calls.push(`markReady:${pullRequestId}:${number}`);
+            return (
+                input.marked ?? {
+                    id: pullRequestId,
+                    number,
+                    state: 'OPEN',
+                    isDraft: false,
+                    headRefName: 'agent/12/work',
+                    headRefOid: READY_HEAD,
+                    baseRefName: 'main',
+                }
+            );
+        };
+        return base;
+    }
+
+    it('parses --ready exclusively and documents it in --help', async () => {
+        expect(parsePublishLaneArgs(['12', '--ready'])).toEqual({ issue: 12, ready: true, help: false });
+        expect(parsePublishLaneArgs(['--lane', CLEANUP_LANE, '--ready'])).toEqual({
+            lanePath: CLEANUP_LANE,
+            ready: true,
+            help: false,
+        });
+        expect(() => parsePublishLaneArgs(['12', '--ready', '--ready'])).toThrow(/usage/);
+        for (const forbidden of [
+            ['--relates'],
+            ['--title', 'fix(a): b'],
+            ['--summary', 'text'],
+            ['--test', 'steps'],
+            ['--model', 'glm-5.3'],
+            ['--milestone', 'v1.0'],
+            ['--project', 'Roadmap'],
+            ['--label', 'bug'],
+        ]) {
+            expect(() => parsePublishLaneArgs(['12', '--ready', ...forbidden])).toThrow(
+                /--ready cannot be combined with body, title, or metadata flags/
+            );
+        }
+        expect(() => parsePublishLaneArgs(['--adopt-pr', '12', '--ready'])).toThrow(/usage/);
+
+        const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+        try {
+            await expect(runPublishLaneCli(['--help'])).resolves.toBe(0);
+            expect(log.mock.calls.flat().join('\n')).toContain(
+                'pnpm lane:publish <issue-number | --lane <absolute-path>> --ready'
+            );
+        } finally {
+            log.mockRestore();
+        }
+    });
+
+    it('marks an owned draft PR ready with zero push or metadata writes even without an author model', () => {
+        const f = readyPort({ behind: 5, ahead: 1 });
+        expect(readyLanePullRequest(12, f.port)).toBe(77);
+        expect(f.calls.filter((call) => call.startsWith('markReady:'))).toEqual([`markReady:${READY_PR_ID}:77`]);
+        for (const forbiddenPrefix of [
+            'push:',
+            'create:',
+            'edit:',
+            'label:',
+            'metaEdit:',
+            'projectEdit:',
+            'saveModel:',
+            'issueView:',
+            'projectList',
+            'prProjects:',
+        ]) {
+            expect(f.calls.some((call) => call.startsWith(forbiddenPrefix))).toBe(false);
+        }
+    });
+
+    it('replays idempotently with zero mutations when the PR is already ready', () => {
+        const f = readyPort({ rows: [readinessRow({ isDraft: false })] });
+        expect(readyLanePullRequest(12, f.port)).toBe(77);
+        expect(f.calls.some((call) => call.startsWith('markReady:'))).toBe(false);
+        expect(f.calls.some((call) => call.startsWith('push:'))).toBe(false);
+        expect(f.calls.some((call) => call.startsWith('edit:'))).toBe(false);
+        expect(f.logs).toContain(`pull request #77 is already ready for review at ${READY_HEAD}`);
+    });
+
+    it('verifies stacked draft parent base and legacy lane ownership', () => {
+        const stacked = readyPort({
+            rows: [readinessRow({ baseRefName: 'feat/parent' })],
+            marked: {
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: 'agent/12/work',
+                headRefOid: READY_HEAD,
+                baseRefName: 'feat/parent',
+            },
+        });
+        stacked.port.stackBase = () => ({
+            branch: 'feat/parent',
+            head: READY_BASE,
+            parentNumber: 11,
+            parentState: 'OPEN',
+            parentHead: READY_BASE,
+        });
+        expect(readyLanePullRequest(12, stacked.port)).toBe(77);
+
+        const legacyTree = worktree({ path: LEGACY_LANE, branch: LEGACY_BRANCH });
+        const legacy = readyPort({
+            trees: [worktree({ path: PRIMARY_ROOT, branch: 'main', locked: false }), legacyTree],
+            cwd: LEGACY_LANE,
+            existing: 77,
+            rows: [readinessRow({ headRefName: LEGACY_BRANCH })],
+            marked: {
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: LEGACY_BRANCH,
+                headRefOid: READY_HEAD,
+                baseRefName: 'main',
+            },
+        });
+        legacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
+        expect(readyLanePullRequest(undefined, legacy.port)).toBe(77);
+
+        const foreignLegacy = readyPort({
+            trees: [worktree({ path: PRIMARY_ROOT, branch: 'main', locked: false }), legacyTree],
+            cwd: LEGACY_LANE,
+            existing: 77,
+            rows: [readinessRow({ headRefName: LEGACY_BRANCH, authorNodeId: 'BOT_foreign', authorLogin: 'other' })],
+        });
+        foreignLegacy.port.adoptionRecord = () => {
+            throw new Error('invalid adopted branch');
+        };
+        expect(() => readyLanePullRequest(undefined, foreignLegacy.port)).toThrow(/other \(Bot:BOT_foreign\)/);
+    });
+
+    it('refuses authorization drift, missing ports, and unsafe lane states', () => {
+        const missing = fakePort({ headSha: READY_HEAD, baseSha: READY_BASE });
+        expect(() => readyLanePullRequest(12, missing.port)).toThrow(/requires branch pull-request read/);
+
+        const mismatchedLane = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedLane.port, {
+                lanePath: CLEANUP_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_HEAD,
+                baseSha: READY_BASE,
+            })
+        ).toThrow(/publishing lane changed/);
+
+        const mismatchedHead = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedHead.port, {
+                lanePath: ISSUE_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_OTHER,
+                baseSha: READY_BASE,
+            })
+        ).toThrow(/HEAD changed/);
+
+        const mismatchedBase = readyPort();
+        expect(() =>
+            readyLanePullRequest(12, mismatchedBase.port, {
+                lanePath: ISSUE_LANE,
+                branch: 'agent/12/work',
+                legacy: false,
+                permissionClass: 'ordinary',
+                headSha: READY_HEAD,
+                baseSha: READY_OTHER,
+            })
+        ).toThrow(/origin\/main changed/);
+    });
+
+    it('wires shellPort REST and GraphQL readiness commands through the author GH_TOKEN', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-shell-ready-'));
+        const ghLog = join(root, 'gh-calls.jsonl');
+        const graphqlErrorFile = join(root, 'graphql-error');
+        const fakeGh = join(root, 'gh');
+        const session = createGhSession('ghs_author_token', { PATH: process.env.PATH });
+        try {
+            writeFileSync(
+                fakeGh,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, existsSync } from 'node:fs';",
+                    'const args = process.argv.slice(2);',
+                    `appendFileSync(${JSON.stringify(ghLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    "if (args[0] === 'api' && args[1] === '--paginate') {",
+                    `    console.log(JSON.stringify([[{ number: 77, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: true, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'agent/12/work', sha: ${JSON.stringify(READY_HEAD)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
+                    "} else if (args[0] === 'api' && args[1] === 'graphql') {",
+                    `    const payload = { data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 77, state: 'OPEN', isDraft: false, headRefName: 'agent/12/work', headRefOid: ${JSON.stringify(READY_HEAD)}, baseRefName: 'main' } } } };`,
+                    `    if (existsSync(${JSON.stringify(graphqlErrorFile)})) { payload.errors = [{ message: 'boom' }]; }`,
+                    '    console.log(JSON.stringify(payload));',
+                    '} else { process.exit(1); }',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(fakeGh, 0o700);
+            const port = shellPort(session, root, root, { git: 'git', gh: fakeGh });
+            expect(port.readBranchPullRequests?.('agent/12/work')).toEqual([readinessRow()]);
+            expect(port.markPullRequestReady?.(READY_PR_ID, 77)).toEqual({
+                id: READY_PR_ID,
+                number: 77,
+                state: 'OPEN',
+                isDraft: false,
+                headRefName: 'agent/12/work',
+                headRefOid: READY_HEAD,
+                baseRefName: 'main',
+            });
+            const calls: unknown[] = readFileSync(ghLog, 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+            expect(calls[0]).toEqual({
+                token: 'ghs_author_token',
+                args: [
+                    'api',
+                    '--paginate',
+                    '--slurp',
+                    `repos/jcosta33/sourdaw/pulls?state=all&head=${encodeURIComponent('jcosta33:agent/12/work')}&per_page=100`,
+                ],
+            });
+            expect(calls[1]).toEqual({
+                token: 'ghs_author_token',
+                args: [
+                    'api',
+                    'graphql',
+                    '-f',
+                    `query=${MARK_PULL_REQUEST_READY_MUTATION}`,
+                    '-f',
+                    `pullRequestId=${READY_PR_ID}`,
+                ],
+            });
+            writeFileSync(graphqlErrorFile, '1');
+            expect(() => port.markPullRequestReady?.(READY_PR_ID, 77)).toThrow(/invalid GraphQL envelope/);
+        } finally {
+            session.dispose();
+            rmSync(root, { recursive: true, force: true });
+        }
+    });
+
+    it('runs end-to-end through the trusted launcher and replays idempotently without pushing', () => {
+        const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-ready-launcher-'));
+        const primary = join(fixtureRoot, 'primary');
+        const authorizedLane = join(fixtureRoot, 'authorized-lane');
+        const bin = join(fixtureRoot, 'bin');
+        const pushLog = join(fixtureRoot, 'push.log');
+        const prWriteLog = join(fixtureRoot, 'pr-write.log');
+        const readyLog = join(fixtureRoot, 'ready.log');
+        const ghCallsLog = join(fixtureRoot, 'gh-calls.jsonl');
+        const stateFile = join(fixtureRoot, 'draft-state.json');
+        try {
+            initializeRepository(primary);
+            mkdirSync(join(primary, 'scripts'), { recursive: true });
+            for (const path of trustedDependencyPaths('lane:publish')) {
+                const fixtureSource = readFileSync(join(import.meta.dirname, '../..', path), 'utf8');
+                let fetchFixture = '';
+                if (path === 'scripts/githubAppIdentity.ts') {
+                    fetchFixture =
+                        '\nglobalThis.fetch = async (url, init = {}) => {\n' +
+                        "  if (String(url).endsWith('/access_tokens')) { const body = JSON.parse(String(init.body)); return new Response(JSON.stringify({ token: 'ghs_minted', permissions: body.permissions }), { status: 201 }); }\n" +
+                        "  if (String(url).endsWith('/app')) return new Response(JSON.stringify({ slug: 'renamed-author' }), { status: 200 });\n" +
+                        "  if (String(url).includes('/users/')) return new Response(JSON.stringify({ login: 'renamed-author[bot]', node_id: 'BOT_kgDOEv71mA', type: 'Bot' }), { status: 200 });\n" +
+                        "  return new Response('{}', { status: 404 });\n" +
+                        '};\n';
+                }
+                writeFileSync(join(primary, path), fixtureSource + fetchFixture);
+            }
+            writeLocalLauncher(
+                join(primary, 'scripts', 'trustedGithubWriteBootstrap.ts'),
+                launcherFixtureOrigin(primary)
+            );
+            writeFileSync(
+                join(primary, 'package.json'),
+                JSON.stringify({
+                    type: 'module',
+                    private: true,
+                    scripts: { 'lane:publish': 'node scripts/trustedGithubWriteBootstrap.ts lane:publish' },
+                })
+            );
+            fixtureGit(primary, ['add', '.']);
+            fixtureGit(primary, ['commit', '--no-gpg-sign', '-m', 'test: trusted ready']);
+            fixtureGit(primary, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
+            publishLauncherOrigin((args) => fixtureGit(primary, args), launcherFixtureOrigin(primary));
+            const fixtureBase = fixtureGit(primary, ['rev-parse', 'HEAD']);
+            const authorizedHead = addLockedLane(primary, authorizedLane, 'fix/12/ready-lane', 'ready.txt');
+            const { privateKey } = generateKeyPairSync('rsa', {
+                modulusLength: 2048,
+                privateKeyEncoding: { type: 'pkcs8', format: 'pem' },
+                publicKeyEncoding: { type: 'spki', format: 'pem' },
+            });
+            writeFileSync(
+                join(primary, '.env.sourdaw-author'),
+                'SOURDAW_GITHUB_APP_ID=1\n' +
+                    'SOURDAW_GITHUB_APP_INSTALLATION_ID=1\n' +
+                    `SOURDAW_GITHUB_APP_PRIVATE_KEY="${privateKey.replaceAll('\n', '\\n')}"\n`
+            );
+            writeFileSync(stateFile, JSON.stringify({ draft: true }));
+
+            mkdirSync(bin);
+            const systemGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const gitWrapper = join(bin, 'git');
+            writeFileSync(
+                gitWrapper,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, writeFileSync } from 'node:fs';",
+                    "import { join } from 'node:path';",
+                    "import { spawnSync } from 'node:child_process';",
+                    'const args = process.argv.slice(2);',
+                    `const launcherOrigin = args.includes(${JSON.stringify(pathToFileURL(launcherFixtureOrigin(primary)).href)});`,
+                    "if (args.includes('fetch') && !launcherOrigin) {",
+                    "    const gitDirArg = args.find((arg) => arg.startsWith('--git-dir='));",
+                    `    if (gitDirArg) writeFileSync(join(gitDirArg.slice('--git-dir='.length), 'FETCH_HEAD'), ${JSON.stringify(`${fixtureBase}\t\tbranch 'main' of https://github.com/jcosta33/sourdaw.git\n`)});`,
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('ls-remote') && !launcherOrigin) {",
+                    `    console.log(${JSON.stringify(`${authorizedHead}\trefs/heads/fix/12/ready-lane`)});`,
+                    '    process.exit(0);',
+                    '}',
+                    "if (args.includes('push')) {",
+                    `    appendFileSync(${JSON.stringify(pushLog)}, args.join(' ') + '\\n');`,
+                    '    process.exit(1);',
+                    '}',
+                    `const result = spawnSync(${JSON.stringify(systemGit)}, args, { stdio: ['inherit', 'inherit', 'pipe'], env: process.env });`,
+                    'if (result.stderr) process.stderr.write(result.stderr);',
+                    'process.exit(result.status ?? 1);',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(gitWrapper, 0o700);
+            const ghWrapper = join(bin, 'gh');
+            writeFileSync(
+                ghWrapper,
+                [
+                    '#!/usr/bin/env node',
+                    "import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';",
+                    'const args = process.argv.slice(2);',
+                    "if (args[0] === 'repo') console.log('jcosta33/sourdaw');",
+                    "else if (args[0] === 'api' && args[1] === '--paginate') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    `    const state = JSON.parse(readFileSync(${JSON.stringify(stateFile)}, 'utf8'));`,
+                    `    console.log(JSON.stringify([[{ number: 91, node_id: ${JSON.stringify(READY_PR_ID)}, state: 'open', draft: state.draft, merged_at: null, user: { node_id: ${JSON.stringify(AUTHOR_BOT_NODE_ID)}, type: 'Bot', login: 'hplovecraft208[bot]' }, head: { ref: 'fix/12/ready-lane', sha: ${JSON.stringify(authorizedHead)}, repo: { full_name: 'jcosta33/sourdaw' } }, base: { ref: 'main', repo: { full_name: 'jcosta33/sourdaw' } } }]]));`,
+                    "} else if (args[0] === 'api' && args[1] === 'graphql') {",
+                    `    appendFileSync(${JSON.stringify(ghCallsLog)}, JSON.stringify({ token: process.env.GH_TOKEN, args }) + '\\n');`,
+                    `    appendFileSync(${JSON.stringify(readyLog)}, JSON.stringify(args) + '\\n');`,
+                    `    writeFileSync(${JSON.stringify(stateFile)}, JSON.stringify({ draft: false }));`,
+                    `    console.log(JSON.stringify({ data: { markPullRequestReadyForReview: { pullRequest: { id: ${JSON.stringify(READY_PR_ID)}, number: 91, state: 'OPEN', isDraft: false, headRefName: 'fix/12/ready-lane', headRefOid: ${JSON.stringify(authorizedHead)}, baseRefName: 'main' } } } }));`,
+                    "} else if (args[0] === 'pr' && (args[1] === 'create' || args[1] === 'edit')) {",
+                    `    appendFileSync(${JSON.stringify(prWriteLog)}, args.join(' ') + '\\n');`,
+                    '    process.exit(1);',
+                    '} else { process.exit(1); }',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(ghWrapper, 0o700);
+            const launcherEnv = { ...process.env, PATH: `${bin}:${process.env.PATH ?? ''}` };
+
+            const first = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
+            expect(first).toContain('pull request #91 marked ready for review');
+            expect(first.trim().split('\n').at(-1)).toBe('91');
+            expect(existsSync(pushLog)).toBe(false);
+            expect(existsSync(prWriteLog)).toBe(false);
+            expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
+
+            const replay = runTrustedLanePublish(primary, ['12', '--ready'], launcherEnv);
+            expect(replay).toContain('pull request #91 is already ready for review');
+            expect(replay.trim().split('\n').at(-1)).toBe('91');
+            expect(existsSync(pushLog)).toBe(false);
+            expect(existsSync(prWriteLog)).toBe(false);
+            expect(readFileSync(readyLog, 'utf8').trim().split('\n')).toHaveLength(1);
+            const ghCalls: unknown[] = readFileSync(ghCallsLog, 'utf8')
+                .trim()
+                .split('\n')
+                .map((line) => JSON.parse(line));
+            const restArgs = [
+                'api',
+                '--paginate',
+                '--slurp',
+                'repos/jcosta33/sourdaw/pulls?state=all&head=jcosta33%3Afix%2F12%2Fready-lane&per_page=100',
+            ];
+            expect(ghCalls).toEqual([
+                { token: 'ghs_minted', args: restArgs },
+                {
+                    token: 'ghs_minted',
+                    args: [
+                        'api',
+                        'graphql',
+                        '-f',
+                        `query=${MARK_PULL_REQUEST_READY_MUTATION}`,
+                        '-f',
+                        `pullRequestId=${READY_PR_ID}`,
+                    ],
+                },
+                { token: 'ghs_minted', args: restArgs },
+            ]);
+        } finally {
+            rmSync(fixtureRoot, { recursive: true, force: true });
+        }
+    }, 60_000);
 });

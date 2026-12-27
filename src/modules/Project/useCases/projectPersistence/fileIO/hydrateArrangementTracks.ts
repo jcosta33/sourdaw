@@ -1,3 +1,5 @@
+import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { settleFreezingSnapshot } from '#/utils/settleFreezingSnapshot';
 import { breakTrackParentCycles } from '#/utils/trackParentCycles';
 
@@ -34,7 +36,7 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
             audioTimeFields.audioLoopPassOriginBeat = clip.audioLoopPassOriginBeat;
         }
     }
-    return {
+    const hydrated: ProjectClip = {
         id: clip.id,
         trackId: clip.trackId,
         name: clip.name,
@@ -69,6 +71,14 @@ function hydrateClip(clip: SerializedProjectClip): ProjectClip {
         overrides: clip.overrides,
         kneadState: clip.kneadState,
     };
+    if (clip.skipMicroFadeIn === true) {
+        hydrated.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        hydrated.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, hydrated);
+    return hydrated;
 }
 
 function hydrateAlternative(alternative: SerializedProjectTrackAlternative): ProjectTrackAlternative {
@@ -93,47 +103,80 @@ function settleSavedFreeze(
     });
 }
 
+function finalizeHydratedTrack(hydrated: ProjectTrack, requestedGain: number | undefined): ProjectTrack {
+    if (hydrated.kind !== 'vca') {
+        return hydrated;
+    }
+    return {
+        ...hydrated,
+        armed: false,
+        gain: requestedGain ?? 1.0,
+        pan: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        frozenBufferId: undefined,
+        freezeState: { status: 'unfrozen' },
+        inputId: null,
+        outputId: '',
+        soloSafe: false,
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        alternatives: hydrated.alternatives.map((alternative) => ({
+            id: alternative.id,
+            name: alternative.name,
+            clips: [],
+        })),
+    };
+}
+
 function hydrateTrack(track: HydratableProjectTrack): ProjectTrack {
     const defaultAlternativeId = `${track.id}-alt-default`;
     const alternatives = track.alternatives?.map(hydrateAlternative) ?? [
         { id: defaultAlternativeId, name: 'Alternative 1', clips: [] },
     ];
-    return {
-        id: track.id,
-        name: track.name,
-        kind: track.kind,
-        muted: track.muted ?? false,
-        soloed: track.soloed ?? false,
-        armed: track.armed ?? false,
-        gain: track.gain ?? 0.8,
-        pan: track.pan ?? 0,
-        color: track.color ?? '',
-        clips: track.clips.map(hydrateClip),
-        devices: track.devices ?? [],
-        sends: track.sends ?? [],
-        midiFx: track.midiFx ?? [],
-        ...settleSavedFreeze(track),
-        parentId: track.parentId ?? null,
-        collapsed: track.collapsed ?? false,
-        inputMonitoring: track.inputMonitoring ?? 'auto',
-        hidden: track.hidden ?? false,
-        disabled: track.disabled ?? false,
-        height: track.height || 80,
-        outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
-        automationMode: track.automationMode ?? 'read',
-        groupId: track.groupId ?? null,
-        soloSafe: track.soloSafe ?? track.kind === 'bus',
-        notes: track.notes ?? '',
-        inputId: track.inputId ?? null,
-        activeAlternativeId: track.activeAlternativeId ?? alternatives[0]?.id ?? defaultAlternativeId,
-        alternatives,
-        vcaGroupId: track.vcaGroupId ?? null,
-        midiOutputTrackId: track.midiOutputTrackId ?? null,
-        followChordTrack: track.followChordTrack ?? false,
-        showVariationLanes: track.showVariationLanes,
-    };
+    return finalizeHydratedTrack(
+        {
+            id: track.id,
+            name: track.name,
+            kind: track.kind,
+            muted: track.muted ?? false,
+            soloed: track.soloed ?? false,
+            armed: track.armed ?? false,
+            gain: track.gain ?? 0.8,
+            pan: track.pan ?? 0,
+            color: track.color ?? '',
+            clips: track.clips.map(hydrateClip),
+            devices: track.devices ?? [],
+            sends: track.sends ?? [],
+            midiFx: track.midiFx ?? [],
+            ...settleSavedFreeze(track),
+            parentId: track.parentId ?? null,
+            collapsed: track.collapsed ?? false,
+            inputMonitoring: track.inputMonitoring ?? 'auto',
+            hidden: track.hidden ?? false,
+            disabled: track.disabled ?? false,
+            height: track.height || 80,
+            outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
+            automationMode: track.automationMode ?? 'read',
+            groupId: track.groupId ?? null,
+            soloSafe: track.soloSafe ?? track.kind === 'bus',
+            notes: track.notes ?? '',
+            inputId: track.inputId ?? null,
+            activeAlternativeId: track.activeAlternativeId ?? alternatives[0]?.id ?? defaultAlternativeId,
+            alternatives,
+            vcaGroupId: track.vcaGroupId ?? null,
+            midiOutputTrackId: track.midiOutputTrackId ?? null,
+            followChordTrack: track.followChordTrack ?? false,
+            showVariationLanes: track.showVariationLanes,
+        },
+        track.gain
+    );
 }
 
 export function hydrateArrangementTracks(tracks: readonly HydratableProjectTrack[]): ProjectTrack[] {
-    return breakTrackParentCycles(tracks.map(hydrateTrack));
+    return breakTrackParentCycles(deduplicateTrackIds(tracks.map(hydrateTrack)));
 }

@@ -1,5 +1,8 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
+import { reconcileRoutingAfterRemoval } from '../../services/reconcileRoutingAfterRemoval';
+import { projectTrackRoutingAction, type TrackRoutingAction } from '../projectTrackRoutingAction';
+
 import { hasUnprojectedAudioSourceWrite } from './hasUnprojectedAudioSourceWrite';
 import { movesLiveCapturedClipState } from './movesLiveCapturedClipState';
 import { projectClipFieldEdit } from './projectClipFieldEdit';
@@ -10,6 +13,7 @@ import { projectRelinkAudioSourceTracks } from './projectRelinkAudioSourceTracks
 import { projectRemoval } from './projectRemoval';
 import { projectSplitReplay } from './projectSplitReplay';
 import { projectTempoAction } from './projectTempoAction';
+import { projectTrackRestore } from './projectTrackRestore';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
 import { tracksWithProjectedClips } from './tracksWithProjectedClips';
 
@@ -49,6 +53,66 @@ function projectDiscard(
     };
 }
 
+function projectTrackRouting(action: TrackRoutingAction, state: ShiftedOwnerState): ShiftedOwnerState {
+    if (!state.tracks) {
+        return state;
+    }
+    const track = state.tracks.find((candidate) => candidate.id === action.payload.trackId);
+    if (!track) {
+        return state;
+    }
+    const projected = structuredClone(track);
+    projectTrackRoutingAction(action, projected);
+    return {
+        ...state,
+        tracks: state.tracks.map((candidate) => (candidate.id === track.id ? projected : candidate)),
+    };
+}
+
+function filterRemovedTrackRows(
+    state: ShiftedOwnerState,
+    trackId: string
+): Pick<ShiftedOwnerState, 'clips' | 'lanes' | 'takeLanes'> {
+    return {
+        clips: state.clips.filter((owner) => owner.owningTrackId !== trackId),
+        lanes: state.lanes.filter((lane) => lane.trackId !== trackId),
+        takeLanes: state.takeLanes.filter((lane) => lane.trackId !== trackId),
+    };
+}
+
+function hasRowsForTrack(state: ShiftedOwnerState, trackId: string): boolean {
+    return (
+        state.clips.some((owner) => owner.owningTrackId === trackId) ||
+        state.lanes.some((lane) => lane.trackId === trackId) ||
+        state.takeLanes.some((lane) => lane.trackId === trackId)
+    );
+}
+
+function projectTrackRemoval(action: ActionOf<'removeTrack'>, state: ShiftedOwnerState): ShiftedOwnerState {
+    const trackId = action.payload.trackId;
+    if (!state.tracks) {
+        if (!hasRowsForTrack(state, trackId)) {
+            return state;
+        }
+        return { ...state, ...filterRemovedTrackRows(state, trackId) };
+    }
+    const removedTrack = state.tracks.find((track) => track.id === trackId);
+    if (!removedTrack) {
+        return state;
+    }
+    const remainingTracks = state.tracks.filter((track) => track.id !== trackId).map((track) => structuredClone(track));
+    const reconciled = reconcileRoutingAfterRemoval({
+        removedTrackId: trackId,
+        removedOutputId: removedTrack.outputId,
+        remainingTracks,
+    });
+    return {
+        ...state,
+        tracks: reconciled.tracks,
+        ...filterRemovedTrackRows(state, trackId),
+    };
+}
+
 // Every action type states how the prefix projects it: a new action does not compile until it does.
 const projectClipActionByActionType: {
     readonly [Type in AppActionType]: (
@@ -60,9 +124,9 @@ const projectClipActionByActionType: {
     importStemSet: keepState,
     discardImportedStemSet: keepState,
     addTrack: keepState,
-    removeTrack: keepState,
+    removeTrack: projectTrackRemoval,
     discardCreatedTrack: keepState,
-    restoreTrack: keepState,
+    restoreTrack: projectTrackRestore,
     restoreClip: projectClipRestore,
     discardDuplicatedClip: projectDiscard,
     removeAllTracks: keepState,
@@ -147,7 +211,7 @@ const projectClipActionByActionType: {
     setProofPatchSelection: keepState,
     createBus: keepState,
     createFolder: keepState,
-    setSend: keepState,
+    setSend: projectTrackRouting,
     setWorkspaceMode: keepState,
     openPreferencesDialog: keepState,
     openMixer: keepState,
@@ -233,7 +297,7 @@ const projectClipActionByActionType: {
     nudgeClip: projectClipFieldEdit,
     crossfadeClips: keepState,
     restoreCrossfadeClips: keepState,
-    setClipGain: keepState,
+    setClipGain: projectClipFieldEdit,
     setClipColor: projectClipFieldEdit,
     lockClip: projectClipFieldEdit,
     consolidateSelection: keepState,
@@ -251,9 +315,9 @@ const projectClipActionByActionType: {
     zoomTracksVertical: keepState,
     addTimeSignatureChange: keepState,
     removeTimeSignatureChange: keepState,
-    setTrackOutput: keepState,
-    addSend: keepState,
-    removeSend: keepState,
+    setTrackOutput: projectTrackRouting,
+    addSend: projectTrackRouting,
+    removeSend: projectTrackRouting,
     removeAutomationPoint: keepState,
     setAutomationMode: keepState,
     hideTrack: keepState,
@@ -346,12 +410,9 @@ const projectClipActionByActionType: {
     createProjectFromTemplate: keepState,
     setProductionBrief: keepState,
     repairProjectData: keepState,
-    createVcaGroup: keepState,
-    assignToVca: keepState,
-    removeFromVca: keepState,
-    setVcaGain: keepState,
-    restoreLegacyVcaState: keepState,
+    setProjectTuning: keepState,
     setMidiOutput: keepState,
+    setTrackVca: keepState,
     clearMidiOutput: keepState,
     restoreMidiOutput: keepState,
     addNotes: keepState,

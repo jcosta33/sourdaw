@@ -66,8 +66,9 @@ describe('Arrangement Detect owns async admission and notification', () => {
         expect(mocks.notice).not.toHaveBeenCalled();
         expect(mocks.detect).toHaveBeenCalledWith('clip-1', sensitivity ?? 0.82, undefined, expect.any(Function));
         fail?.({ status: 'failed', code: 'analysis-failed' });
-        expect(await result).toEqual({ status: 'conflict', reason: 'Transient detection failed: analysis-failed' });
-        expect(mocks.notice).toHaveBeenCalledWith('Transient detection failed: analysis-failed', 'error');
+        const sentence = "Transient detection can't finish: the audio analysis failed. Try again.";
+        expect(await result).toEqual({ status: 'conflict', reason: sentence });
+        expect(mocks.notice).toHaveBeenCalledExactlyOnceWith(sentence, 'error');
         expect(handleDetectTransients.undoable).toBe(true);
     });
 });
@@ -380,6 +381,65 @@ describe('Arrangement Detect admits private Worker preparations against current 
         expect(storedWarpState()).toMatchObject({
             originalTempo: 90,
             markers: [{ originalBeat: 0.75, warpedBeat: 0.75, origin: 'transient-auto', confidence: 0.875 }],
+        });
+    });
+
+    it('stamps the linear-ramp clip-start tempo on first Detect, encodes hits at it, and refuses if the ramp changes before commit', async () => {
+        mutateCrdtDoc<{ tempoMap: { changes: unknown[] }; tracks: { tracks: { clips: { startBeat: number }[] }[] } }>({
+            id: 'root',
+            changeFn: (document) => {
+                document.tempoMap = {
+                    changes: [
+                        { id: 'start', beat: 0, tempo: 60, curve: 'linear' },
+                        { id: 'end', beat: 4, tempo: 120, curve: 'instant' },
+                    ],
+                };
+                const clip = document.tracks.tracks[0]?.clips[0];
+                if (clip) {
+                    clip.startBeat = 2;
+                }
+            },
+        });
+        hydrateTempoProjections();
+        setWarpState('clip-1', { enabled: true, stretchMode: 'repitch', originalTempo: null, markers: [] });
+        await detectAndCommit({ tempo: 90, hits: [{ sampleOffset: 24000, confidence: 0.875 }] });
+        expect(storedWarpState()).toMatchObject({
+            originalTempo: 90,
+            markers: [{ originalBeat: 0.75, warpedBeat: 0.75, origin: 'transient-auto', confidence: 0.875 }],
+        });
+
+        setWarpState('clip-1', { enabled: true, stretchMode: 'repitch', originalTempo: null, markers: [] });
+        installProspectiveWorker();
+        const { transaction } = startDetection({ tempo: 90, hits: [{ sampleOffset: 24000, confidence: 0.875 }] });
+        try {
+            const result = await transaction.value;
+            expect(result?.status).toBe('written');
+            const validation = result?.commitValidation;
+            if (!validation) {
+                throw new Error('Expected the Detect document validator');
+            }
+            mutateCrdtDoc<{ tempoMap: { changes: unknown[] } }>({
+                id: 'root',
+                changeFn: (document) => {
+                    document.tempoMap = {
+                        changes: [
+                            { id: 'start', beat: 0, tempo: 60, curve: 'linear' },
+                            { id: 'end', beat: 4, tempo: 180, curve: 'instant' },
+                        ],
+                    };
+                },
+            });
+            hydrateTempoProjections();
+            transaction.validateDocument(validation.documentId, validation.validateDocument);
+            expect(() => transaction.commit()).toThrow('Transient detection authority changed inside commit');
+        } finally {
+            transaction.abort();
+        }
+        expect(storedWarpState()).toEqual({
+            enabled: true,
+            stretchMode: 'repitch',
+            originalTempo: null,
+            markers: [],
         });
     });
 

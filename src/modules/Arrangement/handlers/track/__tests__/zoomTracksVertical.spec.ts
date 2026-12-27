@@ -341,7 +341,7 @@ describe('handleZoomTracksVertical', () => {
                 actionIndex: 2,
             });
 
-            expect(heightsOf(description)).toEqual(['t1:64', 'folder:80', 'copy:80']);
+            expect(heightsOf(description)).toEqual(['t1:64', 'folder:40', 'copy:40']);
         });
 
         it('names a track an earlier restoreTrack restores, at the height its snapshot holds', () => {
@@ -379,8 +379,8 @@ describe('handleZoomTracksVertical', () => {
         it('leaves out a track an earlier removeTrack removes', () => {
             mocks.getTrackStoreState.mockReturnValue({
                 tracks: [
-                    { id: 't1', height: 64, devices: [] },
-                    { id: 't2', height: 80, devices: [] },
+                    { ...createTrack({ id: 't1', name: 'T1', kind: 'audio' }), height: 64 },
+                    { ...createTrack({ id: 't2', name: 'T2', kind: 'audio' }), height: 80 },
                 ],
             });
             const remove = { type: 'removeTrack', payload: { trackId: 't2' } } as const;

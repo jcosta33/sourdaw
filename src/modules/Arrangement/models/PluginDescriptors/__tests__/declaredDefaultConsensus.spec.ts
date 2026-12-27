@@ -1209,7 +1209,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Fermenter/presentations/components/LfoSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/MacroStrip.tsx', readable: 0 },
     { file: 'src/modules/Fermenter/presentations/components/ModulationSection.tsx', declared: 3, readable: 3 },
-    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 5, readable: 5 },
+    { file: 'src/modules/Fermenter/presentations/components/NoiseSection.tsx', declared: 1, readable: 1 },
+    { file: 'src/modules/Fermenter/presentations/components/OscillatorSection.tsx', declared: 4, readable: 4 },
     { file: 'src/modules/Fermenter/presentations/components/UnisonSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Fermenter/presentations/components/WarpSection.tsx', declared: 3, readable: 3 },
     { file: 'src/modules/Gluten/presentations/views/GlutenPanel.tsx', declared: 25, readable: 22 },
@@ -1232,7 +1233,8 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Proof/presentations/views/ProofPanel.tsx', readable: 0 },
     { file: 'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx', declared: 18, readable: 17 },
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
-    { file: 'src/modules/Toaster/presentations/views/ToasterPanel.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
+    { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
     { file: 'src/modules/Tuner/presentations/views/TunerPanel.tsx', readable: 0 },
 ];
 

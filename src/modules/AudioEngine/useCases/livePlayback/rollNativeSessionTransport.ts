@@ -1,7 +1,11 @@
 import { logger } from '#/infra/logger/appLogger';
 import { type Track } from '#/modules/Arrangement/stores';
 
-import { type AudioGraphAddSendCommand, type AudioGraphApplyResult } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphAddSendCommand,
+    type AudioGraphApplyResult,
+    type AudioGraphCommand,
+} from '../../models/AudioGraphBackend';
 import { type EngineTransportMaps } from '../../models/EngineTransportPosition';
 import { type NativeRecordingGeometry, type NativeRecordingRootWitness } from '../../models/NativeRecordingCapture';
 import { setEngineTransportMaps } from '../../repositories/engineTransport/setEngineTransportMaps';
@@ -11,10 +15,12 @@ import { getAudioContext } from '../engineAccess/getAudioContext';
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { armNativeLiveMidiWriter } from './armNativeLiveMidiWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
+import { entryChaseCommands } from './entryChaseCommands';
 import { nativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { projectRollPosition } from './projectRollPosition';
 import { reportAttachedPlugins } from './reportAttachedPlugins';
+import { secondsToFrames } from './secondsToFrames';
 
 type NativeSessionTransport =
     | Readonly<{
@@ -24,8 +30,20 @@ type NativeSessionTransport =
            * Audio at `positionSeconds`, or `null` while the hold still stands.
            */
           webAudioRollingSince: () => number | null;
+          /**
+           * Optional hook run after the transport maps are installed and the
+           * MIDI pass is armed, immediately before the engine rolls, so Web
+           * Audio can prepare and emit its first window at a future anchor and
+           * wait for that shared instant. Resolves `false` when the transport
+           * start was cancelled, superseded, or refused and the engine should
+           * stay parked quietly.
+           */
+          beforeRoll?: () => Promise<boolean>;
       }>
     | Readonly<{ kind: 'rolling'; anchoredAtContextSeconds: number }>;
+
+export type NativeTransportRollOutcome =
+    Readonly<{ kind: 'rolled' }> | Readonly<{ kind: 'cancelled' }> | Readonly<{ kind: 'declined'; reason: string }>;
 
 /**
  * Whether the engine is rolling, and the fence number of the roll that started
@@ -43,11 +61,19 @@ function reasonOf(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
 }
 
-function finalRollTransport(positionSeconds: number, priorPosition: number, opensInputMonitor?: boolean) {
+function finalRollTransport(
+    positionSeconds: number,
+    priorPosition: number,
+    sampleRate: number,
+    opensInputMonitor?: boolean
+) {
     return {
         positionSeconds,
-        locate: positionSeconds !== priorPosition,
+        // The engine rolls from a whole frame, so only a different frame moves it.
+        locate: secondsToFrames(positionSeconds, sampleRate) !== secondsToFrames(priorPosition, sampleRate),
         monitorShadowed: opensInputMonitor ? nativeLiveGraphSession.auditionOwner !== null : undefined,
+        // The pass was armed at the position the start asked for.
+        followingCommands: entryChaseCommands(positionSeconds, priorPosition),
     };
 }
 
@@ -81,7 +107,12 @@ async function parkUnreadableRoll(
 async function rollNativeTransport(
     backend: ReturnType<typeof createNativeLiveGraphBackend>,
     positionSeconds: number,
-    finalizeTransport: () => Readonly<{ positionSeconds: number; locate: boolean; monitorShadowed?: boolean }>
+    finalizeTransport: () => Readonly<{
+        positionSeconds: number;
+        locate: boolean;
+        monitorShadowed?: boolean;
+        followingCommands: readonly AudioGraphCommand[];
+    }>
 ): Promise<RolledNativeTransport> {
     let rolling: AudioGraphApplyResult;
     let admittedPositionSeconds = positionSeconds;
@@ -112,7 +143,10 @@ async function rollNativeTransport(
 }
 
 function readRollPosition(
-    input: Pick<Parameters<typeof rollNativeSessionTransport>[0], 'transport' | 'positionSeconds' | 'transportMaps'>,
+    input: Pick<
+        Parameters<typeof rollNativeSessionTransport>[0],
+        'transport' | 'positionSeconds' | 'transportMaps' | 'sampleRate'
+    >,
     loopEnabled: boolean
 ): number {
     let webAudioAtPositionSince: number | null;
@@ -131,16 +165,40 @@ function readRollPosition(
         loopRegion: input.transportMaps.loopRegion,
         // Only the engine's answer says whether the region wraps.
         loopEnabled,
+        sampleRate: input.sampleRate,
     });
+}
+
+async function runBeforeRollHook(
+    transport: NativeSessionTransport,
+    capture: ReturnType<typeof nativeRecordingCaptureClockState.beginStart>
+): Promise<boolean> {
+    if (transport.kind !== 'held' || !transport.beforeRoll) {
+        return true;
+    }
+    let proceed: boolean;
+    try {
+        proceed = await transport.beforeRoll();
+    } catch (error) {
+        disarmNativeLiveMidiWriter();
+        capture.mapsFailed('rejected');
+        throw error;
+    }
+    if (!proceed) {
+        disarmNativeLiveMidiWriter();
+        capture.mapsFailed('rejected');
+        return false;
+    }
+    return true;
 }
 
 /**
  * Install this session's maps and loop region, then set the engine rolling.
  *
- * Answers with the reason the engine ended up parked, or `null` when it is
- * rolling. A reason rather than a boolean, because a parked engine has to hand
- * its carried strips back and the musician has to be told which of the two
- * steps is the one that failed.
+ * Answers with whether the engine rolled, was cancelled before rolling, or
+ * stayed parked with the reason it declined. A discriminated outcome lets the
+ * caller stay quiet on an intentional cancellation while handing carried strips
+ * back and notifying the musician when setup or the roll itself failed.
  */
 export async function rollNativeSessionTransport(input: {
     recordingGeometry?: NativeRecordingGeometry;
@@ -160,7 +218,7 @@ export async function rollNativeSessionTransport(input: {
     programmeEndSeconds: number;
     modelRollAdmission?: Readonly<{ validate: () => void; claim: () => void }>;
     opensInputMonitor?: boolean;
-}): Promise<string | null> {
+}): Promise<NativeTransportRollOutcome> {
     // After the topology, never with it: the maps have their own owner and
     // their own command (the transport ownership law in `graph.rs`). Before
     // the roll, because the loop region travels with them and the engine
@@ -188,7 +246,7 @@ export async function rollNativeSessionTransport(input: {
         logger.warn(`[AudioEngine] native transport left parked: maps declined: ${maps.reason}`);
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
-        return maps.reason;
+        return { kind: 'declined', reason: maps.reason };
     }
     // The requested region beside the engine's own answer about it: a region
     // too short for the engine's floor is held and not wrapped, and only the
@@ -226,6 +284,9 @@ export async function rollNativeSessionTransport(input: {
         sampleRate: input.sampleRate,
         positionSeconds: input.positionSeconds,
     });
+    if (!(await runBeforeRollHook(input.transport, capture))) {
+        return { kind: 'cancelled' };
+    }
     const loopEnabled = maps.applied.loopEnabled;
 
     // Every join includes the backend's PCM/bank awaits in its live clock.
@@ -237,7 +298,12 @@ export async function rollNativeSessionTransport(input: {
         modelRollAdmission?.validate();
         rollPositionSeconds = readRollPosition(input, loopEnabled);
         modelRollAdmission?.claim();
-        return finalRollTransport(rollPositionSeconds, input.positionSeconds, input.opensInputMonitor);
+        return finalRollTransport(
+            rollPositionSeconds,
+            input.positionSeconds,
+            input.sampleRate,
+            input.opensInputMonitor
+        );
     });
     nativeLiveGraphSession.rolling = rolled.rolling;
     capture.rollSettled(rolled.rolling, rolled.provenAfterBatch);
@@ -247,7 +313,7 @@ export async function rollNativeSessionTransport(input: {
         // the pass standing would let the playhead feed pump a window for a
         // transport that is not moving.
         disarmNativeLiveMidiWriter();
-        return rolled.reason;
+        return { kind: 'declined', reason: rolled.reason ?? 'native transport did not start rolling' };
     }
     // After the roll, never before it: the region the pass is written into is
     // the one the engine just confirmed it will wrap, and a parked engine plays
@@ -263,5 +329,5 @@ export async function rollNativeSessionTransport(input: {
         positionSeconds: rollPositionSeconds,
         provenAfterBatch: rolled.provenAfterBatch,
     });
-    return null;
+    return { kind: 'rolled' };
 }

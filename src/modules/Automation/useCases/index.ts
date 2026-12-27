@@ -45,6 +45,7 @@ export { stopAutomationRecording } from './automationRecording/stopAutomationRec
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
+export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
 export { beginDrawSession } from './beginDrawSession';
 export { paintDrawPoint } from './paintDrawPoint';
@@ -68,6 +69,7 @@ export { updateMapping } from './modulation/updateMapping';
 export { getAutomationLanes } from './getAutomationLanes';
 export { getAutomationStoreState } from './getAutomationStoreState';
 export { getAutomationHandlers } from './getAutomationHandlers';
+export { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 
 export { deleteSelectedPoints } from './automationSelection/deleteSelectedPoints';
 export { getSelectionBounds } from './automationSelection/getSelectionBounds';

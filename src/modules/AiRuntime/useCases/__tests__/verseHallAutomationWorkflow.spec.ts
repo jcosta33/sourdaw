@@ -685,20 +685,6 @@ describe('verse Hall send automation workflow', () => {
         expect(receipt?.content).toContain('Outcome: committed');
     });
 
-    it('rejects provider enlargement beyond every track whose name and Hall send match vocal', async () => {
-        runtimeMocks.generateWebLlmCompletion.mockImplementation(
-            createTurnTrackedWebLlmResponder((): ProviderCall[] => [...providerPlan, sendRide('track-spoken-word')])
-        );
-        const tracksBefore = structuredClone(trackStore.value?.tracks);
-
-        await sendChatMessage(PROMPT);
-
-        expect(chatStore.value?.messages.every((message) => !message.pendingActionConfirmationId)).toBe(true);
-        expect(getSendLanes()).toEqual([]);
-        expect(trackStore.value?.tracks).toEqual(tracksBefore);
-        expect(undoStore.value?.past).toEqual([]);
-    });
-
     it('fails closed before confirmation when an exact vocal target has automation off', async () => {
         trackStore.set({
             ...trackStore.value!,

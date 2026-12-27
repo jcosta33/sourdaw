@@ -55,6 +55,7 @@ export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGr
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
+export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
 export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSemanticFingerprint';
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -72,6 +73,7 @@ export { generateGroupId } from './generateGroupId';
 
 export { executeAppAction } from './executeAppAction';
 export { executeUserAppAction } from './executeUserAppAction';
+export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';
 export { describeAppActionRefusal } from './describeAppActionRefusal';
 export { executeAppActionBatch } from './executeAppActionBatch';

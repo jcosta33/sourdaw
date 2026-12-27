@@ -89,6 +89,36 @@ jobs:
       - name: Artifact freshness
         run: pnpm wasm:verify
 
+      # This privileged systemd proof must run outside the confined unit account.
+      - name: Hosted installer systemd proof
+        env:
+          SOURDAW_SYSTEMD_TESTS: "1"
+        run: pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2
+
+      # On scheduled main origin/main equals HEAD, so its merge base would be
+      # HEAD; fall back to the immediately prior main revision (the first
+      # parent). Dispatched branches keep the origin/main merge-base comparison,
+      # and pull-request validation keeps the default origin/main merge base.
+      - name: Resolve the Nightly size baseline base
+        id: size-baseline-base
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --no-recurse-submodules origin +refs/heads/main:refs/remotes/origin/main
+          head=$(git rev-parse --verify HEAD^{commit})
+          base=$(git merge-base HEAD refs/remotes/origin/main)
+          if [ "$base" = "$head" ]; then
+            base=$(git rev-parse --verify --quiet 'HEAD^1^{commit}')
+          fi
+          test -n "$base"
+          test "$base" != "$head"
+          git merge-base --is-ancestor "$base" HEAD
+          printf 'base=%s\n' "$base" >> "$GITHUB_OUTPUT"
+
+      - name: Size baseline only shrinks
+        env:
+          SOURDAW_SIZE_BASELINE_BASE: ${{ steps.size-baseline-base.outputs.base }}
+        run: node scripts/checkSizeBaselineShrinks.ts
+
       - name: App types
         run: pnpm typecheck
 
@@ -124,6 +154,15 @@ jobs:
       - name: Device write boundary census
         run: pnpm test:run src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts
 
+      # Seeded random walks over executeAppAction, undo, redo and save/reopen.
+      # Nightly only, by owner decision (PR CI is a bottleneck); the spec is a
+      # no-op unless SOURDAW_PROPERTY_WALKS=1.
+      - name: Edit and undo property walks
+        timeout-minutes: 10
+        env:
+          SOURDAW_PROPERTY_WALKS: '1'
+        run: pnpm test:run src/app/__tests__/editUndoPropertyWalk.integration.spec.ts
+
       # Every case assembles a full release candidate, so the file is isolated
       # from the unit shards rather than paying that cost under their load.
       - name: Release proof
@@ -136,6 +175,14 @@ jobs:
 
       - name: Health gate infrastructure
         run: pnpm test:health-gates
+
+      # Nightly only: the suites export and measure several minutes of audio
+      # against AES17, EBU R 128 and the dither literature. They are skipped
+      # everywhere else because the gate variable is unset.
+      - name: Export conformance
+        env:
+          SOURDAW_EXPORT_CONFORMANCE: '1'
+        run: pnpm test:run src/modules/AudioRendering/useCases/audioExport/__tests__/exportConformance
 
   lint:
     name: Lint
@@ -170,10 +217,11 @@ jobs:
         run: pnpm install --frozen-lockfile
 
       - name: Lint
-        # The longest single check in the fast lane, and the local default runs
-        # it on one worker for the resource guard's sake rather than the work's.
+        # ESLint auto concurrency starts worker threads that each build their own
+        # full type-aware program. One process keeps one program per tsconfig; the heap
+        # ceiling is set in scripts/runLint.ts (#8927).
         env:
-          SOURDAW_LINT_CONCURRENCY: auto
+          SOURDAW_LINT_CONCURRENCY: 'off'
           SOURDAW_LINT_THREADS: '0'
         run: pnpm lint:full
 
@@ -211,15 +259,15 @@ jobs:
         run: pnpm deps:validate
 
   unit:
-    name: Unit suite ${{ matrix.shard }}/6
+    name: Unit suite ${{ matrix.shard }}/8
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,9 +280,8 @@ jobs:
 
       # The guard storage specs refuse cleanup while any same-UID process is
       # uninspectable, and the hosted runner account holds such processes. The
-      # shards therefore run in the same fresh unprivileged account as the
-      # required unit suite in validation.yml, which runs the three guard specs
-      # first and alone; keep the two jobs' steps identical.
+      # shards therefore run in a fresh unprivileged account, which runs the
+      # three guard specs first and alone.
       - name: Prepare unit tool directory
         id: unit_tools
         run: |
@@ -273,7 +320,7 @@ jobs:
         id: run_shard
         env:
           VITEST_MAX_WORKERS: 2
-        run: node scripts/runIsolatedUnitShard.ts shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/6
+        run: node scripts/runIsolatedUnitShard.ts coverage-shard --context "${{ steps.unit_isolation.outputs.context }}" --shard=${{ matrix.shard }}/8
 
       - name: Report shard failure
         if: ${{ !cancelled() && steps.run_shard.outcome == 'failure' }}
@@ -283,6 +330,65 @@ jobs:
           printf '::warning title=Unit suite shard failed::Shard %s failed; inspect the Run shard log.\n' "$SHARD"
           printf '### Unit suite shard %s failed\n\n' "$SHARD" >> "$GITHUB_STEP_SUMMARY"
           printf 'Inspect the `Run shard` step log for raw failure output.\n' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload unit coverage shard
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-coverage-shard-${{ github.run_attempt }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/unit-coverage-shard/
+          if-no-files-found: error
+          retention-days: 7
+
+  unit-coverage:
+    name: Nightly unit coverage
+    needs: [decide, unit]
+    if: (needs.decide.outputs.web == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts
+
+      - name: Download unit coverage shards
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: unit-coverage-shard-${{ github.run_attempt }}-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/unit-coverage-input/
+
+      - name: Enforce Nightly coverage
+        id: enforce
+        env:
+          COVERAGE_MODE: main
+          COVERAGE_SHARDS: ${{ runner.temp }}/unit-coverage-input/
+          COVERAGE_REPORT: ${{ runner.temp }}/unit-coverage-report/
+        run: node scripts/unitCoverageGate.ts
+
+      - name: Upload unit coverage report
+        if: ${{ !cancelled() && steps.enforce.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nightly-unit-coverage-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/unit-coverage-report/
+          if-no-files-found: error
+          retention-days: 7
 
   build:
     name: Production build
@@ -436,8 +542,106 @@ jobs:
       - name: Test the audio crates
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
 
+      - name: Lint the native crate
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon
+
+      # Nightly only: the render-invariance suite renders a rich graph several
+      # seconds long at many block sizes and several sample rates, which would
+      # spend pull-request CI budget for evidence that only drifts slowly. Its
+      # cases are `#[ignore]`d, so no other leg runs them.
+      - name: Native render invariance
+        run: cargo test --package sourdaw-native --features napi-addon render_invariance -- --ignored
+
+  native-parity:
+    name: Native parity (macOS)
+    needs: decide
+    # `projectLiveGraphProgrammeParity.spec.ts` is the bit-exact live-vs-export
+    # proof for #3068, and it — like the two offline-render legs beside it —
+    # loads the napi addon from `crates/sourdaw-native/sourdaw-native.node` and
+    # skips observably when that artifact is absent. This job builds and
+    # requires that addon so the proof cannot skip on a hosted runner. This
+    # parity leg uses the macOS addon; native-windows separately checks its
+    # target. A TypeScript producer can break parity exactly as a Rust
+    # consumer can, so this leg answers to both scopes rather than to `rust`.
+    if: (needs.decide.outputs.rust == 'true' || needs.decide.outputs.web == 'true')
+    runs-on: macos-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo build
+        id: rust-cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The addon build's cargo must not depend on runner connectivity to fetch
+      # index entries a restored cache should already cover (#5094).
+      - name: Cache the cargo registry index
+        id: cargo-index
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cargo/registry/index
+          key: cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            cargo-index-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-
+
+      # Verify the selected native pnpm before exposing its executable.
+      # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
+      # rather than the Corepack download path that failed in #3851.
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # The same builder `desktop:build` runs, so the artifact this leg proves
+      # against cannot drift from the one the packaged app loads.
+      - name: Build the native addon
+        run: node scripts/buildNativeAddon.ts
+
+      # The specs decide between running and skipping on `existsSync` of this
+      # exact path, so requiring it here is requiring that the parity legs run.
+      # The specs close the other half themselves: an always-run guard proves
+      # the probed path sits beside the crate's own Cargo.toml, a second proves
+      # the host was constructed exactly when the artifact exists, and the host
+      # is built at module scope so a present-but-broken addon fails the file
+      # instead of quietly skipping the leg.
+      - name: Require the built addon the parity specs probe for
+        run: |
+          set -euo pipefail
+          addon=crates/sourdaw-native/sourdaw-native.node
+          if [ ! -f "$addon" ]; then
+            printf 'the parity specs probe %s and would skip: the build step left nothing there\n' "$addon" >&2
+            exit 1
+          fi
+
+      # Nightly owns this hosted parity proof, so it must fail hard: a leg
+      # that cannot fail decides nothing. Keep the parity leg within the
+      # repository two-worker policy.
+      - name: Run the addon parity specs
+        env:
+          VITEST_MAX_WORKERS: 2
+        run: >-
+          pnpm run test:run
+          src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts
+          src/modules/AudioEngine/useCases/offlineRender/__tests__/renderOfflineNativeParity.spec.ts
+          src/modules/AudioEngine/useCases/offlineRender/__tests__/liveOfflineNullTest.spec.ts
 
   native-windows:
     name: Native audio backend (Windows)
@@ -466,8 +670,285 @@ jobs:
       - name: Cache cargo build
         uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
+      # This job checks the Windows audio crates. `native-windows-crate` below lints and
+      # tests sourdaw-native; the desktop package smoke builds it for the installer.
+      - name: Lint the Windows audio crates
+        run: cargo clippy --package daw-engine --package daw-plugin-host --package sourdaw-harness-fx --all-targets --all-features
+
       - name: Test the audio crates
         run: cargo test --package daw-core --package daw-dsp --package daw-engine --all-features
+
+      # The whole plugin host suite, unfiltered: the scanner's walk, link and
+      # bound rows open folders through Windows handles that refuse every
+      # spelling but the canonical one, and only a run here observes that.
+      - name: Test the plugin host crate
+        run: cargo test --locked --package daw-plugin-host --all-features
+
+  native-linux:
+    name: Native crate (Linux)
+    needs: decide
+    # The Linux half of the native crate's platform evidence. The `rust` leg
+    # excludes sourdaw-native, so without this leg its `target_os = "linux"`
+    # code (the scan helper's subreaper, process-tree sweep and parent-death
+    # tie among it) merges uncompiled and its Linux-only tests run nowhere,
+    # while the Linux AppImage links it. Debug profile for the reason
+    # `native-macos` records above.
+    if: (needs.decide.outputs.rust == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party build scripts run in this job; none needs the job token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # alsa-sys, through cpal and midir, probes ALSA with pkg-config, so the
+      # headers are installed with the bounded transaction the `rust` leg
+      # records. Nothing else needs a package: whisper-rs-sys builds
+      # whisper.cpp with cmake, a C++ compiler and libclang for bindgen,
+      # aws-lc-sys with cmake and a C compiler, all on the hosted image;
+      # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
+      # only when pkg-config finds it. The desktop package smoke builds this
+      # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
+      # this command so the tools it resolves are the ones resolved here.
+      - name: Install ALSA development headers
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      # The `rust` leg's dependency layer, keyed per job: this graph adds the
+      # crates only sourdaw-native reaches (whisper-rs, napi, reqwest, rusb),
+      # so the `rust` leg's archive would read as an exact hit while missing
+      # them and fail the offline build. The seed workflow's job of the same
+      # ID archives this graph on main.
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      # No `-D warnings`, as on the other legs: the deny levels in the root
+      # `[workspace.lints]` tables, which this crate opts into, decide what
+      # fails, so that table stays the single source of the policy.
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      # Both skipped tests open an ALSA sequencer virtual port, which the
+      # hosted runner's kernel cannot provide: Ubuntu builds its Azure flavour
+      # with CONFIG_SOUND=n, so no module package for it carries snd-seq. The
+      # steps after this one run both tests under a generic Ubuntu kernel.
+      # --exact keeps each skip matching only that one test.
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+
+      # The guest is a virtme-ng VM that boots the archive's current generic
+      # kernel over the runner's own filesystem, so the test binary built
+      # above runs unchanged against a kernel that has the ALSA sequencer.
+      # The kernel is unpacked, never installed: the host keeps its own.
+      # linux-modules carries every module of the 7.0 generic kernel, snd-seq
+      # included; the archive publishes no linux-modules-extra for it.
+      - name: Prepare sequencer guest tools
+        id: guest-tools
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
+        timeout-minutes: 15
+
+      - name: Install sequencer guest tools
+        shell: bash
+        timeout-minutes: 15
+        env:
+          GUEST_TOOLS: ${{ steps.guest-tools.outputs.directory }}
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"
+
+      - name: Fetch a generic kernel with the ALSA sequencer
+        id: guest-kernel
+        uses: ./.github/actions/guest-kernel-archives
+        timeout-minutes: 15
+
+      - name: Unpack the verified guest kernel
+        shell: bash
+        timeout-minutes: 5
+        env:
+          KERNEL_VERSION: ${{ steps.guest-kernel.outputs.kernel }}
+          KERNEL_ARCHIVES: ${{ steps.guest-kernel.outputs.directory }}
+        run: |
+          set -euo pipefail
+          guest_root="$RUNNER_TEMP/guest-kernel"
+          mkdir -p "$guest_root"
+          for package in "${KERNEL_ARCHIVES:?missing kernel archives}"/*.deb; do
+            dpkg-deb -x "$package" "$guest_root"
+          done
+          # vng reads a kernel's modules from <root>/lib/modules beside its image
+          # and boots without any when that is absent; the packages ship them
+          # under usr/lib, and the guest's 9p and virtiofs drivers are modules.
+          ln -s usr/lib "$guest_root/lib"
+          depmod -b "$guest_root" "$KERNEL_VERSION"
+          test -r "$guest_root/boot/vmlinuz-$KERNEL_VERSION"
+          if [ -z "$(find "$guest_root" -path '*/sound/core/seq/snd-seq.ko*' -print -quit)" ]; then
+            echo "::error::the generic kernel $KERNEL_VERSION ships no snd-seq module"
+            exit 1
+          fi
+          echo "GUEST_KERNEL=$guest_root/boot/vmlinuz-$KERNEL_VERSION" >> "$GITHUB_ENV"
+
+      # The rule GitHub documents for hosted Linux runners. Without it QEMU
+      # falls back to emulation, which is slower but runs the same tests.
+      - name: Enable KVM for the sequencer guest
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # The guest writes its log and exit status to a shared directory, and
+      # the host requires both tests by exact name to have passed: a missing
+      # /dev/snd/seq, a renamed test or a guest that never ran fails the step.
+      - name: Test the ALSA sequencer paths under the generic kernel
+        shell: bash
+        timeout-minutes: 15
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          test_binary=$(cargo test --package sourdaw-native --features napi-addon --lib --no-run --message-format=json | jq -r 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          if [ -z "$test_binary" ] || [ "$(printf '%s\n' "$test_binary" | wc -l)" -ne 1 ]; then
+            echo "::error::expected exactly one sourdaw-native library test binary, got: ${test_binary:-none}"
+            exit 1
+          fi
+          guest_out="$RUNNER_TEMP/sequencer-guest"
+          mkdir -p "$guest_out"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          cat "$guest_out/tests.log"
+          test "$(cat "$guest_out/status")" = 0
+          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
+
+  native-windows-crate:
+    name: Native crate (Windows)
+    needs: decide
+    # The Windows half of the native crate's platform evidence. The `rust` leg
+    # excludes sourdaw-native and `native-windows` names only the audio
+    # crates, so without this leg its `cfg(windows)` code (the scan helper's
+    # job object and parent watch, the known-folder scan roots, the registry
+    # file identity, the DXGI memory budget among it) is linted and tested
+    # nowhere, while the Windows installer links it. Debug profile for the
+    # reason `native-macos` records above.
+    #
+    # A job of its own rather than steps in `native-windows`: that job's
+    # dependency layers (rust-cache and an index keyed on Cargo.lock alone)
+    # archive only the audio crates' graph, so the same key would read as an
+    # exact hit while missing whisper-rs, napi, reqwest and rusb and fail the
+    # offline build. This job keys its dependency layer per job, as
+    # `native-linux` does, and the seed workflow's job of the same ID archives
+    # that graph on main. It also keeps the whisper.cpp and aws-lc C++ builds
+    # off the audio crates' 60-minute budget and runs beside them.
+    if: (needs.decide.outputs.rust == 'true')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      # Third-party build scripts run in this job; none needs the job token.
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # No package install: whisper-rs-sys builds whisper.cpp with cmake, MSVC
+      # and libclang for bindgen, aws-lc-sys with cmake and MSVC, and
+      # libusb1-sys (rusb `vendored`) compiles libusb itself, all on the hosted
+      # image. The Windows desktop package smoke builds this crate on the same
+      # image with nothing added.
+      - name: Install the pinned Rust toolchain
+        run: rustup show
+
+      - name: Cache cargo build
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Cache Cargo dependencies
+        id: cargo-deps
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+          key: cargo-deps-v1-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml', '.cargo/config.toml', 'rust-toolchain.toml') }}
+
+      # No `-D warnings`, for the reason `native-linux` records above.
+      - name: Lint the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo clippy --package sourdaw-native --all-targets --features napi-addon
+
+      # No skips: the two ALSA-sequencer tests `native-linux` runs in its
+      # guest are `cfg(unix)` and do not compile here, and every device lookup
+      # the remaining tests reach falls back when the runner has no audio or
+      # MIDI device.
+      - name: Test the native crate
+        env:
+          CARGO_HTTP_MULTIPLEXING: 'false'
+          CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
+        run: cargo test --package sourdaw-native --features napi-addon
+
+  guard-storage-macos:
+    name: Guard storage census (macOS)
+    needs: decide
+    if: needs.decide.outputs.heavy == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run guard storage census specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
 
   desktop-measure:
     name: Desktop latency measurement (macOS)
@@ -946,146 +1427,11 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  e2e-coverage:
-    name: End-to-end coverage ${{ matrix.shard }}/12
-    # Records which app source files each browser test executed, for test
-    # impact analysis (docs/affected-e2e.md). It gates nothing: coverage
-    # collection slows the browser, so it stays out of the gating `e2e` train,
-    # whose timing-bounded specs it could push over budget. A failing test is
-    # recorded and always selected by the map; the gating train owns failures.
-    needs: decide
-    if: needs.decide.outputs.heavy == 'true' && needs.decide.outputs.e2e == 'true'
-    runs-on: ubuntu-latest
-    container:
-      image: mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579
-      options: --init --ipc=host
-    defaults:
-      run:
-        shell: bash
-    timeout-minutes: 75
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      # The real-model Kokoro spec reads its pinned artifacts from this directory;
-      # without it the spec would download them inside its own test timeout.
-      - name: Restore Kokoro fixtures
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/kokoro-fixtures
-          key: kokoro-fixtures-v1-${{ hashFiles('tests/e2e/kokoroFixtureArtifacts.ts') }}
-
-      - name: Prefetch Kokoro fixtures
-        timeout-minutes: 15
-        env:
-          SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
-        run: node scripts/prefetchKokoroFixtures.ts
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Verify preinstalled browser runtime
-        timeout-minutes: 2
-        run: node scripts/verifyPlaywrightRuntime.ts 1.65.1
-
-      # Test failures leave this step green because each failing test writes a
-      # record the map always selects. The step fails unless at least one
-      # record in the shard is complete and passed: a shard without one, such
-      # as when the coverage fixture breaks for every test, proves nothing.
-      - name: Run shard with coverage
-        env:
-          SHARD: ${{ matrix.shard }}
-          SOURDAW_KOKORO_FIXTURE_DIR: ${{ runner.temp }}/kokoro-fixtures
-        run: |
-          set -uo pipefail
-          export SOURDAW_E2E_COVERAGE_DIR="$PWD/e2e-coverage"
-          status=0
-          pnpm test:e2e --shard="$SHARD/12" --reporter=line || status=$?
-          printf 'Playwright exited with status %s\n' "$status"
-          if ! node scripts/e2eCoverageMap.ts --check-records "$SOURDAW_E2E_COVERAGE_DIR"; then
-            printf '::error title=Unusable coverage records::Shard %s wrote no complete, passed coverage record.\n' "$SHARD"
-            exit 1
-          fi
-
-      - name: Upload coverage records
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-coverage-${{ matrix.shard }}
-          path: e2e-coverage/
-          if-no-files-found: error
-          retention-days: 7
-
-  e2e-coverage-map:
-    name: End-to-end coverage map
-    needs: e2e-coverage
-    if: ${{ !cancelled() && needs.e2e-coverage.result != 'skipped' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      - name: Enable Corepack
-        run: corepack enable
-
-      - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
-        with:
-          package_json_file: package.json
-
-      - name: Set up Node
-        timeout-minutes: 3
-        continue-on-error: true
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: ${{ env.NODE_VERSION }}
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Download coverage records
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          pattern: e2e-coverage-*
-          path: all-e2e-coverage
-          merge-multiple: true
-
-      - name: Build the coverage map
-        env:
-          COMMIT: ${{ github.sha }}
-        run: node scripts/e2eCoverageMap.ts --records all-e2e-coverage --commit "$COMMIT" --out e2e-coverage-map.json
-
-      - name: Upload the coverage map
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: e2e-coverage-map
-          path: e2e-coverage-map.json
-          if-no-files-found: error
-          retention-days: 14
-
   codeql:
     name: CodeQL
     needs: decide
-    # Nightly analysis covers the scheduled train revision; eligible pull
-    # requests run separate scope-selected CodeQL analysis in Health gates.
+    # Nightly is the only CodeQL producer; a pull request's findings are
+    # detected by this analysis after merge.
     if: needs.decide.outputs.heavy == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -1230,6 +1576,7 @@ jobs:
       - lint
       - boundaries
       - unit
+      - unit-coverage
       - build
       - rust
       - e2e
@@ -1462,16 +1809,19 @@ jobs:
         lint,
         boundaries,
         unit,
+        unit-coverage,
         build,
         rust,
         collab-server,
         native-macos,
+        native-parity,
         native-windows,
+        native-linux,
+        native-windows-crate,
+        guard-storage-macos,
         desktop-measure,
         e2e,
         e2e-report,
-        e2e-coverage,
-        e2e-coverage-map,
         browser-ai-webgpu,
         codeql,
         secrets,
@@ -1507,5 +1857,11 @@ jobs:
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
           else
-            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label bug --label status:ready --label priority:P1
+            url=$(gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --body "$body" --label bug --label priority:P1)
+            number="${url##*/}"
+            if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::gh issue create returned an unreadable url: $url"
+              exit 1
+            fi
+            gh api --method PATCH "repos/$GITHUB_REPOSITORY/issues/$number" -f status=Todo >/dev/null
           fi

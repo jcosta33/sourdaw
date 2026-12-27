@@ -251,7 +251,7 @@ function getProviderSection(userMessage: string, section: string): Record<string
     return parsed;
 }
 
-function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
+function asCommandBatchProposal(plan: readonly ProviderCall[], protectedTargetIds: readonly string[]): ProviderCall[] {
     return [
         {
             name: 'command.batch.propose',
@@ -275,7 +275,7 @@ function asCommandBatchProposal(plan: readonly ProviderCall[]): ProviderCall[] {
                                 ? [{ startBeat: call.arguments.beat, endBeat: call.arguments.beat }]
                                 : []
                         ),
-                        protectedTargetIds: ['track-drum-bus'],
+                        protectedTargetIds: [...protectedTargetIds],
                         protectedRanges: [],
                     },
                     capabilityIds: [...new Set(plan.map((call) => call.name))],
@@ -375,7 +375,10 @@ function toolCallsResponse(calls: readonly ProviderCall[]): Response {
     );
 }
 
-function setProviderPlan(plan: readonly ProviderCall[]): void {
+function setProviderPlan(
+    plan: readonly ProviderCall[],
+    protectedTargetIds: readonly string[] = ['track-drum-bus']
+): void {
     const names = [...new Set(plan.map((call) => call.name))];
     let webLlmTurn = 0;
     runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage) => {
@@ -391,7 +394,7 @@ function setProviderPlan(plan: readonly ProviderCall[]): void {
             );
         }
         assertDiscoveredCommandSchemas(getApplicationToolReceipts(userMessage), names);
-        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan)));
+        return Promise.resolve(JSON.stringify(asCommandBatchProposal(plan, protectedTargetIds)));
     });
     let hostedTurn = 0;
     runtimeMocks.fetch.mockImplementation((_input, init) => {
@@ -425,7 +428,7 @@ function setProviderPlan(plan: readonly ProviderCall[]): void {
             );
         }
         assertDiscoveredCommandSchemas(getReplayedToolReceipts(init.body), names);
-        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan)));
+        return Promise.resolve(toolCallsResponse(asCommandBatchProposal(plan, protectedTargetIds)));
     });
 }
 
@@ -896,6 +899,34 @@ describe('mix prompt workflow', () => {
         expect(receipt?.content).toContain('Outcome: committed');
         expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
     });
+
+    it.each([{ label: 'declares the Drum Bus protected', protectedTargetIds: ['track-drum-bus'] }])(
+        'proposes the mix naming the Drum Bus unchanged when the proposal $label',
+        async ({ protectedTargetIds }) => {
+            setProviderPlan(providerPlan, protectedTargetIds);
+
+            await sendChatMessage(PROMPT);
+
+            const confirmation = getPendingActionConfirmation(getConfirmationId());
+            expect(confirmation?.actions.map((action) => action.type)).toEqual([
+                'setTrackGain',
+                'setTrackPan',
+                'setTrackPan',
+                'muteTrack',
+            ]);
+            expect(confirmation?.protectedUnchanged).toEqual([{ id: 'track-drum-bus', name: 'Drum Bus' }]);
+
+            await expect(confirmPendingChatActions({ confirmationId: confirmation?.id ?? '' })).resolves.toEqual({
+                status: 'executed',
+            });
+
+            expectExactMix();
+            const receipt = chatStore.value?.messages.find(
+                (message) => message.pendingActionConfirmationId === confirmation?.id
+            );
+            expect(receipt?.content).toContain('Protected unchanged: "Drum Bus" (track-drum-bus)');
+        }
+    );
 
     it('rejects provider enlargement that targets the protected Drum Bus', async () => {
         setProviderPlan([

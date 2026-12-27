@@ -21,6 +21,7 @@ import {
     type MidiAdmission,
     type MidiWriterBatch,
 } from './nativeLiveMidiWriterState';
+import { secondsToFrames } from './secondsToFrames';
 
 function firstGroupAtFrame(groups: readonly LiveMidiFrameGroup[], frame: number): number {
     let first = 0;
@@ -47,27 +48,35 @@ function firstGroupAtFrame(groups: readonly LiveMidiFrameGroup[], frame: number)
 type PassRange = 'current' | 'next' | 'trail';
 
 /** Whether an event of one pass scope (`placeDelayedInLoopPass`) is held for that pass. */
-function belongsIn(scope: LoopPassScope, range: PassRange, entryOver: boolean): boolean {
+function belongsIn(scope: LoopPassScope, range: PassRange, wrapsAfterEntry: number): boolean {
     if (scope === 'entry-pass') {
         // Spent once played: the engine would replay a resident entry on the next pass.
-        return range === 'current' && !entryOver;
+        return range === 'current' && wrapsAfterEntry === 0;
+    }
+    if (scope === 'post-entry-pass') {
+        // Prefetched across seam 1 during pass 1, kept ahead on pass 2 so it sounds once,
+        // then excluded from next and trail so clearExcluded clears it before pass 3.
+        return (range === 'next' && wrapsAfterEntry === 0) || (range === 'current' && wrapsAfterEntry === 1);
     }
     if (scope === 'later-passes') {
-        return range !== 'current' || entryOver;
+        return range !== 'current' || wrapsAfterEntry >= 1;
     }
     return true;
 }
 
-/** Whether the engine has wrapped since this pass's first reading. */
-function entryPassOver(pass: LiveMidiWriterPass, loopWraps: number | null): boolean {
+/** How many wraps the engine has crossed since this pass's first reading. */
+function wrapsAfterEntryPass(pass: LiveMidiWriterPass, loopWraps: number | null): number {
     const entryLoopWraps = pass.entryLoopWraps ?? null;
-    return loopWraps !== null && entryLoopWraps !== null && loopWraps !== entryLoopWraps;
+    if (loopWraps === null || entryLoopWraps === null || loopWraps <= entryLoopWraps) {
+        return 0;
+    }
+    return loopWraps - entryLoopWraps;
 }
 
 type BelongsTo = (index: number) => boolean;
 
-function membership(slot: LiveMidiWriterTarget, entryOver: boolean): (range: PassRange) => BelongsTo {
-    return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, entryOver);
+function membership(slot: LiveMidiWriterTarget, wrapsAfterEntry: number): (range: PassRange) => BelongsTo {
+    return (range) => (index) => belongsIn(slot.loopPassScopes?.[index] ?? 'every-pass', range, wrapsAfterEntry);
 }
 
 function keepBelonging(indices: ReadonlySet<number>, belongs: BelongsTo): Set<number> {
@@ -197,7 +206,7 @@ function clearExcluded(
         if (!event) {
             throw new Error('a resident MIDI entry must belong to its pass programme');
         }
-        return Math.round(event.time * sampleRate);
+        return secondsToFrames(event.time, sampleRate);
     }
     for (let first = 0; first < residents.length;) {
         const frame = frameOf(residents[first]);
@@ -234,7 +243,7 @@ function spanningReleaseIndices(
     if (opening) {
         for (const index of slot.loopOpeningNoteOffIndices ?? []) {
             const event = slot.events[index];
-            if (event !== undefined && Math.round(event.time * sampleRate) >= position) {
+            if (event !== undefined && secondsToFrames(event.time, sampleRate) >= position) {
                 releases.add(index);
             }
         }
@@ -259,7 +268,7 @@ function noteOffSpansPosition(
     if (!event || !isMidiNoteEvent(event) || event.isNoteOn || !onset) {
         return false;
     }
-    return Math.round(onset.time * sampleRate) < position && Math.round(event.time * sampleRate) >= position;
+    return secondsToFrames(onset.time, sampleRate) < position && secondsToFrames(event.time, sampleRate) >= position;
 }
 
 function retainTrail(
@@ -267,14 +276,14 @@ function retainTrail(
     groups: readonly LiveMidiFrameGroup[],
     firstAtPosition: number,
     retained: Set<number>,
-    trailFloor: number,
+    trailFloorFrame: number,
     sampleRate: number,
     clearedBefore: number,
     belongs: BelongsTo
 ): number {
     for (let groupIndex = firstAtPosition - 1; groupIndex >= 0; groupIndex -= 1) {
         const group = groups[groupIndex];
-        if (!group || group.frame < Math.round(trailFloor * sampleRate)) {
+        if (!group || group.frame < trailFloorFrame) {
             break;
         }
         if (retained.has(group.firstEventIndex)) {
@@ -299,14 +308,17 @@ export function loopMidiWindowBatch(
     opening = false
 ): MidiWriterBatch {
     const region = pass.loopRegion;
-    const position = Math.round(positionSeconds * pass.sampleRate);
-    const start = Math.round((region?.startSeconds ?? 0) * pass.sampleRate);
-    const end = region ? Math.round(region.endSeconds * pass.sampleRate) : Infinity;
+    const position = secondsToFrames(positionSeconds, pass.sampleRate);
+    const start = secondsToFrames(region?.startSeconds ?? 0, pass.sampleRate);
+    const end = region ? secondsToFrames(region.endSeconds, pass.sampleRate) : Infinity;
     const wrapped = pass.looping && loopWraps !== pass.lastLoopWraps;
     // A wrap can be missed between polls even when the next position is larger.
     const floor = wrapped ? (region?.startSeconds ?? 0) : pass.lastClearedBeforeSeconds;
-    const trailFloor = Math.max(floor, positionSeconds - MIDI_TRAIL_SECONDS);
-    const entryOver = entryPassOver(pass, loopWraps);
+    const trailFloorFrame = Math.max(
+        secondsToFrames(floor, pass.sampleRate),
+        position - secondsToFrames(MIDI_TRAIL_SECONDS, pass.sampleRate)
+    );
+    const wrapsAfterEntry = wrapsAfterEntryPass(pass, loopWraps);
     let clearedBefore = positionSeconds;
     const commands: AudioGraphCommand[] = [];
     const admissions: MidiAdmission[] = [];
@@ -317,7 +329,7 @@ export function loopMidiWindowBatch(
         }
         const firstAtPosition = firstGroupAtFrame(groups, position);
         const held = new Set(opening ? [] : slot.heldEventIndices);
-        const belongsTo = membership(slot, entryOver);
+        const belongsTo = membership(slot, wrapsAfterEntry);
         const releases = keepBelonging(
             spanningReleaseIndices(slot, held, opening, position, pass.sampleRate),
             belongsTo('current')
@@ -342,7 +354,7 @@ export function loopMidiWindowBatch(
             groups,
             firstAtPosition,
             retained,
-            trailFloor,
+            trailFloorFrame,
             pass.sampleRate,
             clearedBefore,
             belongsTo('trail')

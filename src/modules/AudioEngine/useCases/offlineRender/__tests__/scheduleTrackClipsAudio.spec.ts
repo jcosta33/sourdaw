@@ -168,6 +168,7 @@ type FakeSource = {
 type FakeGain = {
     gain: FakeParam;
     connect: ReturnType<typeof vi.fn>;
+    disconnect: ReturnType<typeof vi.fn>;
 };
 
 function makeParam(): FakeParam {
@@ -195,12 +196,24 @@ function makeRecordingOfflineCtx(): {
             return source;
         }),
         createGain: vi.fn(() => {
-            const gain: FakeGain = { gain: makeParam(), connect: vi.fn() };
+            const gain: FakeGain = { gain: makeParam(), connect: vi.fn(), disconnect: vi.fn() };
             gains.push(gain);
             return gain;
         }),
     } as unknown as OfflineAudioContext;
     return { ctx, sources, gains };
+}
+
+/** The node that carries a source's fades: source, then the envelope node, then this one. */
+function fadeNodeOf(source: FakeSource): FakeGain {
+    const envelope: FakeGain = source.connect.mock.calls[0]![0];
+    const fade: FakeGain = envelope.connect.mock.calls[0]![0];
+    return fade;
+}
+
+/** The node after the fades: a cut playback's closing ramp, or an unautomated sum input. */
+function closeNodeOf(source: FakeSource): FakeGain {
+    return fadeNodeOf(source).connect.mock.calls[0]![0];
 }
 
 function makeBuffer(durationSeconds: number): AudioBuffer {
@@ -239,6 +252,8 @@ type RunInput = {
     /** One beat per second at 60, so a beat figure reads straight off the
      *  scheduled seconds. */
     defaultTempo?: number;
+    /** Render seconds after which no clip starts; the render itself runs 60 s. Defaults to the render's end. */
+    regionEndSeconds?: number;
 };
 
 async function run({
@@ -250,6 +265,7 @@ async function run({
     changes = [],
     projector = projectPpqEndpoints,
     defaultTempo = 120,
+    regionEndSeconds = 60,
 }: RunInput): Promise<{
     trackInputNode: GainNode;
     trackGainNode: GainNode;
@@ -270,6 +286,7 @@ async function run({
         trackPanNode,
         destination,
         durationSeconds: 60,
+        regionEndSeconds,
         defaultTempo,
         changes,
         projections: {
@@ -322,13 +339,86 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
         expect(source.buffer).toEqual(makeBuffer(10));
         expect(source.connect).toHaveBeenCalledWith(envelopeGain);
         expect(envelopeGain.connect).toHaveBeenCalledWith(fadeGain);
-        expect(fadeGain.connect).toHaveBeenCalledWith(trackInputNode);
+        const connectorLeaf = fadeGain.connect.mock.calls[0]![0] as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(trackInputNode, 0, 0);
         // Micro fade-in from silence at the clip head…
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0, 1);
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.8, 1 + MICRO_FADE_SECONDS);
         // …and a micro fade-out into the clip tail.
         expect(fadeGain.gain.setValueAtTime).toHaveBeenCalledWith(0.8, 2 - MICRO_FADE_SECONDS);
         expect(fadeGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2);
+    });
+
+    it('starts no clip segment at or after the region end, however long the render runs on', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        // Beats 2-4 sound from 1 s to 2 s.
+        const track = TrackDummy.create({ clips: [makeAudioClip({ startBeat: 2, endBeat: 4 })] });
+
+        await run({ track, ctx, regionEndSeconds: 1 });
+
+        expect(sources).toHaveLength(0);
+    });
+
+    it('stops a clip segment that straddles the region end at the region end', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({ clips: [makeAudioClip({ startBeat: 2, endBeat: 4 })] });
+
+        await run({ track, ctx, regionEndSeconds: 1.5 });
+
+        // Starts at 1 s and reads 0.5 s of material, so it stops at 1.5 s rather than 2 s.
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 0.5);
+    });
+
+    it('ramps a loop pass cut by the region end to silence by the region end, in a pass that is not the last', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        // Four 0.5 s passes; the region ends at 0.75 s, inside the second.
+        const track = TrackDummy.create({
+            clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 0.75 });
+
+        expect(sources).toHaveLength(2);
+        const cutPass = closeNodeOf(sources[1]!);
+        expect(cutPass.gain.setValueAtTime).toHaveBeenCalledWith(1, 0.75 - MICRO_FADE_SECONDS);
+        expect(cutPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 0.75);
+        expect(sources[1]!.start).toHaveBeenCalledWith(0.5, 0, 0.25);
+        expect(closeNodeOf(sources[0]!).gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+    });
+
+    it('ramps a loop pass that ends exactly on the region end, in a clip that continues', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        // Four 0.5 s passes; the region ends at 1 s, where the second one ends by itself.
+        const track = TrackDummy.create({
+            clips: [makeAudioClip({ startBeat: 0, endBeat: 4, loopEnabled: true, loopLength: 1, gain: 0.8 })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 1 });
+
+        expect(sources).toHaveLength(2);
+        const lastPass = closeNodeOf(sources[1]!);
+        expect(lastPass.gain.setValueAtTime).toHaveBeenCalledWith(1, 1 - MICRO_FADE_SECONDS);
+        expect(lastPass.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 1);
+        expect(closeNodeOf(sources[0]!).gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+    });
+
+    it('measures the region end on the strip a latency compensation delays', async () => {
+        mocks.audioBufferCache.get.mockReturnValue(makeBuffer(10));
+        mocks.getCompensationDelay.mockReturnValue(0.25);
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({ clips: [makeAudioClip({ startBeat: 2, endBeat: 4 })] });
+
+        // The clip starts at 1 s before the delay and 1.25 s after it: inside a region that ends at 1.1 s.
+        await run({ track, ctx, regionEndSeconds: 1.1 });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1.25, 0, expect.closeTo(0.1, 10));
     });
 
     it('honours explicit fade-in and fade-out lengths in beats', async () => {
@@ -607,7 +697,9 @@ describe('scheduleTrackClips — audio clip scheduling', () => {
             trackPanNode,
             expect.objectContaining({ trackName: track.name })
         );
-        expect(trackPanNode.connect).toHaveBeenCalledWith(destination);
+        const connectorLeaf = vi.mocked(trackPanNode.connect).mock.calls[0]![0] as unknown as FakeGain;
+        expect(connectorLeaf.gain.value).toBe(1);
+        expect(connectorLeaf.connect).toHaveBeenCalledWith(destination, 0, 0);
     });
 });
 
@@ -642,6 +734,38 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(mocks.scheduleTrackAutomation).toHaveBeenCalledTimes(1);
         // The device chain is never built for a frozen track.
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+    });
+
+    it('plays a frozen buffer that runs past the region end for its whole remaining length', async () => {
+        const frozenBuffer = makeBuffer(3);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+        });
+
+        // The buffer starts at 1 s (the clip at beat 2) and runs to 4 s; the region ends at 2.5 s inside a 60 s render.
+        await run({ track, ctx, regionEndSeconds: 2.5 });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
+    });
+
+    it('keeps the tail a frozen bake carries past the track content when the region ends with the content', async () => {
+        const frozenBuffer = makeBuffer(3);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        // The content is beats 2-4 (1 s to 2 s); the bake runs a second past it.
+        const track = TrackDummy.create({
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ startBeat: 2, endBeat: 4 })],
+        });
+
+        await run({ track, ctx, regionEndSeconds: 2 });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
     });
 
     /// Regression (M-036): a frozen buffer is rendered from timeline 0, so

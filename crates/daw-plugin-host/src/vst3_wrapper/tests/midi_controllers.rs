@@ -259,3 +259,95 @@ fn a_plugin_without_an_event_input_stages_no_mapped_message_on_any_block() {
 
     assert!(points(&state).is_empty());
 }
+
+/// Host writes to 64 other parameters take every queue, so the controller's
+/// move waits for the next block instead of being lost.
+#[test]
+fn a_mapped_controller_that_finds_the_table_full_lands_on_the_next_block() {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    let writes: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_QUEUES as ParamID)
+        .map(|index| HostParameterUpdate {
+            param_id: 1_000 + index,
+            value: 0.5,
+            sample_offset: 0,
+        })
+        .collect();
+
+    process(&mut wrapper, &[message(2, control(1, 127), 40)], &writes);
+    state.parameter_points.lock().expect("points").clear();
+    process(&mut wrapper, &[], &[]);
+
+    assert_eq!(points(&state), vec![(MOD_WHEEL_PARAM, 0, 1.0)]);
+}
+
+/// One block with every queue taken by other parameters, then a host write of
+/// 0.9 to `written` at `host_offset` and the mod wheel at full on
+/// `wheel_offset`; answers what the next block hands the plugin for the mod
+/// wheel's parameter.
+fn held_from_a_host_write_and_a_mod_wheel(
+    written: ParamID,
+    host_offset: u32,
+    wheel_offset: u32,
+) -> Vec<(ParamID, int32, f64)> {
+    let state = mapped_instrument();
+    let mut wrapper = load(&state, INSTRUMENT_CID);
+    render(&mut wrapper, 0.0, 128);
+    let mut writes: Vec<HostParameterUpdate> = (0..MAX_PARAMETER_QUEUES as ParamID)
+        .map(|index| HostParameterUpdate {
+            param_id: 1_000 + index,
+            value: 0.5,
+            sample_offset: 0,
+        })
+        .collect();
+    writes.push(HostParameterUpdate {
+        param_id: written,
+        value: 0.9,
+        sample_offset: host_offset,
+    });
+
+    process(
+        &mut wrapper,
+        &[message(2, control(1, 127), wheel_offset)],
+        &writes,
+    );
+    state.parameter_points.lock().expect("points").clear();
+    process(&mut wrapper, &[], &[]);
+
+    let mut held = points(&state);
+    held.retain(|(param, ..)| *param == MOD_WHEEL_PARAM);
+    held
+}
+
+#[test]
+fn a_held_host_write_is_not_replaced_by_an_earlier_mapped_controller() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 100, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 0.9)]
+    );
+}
+
+#[test]
+fn a_mapped_controller_replaces_an_earlier_held_host_write() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 20, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}
+
+#[test]
+fn a_mapped_controller_replaces_a_held_host_write_at_its_own_offset() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(MOD_WHEEL_PARAM, 40, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}
+
+#[test]
+fn a_later_write_to_another_parameter_does_not_hold_back_a_mapped_controller() {
+    assert_eq!(
+        held_from_a_host_write_and_a_mod_wheel(2_000, 100, 40),
+        vec![(MOD_WHEEL_PARAM, 0, 1.0)]
+    );
+}

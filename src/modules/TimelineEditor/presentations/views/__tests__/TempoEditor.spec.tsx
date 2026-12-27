@@ -441,4 +441,68 @@ describe('TempoEditor', () => {
         fireEvent.click(screen.getByLabelText('Add tempo change'));
         expect(mockState.handleAddTempoChange).toHaveBeenCalledTimes(1);
     });
+
+    it('should show persistent visible Beat, BPM, and Curve labels linked to add controls even when populated', () => {
+        mockState.mapOpen = true;
+        mockState.newBeat = '0';
+        mockState.newTempo = '120';
+        mockState.newCurve = 'instant';
+        render(<TempoEditor />);
+
+        const beatLabel = screen.getByText('Beat');
+        const bpmLabel = screen.getByText('BPM');
+        const curveLabel = screen.getByText('Curve');
+
+        const beatInput = screen.getByLabelText('New tempo change beat');
+        const bpmInput = screen.getByLabelText('New tempo change BPM');
+        const curveSelect = screen.getByLabelText('New tempo change curve type');
+
+        expect(beatLabel).toHaveAttribute('for', beatInput.id);
+        expect(bpmLabel).toHaveAttribute('for', bpmInput.id);
+        expect(curveLabel).toHaveAttribute('for', curveSelect.id);
+        expect(beatInput).toHaveValue(0);
+        expect(bpmInput).toHaveValue(120);
+    });
+
+    it('should widen the tempo map dialog and prevent two-digit beat labels from wrapping', () => {
+        mockState.mapOpen = true;
+        mockState.tempoMap = {
+            changes: [
+                { id: 'c1', beat: 8, tempo: 120, curve: 'instant' },
+                { id: 'c2', beat: 24, tempo: 140, curve: 'linear' },
+            ],
+        };
+        render(<TempoEditor />);
+
+        expect(screen.getByRole('dialog', { name: 'Tempo map editor' })).toHaveClass('w-[22rem]');
+
+        const singleDigitBeat = screen.getByText('Beat 8');
+        const twoDigitBeat = screen.getByText('Beat 24');
+        expect(singleDigitBeat).toHaveClass('min-w-16', 'whitespace-nowrap');
+        expect(twoDigitBeat).toHaveClass('min-w-16', 'whitespace-nowrap');
+    });
+
+    it('should reserve non-wrapping width and fixed row height across integer and fractional tempos', () => {
+        for (const tempo of [120, 98.09, 300.99, 999.99]) {
+            mockState.transport.tempo = tempo;
+            mockState.tempoField = {
+                ...mockState.tempoField,
+                tempo,
+                maxTempo: tempo > 300 ? 999 : 300,
+            };
+
+            const { unmount } = render(<TempoEditor />);
+            const tempoInput = screen.getByTestId('tempo-input');
+            const tempoWrapper = screen.getByTestId('transport-tempo-bpm');
+            const readoutWell = tempoWrapper.closest('.daw-readout-well');
+
+            expect(tempoInput).toHaveValue(tempo);
+            expect(tempoWrapper).toHaveClass('min-w-24', 'shrink-0');
+            expect(tempoWrapper).not.toHaveClass('w-16');
+            expect(readoutWell).not.toBeNull();
+            expect(readoutWell).toHaveClass('h-8', 'shrink-0');
+
+            unmount();
+        }
+    });
 });

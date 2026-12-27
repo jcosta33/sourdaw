@@ -124,6 +124,12 @@ use std::sync::Mutex;
 /// `_module` last — so the shared DSO (`clap_entry.deinit()` + `Library`
 /// unload) can only release after `plugin.destroy()`, `_host`, and `host_state`
 /// have all finished tearing down.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct EditorResizePolicy {
+    can_resize: bool,
+    aspect_ratio: Option<f64>,
+}
+
 pub struct ClapWrapper {
     /// Pointer to the clap_plugin struct.
     plugin: *const clap_plugin,
@@ -307,6 +313,13 @@ struct EngineOwnedCommandFixture {
     /// is a contract for the same reason teardown is, and the only way to prove
     /// it is to be told what the installing thread was holding at the time.
     notifier_install_observer: Option<Box<dyn Fn() + Send + Sync>>,
+    /// Run when this fixture's `latency_samples()` is read while active.
+    ///
+    /// Querying latency calls into the plugin (`clap_plugin_latency.get`), so a
+    /// host that reads it under a lock stalls everything behind that lock for
+    /// as long as the plugin takes. An observer that waits on a channel lets a
+    /// test hold the call inside the getter and check what else still runs.
+    latency_read_observer: Option<Box<dyn Fn() + Send + Sync>>,
     /// Run at the top of `set_parameter`, `get_parameters`, `get_state`,
     /// `set_state`, `open_gui` and `close_gui`, standing in for the vendor code
     /// each of them reaches.
@@ -1735,6 +1748,7 @@ impl ClapWrapper {
                 editor_support_threads: Arc::new(Mutex::new(Vec::new())),
                 teardown_observer: None,
                 notifier_install_observer: None,
+                latency_read_observer: None,
                 vendor_call_observer: None,
             }),
             _module: None,
@@ -1861,6 +1875,23 @@ impl ClapWrapper {
     ) {
         if let Some(fixture) = self.command_fixture.as_mut() {
             fixture.notifier_install_observer = Some(observe);
+        }
+    }
+
+    /// Be told — and held up, if the observer blocks — when this fixture's
+    /// `latency_samples()` is read while active.
+    ///
+    /// A real plugin's `clap_plugin_latency.get` is vendor code of unbounded
+    /// duration; an observer that waits on a channel is how a host test holds a
+    /// read inside the getter and checks whether a shared lock is still free.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn observe_engine_owned_command_fixture_latency_read(
+        &mut self,
+        observe: Box<dyn Fn() + Send + Sync>,
+    ) {
+        if let Some(fixture) = self.command_fixture.as_mut() {
+            fixture.latency_read_observer = Some(observe);
         }
     }
 
@@ -2496,9 +2527,10 @@ impl ClapWrapper {
             self.apply_editor_visibility(visibility);
         }
         if asks.resize_hints_changed {
-            let resizable = self.editor_can_resize();
+            let policy = self.editor_resize_policy();
             if let Some(window) = self.editor_window.as_ref() {
-                window.set_resizable(resizable);
+                window.set_resizable(policy.can_resize);
+                window.set_aspect_ratio(policy.aspect_ratio);
             }
         }
     }
@@ -2624,34 +2656,55 @@ impl ClapWrapper {
     /// that does not implement it has not said yes: gui.h defines the whole
     /// host-driven resize sequence as reachable only when it returns true.
     pub fn editor_can_resize(&self) -> bool {
+        self.editor_resize_policy().can_resize
+    }
+
+    /// Aspect ratio (`width / height`) the open editor asks the host window to
+    /// preserve while resizing, or `None` for free-form resizing or a
+    /// fixed-size editor.
+    pub fn editor_aspect_ratio(&self) -> Option<f64> {
+        self.editor_resize_policy().aspect_ratio
+    }
+
+    /// Read both `can_resize` and `get_resize_hints` once into the window
+    /// policy they imply. Per CLAP `gui.h`, `preserve_aspect_ratio` applies
+    /// only when both axes are resizable and both ratio dimensions are positive.
+    fn editor_resize_policy(&self) -> EditorResizePolicy {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
-            return fixture.editor_resizable && self.gui_open;
+            return EditorResizePolicy {
+                can_resize: fixture.editor_resizable && self.gui_open,
+                aspect_ratio: None,
+            };
         }
 
         // SAFETY: control path only, which is `open_gui_extension`'s contract; the
         // extension outlives this borrow of `self`.
         let Some(gui) = (unsafe { self.open_gui_extension() }) else {
-            return false;
+            return EditorResizePolicy {
+                can_resize: false,
+                aspect_ratio: None,
+            };
         };
         let Some(can_resize) = gui.can_resize else {
-            return false;
+            return EditorResizePolicy {
+                can_resize: false,
+                aspect_ratio: None,
+            };
         };
         // SAFETY: the extension's callback, matched as `Some`, on the live instance
         // whose editor is open (`open_gui_extension` returned `Some`).
         if !unsafe { can_resize(self.plugin) } {
-            return false;
+            return EditorResizePolicy {
+                can_resize: false,
+                aspect_ratio: None,
+            };
         }
-        self.resize_hints_allow_some_axis(gui)
-    }
-
-    /// Whether the plugin's resize hints leave the user an axis to drag along.
-    ///
-    /// A plugin with no hints has stated no constraint, so `can_resize` stands.
-    /// One that refuses both axes is not resizable whatever `can_resize` said.
-    fn resize_hints_allow_some_axis(&self, gui: &clap_plugin_gui) -> bool {
         let Some(get_resize_hints) = gui.get_resize_hints else {
-            return true;
+            return EditorResizePolicy {
+                can_resize: true,
+                aspect_ratio: None,
+            };
         };
         let mut hints = clap_gui_resize_hints {
             can_resize_horizontally: true,
@@ -2663,9 +2716,26 @@ impl ClapWrapper {
         // SAFETY: the extension's callback, matched as `Some`, on the live instance
         // whose editor is open, with one live out-parameter.
         if !unsafe { get_resize_hints(self.plugin, &mut hints) } {
-            return true;
+            return EditorResizePolicy {
+                can_resize: true,
+                aspect_ratio: None,
+            };
         }
-        hints.can_resize_horizontally || hints.can_resize_vertically
+        let can_resize = hints.can_resize_horizontally || hints.can_resize_vertically;
+        let both_axes = hints.can_resize_horizontally && hints.can_resize_vertically;
+        let aspect_ratio = if both_axes
+            && hints.preserve_aspect_ratio
+            && hints.aspect_ratio_width > 0
+            && hints.aspect_ratio_height > 0
+        {
+            Some(f64::from(hints.aspect_ratio_width) / f64::from(hints.aspect_ratio_height))
+        } else {
+            None
+        };
+        EditorResizePolicy {
+            can_resize,
+            aspect_ratio,
+        }
     }
 
     /// Resize the editor because the host's window was resized, reporting the
@@ -4003,6 +4073,12 @@ impl ClapWrapper {
     pub fn latency_samples(&self) -> u32 {
         #[cfg(feature = "engine-owned-command-fixture")]
         if let Some(fixture) = self.command_fixture.as_ref() {
+            if !self.activated {
+                return 0;
+            }
+            if let Some(observe) = fixture.latency_read_observer.as_ref() {
+                observe();
+            }
             return fixture.latency_samples;
         }
 
@@ -4630,6 +4706,10 @@ impl AudioPlugin for ClapWrapper {
         ClapWrapper::editor_can_resize(self)
     }
 
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        ClapWrapper::editor_aspect_ratio(self)
+    }
+
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
         Ok(ClapWrapper::request_editor_size(self, width, height)?)
     }
@@ -4751,7 +4831,7 @@ impl HostedPluginRuntime for ClapWrapper {
         let current = refused_now.then(|| {
             // The refused-start path always hands the engine's input back
             // (`copy_inputs_to_outputs`), instrument or not.
-            "it refused to start processing; its blocks pass through unprocessed".to_string()
+            crate::traits::PROCESSING_START_REFUSED_REASON.to_string()
         });
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
@@ -6974,9 +7054,48 @@ mod tests {
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
     }
 
-    /// Each refusal episode is published once: a refusal, its recovery, a stop
-    /// and a second refused start raise the hint and publish out of service
-    /// again, and the blocks inside either episode add nothing.
+    /// Repeated refused blocks within one episode raise the service hint only
+    /// once, even after the first block's hint and change have been consumed.
+    #[test]
+    fn repeated_refused_blocks_within_one_episode_raise_the_service_hint_once() {
+        let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
+        reset_processing_counters();
+        STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
+        // SAFETY: `clap_plugin` is raw pointers and `Option` fn pointers, for which
+        // all-zero bytes are null and `None`.
+        let mut plugin: clap_plugin = unsafe { mem::zeroed() };
+        plugin.get_extension = Some(stub_get_extension);
+        plugin.activate = Some(stub_activate);
+        plugin.deactivate = Some(stub_deactivate);
+        plugin.start_processing = Some(stub_start_processing_refusing);
+        plugin.stop_processing = Some(stub_stop_processing_counting);
+        plugin.process = Some(stub_process_capturing);
+        let mut wrapper = stub_wrapper(Box::into_raw(Box::new(plugin)) as *const clap_plugin);
+        crate::traits::take_pending_service_change_signal();
+
+        process_one_block(&mut wrapper);
+        assert!(
+            crate::traits::take_pending_service_change_signal(),
+            "the first refused block raises the service hint"
+        );
+        assert!(matches!(
+            wrapper.take_service_change(),
+            Some(ServiceChange::OutOfService { .. })
+        ));
+
+        process_one_block(&mut wrapper);
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "a repeated refused block in the same episode does not raise the service hint again"
+        );
+        assert_eq!(wrapper.take_service_change(), None);
+    }
+
+    /// A refusal after a recovery without a host stop (via latency reactivation,
+    /// which requests a fresh start without clearing `start_refusal_signalled`)
+    /// raises the service hint and publishes out of service again. The
+    /// repeated-block hint check lives in
+    /// `repeated_refused_blocks_within_one_episode_raise_the_service_hint_once`.
     #[test]
     fn a_second_refusal_after_a_recovery_is_published_once_more() {
         let _guard = PROCESSING_TEST_LOCK.lock().unwrap();
@@ -7002,32 +7121,31 @@ mod tests {
 
         STUB_START_ACCEPTS.store(true, Ordering::Relaxed);
         process_one_block(&mut wrapper);
+        assert!(crate::traits::take_pending_service_change_signal());
         assert_eq!(
             wrapper.take_service_change(),
             Some(ServiceChange::BackInService)
         );
-        crate::traits::take_pending_service_change_signal();
 
-        wrapper.processing_gate().request_stop();
-        process_one_block(&mut wrapper);
+        wrapper
+            .reactivate_for_latency()
+            .expect("reactivation should succeed");
+        assert!(
+            !crate::traits::take_pending_service_change_signal(),
+            "reactivation without a host stop block does not raise the service hint"
+        );
         STUB_START_ACCEPTS.store(false, Ordering::Relaxed);
-        wrapper.processing_gate().request_start();
-        process_one_block(&mut wrapper);
         process_one_block(&mut wrapper);
 
         assert!(
             crate::traits::take_pending_service_change_signal(),
-            "a refusal after a recovery raises the service hint again"
+            "a refusal after a no-stop recovery raises the service hint again"
         );
         assert!(matches!(
             wrapper.take_service_change(),
             Some(ServiceChange::OutOfService { .. })
         ));
         assert_eq!(wrapper.take_service_change(), None);
-        assert!(
-            !crate::traits::take_pending_service_change_signal(),
-            "the blocks inside one episode raise the hint once"
-        );
     }
 
     /// A stop the host requests after a refusal retracts the out-of-service
@@ -8660,6 +8778,235 @@ mod tests {
             Vec::<String>::new(),
             "neither the plugin nor the window may move for a refused resize"
         );
+    }
+
+    // ── Aspect ratio from clap_plugin_gui.get_resize_hints ────────────────
+
+    struct ResizeHintsFixture {
+        can_resize: bool,
+        get_resize_hints_returns: bool,
+        hints: clap_gui_resize_hints,
+    }
+
+    static RESIZE_HINTS_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    static RESIZE_HINTS_FIXTURE: std::sync::Mutex<ResizeHintsFixture> =
+        std::sync::Mutex::new(ResizeHintsFixture {
+            can_resize: true,
+            get_resize_hints_returns: true,
+            hints: clap_gui_resize_hints {
+                can_resize_horizontally: true,
+                can_resize_vertically: true,
+                preserve_aspect_ratio: false,
+                aspect_ratio_width: 0,
+                aspect_ratio_height: 0,
+            },
+        });
+
+    unsafe extern "C" fn fixture_can_resize(_plugin: *const clap_plugin) -> bool {
+        RESIZE_HINTS_FIXTURE.lock().unwrap().can_resize
+    }
+
+    unsafe extern "C" fn fixture_get_resize_hints(
+        _plugin: *const clap_plugin,
+        hints: *mut clap_gui_resize_hints,
+    ) -> bool {
+        let fixture = RESIZE_HINTS_FIXTURE.lock().unwrap();
+        if !fixture.get_resize_hints_returns {
+            return false;
+        }
+        // SAFETY: the host passes one live, writable `clap_gui_resize_hints` out-parameter.
+        unsafe { *hints = fixture.hints };
+        true
+    }
+
+    unsafe extern "C" fn hints_fixture_get_extension(
+        _plugin: *const clap_plugin,
+        id: *const i8,
+    ) -> *const c_void {
+        static GUI: clap_plugin_gui = clap_plugin_gui {
+            is_api_supported: Some(always_supported),
+            get_preferred_api: None,
+            create: Some(succeeding_create),
+            destroy: None,
+            set_scale: Some(scale_following_set_scale),
+            get_size: Some(stated_get_size),
+            can_resize: Some(fixture_can_resize),
+            get_resize_hints: Some(fixture_get_resize_hints),
+            adjust_size: Some(quantising_adjust_size),
+            set_size: Some(recording_set_size),
+            set_parent: Some(succeeding_set_parent),
+            set_transient: None,
+            suggest_title: None,
+            show: None,
+            hide: None,
+        };
+        // SAFETY: the host only queries with a NUL-terminated `CLAP_EXT_*` id.
+        if unsafe { CStr::from_ptr(id) } == CLAP_EXT_GUI {
+            return &raw const GUI as *const c_void;
+        }
+        ptr::null()
+    }
+
+    unsafe extern "C" fn no_hints_callback_get_extension(
+        _plugin: *const clap_plugin,
+        id: *const i8,
+    ) -> *const c_void {
+        static GUI: clap_plugin_gui = clap_plugin_gui {
+            is_api_supported: Some(always_supported),
+            get_preferred_api: None,
+            create: Some(succeeding_create),
+            destroy: None,
+            set_scale: Some(scale_following_set_scale),
+            get_size: Some(stated_get_size),
+            can_resize: Some(fixture_can_resize),
+            get_resize_hints: None,
+            adjust_size: Some(quantising_adjust_size),
+            set_size: Some(recording_set_size),
+            set_parent: Some(succeeding_set_parent),
+            set_transient: None,
+            suggest_title: None,
+            show: None,
+            hide: None,
+        };
+        // SAFETY: the host only queries with a NUL-terminated `CLAP_EXT_*` id.
+        if unsafe { CStr::from_ptr(id) } == CLAP_EXT_GUI {
+            return &raw const GUI as *const c_void;
+        }
+        ptr::null()
+    }
+
+    fn wrapper_with_resize_hints(
+        can_resize: bool,
+        get_resize_hints_returns: bool,
+        hints: clap_gui_resize_hints,
+    ) -> ClapWrapper {
+        *RESIZE_HINTS_FIXTURE.lock().unwrap() = ResizeHintsFixture {
+            can_resize,
+            get_resize_hints_returns,
+            hints,
+        };
+        wrapper_with_open_editor(hints_fixture_get_extension)
+    }
+
+    fn hints_16_by_9(
+        can_resize_horizontally: bool,
+        can_resize_vertically: bool,
+        preserve_aspect_ratio: bool,
+    ) -> clap_gui_resize_hints {
+        clap_gui_resize_hints {
+            can_resize_horizontally,
+            can_resize_vertically,
+            preserve_aspect_ratio,
+            aspect_ratio_width: 16,
+            aspect_ratio_height: 9,
+        }
+    }
+
+    #[test]
+    fn resize_hints_preserve_aspect_ratio_when_both_axes_and_positive_dimensions_apply() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+        let wrapper = wrapper_with_resize_hints(true, true, hints_16_by_9(true, true, true));
+
+        assert!(wrapper.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&wrapper), Some(16.0 / 9.0));
+    }
+
+    #[test]
+    fn resize_hints_clear_aspect_ratio_when_preserve_flag_is_false() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+        let wrapper = wrapper_with_resize_hints(true, true, hints_16_by_9(true, true, false));
+
+        assert!(wrapper.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&wrapper), None);
+    }
+
+    #[test]
+    fn resize_hints_clear_aspect_ratio_for_single_axis_resize() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+
+        let horiz_only = wrapper_with_resize_hints(true, true, hints_16_by_9(true, false, true));
+        assert!(horiz_only.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&horiz_only), None);
+
+        let vert_only = wrapper_with_resize_hints(true, true, hints_16_by_9(false, true, true));
+        assert!(vert_only.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&vert_only), None);
+    }
+
+    #[test]
+    fn resize_hints_refusing_both_axes_disable_resize_and_clear_aspect_ratio() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+        let wrapper = wrapper_with_resize_hints(true, true, hints_16_by_9(false, false, true));
+
+        assert!(!wrapper.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&wrapper), None);
+    }
+
+    #[test]
+    fn resize_hints_with_zero_aspect_dimension_clear_aspect_ratio() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+
+        let zero_width = wrapper_with_resize_hints(
+            true,
+            true,
+            clap_gui_resize_hints {
+                can_resize_horizontally: true,
+                can_resize_vertically: true,
+                preserve_aspect_ratio: true,
+                aspect_ratio_width: 0,
+                aspect_ratio_height: 9,
+            },
+        );
+        assert!(zero_width.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&zero_width), None);
+
+        let zero_height = wrapper_with_resize_hints(
+            true,
+            true,
+            clap_gui_resize_hints {
+                can_resize_horizontally: true,
+                can_resize_vertically: true,
+                preserve_aspect_ratio: true,
+                aspect_ratio_width: 16,
+                aspect_ratio_height: 0,
+            },
+        );
+        assert!(zero_height.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&zero_height), None);
+    }
+
+    #[test]
+    fn non_resizable_editor_ignores_aspect_ratio_hints() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+        let wrapper = wrapper_with_resize_hints(false, true, hints_16_by_9(true, true, true));
+
+        assert!(!wrapper.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&wrapper), None);
+    }
+
+    #[test]
+    fn missing_or_false_resize_hints_leave_resize_free_with_no_aspect_ratio() {
+        let _resize_guard = EDITOR_RESIZE_TEST_LOCK.lock().unwrap();
+        let _hints_guard = RESIZE_HINTS_TEST_LOCK.lock().unwrap();
+
+        let false_hints = wrapper_with_resize_hints(true, false, hints_16_by_9(true, true, true));
+        assert!(false_hints.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&false_hints), None);
+
+        *RESIZE_HINTS_FIXTURE.lock().unwrap() = ResizeHintsFixture {
+            can_resize: true,
+            get_resize_hints_returns: false,
+            hints: hints_16_by_9(true, true, true),
+        };
+        let absent_hints = wrapper_with_open_editor(no_hints_callback_get_extension);
+        assert!(absent_hints.editor_can_resize());
+        assert_eq!(AudioPlugin::editor_aspect_ratio(&absent_hints), None);
     }
 
     /// A window dragged to a display of another density has to tell the editor,

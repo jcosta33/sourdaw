@@ -1,6 +1,7 @@
 import { midiFragmentWindowEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { type Clip } from '../../models/Track';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
 
 /**
  * The content fields of a Delete Time right fragment, which plays the source
@@ -12,11 +13,13 @@ import { type Clip } from '../../models/Track';
  * region `audioOffsetBeats - (startBeat - loopOriginBeat)` stays the source's
  * own, and the entry lands at the cut phase. Unanchored sources keep the key
  * absent — the inverse plan's snapshot is compared structurally against the
- * normalized live state (#5198).
+ * normalized live state (#5198). The fragment's start is a cut edge, so the
+ * entry also drops its fade-in.
  */
 export function deletedRightContentEntry(clip: Clip, operation: { startBeat: number; endBeat: number }) {
+    const fades = cutEdgeFadeEntry({ start: true, end: false });
     if (clip.type === 'midi') {
-        return midiFragmentWindowEntry(clip, operation.endBeat, operation.startBeat);
+        return { ...fades, ...midiFragmentWindowEntry(clip, operation.endBeat, operation.startBeat) };
     }
-    return { midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, operation.startBeat - operation.endBeat) };
+    return { ...fades, midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, operation.startBeat - operation.endBeat) };
 }

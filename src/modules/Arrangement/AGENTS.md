@@ -18,6 +18,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Invariants & Traps
 
+- **Clip Delete and Duplicate Protection:** Deleting a clip refuses a locked clip or a clip on a frozen track; duplicating a locked clip is allowed, but a copy never lands on a frozen track.
 - **Atomic Mutations & Undo:** Every track, adjustment layer, and clip edit must pass through registered handlers to guarantee undo graph consistency and freeze staleness invalidation.
 - **A Track Leaving The Project Releases Its Plugins:** the `removeTrack` use case is the one place every removal passes, so it reads the track's hosted instances before the row leaves the store and, in the runtime removal it finalizes (`finalizeRuntimeRemoval`, a promise that settles once the unloads do), releases each through `unloadDiscardedHostedPlugins`, whose native unload closes the editor first and carries the instance's live state, so the Undo or Redo that restores the track reactivates the same instance id from it. A direct call finalizes once committed truth drops the track and logs a failed release; a caller that defers it (the `removeTrack`, `removeAllTracks` and discard-of-a-created-track handlers, the stem-set discard) runs `finalizeRuntimeRemoval` after commit and after an ambiguous commit, under the same guard, and never unloads on its own. Each release runs only while committed truth no longer holds the track and the project root is the captured one, an ambiguous commit that keeps the track re-projects it without releasing, and the unloads of every instance one track holds are queued at once (Remove All releases one track after another), so a restore that lands while one is still in flight waits for it and reloads from the carry. Removing only the engine strip detaches processing and keeps the instance loaded, so a track leaves the project only through `removeTrack`; a caller that does so directly (a render undo, an import rollback) needs no release of its own.
 - **Knead Clip Writes:** Arrangement owns the narrow audio-source and projected pitch-state operations used by Knead. Source replacement admits only an eligible audio clip whose expected file and buffer still match; inverse replay preserves the difference between an absent, removed, and restored buffer.
@@ -33,7 +34,7 @@ Public surface: `useCases/index.ts`, `stores/index.ts`, `events/index.ts`, `pres
 
 ## Verification
 
-PR CI owns broader unit and crate suites. Locally run only the exact changed spec or filtered Rust test.
+Nightly owns the complete unit suite and its coverage; PR CI owns the broader crate suites. Locally run only the exact changed spec or filtered Rust test.
 
 ```bash
 pnpm guard --profile focused -- pnpm test:run <changed-spec>

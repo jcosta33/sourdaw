@@ -9,6 +9,7 @@ import {
     beatAtSecondsFromAnchor,
 } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../../ports/registeredParameterChase';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { configureOfflineMidiEventProjection } from '../../configureOfflineMidiEventProjection';
@@ -34,6 +35,14 @@ describe('resolveRenderContext', () => {
         expect(ctx.durationSeconds).toBeCloseTo(4, 6);
         expect(ctx.startBeat).toBe(0);
         expect(ctx.tailSeconds).toBe(0);
+    });
+
+    it('names the musical end of the region apart from the tail the render runs on past it', () => {
+        const ctx = resolveRenderContext({ durationBeats: 4, startBeat: 0, tailSeconds: 3 });
+
+        // 4 beats at 120 bpm end at 2 s; the 3 s tail only carries decay.
+        expect(ctx.regionEndSeconds).toBeCloseTo(2, 6);
+        expect(ctx.durationSeconds - ctx.regionEndSeconds).toBeCloseTo(3, 6);
     });
 
     it('subtracts the start offset so durationSeconds reflects only the region', () => {
@@ -120,6 +129,7 @@ describe('resolveRenderContext', () => {
 
     it('carries the channel bend projection the composition root injected, which a render places stored bend with', () => {
         const projectChannelBend = () => [];
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector:
                 () =>

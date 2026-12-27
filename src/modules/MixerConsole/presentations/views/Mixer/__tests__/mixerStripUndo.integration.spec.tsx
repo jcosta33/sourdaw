@@ -97,10 +97,8 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         captureArrangementToScratchPad: actual.captureArrangementToScratchPad,
         clampDeviceParameterValue: vi.fn(),
         clampExternalPluginAutomationValue: vi.fn(),
-        commitLegacyVcaTemplateState: vi.fn(),
         compileLoadPresetActions: vi.fn(),
         compileReorderDevicesAction: actual.compileReorderDevicesAction,
-        createAndAssignVcaGroup: actual.createAndAssignVcaGroup,
         createTrack: vi.fn(),
         executeAddDeviceAction: actual.executeAddDeviceAction,
         executeRemoveDeviceAction: actual.executeRemoveDeviceAction,
@@ -113,15 +111,12 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getPluginById: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
         getTrackStoreState: vi.fn(),
-        getVcaGroups: actual.getVcaGroups,
         hydrateClipGainEnvelopes: vi.fn(),
-        hydrateVcaGroups: vi.fn(),
         importAudioFile: actual.importAudioFile,
         importMidiFile: actual.importMidiFile,
         isDeviceParameterAutomatable: vi.fn(),
         projectTrackToLiveStrip: vi.fn(),
         quantiseDeviceParameterValue: vi.fn(),
-        removeFromVca: actual.removeFromVca,
         resetArrangementStoresForProject: vi.fn(),
         resolveClipsWithComping: vi.fn(),
         restoreAdjustmentLayerSnapshot: vi.fn(),
@@ -137,7 +132,6 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         toggleInputMonitoring: actual.toggleInputMonitoring,
-        toggleVcaMembership: actual.toggleVcaMembership,
         updateClip: vi.fn(),
     };
 });
@@ -159,17 +153,26 @@ vi.mock('#/modules/MIDI/useCases', async () => {
         projectClipControllerEvents: vi.fn(),
         projectClipControllerRestore: vi.fn(),
         isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
+        isValidMidiClipGlueTransition: actual.isValidMidiClipGlueTransition,
         decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
         projectChannelBend: vi.fn(),
         adaptGrooveTemplateForConsumer: vi.fn(),
         addChordEvent: vi.fn(),
         appendMidiNotes: vi.fn(),
-        arpeggiate: vi.fn(),
+        getMidiClipNotesSnapshot: vi.fn(),
+        matchesArpeggioProjection: vi.fn(),
+        areMidiNoteSnapshotsEqual: vi.fn(() => false),
+        projectArpeggio: vi.fn(),
+        readArpeggioSettings: vi.fn(),
+        isValidMidiNoteSnapshot: actual.isValidMidiNoteSnapshot,
+        projectSyncopatedArpeggio: actual.projectSyncopatedArpeggio,
         assignGrooveTemplate: vi.fn(),
         canPrepareMidiClipGlueState: vi.fn(),
         createGrooveTemplate: vi.fn(),
         downloadMidiFile: vi.fn(),
         commitRecordedControllers: vi.fn(),
+        endRecordedControllerTake: vi.fn(() => Promise.resolve()),
+        takePendingOverdubPass: () => null,
         discardRecordedControllers: vi.fn(),
         planRecordedControllers: vi.fn(),
         isOverdubLanding: () => false,
@@ -274,6 +277,10 @@ vi.mock('#/modules/Knead/useCases', async () => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        scheduleTrackVcaMultiplier: vi.fn(),
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         ensureAudioEngineInitialized: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -286,6 +293,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         hostsPadOutputs: actual.hostsPadOutputs,
         findMidiTransformDevice: actual.findMidiTransformDevice,
         isMidiTransformDevice: actual.isMidiTransformDevice,
+        captureCachedAudioBuffersForExport: vi.fn(() => Promise.resolve({})),
         commitPitchEdit: vi.fn(),
         captureOfflineRenderSessionSource: vi.fn(() => {
             throw new Error('Unexpected selection render capture in this fixture');
@@ -396,6 +404,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getDefaultBendRangeSemitones: vi.fn(),
         getNoteExpressionDimensions: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getDrumKitByIndex: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getToasterDeviceControls: vi.fn(),
@@ -469,6 +478,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         listClapAuxOutputs: vi.fn().mockResolvedValue({ outputs: [], reason: 'The plug-in is not loaded.' }),
         refreshExternalPluginTails: vi.fn(async () => {}),
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
+        buildPortablePluginId: actual.buildPortablePluginId,
         isSupportedPluginFormat: actual.isSupportedPluginFormat,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
@@ -481,6 +492,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         setPluginParameter: actual.setPluginParameter,
         getAgentDeviceFactoryManifest: vi.fn(() => ({ devices: [] })),
         activateExternalPlugin: vi.fn(() => Promise.resolve()),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         beginProjectSessionPluginRetirement: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
@@ -970,18 +983,38 @@ describe('mixer strip writes reach the project through the recorded path', () =>
         fireEvent.doubleClick(fader);
 
         await vi.waitFor(() => {
-            expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
             expect(undoLabels().length).toBe(2);
         });
 
-        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
 
         await undo();
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
         expect(undoLabels()).toEqual([]);
 
         await redo();
+        expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+    });
+
+    it('resets the channel fader from 0.8 to unity (1 / 0.0 dB) on double-click in a single undo entry', async () => {
+        render(<MixerStripRow />);
+
+        const fader = screen.getByRole('slider', { name: 'Lead Vocal gain' });
         expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
+
+        fireEvent.doubleClick(fader);
+
+        await vi.waitFor(() => {
+            expect(storedTrack()?.gain).toBeCloseTo(1, 5);
+            expect(undoLabels()).toEqual(['Set track gain']);
+        });
+        expect(within(strip()).getByText('0.0 dB')).toBeTruthy();
+
+        await undo();
+        expect(storedTrack()?.gain).toBeCloseTo(0.8, 5);
+        expect(within(strip()).getByText('-1.9 dB')).toBeTruthy();
     });
 
     it('draws the pan gesture while it is in flight and commits it once', async () => {
@@ -1202,6 +1235,24 @@ describe('mixer strip writes reach the project through the recorded path', () =>
 
         await undo();
         expect(trackStore.value?.tracks.find((candidate) => candidate.id === TRACK_ID)?.color).toBe('#ff0000');
+    });
+
+    it("presses only the chip of the track's own colour in the strip menu", async () => {
+        const chosen = 2;
+        render(<MixerStripRow />);
+        openStripMenu();
+        fireEvent.click(screen.getAllByRole('button', { name: 'Set color' })[chosen]!);
+        await vi.waitFor(() => {
+            expect(undoLabels()).toEqual(['Set track color']);
+        });
+
+        openStripMenu();
+        const pressed = screen
+            .getAllByRole('button', { name: 'Set color' })
+            .map((chip) => chip.getAttribute('aria-pressed'));
+
+        expect(pressed).toEqual(pressed.map((_, index) => String(index === chosen)));
+        expect(pressed.length).toBeGreaterThan(chosen);
     });
 
     it('records an output change from the Out picker and gives it back on undo and redo', async () => {

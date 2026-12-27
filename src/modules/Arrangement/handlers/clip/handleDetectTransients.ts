@@ -3,7 +3,7 @@ import {
     captureAutomergeStorageTransactionScope,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { getCrdtDoc } from '#/modules/CrdtDocument/useCases';
-import { detectTransientsForClip } from '#/modules/ElasticAudio/useCases';
+import { describeTransientDetectionFailure, detectTransientsForClip } from '#/modules/ElasticAudio/useCases';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { defaultPreferences } from '#/modules/Preferences/useCases';
 import {
@@ -22,6 +22,8 @@ import { type TrackClipStateSnapshot } from '../../events/arrangementTrackSnapsh
 import { createWarpMarker } from '../../models/WarpMarker';
 import { getWarpState, isDefaultWarpState, prepareTransientWarpState, setWarpState } from '../../stores/warpStates';
 import { captureTrackClipStates } from '../../useCases/captureTrackClipStates';
+
+import { reportTransientDetectionFailure } from './reportTransientDetectionFailure';
 
 type Capture = { before: TrackClipStateSnapshot[]; after: TrackClipStateSnapshot[] };
 const captures = new WeakMap<object, Capture>();
@@ -107,7 +109,7 @@ type TransientPlan = ReturnType<typeof prepareTransientWarpState>;
 type MaterializationOutcome = 'ready' | 'stale' | 'cancelled';
 
 function transientConflict(): HandlerExecutionResult {
-    return { status: 'conflict', reason: 'Transient detection was cancelled or its source changed' };
+    return { status: 'conflict', reason: describeTransientDetectionFailure({ code: 'cancelled' }).reason };
 }
 
 function findDocumentClip(document: Record<string, unknown>, trackId: string, clipId: string): unknown {
@@ -446,7 +448,11 @@ function commitTransientRows(
 
 function readTransientCapture(action: DetectAction, result: DetectedSource): Capture | HandlerExecutionResult {
     if (!result.identity.activeAlternative) {
-        return transientConflict();
+        // Worded to follow "Detect transients was refused:".
+        return {
+            status: 'conflict',
+            reason: "this clip is not on its track's active alternative. Switch to that alternative, then detect again",
+        };
     }
     const capture = captures.get(action);
     if (!capture) {
@@ -572,6 +578,7 @@ async function consumeDetectedTransients(
 }
 
 export const handleDetectTransients = createHandler<'detectTransients'>({
+    canReportConflict: true,
     execute: async (action, context) => {
         const scope = captureAutomergeStorageTransactionScope();
         const preparationScope = captureAutomergeStoragePreparationScope();
@@ -588,11 +595,7 @@ export const handleDetectTransients = createHandler<'detectTransients'>({
         if (outcome.status === 'consumed') {
             return outcome.value;
         }
-        if (outcome.code === 'cancelled' || outcome.code === 'stale-source') {
-            return { status: 'conflict', reason: 'Transient detection was cancelled or its source changed' };
-        }
-        notifyUser(`Transient detection failed: ${outcome.code}`, 'error');
-        return { status: 'conflict', reason: `Transient detection failed: ${outcome.code}` };
+        return { status: 'conflict', reason: reportTransientDetectionFailure(action.payload.clipId, outcome) };
     },
     describe: (action) => {
         const capture: Capture = { before: [], after: [] };

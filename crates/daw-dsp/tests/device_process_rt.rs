@@ -2533,6 +2533,91 @@ fn proof_process_does_not_allocate_across_the_full_mastering_chain() {
 }
 
 #[test]
+fn proof_ab_compare_does_not_allocate() {
+    use daw_dsp::proof::ProofInstance;
+
+    const WARMUP_BLOCKS: usize = 8;
+
+    let mut instance = ProofInstance::new(SAMPLE_RATE);
+    instance.set_param("input_gain", -6.0);
+    instance.set_param("output_gain", -12.0);
+    instance.set_param("lim_ceiling", -1.0);
+
+    let mut warmup_peak = 0.0f32;
+    for block in 0..WARMUP_BLOCKS {
+        // SAFETY: input buffers are 4096 samples (`ProofInstance::new`), never
+        // resized, and `BLOCK` (128) is within them.
+        unsafe {
+            fill_input(
+                instance.get_input_left_ptr(),
+                instance.get_input_right_ptr(),
+                BLOCK,
+                block * BLOCK,
+            );
+        }
+        // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+        // (128) is within it and nothing touches the instance until read finishes.
+        let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+        assert_all_finite(&warmup, "proof ab warmup");
+        warmup_peak = peak(&warmup);
+    }
+    assert!(
+        warmup_peak > 1e-4 && warmup_peak < 0.15,
+        "proof -18 dB wet warmup peaked at {warmup_peak}, expected in (1e-4, 0.15)"
+    );
+
+    assert_no_alloc(|| {
+        instance.set_param("ab_bypass", 1.0);
+        // Move lookahead from default 5 ms to 10 ms to cover `align_dry_line`
+        // resize inside the allocation guard.
+        instance.set_param("lim_lookahead", 10.0);
+        for block in 0..GUARDED_BLOCKS {
+            // SAFETY: input buffers are 4096 samples, never resized, and
+            // `BLOCK` (128) is within them.
+            unsafe {
+                fill_input(
+                    instance.get_input_left_ptr(),
+                    instance.get_input_right_ptr(),
+                    BLOCK,
+                    (WARMUP_BLOCKS + block) * BLOCK,
+                );
+            }
+            instance.process(BLOCK as u32);
+        }
+    });
+
+    let final_offset = (WARMUP_BLOCKS + GUARDED_BLOCKS) * BLOCK;
+    // SAFETY: input buffers are 4096 samples, never resized, and `BLOCK` (128)
+    // is within them.
+    unsafe {
+        fill_input(
+            instance.get_input_left_ptr(),
+            instance.get_input_right_ptr(),
+            BLOCK,
+            final_offset,
+        );
+    }
+    // SAFETY: `process` returns the 4096-sample output-left buffer; `BLOCK`
+    // (128) is within it and nothing touches the instance until read finishes.
+    let out = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
+    assert_all_finite(&out, "proof ab compare");
+    assert!(
+        peak(&out) > 0.35,
+        "proof A/B compare peaked at {}, expected unity dry (> 0.35) rather than attenuated wet ({warmup_peak})",
+        peak(&out)
+    );
+    let latency = instance.get_latency_samples() as usize;
+    assert_eq!(latency, 480, "10 ms lookahead at 48 kHz");
+    for (i, &actual) in out.iter().enumerate() {
+        let expected = excitation(final_offset + i - latency).0;
+        assert!(
+            (actual - expected).abs() < 1e-4,
+            "proof A/B compare sample {i} read {actual} against unity delayed raw input {expected}"
+        );
+    }
+}
+
+#[test]
 fn toaster_process_does_not_allocate_with_pads_triggered() {
     use daw_dsp::toaster::ToasterInstance;
 

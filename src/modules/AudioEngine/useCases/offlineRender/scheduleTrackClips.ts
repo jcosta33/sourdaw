@@ -13,6 +13,7 @@ import { MICRO_FADE_SECONDS } from '#/utils/clipFadeScheduleClamp';
 import { isBeatInEnabledClipLoopWindow, resolveClipLoopPassGrid } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 // Not `#/modules/Arrangement/useCases`. This file is the single edge that decides whether the
 // 43-module knot (Arrangement, Transport, Collaboration, CrdtDocument, Yeast, MIDI, AudioEngine, …)
 // is a cycle: importing that barrel here reds `deps:validate` with ~200 no-circular rows.
@@ -46,7 +47,6 @@ import { type DeviceNodeEntry, buildDeviceChain } from '../buildDeviceChain';
 import { hasPadOutputHost } from '../deviceCapabilities/hasPadOutputHost';
 import { hostsPadOutputs } from '../deviceCapabilities/hostsPadOutputs';
 import { isMidiTransformDevice } from '../deviceCapabilities/isMidiTransformDevice';
-import { getCompensationDelay } from '../latencyCompensation/compensation/getCompensationDelay';
 import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
 import { getDefaultBendRangeSemitones } from '../noteExpression/getDefaultBendRangeSemitones';
 import { projectNoteExpressionCurves } from '../noteExpression/projectNoteExpressionCurves';
@@ -54,64 +54,31 @@ import { builtinSynthVoice } from '../scheduling/builtinSynthVoice';
 
 import { type captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { YIELD_EVERY_N_NOTES } from './constants';
+import { createOfflineVoiceLeaf } from './createOfflineVoiceLeaf';
+import { deferOfflineVoiceCreation } from './deferOfflineVoiceCreation';
 import { drivesTrackMixer } from './drivesTrackMixer';
 import { getSourceOccurrenceOffset } from './getSourceOccurrenceOffset';
+import { type PedalMove } from './heldPedalLifts';
+import { liftPedalsHeldAt } from './liftPedalsHeldAt';
 import { type OfflineRenderSessionSource } from './OfflineRenderSource';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineYeastTrackNotes } from './projectOfflineYeastTrackNotes';
 import { readPlayedFrozenBufferId } from './readPlayedFrozenBufferId';
 import { renderTempoTimeline } from './renderTempoTimeline';
 import { resolveTrackClipsWithComping, type ResolvedClip } from './resolveTrackClipsWithComping';
+import { resolveTrackCompensationDelay } from './resolveTrackCompensationDelay';
 import { scheduleOfflineClipSource } from './scheduleOfflineClipSource';
+import { scheduleOfflineFrozenBuffer } from './scheduleOfflineFrozenBuffer';
+import { selectedFrozenControllerRows } from './selectedFrozenControllerRows';
+import { selectedMidiWindows } from './selectedMidiWindows';
 import { selectOfflineNoteReceiver } from './selectOfflineNoteReceiver';
-import { type OfflineScheduleTally, type PendingNoteWorkletEvent, type PendingWorkletEvent } from './types';
+import {
+    type OfflineScheduleTally,
+    type PendingControlWorkletEvent,
+    type PendingNoteWorkletEvent,
+    type PendingWorkletEvent,
+} from './types';
 import { yieldToMain } from './yieldToMain';
-
-function selectedMidiWindows(clip: ResolvedClip) {
-    const source = clip.midiTakeSource;
-    if (!source) {
-        return [];
-    }
-    const windows: {
-        passStart: number;
-        passHead: number;
-        passEnd: number;
-        value: NonNullable<ReturnType<typeof projectFrozenMidiTakeWindow>>;
-    }[] = [];
-    for (const repeat of frozenMidiTakeRepeats(source, clip, clip.startBeat, clip.endBeat)) {
-        const value = projectFrozenMidiTakeWindow({
-            source,
-            fragment: clip,
-            recordingPassIndex: clip.midiTakeRecordingPassIndex,
-            absoluteOccurrenceIndex: repeat.absoluteOccurrenceIndex,
-            fromBeat: clip.startBeat,
-            toBeat: clip.endBeat,
-        });
-        if (!value) {
-            throw new Error('Invalid frozen MIDI take window');
-        }
-        windows.push({
-            passStart: repeat.startBeat,
-            passHead: repeat.passHeadBeat,
-            passEnd: Math.min(repeat.endBeat, clip.endBeat),
-            value,
-        });
-    }
-    return windows;
-}
-
-function selectedFrozenControllerRows(clip: ResolvedClip, regionStartBeat: number) {
-    const projected = selectedMidiWindows(clip).flatMap(({ value }) => [
-        ...value.controlChanges.map((row) => ({ ...row, closesClip: false })),
-        ...value.closingControlChanges.map((row) => ({ ...row, closesClip: true })),
-    ]);
-    const admitted = projected.filter((row) =>
-        row.closesClip
-            ? row.beat > regionStartBeat && row.beat <= clip.endBeat
-            : row.beat >= regionStartBeat && row.beat < clip.endBeat
-    );
-    return admitted.sort((left, right) => left.beat - right.beat);
-}
 
 /**
  * Schedule a single track's clips into the given OfflineAudioContext.
@@ -177,6 +144,17 @@ export type ScheduleTrackClipsInput = {
     sendAutomationParams?: ReadonlyMap<string, AudioParam>;
     destination: AudioNode;
     durationSeconds: number;
+    /**
+     * Render-time seconds after which no new event starts (the region's musical
+     * end, before the tail, which only carries decay), before this strip's
+     * latency compensation. A note held across it is released there.
+     *
+     * The exports (mixdown and stems) pass it. Freeze, bounce and the other
+     * subgraph renders omit it, which leaves the strip unbounded: the tracks
+     * feeding their target play on past the target's end and still shape its
+     * tail.
+     */
+    regionEndSeconds?: number;
     defaultTempo: number;
     changes: TempoMapStoreState['changes'];
     projections: OfflineProjectionDependencies;
@@ -218,6 +196,8 @@ export type ScheduleTrackClipsInput = {
     tally?: OfflineScheduleTally;
     /** Render-time boundary after which scheduled sources belong to the returned buffer. */
     tallyStartSeconds?: number;
+    /** Pre-roll seconds added to allow built-in dynamics compressors to settle before beat 0. */
+    warmupDelaySeconds?: number;
     /**
      * The only cancellation this scheduler observes. The process-wide export
      * flag belongs to the callers that began an export scope: a freeze or
@@ -241,6 +221,11 @@ function readCompensationInput(
     return captured?.latency ?? latency;
 }
 
+/** A render with no region has no end for its material to reach. */
+function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number {
+    return regionEndSeconds ?? Number.POSITIVE_INFINITY;
+}
+
 export async function scheduleTrackClips({
     captured,
     latency,
@@ -254,6 +239,7 @@ export async function scheduleTrackClips({
     sendAutomationParams,
     destination,
     durationSeconds,
+    regionEndSeconds,
     defaultTempo,
     changes,
     projections,
@@ -268,6 +254,7 @@ export async function scheduleTrackClips({
     includeMixerAutomation = true,
     tally,
     tallyStartSeconds = 0,
+    warmupDelaySeconds,
     abortSignal,
     scheduleFrame,
 }: ScheduleTrackClipsInput): Promise<void> {
@@ -309,7 +296,10 @@ export async function scheduleTrackClips({
     const tempoTimeline = renderTempoTimeline(projectBeatToSeconds, resolveClipTempo);
     const regionStartSec = projectBeatToSeconds(regionStartBeat);
     const compensationInput = readCompensationInput(captured, latency);
-    const compensationDelay = getCompensationDelay(track.id, undefined, undefined, compensationInput);
+    const compensationDelay = resolveTrackCompensationDelay(track.id, compensationInput, warmupDelaySeconds);
+    const regionBoundSeconds = resolveRegionBoundSeconds(regionEndSeconds);
+    // Where the region ends for this strip's delayed material.
+    const delayedRegionEndSeconds = regionBoundSeconds + compensationDelay;
 
     const allAutomationLanes = captured?.automationLanes ?? automationStore.value?.lanes ?? [];
     const buffers = captured?.buffers ?? audioBufferCache;
@@ -323,36 +313,19 @@ export async function scheduleTrackClips({
     if (playedFrozenBufferId !== null) {
         const frozenBuf = buffers.get(playedFrozenBufferId);
         if (frozenBuf) {
-            // Frozen buffers render from the track's earliest clip startBeat
-            // (scheduleFrozenTrack), not from timeline 0 — anchor the source
-            // the same way: region exports start (regionStart - trackStart)
-            // into the buffer; regions starting before the track content
-            // start the buffer later at offset 0.
-            const trackStartBeat = track.clips.length > 0 ? Math.min(...track.clips.map((clip) => clip.startBeat)) : 0;
-            const trackStartSec = projectPpqEndpoints({
-                startPpq: trackStartBeat,
-                endPpq: trackStartBeat,
+            scheduleOfflineFrozenBuffer({
+                offlineCtx,
+                track,
+                frozenBuffer: frozenBuf,
+                destinationNode: trackPreFaderTap ?? trackGainNode,
+                regionStartSec,
                 defaultTempo,
-                sampleRate: offlineCtx.sampleRate,
                 changes,
-            }).startSeconds;
-            const when = Math.max(0, trackStartSec - regionStartSec);
-            const bufferOffset = Math.max(0, regionStartSec - trackStartSec);
-            const remaining = frozenBuf.duration - bufferOffset;
-            if (remaining > 0) {
-                const source = offlineCtx.createBufferSource();
-                source.buffer = frozenBuf;
-                // The device chain is in the samples, so trackInputNode stays
-                // bypassed — but the buffer enters at the pre-fader tap, as
-                // live replay does (#4591): the tap sits upstream of every
-                // pre-fader send, so the buses keep their feed, and of the
-                // fader, so the direct path is unchanged.
-                source.connect(trackPreFaderTap ?? trackGainNode);
-                source.start(when, bufferOffset, remaining);
-                if (when + remaining > tallyStartSeconds) {
-                    tally?.scheduledBuffers.push(frozenBuf);
-                }
-            }
+                projectPpqEndpoints,
+                warmupDelaySeconds,
+                tally,
+                tallyStartSeconds,
+            });
         } else {
             onWarning?.(
                 `Track "${track.name}" is frozen but its frozen buffer is missing and will be silent in the export. ` +
@@ -368,7 +341,7 @@ export async function scheduleTrackClips({
             onWarning,
             deviceLatencyMs: compensationInput?.deviceLatencyMs,
         });
-        trackPanNode.connect(destination);
+        offlineDeterministicSum(offlineCtx).connect(trackPanNode, destination);
     }
 
     // Apply the same region/latency corrections clip scheduling gets, so
@@ -613,6 +586,7 @@ export async function scheduleTrackClips({
     // instrument whose engine honours a stored controller carries one.
     const dispatchControl = instrumentEntry?.strategy.controlChange;
     const workletControlEvents: { time: number; controller: number; value: number; atClipClose: boolean }[] = [];
+    const droppedControlMoves: PedalMove[] = [];
     let noteCount = 0;
 
     function getScheduledArticulationId(articulation: string | undefined): number | undefined {
@@ -718,6 +692,11 @@ export async function scheduleTrackClips({
 
     const channelBend = projectTrackChannelBend();
 
+    // Built-in voices are whole Web Audio graphs, and the context processes every connected one on every
+    // render quantum, started or not. They are built just ahead of their start, at their original absolute
+    // times, rather than all at once before the render.
+    const createVoiceNear = deferOfflineVoiceCreation(scheduleFrame, offlineCtx.sampleRate);
+
     async function scheduleMidiNoteBatch(notes: readonly ScheduledMidiNote[]): Promise<void> {
         // A bypassed receiver plays nothing, as it does live; no note is handed
         // to an instrument, so none is counted either.
@@ -733,9 +712,10 @@ export async function scheduleTrackClips({
             const rawStartSec = note.startSamples / offlineCtx.sampleRate + compensationDelay;
             const rawEndSec = note.endSamples / offlineCtx.sampleRate + compensationDelay;
             const startTime = Math.max(0, rawStartSec - regionStartSec);
-            const endTime = Math.min(durationSeconds, rawEndSec - regionStartSec);
+            // A note held across the region end is released there, as the live loop seam releases it.
+            const endTime = Math.min(durationSeconds, delayedRegionEndSeconds, rawEndSec - regionStartSec);
             const duration = endTime - startTime;
-            if (startTime >= durationSeconds || duration <= 0) {
+            if (startTime >= durationSeconds || startTime >= delayedRegionEndSeconds || duration <= 0) {
                 continue;
             }
 
@@ -802,40 +782,49 @@ export async function scheduleTrackClips({
                     });
                 }
             } else if (kitDef) {
-                voice.scheduleDrumKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    kitDef,
-                    note.pitch,
-                    startTime,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleDrumKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        kitDef,
+                        note.pitch,
+                        startTime,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else if (drumKit) {
-                voice.scheduleKitNote(
-                    offlineCtx,
-                    trackInputNode,
-                    drumKit,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    note.clipGain,
-                    drumKitGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleKitNote(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        drumKit,
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        note.clipGain,
+                        drumKitGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             } else {
                 const mpe = resolveScheduledMpe(note);
-                voice.scheduleNoteOffline(
-                    offlineCtx,
-                    trackInputNode,
-                    note.pitch,
-                    startTime,
-                    duration,
-                    note.velocity,
-                    synthParams!,
-                    mpe,
-                    note.clipGain
+                createVoiceNear(startTime, () =>
+                    voice.scheduleNoteOffline(
+                        offlineCtx,
+                        createOfflineVoiceLeaf(offlineCtx, trackInputNode),
+                        note.pitch,
+                        startTime,
+                        duration,
+                        note.velocity,
+                        synthParams!,
+                        mpe,
+                        note.clipGain,
+                        offlineDeterministicSum(offlineCtx).connect
+                    )
                 );
             }
 
@@ -1020,7 +1009,9 @@ export async function scheduleTrackClips({
                 iterations,
                 sampleRate: offlineCtx.sampleRate,
                 blockStartSamples: Math.floor(regionStartSec * offlineCtx.sampleRate),
-                blockEndSamples: Math.ceil((regionStartSec + durationSeconds) * offlineCtx.sampleRate),
+                blockEndSamples: Math.ceil(
+                    (regionStartSec + Math.min(regionBoundSeconds, durationSeconds)) * offlineCtx.sampleRate
+                ),
                 defaultTempo,
                 changes,
                 projectMidiEvents,
@@ -1121,7 +1112,8 @@ export async function scheduleTrackClips({
                         continue;
                     }
                     const time = Math.max(0, startSamples / offlineCtx.sampleRate + compensationDelay - regionStartSec);
-                    if (time >= durationSeconds) {
+                    if (time >= durationSeconds || time >= delayedRegionEndSeconds) {
+                        droppedControlMoves.push({ time, controller: controller.controller, value: controller.value });
                         continue;
                     }
                     clipControlEvents.push({ time, controller: controller.controller, value: controller.value });
@@ -1258,6 +1250,7 @@ export async function scheduleTrackClips({
                 regionStartBeat,
                 regionStartSec,
                 durationSeconds,
+                regionEndSeconds,
                 compensationDelay,
                 projectBeatToSeconds,
                 resolveTempoAtBeat: resolveClipTempo,
@@ -1273,6 +1266,7 @@ export async function scheduleTrackClips({
                     startSec: playback.startSec,
                     bufferOffsetSec: playback.bufferOffsetSec,
                     playDuration: playback.playDuration,
+                    cutAfterSec: playback.cutAfterSec,
                     playbackRate: playback.playbackRate,
                     clipGainValue: playback.clipGainValue,
                     envelope: playback.envelope,
@@ -1288,12 +1282,16 @@ export async function scheduleTrackClips({
     }
 
     if (dispatchControl && pendingWorkletEvents) {
-        for (const { atClipClose, ...event } of workletControlEvents) {
-            pendingWorkletEvents.push({
-                type: atClipClose ? 'closing-control' : 'control',
-                dispatch: dispatchControl,
-                ...event,
-            });
+        const controlEvents = workletControlEvents.map(({ atClipClose, ...event }): PendingControlWorkletEvent => {
+            return { type: atClipClose ? 'closing-control' : 'control', dispatch: dispatchControl, ...event };
+        });
+        if (delayedRegionEndSeconds < durationSeconds) {
+            controlEvents.push(
+                ...liftPedalsHeldAt(controlEvents, droppedControlMoves, delayedRegionEndSeconds, dispatchControl)
+            );
+        }
+        for (const controlEvent of controlEvents) {
+            pendingWorkletEvents.push(controlEvent);
         }
     }
 

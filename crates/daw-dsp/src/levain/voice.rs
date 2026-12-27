@@ -50,19 +50,26 @@ pub struct OnePoleSmoother {
     pub current: f32,
     pub target: f32,
     alpha: f32,
+    tau_seconds: f32,
+    sample_rate: f32,
 }
 
 impl OnePoleSmoother {
     pub fn new(initial: f32, tau: f32, sample_rate: f32) -> Self {
-        Self {
+        let mut smoother = Self {
             current: initial,
             target: initial,
-            alpha: if tau > 0.0 {
-                1.0 - (-1.0 / (tau * sample_rate)).exp()
-            } else {
-                1.0
-            },
-        }
+            alpha: 1.0,
+            tau_seconds: tau,
+            sample_rate,
+        };
+        smoother.set_time_constant(tau);
+        smoother
+    }
+
+    pub(super) fn set_time_constant(&mut self, tau: f32) {
+        self.tau_seconds = tau;
+        self.alpha = self.frame_alpha(1);
     }
 
     #[inline]
@@ -74,6 +81,43 @@ impl OnePoleSmoother {
     pub fn tick(&mut self) -> f32 {
         self.current += self.alpha * (self.target - self.current);
         self.current
+    }
+
+    #[inline]
+    fn frame_alpha(&self, frames: usize) -> f32 {
+        if self.tau_seconds > 0.0 {
+            1.0 - (-(frames as f32) / (self.tau_seconds * self.sample_rate)).exp()
+        } else {
+            1.0
+        }
+    }
+
+    /// Advance over `frames` rendered samples of a constant target and return
+    /// the new value.
+    ///
+    /// `tick` is the one-sample step for a per-sample caller (the voice
+    /// amplitude smoother). A control-rate caller that holds this smoother
+    /// across a block advances by the frames that block renders: the exact
+    /// one-pole step over `frames` samples is
+    /// `1 - exp(-frames / (tau * sample_rate))`, so the state after the same
+    /// elapsed time is the same however the span is split into blocks.
+    #[inline]
+    pub fn advance(&mut self, frames: usize) -> f32 {
+        if frames == 0 {
+            return self.current;
+        }
+        let alpha = self.frame_alpha(frames);
+        self.current += alpha * (self.target - self.current);
+        self.current
+    }
+
+    /// The value `frames` samples after `start` moving toward `target`,
+    /// without changing this smoother's state.
+    pub fn value_after(&self, start: f32, target: f32, frames: usize) -> f32 {
+        if frames == 0 {
+            return start;
+        }
+        start + self.frame_alpha(frames) * (target - start)
     }
 
     pub fn snap(&mut self, value: f32) {
@@ -768,17 +812,27 @@ pub struct LevainVoice {
     /// of a note whenever its trigger velocity landed near the boundary
     /// between two authored dynamic layers.
     pub layer_secondary: [SamplePlayback; MAX_MIC_POSITIONS],
+    /// Outgoing dynamic layer during a legato crossfade. It keeps the old
+    /// primary's partner and old CC1 weights alive for the glide so a
+    /// velocity-pair change fades the whole old output into the whole new
+    /// output instead of dropping the outgoing layer on the first sample.
+    layer_crossfade_playback: [SamplePlayback; MAX_MIC_POSITIONS],
+    layer_crossfade_gain_primary: [f32; MAX_MIC_POSITIONS],
+    layer_crossfade_gain_secondary: [f32; MAX_MIC_POSITIONS],
     /// Which positions have a dynamic layer attached. A position without one
     /// keeps its primary stream at full weight.
     layer_attached: [bool; MAX_MIC_POSITIONS],
     /// Whether any position has a dynamic layer attached.
     pub layer_active: bool,
-    layer_gain_primary: f32,
-    layer_gain_secondary: f32,
-    /// Indices into the engine's per-block `layer_gains` for the primary
-    /// zone and `layer_secondary` above.
-    pub dynamic_layer_primary_idx: usize,
-    pub dynamic_layer_secondary_idx: usize,
+    /// CC1 blend weights per mic position for the primary zone and the
+    /// attached dynamic layer above.
+    layer_gain_primary: [f32; MAX_MIC_POSITIONS],
+    layer_gain_secondary: [f32; MAX_MIC_POSITIONS],
+    /// Normalized velocity-range centre of each position's primary zone and
+    /// attached dynamic layer; the centres order the two streams on the CC1
+    /// axis.
+    layer_primary_center: [f32; MAX_MIC_POSITIONS],
+    layer_secondary_center: [f32; MAX_MIC_POSITIONS],
 
     /// Amplitude envelope.
     pub amp_env: AdsrEnvelope,
@@ -848,6 +902,12 @@ pub struct LevainVoice {
     pub sample_rate: f32,
 }
 
+/// Where a zone's velocity layer sits on the normalized CC1 dynamic axis: the
+/// midpoint of its authored velocity range.
+fn velocity_layer_center(vel: VelRange) -> f32 {
+    (vel.lo as f32 + vel.hi as f32) * 0.5 / 127.0
+}
+
 impl LevainVoice {
     pub fn new(sample_rate: f32) -> Self {
         let energy_decay = (-1.0 / (0.022675 * sample_rate)).exp();
@@ -867,12 +927,15 @@ impl LevainVoice {
             crossfading: false,
             steal_crossfading: false,
             layer_secondary: std::array::from_fn(|_| SamplePlayback::new()),
+            layer_crossfade_playback: std::array::from_fn(|_| SamplePlayback::new()),
+            layer_crossfade_gain_primary: [1.0; MAX_MIC_POSITIONS],
+            layer_crossfade_gain_secondary: [0.0; MAX_MIC_POSITIONS],
             layer_attached: [false; MAX_MIC_POSITIONS],
             layer_active: false,
-            layer_gain_primary: 1.0,
-            layer_gain_secondary: 0.0,
-            dynamic_layer_primary_idx: 0,
-            dynamic_layer_secondary_idx: 0,
+            layer_gain_primary: [1.0; MAX_MIC_POSITIONS],
+            layer_gain_secondary: [0.0; MAX_MIC_POSITIONS],
+            layer_primary_center: [0.0; MAX_MIC_POSITIONS],
+            layer_secondary_center: [0.0; MAX_MIC_POSITIONS],
             amp_env: AdsrEnvelope::new(sample_rate),
             amp_env_patch: AdsrParams::default(),
             envelope_scaling: EnvelopeScaling::IDENTITY,
@@ -971,13 +1034,8 @@ impl LevainVoice {
                 None => playback.active = false,
             }
         }
-        self.layer_active = false;
-        self.layer_attached = [false; MAX_MIC_POSITIONS];
-        self.layer_gain_primary = 1.0;
-        self.layer_gain_secondary = 0.0;
-        for layer in self.layer_secondary.iter_mut() {
-            layer.active = false;
-        }
+        self.clear_dynamic_layer();
+        self.clear_layer_crossfade();
 
         self.amp_env_patch = lead.amp_env;
         self.amp_env
@@ -1114,6 +1172,7 @@ impl LevainVoice {
                 .playback
                 .iter_mut()
                 .chain(self.layer_secondary.iter_mut())
+                .chain(self.layer_crossfade_playback.iter_mut())
             {
                 stream.active = false;
             }
@@ -1125,6 +1184,7 @@ impl LevainVoice {
             .iter_mut()
             .chain(self.crossfade_playback.iter_mut())
             .chain(self.layer_secondary.iter_mut())
+            .chain(self.layer_crossfade_playback.iter_mut())
         {
             stream.exit_loop();
         }
@@ -1146,6 +1206,13 @@ impl LevainVoice {
         pool: &SamplePool,
     ) {
         self.realism_attack_pending = false;
+        // The incoming note's dynamic layer, if any, is re-derived by the
+        // engine after this call. Drop the outgoing attachment so a missing
+        // incoming adjacent zone cannot leave the old-pitch layer sounding.
+        self.layer_crossfade_playback = self.layer_secondary.clone();
+        self.layer_crossfade_gain_primary = self.layer_gain_primary;
+        self.layer_crossfade_gain_secondary = self.layer_gain_secondary;
+        self.clear_dynamic_layer();
         let lead = &self.playback[self.lead_mic];
         let lead_rate = pool
             .get(lead.sample_id)
@@ -1232,7 +1299,14 @@ impl LevainVoice {
     /// can blend towards (audit F6). Independent of `crossfade_playback`,
     /// which legato owns, so the two features never contend for one stream
     /// slot.
-    pub fn set_dynamic_layer(&mut self, mic: usize, zone: &Zone, note: u8, pool: &SamplePool) {
+    pub fn set_dynamic_layer(
+        &mut self,
+        mic: usize,
+        zone: &Zone,
+        primary: &Zone,
+        note: u8,
+        pool: &SamplePool,
+    ) {
         let Some(layer) = self.layer_secondary.get_mut(mic) else {
             return;
         };
@@ -1243,17 +1317,98 @@ impl LevainVoice {
             pool,
             self.sample_rate,
         );
+        self.layer_primary_center[mic] = velocity_layer_center(primary.vel);
+        self.layer_secondary_center[mic] = velocity_layer_center(zone.vel);
+        self.layer_attached[mic] = true;
+        self.layer_active = true;
+    }
+
+    /// Drop the CC1 dynamic-layer attachment, its playback streams and its
+    /// blend weights/centres. A retargeted or cleared layer must not leave a
+    /// stale stream active at the previous note's pitch.
+    pub fn clear_dynamic_layer(&mut self) {
+        self.layer_active = false;
+        self.layer_attached = [false; MAX_MIC_POSITIONS];
+        self.layer_gain_primary = [1.0; MAX_MIC_POSITIONS];
+        self.layer_gain_secondary = [0.0; MAX_MIC_POSITIONS];
+        self.layer_primary_center = [0.0; MAX_MIC_POSITIONS];
+        self.layer_secondary_center = [0.0; MAX_MIC_POSITIONS];
+        for layer in self.layer_secondary.iter_mut() {
+            layer.active = false;
+        }
+    }
+
+    fn clear_layer_crossfade(&mut self) {
+        for layer in self.layer_crossfade_playback.iter_mut() {
+            layer.active = false;
+        }
+        self.layer_crossfade_gain_primary = [1.0; MAX_MIC_POSITIONS];
+        self.layer_crossfade_gain_secondary = [0.0; MAX_MIC_POSITIONS];
+    }
+
+    /// Re-attach an adjacent zone to a glided or transitioned note at the
+    /// elapsed recording position its incoming primary stream reached. The
+    /// primary's position is in its own recording's frames; convert that time
+    /// through the layer's decoded rate before seeking, exactly as the ready
+    /// primary was sought. A layer started at frame zero would add a raw
+    /// attack under a note that is already sounding.
+    pub fn set_dynamic_layer_following_primary(
+        &mut self,
+        mic: usize,
+        zone: &Zone,
+        primary: &Zone,
+        note: u8,
+        pool: &SamplePool,
+    ) {
+        let Some(playback) = self.playback.get(mic) else {
+            return;
+        };
+        let primary_rate = pool
+            .get(playback.sample_id)
+            .map_or(self.sample_rate, |sample| sample.sample_rate);
+        if primary_rate <= 0.0 {
+            return;
+        }
+        let elapsed_secs =
+            (playback.position - f64::from(playback.start)) / f64::from(primary_rate);
+        let Some(layer) = self.layer_secondary.get_mut(mic) else {
+            return;
+        };
+        layer.configure_with_pool(
+            &zone.sample,
+            note,
+            db_to_linear(zone.gain_db),
+            pool,
+            self.sample_rate,
+        );
+        let layer_rate = pool
+            .get(layer.sample_id)
+            .map_or(self.sample_rate, |sample| sample.sample_rate);
+        layer.seek_to(f64::from(layer.start) + elapsed_secs * f64::from(layer_rate));
+        self.layer_primary_center[mic] = velocity_layer_center(primary.vel);
+        self.layer_secondary_center[mic] = velocity_layer_center(zone.vel);
         self.layer_attached[mic] = true;
         self.layer_active = true;
     }
 
     /// Update this block's CC1-derived blend weights for the primary zone and
-    /// the attached dynamic layer. Set once per block by the engine from its
-    /// `layer_gains`; a no-op unless `set_dynamic_layer` attached a second
-    /// stream.
-    pub fn update_dynamic_layer_gains(&mut self, primary: f32, secondary: f32) {
-        self.layer_gain_primary = primary;
-        self.layer_gain_secondary = secondary;
+    /// the attached dynamic layer. `cc1` is the engine's smoothed 0..1 CC1
+    /// position and spans the whole range across each attached position's
+    /// pair, the higher velocity-range centre taking the higher CC1 side. A
+    /// no-op on positions without an attached layer.
+    pub fn update_dynamic_layer_gains(&mut self, cc1: f32) {
+        for mic in 0..MAX_MIC_POSITIONS {
+            if !self.layer_attached[mic] {
+                continue;
+            }
+            let (primary, secondary) = super::expression::dynamic_layer_gains(
+                cc1,
+                self.layer_primary_center[mic],
+                self.layer_secondary_center[mic],
+            );
+            self.layer_gain_primary[mic] = primary;
+            self.layer_gain_secondary[mic] = secondary;
+        }
     }
 
     pub fn update_vibrato_block(
@@ -1356,6 +1511,11 @@ impl LevainVoice {
                 layer.apply_pitch_mod(semitones);
             }
         }
+        if self.crossfading && !self.steal_crossfading {
+            for layer in &mut self.layer_crossfade_playback[..mics] {
+                layer.apply_pitch_mod(semitones);
+            }
+        }
     }
 
     /// Process one sample, returning one mono output per mic position (only
@@ -1386,59 +1546,111 @@ impl LevainVoice {
         }
 
         let mics = self.mic_count;
-        let mut sample = [0.0_f32; MAX_MIC_POSITIONS];
-        for (mic_sample, playback) in sample[..mics].iter_mut().zip(self.playback.iter_mut()) {
+        let mut incoming_primary = [0.0_f32; MAX_MIC_POSITIONS];
+        for (mic_sample, playback) in incoming_primary[..mics]
+            .iter_mut()
+            .zip(self.playback.iter_mut())
+        {
             *mic_sample = playback.read_sample(pool);
         }
-
+        let mut sample = [0.0_f32; MAX_MIC_POSITIONS];
         let mut steal_fade_sample = [0.0_f32; MAX_MIC_POSITIONS];
+        let mut outgoing_primary = [0.0_f32; MAX_MIC_POSITIONS];
+        let mut outgoing_layer = [0.0_f32; MAX_MIC_POSITIONS];
+        let mut gain_new = 1.0_f32;
+        let mut gain_old = 0.0_f32;
+        let mut legato_crossfade = false;
+        let mut crossfade_ended = false;
+
         if self.crossfading {
-            let mut secondary = [0.0_f32; MAX_MIC_POSITIONS];
-            for (mic_secondary, outgoing) in secondary[..mics]
+            legato_crossfade = !self.steal_crossfading;
+            for (mic_secondary, outgoing) in outgoing_primary[..mics]
                 .iter_mut()
                 .zip(self.crossfade_playback.iter_mut())
             {
                 *mic_secondary = outgoing.read_sample(pool);
             }
+            if legato_crossfade {
+                for (mic_layer, outgoing) in outgoing_layer[..mics]
+                    .iter_mut()
+                    .zip(self.layer_crossfade_playback.iter_mut())
+                {
+                    *mic_layer = outgoing.read_sample(pool);
+                }
+            }
             self.crossfade_amount += self.crossfade_rate;
 
             let outgoing_finished = self.crossfade_playback[..mics]
                 .iter()
-                .all(|outgoing| !outgoing.active);
+                .all(|outgoing| !outgoing.active)
+                && (!legato_crossfade
+                    || self.layer_crossfade_playback[..mics]
+                        .iter()
+                        .all(|layer| !layer.active));
             if self.crossfade_amount >= 1.0 || outgoing_finished {
                 self.crossfade_amount = 1.0;
                 self.crossfading = false;
                 self.steal_crossfading = false;
+                crossfade_ended = true;
                 for outgoing in self.crossfade_playback[..mics].iter_mut() {
                     outgoing.active = false;
+                }
+                for layer in self.layer_crossfade_playback[..mics].iter_mut() {
+                    layer.active = false;
                 }
             }
 
             // Equal-power crossfade. Use sin_cos() for single call.
             let angle = self.crossfade_amount * std::f32::consts::FRAC_PI_2;
-            let (gain_new, gain_old) = angle.sin_cos();
+            let gains = angle.sin_cos();
+            gain_new = gains.0;
+            gain_old = gains.1;
+        }
 
+        if legato_crossfade {
             for mic in 0..mics {
-                if self.steal_crossfading {
-                    steal_fade_sample[mic] = secondary[mic] * gain_old;
-                    sample[mic] *= gain_new;
+                let (primary_gain, secondary_gain) = if self.layer_attached[mic] {
+                    (self.layer_gain_primary[mic], self.layer_gain_secondary[mic])
                 } else {
-                    sample[mic] = sample[mic] * gain_new + secondary[mic] * gain_old;
+                    (1.0, 0.0)
+                };
+                let incoming_layer = if self.layer_attached[mic] {
+                    self.layer_secondary[mic].read_sample(pool)
+                } else {
+                    0.0
+                };
+                let old_output = outgoing_primary[mic] * self.layer_crossfade_gain_primary[mic]
+                    + outgoing_layer[mic] * self.layer_crossfade_gain_secondary[mic];
+                let new_output =
+                    incoming_primary[mic] * primary_gain + incoming_layer * secondary_gain;
+                sample[mic] = gain_old * old_output + gain_new * new_output;
+            }
+        } else {
+            sample[..mics].copy_from_slice(&incoming_primary[..mics]);
+            if self.crossfading {
+                // Voice-steal de-click: the incoming attack fades in while the
+                // outgoing voice fades out separately (steal_fade_sample).
+                for mic in 0..mics {
+                    steal_fade_sample[mic] = outgoing_primary[mic] * gain_old;
+                    sample[mic] *= gain_new;
+                }
+            }
+
+            // CC1 mod-wheel dynamic-layer crossfade (audit F6): blend in the
+            // velocity-adjacent zone attached by `set_dynamic_layer`, weighted
+            // by this block's equal-power layer gains.
+            if self.layer_active {
+                for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
+                    if self.layer_attached[mic] {
+                        let layer_sample = self.layer_secondary[mic].read_sample(pool);
+                        *mic_sample = *mic_sample * self.layer_gain_primary[mic]
+                            + layer_sample * self.layer_gain_secondary[mic];
+                    }
                 }
             }
         }
-
-        // CC1 mod-wheel dynamic-layer crossfade (audit F6): blend in the
-        // velocity-adjacent zone attached by `set_dynamic_layer`, weighted by
-        // this block's equal-power layer gains.
-        if self.layer_active {
-            for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
-                if self.layer_attached[mic] {
-                    let layer_sample = self.layer_secondary[mic].read_sample(pool);
-                    *mic_sample = *mic_sample * self.layer_gain_primary
-                        + layer_sample * self.layer_gain_secondary;
-                }
-            }
+        if crossfade_ended {
+            self.clear_layer_crossfade();
         }
 
         // Check if sample playback is finished.
@@ -2635,7 +2847,7 @@ mod tests {
             1.0,
             &pool,
         );
-        voice.set_dynamic_layer(0, &zone_alt, 71, &pool);
+        voice.set_dynamic_layer(0, &zone_alt, &zone, 71, &pool);
         assert!(
             (voice.layer_secondary[0].base_speed - expected).abs() < 1e-9,
             "dynamic-layer base speed {} missing the ratio",
@@ -2884,5 +3096,51 @@ mod tests {
                 "the raised sustain must hold, tick read {held}"
             );
         }
+    }
+
+    #[test]
+    fn one_pole_advance_steps_by_elapsed_frames_and_its_declared_tau() {
+        let mut smoother = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        smoother.set_target(1.0);
+        smoother.advance(4_800);
+        assert!(
+            (smoother.current - (1.0 - (-1.0_f32).exp())).abs() < 1e-5,
+            "one 0.1 s tau must move 63.2 %, got {}",
+            smoother.current
+        );
+
+        let mut split = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        split.set_target(1.0);
+        for _ in 0..36 {
+            split.advance(128);
+        }
+        let mut whole = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        whole.set_target(1.0);
+        whole.advance(4_608);
+        assert!(
+            (split.current - whole.current).abs() < 1e-5,
+            "36 × 128 frames ({}) must equal one 4608-frame span ({})",
+            split.current,
+            whole.current
+        );
+
+        let mut per_sample = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        per_sample.set_target(1.0);
+        for _ in 0..128 {
+            per_sample.tick();
+        }
+        let mut per_block = OnePoleSmoother::new(0.0, 0.1, 48_000.0);
+        per_block.set_target(1.0);
+        per_block.advance(128);
+        assert!(
+            (per_sample.current - per_block.current).abs() < 1e-5,
+            "tick is advance(1): 128 ticks ({}) vs one 128-frame advance ({})",
+            per_sample.current,
+            per_block.current
+        );
+
+        let mut immediate = OnePoleSmoother::new(0.0, 0.0, 48_000.0);
+        immediate.set_target(1.0);
+        assert_eq!(immediate.advance(16), 1.0);
     }
 }

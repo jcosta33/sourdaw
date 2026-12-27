@@ -1,5 +1,6 @@
 import { scheduleDrumVoice } from '../../../engine/drumSynthVoices';
 import { type DrumKitDef } from '../../../models/DrumSynthTypes';
+import { type OfflineSumConnector } from '../../../models/OfflineSumConnector';
 
 import { findVoiceByNote } from './findVoiceByNote';
 
@@ -18,7 +19,8 @@ export function scheduleDrumKitNote(
     startTime: number,
     velocity: number,
     clipGain: number,
-    kitGain: number
+    kitGain: number,
+    connectSum?: OfflineSumConnector
 ): void {
     const voice = findVoiceByNote(kit, midiNote);
     if (!voice) {
@@ -29,5 +31,9 @@ export function scheduleDrumKitNote(
     if (clippedVelocity <= 0 || outputGain <= 0) {
         return;
     }
-    scheduleDrumVoice(ctx, dest, voice.type, startTime, clippedVelocity, outputGain);
+    if (connectSum) {
+        scheduleDrumVoice(ctx, dest, voice.type, startTime, clippedVelocity, outputGain, connectSum);
+    } else {
+        scheduleDrumVoice(ctx, dest, voice.type, startTime, clippedVelocity, outputGain);
+    }
 }

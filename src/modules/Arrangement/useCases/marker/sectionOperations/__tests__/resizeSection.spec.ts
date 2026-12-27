@@ -37,6 +37,18 @@ describe('resizeSection', () => {
         });
     });
 
+    it('stores fractional beats as given', () => {
+        mocks.markerStoreValue.value = {
+            sections: [{ id: 's1', startBeat: 0, endBeat: 16 }],
+        };
+
+        resizeSection('s1', 2.5, 10.25);
+
+        expect(mocks.markerStoreSet).toHaveBeenCalledWith({
+            sections: [{ id: 's1', startBeat: 2.5, endBeat: 10.25 }],
+        });
+    });
+
     it('enforces minimum duration of 4 beats', () => {
         mocks.markerStoreValue.value = {
             sections: [{ id: 's1', startBeat: 0, endBeat: 16 }],

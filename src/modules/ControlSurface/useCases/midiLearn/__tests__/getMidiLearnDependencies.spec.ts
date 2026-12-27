@@ -17,6 +17,8 @@ const stubDeps: MidiLearnDependencies = {
     getTransportIsPlaying: () => false,
     getTransportPlayheadPosition: () => 0,
     getAllTracks: () => [],
+    resolveDeviceParameterRange: () => null,
+    resolveFermenterParameterRange: () => null,
 };
 
 describe('getMidiLearnDependencies', () => {

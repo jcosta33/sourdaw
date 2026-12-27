@@ -132,6 +132,37 @@ function getArgumentPathValue(argumentsValue: Record<string, unknown>, argument:
     return current;
 }
 
+const INTERNAL_REPLAY_ARGUMENT_KEYS: Readonly<Partial<Record<string, readonly string[]>>> = {
+    foldTrack: ['expectedFolded'],
+    hideTrack: ['expectedHidden'],
+    setTrackHeight: ['expectedHeight'],
+    setTrackNotes: ['expectedNotes'],
+};
+
+function hasInternalReplayArgumentKey(operation: string, value: Record<string, unknown>): boolean {
+    if (!Object.hasOwn(INTERNAL_REPLAY_ARGUMENT_KEYS, operation)) {
+        return false;
+    }
+    const keys = INTERNAL_REPLAY_ARGUMENT_KEYS[operation];
+    return keys !== undefined && keys.some((key) => Object.hasOwn(value, key));
+}
+
+type ValidateOperationAndArgumentsResult =
+    { status: 'valid'; operation: string; arguments: Record<string, unknown> } | { status: 'invalid'; reason: string };
+
+function validateOperationAndArguments(
+    operation: unknown,
+    argumentsValue: unknown
+): ValidateOperationAndArgumentsResult {
+    if (!isNonEmptyString(operation) || !isRecord(argumentsValue) || !hasValidArguments(operation, argumentsValue)) {
+        return { status: 'invalid', reason: 'Command operation or arguments are not allowlisted' };
+    }
+    if (hasInternalReplayArgumentKey(operation, argumentsValue)) {
+        return { status: 'invalid', reason: 'Command arguments may not include internal replay guards' };
+    }
+    return { status: 'valid', operation, arguments: argumentsValue };
+}
+
 function hasValidArguments(operation: string, value: unknown): boolean {
     if (!isRecord(value)) {
         return false;
@@ -220,16 +251,17 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
     if (!isNonEmptyString(value.commandId) || !isFiniteNumber(value.issuedAt)) {
         return { status: 'invalid', reason: 'Command identity is invalid' };
     }
-    if (!isNonEmptyString(value.operation) || !hasValidArguments(value.operation, value.arguments)) {
-        return { status: 'invalid', reason: 'Command operation or arguments are not allowlisted' };
+    const checked = validateOperationAndArguments(value.operation, value.arguments);
+    if (checked.status === 'invalid') {
+        return checked;
     }
-    if (!isDeterministicSerializedOperation(value.operation, value.arguments)) {
+    const { operation, arguments: argumentsValue } = checked;
+    if (!isDeterministicSerializedOperation(operation, argumentsValue)) {
         return { status: 'invalid', reason: 'Command operation is not deterministic at the serialized boundary' };
     }
     if (
         !isNonEmptyString(value.argumentsDigest) ||
-        value.argumentsDigest !==
-            getVersionedCommandArgumentsDigest({ operation: value.operation, arguments: value.arguments })
+        value.argumentsDigest !== getVersionedCommandArgumentsDigest({ operation, arguments: argumentsValue })
     ) {
         return { status: 'invalid', reason: 'Command arguments failed integrity validation' };
     }
@@ -252,10 +284,9 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
         return { status: 'invalid', reason: 'Command parameter units are invalid' };
     }
     if (
-        !isRecord(value.arguments) ||
         !hasCanonicalArgumentMetadata(
-            value.operation,
-            value.arguments,
+            operation,
+            argumentsValue,
             value.objectReferences,
             value.parameterUnits,
             value.time
@@ -266,15 +297,10 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
     if (value.seed !== null && !isFiniteNumber(value.seed)) {
         return { status: 'invalid', reason: 'Command seed is invalid' };
     }
-    if (isStochasticOperation(value.operation) && value.seed === null) {
+    if (isStochasticOperation(operation) && value.seed === null) {
         return { status: 'invalid', reason: 'Stochastic commands require an explicit seed' };
     }
-    if (
-        value.seed !== null &&
-        isRecord(value.arguments) &&
-        Object.hasOwn(value.arguments, 'seed') &&
-        value.arguments.seed !== value.seed
-    ) {
+    if (value.seed !== null && Object.hasOwn(argumentsValue, 'seed') && argumentsValue.seed !== value.seed) {
         return { status: 'invalid', reason: 'Command seed does not match its arguments' };
     }
     if (!isNonEmptyString(value.normalizedProjectRevision) || !isRecord(value.availableDeviceVersions)) {
@@ -287,18 +313,14 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
     ) {
         return { status: 'invalid', reason: 'Available device versions are invalid' };
     }
-    const argumentsValue = value.arguments;
     const applicationAssignedIds = value.applicationAssignedIds;
-    const requiredApplicationAssignedIdArguments = isRecord(argumentsValue)
-        ? getRequiredApplicationAssignedIdArguments(value.operation, argumentsValue)
-        : [];
-    const handlerMintedArguments = isRecord(argumentsValue)
-        ? readHandlerMintedApplicationIds(value.operation, argumentsValue).map(({ argument }) => argument)
-        : [];
+    const requiredApplicationAssignedIdArguments = getRequiredApplicationAssignedIdArguments(operation, argumentsValue);
+    const handlerMintedArguments = readHandlerMintedApplicationIds(operation, argumentsValue).map(
+        ({ argument }) => argument
+    );
     if (
         !Array.isArray(applicationAssignedIds) ||
         !applicationAssignedIds.every(isApplicationAssignedId) ||
-        !isRecord(argumentsValue) ||
         new Set(applicationAssignedIds.map(({ argument }) => argument)).size !== applicationAssignedIds.length ||
         applicationAssignedIds.some(
             ({ argument }) =>
@@ -311,7 +333,7 @@ function validateEnvelope(value: unknown): ParseVersionedCommandEnvelopeResult {
         requiredApplicationAssignedIdArguments.some(
             (argument) => applicationAssignedIds.filter((entry) => entry.argument === argument).length !== 1
         ) ||
-        namesReferencedTarget(value.operation, value.objectReferences, applicationAssignedIds)
+        namesReferencedTarget(operation, value.objectReferences, applicationAssignedIds)
     ) {
         return { status: 'invalid', reason: 'Application-assigned command IDs are invalid' };
     }

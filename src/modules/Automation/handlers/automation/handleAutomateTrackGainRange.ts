@@ -107,5 +107,6 @@ export const handleAutomateTrackGainRange = createHandler<'automateTrackGainRang
         };
     },
     validateSessionEntry: isLegacyRangeWriteSessionEntry,
+    canReportConflict: true,
     undoable: true,
 });

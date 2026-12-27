@@ -331,7 +331,7 @@ const NewModulatorForm = ({ tracks, onClose }: NewModulatorFormProps): ReactElem
                 <Button variant="ghost" size="xs" onClick={onClose}>
                     Cancel
                 </Button>
-                <Button variant="secondary" size="xs" onClick={handleSubmit} disabled={pending || !hasTrack}>
+                <Button variant="default" size="xs" onClick={handleSubmit} disabled={pending || !hasTrack}>
                     <Plus className="size-3" />
                     <span className="ml-1">Add</span>
                 </Button>
@@ -638,7 +638,7 @@ export const ModulationMatrix = (): ReactElement => {
                 actions={
                     <Button
                         ref={newButtonRef}
-                        variant="secondary"
+                        variant="default"
                         size="xs"
                         onClick={() => setNewFormOpen((open) => !open)}
                         aria-expanded={newFormOpen}
@@ -662,11 +662,12 @@ export const ModulationMatrix = (): ReactElement => {
             <section aria-label="Modulators and mappings" className="min-h-0 flex-1 overflow-auto overscroll-contain">
                 <Stack gap={2} className="p-2">
                     {modulators.length === 0 ? (
-                        <DawEmptyState
-                            title="No modulators"
-                            description="Create an LFO or step modulator to animate device parameters during playback."
-                            className="mx-auto mt-6 max-w-sm"
-                        />
+                        <div className="mx-auto mt-6 max-w-sm">
+                            <DawEmptyState
+                                title="No modulators"
+                                description="Create an LFO or step modulator to animate device parameters during playback."
+                            />
+                        </div>
                     ) : (
                         modulators.map((modulator) => (
                             <ModulatorCard key={modulator.id} modulator={modulator} tracks={tracks} />

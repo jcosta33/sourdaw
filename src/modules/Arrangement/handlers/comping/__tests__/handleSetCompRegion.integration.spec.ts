@@ -181,9 +181,8 @@ function selectedCRegion(startBeat: number, endBeat: number, audioSource: typeof
     return { startBeat, endBeat, takeId: 'take-c', audioSource };
 }
 
-// restoreTrack replays its captured lanes through insertTakeLane, which drops a
-// take whose clip is not in the project: the removed-track fixtures below must
-// carry the clips their takes name, or the restore strips the lane bare (#4527).
+// The comped-track fixtures below carry the clips their takes name so live-clip
+// assertions stay honest alongside restoreTrack preserving clipless takes (#4527).
 const compedTrackClips = () => [
     ClipDummy.create({ id: 'clip-a', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),
     ClipDummy.create({ id: 'clip-b', startBeat: 0, endBeat: 8, audioOffsetSeconds: 0 }),
@@ -1339,14 +1338,14 @@ describe('setCompRegion command integration', () => {
 
             expect(await undo({ stepOverConflicts: false })).toEqual({ headConsumed: true });
             expect(trackStore.value?.tracks).toEqual([track1, track2]);
-            expect(takeLaneStore.value?.lanes).toEqual([otherLane, lane]);
+            expect(takeLaneStore.value?.lanes).toEqual([lane, otherLane]);
             expect(getCrdtDoc<{ tracks: { tracks: (typeof track1)[] } }>('root')?.tracks.tracks).toEqual([
                 track1,
                 track2,
             ]);
             expect(getCrdtDoc<{ takeLanes: { lanes: (typeof lane)[] } }>('root')?.takeLanes.lanes).toEqual([
-                otherLane,
                 lane,
+                otherLane,
             ]);
             expect(undoHistoryStore.value?.past).toEqual([]);
             expect(undoHistoryStore.value?.future).toHaveLength(2);
@@ -1445,12 +1444,12 @@ describe('setCompRegion command integration', () => {
 
         await expect(undo({ stepOverConflicts: false })).resolves.toEqual({ headConsumed: true });
         expect(trackStore.value?.tracks).toEqual([track1, track2]);
-        expect(takeLaneStore.value?.lanes).toEqual([otherLane, lane]);
+        expect(takeLaneStore.value?.lanes).toEqual([lane, otherLane]);
         flushAutomergeStorageWrites();
         expect(getCrdtDoc<{ tracks: { tracks: (typeof track1)[] } }>('root')?.tracks.tracks).toEqual([track1, track2]);
         expect(getCrdtDoc<{ takeLanes: { lanes: (typeof lane)[] } }>('root')?.takeLanes.lanes).toEqual([
-            otherLane,
             lane,
+            otherLane,
         ]);
         expect(undoHistoryStore.value?.past).toEqual([]);
         expect(undoHistoryStore.value?.future).toHaveLength(2);

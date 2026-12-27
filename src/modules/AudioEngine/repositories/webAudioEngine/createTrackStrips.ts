@@ -1,4 +1,5 @@
 import { logger } from '#/infra/logger/appLogger';
+import { runAllEffects } from '#/utils/runEffects';
 
 import { BusNode } from '../../engine/BusNode';
 import { RuntimeGraphMutationFailure, RuntimeGraphMutationRejected, TrackNode } from '../../engine/TrackNode';
@@ -40,12 +41,14 @@ export type TrackStrips = {
     setBusGain(busId: string, gain: number): void;
     getBusPeakLevel(busId: string): number;
     setTrackGain(trackId: string, gain: number): void;
+    setTrackVcaMultiplier(trackId: string, multiplier: number): void;
     setTrackPan(trackId: string, pan: number): void;
     scheduleTrackGain(trackId: string, gain: number, time: number): void;
+    scheduleTrackVcaMultiplier(trackId: string, multiplier: number, time: number): void;
     scheduleTrackPan(trackId: string, pan: number, time: number): void;
     cancelTrackAutomationRamps(): void;
     setTrackMute(trackId: string, muted: boolean): void;
-    setTrackSoloGate(trackId: string, gated: boolean): void;
+    setTrackSoloGate(trackId: string, gated: boolean, directOutputMuted?: boolean): void;
     getTrackPeakLevel(trackId: string): number;
     setNativeCarriedTracks(trackIds: ReadonlySet<string>): void;
     /** The carried set names tracks of the project being torn down; a reset forgets it. */
@@ -77,6 +80,7 @@ export type TrackStripsPorts = Readonly<{
     deviceCollaborators: EngineDeviceCollaborators;
     readTransportBuffer: () => SharedArrayBuffer | null;
     getAdjustmentBusForTrack: (trackId: string) => AudioNode | null;
+    onTrackStripRemoved?: (trackId: string) => void;
 }>;
 
 type StripState = TrackStripsPorts &
@@ -158,7 +162,17 @@ function ensureTrackStripInGraph(state: StripState, trackId: string): RuntimeGra
     return { value: node.strip, changed: created && !state.lifecycle.isFallback() };
 }
 
-function removeTrackStripFromGraph(state: StripState, trackId: string, teardown: StripTeardown): boolean {
+type StripTeardownHooks = Readonly<{
+    markChanged: () => void;
+    onRetire?: () => void;
+}>;
+
+function removeTrackStripFromGraph(
+    state: StripState,
+    trackId: string,
+    teardown: StripTeardown,
+    hooks: StripTeardownHooks
+): void {
     const { trackNodes, sends, sidechains } = state;
     const node = trackNodes.get(trackId);
     // TrackNode.dispose() clears deviceNodes. Capture the ids first so all
@@ -170,15 +184,16 @@ function removeTrackStripFromGraph(state: StripState, trackId: string, teardown:
     // so removing either absent endpoint cannot leave a replayable route.
     sidechains.forgetPendingRoutesOf(trackId, removedDeviceIds);
     state.toasterPads.forgetRoutesOfRemovedStrip(trackId);
+    // Sweep sends and any remembered per-send solo restrictions even when the
+    // strip was never materialized (fallback or cold track).
+    sends.removeSendsFromTrack(trackId);
     if (!node) {
-        return false;
+        hooks.onRetire?.();
+        return;
     }
 
-    // Sweep dependent routing keyed on this track as the source, mirroring
-    // removeBusStrip's busId sweep. Without this, the send/sidechain GainNodes
-    // for the removed track survive in the maps — still wired into their bus /
-    // target device, leaking nodes and (for sends) re-summing a ghost tap.
-    sends.removeSendsFromTrack(trackId);
+    // Sweep remaining dependent routing keyed on this track as the source,
+    // mirroring removeBusStrip's busId sweep.
     sidechains.removeConnectionsOf(trackId, removedDeviceIds);
     // A track-to-track output is a live edge into the target strip. Preserve
     // the remaining source strips and make the fallback explicit: `hw_out`
@@ -188,13 +203,17 @@ function removeTrackStripFromGraph(state: StripState, trackId: string, teardown:
             sourceNode.setOutput('hw_out');
         }
     }
+    if (trackNodes.get(trackId) === node) {
+        trackNodes.delete(trackId);
+    }
+    state.onTrackStripRemoved?.(trackId);
+    hooks.onRetire?.();
+    hooks.markChanged();
     if (teardown === 'track-removed') {
         node.disposeLeavingProject();
     } else {
         node.dispose();
     }
-    trackNodes.delete(trackId);
-    return !state.lifecycle.isFallback();
 }
 
 function ensureBusStripInGraph(state: StripState, busId: string): RuntimeGraphMutation<BusStrip> {
@@ -223,19 +242,37 @@ function ensureBusStripInGraph(state: StripState, busId: string): RuntimeGraphMu
     return { value: node.strip, changed: created };
 }
 
-function removeBusStripFromGraph(state: StripState, busId: string, teardown: StripTeardown): boolean {
+function removeBusStripFromGraph(
+    state: StripState,
+    busId: string,
+    teardown: StripTeardown,
+    markChanged: () => void
+): void {
     const node = state.busNodes.get(busId);
     if (!node) {
-        return false;
+        return;
     }
     state.sends.removeSendsToBus(busId);
-    const removedTrack = removeTrackStripFromGraph(state, busId, teardown);
-    node.dispose();
-    state.busNodes.delete(busId);
+    const facade = { retired: false };
+    function retireBusFacade(): void {
+        facade.retired = true;
+        if (state.busNodes.get(busId) === node) {
+            state.busNodes.delete(busId);
+        }
+    }
     // BusNode is a facade over its paired TrackNode and owns no AudioNodes.
     // If an enclosing track-removal already disposed that strip, deleting the
-    // facade changes no live topology and must not publish a second revision.
-    return removedTrack;
+    // facade changes no live topology and must not publish a second revision:
+    // `removeTrackStripFromGraph` invokes `retireBusFacade` without calling
+    // `markChanged()` when the track node is already absent.
+    runAllEffects([
+        () => removeTrackStripFromGraph(state, busId, teardown, { markChanged, onRetire: retireBusFacade }),
+        () => {
+            if (facade.retired) {
+                node.dispose();
+            }
+        },
+    ]);
 }
 
 function restoreTrackOutput(trackNode: TrackNode, previousOutputId: string | undefined): void {
@@ -332,8 +369,20 @@ function setNativeCarriedTracks(state: StripState, trackIds: ReadonlySet<string>
     }
 }
 
-function mutateStripTeardown(state: StripState, removal: () => boolean): void {
-    state.runtimeGraph.mutate(() => ({ value: undefined, changed: removal() }));
+function mutateStripTeardown(state: StripState, removal: (markChanged: () => void) => void): void {
+    const teardown = { changed: false };
+    function markChanged(): void {
+        if (!state.lifecycle.isFallback()) {
+            teardown.changed = true;
+        }
+    }
+    try {
+        removal(markChanged);
+    } finally {
+        if (teardown.changed) {
+            state.runtimeGraph.mutate(() => ({ value: undefined, changed: true }));
+        }
+    }
 }
 
 /** Track and bus strips: their creation, teardown, fader, mute, solo and output routing. */
@@ -356,26 +405,35 @@ export function createTrackStrips(ports: TrackStripsPorts): TrackStrips {
         ensureTrackStripInGraph: (trackId) => ensureTrackStripInGraph(state, trackId),
         ensureTrackStrip: (trackId) => runtimeGraph.mutate(() => ensureTrackStripInGraph(state, trackId)).value,
         removeTrackStrip: (trackId) =>
-            mutateStripTeardown(state, () => removeTrackStripFromGraph(state, trackId, 'track-removed')),
+            mutateStripTeardown(state, (markChanged) =>
+                removeTrackStripFromGraph(state, trackId, 'track-removed', { markChanged })
+            ),
         deactivateTrackStrip: (trackId) =>
-            mutateStripTeardown(state, () => removeTrackStripFromGraph(state, trackId, 'strip-deactivated')),
+            mutateStripTeardown(state, (markChanged) =>
+                removeTrackStripFromGraph(state, trackId, 'strip-deactivated', { markChanged })
+            ),
         getTrackStrip: (trackId) => trackNodes.get(trackId)?.strip,
         ensureBusStripInGraph: (busId) => ensureBusStripInGraph(state, busId),
         ensureBusStrip: (busId) => runtimeGraph.mutate(() => ensureBusStripInGraph(state, busId)).value,
         removeBusStrip: (busId) =>
-            mutateStripTeardown(state, () => removeBusStripFromGraph(state, busId, 'track-removed')),
+            mutateStripTeardown(state, (markChanged) =>
+                removeBusStripFromGraph(state, busId, 'track-removed', markChanged)
+            ),
         setBusGain: (busId, gain) => busNodes.get(busId)?.setGain(gain),
         getBusPeakLevel: (busId) => busNodes.get(busId)?.getPeakLevel() ?? 0,
         setTrackGain: (trackId, gain) => trackNodes.get(trackId)?.setGain(gain),
+        setTrackVcaMultiplier: (trackId, multiplier) => trackNodes.get(trackId)?.setVcaMultiplier(multiplier),
         setTrackPan: (trackId, pan) => trackNodes.get(trackId)?.setPan(pan),
         scheduleTrackGain: (trackId, gain, time) => trackNodes.get(trackId)?.scheduleGainAutomation(gain, time),
+        scheduleTrackVcaMultiplier: (trackId, multiplier, time) =>
+            trackNodes.get(trackId)?.scheduleVcaMultiplierAutomation(multiplier, time),
         scheduleTrackPan: (trackId, pan, time) => trackNodes.get(trackId)?.schedulePanAutomation(pan, time),
         cancelTrackAutomationRamps: () => cancelTrackAutomationRamps(state),
         setTrackMute: (trackId, muted) => {
             trackNodes.get(trackId)?.setMute(muted);
         },
-        setTrackSoloGate: (trackId, gated) => {
-            trackNodes.get(trackId)?.setSoloGate(gated);
+        setTrackSoloGate: (trackId, gated, directOutputMuted = false) => {
+            trackNodes.get(trackId)?.setSoloGate(gated, { directOutputMuted });
         },
         getTrackPeakLevel: (trackId) => trackNodes.get(trackId)?.getPeakLevel() ?? 0,
         setNativeCarriedTracks: (trackIds) => setNativeCarriedTracks(state, trackIds),

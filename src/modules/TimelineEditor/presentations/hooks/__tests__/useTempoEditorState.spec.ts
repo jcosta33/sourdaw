@@ -780,7 +780,7 @@ describe('useTempoEditorState', () => {
             const trigger = document.createElement('button');
             const panel = document.createElement('div');
             trigger.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 250, width: 40, height: 30 });
-            panel.getBoundingClientRect = () => DOMRect.fromRect({ width: 288, height: 100 });
+            panel.getBoundingClientRect = () => DOMRect.fromRect({ width: 352, height: 100 });
             result.current.mapTriggerRef.current = trigger;
             result.current.mapPanelRef.current = panel;
 

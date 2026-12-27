@@ -9,7 +9,7 @@ import {
 import { getTimelineSurfaceMinimumHeight } from '#/modules/Arrangement/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
-import { normalizeTimelineMinimapHeight } from '#/utils/TimelineMinimap/timelineMinimapHeight';
+import { getTimelineMinimapDisplayHeight } from '#/utils/TimelineMinimap/timelineMinimapHeight';
 
 import { useWorkspaceState } from '../hooks/useWorkspaceState';
 
@@ -17,11 +17,15 @@ import { getArrangementMinimumHeight } from './arrangementLayout';
 import { getScratchPadRenderedHeight } from './Timeline/scratchPadHeight';
 
 /** A live resize preview wins over the stored minimap height while it lasts. */
-function getRenderedMinimapHeight(showMinimap: boolean, previewHeight: number | null, storedHeight: number): number {
+function getRenderedMinimapHeight(
+    showMinimap: boolean,
+    previewHeight: number | null,
+    storedHeight: number
+): number | null {
     if (!showMinimap) {
-        return 0;
+        return null;
     }
-    return previewHeight ?? normalizeTimelineMinimapHeight(storedHeight);
+    return getTimelineMinimapDisplayHeight(previewHeight ?? storedHeight);
 }
 
 /**
@@ -35,10 +39,10 @@ export const useArrangementMinimumHeight = (): number => {
     const { mode, scratchPadOpen, scratchPadHeight, scratchPadCollapsed, timelineMinimapPreviewHeight } =
         useWorkspaceState();
     const { tracks, selectedTrackId } = useStore(trackStore, { tracks: [], selectedTrackId: null });
-    const markerState = useStore(markerStore, { markers: [], sections: [] });
     const chordState = useStore(chordTrackStore, { enabled: false, events: [] });
     const adjustmentState = useStore(adjustmentLayerStore, { layers: [] });
     const preferences = useStore(preferencesStore);
+    const { sections } = useStore(markerStore, { markers: [], sections: [] });
     const showHiddenTracks = useStore(timelineEditingStore, defaultTimelineEditingState).showHiddenTracks;
 
     const hasUserTracks = tracks.some((track) => track.kind !== 'master' && track.kind !== 'folder');
@@ -47,8 +51,8 @@ export const useArrangementMinimumHeight = (): number => {
     }
 
     return getArrangementMinimumHeight({
+        sectionCount: sections.length,
         adjustmentLayerCount: adjustmentState.layers.length,
-        hasMarkers: markerState.markers.length > 0,
         minimapHeight: getRenderedMinimapHeight(
             preferences.showMinimap,
             timelineMinimapPreviewHeight,

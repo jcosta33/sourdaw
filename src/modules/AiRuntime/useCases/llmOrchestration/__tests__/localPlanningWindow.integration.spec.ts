@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { clipSelectionStore, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
+import { clipSelectionStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { capabilityStore } from '#/modules/BrowserAi/stores';
@@ -133,7 +133,7 @@ function assertResumedPlanningContext(input: {
         revision: input.projectRevision,
         grants,
         budgets: run.budgets,
-        included: { trackCount: 5, receiptCount: 1 },
+        included: { trackCount: 6, receiptCount: 1 },
     });
     expect(run.contextEvidence!.included.thread!.local).toEqual(localEvidence);
     const authority = JSON.parse(lastMessage.split('run_authority:\n')[1].split('\n\n')[0]);
@@ -238,50 +238,54 @@ beforeEach(() => {
     configureMetricGoalProject({
         label: 'production local planning window',
         sections: (seed.sections ?? []).map((section) => ({ ...section, color: '#4a90d9' })),
-        tracks: seed.tracks.map((track) => {
-            if (track.kind !== 'audio' && track.kind !== 'midi') {
-                throw new Error('Expected a source track.');
-            }
-            return {
-                ...createTrack({ id: track.id, name: track.name, kind: track.kind }),
-                clips: track.clips.map((clip) => {
-                    if (
-                        clip.fadeInBeats === undefined ||
-                        clip.fadeOutBeats === undefined ||
-                        clip.gain === undefined ||
-                        clip.color === undefined ||
-                        clip.locked === undefined ||
-                        clip.muted === undefined
-                    ) {
-                        throw new Error('Expected a complete planning clip fixture.');
-                    }
-                    return {
-                        ...clip,
-                        trackId: track.id,
-                        fadeInBeats: clip.fadeInBeats,
-                        fadeOutBeats: clip.fadeOutBeats,
-                        gain: clip.gain,
-                        color: clip.color,
-                        locked: clip.locked,
-                        muted: clip.muted,
-                    };
-                }),
-                devices: track.devices.map((device) => {
-                    if (device.name === undefined || device.parameters === undefined) {
-                        throw new Error('Expected a complete planning device fixture.');
-                    }
-                    return {
-                        id: device.id,
-                        name: device.name,
-                        type: device.type,
-                        bypassed: device.bypassed,
-                        parameterValues: Object.fromEntries(
-                            device.parameters.map((parameter) => [parameter.id, parameter.value])
-                        ),
-                    };
-                }),
-            };
-        }),
+        tracks: [
+            ...seed.tracks.map((track, index) => {
+                if (track.kind !== 'audio' && track.kind !== 'midi') {
+                    throw new Error('Expected a source track.');
+                }
+                return {
+                    ...createTrack({ id: track.id, name: track.name, kind: track.kind }),
+                    vcaGroupId: index === 0 ? groupId : null,
+                    clips: track.clips.map((clip) => {
+                        if (
+                            clip.fadeInBeats === undefined ||
+                            clip.fadeOutBeats === undefined ||
+                            clip.gain === undefined ||
+                            clip.color === undefined ||
+                            clip.locked === undefined ||
+                            clip.muted === undefined
+                        ) {
+                            throw new Error('Expected a complete planning clip fixture.');
+                        }
+                        return {
+                            ...clip,
+                            trackId: track.id,
+                            fadeInBeats: clip.fadeInBeats,
+                            fadeOutBeats: clip.fadeOutBeats,
+                            gain: clip.gain,
+                            color: clip.color,
+                            locked: clip.locked,
+                            muted: clip.muted,
+                        };
+                    }),
+                    devices: track.devices.map((device) => {
+                        if (device.name === undefined || device.parameters === undefined) {
+                            throw new Error('Expected a complete planning device fixture.');
+                        }
+                        return {
+                            id: device.id,
+                            name: device.name,
+                            type: device.type,
+                            bypassed: device.bypassed,
+                            parameterValues: Object.fromEntries(
+                                device.parameters.map((parameter) => [parameter.id, parameter.value])
+                            ),
+                        };
+                    }),
+                };
+            }),
+            { ...createTrack({ id: groupId, name: 'Drums VCA', kind: 'vca' }), gain: 0.75 },
+        ],
     });
     const project = projectStore.value;
     if (!project || seed.productionBrief?.schemaVersion !== 1) {
@@ -293,9 +297,6 @@ beforeEach(() => {
         initialized: true,
         productionBrief: { ...seed.productionBrief, schemaVersion: 1 },
     });
-    vcaGroupStore.set({
-        groups: [{ id: groupId, name: 'Drums VCA', gain: 0.75, muted: false, trackIds: [seed.tracks[0]!.id] }],
-    });
     transportStore.set({ ...transportStore.value!, tempo: 124, metronomeVolume: 0.5 });
     flushAutomergeStorageWrites();
 });
@@ -304,7 +305,6 @@ afterEach(() => {
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
     resetMetricGoalProject();
-    vcaGroupStore.set({ groups: [] });
     clipSelectionStore.set({ selectedClipId: null, selectedClipIds: [], marqueeSelection: null });
     midiStore.set({ notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {}, migratedAbsoluteNoteClipIds: [] });
     aiBackendPreferenceStore.set('auto');
@@ -432,9 +432,9 @@ it('fits the production planning turn with live authority, resume, receipts and 
             expect.objectContaining({ callId: 'query', toolName: 'project.query', status: 'success' }),
         ])
     );
-    expect(context.tracks).toHaveLength(5);
+    expect(context.tracks).toHaveLength(6);
     expect(context.sections).toHaveLength(5);
-    expect(trackStore.value!.tracks).toHaveLength(5);
+    expect(trackStore.value!.tracks).toHaveLength(6);
 });
 
 it('fits a discovered 64-onset receipt with live authority, resume and a full bounded thread', async () => {

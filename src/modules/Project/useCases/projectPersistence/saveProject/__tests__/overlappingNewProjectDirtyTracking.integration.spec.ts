@@ -10,7 +10,7 @@ const mocks = vi.hoisted(() => ({
     >(() => Promise.resolve({ cancel: vi.fn(), publish: () => 0, persist: () => Promise.resolve(true) })),
     stopPlayback: vi.fn<() => Promise<void>>(() => Promise.resolve()),
     unloadPluginsBeforeProjectSwitch: vi.fn<() => Promise<void>>(() => Promise.resolve()),
-    executeAppAction: vi.fn<() => Promise<void>>(() => Promise.resolve()),
+    executeAppAction: vi.fn<typeof import('#/modules/Command/useCases').executeAppAction>(() => Promise.resolve()),
     loadCrdtProject: vi.fn<typeof import('#/modules/CrdtDocument/useCases').loadCrdtProject>(),
 }));
 
@@ -48,13 +48,21 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
         loadCrdtProject: mocks.loadCrdtProject,
     };
 });
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    clearUndoHistory: vi.fn(),
-    executeAppAction: mocks.executeAppAction,
-    reconcileSessionUndoForProject: vi.fn(),
-    resetActionReplayAuthority: vi.fn(),
+const actualCommandUseCases = vi.hoisted(() => ({
+    executeAppAction: undefined as typeof import('#/modules/Command/useCases').executeAppAction | undefined,
 }));
+
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    actualCommandUseCases.executeAppAction = actual.executeAppAction;
+    return {
+        ...actual,
+        clearUndoHistory: vi.fn(),
+        executeAppAction: mocks.executeAppAction,
+        reconcileSessionUndoForProject: vi.fn(),
+        resetActionReplayAuthority: vi.fn(),
+    };
+});
 vi.mock('../../../projectTemplates/templateDefinitions/helpers', () => ({
     templates: [
         {
@@ -68,11 +76,13 @@ vi.mock('../../../projectTemplates/templateDefinitions/helpers', () => ({
 vi.mock('../../../fileDialog', () => ({ pickFiles: mocks.pickFiles }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -82,8 +92,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
+import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import references from '../../../../services/__tests__/fixtures/scalaParity.json';
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import { getProjectHandlers } from '../../../getProjectHandlers';
 import { importSclFile } from '../../../importSclFile';
 import { createFromTemplate } from '../../../projectTemplates/templateDefinitions/createFromTemplate';
 import { captureProjectTransitionAuthority } from '../../captureProjectTransitionAuthority';
@@ -94,7 +106,6 @@ import { loadProject } from '../../loadProject';
 import { newProject } from '../../newProject';
 import { type PreparedProjectDirectoryRead } from '../../projectDirectoryRead';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
-import { projectOriginalMediaPort } from '../../projectOriginalMediaPort';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
 
 const reference = references.parsed.find((entry) => entry.id === 'mixed')!;
@@ -104,6 +115,7 @@ describe('overlapping failed newProject dirty tracking', () => {
 
     beforeEach(async () => {
         vi.clearAllMocks();
+        fillActionDispatchRegisteredPorts();
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         mocks.clearRuntimeCachedAudioBuffers.mockImplementation(() => Promise.resolve());
         mocks.forgetProjectLatchedPedals.mockImplementation(() => {});
@@ -112,7 +124,15 @@ describe('overlapping failed newProject dirty tracking', () => {
         );
         mocks.stopPlayback.mockImplementation(() => Promise.resolve());
         mocks.unloadPluginsBeforeProjectSwitch.mockImplementation(() => Promise.resolve());
-        mocks.executeAppAction.mockImplementation(() => Promise.resolve());
+        mocks.executeAppAction.mockImplementation(
+            (...args: Parameters<typeof import('#/modules/Command/useCases').executeAppAction>) => {
+                const action = args[0];
+                if (action.type === 'setProjectTuning' && actualCommandUseCases.executeAppAction) {
+                    return actualCommandUseCases.executeAppAction(...args);
+                }
+                return Promise.resolve();
+            }
+        );
         mocks.loadCrdtProject.mockImplementation((input) => {
             if (!actualCrdtDocumentUseCases.loadCrdtProject) {
                 throw new Error('Expected CrdtDocument useCases loadCrdtProject to be initialized');
@@ -125,6 +145,8 @@ describe('overlapping failed newProject dirty tracking', () => {
             activate: vi.fn().mockResolvedValue(undefined),
         });
         configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getProjectHandlers());
         sessionUndoWitnessStampPort.setProvider(() => {});
         resetCrdtProjectAuthority('Overlapping newProject dirty tracking');
         removeCrdtDoc('root');
@@ -149,6 +171,7 @@ describe('overlapping failed newProject dirty tracking', () => {
     afterEach(() => {
         stopActiveAutoSave();
         stopDirtyTracking?.();
+        clearHandlerRegistry();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');

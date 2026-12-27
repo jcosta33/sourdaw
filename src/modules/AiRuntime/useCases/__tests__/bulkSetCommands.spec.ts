@@ -1,4 +1,3 @@
-import { parse as parsePersistedValue } from 'superjson';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -11,7 +10,7 @@ import {
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearHandlerRegistry, macroStore, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     commandTrackDefaultsPort,
@@ -31,7 +30,6 @@ import { midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { type AgentRunBatchSchedule } from '../../models/AgentRun';
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../../models/LlmActionLimits';
 import { type ProjectContext, type ProjectContextTrack } from '../../models/ProjectContext';
@@ -39,15 +37,13 @@ import { WORKFLOW_CAPABILITY_TOOL_NAME } from '../../models/WorkflowCapability';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { resolveSemanticCommandListSelector } from '../../services/semanticCommandListCandidates';
 import { persistAgentRunState, readAgentRunState, sanitizeAgentRunState } from '../../stores/agentRunStore';
-import { aiActionHistoryStore, clearAiHistory } from '../../stores/aiActionHistoryStore';
+import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { getBulkDeviceInsertionTrackScope } from '../agentReference/getBulkDeviceInsertionTrackScope';
-import { getDrumRoutingPromptScope } from '../agentReference/getDrumRoutingPromptScope';
 import { proposeNextScheduledBatch } from '../agentRequestOrchestration/proposeNextScheduledBatch';
 import { rebaseBulkSetSliceEvidence } from '../agentRequestOrchestration/rebaseBulkSetSliceEvidence';
 import { revalidateApprovedMatchSelectors } from '../agentRequestOrchestration/revalidateApprovedMatchSelectors';
@@ -65,6 +61,7 @@ import { skipPendingVibeBatch } from '../skipPendingVibeBatch';
 import { splitCompiledCommandList } from '../splitCompiledCommandList';
 import { submitAdmittedPromptRequest } from '../submitAdmittedPromptRequest';
 import { validateArbitraryCommandListEvidence } from '../validateArbitraryCommandListEvidence';
+import { getDrumRoutingPromptScope } from '../workflowScopes/getDrumRoutingPromptScope';
 
 import {
     configureAiWorkflowCommandPreflightFixture,
@@ -76,7 +73,6 @@ import {
     emptyMidiState,
     proposeDiscoveredCalls,
     scriptProviderTurns,
-    searchCalls,
 } from './highLevelIntentWorkflowFixture';
 import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
@@ -216,44 +212,6 @@ beforeEach(() => {
 
 afterEach(() => {
     resolverSpy.mockReset();
-});
-
-describe('bulk device insertion scope', () => {
-    const context = createContext([
-        createTrack('track-bass-di', 'Bass DI'),
-        createTrack('track-bass-frozen', 'Bass Frozen', { frozen: true }),
-        createTrack('track-guitar', 'Guitar'),
-    ]);
-
-    it('takes its unfrozen targets and its frozen exclusions from the shared selector resolver', () => {
-        const scope = getBulkDeviceInsertionTrackScope('Add EQ to every bass track', context);
-
-        expect(scope).toEqual({
-            targetIds: ['track-bass-di'],
-            anchors: [],
-            excludedFrozenTrackIds: ['track-bass-frozen'],
-        });
-        expect(
-            resolvedSelectorsMatching('track', { all: [{ nameIncludes: 'bass' }, { isFrozen: false }] })
-        ).toHaveLength(1);
-        expect(
-            resolvedSelectorsMatching('track', { all: [{ nameIncludes: 'bass' }, { isFrozen: true }] })
-        ).toHaveLength(1);
-    });
-
-    it('claims no scope when the shared resolver names no track', () => {
-        resolverSpy.mockReturnValue(resolverFoundNothing);
-
-        expect(getBulkDeviceInsertionTrackScope('Add EQ to every bass track', context)).toBeNull();
-    });
-
-    it('keeps a name that only contains the family out of the scope', () => {
-        const withBassoon = createContext([...context.tracks, createTrack('track-bassoon', 'Bassoon')]);
-
-        expect(getBulkDeviceInsertionTrackScope('Add EQ to every bass track', withBassoon)?.targetIds).toEqual([
-            'track-bass-di',
-        ]);
-    });
 });
 
 describe('drum routing scope', () => {
@@ -749,9 +707,9 @@ describe('bulk set commands across successive batches', () => {
             splitBulk(context, [
                 muteLayers,
                 {
-                    id: 'group-layers',
-                    name: 'createVcaGroup',
-                    arguments: { name: 'Layers' },
+                    id: 'gain-layers',
+                    name: 'automateTrackGainRange',
+                    arguments: { sectionName: 'Chorus', startBeat: 0, endBeat: 16, gainDb: -2 },
                     selector: matchTracks('layer', 30, 'trackIds'),
                 },
             ]).split
@@ -1713,41 +1671,8 @@ function mutedTrackIds(): string[] {
     return (trackStore.value?.tracks ?? []).filter((track) => track.muted).map((track) => track.id);
 }
 
-function mutedTrackNames(): string[] {
-    return (trackStore.value?.tracks ?? []).filter((track) => track.muted).map((track) => track.name);
-}
-
-function pannedTrackNames(): string[] {
-    return (trackStore.value?.tracks ?? []).filter((track) => track.pan !== 0).map((track) => track.name);
-}
-
 describe('a bulk request confirmed one batch at a time', () => {
-    type ReceiptTimeoutStage = 'seedTracks' | 'sendChatMessage' | 'confirmPendingChatActions' | 'undo';
-    type ReceiptTimeoutTrace = {
-        startedAt: number;
-        startedAtWallClock: number;
-        pendingStage: ReceiptTimeoutStage | null;
-        events: Array<{ stage: ReceiptTimeoutStage; event: 'begin' | 'end'; elapsedMs: number; wallClock: number }>;
-    };
-
-    let receiptTimeoutTrace: ReceiptTimeoutTrace | null = null;
-
-    function markReceiptTimeoutStage(stage: ReceiptTimeoutStage, event: 'begin' | 'end'): void {
-        const trace = receiptTimeoutTrace;
-        if (trace === null) {
-            return;
-        }
-        trace.pendingStage = event === 'begin' ? stage : null;
-        trace.events.push({
-            stage,
-            event,
-            elapsedMs: performance.now() - trace.startedAt,
-            wallClock: Date.now(),
-        });
-    }
-
     beforeEach(async () => {
-        receiptTimeoutTrace = null;
         Container.clear();
         configureAiWorkflowCommandPreflightFixture();
         runtimeMocks.generateWebLlmCompletion.mockReset();
@@ -1776,70 +1701,7 @@ describe('a bulk request confirmed one batch at a time', () => {
         chatStore.set({ messages: [], isGenerating: false, enableReasoning: true, chatMode: 'prompt' });
     });
 
-    afterEach(async ({ task }) => {
-        const trace = receiptTimeoutTrace;
-        if (trace !== null && task.result?.state === 'fail') {
-            try {
-                console.error(
-                    '[5747-receipt-timeout]',
-                    JSON.stringify({
-                        testName: task.name,
-                        trace: {
-                            ...trace,
-                            elapsedMs: performance.now() - trace.startedAt,
-                            wallClock: Date.now(),
-                        },
-                        runs: readAgentRunState().runs.map((run) => ({
-                            runId: run.runId,
-                            phase: run.phase,
-                            schedule: run.plan?.batchSchedule && {
-                                scheduleId: run.plan.batchSchedule.scheduleId,
-                                position: run.plan.batchSchedule.position,
-                                total: run.plan.batchSchedule.total,
-                            },
-                            batches: run.batches.map((batch) => ({ batchId: batch.batchId, status: batch.status })),
-                            receipts: run.receipts.map((receipt) => ({
-                                workId: receipt.workId,
-                                receiptIdentity: receipt.receiptIdentity,
-                                revertGroupId: receipt.revertGroupId,
-                            })),
-                        })),
-                        confirmations: (pendingActionConfirmationStore.value?.confirmations ?? []).map(
-                            (confirmation) => ({
-                                id: confirmation.id,
-                                runId: confirmation.runId,
-                                status: confirmation.status,
-                                position: confirmation.approvalSnapshot.batchPosition,
-                            })
-                        ),
-                        directMessages: (chatStore.value?.messages ?? [])
-                            .filter((message) => message.agentBatchId !== undefined)
-                            .map((message) => ({
-                                id: message.id,
-                                runId: message.agentRunId,
-                                batchId: message.agentBatchId,
-                            })),
-                        aiHistoryGroups: (aiActionHistoryStore.value?.groups ?? []).map((group) => ({
-                            groupId: group.groupId,
-                            actionTypes: group.actions.map((action) => action.actionType),
-                        })),
-                        undo: {
-                            past: (undoHistoryStore.value?.past ?? []).map((entry) => ({
-                                id: entry.id,
-                                groupId: entry.groupId,
-                            })),
-                            future: (undoHistoryStore.value?.future ?? []).map((entry) => ({
-                                id: entry.id,
-                                groupId: entry.groupId,
-                            })),
-                        },
-                    })
-                );
-            } catch {
-                // Failure diagnostics must not replace the test's original failure.
-            }
-        }
-        receiptTimeoutTrace = null;
+    afterEach(async () => {
         clearUndoHistory();
         resetAiWorkflowCommandPreflightFixture();
         resetActionReplayAuthority();
@@ -1964,214 +1826,6 @@ describe('a bulk request confirmed one batch at a time', () => {
         expect(mutedTrackIds()).toEqual(layerIds);
         expect(agentRunLifecycle.get(first.runId)?.phase).toBe('completed');
     });
-
-    it('carries named protection facts into each scheduled card scope', async () => {
-        await seedTracks([...layerNames(LAYER_COUNT), 'Vocals']);
-        const vocals = trackStore.value?.tracks.find((track) => track.name === 'Vocals');
-        if (vocals === undefined) {
-            throw new Error('Expected the protected Vocals track.');
-        }
-        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
-            () => searchCalls(['pan track']),
-            discoverSearchedCalls(['setTrackPan']),
-            proposeDiscoveredCalls(
-                [
-                    {
-                        id: 'pan-layers',
-                        name: 'setTrackPan',
-                        arguments: { pan: -20 },
-                        selector: matchTracks('layer', LAYER_COUNT),
-                    },
-                ],
-                ['setTrackPan']
-            ),
-        ]);
-        flushAutomergeStorageWrites();
-        await sendChatMessage('Pan all layer tracks 20% left; leave Vocals alone');
-        const first = requireOnlyProposedConfirmation();
-
-        await expect(confirmPendingChatActions({ confirmationId: first.id })).resolves.toEqual({ status: 'executed' });
-
-        const second = requireOnlyProposedConfirmation();
-        expect(second.approvalSnapshot.batchPosition).toEqual({ index: 2, total: 2 });
-        for (const card of [first, second]) {
-            expect(card.approvalSnapshot.protectionFacts).toEqual({
-                protectedUnchanged: [{ id: vocals.id, name: 'Vocals' }],
-                protectedControls: [],
-            });
-            expect(card.protectedUnchanged).toContainEqual({ id: vocals.id, name: 'Vocals' });
-            expect(card.approvalSnapshot.commandBatch?.authority.scope.protectedTargetIds).toContain(vocals.id);
-        }
-    });
-
-    it('keeps the originally selected whole track protected when selection moves before the next batch', async () => {
-        const layerIds = await seedTracks([...layerNames(LAYER_COUNT), 'Vocals']);
-        const vocalsId = layerIds.at(-1)!;
-        const newlySelectedId = layerIds[LAYER_COUNT - 1]!;
-        trackStore.set({ ...trackStore.value!, selectedTrackId: vocalsId });
-        scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
-            () => searchCalls(['pan track']),
-            discoverSearchedCalls(['setTrackPan']),
-            proposeDiscoveredCalls(
-                [
-                    {
-                        id: 'pan-layers',
-                        name: 'setTrackPan',
-                        arguments: { pan: -20 },
-                        selector: matchTracks('layer', LAYER_COUNT),
-                    },
-                ],
-                ['setTrackPan']
-            ),
-        ]);
-
-        flushAutomergeStorageWrites();
-        const request = 'Pan all layer tracks 20% left; leave the selected track alone';
-        await sendChatMessage(request);
-        const first = requireOnlyProposedConfirmation();
-        const schedule = agentRunLifecycle.get(first.runId)?.plan?.batchSchedule;
-        expect(schedule?.requestProtections).toMatchObject({
-            request,
-            facts: { protectedUnchanged: [{ id: vocalsId, name: 'Vocals' }], protectedControls: [] },
-        });
-        expect(schedule?.requestProtections?.resolvedTrackClauses.length).toBeGreaterThan(0);
-        const persistedText = readPersistedAgentRunText();
-        if (persistedText === null) {
-            throw new Error('Expected the scheduled run to be persisted.');
-        }
-        expect(persistedText).toContain('requestProtections');
-        const restored = sanitizeAgentRunState(parsePersistedValue<unknown>(persistedText));
-        expect(restored.runs.find((run) => run.runId === first.runId)?.plan?.batchSchedule?.requestProtections).toEqual(
-            schedule?.requestProtections
-        );
-        persistAgentRunState(restored);
-
-        trackStore.set({ ...trackStore.value!, selectedTrackId: newlySelectedId });
-        await expect(confirmPendingChatActions({ confirmationId: first.id })).resolves.toEqual({ status: 'executed' });
-        const second = requireOnlyProposedConfirmation();
-        expect(second.approvalSnapshot.batchPosition).toEqual({ index: 2, total: 2 });
-        expect(second.approvalSnapshot.protectionFacts).toEqual({
-            protectedUnchanged: [{ id: vocalsId, name: 'Vocals' }],
-            protectedControls: [],
-        });
-        expect(second.protectedUnchanged).toEqual([{ id: vocalsId, name: 'Vocals' }]);
-        expect(second.approvalSnapshot.commandBatch?.authority.scope.protectedTargetIds).toContain(vocalsId);
-        expect(second.approvalSnapshot.commandBatch?.authority.scope.protectedTargetIds).not.toContain(newlySelectedId);
-        expect(
-            second.actions.some((action) => action.type === 'setTrackPan' && action.payload.trackId === newlySelectedId)
-        ).toBe(true);
-
-        await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({ status: 'executed' });
-        expect(pannedTrackNames()).toEqual(layerNames(LAYER_COUNT));
-        expect(trackStore.value?.tracks.find((track) => track.id === vocalsId)?.pan).toBe(0);
-    });
-
-    it.each([
-        {
-            protection: "leave the selected track's fader alone",
-            control: { trackId: '', operations: ['setTrackGain'] },
-        },
-        {
-            protection: 'leave the selected track alone except for the fader',
-            control: { trackId: '', operations: [], exceptOperations: ['setTrackGain'] },
-        },
-    ])(
-        'keeps the original control restriction for "$protection" across a moved selection',
-        async ({ protection, control }) => {
-            const layerIds = await seedTracks([...layerNames(LAYER_COUNT), 'Vocals']);
-            const vocalsId = layerIds.at(-1)!;
-            const newlySelectedId = layerIds[LAYER_COUNT - 1]!;
-            const originalVocalsGain = trackStore.value?.tracks.find((track) => track.id === vocalsId)?.gain;
-            if (originalVocalsGain === undefined) {
-                throw new Error('Expected the original protected fader value.');
-            }
-            trackStore.set({ ...trackStore.value!, selectedTrackId: vocalsId });
-            scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-                literalMetricIntakeTurn,
-                () => searchCalls(['pan track']),
-                discoverSearchedCalls(['setTrackPan']),
-                proposeDiscoveredCalls(
-                    [
-                        {
-                            id: 'pan-layers',
-                            name: 'setTrackPan',
-                            arguments: { pan: -20 },
-                            selector: matchTracks('layer', LAYER_COUNT),
-                        },
-                    ],
-                    ['setTrackPan']
-                ),
-            ]);
-
-            flushAutomergeStorageWrites();
-            await sendChatMessage(`Pan all layer tracks 20% left; ${protection}`);
-            const first = requireOnlyProposedConfirmation();
-            const originalControl = { ...control, trackId: vocalsId };
-            expect(first.approvalSnapshot.protectionFacts).toEqual({
-                protectedUnchanged: [],
-                protectedControls: [originalControl],
-            });
-
-            trackStore.set({ ...trackStore.value!, selectedTrackId: newlySelectedId });
-            await expect(confirmPendingChatActions({ confirmationId: first.id })).resolves.toEqual({
-                status: 'executed',
-            });
-            const second = requireOnlyProposedConfirmation();
-            expect(second.approvalSnapshot.protectionFacts).toEqual({
-                protectedUnchanged: [],
-                protectedControls: [originalControl],
-            });
-            expect(
-                second.actions.some(
-                    (action) => action.type === 'setTrackPan' && action.payload.trackId === newlySelectedId
-                )
-            ).toBe(true);
-            await expect(confirmPendingChatActions({ confirmationId: second.id })).resolves.toEqual({
-                status: 'executed',
-            });
-            expect(trackStore.value?.tracks.find((track) => track.id === newlySelectedId)?.pan).toBe(-20);
-            expect(trackStore.value?.tracks.find((track) => track.id === vocalsId)?.pan).toBe(0);
-            expect(trackStore.value?.tracks.find((track) => track.id === vocalsId)?.gain).toBe(originalVocalsGain);
-        }
-    );
-
-    it('refuses an initial schedule when a later slice would change its originally protected owner', async () => {
-        const layerIds = await seedTracks([...layerNames(LAYER_COUNT), 'Vocals']);
-        const vocalsId = layerIds.at(-1)!;
-        trackStore.set({ ...trackStore.value!, selectedTrackId: vocalsId });
-        cycleProviderAttempt(runtimeMocks.generateWebLlmCompletion, [
-            literalMetricIntakeTurn,
-            () => searchCalls(['pan track']),
-            discoverSearchedCalls(['setTrackPan']),
-            proposeDiscoveredCalls(
-                [
-                    {
-                        id: 'pan-layers',
-                        name: 'setTrackPan',
-                        arguments: { pan: -20 },
-                        selector: matchTracks('layer', LAYER_COUNT),
-                    },
-                    {
-                        id: 'pan-vocals',
-                        name: 'setTrackPan',
-                        arguments: { pan: -20 },
-                        selector: matchTracks('vocals', 1),
-                    },
-                ],
-                ['setTrackPan']
-            ),
-        ]);
-
-        flushAutomergeStorageWrites();
-        await sendChatMessage('Pan all layer tracks and Vocals 20% left; leave the selected track alone');
-
-        expect(proposedConfirmations()).toEqual([]);
-        expect(pannedTrackNames()).toEqual([]);
-        expect(chatStore.value?.messages.at(-1)?.content).toMatch(/protection|protected|leaves alone/iu);
-    });
-
     describe('the last commit the next chat request reads', () => {
         /** The run's newest batch and the receipt it committed under. */
         function readNewestBatchReceipt(runId: string) {
@@ -2215,117 +1869,6 @@ describe('a bulk request confirmed one batch at a time', () => {
             expect(mutedTrackIds()).toEqual(layerIds.slice(0, MAX_LLM_ACTIONS_PER_BATCH));
             expect(readChatThreadContext()?.lastCommit).toMatchObject({
                 receiptIds: [secondReceipt.receiptIdentity],
-                standing: 'undone',
-            });
-        });
-
-        // Every batch of more than one command needs a confirmation, and the schedule packs batches
-        // greedily, so two directly committed batches of one run are never adjacent: here a binding
-        // span fills the middle batch and leaves a one-command batch on either side of it.
-        it('reads the newest of two directly committed batches of one run, never the earlier one', async () => {
-            receiptTimeoutTrace = {
-                startedAt: performance.now(),
-                startedAtWallClock: Date.now(),
-                pendingStage: null,
-                events: [],
-            };
-            markReceiptTimeoutStage('seedTracks', 'begin');
-            const trackNames = ['Intro', ...layerNames(MAX_LLM_ACTIONS_PER_BATCH - 1), 'Outro', 'Vocals'];
-            const seedResult = await executeAppActionBatch(
-                trackNames.map((name) => ({ type: 'addTrack' as const, payload: { name, kind: 'audio' as const } })),
-                { requireCompensation: true }
-            );
-            if (seedResult.status !== 'committed') {
-                throw new Error(`Expected the receipt fixture tracks to commit, got ${seedResult.status}`);
-            }
-            const tracks = trackStore.value?.tracks ?? [];
-            expect(tracks.map((track) => track.name)).toEqual(trackNames);
-            const trackIds = tracks.map((track) => track.id);
-            markReceiptTimeoutStage('seedTracks', 'end');
-            const vocalsId = trackIds.at(-1)!;
-            const commandNames = ['muteTrack', 'createBus', 'addSend', 'setTrackPan'];
-            scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-                literalMetricIntakeTurn,
-                () => searchCalls(['mute track', 'create a bus', 'add a send to a bus', 'pan track']),
-                discoverSearchedCalls(commandNames),
-                proposeDiscoveredCalls(
-                    [
-                        {
-                            id: 'mute-intro',
-                            name: 'muteTrack',
-                            arguments: { muted: true },
-                            selector: matchTracks('intro', 1),
-                        },
-                        { id: 'make-bus', name: 'createBus', arguments: { name: 'Parallel', binding: 'par' } },
-                        {
-                            id: 'send-layers',
-                            name: 'addSend',
-                            arguments: { busId: '$par', levelDb: -6 },
-                            selector: matchTracks('layer', MAX_LLM_ACTIONS_PER_BATCH - 1),
-                            dependsOn: ['make-bus'],
-                        },
-                        {
-                            id: 'pan-outro',
-                            name: 'setTrackPan',
-                            arguments: { pan: -20 },
-                            selector: matchTracks('outro', 1),
-                        },
-                    ],
-                    commandNames
-                ),
-            ]);
-
-            flushAutomergeStorageWrites();
-            markReceiptTimeoutStage('sendChatMessage', 'begin');
-            await sendChatMessage(
-                'Mute the Intro track, create a bus named Parallel, send every layer track to the Parallel bus at -6 dB, and pan Outro 20% left; leave Vocals alone'
-            );
-            markReceiptTimeoutStage('sendChatMessage', 'end');
-
-            const middle = requireOnlyProposedConfirmation();
-            expect(middle.approvalSnapshot.batchPosition).toEqual({ index: 2, total: 3 });
-            expect(
-                agentRunLifecycle.get(middle.runId)?.plan?.batchSchedule?.requestProtections?.facts.protectedUnchanged
-            ).toContainEqual({
-                id: vocalsId,
-                name: 'Vocals',
-            });
-            expect(middle.approvalSnapshot.protectionFacts?.protectedUnchanged).toContainEqual({
-                id: vocalsId,
-                name: 'Vocals',
-            });
-            expect(mutedTrackNames()).toEqual(['Intro']);
-            const [firstReceipt, ...laterReceipts] = agentRunLifecycle.get(middle.runId)?.receipts ?? [];
-            expect(laterReceipts).toEqual([]);
-            expect(readChatThreadContext()?.lastCommit).toMatchObject({ receiptIds: [firstReceipt?.receiptIdentity] });
-
-            markReceiptTimeoutStage('confirmPendingChatActions', 'begin');
-            await expect(confirmPendingChatActions({ confirmationId: middle.id })).resolves.toEqual({
-                status: 'executed',
-            });
-            markReceiptTimeoutStage('confirmPendingChatActions', 'end');
-
-            expect(pannedTrackNames()).toEqual(['Outro']);
-            expect(trackStore.value?.tracks.find((track) => track.id === vocalsId)?.pan).toBe(0);
-            const lastReceipt = readNewestBatchReceipt(middle.runId);
-            expect(agentRunLifecycle.get(middle.runId)?.receipts).toHaveLength(3);
-            expect(readChatThreadContext()?.lastCommit).toEqual({
-                runId: middle.runId,
-                batchId: lastReceipt.workId,
-                receiptIds: [lastReceipt.receiptIdentity],
-                standing: 'standing',
-                commands: [{ name: 'setTrackPan', label: expect.any(String) }],
-                measuredDeltas: [],
-            });
-
-            markReceiptTimeoutStage('undo', 'begin');
-            await undo();
-            markReceiptTimeoutStage('undo', 'end');
-
-            expect(pannedTrackNames()).toEqual([]);
-            expect(mutedTrackNames()).toEqual(['Intro']);
-            expect(readChatThreadContext()?.lastCommit).toMatchObject({
-                receiptIds: [lastReceipt.receiptIdentity],
                 standing: 'undone',
             });
         });

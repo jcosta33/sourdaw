@@ -1,8 +1,14 @@
-import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
+import { DEFAULT_NEW_TRACK_HEIGHT, MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 
 import { TRACK_COLOR_PALETTE } from './ColorPalette';
 
-export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder';
+export type TrackKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
+
+/**
+ * Full-left to full-right on the track's own `pan` field. The automation lane is
+ * normalised instead, so the two are not interchangeable — see `setTrackPan`.
+ */
+export const PAN_FIELD_FULL_SCALE = 50;
 
 export type InputMonitoring = 'auto' | 'on' | 'off';
 
@@ -26,6 +32,8 @@ export type FreezeState = {
         bitDepth: number; // Always 32 for freeze
         channelCount: number;
         tailLengthSeconds: number;
+        /** Printed latency baked at the buffer's head, in seconds; absent on older freezes. */
+        printedLatencySeconds?: number;
         /**
          * Which set of freeze rules produced this buffer (`FREEZE_BAKE_VERSION`).
          *
@@ -128,6 +136,14 @@ export type Clip = {
     midiOffsetBeats?: number;
     fadeInBeats: number;
     fadeOutBeats: number;
+    /** Normalized [0, 1] fade-in start gain when cut mid-fade (default 0 when absent). */
+    fadeInStartGain?: number;
+    /** Normalized [0, 1] fade-in end gain when cut mid-fade (default 1 when absent). */
+    fadeInEndGain?: number;
+    /** Normalized [0, 1] fade-out start gain when cut mid-fade (default 1 when absent). */
+    fadeOutStartGain?: number;
+    /** Normalized [0, 1] fade-out end gain when cut mid-fade (default 0 when absent). */
+    fadeOutEndGain?: number;
     gain: number;
     color: string;
     locked: boolean;
@@ -164,6 +180,10 @@ export type Clip = {
     overrides?: Record<string, boolean>;
     /** Real-time pitch correction state for this clip. */
     kneadState?: ClipKneadState;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its head. */
+    skipMicroFadeIn?: boolean;
+    /** True when the source buffer already carries an anti-click micro-fade or silence at its tail. */
+    skipMicroFadeOut?: boolean;
 };
 
 export type ClipKneadState = {
@@ -229,6 +249,8 @@ export type Device = {
      *  into project truth at save so editor-driven state survives reopen; preserved
      *  verbatim when the referenced plugin is absent (Decision 0003). */
     externalStateChunk?: string;
+    /** `<format>:<descriptor_id>`: finds the plugin after it moves. See `findScannedPluginForDevice`. */
+    externalPluginPortableId?: string;
     /** Built-in device state that `parameterValues` cannot express. Owned and
      *  versioned by the device's own module; the host stores it without reading it. */
     deviceState?: DeviceStateChunk;
@@ -248,6 +270,55 @@ export function reserveNextTrackColor(): string {
     return color;
 }
 
+function finalizeTrackForKind(track: Track, requestedGain: number | undefined): Track {
+    if (track.kind !== 'vca') {
+        return track;
+    }
+    return {
+        ...track,
+        armed: false,
+        gain: requestedGain ?? 1.0,
+        pan: 0,
+        clips: [],
+        devices: [],
+        sends: [],
+        midiFx: [],
+        frozen: false,
+        frozenBufferId: undefined,
+        freezeState: { status: 'unfrozen' },
+        inputId: null,
+        outputId: '',
+        soloSafe: false,
+        vcaGroupId: null,
+        midiOutputTrackId: null,
+        followChordTrack: false,
+        alternatives: track.alternatives.map((alternative) => ({
+            id: alternative.id,
+            name: alternative.name,
+            clips: [],
+        })),
+    };
+}
+
+function defaultTrackDevices(
+    kind: TrackKind,
+    withoutDefaultDevice: boolean | undefined,
+    initialDeviceId: string | undefined
+): Device[] {
+    if (kind !== 'midi' || withoutDefaultDevice) {
+        return [];
+    }
+    return [
+        {
+            id: initialDeviceId ?? `dev-synth-${crypto.randomUUID()}`,
+            name: 'Synth',
+            type: 'builtin-synth',
+            bypassed: false,
+            parameterValues: {},
+        },
+    ];
+}
+
 export function createTrack(input: {
     color?: string;
     gain?: number;
@@ -261,22 +332,10 @@ export function createTrack(input: {
     withoutDefaultDevice?: boolean;
 }): Track {
     const color = input.color ?? reserveNextTrackColor();
-
-    const defaultDevices: Device[] =
-        input.kind === 'midi' && !input.withoutDefaultDevice
-            ? [
-                  {
-                      id: input.initialDeviceId ?? `dev-synth-${crypto.randomUUID()}`,
-                      name: 'Synth',
-                      type: 'builtin-synth',
-                      bypassed: false,
-                      parameterValues: {},
-                  },
-              ]
-            : [];
-
     const initialAltId = input.initialAlternativeId ?? `alt-${crypto.randomUUID()}`;
-    return {
+    const defaultDevices = defaultTrackDevices(input.kind, input.withoutDefaultDevice, input.initialDeviceId);
+
+    const track: Track = {
         id: input.id ?? (input.kind === 'master' ? 'master' : `track-${crypto.randomUUID()}`),
         name: input.name,
         kind: input.kind,
@@ -297,7 +356,7 @@ export function createTrack(input: {
         inputMonitoring: 'auto',
         hidden: false,
         disabled: false,
-        height: 80,
+        height: DEFAULT_NEW_TRACK_HEIGHT,
         outputId: input.outputId ?? (input.kind === 'master' ? 'hw_out' : 'master'),
         automationMode: 'read',
         groupId: null,
@@ -310,6 +369,7 @@ export function createTrack(input: {
         midiOutputTrackId: null,
         followChordTrack: false,
     };
+    return finalizeTrackForKind(track, input.gain);
 }
 
 function normalizeMidiFx(fx: Partial<MidiFxDevice> & { id: string; type: MidiFxDevice['type'] }): MidiFxDevice {
@@ -334,42 +394,45 @@ export function normalizeTrack(track: Partial<Track> & { id: string; name: strin
     // Derived deterministically from track.id so re-hydration (CRDT sync) produces the
     // same alternative id each time. A random UUID here would flip on every remote change.
     const defaultAltId = `${track.id}-alt-default`;
-    return {
-        id: track.id,
-        name: track.name,
-        kind: track.kind,
-        muted: track.muted ?? false,
-        soloed: track.soloed ?? false,
-        // Master cannot be armed: it has no row to hold a take, and stored or
-        // peer state must not be able to arm it past the eligibility refusal.
-        armed: track.kind !== 'master' && (track.armed ?? false),
-        gain: track.gain ?? 0.8,
-        pan: track.pan ?? 0,
-        color: track.color ?? '',
-        clips: track.clips ?? [],
-        devices: track.devices ?? [],
-        sends: track.sends ?? [],
-        midiFx: (track.midiFx ?? []).map(normalizeMidiFx),
-        frozen: track.frozen ?? false,
-        frozenBufferId: track.frozenBufferId,
-        freezeState: track.freezeState ?? { status: 'unfrozen' },
-        parentId: track.parentId ?? null,
-        collapsed: track.collapsed ?? false,
-        inputMonitoring: track.inputMonitoring ?? 'auto',
-        hidden: track.hidden ?? false,
-        disabled: track.disabled ?? false,
-        height: decodeTrackHeight(track.height),
-        outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
-        automationMode: track.automationMode ?? 'read',
-        groupId: track.groupId ?? null,
-        soloSafe: track.soloSafe ?? track.kind === 'bus',
-        notes: track.notes ?? '',
-        inputId: track.inputId ?? null,
-        activeAlternativeId: track.activeAlternativeId ?? defaultAltId,
-        alternatives: track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }],
-        vcaGroupId: track.vcaGroupId ?? null,
-        midiOutputTrackId: track.midiOutputTrackId ?? null,
-        followChordTrack: track.followChordTrack ?? false,
-        showVariationLanes: track.showVariationLanes,
-    };
+    return finalizeTrackForKind(
+        {
+            id: track.id,
+            name: track.name,
+            kind: track.kind,
+            muted: track.muted ?? false,
+            soloed: track.soloed ?? false,
+            // Master cannot be armed: it has no row to hold a take, and stored or
+            // peer state must not be able to arm it past the eligibility refusal.
+            armed: track.kind !== 'master' && (track.armed ?? false),
+            gain: track.gain ?? 0.8,
+            pan: track.pan ?? 0,
+            color: track.color ?? '',
+            clips: track.clips ?? [],
+            devices: track.devices ?? [],
+            sends: track.sends ?? [],
+            midiFx: (track.midiFx ?? []).map(normalizeMidiFx),
+            frozen: track.frozen ?? false,
+            frozenBufferId: track.frozenBufferId,
+            freezeState: track.freezeState ?? { status: 'unfrozen' },
+            parentId: track.parentId ?? null,
+            collapsed: track.collapsed ?? false,
+            inputMonitoring: track.inputMonitoring ?? 'auto',
+            hidden: track.hidden ?? false,
+            disabled: track.disabled ?? false,
+            height: decodeTrackHeight(track.height),
+            outputId: track.outputId ?? (track.kind === 'master' ? 'hw_out' : 'master'),
+            automationMode: track.automationMode ?? 'read',
+            groupId: track.groupId ?? null,
+            soloSafe: track.soloSafe ?? track.kind === 'bus',
+            notes: track.notes ?? '',
+            inputId: track.inputId ?? null,
+            activeAlternativeId: track.activeAlternativeId ?? defaultAltId,
+            alternatives: track.alternatives ?? [{ id: defaultAltId, name: 'Alternative 1', clips: [] }],
+            vcaGroupId: track.vcaGroupId ?? null,
+            midiOutputTrackId: track.midiOutputTrackId ?? null,
+            followChordTrack: track.followChordTrack ?? false,
+            showVariationLanes: track.showVariationLanes,
+        },
+        track.gain
+    );
 }

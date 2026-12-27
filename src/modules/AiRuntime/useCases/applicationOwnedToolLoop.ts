@@ -51,6 +51,7 @@ import {
 } from '../models/HostedTurnHistory';
 import { type MeasuredPreview } from '../models/MeasuredPreview';
 import { type MetricRecipeSource } from '../models/MetricGoalAdmission';
+import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type ProjectContextProductionBrief } from '../models/ProjectContext';
 import {
     type AdoptedRecipe,
@@ -123,7 +124,7 @@ import {
 } from './projectPlanningProviderToolSchemas';
 import { readAnswerProjectQuery } from './readAnswerProjectQuery';
 import { readMusicalContentRefusalMessage } from './readMusicalContentRefusalMessage';
-import { toolChoiceRefusal } from './toolChoiceRefusal';
+import { createSingleCallIntakeStep } from './singleCallIntakeStep';
 import { validateCommandBatchProposal } from './validateCommandBatchProposal';
 import { validateOneProposalPerTurn } from './validateOneProposalPerTurn';
 
@@ -1487,11 +1488,11 @@ type ExecutedRead = {
     /** Set only by a preview measurement; it is what makes the entry the loop retains a measured preview. */
     measuredPreview?: MeasuredPreview | null;
     cumulative?: CumulativePreview;
-    /** Set only by the brief compiler; it is what makes the entry the loop retains a brief. */
     briefChangeLines?: readonly string[] | null;
     composedBrief?: ProjectContextProductionBrief | null;
     mixIntent?: BriefMixIntent | null;
     mixAlternatives?: readonly BriefMixAlternative[];
+    constraintReading?: PerceptualConstraintReading;
 };
 
 type PreviewCompilation = Extract<RetainedCompilation, { kind: 'preview' }>;
@@ -1500,22 +1501,22 @@ function withCumulative(preview: PreviewCompilation, cumulative?: CumulativePrev
 }
 
 function retainedCompilationOf(executed: ExecutedRead, retainable: RetainedCommandSet): RetainedCompilation {
-    if (
-        executed.briefChangeLines !== undefined &&
-        executed.briefChangeLines !== null &&
-        executed.composedBrief !== undefined &&
-        executed.composedBrief !== null &&
-        executed.mixIntent !== undefined &&
-        executed.mixIntent !== null
-    ) {
-        return {
+    const { briefChangeLines, composedBrief, mixIntent, mixAlternatives, constraintReading } = executed;
+    if (briefChangeLines && composedBrief && mixIntent) {
+        const compiled: Extract<RetainedCompilation, { kind: 'brief' }> = {
             kind: 'brief',
             ...retainable,
-            changeLines: executed.briefChangeLines,
-            brief: executed.composedBrief,
-            mixIntent: executed.mixIntent,
-            ...(executed.mixAlternatives === undefined ? {} : { mixAlternatives: executed.mixAlternatives }),
+            changeLines: briefChangeLines,
+            brief: composedBrief,
+            mixIntent,
         };
+        if (mixAlternatives !== undefined) {
+            compiled.mixAlternatives = mixAlternatives;
+        }
+        if (constraintReading !== undefined) {
+            compiled.constraintReading = constraintReading;
+        }
+        return compiled;
     }
     if (executed.measuredPreview !== undefined && executed.measuredPreview !== null) {
         const { measuredPreview, cumulative } = executed;
@@ -1842,16 +1843,15 @@ function validateCatalogTerminalCalls(
     return { status: 'accepted', decline: declineValidation.decline, answer: answerValidation.answer };
 }
 
-/**
- * A strict reply states every optional property, as `null` when it means none. The proposal drops
- * those nulls here, so nothing downstream reads a `refines: null` as naming a card: a refinement
- * is absent in every form, and so are the list and plan beside a primitive command list.
- */
+/** Drop strict-reply nulls on optional terminal proposal keys so downstream reads them as absent. */
 function normalizeTerminalProposalCall(call: ToolCallResult): ToolCallResult {
     if (call.name !== COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
         return call;
     }
-    const nullableKeys = Array.isArray(call.arguments.commands) ? ['list', 'plan', 'refines'] : ['refines'];
+    const nullableKeys = ['refines', 'constraints'];
+    if (Array.isArray(call.arguments.commands)) {
+        nullableKeys.push('list', 'plan');
+    }
     return {
         ...call,
         arguments: Object.fromEntries(
@@ -2437,6 +2437,8 @@ export async function runApplicationOwnedToolLoop(
             };
         }
         const isFinalTurn = turn === maxTurns();
+        const intakeState = { wholeRequestIntake, answerIntake, answerEntry, isFinalTurn, turn };
+        const intakeStep = createSingleCallIntakeStep(input, limits, intakeState);
         const creativeAuthority = input.readCreativeAuthority?.();
         if (interpretation === 'admitted' && creativeAuthority !== undefined && musicalRead === undefined) {
             if (creativeAuthority.mode !== 'edit' || !creativeAuthority.editDimensions.includes('midi-content')) {
@@ -2501,6 +2503,7 @@ export async function runApplicationOwnedToolLoop(
                         : [ANSWER_RESPOND_TOOL_NAME, COMMAND_BATCH_DECLINE_TOOL_NAME],
             };
         }
+        directive = intakeStep.applyDirective(directive);
         let outcome: ApplicationToolPlanningOutcome;
         try {
             const remaining = {
@@ -2555,10 +2558,12 @@ export async function runApplicationOwnedToolLoop(
         const measurementStepToolName: string | undefined = needsMeasurementStep
             ? input.measurement?.toolName
             : undefined;
-        let directiveRefusal: ReturnType<typeof toolChoiceRefusal> = null;
-        if (measurementStepToolName === undefined && !musicalReadPending) {
-            directiveRefusal = toolChoiceRefusal(outcome.toolCalls, directive, isFinalTurn);
-        }
+        const directiveRefusal = intakeStep.checkRefusal(
+            measurementStepToolName,
+            musicalReadPending,
+            outcome,
+            directive
+        );
         if (directiveRefusal !== null) {
             return { status: 'rejected', reason: directiveRefusal, receipts, turns: turn };
         }
@@ -2621,6 +2626,14 @@ export async function runApplicationOwnedToolLoop(
             if (overCallBudget !== null) {
                 return { status: 'rejected', reason: overCallBudget, receipts, turns: turn };
             }
+        }
+        const intakeRefusals = intakeStep.recover(identifiedCalls);
+        if (intakeRefusals !== null) {
+            const refusalOverBudget = admitTurnReceipts(intakeRefusals, turn, outcome, identifiedCalls);
+            if (refusalOverBudget !== null) {
+                return { status: 'rejected', ...refusalOverBudget, turns: turn };
+            }
+            continue;
         }
 
         if (

@@ -117,12 +117,14 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
         return noProgramme(input.stripTracks);
     }
     const placedDelays = input.compensationDelaysByStripId;
-    return projectLiveGraphProgramme({
+    const defaultTempo = transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM;
+    const changes = tempoMapStore.value?.changes ?? [];
+    const programme = projectLiveGraphProgramme({
         stripTracks: input.stripTracks,
         attachedInstanceIds: input.attachedInstanceIds,
         sampleRate: input.sampleRate,
-        defaultTempo: transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM,
-        changes: tempoMapStore.value?.changes ?? [],
+        defaultTempo,
+        changes,
         projectPpqEndpoints: project,
         resolveTempoAtBeat,
         readBuffer: (bufferId) => audioBufferCache.get(bufferId),
@@ -130,4 +132,5 @@ export function readLiveGraphProgramme(input: ReadLiveGraphProgrammeInput): Live
             placedDelays?.get(stripId) ?? getCompensationDelay(stripId, undefined, input.engineHostedStripIds),
         loopRegion: input.loopRegion === undefined ? transportLoopSeconds(project, input.sampleRate) : input.loopRegion,
     });
+    return changes.length === 0 ? { ...programme, flatTempoBpm: defaultTempo } : programme;
 }

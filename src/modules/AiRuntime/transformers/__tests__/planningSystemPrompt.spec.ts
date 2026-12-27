@@ -95,6 +95,12 @@ describe('buildPlanningSystemPrompt mixing method', () => {
         expect(prompt).toContain('Explicit literal edits skip measurement.');
     });
 
+    it('states that an offered brief takes a whole-mix character instead of the method', () => {
+        expect(prompt).toContain(
+            'When modeId brief is offered, a character wanted for the whole mix or project uses the brief, not this order.'
+        );
+    });
+
     it('states the decibel forms', () => {
         expect(prompt).toContain(
             'A level takes exactly one of its linear field (gain, level, value, volume), its absolute decibel field (gainDb, levelDb, valueDb, volumeDb) or relative deltaDb.'

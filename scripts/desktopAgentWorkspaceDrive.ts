@@ -39,7 +39,7 @@ const AGENT_WORKSPACE_SELECTOR = '[data-testid="agent-workspace"]';
 /** `AgentApprovalSection.tsx` names the card's commit control; the chat panel's own Confirm reads plain "Confirm". */
 const WORKSPACE_CONFIRM_NAME = 'Confirm agent actions';
 
-/** The multi-action fast path: enough actions to force a confirmation proposal rather than a direct apply. */
+/** Multi-action apply prompt planned through the admitted loopback provider to raise a confirmation proposal. */
 const PROMPT = 'create 3 audio tracks';
 
 /** Explain mode has no local fast path for this, so the answer can only come back over the admitted endpoint. */

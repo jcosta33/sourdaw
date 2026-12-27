@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -55,7 +56,39 @@ function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.Proce
         headRefName: 'agent/child',
         baseRefName: 'main',
         baseRefOid: base,
+        baseRefTargetOid: undefined as string | undefined,
+        fetchedBaseOid: undefined as string | undefined,
+        baseRef: undefined as unknown,
+        hasCustomBaseRef: false,
     };
+    const resolveFixtureBaseRef = () => {
+        if (live.hasCustomBaseRef) {
+            return live.baseRef;
+        }
+        return {
+            name: live.baseRefName,
+            prefix: 'refs/heads/',
+            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+            target: { __typename: 'Commit', oid: live.baseRefTargetOid ?? live.baseRefOid },
+        };
+    };
+    const liveGraphQl = () =>
+        JSON.stringify({
+            data: {
+                repository: {
+                    nameWithOwner: 'jcosta33/sourdaw',
+                    pullRequest: {
+                        number: live.number,
+                        state: live.state,
+                        headRefName: live.headRefName,
+                        headRefOid: live.headRefOid,
+                        baseRefName: live.baseRefName,
+                        baseRefOid: live.baseRefOid,
+                        baseRef: resolveFixtureBaseRef(),
+                    },
+                },
+            },
+        });
     const parent = {
         number: 40,
         state: 'closed',
@@ -69,8 +102,8 @@ function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.Proce
     const capture: typeof spawnCapture = (command, args, options) => {
         calls.push([command, ...args]);
         if (command === 'gh') {
-            if (args[0] === 'pr') {
-                return JSON.stringify(live);
+            if (args[0] === 'api' && args[1] === 'graphql') {
+                return liveGraphQl();
             }
             if (args.includes('--paginate')) {
                 return JSON.stringify([[parent]]);
@@ -80,6 +113,9 @@ function fixture(parentMergedAt: string | null = '2026-09-13', env: NodeJS.Proce
         if (args.includes('fetch')) {
             fetchEnvironments.push(options?.env);
             return '';
+        }
+        if (args.includes('refs/sourdaw-review-base^{commit}')) {
+            return live.fetchedBaseOid ?? live.baseRefTargetOid ?? live.baseRefOid;
         }
         return spawnCapture(command, args, options);
     };
@@ -138,8 +174,10 @@ describe('real shell approval context', () => {
                 '-c',
                 `credential.helper=${gitCredentialHelperValue(gitCredentialHelperPath(f.root))}`,
                 'fetch',
+                '--no-tags',
                 '--no-write-fetch-head',
                 GITHUB_HTTPS_REMOTE,
+                'refs/heads/main:refs/sourdaw-review-base',
                 f.base,
                 f.head,
             ]);
@@ -155,6 +193,93 @@ describe('real shell approval context', () => {
             f.live.baseRefOid = f.advancedMain;
             expect(f.read()).toEqual(f.context);
             expect(f.calls.some((args) => args.includes('fetch') && args.includes(f.advancedMain))).toBe(true);
+        } finally {
+            removeFixture(f.root);
+        }
+    });
+
+    it('fetches context SHAs via isolated transport without auto-following an annotated tag into the shared object store', () => {
+        const f = fixture();
+        const remote = join(f.root, 'remote.git');
+        const writer = join(f.root, 'writer');
+        const local = join(f.root, 'local');
+        try {
+            spawnCapture('git', ['init', '--bare', remote], { cwd: f.root });
+            spawnCapture('git', ['config', 'uploadpack.allowAnySHA1InWant', 'true'], { cwd: remote });
+            spawnCapture('git', ['clone', remote, writer], { cwd: f.root });
+            spawnCapture('git', ['config', 'user.name', 'Fixture'], { cwd: writer });
+            spawnCapture('git', ['config', 'user.email', 'fixture@example.test'], { cwd: writer });
+            spawnCapture('git', ['checkout', '-b', 'main'], { cwd: writer });
+            writeFileSync(join(writer, 'base'), 'base\n');
+            spawnCapture('git', ['add', 'base'], { cwd: writer });
+            spawnCapture('git', ['commit', '-m', 'base'], { cwd: writer });
+            const base = spawnCapture('git', ['rev-parse', 'HEAD'], { cwd: writer });
+            spawnCapture('git', ['push', '-u', 'origin', 'main'], { cwd: writer });
+            spawnCapture('git', ['clone', remote, local], { cwd: f.root });
+
+            spawnCapture('git', ['checkout', '-b', 'agent/child'], { cwd: writer });
+            writeFileSync(join(writer, 'child'), 'child\n');
+            spawnCapture('git', ['add', 'child'], { cwd: writer });
+            spawnCapture('git', ['commit', '-m', 'child'], { cwd: writer });
+            const head = spawnCapture('git', ['rev-parse', 'HEAD'], { cwd: writer });
+            spawnCapture('git', ['tag', '-a', 'v-child', '-m', 'annotated child'], { cwd: writer });
+            const tagSha = spawnCapture('git', ['rev-parse', 'refs/tags/v-child'], { cwd: writer });
+            spawnCapture('git', ['push', 'origin', 'agent/child', 'refs/tags/v-child'], { cwd: writer });
+            expect(spawnSync('git', ['cat-file', '-e', head], { cwd: local }).status).not.toBe(0);
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
+
+            const bundle = join(local, '.agents', 'review-bundles', `42-${head}`);
+            mkdirSync(bundle, { recursive: true });
+            const context = { pr: 42, headSha: head, baseRefName: 'main', baseSha: base };
+            writeFileSync(join(bundle, 'manifest.json'), JSON.stringify(context));
+            const live = {
+                number: 42,
+                state: 'OPEN',
+                headRefOid: head,
+                headRefName: 'agent/child',
+                baseRefName: 'main',
+                baseRefOid: base,
+            };
+            const port = shellPort(
+                { configDir: local, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined },
+                local,
+                (command, args, options) => {
+                    if (command === 'gh') {
+                        return JSON.stringify({
+                            data: {
+                                repository: {
+                                    nameWithOwner: 'jcosta33/sourdaw',
+                                    pullRequest: {
+                                        ...live,
+                                        baseRef: {
+                                            name: live.baseRefName,
+                                            prefix: 'refs/heads/',
+                                            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                            target: { __typename: 'Commit', oid: live.baseRefOid },
+                                        },
+                                    },
+                                },
+                            },
+                        });
+                    }
+                    const rewritten = args.map((arg) => (arg === GITHUB_HTTPS_REMOTE ? remote : arg));
+                    if (args.includes('fetch') || args.includes('refs/sourdaw-review-base^{commit}')) {
+                        const result = spawnSync(command, rewritten, {
+                            cwd: options?.cwd ?? local,
+                            encoding: 'utf8',
+                        });
+                        if (result.status !== 0) {
+                            throw new Error(result.stderr || `${command} exited ${String(result.status ?? 'signal')}`);
+                        }
+                        return result.stdout.trim();
+                    }
+                    return spawnCapture(command, rewritten, options);
+                }
+            );
+            expect(port.assertApprovalContext?.(42, head, bundle)).toEqual(context);
+            expect(spawnCapture('git', ['for-each-ref', 'refs/tags'], { cwd: local })).toBe('');
+            expect(spawnCapture('git', ['for-each-ref', 'refs/sourdaw-review-base'], { cwd: local })).toBe('');
+            expect(spawnSync('git', ['cat-file', '-e', tagSha], { cwd: local }).status).not.toBe(0);
         } finally {
             removeFixture(f.root);
         }
@@ -221,6 +346,192 @@ describe('real shell approval context', () => {
             }
         }
     );
+    it('binds live comparison and stacked approval context to actual baseRef target when baseRefOid is stale', () => {
+        const f = fixture();
+        try {
+            const commitOn = (branch: string, file: string, content: string, message: string) => {
+                f.git(['checkout', branch]);
+                writeFileSync(join(f.root, file), content);
+                f.git(['add', file]);
+                f.git(['commit', '-m', message]);
+                return f.git(['rev-parse', 'HEAD']);
+            };
+            // R = f.base (stale baseRefOid)
+            f.git(['checkout', '-b', 'agent/parent', f.base]);
+            const parentHead = commitOn('agent/parent', 'parent.txt', 'parent\n', 'parent commit');
+            f.git(['checkout', 'main']);
+            f.git(['merge', '--no-ff', 'agent/parent', '-m', 'merge parent']);
+            const mergeM = f.git(['rev-parse', 'HEAD']);
+            const actualA = commitOn('main', 'main-a.txt', 'A\n', 'advance A');
+            const fetchedF = commitOn('main', 'main-f.txt', 'F\n', 'advance F');
+
+            f.git(['checkout', '-b', 'agent/rebased-child', f.base]);
+            f.git(['merge', '--no-ff', mergeM, '-m', 'reconcile M']);
+            const childH = commitOn('agent/rebased-child', 'child-delta.txt', 'child\n', 'child delta');
+
+            f.git(['config', 'branch.agent/rebased-child.sourdaw-stack-fork', f.base]);
+            writeLaneStack(f.root, {
+                version: 1,
+                childBranch: 'agent/rebased-child',
+                parentBranch: 'agent/parent',
+                forkHead: f.base,
+                parentHead,
+                parentPullRequest: 40,
+            });
+
+            f.live.headRefName = 'agent/rebased-child';
+            f.live.headRefOid = childH;
+            f.live.baseRefOid = f.base;
+            f.live.baseRefTargetOid = actualA;
+            f.live.fetchedBaseOid = fetchedF;
+            f.parent.head.sha = parentHead;
+            f.parent.merge_commit_sha = mergeM;
+
+            const childBundle = join(f.root, '.agents', 'review-bundles', `42-${childH}`);
+            mkdirSync(childBundle, { recursive: true });
+            const expectedContext = { pr: 42, headSha: childH, baseRefName: 'main', baseSha: mergeM };
+            writeFileSync(join(childBundle, 'manifest.json'), JSON.stringify(expectedContext));
+
+            const port = shellPort(
+                { configDir: f.root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined },
+                f.root,
+                (command, args, options) => {
+                    if (command === 'gh') {
+                        if (args[0] === 'api' && args[1] === 'graphql') {
+                            return JSON.stringify({
+                                data: {
+                                    repository: {
+                                        nameWithOwner: 'jcosta33/sourdaw',
+                                        pullRequest: {
+                                            number: f.live.number,
+                                            state: f.live.state,
+                                            headRefName: f.live.headRefName,
+                                            headRefOid: f.live.headRefOid,
+                                            baseRefName: f.live.baseRefName,
+                                            baseRefOid: f.live.baseRefOid,
+                                            baseRef: {
+                                                name: f.live.baseRefName,
+                                                prefix: 'refs/heads/',
+                                                repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                                target: { __typename: 'Commit', oid: f.live.baseRefTargetOid },
+                                            },
+                                        },
+                                    },
+                                },
+                            });
+                        }
+                        if (args.includes('--paginate')) {
+                            return JSON.stringify([[f.parent]]);
+                        }
+                    }
+                    if (args.includes('fetch')) {
+                        return '';
+                    }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return f.live.fetchedBaseOid ?? '';
+                    }
+                    return spawnCapture(command, args, options);
+                }
+            );
+
+            expect(port.liveReviewMergeBase?.(42, childH)).toBe(mergeM);
+            const comparison = port.liveReviewComparison?.(42, childH);
+            expect(comparison?.mergeBase).toBe(mergeM);
+            expect(comparison?.patch.toString()).toContain('child-delta.txt');
+            expect(comparison?.patch.toString()).not.toContain('parent.txt');
+            expect(port.assertApprovalContext?.(42, childH, childBundle)).toEqual(expectedContext);
+
+            // Every other ancestry check holds for childH; only mainHead containing merge_commit_sha fails.
+            f.parent.merge_commit_sha = childH;
+            expect(() => port.assertApprovalContext?.(42, childH, childBundle)).toThrow(
+                'stack child requires landed parent reconciliation before approval'
+            );
+        } finally {
+            removeFixture(f.root);
+        }
+    });
+
+    it('fails closed on racing merge-base shift, non-FF fetched base, and invalid baseRef in readLiveReviewBaseRefName', () => {
+        const f = fixture();
+        try {
+            const port = shellPort(
+                { configDir: f.root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined },
+                f.root,
+                (command, args, options) => {
+                    if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                        let baseRef: unknown = {
+                            name: f.live.baseRefName,
+                            prefix: 'refs/heads/',
+                            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                            target: {
+                                __typename: 'Commit',
+                                oid: f.live.baseRefTargetOid ?? f.live.baseRefOid,
+                            },
+                        };
+                        if (f.live.hasCustomBaseRef) {
+                            baseRef = f.live.baseRef;
+                        }
+                        return JSON.stringify({
+                            data: {
+                                repository: {
+                                    nameWithOwner: 'jcosta33/sourdaw',
+                                    pullRequest: {
+                                        number: f.live.number,
+                                        state: f.live.state,
+                                        headRefName: f.live.headRefName,
+                                        headRefOid: f.live.headRefOid,
+                                        baseRefName: f.live.baseRefName,
+                                        baseRefOid: f.live.baseRefOid,
+                                        baseRef,
+                                    },
+                                },
+                            },
+                        });
+                    }
+                    if (args.includes('fetch')) {
+                        return '';
+                    }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return f.live.fetchedBaseOid ?? f.live.baseRefTargetOid ?? f.live.baseRefOid;
+                    }
+                    return spawnCapture(command, args, options);
+                }
+            );
+
+            // Non-FF fetched base (f.head is not a descendant of f.advancedMain)
+            f.live.baseRefOid = f.advancedMain;
+            f.live.baseRefTargetOid = f.advancedMain;
+            f.live.fetchedBaseOid = f.head;
+            expect(() => port.liveReviewMergeBase?.(42, f.head)).toThrow('moved non-fast-forward');
+
+            // Rollback: actual target (f.base) behind reported baseRefOid (f.advancedMain)
+            f.live.baseRefOid = f.advancedMain;
+            f.live.baseRefTargetOid = f.base;
+            f.live.fetchedBaseOid = f.base;
+            expect(() => port.liveReviewMergeBase?.(42, f.head)).toThrow('is not an ancestor');
+
+            // Racing fast-forward that changes merge-base with head
+            f.git(['checkout', 'main']);
+            f.git(['merge', '--no-ff', 'agent/child', '-m', 'merge child']);
+            const mergedMain = f.git(['rev-parse', 'HEAD']);
+            f.live.baseRefOid = f.base;
+            f.live.baseRefTargetOid = f.base;
+            f.live.fetchedBaseOid = mergedMain;
+            expect(() => port.liveReviewMergeBase?.(42, f.head)).toThrow('changed merge-base');
+
+            // readLiveReviewBaseRefName refuses head mismatch when baseRef is valid
+            expect(() => port.liveReviewBaseRefName?.(42, f.base)).toThrow(
+                'fresh review requires the current head and a readable base branch'
+            );
+
+            // readLiveReviewBaseRefName refuses deleted/null baseRef
+            f.live.hasCustomBaseRef = true;
+            f.live.baseRef = null;
+            expect(() => port.liveReviewBaseRefName?.(42, f.head)).toThrow('baseRef is unavailable');
+        } finally {
+            removeFixture(f.root);
+        }
+    });
 });
 
 describe('real shell live review comparison', () => {
@@ -235,14 +546,31 @@ describe('real shell live review comparison', () => {
                 f.root,
                 (command, args, options) => {
                     if (command === 'gh') {
-                        return JSON.stringify(f.live);
+                        return JSON.stringify({
+                            data: {
+                                repository: {
+                                    nameWithOwner: 'jcosta33/sourdaw',
+                                    pullRequest: {
+                                        ...f.live,
+                                        baseRef: {
+                                            name: f.live.baseRefName,
+                                            prefix: 'refs/heads/',
+                                            repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                            target: { __typename: 'Commit', oid: f.live.baseRefOid },
+                                        },
+                                    },
+                                },
+                            },
+                        });
                     }
                     if (args.includes('fetch')) {
                         return '';
                     }
+                    if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                        return f.live.baseRefOid;
+                    }
                     return spawnCapture(command, args, options);
                 },
-                undefined,
                 undefined,
                 captureBytes
             );
@@ -266,11 +594,29 @@ describe('real shell live review comparison', () => {
             { configDir: f.root, env: { GH_TOKEN: FIXTURE_TOKEN }, dispose: () => undefined },
             f.root,
             (command, args, options) => {
-                if (command === 'gh' && args[0] === 'pr') {
-                    return JSON.stringify(f.live);
+                if (command === 'gh' && args[0] === 'api' && args[1] === 'graphql') {
+                    return JSON.stringify({
+                        data: {
+                            repository: {
+                                nameWithOwner: 'jcosta33/sourdaw',
+                                pullRequest: {
+                                    ...f.live,
+                                    baseRef: {
+                                        name: f.live.baseRefName,
+                                        prefix: 'refs/heads/',
+                                        repository: { nameWithOwner: 'jcosta33/sourdaw' },
+                                        target: { __typename: 'Commit', oid: f.live.baseRefOid },
+                                    },
+                                },
+                            },
+                        },
+                    });
                 }
                 if (args.includes('fetch')) {
                     return '';
+                }
+                if (args.includes('refs/sourdaw-review-base^{commit}')) {
+                    return f.live.baseRefOid;
                 }
                 return spawnCapture(command, args, options);
             }

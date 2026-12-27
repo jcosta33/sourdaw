@@ -13,6 +13,7 @@ import {
     createOfflineWorkletRenderHarness,
     harnessRmsBetween,
 } from '../../../../helpers/__tests__/offlineWorkletRenderHarness';
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { configureOfflineMidiEventProjection } from '../../useCases/configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../../useCases/configureOfflinePpqEndpointProjection';
 import { configureOfflineYeastMidiProcessing } from '../../useCases/configureOfflineYeastMidiProcessing';
@@ -179,6 +180,7 @@ describe('a stored sustain pedal in the Grand Boule export (#7685)', () => {
                 };
             },
         });
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector: () => (input) => input.events,
             selectProbability: () => true,

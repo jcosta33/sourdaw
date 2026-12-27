@@ -81,6 +81,7 @@ describe('nativeFileDialog', () => {
             const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (
                 this: HTMLInputElement
             ) {
+                window.dispatchEvent(new Event('blur'));
                 this.dispatchEvent(new Event('cancel'));
             });
 
@@ -91,28 +92,24 @@ describe('nativeFileDialog', () => {
             expect(readFileBytes).not.toHaveBeenCalled();
         });
 
-        it('should resolve to null when focus returns without a change or cancel event', async () => {
+        it('should resolve to null when focus returns and the user next acts without a change', async () => {
             // Regression: some environments (older Electron / Chromium) never fire
             // the input `cancel` event, so a dismissed dialog left the Promise
-            // pending forever. A window-focus fallback must resolve it to null.
-            vi.useFakeTimers();
-            try {
-                vi.mocked(isDesktopRuntime).mockReturnValue(false);
-                // Use a real <input> so the focus listener binds to the real window,
-                // and suppress the native picker.
-                vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
+            // pending forever. Once focus returns, the next page interaction
+            // confirms the dialog was dismissed without a selection.
+            vi.mocked(isDesktopRuntime).mockReturnValue(false);
+            // Use a real <input> so the window listeners bind to the real window,
+            // and suppress the native picker.
+            vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => undefined);
 
-                const pending = pickFiles();
+            const pending = pickFiles();
 
-                // The dialog is dismissed: no change/cancel event ever fires, only
-                // focus returning to the window.
-                window.dispatchEvent(new Event('focus'));
-                await vi.advanceTimersByTimeAsync(300);
+            // The dialog is dismissed: no change/cancel event ever fires, only
+            // focus returning to the window and the user acting on the page.
+            window.dispatchEvent(new Event('focus'));
+            window.dispatchEvent(new Event('pointerdown'));
 
-                await expect(pending).resolves.toBeNull();
-            } finally {
-                vi.useRealTimers();
-            }
+            await expect(pending).resolves.toBeNull();
         });
     });
 });

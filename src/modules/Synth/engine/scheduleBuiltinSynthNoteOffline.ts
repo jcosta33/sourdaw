@@ -1,6 +1,7 @@
 /** Synth-private adapter that keeps offline notes on the realtime graph owner. */
 
 import { type BuiltinSynthMpeParams, type BuiltinSynthParams } from '../models/BuiltinSynthTypes';
+import { type OfflineSumConnector } from '../models/OfflineSumConnector';
 
 import { scheduleBuiltinSynthNote } from './scheduleBuiltinSynthNote';
 
@@ -18,6 +19,7 @@ type ScheduleBuiltinSynthNoteOfflineInput = {
     params: BuiltinSynthParams;
     mpe?: BuiltinSynthMpeParams;
     clipGain: number;
+    connectSum?: OfflineSumConnector;
 };
 
 export function scheduleBuiltinSynthNoteOffline({
@@ -30,6 +32,7 @@ export function scheduleBuiltinSynthNoteOffline({
     params,
     mpe,
     clipGain,
+    connectSum,
 }: ScheduleBuiltinSynthNoteOfflineInput): void {
     scheduleBuiltinSynthNote({
         ctx,
@@ -41,5 +44,6 @@ export function scheduleBuiltinSynthNoteOffline({
         params,
         mpe,
         clipGain,
+        connectSum,
     });
 }

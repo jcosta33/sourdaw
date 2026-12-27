@@ -17,7 +17,7 @@ export const EVIDENCE_SUITE_COMMANDS: Readonly<Record<string, string>> = {
     'AC-002': 'pnpm test:run src/modules/Project/useCases/__tests__/agentProjectModelContract.spec.ts',
     'AC-003': 'pnpm test:run src/modules/Project/useCases/__tests__/productionBrief.spec.ts',
     'AC-004': 'pnpm test:run src/modules/Project/useCases/__tests__/semanticProjectQueries.spec.ts',
-    'AC-005': 'pnpm test:run src/modules/AiRuntime/useCases/agentReference/__tests__/resolveAgentReference.spec.ts',
+    'AC-005': 'pnpm test:run src/modules/AiRuntime/useCases/__tests__/bridgeLlmCommandBatch.spec.ts',
     'AC-006': 'pnpm test:run src/modules/Command/useCases/__tests__/versionedCommandContract.spec.ts',
     'AC-007': 'pnpm test:run src/modules/Command/useCases/__tests__/commandRegistryCompleteness.spec.ts',
     'AC-008': 'pnpm test:run src/modules/Command/useCases/__tests__/agentCommandCoverage.spec.ts',

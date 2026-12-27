@@ -12,6 +12,8 @@ import { collectHostedPluginInstances } from '../../useCases/device/collectHoste
 import { duplicateTrack } from '../../useCases/duplicateTrack';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
+import { isDuplicateTrackSessionEntry } from './isTrackLifecycleSessionEntry';
+
 type DuplicateTrackAction = { payload: { trackId: string; targetTrackId?: string; select?: boolean } };
 const duplicableTrackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'folder']);
 
@@ -64,6 +66,21 @@ function finalizeDuplicateDescription(pending: PendingDuplicateDescription, comm
 }
 
 export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    validateSessionEntry: isDuplicateTrackSessionEntry,
+    validate: (action) => {
+        const tracks = getTrackStoreState()?.tracks;
+        if (!tracks) {
+            return false;
+        }
+        const source = tracks.find((track) => track.id === action.payload.trackId);
+        if (!source || !duplicableTrackKinds.has(source.kind)) {
+            return false;
+        }
+        const targetTrackId = action.payload.targetTrackId;
+        return !targetTrackId || !tracks.some((track) => track.id === targetTrackId);
+    },
     materializeCommandArguments: (action) => {
         ensureTargetTrackId(action);
     },
@@ -125,7 +142,10 @@ export const handleDuplicateTrack = createHandler<'duplicateTrack'>({
         pendingDuplicateDescriptions.set(action, { guard: generatedMidiStateGuard, result });
         return result;
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
+        if (context?.replaysRecordedHistory === true) {
+            return false;
+        }
         const tracks = getTrackStoreState()?.tracks;
         if (!tracks) {
             return false;

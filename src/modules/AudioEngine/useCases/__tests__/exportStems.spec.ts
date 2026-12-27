@@ -11,6 +11,7 @@ import {
     restoreTransportSnapshot,
 } from '#/modules/Transport/useCases';
 
+import { registeredParameterChase } from '../../ports/registeredParameterChase';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { configureOfflineMidiEventProjection } from '../configureOfflineMidiEventProjection';
 import { configureOfflinePpqEndpointProjection } from '../configureOfflinePpqEndpointProjection';
@@ -203,6 +204,7 @@ function createRenderContext(tracks: unknown[] | null) {
         changes: [],
         startBeat: 0,
         durationSeconds: 1,
+        regionEndSeconds: 1,
         tailSeconds: 0,
         projectMidiEvents: vi.fn(),
         selectMidiEventProbability: vi.fn(() => true),
@@ -227,6 +229,7 @@ function createRenderContext(tracks: unknown[] | null) {
 type FakeStemContext = {
     sampleRate: number;
     destination: object;
+    createGain: () => object;
     suspend: ReturnType<typeof vi.fn<(time: number) => Promise<void>>>;
     resume: ReturnType<typeof vi.fn<() => Promise<void>>>;
     close: ReturnType<typeof vi.fn<() => Promise<void>>>;
@@ -252,6 +255,7 @@ function createFakeStemContext(finishOnResume = true): FakeStemContext {
     return {
         sampleRate: 44_100,
         destination: {},
+        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
         suspend: vi.fn(() => checkpointReached),
         resume: vi.fn(() => {
             if (finishOnResume) {
@@ -310,7 +314,6 @@ function capturedClapAuxProject(tracks: Track[]): OfflineRenderProjectSource {
         takeLanes: null,
         gainEnvelopes: {},
         sidechainRoutes: [],
-        vcaGroups: [],
         grooveTemplates: null,
         chordTrack: null,
         yeastProcessorsByDevice: {},
@@ -325,6 +328,7 @@ describe('exportStems', () => {
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
         offlineRenderMocks.sidechainStore.value = { routes: [] };
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector:
                 () =>
@@ -435,7 +439,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
         offlineRenderMocks.clapAuxReturnStore.value.route = clapAuxReturn;
@@ -499,7 +506,7 @@ describe('exportStems', () => {
             readonly destination = {};
             readonly sampleRate = 44_100;
             createGain() {
-                return { gain: { value: 1 }, connect: vi.fn() };
+                return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
             }
             createStereoPanner() {
                 return { pan: { value: 0 }, connect: vi.fn() };
@@ -583,7 +590,10 @@ describe('exportStems', () => {
         });
         offlineRenderMocks.renderWithTimeout.mockResolvedValue(renderedBuffer);
         const OfflineContext = vi.fn(function OfflineContext() {
-            return { destination: {} };
+            return {
+                destination: {},
+                createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+            };
         });
         vi.stubGlobal('OfflineAudioContext', OfflineContext);
 
@@ -610,7 +620,12 @@ describe('exportStems', () => {
         expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
             expect.objectContaining({ tracks: groupedTracks })
         );
-        expect(childOutput.connect).toHaveBeenCalledWith(parentInput);
+        const padLeaf = childOutput.connect.mock.calls[0]![0] as {
+            gain: { value: number };
+            connect: ReturnType<typeof vi.fn>;
+        };
+        expect(padLeaf.gain.value).toBe(1);
+        expect(padLeaf.connect).toHaveBeenCalledWith(parentInput, 0, 0);
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenNthCalledWith(
             1,
             expect.objectContaining({
@@ -648,7 +663,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -700,7 +718,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -715,6 +736,57 @@ describe('exportStems', () => {
         expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
             expect.objectContaining({ track: children[16], allTracks: [children[16]] })
         );
+    });
+
+    it('schedules every stem against the context’s region end, not the tail-inclusive render length', async () => {
+        const toasterFolder = {
+            id: 'toaster-folder',
+            kind: 'folder',
+            disabled: false,
+            devices: [{ id: 'toaster-device', type: 'toaster' }],
+        };
+        const child = {
+            id: 'child',
+            kind: 'midi',
+            parentId: toasterFolder.id,
+            disabled: false,
+            devices: [],
+            freezeState: { status: 'unfrozen' },
+        };
+        // The region ends at 1 s and a 2 s tail follows it.
+        offlineRenderMocks.resolveRenderContext.mockReturnValue({
+            ...createRenderContext([toasterFolder, child]),
+            durationSeconds: 3,
+            regionEndSeconds: 1,
+            tailSeconds: 2,
+        });
+        offlineRenderMocks.createOfflineTrackStrip.mockResolvedValue({
+            inputNode: {},
+            faderNode: {},
+            panNode: {},
+            outputNode: { connect: vi.fn() },
+            deviceEntries: [],
+        });
+        offlineRenderMocks.renderWithTimeout.mockResolvedValue({ id: 'stem' });
+        vi.stubGlobal(
+            'OfflineAudioContext',
+            vi.fn(function OfflineContext() {
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
+            })
+        );
+
+        await exportStems(4);
+
+        expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledTimes(2);
+        // A grouped pad is scheduled without clips of its own.
+        for (const track of [toasterFolder, { ...child, clips: [] }]) {
+            expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
+                expect.objectContaining({ track, regionEndSeconds: 1, durationSeconds: 3 })
+            );
+        }
     });
 
     it('isolates each grouped stem to pads owned by its Toaster parent', async () => {
@@ -751,7 +823,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -794,7 +869,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -851,7 +929,10 @@ describe('exportStems', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -912,7 +993,10 @@ describe('exportStems', () => {
             vi.stubGlobal(
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext() {
-                    return { destination: { id: 'destination' } };
+                    return {
+                        destination: { id: 'destination' },
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
         }
@@ -976,6 +1060,9 @@ describe('exportStems', () => {
                             modulesByContext.get(this)!.add(url);
                         }),
                     };
+                    createGain() {
+                        return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
+                    }
                     constructor() {
                         modulesByContext.set(this, new Set());
                     }
@@ -1063,7 +1150,7 @@ describe('exportStems', () => {
                 readonly destination = {};
                 readonly sampleRate = 44_100;
                 createGain() {
-                    return { gain: { value: 1 }, connect: vi.fn() };
+                    return { gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() };
                 }
                 createStereoPanner() {
                     return { pan: { value: 0 }, connect: vi.fn() };
@@ -1124,6 +1211,30 @@ describe('exportStems', () => {
             }
         });
 
+        it('schedules the key source against the region end too, not the tail-inclusive render length', async () => {
+            offlineRenderMocks.sidechainStore.value = {
+                routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' }],
+            };
+            // The region ends at 1 s and a 2 s tail follows it.
+            offlineRenderMocks.resolveRenderContext.mockReturnValue({
+                ...createRenderContext(keyedPair()),
+                durationSeconds: 3,
+                regionEndSeconds: 1,
+                tailSeconds: 2,
+            });
+            primeStemRender();
+
+            await exportStems(4);
+
+            const kickSchedules = offlineRenderMocks.scheduleTrackClips.mock.calls.filter(
+                (call) => (call[0] as { track: { id: string } }).track.id === 'kick'
+            );
+            expect(kickSchedules).toHaveLength(2);
+            for (const call of kickSchedules) {
+                expect(call[0]).toMatchObject({ regionEndSeconds: 1 });
+            }
+        });
+
         it('keeps the key source out of the stem’s audio, so only the keyed track is heard', async () => {
             offlineRenderMocks.sidechainStore.value = {
                 routes: [{ sourceTrackId: 'kick', targetTrackId: 'bass', targetDeviceId: 'comp-1' }],
@@ -1137,7 +1248,12 @@ describe('exportStems', () => {
             const keyStrip = bassStrips?.get('kick') as { outputNode: { connect: ReturnType<typeof vi.fn> } };
             const stemStrip = bassStrips?.get('bass') as { outputNode: { connect: ReturnType<typeof vi.fn> } };
             // The keyed track reaches the destination; its key source never does.
-            expect(stemStrip.outputNode.connect).toHaveBeenCalledWith({ id: 'destination' });
+            const stemLeaf = stemStrip.outputNode.connect.mock.calls[0]![0] as {
+                gain: { value: number };
+                connect: ReturnType<typeof vi.fn>;
+            };
+            expect(stemLeaf.gain.value).toBe(1);
+            expect(stemLeaf.connect).toHaveBeenCalledWith({ id: 'destination' }, 0, 0);
             expect(keyStrip.outputNode.connect).not.toHaveBeenCalled();
         });
 
@@ -1398,6 +1514,7 @@ describe('exportStems — option parsing, validation & control flow', () => {
         exportCancellationState.renderLock = null;
         exportCancellationState.queuedMusicianExport = null;
         offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(null));
+        registeredParameterChase.fill(() => []);
         configureOfflineMidiEventProjection({
             createProjector:
                 () =>
@@ -1513,7 +1630,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1547,7 +1667,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1596,7 +1719,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
             vi.stubGlobal(
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext() {
-                    return { destination: {} };
+                    return {
+                        destination: {},
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
         }
@@ -1788,7 +1914,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
         vi.stubGlobal(
             'OfflineAudioContext',
             vi.fn(function OfflineContext() {
-                return { destination: {} };
+                return {
+                    destination: {},
+                    createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                };
             })
         );
 
@@ -1877,7 +2006,10 @@ describe('exportStems — option parsing, validation & control flow', () => {
                 'OfflineAudioContext',
                 vi.fn(function OfflineContext(_channels: number, frameCount: number) {
                     renderedFrameCounts.push(frameCount);
-                    return { destination: {} };
+                    return {
+                        destination: {},
+                        createGain: () => ({ gain: { value: 1 }, connect: vi.fn(), disconnect: vi.fn() }),
+                    };
                 })
             );
             vi.stubGlobal('AudioBuffer', FrameIndexBuffer);
@@ -1921,6 +2053,18 @@ describe('exportStems — option parsing, validation & control flow', () => {
                 expect(samples[0]).toBe(regionStartFrame());
                 expect(samples[stem.length - 1]).toBe(renderedFrameCount - 1);
             }
+        });
+
+        it('announces the delivered stem shape and renders nothing when the plan is refused', async () => {
+            const onStemPlan = vi.fn(async () => {
+                await Promise.resolve();
+                throw new Error('No room for these stems.');
+            });
+
+            await expect(exportStems({ ...region, onStemPlan })).rejects.toThrow('No room for these stems.');
+
+            expect(onStemPlan).toHaveBeenCalledWith([stemTrack.id], { frameCount: 1_426_122, channelCount: 2 });
+            expect(renderedFrameCounts).toEqual([]);
         });
 
         it('lends each streamed stem the same window, from the region start through the tail', async () => {
@@ -2079,6 +2223,44 @@ describe('exportStems — option parsing, validation & control flow', () => {
                         ['bassline', regionStartFrame() + Math.round(0.15 * region.sampleRate)],
                     ])
                 );
+            });
+
+            it('connects a stem with an asymmetric latent send through a 288-frame DelayNode and allocates none for equal routes', async () => {
+                const delays: Array<{ delayTime: { value: number }; connect: ReturnType<typeof vi.fn> }> = [];
+                const OriginalOffline = globalThis.OfflineAudioContext;
+                const DelayTrackingOffline = vi.fn(function DelayTrackingOfflineContext(
+                    channels: number,
+                    length: number,
+                    sampleRate: number
+                ) {
+                    const base = new OriginalOffline(channels, length, sampleRate);
+                    return Object.assign(base, {
+                        sampleRate,
+                        createDelay: vi.fn(() => {
+                            const node = { delayTime: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+                            delays.push(node);
+                            return node;
+                        }),
+                    });
+                });
+                vi.stubGlobal('OfflineAudioContext', DelayTrackingOffline);
+                trackStore.set({
+                    tracks: [
+                        {
+                            ...storeTrack('keys', 'hw_out', []),
+                            sends: [{ busId: 'fx-bus', level: 1, preFader: false }],
+                        },
+                        storeTrack('bassline', 'hw_out', []),
+                        storeTrack('fx-bus', 'hw_out', [latentDevice('bus-comp', 'builtin-compressor')]),
+                    ],
+                    selectedTrackId: null,
+                    ghostClips: [],
+                });
+
+                await exportStems({ ...region, sampleRate: 48_000 });
+
+                expect(delays).toHaveLength(1);
+                expect(delays[0]!.delayTime.value).toBeCloseTo(288 / 48_000, 10);
             });
         });
     });

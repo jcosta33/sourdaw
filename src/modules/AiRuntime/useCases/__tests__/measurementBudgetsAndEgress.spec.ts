@@ -76,7 +76,7 @@ import {
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { chatStore } from '../../stores/chatStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -182,8 +182,6 @@ vi.mock('../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 // An Explain row picks the hosted dialect the request builders see; with none picked the real session answers.
@@ -491,8 +489,6 @@ beforeEach(() => {
     vi.mocked(projectRevisionMatchesLiveIgnoringSaveWrites).mockReset();
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     backend.chain.value = [];
     backend.getCloudProviderInfo.mockReset();
     backend.generateCloudToolCalls.mockReset();
@@ -2144,6 +2140,18 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/llmOrchestration/inference.ts`],
     },
+    [`${USE_CASES}/llmOrchestration/planning/completeProviderTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/llmOrchestration/planning/runToolPlanningTurn.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
+    [`${USE_CASES}/promptPlanning/runProviderPlanning.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/llmOrchestration/inference.ts`],
+    },
     [`${USE_CASES}/parsePromptToActions.ts`]: { kind: 'composes', cases: [EXPLAIN_CASE] },
     [`${USE_CASES}/planPromptActions.ts`]: { kind: 'forwards', via: [`${USE_CASES}/parsePromptToActions.ts`] },
     [`${USE_CASES}/submitAdmittedPromptRequest.ts`]: {
@@ -2238,7 +2246,7 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${AI}/repositories/probeProviderGatewaySession.ts`],
     },
-    'modules/TimelineEditor/presentations/views/Inspector/ClipMidiAiSection.tsx': {
+    'modules/TimelineEditor/presentations/views/Inspector/clipMidiAi/clipMidiAiActions.ts': {
         kind: 'forwards',
         via: [`${AI_GENERATION}/useCases/generateMidiVariations.ts`],
     },

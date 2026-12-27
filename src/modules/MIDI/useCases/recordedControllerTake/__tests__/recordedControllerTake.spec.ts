@@ -6,6 +6,7 @@ import { type MidiStoreStateInput } from '../../../stores/midiStore';
 
 const mocks = vi.hoisted(() => ({
     executeAppAction: vi.fn<(action: AppAction) => Promise<void>>(),
+    notifyUser: vi.fn(),
     midi: { value: null as MidiStoreStateInput | null },
     activeRecordingRef: { current: [] as string[] },
     trackState: {
@@ -49,6 +50,10 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeAppAction: mocks.executeAppAction,
 }));
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: mocks.notifyUser,
+}));
+
 const { midiLearnRouting } = await import('../../webMidiInput/midiLearnRouting');
 midiLearnRouting.configure({
     getMidiLearnState: () => mocks.learnState.value,
@@ -59,6 +64,7 @@ const { logger } = await import('#/infra/logger/appLogger');
 const { midiStore } = await import('../../../stores/midiStore');
 const { heldPedalState } = await import('../../../repositories/webMidi/heldPedalState');
 const { recordedControllerTakeState } = await import('../../../repositories/webMidi/recordedControllerTakeState');
+const { bufferHeldOverdubMidiNote } = await import('../bufferHeldOverdubMidiNote');
 const { bufferRecordedMidiCC } = await import('../bufferRecordedMidiCC');
 const { bufferRecordedMidiPitchBend } = await import('../bufferRecordedMidiPitchBend');
 const { beginRecordedControllerTake } = await import('../beginRecordedControllerTake');
@@ -109,6 +115,7 @@ describe('recorded controller take', () => {
             }
         });
         vi.mocked(midiStore.set).mockClear();
+        mocks.notifyUser.mockClear();
         mocks.midi.value = { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} };
         mocks.activeRecordingRef.current = [];
         mocks.trackState.value = null;
@@ -743,6 +750,7 @@ describe('recorded controller take', () => {
             expect(bare(mocks.midi.value?.pitchBendByClipId['existing-clip'])).toEqual([
                 { value: 9, beat: 3, channel: 0 },
             ]);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
 
         it('lands every clip the overdub pass recorded into in ONE app action', async () => {
@@ -773,6 +781,7 @@ describe('recorded controller take', () => {
 
             expect(mocks.executeAppAction).not.toHaveBeenCalled();
             expect(midiStore.set).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
 
         it('logs a refused dispatch and settles, so the stop never fails on a controller fault', async () => {
@@ -785,6 +794,51 @@ describe('recorded controller take', () => {
             await expect(endRecordedControllerTake()).resolves.toBeUndefined();
 
             expect(warn).toHaveBeenCalledWith('[MIDI] Recording the overdub controllers failed:', expect.any(Error));
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Overdub recording could not be saved — its controller data was not kept.',
+                'warning'
+            );
+            warn.mockRestore();
+        });
+
+        it('warns about controller data and held notes when a refused pass buffered both', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            mocks.executeAppAction.mockRejectedValueOnce(new Error('refused'));
+            beginTake();
+            setLiveClips(CLIP, 'existing-clip');
+            bufferRecordedMidiCC({ clipId: 'existing-clip', row: { controller: 1, value: 10, beat: 3, channel: 0 } });
+            bufferHeldOverdubMidiNote({
+                clipId: 'existing-clip',
+                note: { id: 'held-1', pitch: 60, startBeat: 1, duration: 2, velocity: 100 },
+            });
+
+            await expect(endRecordedControllerTake()).resolves.toBeUndefined();
+
+            expect(warn).toHaveBeenCalledWith('[MIDI] Recording the overdub controllers failed:', expect.any(Error));
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Overdub recording could not be saved — its controller data and held notes were not kept.',
+                'warning'
+            );
+            warn.mockRestore();
+        });
+
+        it('warns about held notes only when a refused pass buffered held notes with no controller rows', async () => {
+            const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+            mocks.executeAppAction.mockRejectedValueOnce(new Error('refused'));
+            beginTake();
+            setLiveClips(CLIP, 'existing-clip');
+            bufferHeldOverdubMidiNote({
+                clipId: 'existing-clip',
+                note: { id: 'held-1', pitch: 60, startBeat: 1, duration: 2, velocity: 100 },
+            });
+
+            await expect(endRecordedControllerTake()).resolves.toBeUndefined();
+
+            expect(warn).toHaveBeenCalledWith('[MIDI] Recording the overdub controllers failed:', expect.any(Error));
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Overdub recording could not be saved — its held notes were not kept.',
+                'warning'
+            );
             warn.mockRestore();
         });
 

@@ -15,7 +15,7 @@ import { type ProjectContext } from '../../models/ProjectContext';
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../../models/ThreadContext';
 import { type ToolArgumentSchemaViolation } from '../../models/ToolCallResult';
 import { type ToolSchema } from '../../models/ToolDefinitions';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { getApplicationOwnedToolSchemas } from '../getApplicationOwnedToolSchemas';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
@@ -48,8 +48,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
         buildPresetContext: vi.fn(original.buildPresetContext),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -61,11 +59,11 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => {
     };
 });
 
-vi.mock('../agentReference/bridgeGroundedLlmToolCalls', async (importOriginal) => {
-    const original = await importOriginal<typeof import('../agentReference/bridgeGroundedLlmToolCalls')>();
+vi.mock('../bridgeLlmCommandBatch', async (importOriginal) => {
+    const original = await importOriginal<typeof import('../bridgeLlmCommandBatch')>();
     return {
         ...original,
-        bridgeGroundedLlmToolCalls: mockBridgeGroundedLlmToolCalls,
+        bridgeLlmCommandBatch: mockBridgeGroundedLlmToolCalls,
     };
 });
 
@@ -140,8 +138,6 @@ describe('application-owned tool loop', () => {
         vi.clearAllMocks();
         mockBridgeGroundedLlmToolCalls.mockReset();
         vi.mocked(tryPresetMatch).mockReturnValue([]);
-        vi.mocked(tryParameterizedPath).mockReturnValue([]);
-        vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     });
 
     afterEach(() => {

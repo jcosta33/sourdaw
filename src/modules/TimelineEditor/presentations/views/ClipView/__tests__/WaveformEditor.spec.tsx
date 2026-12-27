@@ -152,13 +152,17 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     isDesktopRuntime: vi.fn(() => false),
 }));
 
+const mockTrackState = vi.hoisted(() => ({
+    value: { tracks: [] as Array<{ id: string; kind: string; activeAlternativeId?: string; clips: Clip[] }> },
+}));
+
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
     trackStore: {
         get value() {
-            return { tracks: [] };
+            return mockTrackState.value;
         },
-        getSnapshot: () => ({ tracks: [] }),
+        getSnapshot: () => mockTrackState.value,
         subscribe: vi.fn<typeof trackStore.subscribe>((_callback) => () => {}),
         subscribeReact: vi.fn(() => () => {}),
     },
@@ -307,6 +311,8 @@ describe('WaveformEditor', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         projectEpoch.reset();
+        mockTrackState.value = { tracks: [] };
+        vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: async () => undefined });
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
@@ -564,6 +570,98 @@ describe('WaveformEditor', () => {
             bufferId: 'clip-1',
             numBins: 127,
         });
+    });
+
+    it('draws warped transient peaks at their warped beat x and reverts to linear when warp is disabled', () => {
+        const lineCalls: Array<[number, number]> = [];
+        const canvasContext = {
+            scale: vi.fn(),
+            fillRect: vi.fn(),
+            beginPath: vi.fn(),
+            moveTo: vi.fn(),
+            lineTo: vi.fn((x: number, y: number) => {
+                lineCalls.push([x, y]);
+            }),
+            stroke: vi.fn(),
+            closePath: vi.fn(),
+            fill: vi.fn(),
+            setLineDash: vi.fn(),
+            fillText: vi.fn(),
+        };
+        Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
+            configurable: true,
+            value: vi.fn((contextId: string) => (contextId === '2d' ? canvasContext : null)),
+        });
+        Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
+            configurable: true,
+            get: () => 200,
+        });
+        Object.defineProperty(HTMLElement.prototype, 'clientHeight', {
+            configurable: true,
+            get: () => 100,
+        });
+        vi.mocked(getCachedAudioBuffer).mockReturnValue({
+            numberOfChannels: 1,
+            length: 96_000,
+            sampleRate: 48_000,
+            duration: 2,
+            getChannelData: () => new Float32Array(96_000),
+            copyFromChannel: () => {},
+            copyToChannel: () => {},
+        });
+        vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(({ numBins }) => {
+            const peaks = new Float32Array(numBins);
+            peaks[Math.floor(numBins / 2)] = 1;
+            return peaks;
+        });
+
+        // middleY = 50, peak Y = 50 - 1 * 50 * 0.9 = 5
+        const peakY = 5;
+        vi.mocked(getWarpState).mockReturnValue({
+            enabled: true,
+            originalTempo: 120,
+            stretchMode: 'repitch',
+            markers: [
+                { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+                { id: 'm2', originalBeat: 4, warpedBeat: 4 },
+            ],
+        });
+
+        try {
+            const { rerender } = render(<WaveformEditor clipId="clip-warped" />);
+            const warpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
+            expect(warpedPeakXs.length).toBeGreaterThan(0);
+            // sourceSeconds = 1.0 (originalBeat = 2) -> warpedBeat = 3 * beatWidth(40) = 120
+            expect(warpedPeakXs[0]).toBeCloseTo(120, 0);
+
+            lineCalls.length = 0;
+            vi.mocked(getWarpState).mockReturnValue({
+                enabled: false,
+                originalTempo: 120,
+                stretchMode: 'repitch',
+                markers: [
+                    { id: 'm0', originalBeat: 0, warpedBeat: 0 },
+                    { id: 'm1', originalBeat: 2, warpedBeat: 3 },
+                    { id: 'm2', originalBeat: 4, warpedBeat: 4 },
+                ],
+            });
+            rerender(<WaveformEditor clipId="clip-unwarped" />);
+            const unwarpedPeakXs = lineCalls.filter(([, y]) => Math.abs(y - peakY) < 1e-6).map(([x]) => x);
+            expect(unwarpedPeakXs.length).toBeGreaterThan(0);
+            // Linear unwarped midpoint of width 200 is bin 100 (or beat 2 * 40 = 80 if source-sized)
+            expect(unwarpedPeakXs[0]).not.toBeCloseTo(120, 0);
+            expect(unwarpedPeakXs[0]).toBeCloseTo(100, 0);
+        } finally {
+            vi.mocked(getCachedAudioBuffer).mockReturnValue(null);
+            vi.mocked(getCachedAudioBufferWaveformPeaks).mockImplementation(() => new Float32Array([0.35, 0.15]));
+            vi.mocked(getWarpState).mockImplementation(() => ({
+                enabled: false,
+                markers: [],
+                stretchMode: 'phase-vocoder',
+                originalTempo: null,
+            }));
+        }
     });
 
     it('should have correct aria-label for canvas', () => {
@@ -1150,6 +1248,15 @@ describe('WaveformEditor', () => {
     });
 
     it('swaps only the dropped clip audio when its source is present in the cache', async () => {
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: 'audio-present' } as Clip],
+                },
+            ],
+        };
         vi.mocked(getCachedAudioBuffer).mockReturnValue({} as AudioBuffer);
         vi.mocked(replaceClipAudioBuffer).mockReturnValue(true);
         vi.mocked(decodeAudioFile).mockResolvedValue({ id: 'audio-dropped', buffer: decodedAudioBuffer() });
@@ -1160,7 +1267,12 @@ describe('WaveformEditor', () => {
         fireEvent.drop(dropZone, { dataTransfer: { files: [audioFile] } });
 
         await waitFor(() => {
-            expect(vi.mocked(replaceClipAudioBuffer)).toHaveBeenCalledWith('clip-1', 'audio-dropped');
+            expect(vi.mocked(replaceClipAudioBuffer)).toHaveBeenCalledWith('clip-1', 'audio-dropped', {
+                audioBufferId: 'audio-present',
+                trackId: 'track-1',
+                trackKind: 'audio',
+                activeAlternativeId: undefined,
+            });
         });
         expect(vi.mocked(relinkClipAudioSource)).not.toHaveBeenCalled();
         expect(vi.mocked(decodeAudioFile)).toHaveBeenCalledWith(audioFile);
@@ -1187,6 +1299,15 @@ describe('WaveformEditor', () => {
     });
 
     it('abandons an in-flight drop after arrangement A to B to A even when the project epoch stays current', async () => {
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: undefined } as Clip],
+                },
+            ],
+        };
         const decoded = Promise.withResolvers<{ id: string; buffer: AudioBuffer }>();
         vi.mocked(decodeAudioFile).mockReturnValueOnce(decoded.promise);
         vi.mocked(getCachedAudioBuffer).mockReturnValue(decodedAudioBuffer());
@@ -1291,6 +1412,15 @@ describe('WaveformEditor', () => {
 
         vi.mocked(decodeAudioFile).mockResolvedValueOnce({ id: 'audio-successor', buffer: {} as AudioBuffer });
         vi.mocked(replaceClipAudioBuffer).mockReturnValueOnce(true);
+        mockTrackState.value = {
+            tracks: [
+                {
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [{ id: 'clip-1', type: 'audio', audioBufferId: undefined } as Clip],
+                },
+            ],
+        };
         // The successor drop targets a clip whose source the cache resolves, so
         // it exercises the per-clip swap rather than the repair flow.
         vi.mocked(getCachedAudioBuffer).mockReturnValue({} as AudioBuffer);
@@ -1299,7 +1429,12 @@ describe('WaveformEditor', () => {
         });
 
         await waitFor(() => {
-            expect(replaceClipAudioBuffer).toHaveBeenCalledWith('clip-1', 'audio-successor');
+            expect(replaceClipAudioBuffer).toHaveBeenCalledWith('clip-1', 'audio-successor', {
+                audioBufferId: undefined,
+                trackId: 'track-1',
+                trackKind: 'audio',
+                activeAlternativeId: undefined,
+            });
         });
         expect(projectEpoch.latest()?.isCurrent()).toBe(true);
         expect(captureArrangementMediaAuthority).toHaveBeenCalledTimes(2);

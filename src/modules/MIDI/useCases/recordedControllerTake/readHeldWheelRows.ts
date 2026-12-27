@@ -16,5 +16,5 @@ export function readHeldWheelRows(): MidiPitchBend[] {
     return Array.from(channelPitchBendState)
         .filter(([channel, value]) => value !== 0 && !(mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL))
         .toSorted(([left], [right]) => left - right)
-        .map(([channel, value]) => createMidiPitchBend(value, 0, channel, !mpeEnabled));
+        .map(([channel, value]) => createMidiPitchBend(value, 0, channel, { channelScoped: !mpeEnabled }));
 }

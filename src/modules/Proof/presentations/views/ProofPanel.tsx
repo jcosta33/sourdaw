@@ -3,7 +3,6 @@ import { type ReactElement, useEffect, useLayoutEffect, useReducer, useRef, useS
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawPluginChip } from '#/components/daw/DawPluginChip';
 import { DawPluginMetricTile } from '#/components/daw/DawPluginMetricTile';
-import { DawPluginReadoutList } from '#/components/daw/DawPluginReadoutList';
 import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
 import { RotaryKnob, type GestureAuthority } from '#/components/daw/RotaryKnob';
 import { Grid, Row, Stack } from '#/components/layout';
@@ -120,7 +119,7 @@ const ProofDeskMetrics = ({ deviceId }: { deviceId: string }): ReactElement => {
                 className="proof-window"
                 label="Peak"
                 value={`${formatDb(truePeakDb)} dBTP`}
-                detail="True peak ceiling"
+                detail="Output true peak"
             />
             <DawPluginMetricTile
                 className="proof-window"
@@ -138,19 +137,37 @@ const ProofQuickReadMeters = ({ deviceId }: { deviceId: string }): ReactElement 
     const shortTerm = useProofMeter(deviceId, (state) => state.outputStLufs);
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
 
+    const readoutClass = 'flex-col items-start gap-1 rounded border border-border/50 bg-surface-inset px-2 py-1';
+
     return (
         <>
             <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
                 label="Integrated"
                 value={`${formatLufs(integratedLufs)} LUFS`}
-                valueClassName="text-foreground/85"
+                valueClassName="text-xs text-foreground"
             />
-            <DawReadoutRow label="Short-term" value={`${formatLufs(shortTerm)} LUFS`} />
-            <DawReadoutRow label="Correlation" value={correlation.toFixed(2)} valueClassName="text-foreground/85" />
             <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
+                valueClassName="text-xs text-foreground"
+                label="Short-term"
+                value={`${formatLufs(shortTerm)} LUFS`}
+            />
+            <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
+                label="Correlation"
+                value={correlation.toFixed(2)}
+                valueClassName="text-xs text-foreground"
+            />
+            <DawReadoutRow
+                className={readoutClass}
+                labelClassName="text-xs"
                 label="Limiter GR"
                 value={`${Math.abs(limiterGrDb).toFixed(1)} dB`}
-                valueClassName="text-foreground/85"
+                valueClassName="text-xs text-foreground"
             />
         </>
     );
@@ -160,10 +177,12 @@ const ProofTapMeter = ({
     deviceId,
     tapIndex,
     label,
+    meterName,
 }: {
     deviceId: string;
     tapIndex: number;
     label?: string;
+    meterName?: string;
 }): ReactElement => {
     const peaks = useProofMeter(
         deviceId,
@@ -171,7 +190,7 @@ const ProofTapMeter = ({
         areTapPeaksEqual
     );
 
-    return <MiniMeter peakL={peaks.peakL} peakR={peaks.peakR} label={label} />;
+    return <MiniMeter peakL={peaks.peakL} peakR={peaks.peakR} label={label} meterName={meterName} />;
 };
 
 const ProofAbCompareChip = ({ deviceId }: { deviceId: string }): ReactElement => {
@@ -497,9 +516,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     ))}
                 </div>
                 <ProofDeskMetrics deviceId={deviceId} />
-                <DawPluginReadoutList className="proof-window min-w-0 p-3">
+                <div className="proof-window grid w-full max-w-[56rem] min-w-0 grid-cols-2 gap-2 p-3 @md:grid-cols-4">
                     <ProofQuickReadMeters deviceId={deviceId} />
-                </DawPluginReadoutList>
+                </div>
                 <ProofNormalizationAlert deviceId={deviceId} patch={patch} />
                 <ProofSectionContent
                     section={section}
@@ -619,177 +638,181 @@ const ProofMacros = ({
     const bypasses = [patch.eqBypassed, patch.dynBypassed, patch.imgBypassed, patch.excBypassed, patch.limBypassed];
     const bypassKeys = ['eqBypassed', 'dynBypassed', 'imgBypassed', 'excBypassed', 'limBypassed'] as const;
 
+    const controls: Partial<Record<number, ReactElement>> = {
+        1: (
+            <KnobColumn
+                label="Dynamics"
+                sublabel="Threshold"
+                value={patch.dynBands[0]?.threshold ?? -20}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    // Macro move: every band shifts by the same offset, so
+                    // the preset's band-to-band threshold tilt survives.
+                    const thresholds = getLinkedBandValues({
+                        values: patch.dynBands.map((band) => band.threshold),
+                        representativeIndex: 0,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.dynBand.threshold[0],
+                        max: PROOF_PATCH_RANGES.dynBand.threshold[1],
+                    });
+                    const bands = patch.dynBands.map((band, bandIndex) => ({
+                        ...band,
+                        threshold: thresholds[bandIndex] ?? band.threshold,
+                    }));
+                    onPatchChange({
+                        key: 'dynBands',
+                        value: bands,
+                        changedParams: bands.flatMap((band, bandIndex) =>
+                            patch.dynBands[bandIndex]?.threshold === band.threshold
+                                ? []
+                                : [{ bandIndex, field: 'threshold' as const }]
+                        ),
+                        isTransient,
+                    });
+                }}
+                min={-60}
+                max={0}
+                unit="dB"
+                defaultValue={-20}
+            />
+        ),
+        2: (
+            <KnobColumn
+                label="Imager"
+                sublabel="Width"
+                value={patch.imgBandWidth[2] ?? 1}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    // Bands 2 and 3 move together and keep their spread; the
+                    // low bands stay where the preset put them, mono bass
+                    // included.
+                    const linked = getLinkedBandValues({
+                        values: [patch.imgBandWidth[2], patch.imgBandWidth[3]],
+                        representativeIndex: 0,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.imgBandWidth[0],
+                        max: PROOF_PATCH_RANGES.imgBandWidth[1],
+                    });
+                    const widths: [number, number, number, number] = [...patch.imgBandWidth];
+                    widths[2] = linked[0] ?? widths[2];
+                    widths[3] = linked[1] ?? widths[3];
+                    onPatchChange({
+                        key: 'imgBandWidth',
+                        value: widths,
+                        changedParams: [2, 3].flatMap((bandIndex) =>
+                            patch.imgBandWidth[bandIndex] === widths[bandIndex] ? [] : [{ bandIndex }]
+                        ),
+                        isTransient,
+                    });
+                }}
+                min={0}
+                max={2}
+                unit=""
+                defaultValue={1}
+            />
+        ),
+        3: (
+            <KnobColumn
+                label="Exciter"
+                sublabel="Drive"
+                value={patch.excBands[1]?.drive ?? 0.2}
+                gestureOwner={gestureOwner}
+                gestureAuthority={gestureAuthority}
+                onChange={(value, isTransient) => {
+                    const drives = getLinkedBandValues({
+                        values: patch.excBands.map((band) => band.drive),
+                        representativeIndex: 1,
+                        requestedValue: value,
+                        min: PROOF_PATCH_RANGES.excBand.drive[0],
+                        max: PROOF_PATCH_RANGES.excBand.drive[1],
+                    });
+                    // A band switched off is a voicing decision — presets
+                    // ship exciters with a band deliberately out — so the
+                    // macro leaves the switches alone. With every band off
+                    // there is no voicing to protect and nothing to hear, so
+                    // driving up brings the whole module in.
+                    const anyBandEnabled = patch.excBands.some((band) => band.enabled);
+                    const bands = patch.excBands.map((band, bandIndex) => {
+                        const drive = drives[bandIndex] ?? band.drive;
+                        return {
+                            ...band,
+                            drive,
+                            enabled: anyBandEnabled ? band.enabled : drive > 0.01,
+                        };
+                    });
+                    onPatchChange({
+                        key: 'excBands',
+                        value: bands,
+                        changedParams: bands.flatMap((band, bandIndex) => {
+                            const previousBand = patch.excBands[bandIndex];
+                            const changedParams: Array<{
+                                bandIndex: number;
+                                field: 'drive' | 'enabled';
+                            }> = [];
+                            if (previousBand?.drive !== band.drive) {
+                                changedParams.push({ bandIndex, field: 'drive' as const });
+                            }
+                            if (previousBand?.enabled !== band.enabled) {
+                                changedParams.push({ bandIndex, field: 'enabled' as const });
+                            }
+                            return changedParams;
+                        }),
+                        isTransient,
+                    });
+                }}
+                min={0}
+                max={1}
+                unit=""
+                defaultValue={0}
+            />
+        ),
+    };
+
     return (
         <Stack grow gap={2} className="px-3 py-2">
-            {/* Signal chain strip with inline meters */}
-            <Row wrap gap={1}>
-                {/* Input meter */}
-                <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
-
-                {patch.chainOrder.map((moduleIdx, slot) => {
-                    const bypassed = bypasses[moduleIdx] ?? false;
-                    const color = MODULE_COLORS[moduleIdx] ?? 'var(--color-accent-cyan)';
-                    const label = MODULE_LABELS[moduleIdx] ?? '?';
-                    const tapIdx = slot + 1;
-
-                    return (
-                        <Row gap={1} key={moduleIdx}>
-                            <div className="w-4 h-px bg-border/30" />
-                            <Button
-                                variant="bare"
-                                size="bare"
-                                type="button"
-                                aria-label={`${label} module`}
-                                aria-pressed={!bypassed}
-                                className={`px-2 py-1 rounded text-[8px] font-bold uppercase tracking-wider transition-all cursor-pointer ${
-                                    bypassed
-                                        ? 'opacity-30 text-muted-foreground border border-border/20'
-                                        : `border border-current/20`
-                                }`}
-                                style={{ color: bypassed ? undefined : color }}
-                                onClick={() => onPatchChange({ key: bypassKeys[moduleIdx]!, value: !bypassed })}
+            <div className="grid w-full max-w-[56rem] min-w-0 gap-2 @3xl:grid-cols-[auto_minmax(0,1fr)]">
+                <Row align="start" className="justify-start">
+                    <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
+                </Row>
+                <div className="grid min-w-0 grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-5">
+                    {patch.chainOrder.map((moduleIdx, slot) => {
+                        const bypassed = bypasses[moduleIdx] ?? false;
+                        const color = MODULE_COLORS[moduleIdx] ?? 'var(--color-accent-cyan)';
+                        const label = MODULE_LABELS[moduleIdx] ?? '?';
+                        return (
+                            <div
+                                key={moduleIdx}
+                                role="group"
+                                aria-label={`${label} stage`}
+                                className="min-w-0 rounded border border-border/50 bg-surface-inset p-2"
                             >
-                                {label}
-                            </Button>
-                            <div className="w-4 h-px bg-border/30" />
-                            <ProofTapMeter deviceId={deviceId} tapIndex={tapIdx} />
-                        </Row>
-                    );
-                })}
-            </Row>
-
-            {/* Primary knobs per module */}
-            <Row wrap align="start" justify="around" grow className="pt-2">
-                <KnobColumn
-                    label="Dynamics"
-                    sublabel="Threshold"
-                    bypassed={patch.dynBypassed}
-                    value={patch.dynBands[0]?.threshold ?? -20}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        // Macro move: every band shifts by the same offset, so
-                        // the preset's band-to-band threshold tilt survives.
-                        const thresholds = getLinkedBandValues({
-                            values: patch.dynBands.map((band) => band.threshold),
-                            representativeIndex: 0,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.dynBand.threshold[0],
-                            max: PROOF_PATCH_RANGES.dynBand.threshold[1],
-                        });
-                        const bands = patch.dynBands.map((band, bandIndex) => ({
-                            ...band,
-                            threshold: thresholds[bandIndex] ?? band.threshold,
-                        }));
-                        onPatchChange({
-                            key: 'dynBands',
-                            value: bands,
-                            changedParams: bands.flatMap((band, bandIndex) =>
-                                patch.dynBands[bandIndex]?.threshold === band.threshold
-                                    ? []
-                                    : [{ bandIndex, field: 'threshold' as const }]
-                            ),
-                            isTransient,
-                        });
-                    }}
-                    min={-60}
-                    max={0}
-                    unit="dB"
-                    color={MODULE_COLORS[1]}
-                    defaultValue={-20}
-                />
-                <KnobColumn
-                    label="Imager"
-                    sublabel="Width"
-                    bypassed={patch.imgBypassed}
-                    value={patch.imgBandWidth[2] ?? 1}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        // Bands 2 and 3 move together and keep their spread; the
-                        // low bands stay where the preset put them, mono bass
-                        // included.
-                        const linked = getLinkedBandValues({
-                            values: [patch.imgBandWidth[2], patch.imgBandWidth[3]],
-                            representativeIndex: 0,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.imgBandWidth[0],
-                            max: PROOF_PATCH_RANGES.imgBandWidth[1],
-                        });
-                        const widths: [number, number, number, number] = [...patch.imgBandWidth];
-                        widths[2] = linked[0] ?? widths[2];
-                        widths[3] = linked[1] ?? widths[3];
-                        onPatchChange({
-                            key: 'imgBandWidth',
-                            value: widths,
-                            changedParams: [2, 3].flatMap((bandIndex) =>
-                                patch.imgBandWidth[bandIndex] === widths[bandIndex] ? [] : [{ bandIndex }]
-                            ),
-                            isTransient,
-                        });
-                    }}
-                    min={0}
-                    max={2}
-                    unit=""
-                    color={MODULE_COLORS[2]}
-                    defaultValue={1}
-                />
-                <KnobColumn
-                    label="Exciter"
-                    sublabel="Drive"
-                    bypassed={patch.excBypassed}
-                    value={patch.excBands[1]?.drive ?? 0.2}
-                    gestureOwner={gestureOwner}
-                    gestureAuthority={gestureAuthority}
-                    onChange={(value, isTransient) => {
-                        const drives = getLinkedBandValues({
-                            values: patch.excBands.map((band) => band.drive),
-                            representativeIndex: 1,
-                            requestedValue: value,
-                            min: PROOF_PATCH_RANGES.excBand.drive[0],
-                            max: PROOF_PATCH_RANGES.excBand.drive[1],
-                        });
-                        // A band switched off is a voicing decision — presets
-                        // ship exciters with a band deliberately out — so the
-                        // macro leaves the switches alone. With every band off
-                        // there is no voicing to protect and nothing to hear, so
-                        // driving up brings the whole module in.
-                        const anyBandEnabled = patch.excBands.some((band) => band.enabled);
-                        const bands = patch.excBands.map((band, bandIndex) => {
-                            const drive = drives[bandIndex] ?? band.drive;
-                            return {
-                                ...band,
-                                drive,
-                                enabled: anyBandEnabled ? band.enabled : drive > 0.01,
-                            };
-                        });
-                        onPatchChange({
-                            key: 'excBands',
-                            value: bands,
-                            changedParams: bands.flatMap((band, bandIndex) => {
-                                const previousBand = patch.excBands[bandIndex];
-                                const changedParams: Array<{
-                                    bandIndex: number;
-                                    field: 'drive' | 'enabled';
-                                }> = [];
-                                if (previousBand?.drive !== band.drive) {
-                                    changedParams.push({ bandIndex, field: 'drive' as const });
-                                }
-                                if (previousBand?.enabled !== band.enabled) {
-                                    changedParams.push({ bandIndex, field: 'enabled' as const });
-                                }
-                                return changedParams;
-                            }),
-                            isTransient,
-                        });
-                    }}
-                    min={0}
-                    max={1}
-                    unit=""
-                    color={MODULE_COLORS[3]}
-                    defaultValue={0}
-                />
-            </Row>
+                                <div className="flex flex-col items-start gap-1 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+                                    <Button
+                                        variant="bare"
+                                        size="bare"
+                                        type="button"
+                                        aria-label={`${label} module`}
+                                        aria-pressed={!bypassed}
+                                        className="min-h-9 min-w-0 whitespace-normal rounded border border-current/30 px-2 text-xs font-bold"
+                                        style={{ color }}
+                                        onClick={() => onPatchChange({ key: bypassKeys[moduleIdx]!, value: !bypassed })}
+                                    >
+                                        {label} {bypassed ? 'Off' : 'On'}
+                                    </Button>
+                                    <ProofTapMeter
+                                        deviceId={deviceId}
+                                        tapIndex={slot + 1}
+                                        meterName={`After ${label}`}
+                                    />
+                                </div>
+                                {controls[moduleIdx]}
+                            </div>
+                        );
+                    })}
+                </div>
+            </div>
         </Stack>
     );
 };
@@ -1203,23 +1226,33 @@ const MeterCard = ({
 
 // ── Shared sub-components ────────────────────────────────────────────────────
 
-const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; label?: string }): ReactElement => {
+const MiniMeter = ({
+    peakL,
+    peakR,
+    label,
+    meterName,
+}: {
+    peakL: number;
+    peakR: number;
+    label?: string;
+    meterName?: string;
+}): ReactElement => {
     const height = 24;
     const normalize = (db: number) => Math.max(0, Math.min(1, (db + 60) / 60));
     const hL = normalize(peakL) * height;
     const hR = normalize(peakR) * height;
-    const meterName = label ? `${label} peak` : 'Tap peak';
+    const accessibleName = `${meterName ?? label ?? 'Tap'} peak`;
     const clampDb = (db: number) => Math.round(Math.max(-60, Math.min(0, db)));
 
     return (
         <Stack align="center" gap={0.5}>
-            {label ? <span className="text-[6px] text-muted-foreground/50">{label}</span> : null}
+            {label ? <span className="text-xs text-foreground">{label}</span> : null}
             <Row align="stretch" className="gap-px">
                 <div
                     className="w-1 bg-surface-inset rounded-sm overflow-hidden"
                     style={{ height }}
                     role="meter"
-                    aria-label={`${meterName} left`}
+                    aria-label={`${accessibleName} left`}
                     aria-valuemin={-60}
                     aria-valuemax={0}
                     aria-valuenow={clampDb(peakL)}
@@ -1234,7 +1267,7 @@ const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; labe
                     className="w-1 bg-surface-inset rounded-sm overflow-hidden"
                     style={{ height }}
                     role="meter"
-                    aria-label={`${meterName} right`}
+                    aria-label={`${accessibleName} right`}
                     aria-valuemin={-60}
                     aria-valuemax={0}
                     aria-valuenow={clampDb(peakR)}
@@ -1253,7 +1286,6 @@ const MiniMeter = ({ peakL, peakR, label }: { peakL: number; peakR: number; labe
 const KnobColumn = ({
     label,
     sublabel,
-    bypassed,
     value,
     onChange,
     gestureOwner,
@@ -1261,12 +1293,10 @@ const KnobColumn = ({
     min,
     max,
     unit,
-    color,
     defaultValue,
 }: {
     label: string;
     sublabel: string;
-    bypassed: boolean;
     value: number;
     onChange: (value: number, isTransient?: boolean) => void;
     gestureOwner: number;
@@ -1274,13 +1304,9 @@ const KnobColumn = ({
     min: number;
     max: number;
     unit: string;
-    color: string;
     defaultValue: number;
 }): ReactElement => (
-    <div className={`flex flex-col items-center gap-1 ${bypassed ? 'opacity-30' : ''}`}>
-        <span className="text-[8px] font-bold uppercase tracking-wider" style={{ color }}>
-            {label}
-        </span>
+    <div className="flex flex-col items-center gap-1">
         <RotaryKnob
             value={value}
             aria-label={`${label} ${sublabel}`}
@@ -1294,8 +1320,8 @@ const KnobColumn = ({
             size="md"
             tone="cyan"
         />
-        <span className="text-[7px] text-muted-foreground">{sublabel}</span>
-        <span className="text-[7px] text-muted-foreground/50 font-mono">
+        <span className="text-xs text-foreground">{sublabel}</span>
+        <span className="text-xs text-foreground font-mono">
             {value.toFixed(1)}
             {unit ? ` ${unit}` : ''}
         </span>

@@ -16,11 +16,11 @@ import {
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 
 import { admitWorkflowMetricIntake } from '../admitWorkflowMetricIntake';
-import { getSidechainRoutingPromptScope } from '../agentReference/getSidechainRoutingPromptScope';
 import { getProjectContext } from '../getProjectContext';
 import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
 import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 import { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
+import { getSidechainRoutingPromptScope } from '../workflowScopes/getSidechainRoutingPromptScope';
 
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 
@@ -63,7 +63,7 @@ function fixture() {
     const revision = captureProjectRevision();
     const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
     const catalog = prepareMetricIntentCatalog({ prompt, answer });
-    const sidechain = getSidechainRoutingPromptScope(prompt, context, revision);
+    const sidechain = getSidechainRoutingPromptScope(context, revision);
     const scopes = prepareWorkflowMetricScopes({ sidechain });
     const objective = catalog.objectives.find((entry) =>
         entry.goals.every((goal) => goal.source.kind === 'unsupported')

@@ -216,6 +216,7 @@ describe('bounceTrack', () => {
         const expectedBufferId = 'bounce-track-1-1234567890';
         expect(mocks.renderTrackOffline).toHaveBeenCalledWith(sourceTrack, 2, 8, {
             onScheduled: expect.any(Function),
+            onRenderedEdge: expect.any(Function),
             onWarning: expect.any(Function),
             includeInserts: true,
             includeSends: false,
@@ -448,6 +449,10 @@ describe('bounceTrack', () => {
         const tracks = mocks.trackStore.value?.tracks ?? [];
         expect(tracks).toHaveLength(2);
         const newTrack = tracks[1];
+        expect(tracks[0]?.clips[0]?.muted).toBe(true);
+        expect(tracks[0]?.muted).toBe(false);
+        expect(newTrack?.muted).toBe(false);
+        expect(newTrack?.clips[0]?.muted).toBe(false);
         expect(newTrack?.kind).toBe('audio');
         expect(newTrack?.name).toBe('Guitar (bounce)');
         expect(newTrack?.clips[0]?.audioBufferId).toBe('bounce-track-1-1234567890');
@@ -455,6 +460,123 @@ describe('bounceTrack', () => {
         expect(newTrack?.devices).toEqual(sourceTrack.devices);
         expect(newTrack?.sends).toEqual([]);
         expect(newTrack?.alternatives).toHaveLength(1);
+    });
+
+    it('mutes source clips on new-track bounce in one undo step while preserving already-muted clips and sibling tracks', async () => {
+        const renderedBuffer = createTestAudioBuffer();
+        const unmutedClip = createAudioClip({ id: 'clip-unmuted', startBeat: 0, endBeat: 4, muted: false });
+        const alreadyMutedClip = createAudioClip({ id: 'clip-already-muted', startBeat: 4, endBeat: 8, muted: true });
+        const secondUnmutedClip = createAudioClip({ id: 'clip-unmuted-2', startBeat: 8, endBeat: 12, muted: false });
+        const sourceTrack = createAudioTrack({
+            id: 'track-1',
+            clips: [unmutedClip, alreadyMutedClip, secondUnmutedClip],
+        });
+        const siblingTrack = createAudioTrack({
+            id: 'track-2',
+            clips: [createAudioClip({ id: 'clip-sibling', trackId: 'track-2' })],
+        });
+        setTrackStoreState({ tracks: [sourceTrack, siblingTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(renderedBuffer);
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'new-track',
+        });
+
+        expect(didWrite).toBe(true);
+        expect(mocks.pushUndoEntry).toHaveBeenCalledTimes(1);
+
+        const tracks = mocks.trackStore.value?.tracks ?? [];
+        expect(tracks).toHaveLength(3);
+        expect(tracks[0]?.muted).toBe(false);
+        expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(true);
+        expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(tracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(true);
+        expect(tracks[1]?.muted).toBe(false);
+        expect(tracks[1]?.clips[0]?.muted).toBe(false);
+        expect(tracks[2]).toBe(siblingTrack);
+
+        const [, undo, redo] = getFirstUndoEntry();
+        undo();
+        const undoneTracks = mocks.trackStore.value?.tracks ?? [];
+        expect(undoneTracks).toHaveLength(2);
+        expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(false);
+        expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(undoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(false);
+        expect(undoneTracks[1]?.id).toBe('track-2');
+
+        redo();
+        const redoneTracks = mocks.trackStore.value?.tracks ?? [];
+        expect(redoneTracks).toHaveLength(3);
+        expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted')?.muted).toBe(true);
+        expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-already-muted')?.muted).toBe(true);
+        expect(redoneTracks[0]?.clips.find((clip) => clip.id === 'clip-unmuted-2')?.muted).toBe(true);
+    });
+
+    it('leaves source clips unmuted and pushes no undo entry when new-track bounce fails or is cancelled', async () => {
+        const sourceTrack = createAudioTrack({
+            clips: [createAudioClip({ id: 'clip-1', muted: false })],
+        });
+        const baseOptions: BounceOptions = {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'new-track',
+        };
+
+        // Render rejects
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockRejectedValueOnce(new Error('Render failed'));
+        expect(await bounceTrack('track-1', baseOptions)).toBe(false);
+        expect(mocks.trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+
+        // Render returns null
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValueOnce(null);
+        expect(await bounceTrack('track-1', baseOptions)).toBe(false);
+        expect(mocks.trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+
+        // Pre-aborted signal
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        const preAborted = new AbortController();
+        preAborted.abort();
+        expect(await bounceTrack('track-1', { ...baseOptions, signal: preAborted.signal })).toBe(false);
+        expect(mocks.trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
+        expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
+    });
+
+    it('preserves track.muted when bouncing an already-muted track to a new track while muting its source clips', async () => {
+        const sourceTrack = createAudioTrack({
+            muted: true,
+            clips: [createAudioClip({ id: 'clip-1', muted: false })],
+        });
+        setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+        mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
+
+        const didWrite = await bounceTrack('track-1', {
+            includeInserts: false,
+            includeSends: false,
+            includeAutomation: false,
+            normalization: 'off',
+            tailHandling: 'off',
+            destination: 'new-track',
+        });
+
+        expect(didWrite).toBe(true);
+        const tracks = mocks.trackStore.value?.tracks ?? [];
+        expect(tracks).toHaveLength(2);
+        expect(tracks[0]?.muted).toBe(true);
+        expect(tracks[0]?.clips[0]?.muted).toBe(true);
+        expect(tracks[1]?.muted).toBe(true);
+        expect(tracks[1]?.clips[0]?.muted).toBe(false);
     });
 
     it('preserves devices and sends on the new track when neither inserts nor sends are included', async () => {
@@ -801,14 +923,31 @@ describe('bounceTrack', () => {
             expect(replaced?.pan).toBe(-25);
         });
 
-        it('keeps the source fader and pan when the caller owns the undo unit', async () => {
+        it('commits the baked fader, pan, and mixer automation when the caller owns the undo unit', async () => {
+            const gainLane: LaneFixture = { id: 'lane-gain', trackId: 'track-1', parameterId: 'gain' };
+            const panLane: LaneFixture = { id: 'lane-pan', trackId: 'track-1', parameterId: 'pan' };
+            const deviceLane: LaneFixture = { id: 'lane-device', trackId: 'track-1', parameterId: 'drive' };
+            const clipLane: LaneFixture = {
+                id: 'lane-clip',
+                trackId: 'track-1',
+                clipId: 'clip-1',
+                parameterId: 'gain',
+            };
+            const otherTrackLane: LaneFixture = { id: 'lane-other', trackId: 'track-2', parameterId: 'gain' };
+            mocks.getAutomationLanes.mockImplementation(() => [
+                gainLane,
+                panLane,
+                deviceLane,
+                clipLane,
+                otherTrackLane,
+            ]);
             const sourceTrack = createMixerTrack();
             setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
             mocks.renderTrackOffline.mockResolvedValue(createTestAudioBuffer());
 
-            // consolidateAllTracks inverts through a track-clip-state restore that
-            // does not carry gain/pan; committing there would write a level undo
-            // cannot put back.
+            // consolidateAllTracks carries gain, pan, and retired mixer automation
+            // lanes inside its track-clip-state inverse, so deferred-undo bounces
+            // commit mixer state into the track just like standalone bounces (#9013).
             await bounceTrack('track-1', {
                 includeInserts: true,
                 includeSends: false,
@@ -820,8 +959,10 @@ describe('bounceTrack', () => {
             });
 
             const replaced = mocks.trackStore.value?.tracks[0];
-            expect(replaced?.gain).toBe(0.5);
-            expect(replaced?.pan).toBe(-25);
+            expect(replaced?.gain).toBe(1);
+            expect(replaced?.pan).toBe(0);
+            expect(mocks.removeAutomationLane.mock.calls.map((call) => call[0])).toEqual(['lane-gain', 'lane-pan']);
+            expect(mocks.pushUndoEntry).not.toHaveBeenCalled();
         });
 
         it('retires the committed gain/pan lanes, restores them on undo, retires them again on redo', async () => {
@@ -935,6 +1076,56 @@ describe('bounceTrack', () => {
 
             expect(didWrite).toBe(false);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('wires onRenderedEdge into bouncedClip skipMicroFadeIn when frame 0 is non-silent', async () => {
+            const sourceTrack = createAudioTrack({
+                clips: [createAudioClip({ id: 'c1', startBeat: 2, endBeat: 8 })],
+            });
+            const makeBuffer = () => {
+                const data = Float32Array.from([0.5, 0.5, 0.5, 0]);
+                return {
+                    sampleRate: 48000,
+                    length: data.length,
+                    duration: data.length / 48000,
+                    numberOfChannels: 1,
+                    getChannelData: () => data,
+                } as unknown as AudioBuffer;
+            };
+            const bounceOptions = {
+                includeInserts: true,
+                includeSends: false,
+                includeAutomation: true,
+                normalization: 'off' as const,
+                tailHandling: 'off' as const,
+                destination: 'replace' as const,
+            };
+
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: true, preEdgeMatchesMicroFadeOut: false });
+                return makeBuffer();
+            });
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+            const withPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
+            expect(Object.hasOwn(withPreEdge!, 'skipMicroFadeIn')).toBe(false);
+            expect(withPreEdge?.skipMicroFadeOut).toBe(true);
+
+            setTrackStoreState({ tracks: [sourceTrack], selectedTrackId: 'track-1' });
+            mocks.renderTrackOffline.mockImplementationOnce(async (_track, _start, _end, options) => {
+                const opts = options as {
+                    onRenderedEdge?: (edge: { hasPreEdgeSound: boolean; preEdgeMatchesMicroFadeOut: boolean }) => void;
+                };
+                opts.onRenderedEdge?.({ hasPreEdgeSound: false, preEdgeMatchesMicroFadeOut: false });
+                return makeBuffer();
+            });
+            expect(await bounceTrack('track-1', bounceOptions)).toBe(true);
+            const withoutPreEdge = mocks.trackStore.value?.tracks[0]?.clips[0];
+            expect(withoutPreEdge?.skipMicroFadeIn).toBe(true);
+            expect(withoutPreEdge?.skipMicroFadeOut).toBe(true);
         });
     });
 });

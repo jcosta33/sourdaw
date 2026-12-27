@@ -5,7 +5,11 @@ import { createLoopbackAnswerIntake, createLoopbackAnswerToolCalls } from '../..
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { test, expect } from './e2eTest';
 import { add_midi_track, launch_new_project, setupWorkspace } from './e2eUtils';
-import { startLoopbackOpenAiProvider, type LoopbackOpenAiProvider } from './loopbackOpenAiProvider';
+import {
+    createLoopbackAddTracksProposalToolCalls,
+    startLoopbackOpenAiProvider,
+    type LoopbackOpenAiProvider,
+} from './loopbackOpenAiProvider';
 import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const LOOPBACK_REPLY = 'Loopback provider reply for the confirm/apply/undo proof.';
@@ -327,35 +331,44 @@ test.describe('AI chat over an admitted loopback provider', () => {
     }
 
     test('confirming "create 3 audio tracks" adds the tracks, undo restores, redo re-applies', async ({ page }) => {
-        const input = page.getByTestId('chat-composer-input');
-        await expect(input).toBeEnabled();
+        const proposalProvider = await startLoopbackOpenAiProvider({
+            reply: LOOPBACK_REPLY,
+            toolCalls: createLoopbackAddTracksProposalToolCalls(3),
+        });
+        try {
+            await admitLoopbackProvider(page, proposalProvider);
+            const input = page.getByTestId('chat-composer-input');
+            await expect(input).toBeEnabled();
 
-        const executionMode = page.getByRole('combobox', { name: 'Agent execution mode' });
-        await executionMode.selectOption('apply');
-        await expect(executionMode).toHaveValue('apply');
-        const baseline = await trackArmButtons(page).count();
+            const executionMode = page.getByRole('combobox', { name: 'Agent execution mode' });
+            await executionMode.selectOption('apply');
+            await expect(executionMode).toHaveValue('apply');
+            const baseline = await trackArmButtons(page).count();
 
-        // Multi-action fast path forces a confirmation proposal.
-        await input.fill('create 3 audio tracks');
-        await input.press('Enter');
-        const confirm = page.getByRole('button', { name: 'Confirm' });
-        await expect(confirm).toBeVisible({ timeout: 15_000 });
+            // Multi-action apply batch planned through the admitted loopback provider forces a confirmation proposal.
+            await input.fill('create 3 audio tracks');
+            await input.press('Enter');
+            const confirm = page.getByRole('button', { name: 'Confirm' });
+            await expect(confirm).toBeVisible({ timeout: 15_000 });
 
-        await confirm.click();
-        // The confirmed batch runs through the action pipeline; give the
-        // tracks the same landing allowance the proposal needed.
-        await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
+            await confirm.click();
+            // The confirmed batch runs through the action pipeline; give the
+            // tracks the same landing allowance the proposal needed.
+            await expect(trackArmButtons(page)).toHaveCount(baseline + 3, { timeout: 20_000 });
 
-        // The batch is one grouped undo entry: undo removes all three tracks,
-        // redo re-applies them.
-        const undo = page.getByTestId('transport-undo');
-        const redo = page.getByTestId('transport-redo');
-        await expect(undo).toBeEnabled();
-        await undo.click();
-        await expect(trackArmButtons(page)).toHaveCount(baseline);
+            // The batch is one grouped undo entry: undo removes all three tracks,
+            // redo re-applies them.
+            const undo = page.getByTestId('transport-undo');
+            const redo = page.getByTestId('transport-redo');
+            await expect(undo).toBeEnabled();
+            await undo.click();
+            await expect(trackArmButtons(page)).toHaveCount(baseline);
 
-        await redo.click();
-        await expect(trackArmButtons(page)).toHaveCount(baseline + 3);
+            await redo.click();
+            await expect(trackArmButtons(page)).toHaveCount(baseline + 3);
+        } finally {
+            await proposalProvider.close();
+        }
     });
 });
 

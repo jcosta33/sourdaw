@@ -88,6 +88,9 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     isValidTakePlacement: vi.fn(() => {
         throw new Error('Unexpected take placement admission in a helper lifecycle test');
     }),
+    isValidTakeRange: vi.fn(() => {
+        throw new Error('Unexpected take range admission in a helper lifecycle test');
+    }),
     trackStore: {
         get value() {
             return mockTrackStoreValue.value;
@@ -799,6 +802,49 @@ describe('replaceProjectData', () => {
         expect(result).toMatchObject({ status: 'committed', durable: false });
         expect(mockAutoSaveHandle.setAutoSaveHandle).not.toHaveBeenCalled();
         expect(mockLogger.error).toHaveBeenCalled();
+    });
+
+    it('reports non-durable without mutating project state when superseded after commit before compaction', async () => {
+        mockHydrateArrangement.mockImplementationOnce(() => undefined);
+        mockProjectStore.value = { name: 'Test Project', identityPersistencePending: false };
+        let isCurrent = true;
+
+        const result = await replaceProjectData({
+            context: 'loadRecentProject',
+            data: makeData(),
+            afterCommit: () => {
+                isCurrent = false;
+            },
+            transaction: makeTransaction({ isCurrent: () => isCurrent }),
+        });
+
+        expect(mockCompactProject).not.toHaveBeenCalled();
+        expect(mockFinalizeReset).toHaveBeenCalledOnce();
+        expect(mockAutoSaveHandle.setAutoSaveHandle).not.toHaveBeenCalled();
+        expect(mockProjectStore.set).not.toHaveBeenCalledWith(
+            expect.objectContaining({ identityPersistencePending: true })
+        );
+        expect(result).toEqual({ status: 'committed', degraded: false, durable: false });
+    });
+
+    it('reports durable when compaction succeeded before supersession during reset finalization', async () => {
+        mockHydrateArrangement.mockImplementationOnce(() => undefined);
+        let isCurrent = true;
+        mockFinalizeReset.mockImplementationOnce(() => {
+            isCurrent = false;
+            return Promise.resolve('finalized');
+        });
+
+        const result = await replaceProjectData({
+            context: 'loadRecentProject',
+            data: makeData(),
+            transaction: makeTransaction({ isCurrent: () => isCurrent }),
+        });
+
+        expect(mockCompactProject).toHaveBeenCalledOnce();
+        expect(mockFinalizeReset).toHaveBeenCalledOnce();
+        expect(result).toEqual({ status: 'committed', degraded: false, durable: true });
+        expect(mockAutoSaveHandle.setAutoSaveHandle).not.toHaveBeenCalled();
     });
 
     it('aborts when embedded buffer import returns null', async () => {

@@ -3541,17 +3541,21 @@ mod tests {
         }
     }
 
-    fn build_hostile_clap(test_name: &str) -> HostileClapFixture {
-        let root = std::env::temp_dir().join(format!(
-            "sourdaw-hostile-clap-{test_name}-{}",
-            std::process::id()
-        ));
-        fs::create_dir_all(&root).expect("hostile CLAP fixture directory should be created");
-        let source_path = root.join("hostile_clap.rs");
-        let plugin_path = root.join("hostile.clap");
-        fs::write(
-            &source_path,
-            r#"use std::ffi::{c_char,c_void};
+    fn compiled_hostile_clap_bytes() -> &'static [u8] {
+        static BYTES: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
+        BYTES.get_or_init(|| {
+            let root =
+                std::env::temp_dir().join(format!("sourdaw-hostile-clap-build-{}", std::process::id()));
+            let source_path = root.join("hostile_clap.rs");
+            let plugin_path = root.join("hostile.clap");
+            let _cleanup = HostileClapFixture {
+                root: root.clone(),
+                plugin_path: plugin_path.clone(),
+            };
+            fs::create_dir_all(&root).expect("hostile CLAP build directory should be created");
+            fs::write(
+                &source_path,
+                r#"use std::ffi::{c_char,c_void};
 #[repr(C)] struct Version{major:u32,minor:u32,revision:u32}
 #[repr(C)] struct Entry{version:Version,init:Option<unsafe extern "C" fn(*const c_char)->bool>,deinit:Option<unsafe extern "C" fn()>,get_factory:Option<unsafe extern "C" fn(*const c_char)->*const c_void>}
 #[cfg(unix)] unsafe extern "C" { fn fork()->i32; fn setsid()->i32; fn _exit(code:i32)->!; fn kill(pid:i32,signal:i32)->i32; fn getppid()->i32; fn getpid()->i32; fn getsid(pid:i32)->i32; fn execve(path:*const c_char,argv:*const *const c_char,envp:*const *const c_char)->i32; }
@@ -3629,16 +3633,35 @@ unsafe extern "C" fn init(_: *const c_char)->bool{
  std::process::abort();
 }
 #[no_mangle] static clap_entry:Entry=Entry{version:Version{major:1,minor:2,revision:0},init:Some(init),deinit:None,get_factory:None};"#,
-        )
-        .expect("hostile CLAP fixture source should be written");
-        let status = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
-            .args(["--crate-type", "cdylib", "--edition", "2021"])
-            .arg(&source_path)
-            .arg("-o")
-            .arg(&plugin_path)
-            .status()
-            .expect("rustc should compile the hostile CLAP fixture");
-        assert!(status.success());
+            )
+            .expect("hostile CLAP fixture source should be written");
+            let status = Command::new(std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into()))
+                .args(["--crate-type", "cdylib", "--edition", "2021"])
+                .arg(&source_path)
+                .arg("-o")
+                .arg(&plugin_path)
+                .status()
+                .expect("rustc should compile the hostile CLAP fixture");
+            assert!(status.success());
+            fs::read(&plugin_path).expect("compiled hostile CLAP fixture bytes should be read")
+        })
+    }
+
+    fn build_hostile_clap(test_name: &str) -> HostileClapFixture {
+        let root = std::env::temp_dir().join(format!(
+            "sourdaw-hostile-clap-{test_name}-{}",
+            std::process::id()
+        ));
+        fs::create_dir_all(&root).expect("hostile CLAP fixture directory should be created");
+        let plugin_path = root.join("hostile.clap");
+        fs::write(&plugin_path, compiled_hostile_clap_bytes())
+            .expect("hostile CLAP fixture should be written");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&plugin_path, fs::Permissions::from_mode(0o755))
+                .expect("hostile CLAP fixture permissions should be set");
+        }
         HostileClapFixture { root, plugin_path }
     }
     #[test]
@@ -5803,6 +5826,8 @@ unsafe extern "C" fn init(_: *const c_char)->bool{
 
     #[cfg(unix)]
     const REAL_WORKER_EXE_ENV: &str = "SOURDAW_TEST_REAL_WORKER_EXE";
+    #[cfg(unix)]
+    const OVERSIZED_RESPONSE_PATH_ENV: &str = "SOURDAW_TEST_OVERSIZED_RESPONSE_PATH";
     const REAL_WORKER_PLUGIN_ENV: &str = "SOURDAW_TEST_REAL_WORKER_PLUGIN";
     const REAL_WORKER_RESPONSE_ENV: &str = "SOURDAW_TEST_REAL_WORKER_RESPONSE";
 
@@ -6062,16 +6087,52 @@ unsafe extern "C" fn init(_: *const c_char)->bool{
         assert!(error.is_process_failure(), "{error}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn oversized_response_helper_child() {
+        let Some(response_path) = std::env::var_os(OVERSIZED_RESPONSE_PATH_ENV) else {
+            return;
+        };
+        let file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&response_path)
+            .expect("the oversized stand-in response should be created");
+        file.set_len(MAX_RESPONSE_BYTES + 1)
+            .expect("the oversized stand-in response should be extended past the limit");
+        std::process::exit(0);
+    }
+
     /// An oversized regular file is the helper's limit, not tampering.
     #[cfg(unix)]
     #[test]
     fn an_oversized_response_is_a_limit_refusal_not_a_process_failure() {
-        let error = scan_with_stand_in_helper(format!(
-            "dd if=/dev/zero of=\"$out\" bs=1 count=0 seek={} 2>/dev/null\nexit 0",
-            MAX_RESPONSE_BYTES + 1
-        ))
+        let env = BTreeMap::from([(
+            REAL_WORKER_EXE_ENV.to_string(),
+            std::env::current_exe()
+                .expect("test executable should exist")
+                .display()
+                .to_string(),
+        )]);
+        let error = scan_descriptor_through(
+            stand_in_launcher(
+                format!(
+                    "export {OVERSIZED_RESPONSE_PATH_ENV}=\"$out\"\n\
+                     exec \"${REAL_WORKER_EXE_ENV}\" --exact \
+                     host::plugin_scan_worker::tests::oversized_response_helper_child"
+                ),
+                env,
+            ),
+            Path::new("/plugins/Stand-in.clap"),
+        )
         .expect_err("an oversized response must be refused");
 
+        assert_eq!(
+            error,
+            ScanFailure::ResponseOverLimit {
+                bytes: MAX_RESPONSE_BYTES as usize + 1,
+            }
+        );
         assert!(error.is_response_limit_refusal(), "{error}");
         assert!(!error.is_process_failure(), "{error}");
     }

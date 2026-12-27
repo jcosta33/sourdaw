@@ -14,7 +14,7 @@ import {
 } from '../../../models/WorkflowCapability';
 import { AUTO_TOOL_CHOICE } from '../../../repositories/cloudLlm/cloudInference/hostedToolPlan';
 import { buildPlanningSystemPrompt } from '../../../transformers/buildPlanningSystemPrompt';
-import { type LlmActionCapabilityData } from '../../../transformers/llmActionBridge';
+import { type LlmActionCapabilityData } from '../../../transformers/llmActionMessages';
 import { createPlanningProject } from '../../__tests__/planningProjectFixture';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
 import { buildAgentContext } from '../../buildAgentContext';

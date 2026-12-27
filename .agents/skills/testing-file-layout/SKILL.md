@@ -22,15 +22,13 @@ For a single `path/to/SourceFile.ts` subject, default to `path/to/__tests__/Sour
 
 **Why:** specs next to their concept folder stay discoverable and move with refactors; co-location beside the source fights the project convention.
 
-**Enforced by:** review only.
-
 ### 2. Reproduce before you fix
 
 Follow the [red-before-fix procedure in test-design](../test-design/SKILL.md#7-reproduce-a-defect-with-a-red-test-before-the-fix) for behavior changes and bug fixes.
 
 ### 3. Import the subject one level up
 
-From `useCases/__tests__/addTrack.spec.ts`, import `../addTrack`. For a multi-subject spec, import local subjects relatively and foreign modules through contract barrels — not private `models/` or deep use-case paths. Test seams may double external systems while retaining real collaborators needed for the asserted behavior; see `docs/06-testing.md`.
+From `useCases/__tests__/addTrack.spec.ts`, import `../addTrack`. For a multi-subject spec, import local subjects relatively and foreign modules through contract barrels — not private `models/` or deep use-case paths. Test seams may double external systems while retaining real collaborators needed for the asserted behavior.
 
 **Why:** a foreign deep import is the same architecture violation in a test that it is in production code.
 
@@ -42,8 +40,6 @@ Module-wide dummies, fixtures, and module-local mocks that are not a single-spec
 
 **Why:** barrels and misplaced helpers become a second private API nobody owns.
 
-**Enforced by:** review only.
-
 ### 5. Pick the mock seam by how the dependency is wired
 
 - An injectable (a function wrapped in `inject()`): double its dependencies with `spy<T>()` and `injectDependencies()` from `src/infra/di/testing/`.
@@ -53,7 +49,7 @@ Module-wide dummies, fixtures, and module-local mocks that are not a single-spec
 
 **Why:** the DI seam is the one the code actually exposes, so a hoisted `vi.mock` over an injectable hides it and makes the spec order-dependent; a stale barrel factory breaks specs in modules the author never touched.
 
-**Enforced by:** `pnpm test:barrel-mocks` (PR CI) for contract-barrel factory coverage; `injectDependencies()` throws when a declared dependency is missing from its mocks; seam choice is review only. Detail: `docs/06-testing.md` "When to use which" and "Mocking a contract barrel".
+**Enforced by:** `pnpm test:barrel-mocks` (PR CI) for contract-barrel factory coverage and `injectDependencies()` for missing declared DI mocks; does not enforce choosing `injectDependencies` over `vi.mock`.
 
 ### 6. Hard gate: run the targeted spec and see it pass
 
@@ -67,6 +63,4 @@ pnpm guard --profile focused -- pnpm test:run path/to/__tests__/file.spec.ts
 
 ## References
 
-- [docs/06-testing.md](../../../docs/06-testing.md) — Vitest layout, mocks, DI in tests.
 - `scripts/boundaries/dependency-cruiser.tests.cjs` — test-inclusive barrel rules, ratcheted by `scripts/check-dependency-boundaries.mjs`.
-- Assertion rules for MIDI note correlation, grouped inverse replay, and recording admission moved to `../test-design/SKILL.md` rules 11-13.

@@ -32,6 +32,7 @@ describe('handleDetectSongStructure', () => {
 
     it('is not undoable — it captures no pre-state and supplies no inverseAction', () => {
         expect(handleDetectSongStructure.undoable).toBe(false);
+        expect(handleDetectSongStructure.canReportConflict).not.toBe(true);
     });
 
     it('notifies success with section names when detection finds sections', async () => {

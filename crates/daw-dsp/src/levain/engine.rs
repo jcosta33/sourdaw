@@ -194,10 +194,16 @@ impl RetiredBank {
 struct RenderQuantum {
     remaining: usize,
     prepared: bool,
-    cc1_start: f32,
-    cc11_start: f32,
     cc1_target: f32,
     cc11_value: u8,
+    /// State each smoother was advanced from at its last anchor (the quantum
+    /// start, or the last interior target change), and the quantum frames
+    /// remaining at that anchor. An interior change uses them to continue the
+    /// exact elapsed-frame trajectory instead of replaying from the start.
+    cc1_anchor: f32,
+    cc11_anchor: f32,
+    cc1_anchor_remaining: usize,
+    cc11_anchor_remaining: usize,
     realism_cc1: f32,
     vibrato: VibratoSettings,
     pending_pedal_releases: bool,
@@ -268,13 +274,10 @@ pub struct LevainEngine {
 
     render_quantum: RenderQuantum,
 
-    /// Scratch buffer for dynamic layer gains.
-    layer_gains: [f32; MAX_VEL_LAYERS],
-
     /// Pedal-release note-offs waiting for their staggered delay to elapse:
-    /// (note, cc1_at_noteoff, remaining_samples). Fixed-size so staggering
-    /// costs no audio-thread allocation.
-    pending_staggered_releases: [(u8, f32, u32); MAX_STAGGERED_RELEASES],
+    /// (note, cc1_at_noteoff, articulation, velocity, remaining_samples).
+    /// Fixed-size so staggering costs no audio-thread allocation.
+    pending_staggered_releases: [(u8, f32, ArticulationId, u8, u32); MAX_STAGGERED_RELEASES],
     pending_staggered_count: usize,
 
     /// Samples rendered since construction — the engine's clock, feeding the
@@ -313,8 +316,7 @@ impl LevainEngine {
             num_articulations: 1,
             num_mics: 1,
             render_quantum: RenderQuantum::default(),
-            layer_gains: [0.0; MAX_VEL_LAYERS],
-            pending_staggered_releases: [(0, 0.0, 0); MAX_STAGGERED_RELEASES],
+            pending_staggered_releases: [(0, 0.0, 0, 0, 0); MAX_STAGGERED_RELEASES],
             pending_staggered_count: 0,
             elapsed_samples: 0,
         }
@@ -580,9 +582,6 @@ impl LevainEngine {
             tone.reset();
         }
         self.fallback.enabled = false;
-        self.expression
-            .crossfader
-            .configure(3, ExpressionConfig::default().cc1_curve);
         self.retired_bank = Some(RetiredBank::from_pending(pending));
         true
     }
@@ -829,9 +828,6 @@ impl LevainEngine {
         self.num_mics = num_mics;
         // Disable fallback — real samples are loaded
         self.fallback.enabled = false;
-        self.expression
-            .crossfader
-            .configure(3, ExpressionConfig::default().cc1_curve);
         Ok(())
     }
 
@@ -1047,6 +1043,7 @@ impl LevainEngine {
                     self.sample_rate,
                     &self.sample_pool,
                 );
+                self.reattach_dynamic_layer(voice_idx, art, note, &zones, velocity);
                 self.prepare_interior_voice(voice_idx);
             }
             LegatoResult::SyntheticGlide {
@@ -1060,6 +1057,7 @@ impl LevainEngine {
                 // The incoming zones enter at the outgoing streams' elapsed
                 // time, so the slur adds no second attack even when mic
                 // positions have different decoded sample rates.
+                self.voice_pool.voices[from_voice].update_dynamic_layer_gains(cc1_normalized);
                 self.voice_pool.voices[from_voice].start_crossfade(
                     &zones,
                     note,
@@ -1067,14 +1065,22 @@ impl LevainEngine {
                     self.sample_rate,
                     &self.sample_pool,
                 );
-                self.voice_pool.voices[from_voice].note = note;
-                // A synthetic glide reuses the sounding voice, so it
-                // must inherit the new note's expression address.
-                self.voice_pool.voices[from_voice].channel = channel;
-                self.voice_pool.voices[from_voice].held = true;
+                {
+                    let voice = &mut self.voice_pool.voices[from_voice];
+                    voice.note = note;
+                    // A synthetic glide reuses the sounding voice, so it
+                    // must inherit the new note's expression address.
+                    voice.channel = channel;
+                    voice.articulation = art;
+                    voice.held = true;
+                }
+                self.reattach_dynamic_layer(from_voice, art, note, &zones, velocity);
                 self.legato.rebind_last_held_voice(from_voice);
                 if self.render_quantum.prepared {
-                    self.voice_pool.voices[from_voice].apply_render_pitch();
+                    let cc1 = self.expression.crossfader.current_cc1();
+                    let voice = &mut self.voice_pool.voices[from_voice];
+                    voice.apply_render_pitch();
+                    voice.update_dynamic_layer_gains(cc1);
                 }
             }
         }
@@ -1103,10 +1109,22 @@ impl LevainEngine {
         });
         let mut has_pending_attack = false;
         let mut has_started_attack = false;
+        let mut first_matching_voice = None;
+        let mut started_voice = None;
         for voice in matching_voices {
-            has_pending_attack |= voice.attack_is_pending();
-            has_started_attack |= !voice.attack_is_pending();
+            let started = !voice.attack_is_pending();
+            if first_matching_voice.is_none() {
+                first_matching_voice = Some((voice.articulation, voice.velocity));
+            }
+            has_pending_attack |= !started;
+            has_started_attack |= started;
+            if started && started_voice.is_none() {
+                started_voice = Some((voice.articulation, voice.velocity));
+            }
         }
+        let (release_articulation, release_velocity) = started_voice
+            .or(first_matching_voice)
+            .unwrap_or((self.articulation.current, 100));
         let has_fallback_attack = self.fallback.has_started_note(note);
         let owns_attack = has_pending_attack || has_started_attack || has_fallback_attack;
         let sounds_release = has_started_attack || has_fallback_attack;
@@ -1128,7 +1146,12 @@ impl LevainEngine {
         let cc1 = self.expression.crossfader.current_cc1();
         if self.expression.sustain_pedal {
             if owns_attack {
-                self.pedal_deferred.defer_note_off(note, cc1);
+                self.pedal_deferred.defer_note_off(
+                    note,
+                    cc1,
+                    release_articulation,
+                    release_velocity,
+                );
             }
             return;
         }
@@ -1139,7 +1162,7 @@ impl LevainEngine {
         // Fire release trigger if available (audit F5), after releasing sounding voices
         // so the new release-trigger voice is not immediately silenced by this note-off.
         if sounds_release {
-            self.trigger_release_if_available(note, cc1, 0);
+            self.trigger_release_if_available(note, cc1, 0, release_articulation, release_velocity);
         } else if !self
             .voice_pool
             .voices
@@ -1214,24 +1237,29 @@ impl LevainEngine {
         // with staggered timing to avoid coordinated stop.
         if cc == 64 && was_pedal_held && !self.expression.sustain_pedal {
             // Collect notes to release (can't borrow self mutably in the closure).
-            let mut notes_to_release = [(0u8, 0.0f32, 0u32); 128];
+            let mut notes_to_release = [(0u8, 0.0f32, 0u16, 0u8, 0u32); 128];
             let mut release_count = 0usize;
-            self.pedal_deferred
-                .release_pedal(self.sample_rate, |note, cc1, stagger| {
+            self.pedal_deferred.release_pedal(
+                self.sample_rate,
+                |note, cc1, articulation, velocity, stagger| {
                     if release_count < 128 {
-                        notes_to_release[release_count] = (note, cc1, stagger);
+                        notes_to_release[release_count] =
+                            (note, cc1, articulation, velocity, stagger);
                         release_count += 1;
                     }
-                });
+                },
+            );
             // Audit F14: `stagger` used to be discarded (`_stagger`), so
             // every deferred note released in the same instant the pedal
             // lifted regardless of the timing `PedalDeferredRelease`
             // computed. A zero stagger (always the first note) still fires
             // synchronously; the rest queue into `pending_staggered_releases`
             // and fire from `process_block` once their delay elapses.
-            for &(note, cc1, stagger) in notes_to_release.iter().take(release_count) {
+            for &(note, cc1, articulation, velocity, stagger) in
+                notes_to_release.iter().take(release_count)
+            {
                 if stagger == 0 {
-                    self.fire_deferred_release(note, cc1, 0);
+                    self.fire_deferred_release(note, cc1, 0, articulation, velocity);
                 } else if self.pending_staggered_count < MAX_STAGGERED_RELEASES {
                     let delay = if self.render_quantum.prepared {
                         // The queue already counts from the quantum end.
@@ -1243,7 +1271,7 @@ impl LevainEngine {
                         stagger
                     };
                     self.pending_staggered_releases[self.pending_staggered_count] =
-                        (note, cc1, delay);
+                        (note, cc1, articulation, velocity, delay);
                     self.pending_staggered_count += 1;
                 }
             }
@@ -1300,14 +1328,9 @@ impl LevainEngine {
                 self.expression.vibrato.onset_delay = value.clamp(0.0, 2.0)
             }
             "expression_dynamic_crossfade_time" => {
-                // Reconfigure the crossfader alpha — store crossfade_time and rebuild.
-                let num_layers = self.expression.crossfader.num_layers;
-                let curve = self.expression.crossfader.curve;
-                self.expression.crossfader = super::expression::DynamicCrossfader::new(
-                    self.sample_rate,
-                    value.clamp(0.001, 2.0),
-                );
-                self.expression.crossfader.configure(num_layers, curve);
+                self.expression
+                    .crossfader
+                    .set_crossfade_time(value.clamp(0.001, 2.0));
             }
 
             // ── Performance intelligence ─────────────────────────────
@@ -1485,45 +1508,75 @@ impl LevainEngine {
     fn prepare_quantum(&mut self, frames: usize, release_lookahead: usize) -> RenderQuantum {
         self.advance_pedal_releases(frames, release_lookahead);
         let cc1_start = self.expression.crossfader.current_cc1();
+        let cc11_start = self.expression.cc11_gain.current;
         let quantum = RenderQuantum {
             remaining: frames,
             prepared: true,
-            cc1_start,
-            cc11_start: self.expression.cc11_gain.current,
             cc1_target: self.expression.crossfader.cc1_target(),
             cc11_value: self.expression.cc11,
+            cc1_anchor: cc1_start,
+            cc11_anchor: cc11_start,
+            cc1_anchor_remaining: frames,
+            cc11_anchor_remaining: frames,
             realism_cc1: cc1_start,
             vibrato: self.vibrato_settings(),
             fallback_active: self.fallback.active_count() > 0,
             pending_pedal_releases: false,
         };
-        self.expression.cc11_gain.tick();
         self.update_realism_expression(quantum.realism_cc1);
         for voice in &mut self.voice_pool.voices {
             voice.project_vibrato(quantum.vibrato, frames, self.sample_rate);
         }
-        self.update_dynamic_layer_gains();
+        self.advance_expression_smoothers(frames);
         quantum
     }
 
     fn update_interior_controls(&mut self) {
         let cc1_target = self.expression.crossfader.cc1_target();
         let cc1_changed = cc1_target != self.render_quantum.cc1_target;
-        let cc11_changed = self.expression.cc11 != self.render_quantum.cc11_value;
-        // A target that changes within the quantum replaces that quantum's
-        // one smoothing step. Unrelated event spans add no smoothing steps.
+        let cc11_value = self.expression.cc11;
+        let cc11_changed = cc11_value != self.render_quantum.cc11_value;
+        let remaining = self.render_quantum.remaining;
+        // A target that changes inside the quantum continues from the exact
+        // state the elapsed frames reached: advance its anchor to this span
+        // with the target that was in force, then carry the new target to the
+        // quantum's end. The span keeps applying that end-of-quantum value, so
+        // unrelated event spans add no smoothing step.
         if cc1_changed {
-            self.render_quantum.cc1_target = cc1_target;
-            self.expression
+            let elapsed = self.render_quantum.cc1_anchor_remaining - remaining;
+            let now = self.expression.crossfader.value_after(
+                self.render_quantum.cc1_anchor,
+                self.render_quantum.cc1_target,
+                elapsed,
+            );
+            let end = self
+                .expression
                 .crossfader
-                .reset_cc1_step(self.render_quantum.cc1_start);
-            self.update_dynamic_layer_gains();
-            self.render_quantum.realism_cc1 = self.expression.crossfader.current_cc1();
+                .value_after(now, cc1_target, remaining);
+            self.expression.crossfader.reset_cc1_step(end);
+            self.render_quantum.cc1_anchor = now;
+            self.render_quantum.cc1_anchor_remaining = remaining;
+            self.render_quantum.cc1_target = cc1_target;
+            self.render_quantum.realism_cc1 = end;
+            self.apply_dynamic_layer_gains(end);
         }
         if cc11_changed {
-            self.render_quantum.cc11_value = self.expression.cc11;
-            self.expression.cc11_gain.current = self.render_quantum.cc11_start;
-            self.expression.cc11_gain.tick();
+            let elapsed = self.render_quantum.cc11_anchor_remaining - remaining;
+            let old_target = self.render_quantum.cc11_value as f32 / 127.0;
+            let new_target = cc11_value as f32 / 127.0;
+            let now = self.expression.cc11_gain.value_after(
+                self.render_quantum.cc11_anchor,
+                old_target,
+                elapsed,
+            );
+            let end = self
+                .expression
+                .cc11_gain
+                .value_after(now, new_target, remaining);
+            self.expression.cc11_gain.current = end;
+            self.render_quantum.cc11_anchor = now;
+            self.render_quantum.cc11_anchor_remaining = remaining;
+            self.render_quantum.cc11_value = cc11_value;
         }
         if cc1_changed || cc11_changed {
             self.update_realism_expression(self.render_quantum.realism_cc1);
@@ -1549,14 +1602,15 @@ impl LevainEngine {
         // whose end reaches it. It measures release-layer gain at that end.
         let mut index = 0;
         while index < self.pending_staggered_count {
-            let (note, cc1, remaining) = self.pending_staggered_releases[index];
+            let (note, cc1, articulation, velocity, remaining) =
+                self.pending_staggered_releases[index];
             if remaining as usize <= frames {
-                self.fire_deferred_release(note, cc1, release_lookahead);
+                self.fire_deferred_release(note, cc1, release_lookahead, articulation, velocity);
                 self.pending_staggered_count -= 1;
                 self.pending_staggered_releases[index] =
                     self.pending_staggered_releases[self.pending_staggered_count];
             } else {
-                self.pending_staggered_releases[index].2 = remaining - frames as u32;
+                self.pending_staggered_releases[index].4 = remaining - frames as u32;
                 index += 1;
             }
         }
@@ -1577,16 +1631,21 @@ impl LevainEngine {
         }
     }
 
-    fn update_dynamic_layer_gains(&mut self) {
-        self.expression
-            .crossfader
-            .get_layer_gains(&mut self.layer_gains);
+    /// Advance the CC11 volume and CC1 dynamic-crossfade smoothers over the
+    /// `frames` a render quantum covers, then push the new CC1 position to
+    /// every active voice. The smoothers' time constants are declared in
+    /// seconds, so the step is over the quantum's frames rather than one
+    /// per-sample step once per quantum.
+    fn advance_expression_smoothers(&mut self, frames: usize) {
+        self.expression.cc11_gain.advance(frames);
+        let cc1 = self.expression.crossfader.advance(frames);
+        self.apply_dynamic_layer_gains(cc1);
+    }
+
+    fn apply_dynamic_layer_gains(&mut self, cc1: f32) {
         for voice in &mut self.voice_pool.voices {
             if voice.layer_active {
-                voice.update_dynamic_layer_gains(
-                    self.layer_gains[voice.dynamic_layer_primary_idx],
-                    self.layer_gains[voice.dynamic_layer_secondary_idx],
-                );
+                voice.update_dynamic_layer_gains(cc1);
             }
         }
     }
@@ -1602,10 +1661,7 @@ impl LevainEngine {
             self.sample_rate,
         );
         if voice.layer_active {
-            voice.update_dynamic_layer_gains(
-                self.layer_gains[voice.dynamic_layer_primary_idx],
-                self.layer_gains[voice.dynamic_layer_secondary_idx],
-            );
+            voice.update_dynamic_layer_gains(self.expression.crossfader.current_cc1());
         }
     }
 
@@ -1696,23 +1752,22 @@ impl LevainEngine {
     /// discarded; this looks up the matching `is_release` zone on every
     /// loaded mic position through the same lookup/trigger path `note_on`
     /// uses and plays them at
-    /// `release_vol`, narrowed to this note's own current articulation and
-    /// trigger velocity so the release layer matches what was sounding.
-    fn trigger_release_if_available(&mut self, note: u8, cc1: f32, lookahead: usize) {
+    /// `release_vol`, using the articulation and velocity of the voice that
+    /// played the note so the release layer matches what was sounding.
+    fn trigger_release_if_available(
+        &mut self,
+        note: u8,
+        cc1: f32,
+        lookahead: usize,
+        articulation: ArticulationId,
+        velocity: u8,
+    ) {
         let (should_trigger, release_vol) = self
             .release_tracker
             .note_off_with_lookahead(note, cc1, lookahead);
         if !should_trigger {
             return;
         }
-
-        let articulation = self.articulation.current;
-        let velocity = self
-            .voice_pool
-            .voices
-            .iter()
-            .find(|voice| voice.active && voice.note == note)
-            .map_or(100, |voice| voice.velocity);
 
         let Some(zones) = self.resolve_release_zones(articulation, note, velocity) else {
             return;
@@ -1759,76 +1814,118 @@ impl LevainEngine {
     /// Run the note-off steps a pedal release defers, once fired — either
     /// immediately (zero stagger) or from `process_block` once a staggered
     /// entry's delay elapses (audit F14).
-    fn fire_deferred_release(&mut self, note: u8, cc1: f32, lookahead: usize) {
+    fn fire_deferred_release(
+        &mut self,
+        note: u8,
+        cc1: f32,
+        lookahead: usize,
+        articulation: ArticulationId,
+        velocity: u8,
+    ) {
         self.auto_divisi.note_off(note);
         self.fallback.note_off(note);
         self.voice_pool.release_note(note);
         self.legato.note_off(note);
-        self.trigger_release_if_available(note, cc1, lookahead);
+        self.trigger_release_if_available(note, cc1, lookahead, articulation, velocity);
     }
 
-    /// Look up velocity-adjacent zones for the CC1 dynamic-layer crossfade
-    /// (audit F6). The engine's dynamic-layer count partitions 0..1 evenly
-    /// the same way `DynamicCrossfader::configure` does, so the note's own
-    /// trigger velocity names which partition it nominally belongs to, and
-    /// the immediate neighbour — if a genuinely different zone exists there
-    /// on any mic position that sounds the note — is the layer CC1 can blend
-    /// towards. Each such position gets its own adjacent zone; the others keep
-    /// their primary alone. Returns `None` when the bank only authored one
-    /// zone across that neighbourhood (the common case), so behaviour is
-    /// unchanged unless a bank genuinely offers more than one velocity layer.
+    /// Look up the authored zone beside a note's own velocity layer for the
+    /// CC1 dynamic-layer crossfade (audit F6). The primary zone's own `vel`
+    /// range is the layer boundary: the next layer is the nearest zone
+    /// authoring a velocity past that boundary, found through the same
+    /// articulation/mic/note lookup that chose the primary. The search walks
+    /// outwards so a hole in the velocity ladder (a missing authored layer)
+    /// does not hide a layer that exists beyond it. That reads the bank's
+    /// real layer layout — shipped banks author two, three or four uneven
+    /// velocity layers — instead of partitioning velocity into a fixed count
+    /// of equal slots.
+    ///
+    /// Each mic position prefers its layer above the note's own, else the one
+    /// below; a position whose primary is a borrowed velocity-gap alias has
+    /// no authored layer and is skipped. Returns `None` when no loaded
+    /// position has a different authored layer next to the note's own, so
+    /// single-layer banks behave as before.
     fn find_adjacent_layer_zones(
         &self,
         articulation: ArticulationId,
         note: u8,
         primary: &NoteZones,
         velocity: u8,
-    ) -> Option<(usize, usize, [Option<Zone>; MAX_MIC_POSITIONS])> {
-        let num_layers = self.expression.crossfader.num_layers;
-        if num_layers < 2 {
-            return None;
-        }
-        let vel_norm = velocity as f32 / 127.0;
-        let primary_idx = ((vel_norm * num_layers as f32) as usize).min(num_layers - 1);
-
-        let neighbours = [
-            (primary_idx + 1 < num_layers).then_some(primary_idx + 1),
-            (primary_idx > 0).then(|| primary_idx - 1),
-        ];
-
-        for neighbour_idx in neighbours.into_iter().flatten() {
-            let representative_velocity = (((neighbour_idx as f32 + 0.5) / num_layers as f32)
-                * 127.0)
-                .round()
-                .clamp(0.0, 127.0) as u8;
-            let mut adjacent = [None; MAX_MIC_POSITIONS];
-            for (mic, layer) in adjacent[..primary.mic_count()].iter_mut().enumerate() {
-                let Some(primary_zone) = primary.zone(mic) else {
-                    continue;
-                };
-                // A borrowed attack has no authored layer at this velocity; another
-                // take in its borrowed band must not become a CC1 blend.
-                if self
-                    .zone_map
-                    .lookup(articulation, mic as MicId, note, velocity)
-                    .is_empty()
-                {
-                    continue;
+    ) -> Option<[Option<Zone>; MAX_MIC_POSITIONS]> {
+        let mut adjacent = [None; MAX_MIC_POSITIONS];
+        for (mic, layer) in adjacent[..primary.mic_count()].iter_mut().enumerate() {
+            let Some(primary_zone) = primary.zone(mic) else {
+                continue;
+            };
+            // A borrowed attack has no authored layer at this velocity; another
+            // take in its borrowed band must not become a CC1 blend.
+            if self
+                .zone_map
+                .lookup(articulation, mic as MicId, note, velocity)
+                .is_empty()
+            {
+                continue;
+            }
+            let mut found = None;
+            if primary_zone.vel.hi < 127 {
+                for candidate_velocity in (primary_zone.vel.hi + 1)..=127 {
+                    found = self.adjacent_zone_at(
+                        articulation,
+                        mic as MicId,
+                        note,
+                        primary_zone,
+                        candidate_velocity,
+                    );
+                    if found.is_some() {
+                        break;
+                    }
                 }
-                *layer = self
-                    .zone_map
-                    .lookup(articulation, mic as MicId, note, representative_velocity)
-                    .iter()
-                    .filter(|&&zone_id| zone_id != primary_zone.id)
-                    .filter_map(|&zone_id| self.zone_map.get_zone(zone_id))
-                    .find(|zone| !zone.is_release)
-                    .copied();
             }
-            if adjacent.iter().any(Option::is_some) {
-                return Some((primary_idx, neighbour_idx, adjacent));
+            if found.is_none() && primary_zone.vel.lo > 0 {
+                for candidate_velocity in (0..primary_zone.vel.lo).rev() {
+                    found = self.adjacent_zone_at(
+                        articulation,
+                        mic as MicId,
+                        note,
+                        primary_zone,
+                        candidate_velocity,
+                    );
+                    if found.is_some() {
+                        break;
+                    }
+                }
             }
+            *layer = found;
         }
-        None
+        if adjacent.iter().any(Option::is_some) {
+            Some(adjacent)
+        } else {
+            None
+        }
+    }
+
+    /// The zone at one mic position covering `candidate_velocity` that belongs
+    /// to a different authored velocity layer than `primary`. A round-robin
+    /// take in the same layer never becomes a CC1 blend.
+    fn adjacent_zone_at(
+        &self,
+        articulation: ArticulationId,
+        mic: MicId,
+        note: u8,
+        primary: &Zone,
+        candidate_velocity: u8,
+    ) -> Option<Zone> {
+        self.zone_map
+            .lookup(articulation, mic, note, candidate_velocity)
+            .iter()
+            .filter_map(|&zone_id| self.zone_map.get_zone(zone_id))
+            .find(|zone| {
+                !zone.is_release
+                    && zone.id != primary.id
+                    && zone.vel.contains(candidate_velocity)
+                    && (zone.vel.lo != primary.vel.lo || zone.vel.hi != primary.vel.hi)
+            })
+            .copied()
     }
 
     /// Attach the velocity-adjacent zones (if any) found by
@@ -1841,19 +1938,54 @@ impl LevainEngine {
         primary: &NoteZones,
         velocity: u8,
     ) {
-        let Some((primary_idx, secondary_idx, adjacent)) =
-            self.find_adjacent_layer_zones(articulation, note, primary, velocity)
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, false);
+    }
+
+    /// Re-attach the incoming note's velocity-adjacent zones after a legato
+    /// path has reset or cleared the voice's dynamic layer. The incoming
+    /// primary is already at the elapsed recording position; each reattached
+    /// layer is sought to the same elapsed time through its own sample rate.
+    fn reattach_dynamic_layer(
+        &mut self,
+        voice_idx: usize,
+        articulation: ArticulationId,
+        note: u8,
+        primary: &NoteZones,
+        velocity: u8,
+    ) {
+        self.attach_dynamic_layer_at(voice_idx, articulation, note, primary, velocity, true);
+    }
+
+    fn attach_dynamic_layer_at(
+        &mut self,
+        voice_idx: usize,
+        articulation: ArticulationId,
+        note: u8,
+        primary: &NoteZones,
+        velocity: u8,
+        follow_primary_elapsed: bool,
+    ) {
+        self.voice_pool.voices[voice_idx].clear_dynamic_layer();
+        let Some(adjacent) = self.find_adjacent_layer_zones(articulation, note, primary, velocity)
         else {
             return;
         };
         let voice = &mut self.voice_pool.voices[voice_idx];
         for (mic, zone) in adjacent.iter().enumerate() {
-            if let Some(zone) = zone {
-                voice.set_dynamic_layer(mic, zone, note, &self.sample_pool);
+            if let (Some(zone), Some(primary_zone)) = (zone, primary.zone(mic)) {
+                if follow_primary_elapsed {
+                    voice.set_dynamic_layer_following_primary(
+                        mic,
+                        zone,
+                        primary_zone,
+                        note,
+                        &self.sample_pool,
+                    );
+                } else {
+                    voice.set_dynamic_layer(mic, zone, primary_zone, note, &self.sample_pool);
+                }
             }
         }
-        voice.dynamic_layer_primary_idx = primary_idx;
-        voice.dynamic_layer_secondary_idx = secondary_idx;
     }
 }
 
@@ -1885,8 +2017,8 @@ mod tests {
     use super::{LevainEngine, RetiredBank};
     use crate::levain::legato::LegatoTransitionStore;
     use crate::levain::types::{
-        AdsrParams, Dynamic, KeyRange, LegatoTransition, LoopMode, SampleRef, TransitionType,
-        VelRange, Zone, MAX_ARTICULATIONS,
+        AdsrParams, CcCurve, Dynamic, KeyRange, LegatoTransition, LoopMode, SampleRef,
+        TransitionType, VelRange, Zone, MAX_ARTICULATIONS,
     };
     use crate::levain::voice::crossfade_rate_for;
     use crate::levain::zone::ZoneMap;
@@ -1978,6 +2110,21 @@ mod tests {
         collected
     }
 
+    fn render_stereo(engine: &mut LevainEngine, blocks: usize) -> (Vec<f32>, Vec<f32>) {
+        let mut left_out = Vec::with_capacity(blocks * 128);
+        let mut right_out = Vec::with_capacity(blocks * 128);
+        let mut left = [0.0f32; 128];
+        let mut right = [0.0f32; 128];
+        for _ in 0..blocks {
+            left.fill(0.0);
+            right.fill(0.0);
+            engine.process_block(&mut left, &mut right, &[]);
+            left_out.extend_from_slice(&left);
+            right_out.extend_from_slice(&right);
+        }
+        (left_out, right_out)
+    }
+
     fn render_expressive_note(expression: Option<(f32, f32, f32)>) -> Vec<f32> {
         let mut engine = engine_with_sawtooth_zone();
         engine.note_on(60, 100);
@@ -1997,6 +2144,19 @@ mod tests {
     fn rms(samples: &[f32]) -> f32 {
         let sum: f32 = samples.iter().map(|value| value * value).sum();
         (sum / samples.len() as f32).sqrt()
+    }
+
+    /// Amplitude of one tone in a window holding whole cycles of it.
+    fn tone_amplitude(samples: &[f32], hz: f32) -> f32 {
+        let omega = std::f32::consts::TAU * hz / SAMPLE_RATE;
+        let (mut sine, mut cosine) = (0.0_f32, 0.0_f32);
+        for (index, sample) in samples.iter().enumerate() {
+            let phase = omega * index as f32;
+            sine += sample * phase.sin();
+            cosine += sample * phase.cos();
+        }
+        let magnitude = (sine * sine + cosine * cosine).sqrt();
+        2.0 * magnitude / samples.len() as f32
     }
 
     fn high_band_rms(samples: &[f32]) -> f32 {
@@ -2812,6 +2972,54 @@ mod tests {
         }
     }
 
+    fn articulated_wide_zone(
+        id: u32,
+        sample_id: u32,
+        articulation: u16,
+        vel: VelRange,
+        is_release: bool,
+    ) -> Zone {
+        let mut zone = wide_zone(id, sample_id, vel, is_release);
+        zone.articulation = articulation;
+        zone
+    }
+
+    /// A two-articulation, one-mic engine over one sawtooth sample. The caller
+    /// adds its zones before the map is built for both articulations.
+    fn two_articulation_engine(add_zones: impl FnOnce(&mut LevainEngine, u32)) -> LevainEngine {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("legato_enabled", 0.0);
+        let data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (frame % PERIOD_FRAMES) as f32 / PERIOD_FRAMES as f32 * 2.0 - 1.0)
+            .collect();
+        let sample_id = engine
+            .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("test sample should fit the bank");
+        add_zones(&mut engine, sample_id);
+        engine
+            .build_zone_map(2, 1)
+            .expect("test zone map should build");
+        engine
+    }
+
+    /// `(zone_id, articulation, velocity)` of each active release-trigger voice
+    /// at `note`: the un-held voices whose zone is a release zone.
+    fn release_trigger_voices(engine: &LevainEngine, note: u8) -> Vec<(u32, u16, u8)> {
+        engine
+            .voice_pool
+            .voices
+            .iter()
+            .filter(|voice| voice.active && !voice.held && voice.note == note)
+            .filter(|voice| {
+                engine
+                    .zone_map
+                    .get_zone(voice.zone_id)
+                    .is_some_and(|zone| zone.is_release)
+            })
+            .map(|voice| (voice.zone_id, voice.articulation, voice.velocity))
+            .collect()
+    }
+
     /// F5 — release triggers were computed (`should_trigger`/`release_vol`)
     /// and immediately discarded, so a bank authored with a release-trigger
     /// zone (bow lift, damper noise, key-off breath) never sounded it.
@@ -2857,13 +3065,326 @@ mod tests {
         );
     }
 
-    /// F6 — `get_layer_gains` was computed every block and never read, so
-    /// the CC1 mod wheel never crossfaded between a note's velocity-adjacent
-    /// dynamic layers; only CC7/CC11 reached audio.
+    /// #8772 — a per-note articulation that differs from the current global
+    /// articulation must still select its own release-trigger zone at note-off.
     #[test]
-    fn cc1_dynamic_layer_gains_blend_toward_the_velocity_adjacent_zone() {
+    fn note_off_release_trigger_uses_the_voice_articulation() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            let full = VelRange { lo: 0, hi: 127 };
+            engine.add_zone(articulated_wide_zone(0, sample_id, 0, full, false));
+            engine.add_zone(articulated_wide_zone(1, sample_id, 1, full, false));
+            engine.add_zone(articulated_wide_zone(2, sample_id, 1, full, true));
+        });
+        assert_eq!(engine.articulation.current, 0);
+
+        engine.note_on_with_channel_and_articulation(60, 100, 0, 1);
+        render(&mut engine, 400);
+        let before = engine.active_voice_count();
+
+        engine.note_off(60);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            before + 1,
+            "the held voice's own articulation (1) must supply the release-trigger zone \
+             while current_articulation stays 0"
+        );
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(2, 1, 100)],
+            "the release voice must use articulation 1's release zone and the note's velocity"
+        );
+    }
+
+    /// #8772 — changing current_articulation after note-on must not redirect
+    /// that sounding note's release trigger to the new articulation.
+    #[test]
+    fn note_off_release_trigger_uses_the_voice_articulation_after_a_switch() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            let full = VelRange { lo: 0, hi: 127 };
+            engine.add_zone(articulated_wide_zone(0, sample_id, 0, full, false));
+            engine.add_zone(articulated_wide_zone(1, sample_id, 0, full, true));
+            engine.add_zone(articulated_wide_zone(2, sample_id, 1, full, false));
+            engine.add_zone(articulated_wide_zone(3, sample_id, 1, full, true));
+        });
+        engine.set_param("current_articulation", 1.0);
+        engine.note_on(60, 100);
+        render(&mut engine, 400);
+
+        engine.set_param("current_articulation", 0.0);
+        engine.note_off(60);
+
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(3, 1, 100)],
+            "the release trigger must keep using the articulation the sounding voice was \
+             played with, not the articulation current at note-off"
+        );
+    }
+
+    /// #8772 — overlapping same-pitch notes on two channels keep their own
+    /// velocity; the narrowed note-off must look up the released voice's layer.
+    #[test]
+    fn note_off_release_trigger_uses_the_voice_velocity() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            engine.add_zone(articulated_wide_zone(
+                0,
+                sample_id,
+                0,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                1,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                2,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 63 },
+                true,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                3,
+                sample_id,
+                1,
+                VelRange { lo: 64, hi: 127 },
+                true,
+            ));
+        });
+        engine.set_param("current_articulation", 1.0);
+        engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
+        engine.note_on_with_channel_and_articulation(60, 90, 1, 1);
+        render(&mut engine, 400);
+
+        engine.note_off_on_channel(60, 1);
+
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(3, 1, 90)],
+            "the release lookup must use the channel-1 voice's velocity (90), not the \
+             lower-velocity channel-0 voice sounding the same pitch"
+        );
+    }
+
+    /// #8772 — the sustain pedal defers the note-off but must keep the
+    /// deferred voice's articulation for the release trigger at pedal-up.
+    #[test]
+    fn pedal_release_trigger_uses_the_voice_articulation() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            let full = VelRange { lo: 0, hi: 127 };
+            engine.add_zone(articulated_wide_zone(0, sample_id, 0, full, false));
+            engine.add_zone(articulated_wide_zone(1, sample_id, 1, full, false));
+            engine.add_zone(articulated_wide_zone(2, sample_id, 1, full, true));
+        });
+        engine.handle_cc(64, 127);
+        engine.note_on_with_channel_and_articulation(60, 100, 0, 1);
+        render(&mut engine, 400);
+        let before = engine.active_voice_count();
+
+        engine.note_off(60);
+        assert!(
+            release_trigger_voices(&engine, 60).is_empty(),
+            "the held pedal must defer the release trigger"
+        );
+        assert_eq!(engine.active_voice_count(), before);
+
+        engine.handle_cc(64, 0);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            before + 1,
+            "lifting the pedal must fire the deferred note's articulation-1 release trigger \
+             while current_articulation stays 0"
+        );
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(2, 1, 100)],
+            "the deferred release must use the articulation and velocity stored at note-off"
+        );
+    }
+
+    /// #8772 — a note released under the sustain pedal before its attack has
+    /// started still carries that held voice's velocity to the deferred release.
+    #[test]
+    fn pedal_release_trigger_uses_the_voice_velocity_for_a_pending_attack() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            engine.add_zone(articulated_wide_zone(
+                0,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                1,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 63 },
+                true,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                2,
+                sample_id,
+                1,
+                VelRange { lo: 64, hi: 127 },
+                true,
+            ));
+        });
+        engine.set_param("current_articulation", 1.0);
+        engine.handle_cc(64, 127);
+        engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
+
+        let pending_attack = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 60)
+            .expect("the note-on must allocate a held voice");
+        assert!(
+            pending_attack.attack_is_pending(),
+            "the note-on's attack must still be pending before any render"
+        );
+
+        engine.set_param("current_articulation", 0.0);
+        engine.note_off(60);
+        render(&mut engine, 400);
+        engine.handle_cc(64, 0);
+
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(1, 1, 30)],
+            "the pending voice's own velocity must select the low release layer, \
+             not the default velocity 100"
+        );
+    }
+
+    /// #8772 — a staggered pedal release carries the deferred voice's
+    /// articulation and velocity through the pending queue.
+    #[test]
+    fn staggered_pedal_release_trigger_uses_the_voice_articulation_and_velocity() {
+        let mut engine = two_articulation_engine(|engine, sample_id| {
+            engine.add_zone(articulated_wide_zone(
+                0,
+                sample_id,
+                0,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                1,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 127 },
+                false,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                2,
+                sample_id,
+                1,
+                VelRange { lo: 0, hi: 63 },
+                true,
+            ));
+            engine.add_zone(articulated_wide_zone(
+                3,
+                sample_id,
+                1,
+                VelRange { lo: 64, hi: 127 },
+                true,
+            ));
+        });
+        engine.handle_cc(64, 127);
+        engine.note_on_with_channel_and_articulation(60, 30, 0, 1);
+        engine.note_on_with_channel_and_articulation(62, 100, 0, 1);
+        engine.note_on_with_channel_and_articulation(62, 30, 1, 1);
+        render(&mut engine, 400);
+        let held_62_velocities: Vec<u8> = engine
+            .voice_pool
+            .voices
+            .iter()
+            .filter(|voice| voice.active && voice.held && voice.note == 62)
+            .map(|voice| voice.velocity)
+            .collect();
+        assert_eq!(
+            held_62_velocities,
+            vec![100, 30],
+            "the channel-0 velocity-100 and channel-1 velocity-30 voices at 62 must both hold"
+        );
+        engine.note_off(60);
+        engine.note_off_on_channel(62, 1);
+        assert!(release_trigger_voices(&engine, 60).is_empty());
+        assert!(release_trigger_voices(&engine, 62).is_empty());
+
+        engine.handle_cc(64, 0);
+
+        assert_eq!(
+            release_trigger_voices(&engine, 60),
+            vec![(2, 1, 30)],
+            "the first deferred note must use its own articulation and velocity"
+        );
+        assert!(
+            release_trigger_voices(&engine, 62).is_empty(),
+            "the later deferred note is still waiting out its stagger"
+        );
+        render(&mut engine, 20);
+        assert_eq!(
+            release_trigger_voices(&engine, 62),
+            vec![(2, 1, 30)],
+            "the staggered note must keep its own articulation and velocity in the queue"
+        );
+    }
+
+    /// A note whose velocity layers each carry their own tone, so which layer
+    /// is sounding reads from the output's frequency content or its level.
+    fn velocity_layered_engine(layers: &[(f32, VelRange)]) -> LevainEngine {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("humanize", 0.0);
+        for (index, &(frequency, velocity)) in layers.iter().enumerate() {
+            let data: Vec<f32> = (0..SAMPLE_FRAMES)
+                .map(|frame| (std::f32::consts::TAU * frequency * frame as f32 / SAMPLE_RATE).sin())
+                .collect();
+            let sample_id = engine
+                .add_sample(data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+                .expect("test sample should fit the bank");
+            engine.add_zone(wide_zone(index as u32, sample_id, velocity, false));
+        }
+        engine.build_zone_map(1, 1).expect("zone map should build");
+        engine
+    }
+
+    /// A shipped string sustain shape: two velocity layers at 110 Hz (0-63)
+    /// and 440 Hz (64-127) on one note.
+    fn two_velocity_layer_engine() -> LevainEngine {
+        velocity_layered_engine(&[
+            (110.0, VelRange { lo: 0, hi: 63 }),
+            (440.0, VelRange { lo: 64, hi: 127 }),
+        ])
+    }
+
+    /// Drive CC1 to `value` and snap the smoothed position to its S-curved
+    /// target, the settled weighting for that CC1. This is the production
+    /// reset_cc1_step seam, so the weighting-law tests need not wait out the
+    /// crossfade time constant.
+    fn settled_cc1(engine: &mut LevainEngine, value: u8) {
+        engine.handle_cc(1, value);
+        let target = engine.expression.crossfader.cc1_target();
+        engine.expression.crossfader.reset_cc1_step(target);
+    }
+
+    /// F6 — the CC1 mod wheel crossfades a note's velocity layer toward its
+    /// adjacent one. The old evidence compared zero-crossing rates only at
+    /// CC1's default midpoint; it never checked an end or a sweep, so the
+    /// hard-coded three-slot window could zero both attached layers outside
+    /// the slots the note happened to own.
+    #[test]
+    fn cc1_dynamic_layer_sweep_traverses_the_velocity_adjacent_zones() {
         fn single_zone_engine(freq_hz: f32) -> LevainEngine {
             let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.set_param("humanize", 0.0);
             let data: Vec<f32> = (0..SAMPLE_FRAMES)
                 .map(|frame| (std::f32::consts::TAU * freq_hz * frame as f32 / SAMPLE_RATE).sin())
                 .collect();
@@ -2877,56 +3398,684 @@ mod tests {
 
         let mut low_only = single_zone_engine(110.0);
         low_only.note_on(60, 32);
-        let low_crossings = zero_crossings(&render(&mut low_only, 24)[1024..]);
+        render(&mut low_only, 400);
+        let low_crossings = zero_crossings(&render(&mut low_only, 24));
 
         let mut high_only = single_zone_engine(440.0);
         high_only.note_on(60, 32);
-        let high_crossings = zero_crossings(&render(&mut high_only, 24)[1024..]);
+        render(&mut high_only, 400);
+        let high_crossings = zero_crossings(&render(&mut high_only, 24));
         assert!(
             low_crossings < high_crossings,
             "test fixture sanity: the reference tones must differ in zero-crossing \
              rate, got low {low_crossings} vs high {high_crossings}"
         );
 
-        // Two velocity-layer zones at the same note: 110 Hz below velocity
-        // 64, 440 Hz at or above it. A soft (velocity 32) trigger selects the
-        // low zone alone under the pre-fix behaviour, regardless of CC1.
-        let mut dual = LevainEngine::new(SAMPLE_RATE, 8);
-        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
-            .map(|frame| (std::f32::consts::TAU * 440.0 * frame as f32 / SAMPLE_RATE).sin())
-            .collect();
-        let low_sample = dual
-            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("low sample should fit the bank");
-        let high_sample = dual
-            .add_sample(high_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
-            .expect("high sample should fit the bank");
-        dual.add_zone(wide_zone(0, low_sample, VelRange { lo: 0, hi: 63 }, false));
-        dual.add_zone(wide_zone(
-            1,
-            high_sample,
-            VelRange { lo: 64, hi: 127 },
-            false,
-        ));
-        dual.build_zone_map(1, 1).expect("zone map should build");
+        let crossings_at = |cc1: u8| {
+            let mut engine = two_velocity_layer_engine();
+            settled_cc1(&mut engine, cc1);
+            engine.note_on(60, 32);
+            zero_crossings(&render(&mut engine, 24))
+        };
+        let at_min = crossings_at(0);
+        let at_max = crossings_at(127);
 
-        dual.note_on(60, 32);
-        let dual_crossings = zero_crossings(&render(&mut dual, 24)[1024..]);
-
-        // CC1 is left at the engine's default (0.5) — dead centre of the mid
-        // dynamic layer with 3 configured layers. That position gives the
-        // low zone's own layer gain 0 and the high zone (its neighbour) a
-        // full gain, so a working fix should render this soft-velocity note
-        // sounding much closer to the high reference than the low one.
-        let midpoint = (low_crossings + high_crossings) / 2;
         assert!(
-            dual_crossings > midpoint,
-            "CC1 left at its default position must blend in audible energy from \
-             the velocity-adjacent dynamic layer: low-only {low_crossings}, \
-             high-only {high_crossings}, dual-zone {dual_crossings}"
+            (at_min as i64 - low_crossings as i64).abs() <= 2,
+            "CC1 0 must leave the soft-velocity note on its lower layer: \
+             low-only {low_crossings}, CC1 0 {at_min}"
+        );
+        assert!(
+            (at_max as i64 - high_crossings as i64).abs() <= 2,
+            "CC1 127 must move it to the adjacent higher layer: \
+             high-only {high_crossings}, CC1 127 {at_max}"
+        );
+    }
+
+    /// Every shipped bank's layers are uneven (two 0-63/64-127 string layers,
+    /// three 0-41/42-84/85-127 woodwind layers, four horn layers), and CC1
+    /// must never zero both attached layer streams. The old weight window
+    /// belonged to a hard-coded three-slot partition while the note's pair
+    /// came from velocity: CC1 0 and 127 silenced every layered velocity, and
+    /// 82/94 silenced a soft note (Glass Canopy's CC1 row steps through
+    /// 28, 52, 72, 94, 82, 38, 20).
+    #[test]
+    fn cc1_dynamic_layer_sweep_keeps_a_held_two_layer_note_audible() {
+        const CC1_VALUES: [u8; 10] = [0, 20, 28, 38, 52, 64, 72, 82, 94, 127];
+        // The two zones' velocities, including Glass Canopy's 58/62/66/70.
+        const VELOCITIES: [u8; 6] = [32, 58, 62, 66, 70, 100];
+
+        for velocity in VELOCITIES {
+            for cc1 in CC1_VALUES {
+                let mut engine = two_velocity_layer_engine();
+                settled_cc1(&mut engine, cc1);
+                engine.note_on(60, velocity);
+
+                let voice = engine
+                    .voice_pool
+                    .voices
+                    .iter()
+                    .find(|voice| voice.active)
+                    .expect("the note triggers a voice");
+                assert_eq!(
+                    voice.zone_id,
+                    if velocity < 64 { 0 } else { 1 },
+                    "velocity {velocity} must still select its authored velocity zone"
+                );
+                assert_eq!(voice.velocity, velocity);
+
+                let rendered = render(&mut engine, 24);
+                let crossings = zero_crossings(&rendered);
+                if cc1 == 0 {
+                    assert!(
+                        crossings <= 24,
+                        "velocity {velocity} at CC1 0 must sound the attached lower layer, \
+                         got {crossings} zero crossings (440 Hz is about 56)"
+                    );
+                }
+                if cc1 == 127 {
+                    assert!(
+                        crossings >= 40,
+                        "velocity {velocity} at CC1 127 must reach the attached top layer, \
+                         got {crossings} zero crossings (110 Hz is about 14)"
+                    );
+                }
+                for (window, samples) in rendered.as_chunks::<480>().0.iter().enumerate() {
+                    let level = rms(samples);
+                    assert!(
+                        level > 1e-3,
+                        "velocity {velocity} at CC1 {cc1} fell silent in window {window} \
+                         (rms {level}); a held note must stay audible across the whole \
+                         CC1 range"
+                    );
+                }
+            }
+        }
+    }
+
+    /// CC1 moving on a held note must crossfade, not gate. Step through Glass
+    /// Canopy's whole CC1 timeline and require every window of the held note
+    /// to stay audible.
+    #[test]
+    fn cc1_steps_on_a_held_two_layer_note_never_drop_to_silence() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 28);
+        engine.note_on(60, 58);
+
+        for cc1 in [28, 52, 72, 94, 82, 38, 20, 127, 0, 72] {
+            settled_cc1(&mut engine, cc1);
+            let rendered = render(&mut engine, 24);
+            for (window, samples) in rendered.as_chunks::<480>().0.iter().enumerate() {
+                let level = rms(samples);
+                assert!(
+                    level > 1e-3,
+                    "the held note fell silent in window {window} after a CC1 step to \
+                     {cc1} (rms {level})"
+                );
+            }
+        }
+    }
+
+    /// Render `total` frames as `block`-sized `process_block` calls (the
+    /// unsegmented/native cadence).
+    fn render_frames_in_blocks(engine: &mut LevainEngine, total: usize, block: usize) {
+        let mut left = [0.0_f32; 1024];
+        let mut right = [0.0_f32; 1024];
+        let mut remaining = total;
+        while remaining > 0 {
+            let frames = block.min(remaining);
+            left[..frames].fill(0.0);
+            right[..frames].fill(0.0);
+            engine.process_block(&mut left[..frames], &mut right[..frames], &[]);
+            remaining -= frames;
+        }
+    }
+
+    #[test]
+    fn crossfade_time_preserves_settled_held_note_layers() {
+        for cc1 in [0, 127] {
+            let mut changed = two_velocity_layer_engine();
+            let mut control = two_velocity_layer_engine();
+            for engine in [&mut changed, &mut control] {
+                engine.set_param("expression_dynamic_crossfade_time", 0.1);
+                engine.handle_cc(1, cc1);
+                render_frames_in_blocks(engine, 48_000, 128);
+                engine.note_on(60, 32);
+                render(engine, 75);
+            }
+            let before = changed.expression.crossfader.current_cc1();
+            changed.set_param("expression_dynamic_crossfade_time", 0.2);
+            assert_eq!(changed.expression.crossfader.current_cc1(), before);
+            assert_eq!(
+                changed.expression.crossfader.cc1_target(),
+                control.expression.crossfader.cc1_target()
+            );
+            let actual = render(&mut changed, 75);
+            let expected = render(&mut control, 75);
+            assert_eq!(changed.active_voice_count(), 1);
+            assert!(rms(&actual) > 1e-3);
+            let error: f32 = actual
+                .iter()
+                .zip(&expected)
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0, f32::max);
+            assert!(
+                error < 1e-4,
+                "held layer changed at CC1 {cc1}: peak error {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn crossfade_time_preserves_inflight_target_and_uses_new_time_constant() {
+        for block in [64, 128, 512] {
+            for repeat in [false, true] {
+                let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+                engine.expression.crossfader.curve = CcCurve::Linear;
+                engine.handle_cc(1, 0);
+                render_frames_in_blocks(&mut engine, 48_000, block);
+                engine.handle_cc(1, 127);
+                render_frames_in_blocks(&mut engine, 4_800, block);
+                let before = engine.expression.crossfader.current_cc1();
+                assert!(before > 0.6 && before < 0.65, "initial step: {before}");
+                engine.set_param("expression_dynamic_crossfade_time", 0.2);
+                assert_eq!(engine.expression.crossfader.current_cc1(), before);
+                assert_eq!(engine.expression.crossfader.cc1_target(), 1.0);
+                assert!(matches!(
+                    engine.expression.crossfader.curve,
+                    CcCurve::Linear
+                ));
+                let mut remaining = 9_600;
+                while remaining > 0 {
+                    let frames = block.min(remaining);
+                    if repeat {
+                        engine.set_param("expression_dynamic_crossfade_time", 0.2);
+                    }
+                    render_frames_in_blocks(&mut engine, frames, block);
+                    remaining -= frames;
+                }
+                let expected = 1.0 - (1.0 - before) * (-1.0_f32).exp();
+                let actual = engine.expression.crossfader.current_cc1();
+                assert!(
+                    (actual - expected).abs() < 1e-4,
+                    "block {block}, repeat {repeat}: {actual} vs {expected}"
+                );
+            }
+        }
+    }
+
+    /// Drive a 512-frame timeline that steps CC1 and CC11 at `change_frame`,
+    /// in whole `quantum`-sized quanta through the segmented span API. The
+    /// target change lands at the span boundary inside the quantum that
+    /// contains `change_frame`.
+    fn mid_quantum_timeline_state(quantum: usize, change_frame: usize) -> (f32, f32) {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(1, 127);
+        engine.expression.crossfader.reset_cc1_step(0.0);
+        let mut left = [0.0_f32; 512];
+        let mut right = [0.0_f32; 512];
+        let mut at = 0usize;
+        while at < 512 {
+            assert!(engine.begin_render_quantum(quantum));
+            let end = at + quantum;
+            let split = if at < change_frame && change_frame < end {
+                change_frame
+            } else {
+                end
+            };
+            let first = split - at;
+            if first > 0 {
+                assert!(engine.process_render_span(&mut left[..first], &mut right[..first]));
+            }
+            if split == change_frame {
+                engine.handle_cc(1, 0);
+                engine.handle_cc(11, 0);
+                let rest = end - split;
+                if rest > 0 {
+                    assert!(engine.process_render_span(&mut left[..rest], &mut right[..rest]));
+                }
+            }
+            at = end;
+        }
+        (
+            engine.expression.crossfader.current_cc1(),
+            engine.expression.cc11_gain.current,
+        )
+    }
+
+    /// CC11 has a declared 0.02 s one-pole time constant. One tau after a
+    /// 127→0 step the gain is e^-1; 0.1 s (five tau) leaves e^-5. The old
+    /// once-per-quantum tick took 0.1 % per 128-frame quantum instead.
+    #[test]
+    fn cc11_expression_smoothing_follows_its_declared_seconds() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(11, 0);
+        render_frames_in_blocks(&mut engine, 960, 960);
+        let after_one_tau = engine.expression.cc11_gain.current;
+        assert!(
+            (after_one_tau - (-1.0_f32).exp()).abs() < 1e-4,
+            "after one 0.02 s tau the CC11 gain must be e^-1, got {after_one_tau}"
+        );
+
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(11, 0);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let after_five_taus = engine.expression.cc11_gain.current;
+        assert!(
+            (after_five_taus - (-5.0_f32).exp()).abs() < 1e-4,
+            "after 0.1 s (five 0.02 s taus) CC11 127→0 must be e^-5, got {after_five_taus}"
+        );
+    }
+
+    /// CC1 has a declared 0.1 s dynamic-crossfade time constant. One tau
+    /// after a step from the default 0.5 the smoothed position is 63.2 % of
+    /// the way to the S-curved target, and the equal-power layer weights
+    /// must follow that smoothed position.
+    #[test]
+    fn cc1_crossfade_smoothing_follows_its_declared_seconds() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.handle_cc(1, 127);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let cc1 = engine.expression.crossfader.current_cc1();
+        let expected = 0.5 + 0.5 * (1.0 - (-1.0_f32).exp());
+        assert!(
+            (cc1 - expected).abs() < 1e-3,
+            "after one 0.1 s tau CC1 must be 63.2 % of its step, expected {expected}, got {cc1}"
+        );
+        let (primary, secondary) =
+            crate::levain::expression::dynamic_layer_gains(cc1, 31.5 / 127.0, 95.5 / 127.0);
+        assert!(
+            (primary * primary + secondary * secondary - 1.0).abs() < 1e-4,
+            "the weights must stay equal-power: {primary}, {secondary}"
+        );
+        assert!(
+            (secondary - (cc1 * std::f32::consts::FRAC_PI_2).sin()).abs() < 1e-4,
+            "the higher layer's weight must follow the smoothed CC1: {secondary} at {cc1}"
+        );
+    }
+
+    /// The same elapsed time must leave the same smoother state whether it
+    /// was rendered as 64-, 128- or 512-frame blocks (or as those segmented
+    /// quantum sizes).
+    #[test]
+    fn smoother_state_is_the_same_for_64_128_and_512_frame_spans() {
+        fn state_after_blocks(block: usize) -> (f32, f32) {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(1, 127);
+            engine.handle_cc(11, 0);
+            render_frames_in_blocks(&mut engine, 4608, block);
+            (
+                engine.expression.crossfader.current_cc1(),
+                engine.expression.cc11_gain.current,
+            )
+        }
+        fn state_after_quanta(quantum: usize) -> (f32, f32) {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(1, 127);
+            engine.handle_cc(11, 0);
+            let mut left = [0.0_f32; 512];
+            let mut right = [0.0_f32; 512];
+            let mut rendered = 0usize;
+            while rendered < 4608 {
+                assert!(engine.begin_render_quantum(quantum));
+                assert!(engine.process_render_span(&mut left[..quantum], &mut right[..quantum]));
+                rendered += quantum;
+            }
+            (
+                engine.expression.crossfader.current_cc1(),
+                engine.expression.cc11_gain.current,
+            )
+        }
+
+        let expected_cc1 = 0.5 + 0.5 * (1.0 - (-(4608.0_f32) / 4800.0).exp());
+        let expected_cc11 = (-(4608.0_f32) / 960.0).exp();
+        let after_64 = state_after_blocks(64);
+        for span in [64usize, 128, 512] {
+            for (label, state) in [
+                ("process_block", state_after_blocks(span)),
+                ("segmented", state_after_quanta(span)),
+            ] {
+                assert!(
+                    (state.0 - after_64.0).abs() < 1e-4,
+                    "{label} {span}-frame spans: CC1 state {} differs from 64-frame spans {}",
+                    state.0,
+                    after_64.0
+                );
+                assert!(
+                    (state.1 - after_64.1).abs() < 1e-4,
+                    "{label} {span}-frame spans: CC11 state {} differs from 64-frame spans {}",
+                    state.1,
+                    after_64.1
+                );
+                assert!((state.0 - expected_cc1).abs() < 1e-3);
+                assert!((state.1 - expected_cc11).abs() < 1e-4);
+            }
+        }
+        assert!((after_64.0 - expected_cc1).abs() < 1e-3);
+        assert!((after_64.1 - expected_cc11).abs() < 1e-4);
+    }
+
+    /// A target change in the middle of a quantum advances from the state
+    /// the elapsed frames already reached: 100 frames toward the old target,
+    /// then 412 toward the new one. It must not replay the quantum from its
+    /// start, and it must give the same state at every quantum size. Frame
+    /// 100 is interior to 64-, 128-, 256- and 512-frame quanta, so every size
+    /// takes the mid-quantum anchor branch.
+    #[test]
+    fn mid_quantum_cc_changes_advance_over_elapsed_frames_once() {
+        let change_frame = 100usize;
+        let before = (-(change_frame as f32) / 4800.0).exp();
+        let after = (-((512 - change_frame) as f32) / 4800.0).exp();
+        let expected_cc1 = (1.0 - before) * after;
+        let expected_cc11 = (-((512 - change_frame) as f32) / 960.0).exp();
+
+        let state_512 = mid_quantum_timeline_state(512, change_frame);
+        assert!(
+            (state_512.0 - expected_cc1).abs() < 1e-4,
+            "mid-quantum CC1 step must continue from the elapsed state: expected \
+             {expected_cc1}, got {}",
+            state_512.0
+        );
+        assert!(
+            (state_512.1 - expected_cc11).abs() < 1e-4,
+            "mid-quantum CC11 step must continue from the elapsed state: expected \
+             {expected_cc11}, got {}",
+            state_512.1
+        );
+        for quantum in [64usize, 128, 256] {
+            let state = mid_quantum_timeline_state(quantum, change_frame);
+            assert!(
+                (state.0 - state_512.0).abs() < 1e-4,
+                "CC1 after the same mid-timeline change differs between {quantum}-frame and \
+                 512-frame quanta: {} vs {}",
+                state.0,
+                state_512.0
+            );
+            assert!(
+                (state.1 - state_512.1).abs() < 1e-4,
+                "CC11 after the same mid-timeline change differs between {quantum}-frame and \
+                 512-frame quanta: {} vs {}",
+                state.1,
+                state_512.1
+            );
+        }
+    }
+
+    /// Several target changes inside one quantum must telescope: the same
+    /// timeline driven as aligned `process_block` spans gives the same state.
+    #[test]
+    fn repeated_mid_quantum_cc_changes_keep_the_elapsed_time_state() {
+        let mut segmented = LevainEngine::new(SAMPLE_RATE, 8);
+        segmented.handle_cc(1, 127);
+        segmented.expression.crossfader.reset_cc1_step(0.0);
+        assert!(segmented.begin_render_quantum(512));
+        let mut left = [0.0_f32; 512];
+        let mut right = [0.0_f32; 512];
+        let mut rendered = 0usize;
+        for (span, cc1, cc11) in [
+            (100usize, None, None),
+            (100, Some(0), Some(0)),
+            (100, Some(127), Some(127)),
+            (100, Some(0), Some(0)),
+            (112, None, None),
+        ] {
+            if let Some(value) = cc1 {
+                segmented.handle_cc(1, value);
+            }
+            if let Some(value) = cc11 {
+                segmented.handle_cc(11, value);
+            }
+            assert!(segmented.process_render_span(
+                &mut left[rendered..rendered + span],
+                &mut right[rendered..rendered + span]
+            ));
+            rendered += span;
+        }
+        assert_eq!(rendered, 512);
+
+        let mut blocks = LevainEngine::new(SAMPLE_RATE, 8);
+        blocks.handle_cc(1, 127);
+        blocks.expression.crossfader.reset_cc1_step(0.0);
+        let mut offset = 0usize;
+        for (span, cc1, cc11) in [
+            (100usize, None, None),
+            (100, Some(0), Some(0)),
+            (100, Some(127), Some(127)),
+            (100, Some(0), Some(0)),
+            (112, None, None),
+        ] {
+            if let Some(value) = cc1 {
+                blocks.handle_cc(1, value);
+            }
+            if let Some(value) = cc11 {
+                blocks.handle_cc(11, value);
+            }
+            blocks.process_block(
+                &mut left[offset..offset + span],
+                &mut right[offset..offset + span],
+                &[],
+            );
+            offset += span;
+        }
+        assert_eq!(offset, 512);
+
+        let segmented_state = (
+            segmented.expression.crossfader.current_cc1(),
+            segmented.expression.cc11_gain.current,
+        );
+        let block_state = (
+            blocks.expression.crossfader.current_cc1(),
+            blocks.expression.cc11_gain.current,
+        );
+        assert!(
+            (segmented_state.0 - block_state.0).abs() < 1e-4,
+            "three CC1 changes in one 512 quantum must telescope to the aligned-block state:              {} vs {}",
+            segmented_state.0,
+            block_state.0
+        );
+        assert!(
+            (segmented_state.1 - block_state.1).abs() < 1e-4,
+            "three CC11 changes in one 512 quantum must telescope to the aligned-block state:              {} vs {}",
+            segmented_state.1,
+            block_state.1
+        );
+    }
+
+    /// Matches the #8250 contract: unrelated event spans add no smoothing
+    /// step and repeating the same CC11 value is not an extra change. The
+    /// quantum still advances its whole 128 frames (tau 0.02 s → e^-128/960).
+    #[test]
+    fn unrelated_spans_and_identical_cc_repeats_add_no_smoothing_step() {
+        fn state_after(spans: &[(usize, bool)]) -> f32 {
+            let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+            engine.handle_cc(11, 0);
+            assert!(engine.begin_render_quantum(128));
+            let mut left = [0.0_f32; 128];
+            let mut right = [0.0_f32; 128];
+            for &(span, repeat) in spans {
+                if repeat {
+                    engine.handle_cc(11, 0);
+                }
+                assert!(engine.process_render_span(&mut left[..span], &mut right[..span]));
+            }
+            engine.expression.cc11_gain.current
+        }
+
+        let expected = (-(128.0_f32) / 960.0).exp();
+        let whole = state_after(&[(128, false)]);
+        let split = state_after(&[(1, false), (63, false), (63, false), (1, false)]);
+        let repeated = state_after(&[(71, false), (36, true), (21, false)]);
+        assert!(
+            (whole - expected).abs() < 1e-4,
+            "one 128-frame quantum advances the 0.02 s tau by its frames: expected              {expected}, got {whole}"
+        );
+        assert!(
+            (split - whole).abs() < 1e-4,
+            "unrelated spans must not change the CC11 state: {split} vs {whole}"
+        );
+        assert!(
+            (repeated - whole).abs() < 1e-4,
+            "an identical CC11 repeat must not add a smoothing step: {repeated} vs {whole}"
+        );
+    }
+
+    /// The faster smoothing must still drive the #8756 equal-power layer
+    /// blend: a CC1 0→127 step on a held soft note moves its tone from the
+    /// 110 Hz primary layer toward its attached 440 Hz layer at the declared
+    /// 0.1 s rate.
+    #[test]
+    fn cc1_smoothing_step_still_drives_the_equal_power_layer_blend() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 0);
+        engine.note_on(60, 58);
+        engine.handle_cc(1, 127);
+        render_frames_in_blocks(&mut engine, 4800, 128);
+        let current = engine.expression.crossfader.current_cc1();
+        let (_, high_weight) =
+            crate::levain::expression::dynamic_layer_gains(current, 31.5 / 127.0, 95.5 / 127.0);
+        assert!(
+            (high_weight - (current * std::f32::consts::FRAC_PI_2).sin()).abs() < 1e-4,
+            "the attached higher layer's weight must follow the smoothed CC1 {current}, \
+             got {high_weight}"
+        );
+
+        let blended = render(&mut engine, 30);
+        let low = tone_amplitude(&blended, 110.0);
+        let high = tone_amplitude(&blended, 440.0);
+        assert!(
+            high > 1.5 * low,
+            "after the 0.1 s step the higher layer must carry the blend, got 110 Hz {low} \
+             and 440 Hz {high}"
+        );
+    }
+
+    /// A held note at an interior CC1 must carry both attached layer streams.
+    /// A switch at the midpoint (all of one layer, none of the other) would
+    /// keep the endpoints and every RMS check above green.
+    #[test]
+    fn cc1_midpoint_blends_both_velocity_layers_at_the_engine_output() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 32);
+        let rendered = render(&mut engine, 50);
+        let window = &rendered[1600..];
+        let low = tone_amplitude(window, 110.0);
+        let high = tone_amplitude(window, 440.0);
+        assert!(
+            low > 0.02 && high > 0.02,
+            "CC1 64 must blend both attached layers, got 110 Hz {low} and 440 Hz {high}"
+        );
+        assert!(
+            low.min(high) > 0.25 * low.max(high),
+            "CC1 64 must blend both layers by an equal-power curve, not switch: \
+             110 Hz {low}, 440 Hz {high}"
+        );
+    }
+
+    /// Clarinet sustain authors 0-41 / 42-84 / 85-127 layers. A velocity-20
+    /// note's pair is the 0-41 layer it selected and the 42-84 neighbour; the
+    /// 85-127 layer is not attached. CC1 must blend the pair across its whole
+    /// range without muting the velocity-selected layer at the default CC1.
+    #[test]
+    fn cc1_blends_uneven_three_layer_boundaries_and_keeps_velocity_content() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 41 }),
+            (440.0, VelRange { lo: 42, hi: 84 }),
+            (880.0, VelRange { lo: 85, hi: 127 }),
+        ];
+
+        let mut soft = velocity_layered_engine(&layers);
+        settled_cc1(&mut soft, 64);
+        soft.note_on(60, 20);
+        let rendered = render(&mut soft, 50);
+        let window = &rendered[1600..];
+        let low = tone_amplitude(window, 110.0);
+        let mid = tone_amplitude(window, 440.0);
+        let top = tone_amplitude(window, 880.0);
+        assert!(
+            low > 0.02 && mid > 0.02,
+            "a velocity-20 clarinet note at CC1 64 must blend the 0-41 layer it \
+             selected with its 42-84 neighbour: 110 Hz {low}, 440 Hz {mid}"
+        );
+        assert!(
+            top < low.min(mid),
+            "the unattached 85-127 layer must not sound: 880 Hz {top}"
+        );
+
+        let mut middle_high = velocity_layered_engine(&layers);
+        settled_cc1(&mut middle_high, 127);
+        middle_high.note_on(60, 60);
+        let rendered = render(&mut middle_high, 50);
+        let window = &rendered[1600..];
+        let mid = tone_amplitude(window, 440.0);
+        let top = tone_amplitude(window, 880.0);
+        assert!(
+            top > 0.02 && top > 4.0 * mid,
+            "a velocity-60 note at CC1 127 must reach the 85-127 top layer \
+             across the uneven 84/85 boundary: 440 Hz {mid}, 880 Hz {top}"
+        );
+    }
+
+    /// Horn sustain authors 0-31 / 32-63 / 64-94 / 95-127 layers. A
+    /// velocity-100 note attaches its 95-127 primary and the 64-94 neighbour;
+    /// CC1 64 must blend both, not leave the note clamped to one layer.
+    #[test]
+    fn cc1_blends_uneven_four_layer_boundaries() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 31 }),
+            (440.0, VelRange { lo: 32, hi: 63 }),
+            (880.0, VelRange { lo: 64, hi: 94 }),
+            (1320.0, VelRange { lo: 95, hi: 127 }),
+        ];
+        let mut loud = velocity_layered_engine(&layers);
+        settled_cc1(&mut loud, 64);
+        loud.note_on(60, 100);
+        let rendered = render(&mut loud, 50);
+        let window = &rendered[1600..];
+        let third = tone_amplitude(window, 880.0);
+        let fourth = tone_amplitude(window, 1320.0);
+        assert!(
+            third > 0.02 && fourth > 0.02,
+            "a velocity-100 horn note at CC1 64 must blend its 95-127 layer with \
+             the 64-94 neighbour, not stay clamped on one: 880 Hz {third}, \
+             1320 Hz {fourth}"
+        );
+        assert!(
+            third.min(fourth) > 0.25 * third.max(fourth),
+            "CC1 64 must blend the 64-94 and 95-127 layers equally: \
+             880 Hz {third}, 1320 Hz {fourth}"
+        );
+    }
+
+    /// Shipped oboe staccato keys can author only 0-41 and 85-127 (the middle
+    /// layer is absent). The adjacency search must cross that hole: a soft
+    /// note reaches the higher layer at CC1 127 and a loud note the lower one
+    /// at CC1 0.
+    #[test]
+    fn cc1_layer_adjacency_crosses_an_unauthored_velocity_hole() {
+        let layers = [
+            (110.0, VelRange { lo: 0, hi: 41 }),
+            (440.0, VelRange { lo: 85, hi: 127 }),
+        ];
+
+        let mut soft = velocity_layered_engine(&layers);
+        settled_cc1(&mut soft, 127);
+        soft.note_on(60, 32);
+        let soft_crossings = zero_crossings(&render(&mut soft, 24));
+        assert!(
+            soft_crossings >= 40,
+            "a velocity-32 note must still reach the authored 85-127 layer across \
+             the missing 42-84 hole at CC1 127, got {soft_crossings} crossings"
+        );
+
+        let mut loud = velocity_layered_engine(&layers);
+        settled_cc1(&mut loud, 0);
+        loud.note_on(60, 100);
+        let loud_crossings = zero_crossings(&render(&mut loud, 24));
+        assert!(
+            loud_crossings <= 24,
+            "a velocity-100 note must reach the authored 0-41 layer across the \
+             hole at CC1 0, got {loud_crossings} crossings"
         );
     }
 
@@ -2949,6 +4098,547 @@ mod tests {
                 .find_adjacent_layer_zones(0, 60, &primary, 32)
                 .is_none());
         }
+    }
+
+    /// A layered bank whose takes can differ in mic, key range and recording
+    /// length. Humanization is off so the recording positions are exact.
+    fn layered_engine(mics: usize, takes: &[(u8, f32, VelRange, KeyRange, u32)]) -> LevainEngine {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("humanize", 0.0);
+        for (zone_id, &(mic, frequency, velocity, keys, frames)) in takes.iter().enumerate() {
+            let data: Vec<f32> = (0..frames)
+                .map(|frame| (std::f32::consts::TAU * frequency * frame as f32 / SAMPLE_RATE).sin())
+                .collect();
+            let sample_id = engine
+                .add_sample(data, frames, 1, SAMPLE_RATE)
+                .expect("test sample should fit the bank");
+            let mut zone = wide_zone(zone_id as u32, sample_id, velocity, false);
+            zone.mic = mic;
+            zone.key = keys;
+            zone.sample.end = frames;
+            zone.sample.loop_end = frames;
+            engine.add_zone(zone);
+        }
+        engine
+            .build_zone_map(1, mics)
+            .expect("zone map should build");
+        engine
+    }
+
+    /// #8745 — a synthetic legato glide reuses the sounding voice for the
+    /// incoming note. Its CC1-adjacent layer must be re-derived for that same
+    /// note and begun at the glide's elapsed recording time: keeping the
+    /// outgoing note's layer leaves its old pitch sounding, and restarting the
+    /// incoming layer from frame zero adds a raw attack.
+    #[test]
+    fn synthetic_glide_retargets_the_cc1_dynamic_layer_to_the_incoming_note() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        assert_eq!(engine.active_voice_count(), 1);
+        let before = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 60)
+            .expect("the held note sounds");
+        let envelope_before = before.amp_env.current_level();
+        let age_before = before.age;
+
+        // 72 is four blocks after 60, inside the fast legato window, and is an
+        // octave above it: both authored layers transpose by exactly two.
+        engine.note_on(72, 58);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            1,
+            "the glide reuses the held voice instead of adding an attack"
+        );
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert_eq!(voice.note, 72);
+        assert_eq!(
+            voice.zone_id, 0,
+            "the incoming velocity still selects the lower primary layer"
+        );
+        assert!(
+            voice.layer_active,
+            "the incoming note has an adjacent upper layer"
+        );
+        assert!(voice.layer_secondary[0].active);
+        assert_eq!(
+            voice.layer_secondary[0].sample_id, 1,
+            "the attached stream is the incoming note's adjacent upper zone"
+        );
+        let octave = 2.0_f64;
+        assert!(
+            (voice.playback[0].base_speed - octave).abs() < 1e-9
+                && (voice.layer_secondary[0].base_speed - octave).abs() < 1e-9,
+            "both streams must transpose to note 72: primary {} layer {}",
+            voice.playback[0].base_speed,
+            voice.layer_secondary[0].base_speed
+        );
+        assert!(
+            (voice.playback[0].position - 512.0).abs() < 1.0,
+            "the incoming primary seeks to the outgoing elapsed time: {}",
+            voice.playback[0].position
+        );
+        assert!(
+            (voice.layer_secondary[0].position - voice.playback[0].position).abs() < 1.0,
+            "the layer follows the same elapsed recording time rather than restarting: \
+             layer {} primary {}",
+            voice.layer_secondary[0].position,
+            voice.playback[0].position
+        );
+        assert!(voice.layer_secondary[0].position > 1.0);
+        assert_eq!(
+            voice.amp_env.current_level(),
+            envelope_before,
+            "the glide must not restart the held voice's envelope"
+        );
+        assert!(voice.age >= age_before);
+
+        // Let the fast 0.03 s glide finish before measuring the sustain.
+        render(&mut engine, 20);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let primary = tone_amplitude(window, 220.0);
+        let layer = tone_amplitude(window, 880.0);
+        let stale = tone_amplitude(window, 440.0);
+        assert!(
+            primary > 0.02 && layer > 0.02,
+            "both incoming streams must sound at CC1 64: 220 Hz {primary}, 880 Hz {layer}"
+        );
+        assert!(
+            layer > 4.0 * stale,
+            "the incoming upper layer must replace the old-note layer at 440 Hz: \
+             880 Hz {layer}, 440 Hz {stale}"
+        );
+    }
+
+    /// #8745 — the reattached layer is sought by elapsed time through its own
+    /// decoded rate, not by copying the primary's frame position: this upper
+    /// layer is decoded at 24 kHz against the 48 kHz lower primary.
+    #[test]
+    fn synthetic_glide_seeks_the_reattached_layer_through_its_decoded_rate() {
+        let mut engine = LevainEngine::new(SAMPLE_RATE, 8);
+        engine.set_param("humanize", 0.0);
+        let low_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 110.0 * frame as f32 / SAMPLE_RATE).sin())
+            .collect();
+        let low_id = engine
+            .add_sample(low_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("test sample should fit the bank");
+        let high_rate = 24_000.0_f32;
+        let high_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 660.0 * frame as f32 / high_rate).sin())
+            .collect();
+        let high_id = engine
+            .add_sample(high_data, SAMPLE_FRAMES, 1, high_rate)
+            .expect("test sample should fit the bank");
+        engine.add_zone(wide_zone(0, low_id, VelRange { lo: 0, hi: 63 }, false));
+        engine.add_zone(wide_zone(1, high_id, VelRange { lo: 64, hi: 127 }, false));
+        engine.build_zone_map(1, 1).expect("zone map should build");
+
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert_eq!(voice.layer_secondary[0].sample_id, high_id);
+        assert!(voice.layer_secondary[0].active);
+        let elapsed_secs = (voice.playback[0].position - f64::from(voice.playback[0].start))
+            / f64::from(SAMPLE_RATE);
+        let expected_layer_position =
+            f64::from(voice.layer_secondary[0].start) + elapsed_secs * f64::from(high_rate);
+        assert!(
+            (voice.layer_secondary[0].position - expected_layer_position).abs() < 1.0,
+            "the layer must convert elapsed time through its 24 kHz rate: expected \
+             {expected_layer_position}, got {}",
+            voice.layer_secondary[0].position
+        );
+        assert!(
+            (voice.layer_secondary[0].position - 256.0).abs() < 1.0,
+            "the 512-frame 48 kHz elapsed time is 256 frames at 24 kHz, got {}",
+            voice.layer_secondary[0].position
+        );
+        assert!(
+            (voice.layer_secondary[0].base_speed - 1.0).abs() < 1e-9,
+            "the 24 kHz layer at note 72 has base speed 1: {}",
+            voice.layer_secondary[0].base_speed
+        );
+
+        render(&mut engine, 20);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        // 660 Hz recorded at 24 kHz plays 1320 Hz at note 72 (base speed 1,
+        // output rate 48 kHz), and the old note's layer was 660 Hz.
+        let incoming_layer = tone_amplitude(window, 1320.0);
+        let stale = tone_amplitude(window, 660.0);
+        assert!(
+            incoming_layer > 0.02,
+            "the reattached 24 kHz layer must sound at its incoming 1320 Hz: {incoming_layer}"
+        );
+        assert!(
+            incoming_layer > 4.0 * stale,
+            "the old-note 660 Hz layer must not survive: 1320 Hz {incoming_layer}, \
+             660 Hz {stale}"
+        );
+    }
+
+    /// #8745 — an incoming note at a different velocity changes which authored
+    /// layer is primary and which is the CC1-adjacent secondary. The glide
+    /// must re-derive that pair, including the centres that order the two
+    /// streams on the CC1 axis.
+    #[test]
+    fn synthetic_glide_rebuilds_the_layer_pair_for_the_incoming_velocity() {
+        let mut engine = two_velocity_layer_engine();
+        settled_cc1(&mut engine, 127);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 100);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert_eq!(voice.note, 72);
+        assert_eq!(
+            voice.zone_id, 1,
+            "velocity 100 selects the authored upper layer as the primary"
+        );
+        assert!(voice.layer_active);
+        assert_eq!(
+            voice.layer_secondary[0].sample_id, 0,
+            "the adjacent layer is now the lower 0-63 zone"
+        );
+
+        render(&mut engine, 20);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let incoming_primary = tone_amplitude(window, 880.0);
+        let stale = tone_amplitude(window, 440.0);
+        assert!(
+            incoming_primary > 0.02,
+            "at CC1 127 the new primary upper layer (880 Hz) must sound: {incoming_primary}"
+        );
+        assert!(
+            incoming_primary > 4.0 * stale,
+            "the old pair's 440 Hz layer must not survive: 880 Hz {incoming_primary}, \
+             440 Hz {stale}"
+        );
+
+        // At the other end of CC1 the newly attached lower layer must lead.
+        settled_cc1(&mut engine, 0);
+        render(&mut engine, 4);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let adjacent = tone_amplitude(window, 220.0);
+        let incoming_primary = tone_amplitude(window, 880.0);
+        assert!(
+            adjacent > 0.02 && adjacent > 4.0 * incoming_primary,
+            "at CC1 0 the new adjacent lower layer (220 Hz) must lead: \
+             220 Hz {adjacent}, 880 Hz {incoming_primary}"
+        );
+    }
+
+    /// #8745 — a glide into a different velocity pair swaps which authored
+    /// layer is primary. Both old streams (primary and CC1-adjacent layer,
+    /// with their old weights) must fade together into both incoming streams,
+    /// not just the former primary. Check the boundary sample step at both
+    /// CC1 endpoints against the previous block's largest adjacent step;
+    /// the same-velocity glide is the continuity control.
+    #[test]
+    fn synthetic_glide_keeps_a_velocity_pair_change_sample_continuous() {
+        fn max_adjacent_step(samples: &[f32]) -> f32 {
+            samples
+                .windows(2)
+                .map(|pair| (pair[1] - pair[0]).abs())
+                .fold(0.0, f32::max)
+        }
+
+        for (cc1, incoming_velocity) in [(64_u8, 100_u8), (127, 100), (64, 58), (127, 58)] {
+            let mut engine = two_velocity_layer_engine();
+            settled_cc1(&mut engine, cc1);
+            engine.note_on(60, 58);
+            let before = render(&mut engine, 4);
+            let previous_step = max_adjacent_step(&before[before.len() - 128..]);
+            assert!(
+                previous_step > 0.001,
+                "CC1 {cc1} fixture must sound a measurable waveform before the glide"
+            );
+            let before_last = *before.last().expect("four blocks were rendered");
+
+            engine.note_on(72, incoming_velocity);
+            let after = render(&mut engine, 1);
+            let boundary_step = (after[0] - before_last).abs();
+            let voice = engine
+                .voice_pool
+                .voices
+                .iter()
+                .find(|voice| voice.active && voice.held)
+                .expect("the gliding voice is held");
+            assert_eq!(
+                voice.zone_id,
+                u32::from(incoming_velocity >= 64),
+                "velocity {incoming_velocity} must select the matching authored primary"
+            );
+            assert!(
+                boundary_step <= 2.0 * previous_step,
+                "CC1 {cc1} velocity 58->{incoming_velocity}: the glide's first sample \
+                 jumped {boundary_step} against the previous block's max adjacent \
+                 step {previous_step}"
+            );
+        }
+    }
+
+    /// #8745 — a glide into a note whose zone has no adjacent authored layer
+    /// must drop the outgoing note's layer instead of leaving it active with
+    /// the old pitch under the new note.
+    #[test]
+    fn synthetic_glide_clears_the_layer_when_the_incoming_note_has_none() {
+        let keys_a = KeyRange { lo: 0, hi: 63 };
+        let keys_b = KeyRange { lo: 64, hi: 127 };
+        let mut engine = layered_engine(
+            1,
+            &[
+                (0, 110.0, VelRange { lo: 0, hi: 63 }, keys_a, SAMPLE_FRAMES),
+                (
+                    0,
+                    440.0,
+                    VelRange { lo: 64, hi: 127 },
+                    keys_a,
+                    SAMPLE_FRAMES,
+                ),
+                (0, 660.0, VelRange { lo: 0, hi: 127 }, keys_b, SAMPLE_FRAMES),
+            ],
+        );
+        settled_cc1(&mut engine, 127);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert_eq!(voice.note, 72);
+        assert!(
+            !voice.layer_active,
+            "the incoming note has no adjacent layer, so layer_active must clear"
+        );
+        assert!(
+            voice.layer_secondary.iter().all(|layer| !layer.active),
+            "no old layer playback may stay active when the incoming note has no adjacent zone"
+        );
+
+        render(&mut engine, 20);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let incoming_primary = tone_amplitude(window, 1320.0);
+        let stale = tone_amplitude(window, 440.0);
+        assert!(
+            incoming_primary > 0.02,
+            "the incoming note's own 660 Hz zone at note 72 (1320 Hz) must sound: \
+             {incoming_primary}"
+        );
+        assert!(
+            incoming_primary > 4.0 * stale,
+            "the outgoing note's 440 Hz layer must not sound after the glide: \
+             1320 Hz {incoming_primary}, 440 Hz {stale}"
+        );
+    }
+
+    /// #8745 — every loaded mic position carries its own adjacent zone, so a
+    /// glide must re-derive and re-pitch the layer on all of them, not only
+    /// the lead position.
+    #[test]
+    fn synthetic_glide_retargets_the_dynamic_layer_on_every_mic() {
+        let wide = KeyRange { lo: 0, hi: 127 };
+        let low = VelRange { lo: 0, hi: 63 };
+        let high = VelRange { lo: 64, hi: 127 };
+        let mut engine = layered_engine(
+            2,
+            &[
+                (0, 110.0, low, wide, SAMPLE_FRAMES),
+                (0, 330.0, high, wide, SAMPLE_FRAMES),
+                (1, 550.0, low, wide, SAMPLE_FRAMES),
+                (1, 770.0, high, wide, SAMPLE_FRAMES),
+            ],
+        );
+        engine.set_param("mic_0_pan", -1.0);
+        engine.set_param("mic_1_pan", 1.0);
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held)
+            .expect("the gliding voice is held");
+        assert!(voice.layer_active);
+        for mic in 0..2 {
+            assert!(
+                voice.layer_secondary[mic].active,
+                "mic {mic} must keep an adjacent layer attached"
+            );
+            assert!(
+                (voice.layer_secondary[mic].base_speed - 2.0).abs() < 1e-9,
+                "mic {mic} layer must transpose an octave: {}",
+                voice.layer_secondary[mic].base_speed
+            );
+            assert!(
+                (voice.layer_secondary[mic].position - voice.playback[mic].position).abs() < 1.0,
+                "mic {mic} layer must share the incoming primary's elapsed recording time: \
+                 layer {} primary {}",
+                voice.layer_secondary[mic].position,
+                voice.playback[mic].position
+            );
+        }
+        assert_eq!(voice.layer_secondary[0].sample_id, 1);
+        assert_eq!(voice.layer_secondary[1].sample_id, 3);
+
+        render(&mut engine, 20);
+        let (left, right) = render_stereo(&mut engine, 40);
+        let left_layer = tone_amplitude(&left[..4800], 660.0);
+        let left_stale = tone_amplitude(&left[..4800], 330.0);
+        let right_layer = tone_amplitude(&right[..4800], 1540.0);
+        let right_stale = tone_amplitude(&right[..4800], 770.0);
+        assert!(
+            left_layer > 4.0 * left_stale,
+            "mic 0's incoming 660 Hz layer must replace its old 330 Hz layer: \
+             660 Hz {left_layer}, 330 Hz {left_stale}"
+        );
+        assert!(
+            right_layer > 4.0 * right_stale,
+            "mic 1's incoming 1540 Hz layer must replace its old 770 Hz layer: \
+             1540 Hz {right_layer}, 770 Hz {right_stale}"
+        );
+    }
+
+    /// #8745 — `trigger()` clears the dynamic layer, so a recorded true-legato
+    /// transition into a layered note must re-attach the incoming note's
+    /// adjacent layer after the transition setup.
+    #[test]
+    fn true_legato_transition_reattaches_the_incoming_dynamic_layer() {
+        let mut engine = two_velocity_layer_engine();
+        let transition_data: Vec<f32> = (0..SAMPLE_FRAMES)
+            .map(|frame| (std::f32::consts::TAU * 2000.0 * frame as f32 / SAMPLE_RATE).sin())
+            .collect();
+        let transition_sample = engine
+            .add_sample(transition_data, SAMPLE_FRAMES, 1, SAMPLE_RATE)
+            .expect("transition sample should fit the bank");
+        engine.add_legato_transition(LegatoTransition {
+            interval: 12,
+            transition_type: TransitionType::Portamento,
+            dynamic: Dynamic::FF,
+            sample_id: transition_sample,
+            crossfade_out_ms: 0.0,
+        });
+        settled_cc1(&mut engine, 127);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        let voice = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 72)
+            .expect("the true-transition note was triggered");
+        assert_eq!(
+            voice.crossfade_playback[0].sample_id, transition_sample,
+            "the looked-up transition sample must be the active hand-over stream"
+        );
+        assert!(
+            voice.layer_active,
+            "a true-legato note must re-attach its incoming adjacent layer after trigger"
+        );
+        assert!(voice.layer_secondary[0].active);
+        assert_eq!(voice.layer_secondary[0].sample_id, 1);
+        assert!(
+            (voice.layer_secondary[0].base_speed - 2.0).abs() < 1e-9,
+            "the re-attached layer must transpose to note 72: {}",
+            voice.layer_secondary[0].base_speed
+        );
+
+        // The 0.04 s transition hand-over and the departing voice's 0.2 s
+        // release are over before the sustain is measured.
+        render(&mut engine, 100);
+        let rendered = render(&mut engine, 40);
+        let window = &rendered[..4800];
+        let incoming_layer = tone_amplitude(window, 880.0);
+        let incoming_primary = tone_amplitude(window, 220.0);
+        let stale = tone_amplitude(window, 440.0);
+        assert!(
+            incoming_layer > 0.02,
+            "the true-legato note's re-attached 880 Hz layer must sound: {incoming_layer}"
+        );
+        assert!(
+            incoming_layer > 4.0 * incoming_primary && incoming_layer > 4.0 * stale,
+            "at CC1 127 the re-attached upper layer must lead the incoming primary \
+             and the old tone: 880 Hz {incoming_layer}, 220 Hz {incoming_primary}, \
+             440 Hz {stale}"
+        );
+    }
+
+    /// #8745 — the normal (non-legato) overlapping note remains a fresh
+    /// trigger: its adjacent layer starts at the zone's own recording start,
+    /// not at a glided elapsed position, and the outgoing note stays held.
+    #[test]
+    fn non_legato_overlap_still_gets_a_fresh_layer_attack() {
+        let mut engine = two_velocity_layer_engine();
+        engine.set_param("legato_enabled", 0.0);
+        settled_cc1(&mut engine, 64);
+        engine.note_on(60, 58);
+        render(&mut engine, 4);
+        engine.note_on(72, 58);
+
+        assert_eq!(
+            engine.active_voice_count(),
+            2,
+            "a non-legato overlap allocates a fresh incoming voice"
+        );
+        let fresh = engine
+            .voice_pool
+            .voices
+            .iter()
+            .find(|voice| voice.active && voice.held && voice.note == 72)
+            .expect("the non-legato note was triggered");
+        assert!(fresh.layer_active);
+        assert_eq!(fresh.zone_id, 0);
+        assert_eq!(fresh.layer_secondary[0].sample_id, 1);
+        assert!(
+            fresh.layer_secondary[0].position < 1e-9,
+            "a fresh non-legato note begins its layer at the zone start, got {}",
+            fresh.layer_secondary[0].position
+        );
+        assert!(
+            engine
+                .voice_pool
+                .voices
+                .iter()
+                .any(|voice| voice.active && voice.held && voice.note == 60),
+            "the outgoing non-legato note remains held in its own voice"
+        );
     }
 
     /// F7 — a true-legato transition triggered the sustain zone and then

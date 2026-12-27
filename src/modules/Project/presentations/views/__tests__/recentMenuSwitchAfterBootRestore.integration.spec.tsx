@@ -129,6 +129,7 @@ vi.mock('../../../useCases/projectPersistence/fileIO/pickAndImportProjectFile', 
 }));
 vi.mock('#/modules/WorkspaceShell/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/WorkspaceShell/useCases')>()),
+    openAllProjectsDialog: vi.fn(),
     openExportDialog: vi.fn(),
 }));
 

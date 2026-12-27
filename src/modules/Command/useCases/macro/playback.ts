@@ -1,7 +1,7 @@
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
-import { AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { AppActionCommittedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { macroGeneratedIdByActionType, noGeneratedId } from '../../models/MacroGeneratedId';
 import {
     type MacroReplayCreate,
@@ -20,8 +20,11 @@ import { generateGroupId } from '../generateGroupId';
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 
+import { captureMacroUndoSnapshot } from './captureMacroUndoSnapshot';
+import { formatMacroStepRefusal } from './formatMacroStepRefusal';
 import { lowerSourceMacroAction } from './lowerSourceMacroAction';
 import { macroCoreReads } from './macroCoreReads';
+import { rollbackMacroAppliedSteps } from './rollbackMacroAppliedSteps';
 import { replayTempoMapMacroAction } from './tempoMapMacroReplay';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -206,12 +209,43 @@ export async function playMacro(macroId: string): Promise<void> {
         sectionIds: new Map(),
         trackAlternativeIds: new Map(),
         scratchPadSectionIds: new Map(),
+        clipIds: new Map(),
     };
 
-    for (const action of macro.actions) {
-        // The preceding step records history after its product transaction.
-        // Settle that pending truth before the next owner captures its source.
-        flushAutomergeStorageWrites();
-        await executeMacroAction(action, replayIdMappings, { groupId, groupLabel });
+    const undoSnapshot = captureMacroUndoSnapshot();
+
+    for (const [stepIndex, action] of macro.actions.entries()) {
+        try {
+            // The preceding step records history after its product transaction.
+            // Settle that pending truth before the next owner captures its source.
+            flushAutomergeStorageWrites();
+            await executeMacroAction(action, replayIdMappings, { groupId, groupLabel });
+        } catch (error) {
+            const rollbackFailure = await rollbackMacroAppliedSteps(undoSnapshot);
+            if (error instanceof AppActionConflictError) {
+                // Intentionally collapse conflict subclasses so executeUserAppAction surfaces the step refusal instead of dropping reason on AppActionBlockedError.
+                throw new AppActionConflictError(
+                    'playMacro',
+                    formatMacroStepRefusal({
+                        action,
+                        stepIndex,
+                        totalSteps: macro.actions.length,
+                        error,
+                        rollbackFailure,
+                    })
+                );
+            }
+            if (rollbackFailure !== null) {
+                const detail = error instanceof Error ? error.message : String(error);
+                const wrapped = new Error(`${detail}; could not roll back earlier steps (${rollbackFailure})`, {
+                    cause: error,
+                });
+                if (error instanceof AppActionCommittedError) {
+                    throw new AppActionCommittedError('playMacro', wrapped);
+                }
+                throw wrapped;
+            }
+            throw error;
+        }
     }
 }

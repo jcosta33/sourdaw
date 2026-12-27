@@ -71,7 +71,9 @@ vi.mock('../startPlayback', () => ({
         playheadClockRef.audioTimeSeconds = mocks.audioClock.currentTime;
     },
 }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 const TRACK_ID = 'track-audio';

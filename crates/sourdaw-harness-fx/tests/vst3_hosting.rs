@@ -647,8 +647,38 @@ fn a_requested_stop_after_a_refused_start_is_not_out_of_service() {
     assert_eq!(wrapper.take_service_change(), None);
 }
 
-/// A refusal after a recovery is a new episode: it wakes the service visit and
-/// is published out of service again, once.
+/// Repeated refused blocks within one episode wake the service visit only once,
+/// even after the first block's hint and change have been consumed.
+#[test]
+fn repeated_refused_blocks_within_one_episode_raise_the_service_hint_once() {
+    let _hint = refusal_hint_guard();
+    let plugin = InstalledPlugin::create("vst3-repeated-refusal-service");
+    let mut wrapper = plugin.vst3_class(&VST3_START_REFUSED_CLASS_ID, ProcessMode::Realtime);
+    let (left, right) = distinct_pair();
+
+    process(&mut wrapper, &left, &right);
+    assert!(
+        take_pending_service_change_signal(),
+        "the first refused block raises the service hint"
+    );
+    assert!(matches!(
+        wrapper.take_service_change(),
+        Some(ServiceChange::OutOfService { .. })
+    ));
+
+    process(&mut wrapper, &left, &right);
+    assert!(
+        !take_pending_service_change_signal(),
+        "a repeated refused block in the same episode does not raise the service hint again"
+    );
+    assert_eq!(wrapper.take_service_change(), None);
+}
+
+/// A refusal after a recovery without a host stop (via latency reactivation,
+/// which requests a fresh start without clearing `start_refusal_signalled`)
+/// wakes the service visit and publishes out of service again. The
+/// repeated-block hint check lives in
+/// `repeated_refused_blocks_within_one_episode_raise_the_service_hint_once`.
 #[test]
 fn a_second_refusal_after_a_recovery_is_published_once_more() {
     let _hint = refusal_hint_guard();
@@ -664,20 +694,24 @@ fn a_second_refusal_after_a_recovery_is_published_once_more() {
     ));
 
     process(&mut wrapper, &left, &right);
+    assert!(take_pending_service_change_signal());
     assert_eq!(
         wrapper.take_service_change(),
         Some(ServiceChange::BackInService)
     );
-    take_pending_service_change_signal();
 
-    wrapper.processing_gate().request_stop();
-    process(&mut wrapper, &left, &right);
-    wrapper.processing_gate().request_start();
+    wrapper
+        .reactivate_for_latency()
+        .expect("reactivation should succeed");
+    assert!(
+        !take_pending_service_change_signal(),
+        "reactivation without a host stop block does not raise the service hint"
+    );
     process(&mut wrapper, &left, &right);
 
     assert!(
         take_pending_service_change_signal(),
-        "a refusal after a recovery wakes the service visit again"
+        "a refusal after a no-stop recovery wakes the service visit again"
     );
     assert!(matches!(
         wrapper.take_service_change(),

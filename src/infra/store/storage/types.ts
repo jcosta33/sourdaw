@@ -1,3 +1,5 @@
+import type { CrdtSlotPresence } from './reconcileCrdtSlot';
+
 export type StorageHydrateOptions = {
     /**
      * Re-project the current project's document: the adapter keeps the runtime
@@ -73,4 +75,18 @@ export type StorageAdapter<TData> = {
     registerInboundProjector?(
         project: (input: { value: TData | null; purpose: 'baseline' | 'visible' }) => TData | null
     ): void;
+};
+
+/** Arguments to a store's `rebasePending` hook. */
+export type AutomergeStorageRebasePendingInput<TData, TWriteMetadata, TDocument> = {
+    baseValue: TData | null;
+    pendingValue: TData | null;
+    hydratedValue: TData;
+    metadata: TWriteMetadata | null;
+    /** Read-only authority paired with hydratedValue, including sibling slots. */
+    document: TDocument | undefined;
+    /** The write's base no longer describes this document: a deferred baseline or a port change. */
+    flushBaseUnknown: boolean;
+    /** The raw document slot captured with the write's base, when a snapshot was taken. */
+    baseDocumentPresence: CrdtSlotPresence | undefined;
 };

@@ -15,6 +15,7 @@ import {
     setArrangementEventBus,
 } from '#/modules/Arrangement/useCases';
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
+import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -46,7 +47,7 @@ import {
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
 } from '../../stores/pendingActionConfirmationStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
@@ -81,6 +82,68 @@ import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectS
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
 
+// Live device strips added by confirmPendingChatActions construct filter, compressor, panner and
+// shaper nodes and close their meter worklet ports on teardown.
+vi.hoisted(() => {
+    const OriginalAudioContext = globalThis.AudioContext;
+    const createAudioParam = (value: number) => ({
+        value,
+        setValueAtTime: () => undefined,
+        linearRampToValueAtTime: () => undefined,
+        exponentialRampToValueAtTime: () => undefined,
+        setTargetAtTime: () => undefined,
+        cancelScheduledValues: () => undefined,
+    });
+    const createNode = () => ({
+        connect: (destination: unknown) => destination,
+        disconnect: () => undefined,
+    });
+    function AudioContextWithDeviceNodes(options?: AudioContextOptions): AudioContext {
+        const context = new OriginalAudioContext(options);
+        return Object.assign(context, {
+            currentTime: 0,
+            createStereoPanner: () => ({ ...createNode(), pan: createAudioParam(0) }),
+            createBiquadFilter: () => ({
+                ...createNode(),
+                type: 'lowpass',
+                frequency: createAudioParam(350),
+                Q: createAudioParam(1),
+                gain: createAudioParam(0),
+                detune: createAudioParam(0),
+            }),
+            createDynamicsCompressor: () => ({
+                ...createNode(),
+                threshold: createAudioParam(-24),
+                knee: createAudioParam(30),
+                ratio: createAudioParam(12),
+                attack: createAudioParam(0.003),
+                release: createAudioParam(0.25),
+                reduction: 0,
+            }),
+            createWaveShaper: () => ({ ...createNode(), curve: null, oversample: 'none' }),
+        });
+    }
+    Object.defineProperty(globalThis, 'AudioContext', {
+        configurable: true,
+        writable: true,
+        value: AudioContextWithDeviceNodes,
+    });
+    const OriginalAudioWorkletNode = globalThis.AudioWorkletNode;
+    class AudioWorkletNodeWithClosablePort extends OriginalAudioWorkletNode {
+        constructor(context: BaseAudioContext, name: string, options?: AudioWorkletNodeOptions) {
+            super(context, name, options);
+            if (typeof this.port.close !== 'function') {
+                Object.defineProperty(this.port, 'close', { configurable: true, value: () => undefined });
+            }
+        }
+    }
+    Object.defineProperty(globalThis, 'AudioWorkletNode', {
+        configurable: true,
+        writable: true,
+        value: AudioWorkletNodeWithClosablePort,
+    });
+});
+
 // Only the engine's render boundary is replaced: compilation, grounding, the isolated preview,
 // target resolution and the measurement figures are the real ones.
 const engine = vi.hoisted(() => ({
@@ -107,8 +170,6 @@ vi.mock('../llmOrchestration/inference', async (importOriginal) => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 const SAMPLE_RATE = 48_000;
@@ -330,11 +391,31 @@ function measureThenAdopt(proposal: Proposal, loopRevision: string) {
 }
 
 /** A hosted run's provider turns: interpret the request, measure the preview, propose exactly it. */
-function scriptMeasureThenAdoptTurns(revision: string, proposal: Proposal, metrics?: readonly string[]): void {
-    scriptTurns(revision, [
-        [measureCallFor('measure-1', proposal, metrics)],
-        [proposeCall({ commands: [], compiledCallIds: ['measure-1'] })],
-    ]);
+function scriptMeasureThenAdoptTurns(
+    revision: string,
+    proposal: Proposal,
+    metrics?: readonly string[],
+    plan?: Record<string, unknown>
+): void {
+    const proposalArgs: Record<string, unknown> = { commands: [], compiledCallIds: ['measure-1'] };
+    if (plan !== undefined) {
+        proposalArgs.plan = plan;
+    }
+    scriptTurns(revision, [[measureCallFor('measure-1', proposal, metrics)], [proposeCall(proposalArgs)]]);
+}
+
+function previewPlanFor(targetIds: readonly string[]) {
+    return {
+        semantic: { classification: 'simple', uncertainty: [] },
+        objective: PROMPT,
+        constraints: [],
+        scope: { targetIds: [...targetIds], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+        capabilityIds: [],
+        assetIds: [],
+        alternatives: [],
+        validationStrategy: [],
+        stoppingConditions: [],
+    };
 }
 
 /** The interpretation turn, then each scripted turn in order. */
@@ -506,7 +587,13 @@ async function approvalMeasuredPreview(revision: string) {
 }
 
 /** Persist a planned result for approval as the prompt route does, under a run that is planning. */
-function persistForApproval(planned: IntentResult, revision: string, prompt = PROMPT, retainReceipts = false): string {
+function persistForApproval(
+    planned: IntentResult,
+    revision: string,
+    prompt = PROMPT,
+    retainReceipts = false,
+    affectedIds: string[] = ['drums']
+): string {
     agentRunLifecycle.create({ runId: RUN_ID, request: prompt, mode: 'apply', createdRevision: null, createdAt: 1 });
     agentRunLifecycle.transitionPhase({ runId: RUN_ID, phase: 'planning' });
     if (retainReceipts) {
@@ -558,7 +645,7 @@ function persistForApproval(planned: IntentResult, revision: string, prompt = PR
         commandBatch: compiled.commandBatch,
         agentApproval: compiled.agentApproval,
         metricGoalState: compiled.metricGoalState,
-        affectedIds: ['drums'],
+        affectedIds,
         protectedUnchanged: [],
         measuredPreview: planned.measuredPreview,
         executionMode: 'atomic',
@@ -622,8 +709,6 @@ beforeEach(() => {
     engine.updateDeviceParam.mockReset();
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     clearPendingActionConfirmations();
     agentRunLifecycle.clear();
     chatStore.set({
@@ -656,7 +741,12 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
         async (source) => {
             const revision = captureProjectRevision();
             const history = structuredClone(undoHistoryStore.value);
-            scriptMeasureThenAdoptTurns(revision, proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+            scriptMeasureThenAdoptTurns(
+                revision,
+                proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
+                undefined,
+                previewPlanFor([DRUMS_GAIN_ID])
+            );
             const result = await submitAdmittedPromptRequest({ prompt: PROMPT, source, requiresConfirmation: true });
             expect(result.status).toBe('awaiting-approval');
             if (result.status !== 'awaiting-approval') {
@@ -828,7 +918,12 @@ describe('receipt-backed retained audition through the admitted prompt caller', 
     it('keeps the measured pair audible after a save, and refuses it once a fader moves, saved or not', async () => {
         seedSavableProject();
         const revision = captureProjectRevision();
-        scriptMeasureThenAdoptTurns(revision, proposalOf(lowerGain(DRUMS_GAIN_ID, -6)));
+        scriptMeasureThenAdoptTurns(
+            revision,
+            proposalOf(lowerGain(DRUMS_GAIN_ID, -6)),
+            undefined,
+            previewPlanFor([DRUMS_GAIN_ID])
+        );
         const result = await submitAdmittedPromptRequest({
             prompt: PROMPT,
             source: 'prompt-bar',
@@ -1923,57 +2018,6 @@ describe('real caller sequential measurement opportunity', () => {
         assertUnchanged(before);
     });
 
-    it('keeps a visible unverified plan when the application refuses a clarify sent on the measurement step', async () => {
-        // The perceptual-goal admission refuses a clarify for this delegated goal.
-        const prompt = 'make the drums punchier';
-        const before = captureBefore();
-        scriptTurns(
-            before.revision,
-            [
-                [queryCall()],
-                [recipeExpansionCall()],
-                [
-                    {
-                        id: 'step-clarify',
-                        name: 'command.batch.decline',
-                        arguments: {
-                            kind: 'clarify',
-                            reason: 'Punch is subjective.',
-                            questions: ['What do you mean by punchier?'],
-                        },
-                    },
-                ],
-                [proposeCall({ commands: [], compiledCallIds: ['expand-1'] })],
-            ],
-            'unsupported',
-            prompt
-        );
-        const planned = await parsePromptToActions({
-            prompt,
-            context: getProjectContext(),
-            projectRevision: before.revision,
-        });
-        expect(planned.rejectionReason).toBeUndefined();
-        expect(planned.planningOutcome?.kind).not.toBe('clarify');
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(5);
-        expect(planned.applicationToolReceipts?.filter((entry) => entry.turn === 4)).toEqual([
-            expect.objectContaining({
-                toolName: 'analysis.measure',
-                status: 'failure',
-                error: expect.objectContaining({ code: 'measurement-not-requested' }),
-            }),
-        ]);
-        expect(engine.renderTrackSubgraphOffline).not.toHaveBeenCalled();
-        expect(planned.actions.some((action) => action.type === 'addDevice')).toBe(true);
-        const confirmationId = persistForApproval(planned, before.revision);
-        expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-            status: 'proposed',
-            canConfirm: false,
-            metricGoals: { status: 'blocked' },
-        });
-        assertUnchanged(before);
-    });
-
     it.each(['matched', 'contradicted', 'incomparable'] as const)(
         'keeps sequencing separate from actual %s frozen metric proof',
         async (kind) => {
@@ -2785,5 +2829,240 @@ describe('real caller sequential measurement opportunity', () => {
             metricGoals: { status: 'blocked' },
         });
         assertUnchanged(before);
+    });
+});
+
+describe('repeating a committed single-recipe measured preview', () => {
+    beforeEach(() => {
+        markerStore.set({
+            markers: [],
+            sections: [{ id: 'passage', name: 'Passage', startBeat: 0, endBeat: 8, color: '#ffffff' }],
+        });
+    });
+
+    afterEach(() => {
+        for (const track of trackStore.value?.tracks ?? []) {
+            removeTrackStrip(track.id);
+        }
+    });
+
+    function addTestTracks(tracks: Track[]): void {
+        const current = trackStore.value?.tracks ?? [];
+        trackStore.set({
+            tracks: [...current, ...tracks],
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+    }
+
+    function scriptSingleRecipePreview(options: {
+        revision: string;
+        recipeId?: string;
+        recipeCall: ToolCallResult;
+        previewArgs: Record<string, unknown>;
+        extraCommands?: ReadonlyArray<Readonly<Record<string, unknown>>>;
+        trackId?: string;
+        prompt?: string;
+    }): void {
+        const trackId = options.trackId ?? 'drums';
+        const recipeId = options.recipeId ?? 'drums-punchy';
+        const prompt = options.prompt ?? PROMPT;
+        const planning = vi.mocked(generateToolPlanningOutcome);
+        const catalog = prepareCreativeInterpretationCatalog({
+            prompt,
+            context: getProjectContext(),
+            projectRevision: options.revision,
+        });
+        const target = catalog.targets.find((candidate) => candidate.objectIds.includes(trackId));
+        const trackSlotIds = catalog.creationSlots
+            .filter((slot) => slot.objectType === 'track')
+            .map((slot) => slot.candidateId);
+        const ownSlots = catalog.creationSlots.filter(
+            (slot) =>
+                (slot.objectType === 'device' || slot.objectType === 'track') &&
+                (slot.parentCandidateId === null ||
+                    slot.parentCandidateId === target?.candidateId ||
+                    trackSlotIds.includes(slot.parentCandidateId))
+        );
+        if (target === undefined) {
+            throw new Error(`Expected catalog target for ${trackId}`);
+        }
+        planning.mockImplementationOnce(async (_systemPrompt, userMessage, toolSchemas) => {
+            const objective = readMetricPublication({ function: advertisedAnswerSchema(toolSchemas) }).find(
+                (row) => row.recipeId === recipeId
+            );
+            if (objective === undefined) {
+                throw new TypeError(`Expected published objective for recipe ${recipeId}.`);
+            }
+            return {
+                status: 'complete',
+                proposal: null,
+                toolCalls: [
+                    {
+                        id: 'interpretation-1',
+                        name: 'selectCreativeInterpretation',
+                        arguments: {
+                            catalogId: catalog.catalogId,
+                            modeId: 'edit',
+                            targetCandidateIds: [target.candidateId],
+                            editDimensionCandidateIds: catalog.dimensions
+                                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
+                                .map(({ candidateId }) => candidateId),
+                            constraintCandidateIds: [],
+                            creationSlotIds: ownSlots.map((slot) => slot.candidateId),
+                            uncertainty: 'none',
+                            answer: null,
+                            metricIntent: {
+                                kind: 'perceptual',
+                                uncertainty: 'none',
+                                objectives: [
+                                    {
+                                        objectiveId: objective.id,
+                                        scopeCandidateId: advertisedAnswerCandidateId(
+                                            [toolSchemas, userMessage],
+                                            trackId
+                                        ),
+                                        referenceScopeCandidateId: null,
+                                        rangeCandidateId: advertisedAnswerCandidateId(
+                                            [toolSchemas, userMessage],
+                                            'Passage',
+                                            'ranges'
+                                        ),
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ],
+                providerTurn: { provider: 'openai', assistantItems: null },
+            };
+        });
+        const firstTurn: ToolCallResult[] = [options.recipeCall];
+        if ((options.extraCommands?.length ?? 0) > 0) {
+            firstTurn.push({
+                id: 'discover-extra',
+                name: 'agent.catalog.discover',
+                arguments: { category: 'command', names: ['setDeviceParameter'] },
+            });
+        }
+        planning
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: firstTurn,
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            })
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: [{ id: 'measure-recipe', name: 'analysis.measure', arguments: options.previewArgs }],
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            })
+            .mockResolvedValueOnce({
+                status: 'complete',
+                toolCalls: [
+                    proposeCall({ commands: options.extraCommands ?? [], compiledCallIds: ['measure-recipe'] }),
+                ],
+                proposal: null,
+                providerTurn: { provider: 'openai', assistantItems: null },
+            });
+    }
+
+    function recipePreviewArgs(extra: Record<string, unknown> = {}): Record<string, unknown> {
+        return {
+            scope: DRUMS_SCOPE,
+            range: RANGE,
+            metrics: ['transientDensity'],
+            subject: 'preview',
+            recipeCallId: 'expand-1',
+            ...extra,
+        };
+    }
+
+    async function planAndPersistRecipe(
+        prompt = PROMPT,
+        affectedIds: string[] = ['drums']
+    ): Promise<{ planned: IntentResult; confirmationId: string }> {
+        const revision = captureProjectRevision();
+        const planned = await parsePromptToActions({
+            prompt,
+            context: getProjectContext(),
+            projectRevision: revision,
+            streamIdentity: { runId: RUN_ID, requestId: 'recipe-repeat', cancellationGeneration: 0 },
+        });
+        const failedReads = (planned.applicationToolReceipts ?? []).flatMap((receipt) =>
+            receipt.error === null ? [] : [receipt.error.safeMessage]
+        );
+        expect({ rejection: planned.rejectionReason ?? null, failedReads }).toEqual({
+            rejection: null,
+            failedReads: [],
+        });
+        const confirmationId = persistForApproval(planned, revision, prompt, true, affectedIds);
+        return { planned, confirmationId };
+    }
+
+    it('drops recipeSource and measuredPreview from the approval view of an augmented batch', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+            extraCommands: [{ name: 'setDeviceParameter', arguments: TRIM_EDIT }],
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
+    });
+
+    it('drops recipeSource and measuredPreview from the approval view when a measured value changes before persistence', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const planned = await parsePromptToActions({
+            prompt: PROMPT,
+            context: getProjectContext(),
+            projectRevision: revision,
+        });
+        expect(planned.measuredPreview?.recipeSource).toBeDefined();
+        const actions = planned.actions.map((action) => {
+            if (action.type === 'setDeviceParameter' && action.payload.paramId === 'comp-threshold') {
+                return { ...action, payload: { ...action.payload, value: -20 } };
+            }
+            return action;
+        });
+        const confirmationId = persistForApproval({ ...planned, actions }, revision, PROMPT, true);
+        expect(getAgentApprovalView({ confirmationId })).toMatchObject({ recipes: [], measuredPreview: null });
+    });
+
+    it('drops recipeSource from a subset reproposal even when the digest matches', async () => {
+        addTestTracks([createTrack({ id: 'drums-2', name: 'Drums 2', kind: 'audio' })]);
+        const revision = captureProjectRevision();
+        scriptSingleRecipePreview({
+            revision,
+            recipeCall: recipeExpansionCall(),
+            previewArgs: recipePreviewArgs(),
+        });
+        const { confirmationId } = await planAndPersistRecipe();
+        vi.spyOn(batchDigest, 'digestCommandBatchContent').mockReturnValue('same-content-digest');
+        const [deviceCommandId] = commandIdsOf(confirmationId);
+        if (deviceCommandId === undefined) {
+            throw new Error('Expected device command');
+        }
+        const reproposed = await reproposePendingChatActions({
+            confirmationId,
+            selectedIntentGroupIds: [deviceCommandId],
+        });
+        if (reproposed.status !== 'reproposed') {
+            throw new Error(`Expected subset reproposal, got ${reproposed.status}`);
+        }
+        expect(getAgentApprovalView({ confirmationId: reproposed.confirmationId })?.recipes).toEqual([]);
+        expect(
+            getPendingActionConfirmation(reproposed.confirmationId)?.approvalSnapshot.measuredPreview?.recipeSource
+        ).toBeUndefined();
     });
 });

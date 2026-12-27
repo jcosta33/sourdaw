@@ -15,8 +15,8 @@ import {
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { SEMANTIC_COMMAND_LIST_MAX_CREATIONS } from '../../models/SemanticCommandList';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
@@ -750,7 +750,7 @@ describe('compileArbitraryCommandList', () => {
             ]),
         });
 
-        const agentReferenceCandidate = await import('../agentReference/isAgentReferenceCapabilityCandidate');
+        const agentReferenceCandidate = await import('../batchBindings/isAgentReferenceCapabilityCandidate');
         const candidate = agentReferenceCandidate.isAgentReferenceCapabilityCandidate;
         vi.spyOn(agentReferenceCandidate, 'isAgentReferenceCapabilityCandidate').mockImplementation((input) =>
             input.capability === 'writable-midi-clip' ? false : candidate(input)
@@ -1181,6 +1181,53 @@ describe('compileArbitraryCommandList', () => {
         expect(result).toEqual({
             status: 'rejected',
             reason: 'Structured command writes for setTempo on singleton resource are not safely composable.',
+        });
+    });
+
+    describe('chord additions', () => {
+        function compileChordAdds(beats: readonly number[]) {
+            return compileArbitraryCommandList({
+                context,
+                revision: 'revision-1',
+                calls: [
+                    {
+                        name: 'command.batch.propose',
+                        arguments: {
+                            plan: plan([]),
+                            list: {
+                                schemaVersion: 1,
+                                items: beats.map((beat, index) => {
+                                    const item: {
+                                        id: string;
+                                        name: string;
+                                        arguments: Record<string, unknown>;
+                                        dependsOn?: string[];
+                                    } = {
+                                        id: `chord-${index}`,
+                                        name: 'addChordEvent',
+                                        arguments: { beat, root: 0, quality: 'major' },
+                                    };
+                                    if (index > 0) {
+                                        item.dependsOn = [`chord-${index - 1}`];
+                                    }
+                                    return item;
+                                }),
+                            },
+                        },
+                    },
+                ],
+            });
+        }
+
+        it('composes chord additions at distinct beats', () => {
+            expect(compileChordAdds([0, 4, 8])).toMatchObject({ status: 'accepted' });
+        });
+
+        it('refuses two chord additions at one beat instead of stacking two chords', () => {
+            expect(compileChordAdds([4, 4])).toEqual({
+                status: 'rejected',
+                reason: 'Structured command writes for addChordEvent on 4 are not safely composable.',
+            });
         });
     });
 
@@ -2205,12 +2252,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-duplicate-closure',
-            prompt: 'Enable the metronome and set the master gain to 0.9.',
         });
         expect(bridged.rejections).toEqual([]);
         const guarded = materializeActionStateGuards(bridged.actions, context);
@@ -2408,12 +2454,11 @@ describe('compileArbitraryCommandList', () => {
                 return;
             }
             expect(
-                bridgeGroundedLlmToolCalls({
+                bridgeLlmCommandBatch({
                     calls: result.compilerEvidence.commands,
                     compilerEvidence: result.compilerEvidence,
                     context,
                     projectRevision: 'revision-specialized-workflow',
-                    prompt: 'Enable the metronome.',
                     workflowCapabilityId,
                 })
             ).toEqual({
@@ -3230,9 +3275,10 @@ describe('compileArbitraryCommandList', () => {
         const result = compileArbitraryCommandList({
             context: {
                 ...context,
-                vcaGroups: [
-                    { id: 'vca-a', name: 'VCA A', gain: 1, muted: false, trackIds: [] },
-                    { id: 'vca-b', name: 'VCA B', gain: 1, muted: false, trackIds: [] },
+                tracks: [
+                    ...context.tracks,
+                    { ...context.tracks[0]!, id: 'vca-a', name: 'VCA A', kind: 'vca', clips: [], clipCount: 0 },
+                    { ...context.tracks[0]!, id: 'vca-b', name: 'VCA B', kind: 'vca', clips: [], clipCount: 0 },
                 ],
             },
             revision: 'revision-1',
@@ -3246,14 +3292,14 @@ describe('compileArbitraryCommandList', () => {
                             items: [
                                 {
                                     id: 'assign-kick-to-a',
-                                    name: 'assignToVca',
-                                    arguments: { vcaGroupId: 'vca-a' },
+                                    name: 'setTrackVca',
+                                    arguments: { vcaTrackId: 'vca-a' },
                                     selector,
                                 },
                                 {
                                     id: 'assign-kick-to-b',
-                                    name: 'assignToVca',
-                                    arguments: { vcaGroupId: 'vca-b' },
+                                    name: 'setTrackVca',
+                                    arguments: { vcaTrackId: 'vca-b' },
                                     selector,
                                     dependsOn: ['assign-kick-to-a'],
                                 },
@@ -3266,7 +3312,7 @@ describe('compileArbitraryCommandList', () => {
 
         expect(result).toEqual({
             status: 'rejected',
-            reason: 'Structured command writes for assignToVca on track-kick are not safely composable.',
+            reason: 'Structured command writes for setTrackVca on track-kick are not safely composable.',
         });
     });
 
@@ -4197,12 +4243,11 @@ describe('compileArbitraryCommandList', () => {
         if (result.status !== 'accepted' || result.compilerEvidence === undefined) {
             return;
         }
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-graph',
-            prompt: 'Create a Drum Bus, set its gain to 0.8, then pan it left.',
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0], [0, 1]]);
@@ -4641,6 +4686,35 @@ describe('compileArbitraryCommandList', () => {
                 },
             ]);
         }
+    });
+
+    // The hidden `automateTrackGainRange` still compiles in the case above and the cases around it: only
+    // the Yeast tools the agent cannot ground are withheld from a provider-authored list.
+    it.each([
+        { name: 'setYeastProcessorBypass', arguments: { processorId: 'yeast-1', bypassed: true } },
+        { name: 'addYeastProcessor', arguments: { processorId: 'yeast-2', type: 'arpeggiator', name: 'Arp' } },
+    ])('rejects a structured list naming the withheld $name', ({ name, arguments: commandArguments }) => {
+        const result = compileArbitraryCommandList({
+            context,
+            revision: 'revision-1',
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan: plan(['track-kick']),
+                        list: {
+                            schemaVersion: 1,
+                            items: [{ id: 'withheld-yeast', name, arguments: commandArguments }],
+                        },
+                    },
+                },
+            ],
+        });
+
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: `Structured command ${name} is withheld from agent proposals.`,
+        });
     });
 
     it('rejects different many-target writes when their expanded mutation identities partially overlap', () => {
@@ -5444,12 +5518,11 @@ describe('compileArbitraryCommandList', () => {
             return;
         }
 
-        const bridged = bridgeGroundedLlmToolCalls({
+        const bridged = bridgeLlmCommandBatch({
             calls: result.compilerEvidence.commands,
             compilerEvidence: result.compilerEvidence,
             context,
             projectRevision: 'revision-typed-creation',
-            prompt: intent,
         });
         expect(bridged.rejections).toEqual([]);
         expect(bridged.actionCommandGraph?.dependenciesByActionIndex).toEqual([[], [0]]);

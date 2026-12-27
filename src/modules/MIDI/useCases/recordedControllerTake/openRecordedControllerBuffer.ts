@@ -17,7 +17,12 @@ export function openRecordedControllerBuffer(clipId: string): RecordedController
     if (existing) {
         return existing;
     }
-    const created: RecordedControllerBuffer = { cc: [], pitchBend: [], registeredStateAtFirstRow: undefined };
+    const created: RecordedControllerBuffer = {
+        notes: [],
+        cc: [],
+        pitchBend: [],
+        registeredStateAtFirstRow: undefined,
+    };
     buffers.set(clipId, created);
     return created;
 }

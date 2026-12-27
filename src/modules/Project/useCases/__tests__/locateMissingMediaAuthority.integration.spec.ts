@@ -416,7 +416,7 @@ describe('missing-media recovery through real CRDT and Command', () => {
         expect(io.discard).toHaveBeenCalledExactlyOnceWith('replacement');
     });
 
-    it('refuses atomically when a nested projection rebase cannot retain the staged source edit', async () => {
+    it('commits the staged source edit over a disjoint peer gain change', async () => {
         const handler = getArrangementHandlers().relinkClipAudioSources;
         const execute = handler.execute;
         vi.spyOn(handler, 'execute').mockImplementation(async (action, context) => {
@@ -433,13 +433,13 @@ describe('missing-media recovery through real CRDT and Command', () => {
         });
         await locateMissingMedia({ sourceBufferId: 'missing', label: 'clip-a.wav' });
         flushAutomergeStorageWrites();
-        // An overlapping nested row takes peer truth; a dropped source intent must not report a commit.
-        expect(rawClip()).toMatchObject({ audioBufferId: 'missing', gain: 1.75 });
-        expect(rawClip('clip-alias').audioBufferId).toBe('missing');
-        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ audioBufferId: 'missing', gain: 1.75 });
-        expect(undoHistoryStore.value?.past).toEqual([]);
-        expect(io.discard).toHaveBeenCalledExactlyOnceWith('replacement');
-        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('could not relink'), 'error');
+        // A disjoint peer gain change merges with the staged source edit.
+        expect(rawClip()).toMatchObject({ audioBufferId: 'replacement', gain: 1.75 });
+        expect(rawClip('clip-alias').audioBufferId).toBe('replacement');
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ audioBufferId: 'replacement', gain: 1.75 });
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+        expect(io.discard).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalledWith(expect.stringContaining('could not relink'), 'error');
     });
 
     it('retains committed PCM and reports success when real history publication reports a later failure', async () => {

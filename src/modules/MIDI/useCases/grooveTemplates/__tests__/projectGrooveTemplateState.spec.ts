@@ -269,11 +269,43 @@ describe('projectGrooveTemplateState refusals', () => {
 
     it.each([
         ['an id that cannot be canonical', { ...userTemplate(' '), schemaVersion: undefined }],
-        ['an invalid template', { ...userTemplate('fresh'), name: ' ', schemaVersion: undefined }],
+        [
+            'an invalid template',
+            {
+                ...userTemplate('fresh'),
+                slots: [{ index: 1, timingOffset: Number.NaN, dynamicsOffset: 0 }],
+                schemaVersion: undefined,
+            },
+        ],
         ['an id already present', { ...userTemplate('pool-a'), schemaVersion: undefined }],
     ])('createGrooveTemplate leaves the state unchanged for %s', (_label, payload) => {
         const { schemaVersion: _version, ...rest } = payload;
         const projected = projectGrooveTemplateState(base, [{ type: 'createGrooveTemplate', payload: rest }]);
         expect(projected).toBe(base);
+    });
+
+    it('createGrooveTemplate normalizes blank and colliding names to match live creation', () => {
+        const { schemaVersion: _v1, ...blankPayload } = { ...userTemplate('blank'), name: ' ' };
+        const { schemaVersion: _v2, ...collidingPayload } = { ...userTemplate('dup'), name: 'Groove pool-a' };
+        const projected = projectGrooveTemplateState(base, [
+            { type: 'createGrooveTemplate', payload: blankPayload },
+            { type: 'createGrooveTemplate', payload: collidingPayload },
+        ]);
+        expect(projected.templates.find((template) => template.id === 'blank')?.name).toBe('Untitled groove');
+        expect(projected.templates.find((template) => template.id === 'dup')?.name).toBe('Groove pool-a 2');
+    });
+
+    it('restoreDeletedGrooveTemplate resolves colliding names to match live restoration', () => {
+        const projected = projectGrooveTemplateState(base, [
+            {
+                type: 'restoreDeletedGrooveTemplate',
+                payload: {
+                    template: { ...userTemplate('restored'), name: 'Groove pool-a' },
+                    templateIndex: 2,
+                    assignments: [],
+                },
+            },
+        ]);
+        expect(projected.templates.find((template) => template.id === 'restored')?.name).toBe('Groove pool-a 2');
     });
 });

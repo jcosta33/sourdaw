@@ -7,6 +7,7 @@ import { type MeasuredPreview } from '../models/MeasuredPreview';
 import { type MetricGoalEvaluation, type MetricGoalProof } from '../models/MetricGoalAdmission';
 
 import { bindMetricGoalsToBatch } from './bindMetricGoalsToBatch';
+import { describeMetricGoalFailure } from './describeMetricGoalFailure';
 import { describeRecipeHoldFailure, type HoldViolation } from './describeRecipeHoldFailure';
 import { digestCommandBatchContent } from './digestCommandBatchContent';
 import { unaccountedNumericRefusal } from './evaluateRequestNumericLiterals';
@@ -537,9 +538,10 @@ function criterionFailureReason(result: {
     ) {
         return describeRecipeHoldFailure(result.criterion, result.violation, nameTarget);
     }
-    return result.failure === 'out-of-tolerance'
-        ? 'Actual preview measurements do not satisfy the frozen objective criterion.'
-        : 'Compatible actual baseline and preview measurements are missing for the frozen subjects, range or logical step.';
+    if (result.failure === 'out-of-tolerance') {
+        return describeMetricGoalFailure(result.criterion, result.violation, nameTarget);
+    }
+    return 'Compatible actual baseline and preview measurements are missing for the frozen subjects, range or logical step.';
 }
 
 /** Objective success is permission for one bound plan, never evidence of perceived sound quality. */

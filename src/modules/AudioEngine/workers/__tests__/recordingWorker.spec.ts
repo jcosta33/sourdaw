@@ -798,6 +798,18 @@ describe('recordingWorker ring overrun drop policy', () => {
         return sab;
     }
 
+    it('reports denied storage acquisition without ready or finalized output', async () => {
+        (navigator as unknown as { storage: unknown }).storage = {
+            getDirectory: () => Promise.reject(new DOMException('denied', 'SecurityError')),
+        };
+        const { sab } = makeRing(4);
+        sendToWorker({ type: 'init', sab, sampleRate: 48000, tempFile: 'rec-tmp-denied.pcm' });
+
+        const error = await waitFor('error');
+        expect(String(error.message)).toMatch(/denied/i);
+        expect(messages.some((message) => message.type === 'ready' || message.type === 'finalized')).toBe(false);
+    });
+
     it('abandons the take when a poll drain discovers the overrun', async () => {
         sendToWorker({ type: 'init', sab: lappedRingSab(), sampleRate: 48000, tempFile: 'rec-tmp-take.pcm' });
         await waitFor('ready');

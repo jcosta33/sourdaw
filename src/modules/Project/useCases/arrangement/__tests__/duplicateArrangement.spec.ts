@@ -109,4 +109,15 @@ describe('duplicateArrangement', () => {
         expect(trackStore.value?.tracks).toEqual([latestTrack]);
         expect(markerStore.value).toEqual(latestMarkers);
     });
+
+    it('preserves vcaTracksMigrated when duplicating an arrangement', () => {
+        arrangementStore.set({
+            ...structuredClone(defaultArrangementStoreState),
+            vcaTracksMigrated: true,
+        });
+
+        duplicateArrangement(defaultArrangementId, 'Copy');
+
+        expect(arrangementStore.value?.vcaTracksMigrated).toBe(true);
+    });
 });

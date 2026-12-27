@@ -35,7 +35,16 @@ function ensureTrackName(action: AddTrackAction, context?: HandlerMaterializatio
 const pendingCreatedTrackGuards = new WeakMap<object, { entityJson: string; midiByClipIdJson: string }>();
 
 function executeAddTrackAction(action: AddTrackAction, context?: HandlerMaterializationContext) {
-    ensureStableCreationInputs(action);
+    const providedId = action.payload.id;
+    if (providedId !== undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === providedId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
+    const trackId = ensureStableCreationInputs(action);
+    if (providedId === undefined && getTrackStoreState()?.tracks.some((candidate) => candidate.id === trackId)) {
+        pendingCreatedTrackGuards.delete(action);
+        return { status: 'conflict' as const };
+    }
     const name = ensureTrackName(action, context);
     const projectRoot = action.payload.parentId ? captureProjectRootIdentity() : undefined;
     const track = addTrack({ ...action.payload, name });
@@ -95,6 +104,7 @@ function createRoutedPadStripEffect(track: Track, projectRoot: string | undefine
 }
 
 export const handleAddTrack = createHandler<'addTrack'>({
+    canReportConflict: true,
     validateSessionEntry: isAddTrackSessionEntry,
     materializeCommandArgumentsAt: 'execution',
     materializeCommandArguments: (action, context) => {
@@ -136,7 +146,10 @@ export const handleAddTrack = createHandler<'addTrack'>({
             },
         };
     },
-    isNoop: (action) => {
+    isNoop: (action, context) => {
+        if (context?.replaysRecordedHistory === true) {
+            return false;
+        }
         const state = getTrackStoreState();
         if (!state) {
             return true;

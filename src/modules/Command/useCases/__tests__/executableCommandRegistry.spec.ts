@@ -4,7 +4,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
@@ -16,7 +16,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import {
     ADD_NOTES_MAX_NOTES_PER_COMMAND,
@@ -24,12 +23,14 @@ import {
     MIDI_NOTE_MIN_DURATION_BEATS,
 } from '#/utils/midiNoteBatchLimits';
 
+import { getAgentCommandLedger } from '../getAgentCommandLedger';
 import { getAppActionExecutionPolicy } from '../getAppActionExecutionPolicy';
 import { getExecutableAppActionGroundingCatalog } from '../getExecutableAppActionGroundingCatalog';
 import { getExecutableAppActionGroundingRules } from '../getExecutableAppActionGroundingRules';
 import { getExecutableAppActionIntentCatalog } from '../getExecutableAppActionIntentCatalog';
 import { getExecutableAppActionToolSchemas } from '../getExecutableAppActionToolSchemas';
 import { getExecutableCommandRegistrations } from '../getExecutableCommandRegistrations';
+import { isProviderWithheldAppActionType } from '../isProviderWithheldAppActionType';
 import { selectExecutableAppActionToolSchemasForPrompt } from '../selectExecutableAppActionToolSchemasForPrompt';
 
 type ExpectedCommandArgs = [string, string, Record<string, unknown>, string[], string, boolean];
@@ -38,6 +39,25 @@ function expectedCommand(...args: ExpectedCommandArgs) {
     const [name, description, properties, required, risk, requiresConfirmation] = args;
     return [name, description, properties, required, false, 'explicit', risk, requiresConfirmation] as const;
 }
+
+const TIME_RANGE_PROPERTY = {
+    type: 'object',
+    additionalProperties: false,
+    description:
+        'Exactly one form: section (barsBefore: bars ending where it starts); startBar with endBar; or startBeat with endBeat. Bars count from 1 through the project meter.',
+    properties: {
+        section: {
+            type: 'string',
+            description:
+                'Existing section name, optionally with an ordinal among sections of that name: "Chorus", "Chorus 2", "the second chorus", "the last verse"',
+        },
+        barsBefore: { type: 'integer', minimum: 1 },
+        startBar: { type: 'integer', minimum: 1, description: 'First bar of the range' },
+        endBar: { type: 'integer', minimum: 1, description: 'Last bar of the range, inclusive' },
+        startBeat: { type: 'number', minimum: 0, description: 'Range start, in beats' },
+        endBeat: { type: 'number', exclusiveMinimum: 0, description: 'Range end, in beats, exclusive' },
+    },
+} as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -103,7 +123,7 @@ const EXPECTED_COMMANDS = [
                 description:
                     'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
             },
-            kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+            kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
             binding: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -1174,51 +1194,16 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setVcaGain',
-        `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
+        'setTrackVca',
+        'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
         {
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-            deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-            gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-        },
-        ['vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'createVcaGroup',
-        'Create a named VCA group from one or more existing tracks.',
-        {
-            name: { type: 'string', description: 'Explicit new VCA group name' },
-            trackIds: {
-                type: 'array',
-                items: { type: 'string' },
-                minItems: 1,
-                uniqueItems: true,
-                description: 'Existing non-master track IDs to place in the VCA group',
+            trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+            vcaTrackId: {
+                type: ['string', 'null'],
+                description: 'Existing VCA track ID, or null to unassign from any VCA track',
             },
         },
-        ['name', 'trackIds'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'assignToVca',
-        'Assign one existing non-master track to an existing VCA group.',
-        {
-            trackId: { type: 'string', description: 'Existing non-master track ID' },
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-        },
-        ['trackId', 'vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'removeFromVca',
-        'Remove one existing non-master track from its current VCA group.',
-        { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-        ['trackId'],
+        ['trackId', 'vcaTrackId'],
         'authority-sensitive',
         true
     ),
@@ -1582,134 +1567,6 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setYeastProcessorParam',
-        'Set one parameter of one Yeast MIDI effect processor.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            paramId: { type: 'string', description: 'Parameter name on that processor' },
-            value: { type: 'number', description: 'New parameter value' },
-        },
-        ['processorId', 'paramId', 'value'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'setYeastArpPattern',
-        "Replace one Yeast arpeggiator's custom step pattern.",
-        {
-            processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
-            steps: {
-                type: 'array',
-                minItems: 1,
-                description: 'Full step list, one object per step',
-                items: {
-                    type: 'object',
-                    properties: {
-                        active: { type: 'boolean' },
-                        stepType: { type: 'string', enum: ['note', 'rest', 'tie', 'chord', 'random'] },
-                        noteSelector: {
-                            type: 'object',
-                            properties: {
-                                type: {
-                                    type: 'string',
-                                    enum: ['next', 'previous', 'index', 'random', 'lowest', 'highest'],
-                                },
-                                index: { type: 'number' },
-                            },
-                            required: ['type'],
-                        },
-                        velocity: { type: 'number' },
-                        velocityOverride: { type: 'boolean' },
-                        gateMul: { type: 'number' },
-                        octaveOffset: { type: 'number' },
-                        semitoneOffset: { type: 'number' },
-                        probability: { type: 'number' },
-                        ratchet: { type: 'number' },
-                    },
-                    required: [
-                        'active',
-                        'stepType',
-                        'noteSelector',
-                        'velocity',
-                        'velocityOverride',
-                        'gateMul',
-                        'octaveOffset',
-                        'semitoneOffset',
-                        'probability',
-                        'ratchet',
-                    ],
-                },
-            },
-        },
-        ['processorId', 'steps'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'setYeastProcessorBypass',
-        'Bypass or re-enable one Yeast MIDI effect processor.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
-        },
-        ['processorId', 'bypassed'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
-        'addYeastProcessor',
-        'Add one Yeast MIDI effect processor to the rack.',
-        {
-            processorId: { type: 'string', description: 'New processor ID' },
-            type: {
-                type: 'string',
-                enum: [
-                    'arpeggiator',
-                    'chord',
-                    'chordMemory',
-                    'scale',
-                    'harmonizer',
-                    'repeater',
-                    'velocity',
-                    'humanizer',
-                    'filter',
-                    'transposer',
-                    'groove',
-                    'ccGenerator',
-                    'euclidean',
-                    'markov',
-                    'mutation',
-                ],
-                description: 'Processor kind from the Yeast catalog',
-            },
-            name: { type: 'string', description: 'Display name for the new processor' },
-        },
-        ['processorId', 'type', 'name'],
-        'broad-reversible',
-        true
-    ),
-    expectedCommand(
-        'removeYeastProcessor',
-        'Remove one Yeast MIDI effect processor from the rack.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-        },
-        ['processorId'],
-        'destructive-reversible',
-        true
-    ),
-    expectedCommand(
-        'reorderYeastProcessor',
-        'Move one Yeast MIDI effect processor to a new chain position.',
-        {
-            processorId: { type: 'string', description: 'Existing Yeast processor ID' },
-            toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
-        },
-        ['processorId', 'toIndex'],
-        'bounded-reversible',
-        false
-    ),
-    expectedCommand(
         'hideTrack',
         "Hide a track's row from the arrangement and mixer, or show it again; a hidden track still plays.",
         {
@@ -1764,6 +1621,80 @@ const EXPECTED_COMMANDS = [
         'bounded-reversible',
         false
     ),
+    expectedCommand(
+        'addChordEvent',
+        'Add one chord to the project chord track at an explicit beat or bar.',
+        {
+            beat: { type: 'number', minimum: 0, description: 'Chord start in beats (bar 1 = beat 0)' },
+            root: {
+                type: 'integer',
+                minimum: 0,
+                maximum: 11,
+                description: 'Root pitch class, C = 0 through B = 11',
+            },
+            quality: {
+                type: 'string',
+                enum: [
+                    'major',
+                    'minor',
+                    'dim',
+                    'aug',
+                    'sus2',
+                    'sus4',
+                    '7',
+                    'maj7',
+                    'min7',
+                    'dim7',
+                    'aug7',
+                    '6',
+                    'min6',
+                    '9',
+                    'add9',
+                    'min9',
+                    '7sus4',
+                ],
+                description: 'Chord quality',
+            },
+            duration: {
+                type: 'number',
+                minimum: 0.25,
+                description: 'Chord length in beats, at least 0.25; omit unless the request states a length',
+            },
+        },
+        ['beat', 'root', 'quality'],
+        'bounded-reversible',
+        false
+    ),
+    expectedCommand(
+        'addTimeSignatureChange',
+        'Change the meter from one bar on, leaving the bars before it alone. The bar must open a bar line; a meter already in force there is refused.',
+        {
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the new meter starts at, as startBar equal to endBar, or a section whose start it starts at. Bars count from 1 through the project meter.',
+            },
+            numerator: { type: 'integer', minimum: 1, maximum: 32, description: 'Beats per bar' },
+            denominator: { type: 'integer', enum: [2, 4, 8, 16], description: 'Beat unit' },
+        },
+        ['range', 'numerator', 'denominator'],
+        'authority-sensitive',
+        true
+    ),
+    expectedCommand(
+        'removeTimeSignatureChange',
+        'Remove the meter change that starts at a bar, so the previous meter runs on. The project time signature at the start is not a change and cannot be removed.',
+        {
+            range: {
+                ...TIME_RANGE_PROPERTY,
+                description:
+                    'The one bar the meter change starts at, as startBar equal to endBar. Bars count from 1 through the project meter.',
+            },
+        },
+        ['range'],
+        'authority-sensitive',
+        true
+    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -1792,11 +1723,15 @@ const EXPECTED_GROUNDING = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
         valueRules: [
             { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
+            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder', 'vca'] },
         ],
     },
     {
@@ -1919,19 +1854,35 @@ const EXPECTED_GROUNDING = [
         actionType: 'trimClipStart',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newStartBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'trimClipEnd',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            {
+                argument: 'newEndBeat',
+                kind: 'number-if-present',
+                requiredInPrompt: true,
+                unit: 'beat-or-bar-position',
+            },
+        ],
     },
     {
         actionType: 'nudgeClip',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [
+            { argument: 'beats', kind: 'number-if-present', requiredInPrompt: true, unit: 'beat-or-bar-delta' },
+        ],
     },
     {
         actionType: 'slipClipContent',
@@ -2500,7 +2451,7 @@ const EXPECTED_GROUNDING = [
     },
     {
         actionType: 'setTempo',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
     },
@@ -2775,61 +2726,19 @@ const EXPECTED_GROUNDING = [
         ],
     },
     {
-        actionType: 'setVcaGain',
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-    },
-    {
-        actionType: 'createVcaGroup',
-        intentPhrases: ['create vca group', 'add vca group'],
+        actionType: 'setTrackVca',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                nullable: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
-        ],
-    },
-    {
-        actionType: 'assignToVca',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        valueRules: [],
-    },
-    {
-        actionType: 'removeFromVca',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
         valueRules: [],
     },
     {
@@ -3119,42 +3028,6 @@ const EXPECTED_GROUNDING = [
         valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true }],
     },
     {
-        actionType: 'setYeastProcessorParam',
-        intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'setYeastArpPattern',
-        intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'setYeastProcessorBypass',
-        intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'addYeastProcessor',
-        intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'removeYeastProcessor',
-        intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
-        actionType: 'reorderYeastProcessor',
-        intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [],
-        valueRules: [],
-    },
-    {
         actionType: 'hideTrack',
         intentPhrases: ['hide', 'unhide'],
         targetRules: [{ argument: 'trackId', capability: 'hideable-track', allowBatchLocal: false }],
@@ -3222,6 +3095,88 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
+    },
+    {
+        actionType: 'addChordEvent',
+        intentPhrases: ['add chord event'],
+        targetRules: [],
+        valueRules: [
+            {
+                argument: 'root',
+                kind: 'pitch-class',
+                names: [
+                    ['C', 'B#', 'B♯', 'B sharp'],
+                    ['C#', 'Db', 'C♯', 'D♭', 'C sharp', 'D flat'],
+                    ['D'],
+                    ['D#', 'Eb', 'D♯', 'E♭', 'D sharp', 'E flat'],
+                    ['E', 'Fb', 'F♭', 'F flat'],
+                    ['F', 'E#', 'E♯', 'E sharp'],
+                    ['F#', 'Gb', 'F♯', 'G♭', 'F sharp', 'G flat'],
+                    ['G'],
+                    ['G#', 'Ab', 'G♯', 'A♭', 'G sharp', 'A flat'],
+                    ['A'],
+                    ['A#', 'Bb', 'A♯', 'B♭', 'A sharp', 'B flat'],
+                    ['B', 'Cb', 'C♭', 'C flat'],
+                ],
+            },
+            {
+                argument: 'quality',
+                kind: 'chord-quality',
+                phrases: {
+                    major: ['major', 'maj'],
+                    minor: ['minor', 'min'],
+                    dim: ['diminished', 'dim'],
+                    aug: ['augmented', 'aug'],
+                    sus2: ['sus2', 'sus 2', 'suspended 2', 'suspended second'],
+                    sus4: ['sus4', 'sus 4', 'suspended 4', 'suspended fourth'],
+                    '7': ['dominant 7', 'dominant 7th', 'dominant seventh', 'dom7', 'dom 7'],
+                    maj7: ['maj7', 'maj 7', 'major 7', 'major 7th', 'major seventh'],
+                    min7: ['min7', 'min 7', 'minor 7', 'minor 7th', 'minor seventh'],
+                    dim7: ['dim7', 'dim 7', 'diminished 7', 'diminished 7th', 'diminished seventh'],
+                    aug7: ['aug7', 'aug 7', 'augmented 7', 'augmented 7th', 'augmented seventh'],
+                    '6': ['maj6', 'major 6', 'major 6th', 'major sixth', 'sixth'],
+                    min6: ['min6', 'min 6', 'minor 6', 'minor 6th', 'minor sixth'],
+                    '9': ['dom9', 'dominant 9', 'dominant 9th', 'dominant ninth', 'ninth'],
+                    add9: ['add9', 'add 9', 'add nine'],
+                    min9: ['min9', 'min 9', 'minor 9', 'minor 9th', 'minor ninth'],
+                    '7sus4': ['7sus4', '7 sus4', 'dominant 7 sus4', 'seven sus four'],
+                },
+            },
+            { argument: 'beat', kind: 'chord-beat' },
+            { argument: 'duration', kind: 'chord-length' },
+        ],
+    },
+    {
+        actionType: 'addTimeSignatureChange',
+        intentPhrases: [
+            'add time signature change',
+            'add a time signature change',
+            'add meter change',
+            'add a meter change',
+            'insert time signature change',
+            'time signature change at',
+            'meter change at',
+        ],
+        targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
+        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+    },
+    {
+        actionType: 'removeTimeSignatureChange',
+        intentPhrases: [
+            'remove time signature change',
+            'remove the time signature change',
+            'remove meter change',
+            'remove the meter change',
+            'delete time signature change',
+            'delete the time signature change',
+            'delete the meter change',
+        ],
+        targetRules: [],
+        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
+        figures: [],
+        valueRules: [],
     },
 ] as const;
 
@@ -3299,6 +3254,7 @@ describe('executable command registry', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getTransportHandlers(),
             getYeastHandlers(),
@@ -3397,4 +3353,99 @@ describe('retired range tools', () => {
             expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
         }
     );
+});
+
+const WITHHELD_YEAST_TOOLS = [
+    'setYeastProcessorParam',
+    'setYeastArpPattern',
+    'setYeastProcessorBypass',
+    'addYeastProcessor',
+    'removeYeastProcessor',
+    'reorderYeastProcessor',
+];
+
+/**
+ * The six Yeast MIDI-effect commands stay registered for the panel, undo and stored commands, but no
+ * provider route offers them. Their handlers edit the active Yeast rack and the request names no
+ * device, so an agent call could write another track's Yeast. They return once their payload names the
+ * device and the grounding catalog can resolve it (#8481).
+ */
+describe('withheld Yeast MIDI-effect tools', () => {
+    it("stay registered with discoverability 'withheld'", () => {
+        const registered = getExecutableCommandRegistrations().filter((registration) =>
+            WITHHELD_YEAST_TOOLS.includes(registration.actionType)
+        );
+
+        expect(registered.map((registration) => [registration.actionType, registration.discoverability])).toEqual(
+            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'withheld'])
+        );
+    });
+
+    it('are exactly the registered commands a provider-authored list refuses; retired, visible and unknown names are not', () => {
+        const refused = getExecutableCommandRegistrations()
+            .map((registration) => registration.actionType)
+            .filter((actionType) => isProviderWithheldAppActionType(actionType));
+
+        expect([...refused].sort()).toEqual([...WITHHELD_YEAST_TOOLS].sort());
+        expect(
+            [...RETIRED_RANGE_TOOLS, 'setTrackGain', 'notACommand'].map((actionType) =>
+                isProviderWithheldAppActionType(actionType)
+            )
+        ).toEqual([false, false, false, false, false]);
+    });
+
+    it('keep a handler in getYeastHandlers', () => {
+        const handlers = getYeastHandlers();
+
+        expect(WITHHELD_YEAST_TOOLS.map((actionType) => Object.hasOwn(handlers, actionType))).toEqual(
+            WITHHELD_YEAST_TOOLS.map(() => true)
+        );
+    });
+
+    it('are absent from the provider tool schemas', () => {
+        const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
+
+        expect(names).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('are absent from the WebLLM selection for a request that names their phrasing', () => {
+        const names = selectExecutableAppActionToolSchemasForPrompt({
+            toolSchemas: getExecutableAppActionToolSchemas(),
+            prompt: 'Bypass yeast processor and add arpeggiator, then set arp pattern and set track gain',
+        }).map((schema) => schema.function.name);
+
+        expect(names).toContain('setTrackGain');
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('are absent from the grounding vocabulary', () => {
+        const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
+
+        expect(actionTypes).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
+        expect(actionTypes.filter((actionType) => WITHHELD_YEAST_TOOLS.includes(actionType))).toEqual([]);
+    });
+
+    it.each([
+        'bypass yeast processor',
+        'add arpeggiator',
+        'set arp pattern',
+        'move midi effect',
+        'set yeast parameter',
+        'remove yeast processor',
+    ])('are absent from command-index search for "%s"', (intent) => {
+        const names = searchCommandIndex(intent);
+
+        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+    });
+
+    it('stay supported in the ledger, outside the minimum write set', () => {
+        const entries = getAgentCommandLedger().entries.filter((entry) =>
+            WITHHELD_YEAST_TOOLS.includes(entry.operationId)
+        );
+
+        expect(entries.map((entry) => [entry.operationId, entry.closure, entry.packet, entry.minimumWriteSet])).toEqual(
+            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'supported', 'getYeastHandlers', false])
+        );
+    });
 });

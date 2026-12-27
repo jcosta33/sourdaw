@@ -61,3 +61,28 @@ test('development control gallery shows source tokens and interactive shared con
         contentType: 'image/png',
     });
 });
+
+test('checkbox toggles with Space and the radio group moves with the arrow keys', async ({ page }) => {
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await page.goto('/dev/control-gallery');
+    const boxes = page.getByRole('region', { name: 'Checkbox and radio' });
+    await expect(boxes).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
+
+    const checkbox = boxes.getByRole('checkbox', { name: 'Unchecked checkbox', exact: true });
+    await checkbox.focus();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(checkbox).not.toBeChecked();
+
+    const first = boxes.getByRole('radio', { name: 'Unchecked radio', exact: true });
+    const second = boxes.getByRole('radio', { name: 'Checked radio', exact: true });
+    await second.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(first).toBeFocused();
+    await expect(first).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(second).toBeFocused();
+    await expect(second).toBeChecked();
+});

@@ -8,6 +8,10 @@ type BranchSwitchTransport = {
     isIdle: () => boolean;
     /** Stops playback and settles once a recording in flight has committed its take. */
     stop: () => Promise<void>;
+    /** Whether a recording is active, pending start/count-in, or holds open provisional targets. */
+    hasActiveRecording: () => boolean;
+    /** Stops an active recording and settles its commit without stopping playback. */
+    stopRecording: () => Promise<void>;
 };
 
 let registeredTransport: BranchSwitchTransport | null = null;
@@ -28,7 +32,12 @@ export const branchSwitchTransport = {
             registeredTransport = transport;
             return;
         }
-        if (registeredTransport.isIdle !== transport.isIdle || registeredTransport.stop !== transport.stop) {
+        if (
+            registeredTransport.isIdle !== transport.isIdle ||
+            registeredTransport.stop !== transport.stop ||
+            registeredTransport.hasActiveRecording !== transport.hasActiveRecording ||
+            registeredTransport.stopRecording !== transport.stopRecording
+        ) {
             throw new Error('branchSwitchTransport.configure: the transport differs from the registered one');
         }
     },
