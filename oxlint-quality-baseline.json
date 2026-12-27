@@ -14030,11 +14030,6 @@
             "count": 4
         }
     },
-    "src/modules/Project/useCases/projectPersistence/helpers/collectProjectAudioBufferIds.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Project/useCases/projectPersistence/helpers/collectTrackStateAudioBufferIds.ts": {
         "eslint/complexity": {
             "count": 1
@@ -14968,9 +14963,6 @@
     },
     "src/modules/TimelineEditor/presentations/views/Inspector/ClipAudioAiSection.tsx": {
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {

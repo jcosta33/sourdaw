@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type Clip, type Track } from '../../../models/Track';
 import { handleSetClipDenoiseAudio } from '../handleSetClipDenoiseAudio';
@@ -112,20 +112,24 @@ describe('handleSetClipDenoiseAudio & isSetClipDenoiseAudioSessionEntry', () => 
     });
 
     it('refuses empty expected strings and orphan expected denoise buffer ids', () => {
+        const check = (action: Extract<AppAction, { type: 'setClipDenoiseAudio' }>) => {
+            const context: HandlerValidationContext = { actions: [action], actionIndex: 0 };
+            return handleSetClipDenoiseAudio.validationRefusalReason?.(action, context);
+        };
         expect(
-            handleSetClipDenoiseAudio.validationRefusalReason?.({
+            check({
                 type: 'setClipDenoiseAudio',
                 payload: { clipId: 'c1', audioBufferId: 'denoised-buf', expectedAudioBufferId: '' },
             })
         ).toMatch(/empty/);
         expect(
-            handleSetClipDenoiseAudio.validationRefusalReason?.({
+            check({
                 type: 'setClipDenoiseAudio',
                 payload: { clipId: 'c1', audioBufferId: 'denoised-buf', expectedOriginalAudioBufferId: '' },
             })
         ).toMatch(/empty/);
         expect(
-            handleSetClipDenoiseAudio.validationRefusalReason?.({
+            check({
                 type: 'setClipDenoiseAudio',
                 payload: { clipId: 'c1', audioBufferId: 'denoised-buf', expectedDenoisedAudioBufferId: 'old-den' },
             })

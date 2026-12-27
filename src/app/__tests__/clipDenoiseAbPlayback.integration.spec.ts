@@ -156,7 +156,7 @@ describe('clip denoise and A/B integration', () => {
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
-        resetCrdtProjectAuthority();
+        resetCrdtProjectAuthority('clip-denoise-test');
         fillCrdtDocumentRegisteredPorts();
         fillCommandRegisteredPorts();
         setNotificationEventBus(createEventBus<NotificationEvents>());
@@ -207,7 +207,7 @@ describe('clip denoise and A/B integration', () => {
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
-        resetCrdtProjectAuthority();
+        resetCrdtProjectAuthority('clip-denoise-test');
         audioBufferCache.clear();
         Container.clear();
         sessionStorage.clear();
@@ -258,7 +258,7 @@ describe('clip denoise and A/B integration', () => {
         expect(readUndoHistoryAudioBufferIds()).toContain(secondDenoisedId);
 
         // Session mirror preserves all three entries across serialization (no explicit undefined keys).
-        await new Promise((resolve) => queueMicrotask(resolve));
+        await new Promise<void>((resolve) => queueMicrotask(resolve));
         const rawMirror = sessionStorage.getItem('sourdaw-undo-session');
         expect(rawMirror).not.toBeNull();
         const parsedMirror: unknown = JSON.parse(rawMirror ?? '{}');
