@@ -1,5 +1,6 @@
 //! Storage-full fixtures shared by the attribution, watchdog and response-limit tests.
 
+#[cfg(unix)]
 use super::*;
 
 /// A real `ExitStatus` for a process that exited with `code`, obtained

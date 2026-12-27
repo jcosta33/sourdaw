@@ -1,5 +1,6 @@
 //! Watchdog verdicts, exits and parent-gone handling..
 
+#[cfg(unix)]
 use super::support::*;
 use super::*;
 

@@ -1,5 +1,6 @@
 //! Stand-in scan workers and the real worker entry helpers shared across scan tests.
 
+#[cfg(unix)]
 use super::*;
 
 /// A response the stand-in helper `script` leaves behind, read through the
