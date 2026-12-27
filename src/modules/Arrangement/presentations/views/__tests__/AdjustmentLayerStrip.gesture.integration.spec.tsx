@@ -34,8 +34,13 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { adjustmentLayerStore } from '../../../stores/adjustmentLayer';
+import { clipSelectionStore, defaultClipSelectionState } from '../../../stores/clipSelectionStore';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { setTrackStoreState } from '../../../useCases/setTrackStoreState';
 import { cancelActiveTimelineGesture } from '../../../useCases/timelineInteractions/cancelActiveTimelineGesture';
 import { AdjustmentLayerStrip } from '../AdjustmentLayerStrip';
 
@@ -374,5 +379,123 @@ describe('layer region gestures against the real action path', () => {
 
         expect(regions()).toEqual([[seed.startBeat, seed.endBeat, 1, 1]]);
         expect(undoSteps()).toBe(0);
+    });
+
+    describe('Delete and Backspace keys on focused adjustment layer elements', () => {
+        const clipIds = () => trackStore.value?.tracks.flatMap((track) => track.clips.map((clip) => clip.id));
+        const selectedClips = () => clipSelectionStore.value?.selectedClipIds;
+
+        const nonRegionTargets = {
+            row: () => screen.getByRole('row'),
+            'Disable layer': () => screen.getByRole('button', { name: 'Disable layer' }),
+            'Affected tracks': () => screen.getByRole('button', { name: 'Affected tracks' }),
+            'Remove layer': () => screen.getByRole('button', { name: 'Remove layer' }),
+            'Region start': () => screen.getAllByRole('separator', { name: 'Region start' })[0]!,
+            'Region end': () => screen.getAllByRole('separator', { name: 'Region end' })[0]!,
+        };
+
+        const modBackspaceTargets = {
+            row: nonRegionTargets.row,
+            'Disable layer': nonRegionTargets['Disable layer'],
+            'Region start': nonRegionTargets['Region start'],
+            'Region end': nonRegionTargets['Region end'],
+            region: () => handles.body(),
+        };
+
+        const pressKey = async (target: HTMLElement, init: KeyboardEventInit): Promise<boolean> => {
+            act(() => target.focus());
+            let isUnclaimed = true;
+            await act(async () => {
+                isUnclaimed = fireEvent.keyDown(target, init);
+            });
+            return isUnclaimed;
+        };
+
+        beforeEach(() => {
+            setTrackStoreState({
+                ...structuredClone(defaultTrackState),
+                tracks: [
+                    TrackDummy.create({
+                        clips: [ClipDummy.create({ id: 'clip-1', startBeat: 0, endBeat: 4 })],
+                    }),
+                ],
+                selectedTrackId: 'track-1',
+            });
+            clipSelectionStore.set({
+                selectedClipId: 'clip-1',
+                selectedClipIds: ['clip-1'],
+                marqueeSelection: null,
+            });
+            flushAutomergeStorageWrites();
+        });
+
+        afterEach(() => {
+            setTrackStoreState(structuredClone(defaultTrackState));
+            clipSelectionStore.set(structuredClone(defaultClipSelectionState));
+        });
+
+        it.each(
+            (
+                ['row', 'Disable layer', 'Affected tracks', 'Remove layer', 'Region start', 'Region end'] as const
+            ).flatMap((targetName) => [
+                { targetName, key: 'Delete' as const },
+                { targetName, key: 'Backspace' as const },
+            ])
+        )(
+            'claims $key on focused $targetName so selected clips and the layer remain intact',
+            async ({ targetName, key }) => {
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(nonRegionTargets[targetName](), { key, code: key });
+
+                expect(isUnclaimed).toBe(false);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(selectedClips()).toEqual(['clip-1']);
+                expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it.each(['row', 'Disable layer', 'Region start', 'Region end', 'region'] as const)(
+            'claims Cmd+Backspace on focused %s so the marquee selection and clips remain intact',
+            async (targetName) => {
+                const marquee = { startBeat: 0, endBeat: 4, trackIds: ['track-1'] };
+                clipSelectionStore.set({
+                    selectedClipId: 'clip-1',
+                    selectedClipIds: ['clip-1'],
+                    marqueeSelection: marquee,
+                });
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(modBackspaceTargets[targetName](), {
+                    key: 'Backspace',
+                    code: 'Backspace',
+                    metaKey: true,
+                });
+
+                expect(isUnclaimed).toBe(false);
+                expect(clipSelectionStore.value?.marqueeSelection).toEqual(marquee);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(adjustmentLayerStore.value?.layers).toHaveLength(1);
+                expect(regions()).toEqual([[4, 12, 1, 1]]);
+                expect(undoSteps()).toBe(0);
+            }
+        );
+
+        it.each(['Delete', 'Backspace'] as const)(
+            'removes the focused region on %s without deleting the selected clip',
+            async (key) => {
+                render(<Host />);
+
+                const isUnclaimed = await pressKey(handles.body(), { key, code: key });
+
+                expect(isUnclaimed).toBe(false);
+                expect(regions()).toEqual([]);
+                expect(clipIds()).toEqual(['clip-1']);
+                expect(selectedClips()).toEqual(['clip-1']);
+                expect(undoSteps()).toBe(1);
+            }
+        );
     });
 });
