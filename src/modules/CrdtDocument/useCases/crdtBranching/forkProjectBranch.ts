@@ -8,28 +8,56 @@ import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStore, type BranchRecord } from '../../stores/branchStore';
 import { whenProjectLoadsSettled } from '../whenProjectLoadsSettled';
 
+import { branchSwitchTransport } from './branchSwitchTransport';
 import { getBranchBackingDocId } from './getBranchBackingDocId';
 import { runBranchLineageTransition } from './runBranchLineageTransition';
 import { runInBranchTransitionLock } from './runInBranchTransitionLock';
 import { saveActiveBranchSnapshot } from './saveActiveBranchSnapshot';
 
-/**
- * Fork the current project into a new branch.
- * Uses Automerge.clone() for a fast copy that shares history with the source.
- */
-export function forkProjectBranch(name: string, note = ''): Promise<string> {
-    return runInBranchTransitionLock(async () => {
-        // This tab's load may still be replacing the documents and the list.
-        await whenProjectLoadsSettled();
-        return forkActiveBranch(name, note);
-    });
-}
+let forkSettlementInProgress = false;
 
-function forkActiveBranch(name: string, note: string): Promise<string> {
+function planFork(): { state: NonNullable<typeof branchStore.value>; activeBranch: BranchRecord } {
     const state = branchStore.value;
     if (!state) {
         throw createBranchError('Branch store not initialized');
     }
+    const activeBranch = state.branches.find(({ branchId: candidateId }) => candidateId === state.activeBranchId);
+    if (!activeBranch) {
+        throw createBranchError(`Active branch not found: ${state.activeBranchId}`);
+    }
+    return { state, activeBranch };
+}
+
+/**
+ * Fork the current project into a new branch.
+ * Uses Automerge.clone() for a fast copy that shares history with the source.
+ */
+export async function forkProjectBranch(name: string, note = ''): Promise<string> {
+    if (forkSettlementInProgress) {
+        throw createBranchError('A branch transition is already in progress');
+    }
+    planFork();
+    const transport = branchSwitchTransport.read('forkProjectBranch');
+    forkSettlementInProgress = true;
+    try {
+        if (transport.hasActiveRecording()) {
+            if (!automergeRepository.getDoc(DOC_PREFIX_ROOT)) {
+                throw createBranchError('No root document to fork');
+            }
+            await transport.stopRecording();
+        }
+        return await runInBranchTransitionLock(async () => {
+            // This tab's load may still be replacing the documents and the list.
+            await whenProjectLoadsSettled();
+            return forkActiveBranch(name, note);
+        });
+    } finally {
+        forkSettlementInProgress = false;
+    }
+}
+
+function forkActiveBranch(name: string, note: string): Promise<string> {
+    const { state, activeBranch } = planFork();
 
     flushAutomergeStorageWrites();
     const sourceDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
@@ -40,11 +68,11 @@ function forkActiveBranch(name: string, note: string): Promise<string> {
     const branchId = crypto.randomUUID();
     const branchDocId = `branch_${branchId}`;
     const heads = getHeads(sourceDoc).map(String);
-    const activeBranch = state.branches.find(({ branchId: candidateId }) => candidateId === state.activeBranchId);
-    if (!activeBranch) {
-        throw createBranchError(`Active branch not found: ${state.activeBranchId}`);
-    }
     const sourceBackingDocId = getBranchBackingDocId(activeBranch);
+
+    if (branchSwitchTransport.read('forkProjectBranch').hasActiveRecording()) {
+        throw createBranchError('Recording started while creating a branch. Stop recording and fork again.');
+    }
 
     const forkedDoc = cloneDoc(sourceDoc);
     return runBranchLineageTransition({

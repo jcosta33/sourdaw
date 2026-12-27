@@ -1,5 +1,9 @@
 import { test, expect } from './e2eTest';
-import { openLoopStationWithStereoInput, waitForLoopStationInputFrames } from './loopStationAudioFixture';
+import {
+    LOOP_TRACK_NAME,
+    openLoopStationWithStereoInput,
+    waitForLoopStationInputFrames,
+} from './loopStationAudioFixture';
 
 test.describe('Loop station controls — fixed length & stop all (state depth)', () => {
     test.beforeEach(async ({ page }) => {
@@ -35,16 +39,16 @@ test.describe('Loop station controls — fixed length & stop all (state depth)',
         const region = page.getByRole('region', { name: 'Loop station' });
 
         // Create one slot in the first track's row 1.
-        await region.getByRole('button', { name: 'Create loop slot row 1' }).first().click();
+        await region.getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}` }).click();
 
         // empty -> recording.
-        const record = region.getByRole('button', { name: 'Record or overdub slot 1' });
+        const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}` });
         await record.click();
         await expect(region.getByText('Rec', { exact: true })).toBeVisible();
         await waitForLoopStationInputFrames(page);
 
         // recording -> playing (records the first layer).
-        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+        await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
 
         // stopAllSlots maps playing -> stopped; observe the slot state label.

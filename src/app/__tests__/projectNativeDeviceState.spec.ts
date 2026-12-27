@@ -24,6 +24,33 @@ import { reconcileGrandBouleDevicesFromProject } from '#/modules/GrandBoule/useC
 
 import { projectNativeDeviceState } from '../projectNativeDeviceState';
 
+const BALANCED_MODEL_PATCH = {
+    hammer_hardness_scale: 0.92,
+    hammer_mass_scale: 1.08,
+    soundboard_brightness: 0.48,
+    sympathetic_level: 0.58,
+    body_resonance: 0.52,
+    tone_color: -0.08,
+};
+
+const BALANCED_CLEAR_BLEND = {
+    hammer_hardness_scale: expect.closeTo(1.046, 6),
+    hammer_mass_scale: expect.closeTo(1.002, 6),
+    soundboard_brightness: expect.closeTo(0.57, 6),
+    sympathetic_level: expect.closeTo(0.514, 6),
+    body_resonance: expect.closeTo(0.49, 6),
+    tone_color: expect.closeTo(0.112, 6),
+};
+
+const MELLOW_SINGING_BLEND = {
+    hammer_hardness_scale: expect.closeTo(0.848, 6),
+    hammer_mass_scale: expect.closeTo(1.1508, 6),
+    soundboard_brightness: expect.closeTo(0.4352, 6),
+    sympathetic_level: expect.closeTo(0.7144, 6),
+    body_resonance: expect.closeTo(0.74, 6),
+    tone_color: expect.closeTo(-0.3048, 6),
+};
+
 // The reconcile's engine half addresses the live AudioContext through
 // `ensureTrackStrip`, which does not exist under Vitest. Answering an empty
 // strip sends `resolveGrandBouleEngine` down its disconnected-handle branch, so
@@ -37,6 +64,34 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 describe('projectNativeDeviceState', () => {
     beforeEach(() => {
         resetGrandBouleStores();
+    });
+
+    it('restores the selected model on a native body when morphing is disabled', () => {
+        const deviceState = {
+            version: 1,
+            data: {
+                modelA: 'mellow-grand',
+                modelB: 'clear-grand',
+                morphPosition: 0.8,
+                layerBalance: 0.5,
+                enabled: false,
+            },
+        };
+
+        const projected = projectNativeDeviceState({
+            deviceId: 'saved-mellow',
+            deviceType: 'grand-boule',
+            deviceState,
+        });
+
+        expect(projected).toMatchObject({
+            hammer_hardness_scale: 0.72,
+            hammer_mass_scale: 1.25,
+            soundboard_brightness: 0.32,
+            sympathetic_level: 0.74,
+            body_resonance: 0.82,
+            tone_color: -0.58,
+        });
     });
 
     it('projects a calibrated Grand Boule store by deviceId and folds the chunk voicing beside it', () => {
@@ -68,6 +123,7 @@ describe('projectNativeDeviceState', () => {
         const projected = projectNativeDeviceState({ deviceId, deviceType: 'grand-boule', deviceState });
 
         expect(projected).toEqual({
+            ...BALANCED_CLEAR_BLEND,
             temperament: 0,
             hammer_hardness: 0,
             tone_tilt: 0,
@@ -107,6 +163,7 @@ describe('projectNativeDeviceState', () => {
         });
 
         expect(projected).toEqual({
+            ...MELLOW_SINGING_BLEND,
             temperament: 1,
             hammer_hardness: 0.3,
             tone_tilt: -0.4,
@@ -158,6 +215,7 @@ describe('projectNativeDeviceState', () => {
         const projected = projectNativeDeviceState({ deviceId, deviceType: 'grand-boule', deviceState });
 
         expect(projected).toEqual({
+            ...BALANCED_CLEAR_BLEND,
             temperament: 1,
             hammer_hardness: 0.5,
             tone_tilt: 0.2,
@@ -200,6 +258,7 @@ describe('projectNativeDeviceState', () => {
             reconcileGrandBouleDevicesFromProject();
 
             expect(projectNativeDeviceState({ deviceId, deviceType: 'grand-boule', deviceState })).toEqual({
+                ...BALANCED_CLEAR_BLEND,
                 temperament: 5,
                 hammer_hardness: -0.4,
                 tone_tilt: 0.25,
@@ -240,6 +299,7 @@ describe('projectNativeDeviceState', () => {
         });
 
         expect(projected).toEqual({
+            ...BALANCED_MODEL_PATCH,
             temperament: 0,
             hammer_hardness: 0,
             tone_tilt: 0,
@@ -256,6 +316,24 @@ describe('projectNativeDeviceState', () => {
         });
 
         expect(projected).toBeNull();
+    });
+
+    it('uses only explicit calibration for a supplied chunkless device', () => {
+        const deviceId = 'grand-boule-supplied-chunkless';
+        const state = createDefaultGrandBouleState();
+        createGrandBouleStore(deviceId).set({
+            ...state,
+            midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
+        });
+        const input = { deviceId, deviceType: 'grand-boule', deviceState: undefined, projectOnly: true };
+
+        expect(projectNativeDeviceState({ ...input, calibration: null })).toBeNull();
+        expect(
+            projectNativeDeviceState({
+                ...input,
+                calibration: { sustain_threshold: 0.61, cc_smoothing_ms: 41, tone_color: 0.9 },
+            })
+        ).toEqual({ sustain_threshold: 0.61, cc_smoothing_ms: 41 });
     });
 
     it('projects exactly the calibration keys for a calibrated store with no chunk', () => {

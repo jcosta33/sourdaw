@@ -23,6 +23,7 @@ import { CRUST_PRESETS } from '../../useCases/crustPresets';
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { selectCrustFactoryPreset } from '../../useCases/selectCrustFactoryPreset';
+import { setCrustStreamingPreset } from '../../useCases/setCrustStreamingPreset';
 import { CrustControlZone } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
 import { CrustLimiterModeControls } from '../components/CrustLimiterModeControls';
@@ -221,7 +222,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             if (transient === undefined) {
                 numeric.start(key);
             }
-            void numeric.change(key, value, transient ?? false, recordingSample);
+            void numeric.change(key, value, { transient: transient ?? false, recordingSample });
             return;
         }
         setCrustParamWithAudio(deviceId, key, value);
@@ -234,6 +235,15 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             void numeric.settle('ceiling');
         }
         setCeilingDraft(null);
+    }
+
+    async function handleSelectStreamingPreset(preset: StreamingPreset): Promise<void> {
+        setOpenMenu(null);
+        const writeCeiling = preset.id !== 'custom' ? numeric.capture(CRUST_PARAM_IDS.ceiling) : null;
+        const accepted = await setCrustStreamingPreset(deviceId, preset.id);
+        if (accepted && writeCeiling) {
+            writeCeiling(preset.tpCeiling);
+        }
     }
 
     return (
@@ -300,11 +310,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         active={patch.streamingPreset === preset.id}
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
-                                            handleSetParam(CRUST_PARAM_IDS.streamingPreset, preset.id);
-                                            if (preset.id !== 'custom') {
-                                                handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
-                                            }
-                                            setOpenMenu(null);
+                                            void handleSelectStreamingPreset(preset);
                                         }}
                                         role="option"
                                         aria-selected={patch.streamingPreset === preset.id}

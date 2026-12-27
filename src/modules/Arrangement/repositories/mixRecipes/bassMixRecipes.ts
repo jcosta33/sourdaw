@@ -13,7 +13,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 70, maximum: 110 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2.5 },
                     { paramId: 'eq-high-freq', minimum: 6000, maximum: 9000 },
                     { paramId: 'eq-high-gain', minimum: -3, maximum: -1 },
                 ],
@@ -295,9 +295,9 @@ export const bassMixRecipes: readonly MixRecipe[] = [
                 deviceType: 'builtin-eq',
                 parameters: [
                     { paramId: 'eq-low-freq', minimum: 50, maximum: 90 },
-                    { paramId: 'eq-low-gain', minimum: 2, maximum: 4 },
+                    { paramId: 'eq-low-gain', minimum: 1, maximum: 2 },
                     { paramId: 'eq-mid-freq', minimum: 200, maximum: 300 },
-                    { paramId: 'eq-mid-gain', minimum: 1, maximum: 2.5 },
+                    { paramId: 'eq-mid-gain', minimum: 0.5, maximum: 1.5 },
                     { paramId: 'eq-mid-q', minimum: 0.7, maximum: 1.2 },
                 ],
             },
@@ -311,7 +311,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
             { metric: 'frequencyBandEnergy', band: 'bass', direction: 'increase' },
             { metric: 'truePeak', direction: 'increase' },
         ],
-        source: 'A thin bass is normally missing the fundamental rather than the body, so the shelf sits in the played octave and the broad bell above it restores the weight that follows. Both moves consume headroom quickly, which is why each stays under 4 dB.',
+        source: 'A thin bass is normally missing the fundamental rather than the body, so the low band sits in the played octave and the broad bell above it restores the weight that follows. Both moves consume headroom quickly, which is why each stays at or under 2 dB.',
     },
     {
         id: 'bass-glued',
@@ -389,7 +389,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
                     { paramId: 'dist-drive', minimum: 10, maximum: 22 },
                     { paramId: 'dist-tone', minimum: 1500, maximum: 3000 },
                     { paramId: 'dist-mix', minimum: 0.3, maximum: 0.5 },
-                    { paramId: 'dist-output', minimum: -8, maximum: -3 },
+                    { paramId: 'dist-output', minimum: -16, maximum: -12 },
                 ],
             },
             {
@@ -402,7 +402,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
             },
         ],
         prerequisites: [
-            'Level into the drive stage is already controlled, because drive responds to input level as much as to its own control.',
+            'Level into the drive stage is already controlled (centered near -18 dBFS RMS), because the waveshaper amplifies quiet inputs and compresses loud ones so no single static trim level-matches every input level.',
         ],
         contraindications: [
             'Skip when the track needs a clean, wide-bandwidth low end.',
@@ -412,7 +412,7 @@ export const bassMixRecipes: readonly MixRecipe[] = [
             { metric: 'crestFactor', direction: 'decrease' },
             { metric: 'frequencyBandEnergy', band: 'air', direction: 'decrease' },
         ],
-        source: 'Older bass recordings read as vintage through added low-order harmonics and a bandwidth that stops well short of the top octave, so a small amount of drive is paired with a shelf rather than pushed hard on its own. Partial mix keeps the dry fundamental underneath the harmonics the drive adds.',
+        source: 'Older bass recordings read as vintage through added low-order harmonics and a bandwidth that stops well short of the top octave, so a small amount of drive is paired with a shelf rather than pushed hard on its own. Partial mix keeps the dry fundamental underneath the harmonics the drive adds. Because tanh drive boosts quiet signals strongly and compresses hot ones, dist-output is centered for roughly -18 dBFS RMS input and should be trimmed to match quieter or hotter tracks.',
     },
     {
         id: 'bass-controlled',

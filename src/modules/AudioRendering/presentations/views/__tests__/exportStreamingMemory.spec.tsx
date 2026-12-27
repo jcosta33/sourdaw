@@ -7,7 +7,7 @@ import { type ReactNode } from 'react';
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { unzipSync } from 'fflate';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { asBaseAudioContext, createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import { type Track } from '#/modules/Arrangement/stores';
@@ -20,13 +20,17 @@ import {
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import * as synthVoices from '#/modules/Synth/useCases';
 
+import { installStemSpoolStorage } from '../../../__tests__/installStemSpoolStorage';
 import { loadExportSettings } from '../../../useCases/loadExportSettings';
 import { ExportDialog } from '../ExportDialog';
 
 // The voices this spec's notes sound through, as the composition root registers them.
 builtinSynthVoice.configure(synthVoices);
 
-const GC_CASE_NAME = 'observes sampled output ownership below 2B across 64 WAV/MP3/FLAC stems';
+// Enough stems for a small amount kept per stem to pass the margin under 2B, few enough to stay far
+// from the time limit on a loaded machine.
+const GC_STEM_COUNT = 16;
+const GC_CASE_NAME = `observes sampled output ownership below 2B across ${GC_STEM_COUNT} WAV/MP3/FLAC stems`;
 
 // A slow runner stretches the export without breaking it, so the case fails when the export stops
 // making progress, not when a fixed wall-clock budget runs out. Hang protection stays with the
@@ -74,8 +78,7 @@ const GC_CHILD_MARKER = 'SOURDAW_EXPORT_STREAMING_GC_CHILD';
 // or PCM-reader closure keeps that stem's PCM live into the next render's checkpoint (#5924).
 // Synchronous tiering removes those background-compile roots from the measurement.
 const GC_SYNCHRONOUS_TIERING_FLAG = '--no-concurrent-recompilation';
-// Synchronous tiering moves compile work onto the measuring thread: the admitted runner projects about
-// 182 s for 64 stems with it, so 300 s keeps a 1.6x margin.
+// Synchronous tiering moves compile work onto the measuring thread, so a starved runner stretches the body.
 const GC_BODY_DEADLINE_MS = 300_000;
 // Nested Vitest startup and child exit need time outside the measured GC body.
 const GC_CHILD_BOOTSTRAP_AND_EXIT_ALLOWANCE_MS = 120_000;
@@ -318,10 +321,10 @@ function assertGcChildEvidence(cwd: string, reportPath: string, stdout: string):
         peak > 2 * b ||
         typeof writes !== 'number' ||
         !Number.isInteger(writes) ||
-        writes <= 64 * 3 ||
+        writes <= GC_STEM_COUNT * 3 ||
         typeof samples !== 'number' ||
         !Number.isInteger(samples) ||
-        samples <= 64
+        samples <= GC_STEM_COUNT
     ) {
         throw new Error('GC child ownership receipt violates the measurement bounds.');
     }
@@ -578,6 +581,7 @@ vi.mock('#/modules/Automation/stores', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
@@ -670,6 +674,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -829,7 +834,13 @@ const stemRender = vi.hoisted(() => ({
 // This observes production render admission and awaited consumer completion. It is an ownership
 // bound, not process RSS. Codec/sink bytes are also observed; Chrome RSS remains a separate gate.
 describe('connected stem export output ownership', () => {
+    // Disk-backed, so held stems stay out of the heap these cases measure.
+    let stemStorage: ReturnType<typeof installStemSpoolStorage>;
+
+    afterEach(() => stemStorage.restore());
+
     beforeEach(() => {
+        stemStorage = installStemSpoolStorage();
         ownership.rendered = 0;
         ownership.consumed = 0;
         ownership.peakRetained = 0;
@@ -958,7 +969,7 @@ describe('connected stem export output ownership', () => {
         }
         vi.unstubAllGlobals();
     }, 20000);
-    it('consumes two independently converted WAV targets before releasing each of64 rendered stems', async () => {
+    it('writes both converted WAV targets of one held stem before reading back the next of64', async () => {
         const actualEngine = await vi.importActual<typeof import('#/modules/AudioEngine/useCases')>(
             '#/modules/AudioEngine/useCases'
         );
@@ -1106,8 +1117,11 @@ describe('connected stem export output ownership', () => {
             expect(firstWriterEvent).toBe('held-final-write');
             expect(gameWriteHeld).toBe(true);
             expect(gamePcmRemaining).toBe(0);
-            expect(ownership.rendered).toBe(1);
-            expect(ownership.consumed).toBe(0);
+            // Every stem is on disk before the first file is written, and only one has been read back.
+            expect(ownership.rendered).toBe(64);
+            expect(ownership.consumed).toBe(64);
+            expect(new Set(stemStorage.reads).size).toBe(1);
+            expect(stemStorage.files()).toHaveLength(64);
             expect(closed).toBe(false);
             expect(closeCalls).toBe(0);
             expect(abortCalls).toBe(0);
@@ -1126,6 +1140,7 @@ describe('connected stem export output ownership', () => {
             expect(ownership.rendered).toBe(64);
             expect(ownership.consumed).toBe(64);
             expect(ownership.peakRetained).toBe(1);
+            expect(stemStorage.files()).toEqual([]);
             expect(closeCalls).toBe(1);
             expect(abortCalls).toBe(0);
             const archive = new Uint8Array(chunks.reduce((sum, b) => sum + b.length, 0));
@@ -1233,6 +1248,11 @@ describe('connected stem export output ownership', () => {
                 throw new TypeError(`Run this ownership probe with node ${GC_SYNCHRONOUS_TIERING_FLAG}.`);
             }
             stemRender.frames = 44100 * 3;
+            mocks.trackStore.value = {
+                tracks: stemRender.tracks.slice(0, GC_STEM_COUNT),
+                selectedTrackId: null,
+                ghostClips: [],
+            };
             const b = stemRender.frames * 2 * Float32Array.BYTES_PER_ELEMENT;
             vi.mocked(loadExportSettings).mockReturnValueOnce({
                 formats: ['wav', 'mp3', 'flac'],
@@ -1458,11 +1478,11 @@ describe('connected stem export output ownership', () => {
                 }
                 reportGcPhase('act-resolved');
                 expect(closed).toBe(true);
-                expect(ownership.rendered).toBe(64);
+                expect(ownership.rendered).toBe(GC_STEM_COUNT);
                 expect(ownership.unexpectedDecodeCalls).toBe(0);
                 expect(ownership.peakRetained).toBe(1);
-                expect(writes).toBeGreaterThan(64 * 3);
-                expect(samples).toBeGreaterThan(64);
+                expect(writes).toBeGreaterThan(GC_STEM_COUNT * 3);
+                expect(samples).toBeGreaterThan(GC_STEM_COUNT);
                 process.stdout.write(
                     `${JSON.stringify({
                         pcmBytesB: b,

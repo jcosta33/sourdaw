@@ -351,4 +351,41 @@ describe('projectAnthropicStrictToolSchema', () => {
             assertBoundsRestated(schema.function.parameters, projected.function.parameters);
         }
     });
+
+    it('replaces an empty enum with a described string and keeps the array that held it required', () => {
+        const schema = tool({
+            type: 'object',
+            properties: {
+                picks: { type: 'array', items: { enum: [] } },
+                named: { type: 'array', items: { type: 'string', enum: [], description: 'A candidate id.' } },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+            required: ['picks', 'named', 'modes'],
+        });
+
+        const projected = projectAnthropicStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            required: ['picks', 'named', 'modes'],
+            properties: {
+                picks: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        description: 'No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                named: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        description: 'A candidate id. No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+        });
+    });
 });

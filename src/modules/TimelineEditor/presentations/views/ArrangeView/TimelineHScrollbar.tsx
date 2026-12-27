@@ -63,7 +63,7 @@ export const TimelineHScrollbar = ({
                 aria-valuemin={0}
                 aria-valuemax={Math.round(maxScrollX)}
                 aria-valuenow={Math.round(Math.min(maxScrollX, Math.max(0, scrollX)))}
-                className="daw-scrollbar-thumb absolute rounded-full outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                className="daw-scrollbar-thumb absolute rounded-full outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                 style={{
                     top: 2,
                     bottom: 2,

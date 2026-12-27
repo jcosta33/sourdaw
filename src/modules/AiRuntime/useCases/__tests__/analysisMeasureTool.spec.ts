@@ -12,7 +12,7 @@ import { digest } from '#/utils/canonicalDigest';
 
 import { type ProjectContext, type ProjectContextSection } from '../../models/ProjectContext';
 import { type ToolCallResult } from '../../models/ToolCallResult';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { ANALYSIS_MEASURE_TOOL_NAME } from '../agentToolCatalog';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
 import { executeAnalysisMeasure } from '../executeAnalysisMeasure';
@@ -54,8 +54,6 @@ vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => {
     return {
         ...original,
         tryPresetMatch: vi.fn(original.tryPresetMatch),
-        tryParameterizedPath: vi.fn(original.tryParameterizedPath),
-        tryCompoundFastPath: vi.fn(original.tryCompoundFastPath),
     };
 });
 
@@ -238,8 +236,6 @@ beforeEach(() => {
     crdt.projectRevisionMatchesLiveIgnoringSaveWrites.mockReset().mockReturnValue(true);
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     sidechainStore.set({ routes: [] });
     setProject(projectTracks());
     clearAgentMeasurementArtifacts();

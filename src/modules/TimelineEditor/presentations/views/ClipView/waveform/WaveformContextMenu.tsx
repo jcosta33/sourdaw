@@ -142,7 +142,9 @@ const WaveformAiMenuActions = ({
                             notifyUser('Denoise unavailable — clip has no audio buffer', 'error');
                             return;
                         }
-                        void handleAiDenoiseClip(audioBufferId);
+                        void handleAiDenoiseClip(clipId).catch(() => {
+                            notifyUser('Audio denoise failed', 'error');
+                        });
                     })}
                 >
                     <span>AI Denoise</span>
@@ -212,7 +214,7 @@ export const WaveformContextMenu = ({
     return (
         <div
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[160px] rounded-md py-1"
+            className="daw-floating-surface fixed z-50 min-w-[160px] rounded-lg py-1"
             style={{ left: menu.x, top: menu.y }}
             role="menu"
         >

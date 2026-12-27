@@ -1,3 +1,5 @@
+import { type TrackKind } from '../models/Track';
+
 type TrackEligibility = {
     acceptsClipAdd: boolean;
     acceptsClipUpdate: boolean;
@@ -21,7 +23,7 @@ type TrackEligibility = {
     exportsStem: boolean;
 };
 
-type TrackEligibilityKind = 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca';
+type TrackEligibilityKind = TrackKind;
 
 type LiveStripTrack = {
     kind: TrackEligibilityKind;

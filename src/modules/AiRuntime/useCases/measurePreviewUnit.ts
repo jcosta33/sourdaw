@@ -1,5 +1,5 @@
 import { renderAgentPreviewMeasurementWindows, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
-import { previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { keepsPerformance, previewVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
 import { ANALYSIS_MEASURE_MAX_WARNING_LENGTH, ANALYSIS_MEASURE_MAX_WARNINGS } from '../models/AnalysisMeasureLimits';
 import { type MeasuredPreview } from '../models/MeasuredPreview';
@@ -202,6 +202,14 @@ function pairGroupReads(
     return pairs;
 }
 
+/** The prefixes whose own commands leave what plays, and when, as the live project has it. */
+function readPerformanceKeptPrefixes(compiled: ReadonlyMap<string, CompiledPrefix>): ReadonlySet<string> {
+    const kept = [...compiled].flatMap(([prefix, { envelope }]) =>
+        keepsPerformance(envelope.commands) ? [prefix] : []
+    );
+    return new Set(kept);
+}
+
 /** What one paired read reports: its two windows' renders and seconds, and the target reduced from them. */
 function readPairResult(
     pair: GroupPair,
@@ -267,6 +275,7 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
     if (!(compiled instanceof Map)) {
         return { status: 'failed', failure: compiled };
     }
+    const performanceKept = readPerformanceKeptPrefixes(compiled);
     const work = countMeasurementUnitWork(unit);
     const started = beginMeasurementRun({
         admit: input.admit,
@@ -322,7 +331,10 @@ export async function measurePreviewUnit(input: PreviewUnitInput): Promise<Previ
             const reduction = await reduceMeasuredTargets({
                 targets: pairs,
                 run,
-                reduce: (pair) => measurePreviewTarget(pair.baselineTarget, pair.previewTarget, pair.call.metrics),
+                reduce: (pair) =>
+                    measurePreviewTarget(pair.baselineTarget, pair.previewTarget, pair.call.metrics, {
+                        samePerformance: performanceKept.has(pair.read.prefix ?? ''),
+                    }),
             });
             if (reduction.status === 'stopped') {
                 return { status: 'failed', failure: describeMeasurementStop(reduction.reason) };

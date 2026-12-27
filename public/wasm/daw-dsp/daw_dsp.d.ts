@@ -1,4 +1,4 @@
-// @wasm-bindgen-dts crate-source: sha256:7d6e9934e6b5139cdd4deb5513314694ea425e2748bec60d551a4dbf78900563
+// @wasm-bindgen-dts crate-source: sha256:77b30c62a8c1a70829646c15b800633faa7000af0eb3f8b398d1adcd1a5d6a20
 /* tslint:disable */
 /* eslint-disable */
 
@@ -230,6 +230,10 @@ export class CrustInstance {
      */
     get_right_ptr(): number;
     /**
+     * Preallocated per-frame saturation mix input, expressed in percent.
+     */
+    get_sat_mix_automation_ptr(): number;
+    /**
      * 1.0 when the held true-peak maximum is above the configured ceiling.
      */
     get_true_peak_exceeded(): number;
@@ -243,6 +247,10 @@ export class CrustInstance {
      * Returns a pointer to the output left buffer.
      */
     process(block_size: number): number;
+    /**
+     * Process one whole block while applying mix values from first_active onward.
+     */
+    process_with_sat_mix_automation(block_size: number, first_active: number): number;
     /**
      * Clear the held true-peak maximum behind the panel's TP reset.
      */
@@ -741,18 +749,6 @@ export class LevainInstance {
      */
     add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number): void;
     /**
-     * Add a whole sample to the uniquely-owned loading bank in one call. `data`
-     * is interleaved f32 PCM. Returns `None` if the bank is already shared or
-     * exceeds limits.
-     *
-     * Not what the worklet calls: copying a whole sample is one message-sized
-     * cost on the render thread, which `begin_sample`, `sample_write_ptr` and
-     * `commit_sample_frames` bound to one chunk. The native host (which builds
-     * banks on a control thread) and the pinned wasm measurement recipes
-     * (`benches/wasm/deviceRecipes.js`) still use this one.
-     */
-    add_sample(data: Float32Array | number[], frame_count: number, channels: number, sample_rate: number): number | undefined;
-    /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
      *
      * `tune_cents` is the zone's authored fine tuning, in cents against
@@ -1028,7 +1024,6 @@ export class LevainZoneTableBuilder {
 export class ProofInstance {
     free(): void;
     [Symbol.dispose](): void;
-    get_ab_gain_offset(): number;
     get_correlation(): number;
     /**
      * Get per-band dynamics gain reduction. Returns 4 values.
@@ -1245,10 +1240,12 @@ export interface InitOutput {
     readonly crustinstance_get_nan_flush_count: (a: number) => number;
     readonly crustinstance_get_output_db: (a: number) => number;
     readonly crustinstance_get_right_ptr: (a: number) => number;
+    readonly crustinstance_get_sat_mix_automation_ptr: (a: number) => number;
     readonly crustinstance_get_true_peak_exceeded: (a: number) => number;
     readonly crustinstance_get_true_peak_max: (a: number) => number;
     readonly crustinstance_new: (a: number) => number;
     readonly crustinstance_process: (a: number, b: number) => number;
+    readonly crustinstance_process_with_sat_mix_automation: (a: number, b: number, c: number) => number;
     readonly crustinstance_reset_true_peak: (a: number) => void;
     readonly crustinstance_set_param: (a: number, b: number, c: number, d: number) => void;
     readonly fermenterinstance_active_voices: (a: number) => number;
@@ -1351,7 +1348,6 @@ export interface InitOutput {
     readonly levaininstance_active_voices: (a: number) => number;
     readonly levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly levaininstance_add_sample: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
@@ -1398,7 +1394,6 @@ export interface InitOutput {
     readonly levainzonetablebuilder_lut: (a: number) => [number, number];
     readonly levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
     readonly levainzonetablebuilder_new: () => number;
-    readonly proofinstance_get_ab_gain_offset: (a: number) => number;
     readonly proofinstance_get_correlation: (a: number) => number;
     readonly proofinstance_get_dynamics_gr: (a: number, b: number) => number;
     readonly proofinstance_get_input_left_ptr: (a: number) => number;

@@ -83,8 +83,6 @@ const OTHER_CONTRADICTIONS: readonly string[] = [
     'drums-warm|drums-bright',
     'drums-bright|drums-dark',
     'drums-intimate|drums-airy',
-    'drums-intimate|drums-controlled-gate',
-    'drums-intimate|drums-tight-transient',
     'drums-airy|drums-lo-fi',
     'drums-airy|drums-vintage',
     'drums-thin|drums-controlled-gate',

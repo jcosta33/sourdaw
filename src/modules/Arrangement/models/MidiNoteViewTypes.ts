@@ -46,4 +46,5 @@ export type MidiPitchBend = {
     channel: number;
     /** Captured from a channel's wheel; the lane keeps it when a removed point is restored. */
     channelScoped?: boolean;
+    noteStartOnly?: boolean;
 };

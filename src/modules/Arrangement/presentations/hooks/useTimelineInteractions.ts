@@ -22,11 +22,10 @@ import { trackStore } from '../../stores/trackStore';
 import { buildTimelineRenderModel } from '../../useCases/buildTimelineRenderModel';
 import { acceptGhostClip } from '../../useCases/clip/acceptGhostClip';
 import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplicateClipTargetId';
-import { relocateAudioSourceTimeFields } from '../../useCases/clip/relocateAudioSourceTimeFields';
 import { audioClipSlipOffsetBeats } from '../../useCases/clipEditing/audioClipSlipOffsetBeats';
 import { audioClipStartTrimState } from '../../useCases/clipEditing/audioClipStartTrimState';
 import { limitClipEndToSource } from '../../useCases/clipEditing/limitClipEndToSource';
-import { prepareAudioClipStartTrim } from '../../useCases/clipEditing/prepareAudioClipStartTrim';
+import { planMidiSlip } from '../../useCases/clipEditing/planMidiSlip';
 import { toggleInlineEditing } from '../../useCases/clipEditing/toggleInlineEditing';
 import { clearClipSelection } from '../../useCases/clipSelection/clearClipSelection';
 import { selectClip } from '../../useCases/clipSelection/selectClip';
@@ -60,6 +59,7 @@ import {
     tryPaintSubLane,
     paintAutoDragPoint,
 } from '../helpers/timelineTools';
+import { previewAudioSource, resolveTrimStartPreviewPosition } from '../helpers/trimStartPreview';
 
 import { useTimelineFileDrop } from './useTimelineFileDrop';
 import { useTimelineGestures } from './useTimelineGestures';
@@ -80,20 +80,6 @@ type RubberBandTool = Exclude<EditingTool, 'cut' | 'draw' | 'automation'>;
 type RubberBandGesture = { tool: RubberBandTool; start: ContentPoint } & (
     { kind: 'pressed'; dragThresholdOrigin: CanvasPoint } | { kind: 'dragging'; end: CanvasPoint }
 );
-
-type PreviewAudioSource = ReturnType<typeof relocateAudioSourceTimeFields> &
-    Pick<Clip, 'loopOriginBeat' | 'loopLength'>;
-
-function previewAudioSource(clip: Clip): PreviewAudioSource {
-    const source: PreviewAudioSource = relocateAudioSourceTimeFields(clip, 0);
-    if (clip.loopOriginBeat !== undefined) {
-        source.loopOriginBeat = clip.loopOriginBeat;
-    }
-    if (clip.loopLength !== undefined) {
-        source.loopLength = clip.loopLength;
-    }
-    return source;
-}
 
 // A single-clip drag commits through the registered moveClip action (#3641):
 // the handler performs the write and mints the undo entry, so admission
@@ -130,7 +116,7 @@ const commitSingleClipMove = (
     return true;
 };
 
-export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasElement | null>) => {
+export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasElement | null>, surfaceVersion = 0) => {
     const [dragState, setDragState] = useState<DragState | null>(null);
     const [contextMenu, setContextMenu] = useState<ContextMenuState>(null);
     const pointersRef = useRef<Map<number, PointerEvent>>(new Map());
@@ -166,6 +152,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         types: Map<string, 'audio' | 'midi'>;
         locked: Set<string>;
         audioSources: Map<string, Clip>;
+        midiSources: Map<string, Clip>;
         audioClock: ReturnType<typeof audioClipStartTrimState.captureClock>;
     } | null>(null);
     // Drop rejection computed during the last preview pass: the reason surfaced
@@ -179,27 +166,37 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // (finding #57). We cache it and invalidate on resize / scroll instead.
     const canvasRectRef = useRef<DOMRect | null>(null);
 
-    useTimelineGestures(canvasRef);
+    useTimelineGestures(canvasRef, surfaceVersion);
 
     // Keep the cached rect fresh: invalidate when the canvas resizes or anything
-    // scrolls (capture phase catches ancestor scroll containers too).
+    // scrolls (capture phase catches ancestor scroll containers too). A canvas can
+    // also move with neither, as when a header row appears above a timeline at its
+    // least height, so a pointer or a dragged file arriving or pressing reads it anew.
     useEffect(() => {
         const canvas = canvasRef.current;
         const invalidate = (): void => {
             canvasRectRef.current = null;
         };
+        invalidate();
         const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(invalidate) : null;
         if (canvas && observer) {
             observer.observe(canvas);
         }
         window.addEventListener('scroll', invalidate, { capture: true, passive: true });
         window.addEventListener('resize', invalidate, { passive: true });
+        const movedSince = ['pointerenter', 'pointerdown', 'dragenter', 'drop'] as const;
+        for (const type of movedSince) {
+            canvas?.addEventListener(type, invalidate, { passive: true });
+        }
         return () => {
+            for (const type of movedSince) {
+                canvas?.removeEventListener(type, invalidate);
+            }
             observer?.disconnect();
             window.removeEventListener('scroll', invalidate, { capture: true });
             window.removeEventListener('resize', invalidate);
         };
-    }, [canvasRef]);
+    }, [canvasRef, surfaceVersion]);
 
     const getCanvasRect = (): DOMRect | null => {
         if (!canvasRectRef.current) {
@@ -232,15 +229,16 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // never sees stale state and never trips the no-refs-during-render rule.
     const dragStateRef = useRef<DragState | null>(null);
 
+    const hasActiveGesture = (): boolean =>
+        dragStateRef.current !== null ||
+        slipDragRef.current !== null ||
+        drawDragRef.current !== null ||
+        autoDragRef.current !== null ||
+        noteDragRef.current !== null ||
+        rubberBandRef.current !== null;
+
     const cancelActiveGesture = (): boolean => {
-        const hadGesture =
-            dragStateRef.current !== null ||
-            slipDragRef.current !== null ||
-            drawDragRef.current !== null ||
-            autoDragRef.current !== null ||
-            noteDragRef.current !== null ||
-            rubberBandRef.current !== null;
-        if (!hadGesture) {
+        if (!hasActiveGesture()) {
             return false;
         }
         // Every gesture previews through refs; project truth is only written
@@ -270,6 +268,13 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     useEffect(() => {
         cancelGestureRef.current = cancelActiveGesture;
     });
+
+    useEffect(() => {
+        if (surfaceVersion > 0) {
+            pointersRef.current.clear();
+            cancelGestureRef.current();
+        }
+    }, [surfaceVersion]);
 
     useEffect(() => {
         const cancel = (): boolean => cancelGestureRef.current();
@@ -341,16 +346,15 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
         // The ref only ever describes the press currently in flight. Clear
         // it unconditionally before anything below can re-arm it — a press
         // whose drag never started (e.g. beginClipDrag rejects a hit that
         // hitTestClip returned but trackStore no longer holds) otherwise
         // leaves it armed for a later, unrelated press to consume.
         pendingCollapseClipIdRef.current = null;
-
-        if (event.button !== 0) {
-            return;
-        }
         const { x, y } = getCanvasCoords(event);
         const beat = getBeatFromX(x);
         const tool = getActiveTool();
@@ -485,6 +489,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const types = new Map<string, 'audio' | 'midi'>();
                 const locked = new Set<string>();
                 const audioSources = new Map<string, Clip>();
+                const midiSources = new Map<string, Clip>();
                 for (const time of state.tracks) {
                     for (const clip of time.clips) {
                         if (allIds.includes(clip.id)) {
@@ -498,6 +503,8 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                             });
                             if (clip.type === 'audio') {
                                 audioSources.set(clip.id, structuredClone(clip));
+                            } else {
+                                midiSources.set(clip.id, structuredClone(clip));
                             }
                             types.set(clip.id, clip.type);
                             if (clip.locked) {
@@ -514,6 +521,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                     types,
                     locked,
                     audioSources,
+                    midiSources,
                     audioClock: audioClipStartTrimState.captureClock(),
                 };
                 dropRejectedRef.current = { reason: null, clipIds: new Set<string>() };
@@ -600,37 +608,49 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const deltaBeats = (x - startX) / view.pixelsPerBeat;
                 const newOffset = originalOffset + deltaBeats;
 
-                // Update ephemeral preview
-                if (!clipDragPreviewRef.current) {
-                    const state = trackStore.value;
-                    const track = state?.tracks.find((time) => time.clips.some((context) => context.id === clipId));
-                    const clip = track?.clips.find((context) => context.id === clipId);
-                    if (track && clip) {
-                        const pos = {
-                            trackId: track.id,
-                            startBeat: clip.startBeat,
-                            endBeat: clip.endBeat,
-                            audioOffsetBeats: clip.audioOffsetBeats,
-                            midiOffsetBeats: clip.midiOffsetBeats,
-                        };
-                        clipDragPreviewRef.current = {
-                            positions: new Map([[clipId, { ...pos }]]),
-                            originals: new Map([[clipId, { ...pos }]]),
-                        };
+                const clip = trackStore.value?.tracks
+                    .flatMap((time) => time.clips)
+                    .find((context) => context.id === clipId);
+                if (!clipDragPreviewRef.current && clip) {
+                    const pos: ClipPreviewPosition = {
+                        trackId: clip.trackId,
+                        startBeat: clip.startBeat,
+                        endBeat: clip.endBeat,
+                        audioOffsetBeats: clip.audioOffsetBeats,
+                        midiOffsetBeats: clip.midiOffsetBeats,
+                    };
+                    if (clip.loopOriginBeat !== undefined) {
+                        pos.loopOriginBeat = clip.loopOriginBeat;
                     }
+                    clipDragPreviewRef.current = {
+                        positions: new Map([[clipId, { ...pos }]]),
+                        originals: new Map([[clipId, { ...pos }]]),
+                    };
                 }
-
                 const preview = clipDragPreviewRef.current;
-                if (preview) {
-                    const current = preview.positions.get(clipId);
-                    if (current) {
-                        preview.positions.set(clipId, {
-                            ...current,
-                            audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
-                            audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
-                            midiOffsetBeats: clipType === 'midi' ? newOffset : current.midiOffsetBeats,
-                        });
+                const current = preview?.positions.get(clipId);
+                const orig = preview?.originals.get(clipId);
+                if (preview && current && orig) {
+                    let midiPlan: ReturnType<typeof planMidiSlip> = 'refused';
+                    if (clipType === 'midi' && clip) {
+                        midiPlan = planMidiSlip(
+                            { ...clip, midiOffsetBeats: orig.midiOffsetBeats, loopOriginBeat: orig.loopOriginBeat },
+                            newOffset
+                        );
                     }
+                    const nextPos: ClipPreviewPosition = {
+                        ...current,
+                        audioOffsetBeats: clipType === 'audio' ? newOffset : current.audioOffsetBeats,
+                        audioSlipOffsetBeats: clipType === 'audio' ? newOffset : undefined,
+                        midiOffsetBeats:
+                            midiPlan === 'refused' ? current.midiOffsetBeats : midiPlan.clip.midiOffsetBeats,
+                    };
+                    if (midiPlan !== 'refused' && midiPlan.clip.loopOriginBeat !== undefined) {
+                        nextPos.loopOriginBeat = midiPlan.clip.loopOriginBeat;
+                    } else if (midiPlan !== 'refused') {
+                        delete nextPos.loopOriginBeat;
+                    }
+                    preview.positions.set(clipId, nextPos);
                 }
                 previewDirtyFlag.value = true;
             }
@@ -672,29 +692,21 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
                 const orig = preview.originals.get(dragState.clipId);
                 if (orig) {
                     // The commit (trimClipStart) advances the content offsets by
-                    // the same delta it applies to startBeat; mirroring that here
-                    // keeps the previewed contents fixed under the moving edge
-                    // instead of sliding with it (#4989).
-                    const delta = newStart - orig.startBeat;
-                    const clipType = dragContextRef.current?.types.get(dragState.clipId);
-                    const source = dragContextRef.current?.audioSources.get(dragState.clipId);
-                    const clock = dragContextRef.current?.audioClock;
-                    const trimmed =
-                        source && clock
-                            ? prepareAudioClipStartTrim(source, newStart, audioClipStartTrimState.timeline(clock))
-                            : null;
-                    if (clipType === 'audio' && !trimmed) {
+                    // the same delta it applies to startBeat and anchors looped
+                    // MIDI clips; mirroring that here keeps the previewed
+                    // contents and seams aligned under the moving edge (#4989, #9343).
+                    const nextPosition = resolveTrimStartPreviewPosition({
+                        orig,
+                        newStart,
+                        clipType: dragContextRef.current?.types.get(dragState.clipId),
+                        audioSource: dragContextRef.current?.audioSources.get(dragState.clipId),
+                        midiSource: dragContextRef.current?.midiSources.get(dragState.clipId),
+                        audioClock: dragContextRef.current?.audioClock,
+                    });
+                    if (!nextPosition) {
                         return;
                     }
-                    const sourceFields = trimmed ? previewAudioSource(trimmed) : {};
-                    preview.positions.set(dragState.clipId, {
-                        ...orig,
-                        ...sourceFields,
-                        startBeat: newStart,
-                        audioOffsetBeats: (orig.audioOffsetBeats ?? 0) + delta,
-                        midiOffsetBeats:
-                            clipType === 'midi' ? (orig.midiOffsetBeats ?? 0) + delta : orig.midiOffsetBeats,
-                    });
+                    preview.positions.set(dragState.clipId, nextPosition);
                     previewDirtyFlag.value = true;
                 }
             }
@@ -863,6 +875,9 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // ── Mouse Up ──────────────────────────────────────────────────────────────
 
     const handleMouseUp = (event: MouseEvent<HTMLCanvasElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
         if (noteDragRef.current) {
             const drag = noteDragRef.current;
             const preview = inlineMidiNotePreviewRef.current;
@@ -937,9 +952,6 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
 
         const rubberBandGesture = rubberBandRef.current;
-        if (rubberBandGesture && event.button !== 0) {
-            return;
-        }
         rubberBandRef.current = null;
         setRubberBand(null);
         if (rubberBandGesture?.kind === 'dragging') {
@@ -1126,7 +1138,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         event.preventDefault();
         // macOS Ctrl+click raises this with the primary button, after its own
         // press has already armed a gesture, so only other buttons are ignored.
-        if (rubberBandRef.current && event.button !== 0) {
+        if (hasActiveGesture() && event.button !== 0) {
             return;
         }
         const { x, y } = getCanvasCoords(event);

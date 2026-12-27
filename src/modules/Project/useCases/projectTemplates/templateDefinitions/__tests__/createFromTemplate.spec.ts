@@ -106,6 +106,8 @@ vi.mock('#/modules/Command/useCases', () => ({
 }));
 
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    captureProjectRootIdentity: () => 'root-identity',
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     captureProjectRevision: vi.fn(),
     compactProject: mocks.compactProject,
     createCrdtDoc: vi.fn(),
@@ -486,6 +488,26 @@ describe('createFromTemplate', () => {
         expect(mocks.transactionActivate).not.toHaveBeenCalled();
         expect(mocks.stopPlayback).not.toHaveBeenCalled();
         expect(mocks.resetCrdtProject).not.toHaveBeenCalled();
+    });
+
+    it('bails before teardown when its caller withdraws it during stopPlayback', async () => {
+        const playbackStop = Promise.withResolvers<void>();
+        let isStillChosen = true;
+        mocks.stopPlayback.mockReturnValueOnce(playbackStop.promise);
+
+        const creation = createFromTemplate('pop-song', { shouldProceed: () => isStillChosen });
+        await vi.waitFor(() => expect(mocks.stopPlayback).toHaveBeenCalledOnce());
+        isStillChosen = false;
+        playbackStop.resolve();
+
+        await expect(creation).resolves.toBe(false);
+        expect(mocks.stopActiveAutoSave).not.toHaveBeenCalled();
+        expect(mocks.resetAudioGraph).not.toHaveBeenCalled();
+        expect(mocks.unloadPluginsBeforeProjectSwitch).not.toHaveBeenCalled();
+        expect(mocks.unloadPlugin).not.toHaveBeenCalled();
+        expect(mocks.resetCrdtProject).not.toHaveBeenCalled();
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+        expect(mocks.forgetProjectLatchedPedals).not.toHaveBeenCalled();
     });
 
     it('hands the reset a switch check that reads its caller withdrawal', async () => {

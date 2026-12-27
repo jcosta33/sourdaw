@@ -1,5 +1,6 @@
 import { renderAgentPreviewMeasurementScope, retainAgentAuditionPair } from '#/modules/AudioRendering/useCases';
 import {
+    keepsPerformance,
     previewVersionedCommandBatchEnvelope,
     type parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
@@ -312,10 +313,12 @@ async function renderAndReduce(
             },
         };
     }
+    const samePerformance = keepsPerformance(batch.envelope.commands);
     const reduction = await reduceMeasuredTargets({
         targets: pairs,
         run,
-        reduce: ([baseline, previewTarget]) => measurePreviewTarget(baseline, previewTarget, input.parsed.metrics),
+        reduce: ([baseline, previewTarget]) =>
+            measurePreviewTarget(baseline, previewTarget, input.parsed.metrics, { samePerformance }),
     });
     if (reduction.status === 'stopped') {
         return { status: 'failed', failure: describeMeasurementStop(reduction.reason) };

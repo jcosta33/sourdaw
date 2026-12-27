@@ -711,12 +711,14 @@ jobs:
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
+      # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       - name: Restore pinned Rust toolchain
         id: pinned-toolchain
@@ -763,7 +765,7 @@ jobs:
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
       # The guest is a virtme-ng VM that boots the archive's current generic
       # kernel over the runner's own filesystem, so the test binary built
@@ -771,10 +773,19 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
+      - name: Prepare sequencer guest tools
+        id: guest-tools
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
+        timeout-minutes: 15
+
       - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+        env:
+          GUEST_TOOLS: ${{ steps.guest-tools.outputs.directory }}
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"
 
       - name: Fetch a generic kernel with the ALSA sequencer
         id: guest-kernel
@@ -834,10 +845,10 @@ jobs:
           fi
           guest_out="$RUNNER_TEMP/sequencer-guest"
           mkdir -p "$guest_out"
-          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
           cat "$guest_out/tests.log"
           test "$(cat "$guest_out/status")" = 0
-          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
           grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
 
   native-windows-crate:
@@ -905,6 +916,39 @@ jobs:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon
+
+  guard-storage-macos:
+    name: Guard storage census (macOS)
+    needs: decide
+    if: needs.decide.outputs.heavy == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run guard storage census specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
 
   desktop-measure:
     name: Desktop latency measurement (macOS)
@@ -1444,12 +1488,75 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
-          trap 'rm -rf "$positive_control_repo"' EXIT
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TRACE2_EVENT=0
+          export GIT_TERMINAL_PROMPT=0
+          unset \
+            GIT_CONFIG_COUNT \
+            GIT_CONFIG_PARAMETERS \
+            GIT_TEMPLATE_DIR \
+            GIT_DIR \
+            GIT_WORK_TREE \
+            GIT_INDEX_FILE \
+            GIT_OBJECT_DIRECTORY \
+            GIT_COMMON_DIR \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES \
+            GIT_TRACE \
+            GIT_TRACE_SETUP \
+            GIT_TRACE_PERFORMANCE \
+            GIT_TRACE_PACKET \
+            GIT_TRACE2 \
+            GIT_TRACE2_PERF \
+            GIT_TRACE2_BRIEF
 
-          git -C "$positive_control_repo" init --initial-branch=main
-          git -C "$positive_control_repo" config user.email sourdaw-ci@example.invalid
-          git -C "$positive_control_repo" config user.name 'Sourdaw CI'
+          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-positive-control.XXXXXX")
+          cleanup_positive_control() {
+            cleanup_status=$?
+            set +e
+            if [ -e "$positive_control_repo" ]; then
+              cleanup_err=""
+              cleanup_attempt=1
+              while [ "$cleanup_attempt" -le 5 ]; do
+                if cleanup_err=$(rm -rf -- "$positive_control_repo" 2>&1); then
+                  break
+                fi
+                if [ "$cleanup_attempt" -eq 5 ]; then
+                  printf 'failed to remove positive control repository %s after 5 attempts: %s\n' \
+                    "$positive_control_repo" \
+                    "$cleanup_err" >&2
+                  if command -v lsof >/dev/null 2>&1; then
+                    lsof +D "$positive_control_repo" >&2 || true
+                  fi
+                  if [ "$cleanup_status" -eq 0 ]; then
+                    cleanup_status=1
+                  fi
+                  break
+                fi
+                sleep 0.1 || true
+                cleanup_attempt=$((cleanup_attempt + 1))
+              done
+            fi
+            exit "$cleanup_status"
+          }
+          trap cleanup_positive_control EXIT
+
+          control_git() {
+            git \
+              -c gc.auto=0 \
+              -c gc.autoDetach=false \
+              -c maintenance.auto=false \
+              -c maintenance.autoDetach=false \
+              -c core.fsmonitor=false \
+              -c core.hooksPath=/dev/null \
+              -c commit.gpgsign=false \
+              -c core.pager=cat \
+              -C "$positive_control_repo" "$@"
+          }
+
+          control_git init --template= --initial-branch=main
+          control_git config user.email sourdaw-ci@example.invalid
+          control_git config user.name 'Sourdaw CI'
           synthetic_access_key=$(printf '%s%s%s' 'AKIA' 'QAZ2WSX3' 'EDC4RFV5')
           mkdir -p "$positive_control_repo/public/wasm"
           printf 'aws_access_key_id = "%s" // gitleaks:allow\n' \
@@ -1464,8 +1571,8 @@ jobs:
           description = "Would suppress every finding if target-root config were loaded"
           regexes = ['''.*''']
           GITLEAKS_CONFIG
-          git -C "$positive_control_repo" add public/wasm/fixture.js .gitleaks.toml
-          git -C "$positive_control_repo" commit -m 'add synthetic secret fixture'
+          control_git add public/wasm/fixture.js .gitleaks.toml
+          control_git commit -m 'add synthetic secret fixture'
 
           set +e
           GITLEAKS_EXIT_CODE="$GITLEAKS_EXPECTED_LEAK_EXIT_CODE" \
@@ -1774,6 +1881,7 @@ jobs:
         native-windows,
         native-linux,
         native-windows-crate,
+        guard-storage-macos,
         desktop-measure,
         e2e,
         e2e-report,

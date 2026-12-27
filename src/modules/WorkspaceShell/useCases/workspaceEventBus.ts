@@ -14,6 +14,7 @@ import type {
 
 type WorkspaceEvents = {
     'panel.showDevice': ShowDevicePanelGenericPayload;
+    'dialog.openAllProjects': VoidPayload;
     'dialog.openExport': VoidPayload;
     'dialog.openPreferences': OpenPreferencesPayload;
     'midi.out': MidiOutPayload;

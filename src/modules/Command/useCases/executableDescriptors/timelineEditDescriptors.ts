@@ -1,4 +1,4 @@
-import { type ExecutableAppActionDescriptor, type ExecutableAppActionTimePhraseBinding } from './sharedDescriptorParts';
+import { type ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
 /**
  * The one way a request names where a timeline edit lands: a section, the bars before a section, a
@@ -24,11 +24,6 @@ const RANGE_PARAMETER = {
     },
 } as const;
 
-/** A single-point edit lands at one bar or at a section's start. */
-const SINGLE_POINT_TIME_PHRASES = [
-    { argument: 'range', kinds: ['bar-position', 'section'] },
-] as const satisfies readonly ExecutableAppActionTimePhraseBinding[];
-
 /**
  * Meter changes rewrite the project's meter map from one bar on. The global time edits that insert, delete or
  * duplicate time have no descriptor: each run draws fresh ids for what it creates, so they stay outside the agent
@@ -50,9 +45,6 @@ export const timelineEditDescriptors = [
             'meter change at',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
-        timePhrases: SINGLE_POINT_TIME_PHRASES,
-        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
         parameters: {
             properties: {
                 range: {
@@ -81,8 +73,6 @@ export const timelineEditDescriptors = [
             'delete the meter change',
         ],
         targetRules: [],
-        timePhrases: SINGLE_POINT_TIME_PHRASES,
-        figures: [],
         parameters: {
             properties: {
                 range: {

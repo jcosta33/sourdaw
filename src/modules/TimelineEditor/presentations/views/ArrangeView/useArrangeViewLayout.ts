@@ -147,15 +147,10 @@ export const readArrangeColumnWidths = (layout: ArrangeViewLayoutState) => {
     if (workspace.trackListOpen) {
         arrangeSides.push({ preferred: layout.localTrackListWidth, min: TRACK_LIST_WIDTH_BOUNDS.min });
     }
-    let arrangeHandleCount = 0;
-    if (workspace.dualViewOpen) {
-        arrangeHandleCount += 1;
-    }
-    if (workspace.trackListOpen) {
-        arrangeHandleCount += 1;
-    }
+    // Only the session view's handle takes width; the track list's lies over its own column.
+    const arrangeHandlesWidth = workspace.dualViewOpen ? ARRANGE_RESIZE_HANDLE_WIDTH : 0;
     const arranged = allocateMainFirstWidths({
-        available: layout.arrangeWidth - arrangeHandleCount * ARRANGE_RESIZE_HANDLE_WIDTH,
+        available: layout.arrangeWidth - arrangeHandlesWidth,
         minMain: MIN_TIMELINE_COLUMN_WIDTH,
         sides: arrangeSides,
     });
