@@ -1,4 +1,4 @@
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -73,8 +73,8 @@ export type TempoEditorState = {
     // Tempo map panel
     mapOpen: boolean;
     setMapOpen: (v: boolean) => void;
-    mapTriggerRef: RefObject<HTMLButtonElement | null>;
-    mapPanelRef: RefObject<HTMLDivElement | null>;
+    setMapTriggerElement: (element: HTMLButtonElement | null) => void;
+    setMapPanelElement: (element: HTMLDivElement | null) => void;
     mapPanelPosition: { top: number; left: number };
 
     // Tempo change editing
@@ -242,6 +242,12 @@ export const useTempoEditorState = (): TempoEditorState => {
     const [mapOpen, setMapOpen] = useState(false);
     const mapTriggerRef = useRef<HTMLButtonElement>(null);
     const mapPanelRef = useRef<HTMLDivElement>(null);
+    const setMapTriggerElement = (element: HTMLButtonElement | null): void => {
+        mapTriggerRef.current = element;
+    };
+    const setMapPanelElement = (element: HTMLDivElement | null): void => {
+        mapPanelRef.current = element;
+    };
     const [mapPanelPosition, setMapPanelPosition] = useState({ top: 0, left: 0 });
     const [newBeat, setNewBeat] = useState('0');
     const [newTempo, setNewTempo] = useState('120');
@@ -468,8 +474,8 @@ export const useTempoEditorState = (): TempoEditorState => {
         timeSignatureControl,
         mapOpen,
         setMapOpen: openTempoMapPanel,
-        mapTriggerRef,
-        mapPanelRef,
+        setMapTriggerElement,
+        setMapPanelElement,
         mapPanelPosition,
         newBeat,
         setNewBeat,

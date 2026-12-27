@@ -1101,8 +1101,8 @@ describe('useTempoEditorState', () => {
             const panel = document.createElement('div');
             trigger.getBoundingClientRect = () => DOMRect.fromRect({ x: 40, y: 250, width: 40, height: 30 });
             panel.getBoundingClientRect = () => DOMRect.fromRect({ width: 352, height: 100 });
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
+            result.current.setMapTriggerElement(trigger);
+            result.current.setMapPanelElement(panel);
 
             act(() => {
                 result.current.setMapOpen(true);
@@ -1189,8 +1189,8 @@ describe('useTempoEditorState', () => {
             const trigger = document.createElement('button');
             const panel = document.createElement('div');
             document.body.append(trigger, panel);
-            result.current.mapTriggerRef.current = trigger;
-            result.current.mapPanelRef.current = panel;
+            result.current.setMapTriggerElement(trigger);
+            result.current.setMapPanelElement(panel);
             const parentDismiss = vi.fn();
             window.addEventListener('keydown', parentDismiss);
 
@@ -1218,7 +1218,7 @@ describe('useTempoEditorState', () => {
             const panel = document.createElement('div');
             const outside = document.createElement('div');
             document.body.append(panel, outside);
-            result.current.mapPanelRef.current = panel;
+            result.current.setMapPanelElement(panel);
 
             act(() => {
                 result.current.setMapOpen(true);
@@ -1236,7 +1236,7 @@ describe('useTempoEditorState', () => {
             const { result } = renderHook(() => useTempoEditorState());
             const panel = document.createElement('div');
             document.body.append(panel);
-            result.current.mapPanelRef.current = panel;
+            result.current.setMapPanelElement(panel);
 
             act(() => {
                 result.current.setMapOpen(true);

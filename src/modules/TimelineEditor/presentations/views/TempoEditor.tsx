@@ -19,6 +19,7 @@ const TEMPO_FIELD_LABEL = 'Tempo BPM';
 
 export const TempoEditor = (): ReactElement => {
     const time = useTempoEditorState();
+    const { setMapTriggerElement, setMapPanelElement } = time;
 
     // Keep the accessible name stable for voice control. The tooltip,
     // description, read-only state, visible badge, and live status carry the
@@ -109,7 +110,7 @@ export const TempoEditor = (): ReactElement => {
             <Tooltip>
                 <TooltipTrigger asChild>
                     <Button
-                        ref={time.mapTriggerRef}
+                        ref={setMapTriggerElement}
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => time.setMapOpen(!time.mapOpen)}
@@ -152,7 +153,7 @@ export const TempoEditor = (): ReactElement => {
             {time.mapOpen
                 ? createPortal(
                       <div
-                          ref={time.mapPanelRef}
+                          ref={setMapPanelElement}
                           role="dialog"
                           aria-label="Tempo map editor"
                           className="daw-floating-surface fixed z-50 w-[22rem] rounded-lg p-2"
