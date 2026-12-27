@@ -182,6 +182,8 @@ function PendingActionControls({
     onConfirmPendingActions,
     onCancelPendingActions,
 }: Pick<ChatMessageItemProps, 'msg' | 'onConfirmPendingActions' | 'onCancelPendingActions'>): ReactElement | null {
+    'use no memo';
+
     const pendingConfirmationId =
         msg.pendingActionConfirmationStatus === 'proposed' ? msg.pendingActionConfirmationId : undefined;
     const pendingState = useStore(pendingActionConfirmationStore);
