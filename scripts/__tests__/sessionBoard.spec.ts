@@ -74,7 +74,7 @@ function templateProject(overrides: Partial<FakeProject> = {}): FakeProject {
         repositories: [REPOSITORY],
         items: [],
         statusOptions: DEFAULT_STATUS_OPTIONS,
-        workflows: DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })),
+        workflows: DEFAULT_WORKFLOWS.slice(),
         ...overrides,
     };
 }
@@ -90,7 +90,7 @@ function boardProject(number: number, overrides: Partial<FakeProject> = {}): Fak
         repositories: [REPOSITORY],
         items: [],
         statusOptions: DEFAULT_STATUS_OPTIONS,
-        workflows: DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })),
+        workflows: DEFAULT_WORKFLOWS.slice(),
         ...overrides,
     };
 }
@@ -160,7 +160,7 @@ function fakeGithub(options: FakeOptions = {}) {
                 repositories: [],
                 items: [],
                 statusOptions: template.statusOptions === null ? null : [...template.statusOptions],
-                workflows: template.workflows.map((workflow) => ({ ...workflow })),
+                workflows: template.workflows.slice(),
             };
             state.projects.push(project);
             return {
@@ -267,15 +267,13 @@ function fakeGithub(options: FakeOptions = {}) {
             if (project === undefined) {
                 throw new Error(`unknown project number ${String(variables.number)}`);
             }
-            const nodes =
-                project.statusOptions === null
-                    ? []
-                    : [
-                          {
-                              name: 'Status',
-                              options: project.statusOptions.map((name) => ({ name })),
-                          },
-                      ];
+            const nodes: Array<{ name: string; options: Array<{ name: string }> }> = [];
+            if (project.statusOptions !== null) {
+                nodes.push({
+                    name: 'Status',
+                    options: project.statusOptions.map((name) => ({ name })),
+                });
+            }
             return {
                 user: {
                     projectV2: {
@@ -349,20 +347,15 @@ function fakeGithub(options: FakeOptions = {}) {
         }
         if (query.includes('issue(number:$number)')) {
             const issue = state.issues.find((candidate) => candidate.number === Number(variables.number));
-            return {
-                repository: {
-                    issue:
-                        issue === undefined
-                            ? null
-                            : {
-                                  id: issue.id,
-                                  status:
-                                      issue.status === null || issue.status === undefined
-                                          ? null
-                                          : { name: issue.status },
-                              },
-                },
-            };
+            let issueNode: { id: string; status: { name: string } | null } | null = null;
+            if (issue !== undefined) {
+                let status: { name: string } | null = null;
+                if (issue.status !== null && issue.status !== undefined) {
+                    status = { name: issue.status };
+                }
+                issueNode = { id: issue.id, status };
+            }
+            return { repository: { issue: issueNode } };
         }
         if (query.includes('pullRequest(number:$number)')) {
             const pullRequest = state.pullRequests.find((candidate) => candidate.number === Number(variables.number));
@@ -1342,7 +1335,7 @@ describe('session-board workflow guard', () => {
 
     it('refuses open before copy when the template enables Auto-add sub-issues to project', async () => {
         const template = templateProject({
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddSubIssues],
+            workflows: [...DEFAULT_WORKFLOWS, autoAddSubIssues],
         });
         const backend = fakeGithub({ projects: [template] });
         await expect(runSessionBoardCli(['open', 'Guarded template'], depsFor(backend.gh, [], []))).rejects.toThrow(
@@ -1354,7 +1347,7 @@ describe('session-board workflow guard', () => {
 
     it('refuses add-issues before any add when the board enables Auto-add sub-issues to project', async () => {
         const board = boardProject(10, {
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddSubIssues],
+            workflows: [...DEFAULT_WORKFLOWS, autoAddSubIssues],
         });
         const backend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
         await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(backend.gh, [], []))).rejects.toThrow(
@@ -1366,7 +1359,7 @@ describe('session-board workflow guard', () => {
 
     it('refuses open before copy when the template enables Auto-add to project', async () => {
         const template = templateProject({
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddToProject],
+            workflows: [...DEFAULT_WORKFLOWS, autoAddToProject],
         });
         const backend = fakeGithub({ projects: [template] });
         await expect(runSessionBoardCli(['open', 'Guarded template'], depsFor(backend.gh, [], []))).rejects.toThrow(
@@ -1378,7 +1371,7 @@ describe('session-board workflow guard', () => {
 
     it('refuses add-issues before any add when the board enables Auto-add to project', async () => {
         const board = boardProject(10, {
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), autoAddToProject],
+            workflows: [...DEFAULT_WORKFLOWS, autoAddToProject],
         });
         const backend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
         await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(backend.gh, [], []))).rejects.toThrow(
@@ -1394,7 +1387,7 @@ describe('session-board workflow guard', () => {
             { name: 'Auto-add to project', enabled: false },
         ];
         const template = templateProject({
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), ...disabled],
+            workflows: [...DEFAULT_WORKFLOWS, ...disabled],
         });
         const openBackend = fakeGithub({ projects: [template] });
         await expect(runSessionBoardCli(['open', 'Disabled workflow'], depsFor(openBackend.gh, [], []))).resolves.toBe(
@@ -1402,7 +1395,7 @@ describe('session-board workflow guard', () => {
         );
 
         const board = boardProject(10, {
-            workflows: [...DEFAULT_WORKFLOWS.map((workflow) => ({ ...workflow })), ...disabled],
+            workflows: [...DEFAULT_WORKFLOWS, ...disabled],
         });
         const addBackend = fakeGithub({ projects: [board], issues: [{ id: 'I_issue_7', number: 7 }] });
         await expect(runSessionBoardCli(['add-issues', '10', '7'], depsFor(addBackend.gh, [], []))).resolves.toBe(0);
