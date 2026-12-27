@@ -351,15 +351,9 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/tokenBearingChildPlacement.ts',
         ...prContractSources,
     ],
-    'session-board': [
-        'scripts/trustedGithubWriteBootstrap.ts',
-        'scripts/sessionBoard.ts',
-        'scripts/sessionBoardGithub.ts',
-        'scripts/githubAppIdentity.ts',
-        'scripts/tokenBearingChildPlacement.ts',
-        'scripts/prContract.ts',
-        'scripts/guardFailureReceipt.ts',
-    ],
+    // prettier-ignore
+    'session-board': ['scripts/trustedGithubWriteBootstrap.ts', 'scripts/sessionBoard.ts', 'scripts/sessionBoardGithub.ts',
+        'scripts/githubAppIdentity.ts', 'scripts/tokenBearingChildPlacement.ts', ...prContractSources],
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
