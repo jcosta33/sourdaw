@@ -8,7 +8,25 @@ import { automationStore } from '../../stores/automationStore';
 import { commitRecordedPass } from './commitRecordedPass';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
-import { RECORDING_MODES, activeRecording, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
+import {
+    type RecordingSession,
+    RECORDING_MODES,
+    activeRecording,
+    pendingOwners,
+    pendingPoints,
+    touchActive,
+} from './recordingSessionState';
+
+function captureGestureBaseline(session: RecordingSession, mode: string, key: string): void {
+    if (mode !== 'touch' || touchActive.has(key)) {
+        return;
+    }
+
+    const lane = automationStore.value?.lanes.find(
+        (candidate) => candidate.trackId === session.trackId && candidate.parameterId === session.parameterId
+    );
+    session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
+}
 
 export function recordAutomationValue(
     trackId: string,
@@ -59,15 +77,9 @@ export function recordAutomationValue(
 
     const compensatedBeat = latencyCompensatedBeat(beat, trackId, tempo);
 
-    // A Touch gesture starts when the key is not already touched. Snapshot the
-    // lane here: a loop wrap flushes this gesture's earlier lap into it, and
-    // the return must still find the curve the gesture began from.
-    if (track.automationMode === 'touch' && !touchActive.has(key)) {
-        const lane = automationStore.value?.lanes.find(
-            (candidate) => candidate.trackId === trackId && candidate.parameterId === parameterId
-        );
-        session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
-    }
+    // A loop wrap flushes this gesture's earlier lap into the lane, so the
+    // return must sample the curve the gesture began from.
+    captureGestureBaseline(session, track.automationMode, key);
 
     // A loop wrap ends the pass. Every pass used to accumulate into one buffer,
     // which made it non-monotonic in beat the moment the playhead jumped back:
