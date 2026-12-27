@@ -19,17 +19,14 @@ vi.mock('../loadPresenceOverlay', () => ({ loadPresenceOverlay }));
 const beatToX = (beat: number): number => beat * 10 - 5;
 const trackIdToCenterY = (trackId: string): number | null => (trackId === 'track-1' ? 37 : null);
 
-const readObservedProps = (): PresenceOverlayProps | undefined =>
-    (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps;
+const PresenceOverlay = vi.fn((props: PresenceOverlayProps): ReactElement => (
+    <div data-testid="presence-overlay">
+        {props.beatToX(2)}:{props.trackIdToCenterY('track-1')}
+    </div>
+));
 
-const PresenceOverlay = (props: PresenceOverlayProps): ReactElement => {
-    (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps = props;
-    return (
-        <div data-testid="presence-overlay">
-            {props.beatToX(2)}:{props.trackIdToCenterY('track-1')}
-        </div>
-    );
-};
+const observedPresenceOverlayProps = (): PresenceOverlayProps | undefined =>
+    vi.mocked(PresenceOverlay).mock.lastCall?.[0];
 
 class TestErrorBoundary extends Component<{ children: ReactNode }, { message: string | null }> {
     state: { message: string | null } = { message: null };
@@ -51,7 +48,7 @@ const renderHost = () => render(<PresenceOverlayHost beatToX={beatToX} trackIdTo
 describe('PresenceOverlayHost', () => {
     beforeEach(() => {
         loadPresenceOverlay.mockReset();
-        delete (globalThis as { __presenceHostProps?: PresenceOverlayProps }).__presenceHostProps;
+        PresenceOverlay.mockClear();
         vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
     });
 
@@ -81,8 +78,8 @@ describe('PresenceOverlayHost', () => {
 
         expect(loadPresenceOverlay).toHaveBeenCalledTimes(2);
         expect(screen.getByTestId('presence-overlay')).toHaveTextContent('15:37');
-        expect(readObservedProps()?.beatToX).toBe(beatToX);
-        expect(readObservedProps()?.trackIdToCenterY).toBe(trackIdToCenterY);
+        expect(observedPresenceOverlayProps()?.beatToX).toBe(beatToX);
+        expect(observedPresenceOverlayProps()?.trackIdToCenterY).toBe(trackIdToCenterY);
     });
 
     it('retries immediately when the browser comes back online and clears the pending backoff', async () => {
