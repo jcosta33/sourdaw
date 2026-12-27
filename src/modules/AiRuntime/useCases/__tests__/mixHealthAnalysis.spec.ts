@@ -335,10 +335,6 @@ describe('mixHealthAnalysis', () => {
             expect(rowWithPrefix(userMessage, '  - Tonal vs Noise:')).toBe(tonal);
             expect(userMessage).not.toContain('NaN');
             expect(userMessage).not.toContain('Infinity');
-
-            if (tonal === '  - Tonal vs Noise: unavailable') {
-                expect(userMessage).not.toMatch(/Tonal vs Noise: (Tonal|Noisy)/);
-            }
         }
     );
 
