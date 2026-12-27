@@ -38,7 +38,7 @@ const getSnapshot = (): string => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        if (length.beats === 0 && length.sixteenths === 0 && length.bars > 0) {
+        if ('bars' in length && length.beats === 0 && length.sixteenths === 0 && length.bars > 0) {
             return `1 clip · ${length.bars} bar${length.bars === 1 ? '' : 's'}`;
         }
         return `1 clip · ${formatMusicalLengthParts(length)}`;
