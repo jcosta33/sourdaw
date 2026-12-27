@@ -91,6 +91,10 @@ async function openProjectPage() {
             }
             return branch.branchId;
         },
+        /** Replace the visible list without moving the root, as a conflicting writer could. */
+        showList(state: ReturnType<typeof branchList>): void {
+            branchStore.set(state);
+        },
         /** Join a session; the returned call leaves it, restoring the pre-session list. */
         async startSession(): Promise<() => Promise<unknown>> {
             const session = await beginBranchSession();
@@ -185,13 +189,23 @@ describe('getBranchesLostOnReplacement with the root the project really holds', 
         expect(page.kept()).toEqual({ branchId: page.branchId('Idea'), name: 'Idea' });
     });
 
-    it('answers no kept branch when the held branch is unknown', async () => {
+    it('answers the held branch as kept when a withdrawn load leaves it in place', async () => {
         const page = await openProjectPage();
         await page.forkProjectBranch('Idea');
 
         await page.loadCrdtProject({ shouldCommit: () => false });
 
+        expect(page.kept()).toEqual({ branchId: page.branchId('Idea'), name: 'Idea' });
+        expect(page.lostNames()).toEqual(['Main']);
+    });
+
+    it('answers no kept branch when the held branch is not in the list', async () => {
+        const page = await openProjectPage();
+        await page.forkProjectBranch('Idea');
+        page.showList(branchList());
+
         expect(page.kept()).toBeNull();
+        expect(page.lostNames()).toEqual(['Main']);
     });
 
     it('names Main for a branch forked inside a session, during it and after leaving', async () => {
@@ -202,7 +216,7 @@ describe('getBranchesLostOnReplacement with the root the project really holds', 
         expect(page.lostNames()).toEqual(['Main']);
 
         await leaveSession();
-        expect(page.activeName()).toBe('Main');
+        expect(page.activeName()).toBe('Idea');
         expect(page.lostNames()).toEqual(['Main']);
     });
 
@@ -216,11 +230,11 @@ describe('getBranchesLostOnReplacement with the root the project really holds', 
         expect(page.lostNames()).toEqual(['Main']);
 
         await leaveSession();
-        expect(page.activeName()).toBe('Main');
+        expect(page.activeName()).toBe('Idea');
         expect(page.lostNames()).toEqual(['Main']);
     });
 
-    it('names both branches after leaving a session that switched to Main', async () => {
+    it('keeps the switched-to branch after leaving a session that switched to Main', async () => {
         const page = await openProjectPage();
         await page.forkProjectBranch('Idea');
         const leaveSession = await page.startSession();
@@ -229,17 +243,17 @@ describe('getBranchesLostOnReplacement with the root the project really holds', 
         expect(page.lostNames()).toEqual(['Idea']);
 
         await leaveSession();
-        expect(page.activeName()).toBe('Idea');
-        expect(page.lostNames()).toEqual(['Main', 'Idea']);
+        expect(page.activeName()).toBe('Main');
+        expect(page.lostNames()).toEqual(['Idea']);
     });
 
-    it('names both branches after a withdrawn load leaves the held branch unknown', async () => {
+    it('names Main after a withdrawn load keeps the held branch', async () => {
         const page = await openProjectPage();
         await page.forkProjectBranch('Idea');
 
         await expect(page.loadCrdtProject({ shouldCommit: () => false })).resolves.toBe(false);
 
         expect(page.activeName()).toBe('Idea');
-        expect(page.lostNames()).toEqual(['Main', 'Idea']);
+        expect(page.lostNames()).toEqual(['Main']);
     });
 });

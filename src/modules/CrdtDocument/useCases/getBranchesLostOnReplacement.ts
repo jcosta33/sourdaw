@@ -14,8 +14,7 @@ type BranchesLostOnReplacement = {
 /**
  * The branch whose content the root holds, or `null` when that cannot be told.
  *
- * Every load resets the held lineage to the default before it adopts a stored
- * one, and a withdrawn or failed load leaves it there. The default is therefore
+ * A withdrawn or failed load keeps the held lineage. The default is therefore
  * believed only while the list shows Main open too.
  */
 function findSurvivingBranchId(visibleActiveBranchId: string): string | null {
