@@ -801,54 +801,93 @@ describe('the timeline header items against the real shortcut listener and actio
     ];
     const otherChord = named(/^D chord at beat 12/);
     const layerRow = () => screen.getByRole('row', { name: 'Lift adjustment layer' });
-    const page = () => document.body;
-    /** What is pressed, and where the press leaves the focus: a layer row takes it, a header item does not. */
-    const outsidePresses = [
-        { targetName: 'a marker flag', target: flag, focusedAfter: page },
-        { targetName: 'a section', target: intro, focusedAfter: page },
-        { targetName: 'a region', target: region, focusedAfter: page },
-        { targetName: 'another chord', target: otherChord, focusedAfter: page },
-        { targetName: 'a layer row', target: layerRow, focusedAfter: layerRow },
+    const surfacePressSides = [
+        ['left', 0],
+        ['right', 2],
+    ] as const;
+    const headerOutsidePresses = [
+        { targetName: 'a marker flag', target: flag },
+        { targetName: 'a section', target: intro },
+        { targetName: 'a region', target: region },
+        { targetName: 'another chord', target: otherChord },
     ];
+
+    const closeSurfaceByOutsidePress = async ({
+        surface,
+        open,
+        target,
+        focusedAfter,
+        button,
+    }: {
+        surface: () => HTMLElement | null;
+        open: () => Promise<void>;
+        target: () => HTMLElement;
+        focusedAfter: () => HTMLElement;
+        button: number;
+    }): Promise<typeof AS_SEEDED> => {
+        const stored = chordTrackStore.value!;
+        chordTrackStore.set({
+            ...stored,
+            events: [...stored.events, { id: 'c2', beat: 12, duration: 4, root: 2, quality: 'major' }],
+        });
+        flushAutomergeStorageWrites();
+        const contents = { ...AS_SEEDED, chords: 2 };
+        // The column draws the chords inside its measured width, which this DOM leaves at 0.
+        vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
+        render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
+        await open();
+        expect(surface()).toBeInTheDocument();
+
+        await pressKey('Delete');
+
+        expect(clipIds()).toEqual(['clip-1']);
+        expect(headerContents()).toEqual(contents);
+
+        await act(async () => {
+            pressWithMouse(target(), { button, clientX: 90 });
+        });
+
+        expect(surface()).toBeNull();
+        expect(focusedAfter()).toHaveFocus();
+        await pressKey('Delete');
+        return contents;
+    };
 
     it.each(
         surfaces.flatMap((shown) =>
-            outsidePresses.flatMap((outside) =>
-                [
-                    ['left', 0],
-                    ['right', 2],
-                ].map(([side, button]) => ({ ...shown, ...outside, side, button: button as number }))
+            headerOutsidePresses.flatMap((outside) =>
+                surfacePressSides.map(([side, button]) => ({ ...shown, ...outside, side, button }))
             )
         )
     )(
         'closes $surfaceName on a $side press on $targetName and only then lets Delete reach the clips',
-        async ({ surface, open, target, focusedAfter, button }) => {
-            const stored = chordTrackStore.value!;
-            chordTrackStore.set({
-                ...stored,
-                events: [...stored.events, { id: 'c2', beat: 12, duration: 4, root: 2, quality: 'major' }],
-            });
-            flushAutomergeStorageWrites();
-            const contents = { ...AS_SEEDED, chords: 2 };
-            // The column draws the chords inside its measured width, which this DOM leaves at 0.
-            vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(1000);
-            render(<ColumnHost withTrackList />, { wrapper: TooltipProvider });
-            await open();
-            expect(surface()).toBeInTheDocument();
-
-            await pressKey('Delete');
-
-            expect(clipIds()).toEqual(['clip-1']);
-            expect(headerContents()).toEqual(contents);
-
-            await act(async () => {
-                pressWithMouse(target(), { button, clientX: 90 });
+        async ({ surface, open, target, button }) => {
+            const contents = await closeSurfaceByOutsidePress({
+                surface,
+                open,
+                target,
+                focusedAfter: () => document.body,
+                button,
             });
 
-            expect(surface()).toBeNull();
-            expect(focusedAfter()).toHaveFocus();
-            await pressKey('Delete');
             await expect.poll(clipIds).toEqual([]);
+            expect(headerContents()).toEqual(contents);
+        }
+    );
+
+    it.each(surfaces.flatMap((shown) => surfacePressSides.map(([side, button]) => ({ ...shown, side, button }))))(
+        'closes $surfaceName on a $side press on a layer row and keeps Delete claimed on the row',
+        async ({ surface, open, button }) => {
+            const contents = await closeSurfaceByOutsidePress({
+                surface,
+                open,
+                target: layerRow,
+                focusedAfter: layerRow,
+                button,
+            });
+
+            expect(layerRow()).toHaveFocus();
+            expect(clipIds()).toEqual(['clip-1']);
             expect(headerContents()).toEqual(contents);
         }
     );

@@ -70,7 +70,8 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         await removeHeld(layerFocus.setUnrecovered, layerId, byKey, () =>
             executeUserAppAction({ type: 'removeAdjustmentLayer', payload: { layerId } })
         );
-        if (layer && !adjustmentLayerStore.value?.layers.some((candidate) => candidate.id === layerId)) {
+        const currentLayers = adjustmentLayerStore.value?.layers;
+        if (layer && currentLayers && !currentLayers.some((candidate) => candidate.id === layerId)) {
             announce(`${layer.name} adjustment layer removed`);
         }
     };
@@ -82,12 +83,8 @@ export const useAdjustmentLayerFocus = ({ layers, menuRef, focusAfterCollapse }:
         await removeHeld(regionFocus.setUnrecovered, regionId, byKey, () =>
             executeUserAppAction({ type: 'removeAdjustmentRegion', payload: { layerId, regionId } })
         );
-        if (
-            region &&
-            !adjustmentLayerStore.value?.layers
-                .find((candidate) => candidate.id === layerId)
-                ?.regions.some((candidate) => candidate.id === regionId)
-        ) {
+        const currentLayer = adjustmentLayerStore.value?.layers.find((candidate) => candidate.id === layerId);
+        if (region && currentLayer && !currentLayer.regions.some((candidate) => candidate.id === regionId)) {
             announce(`Adjustment region, beats ${region.startBeat.toFixed(2)} to ${region.endBeat.toFixed(2)} removed`);
         }
         // A menu a key opened hands the focus back to the region, and the layer with it.
