@@ -171,7 +171,14 @@ test.describe('Sample Library', () => {
                 if (!response.ok) {
                     throw new Error('Sample fixture could not be read');
                 }
-                const expected = await audio.getAudioContext().decodeAudioData(await response.arrayBuffer());
+                // The import decodes the 44.1 kHz fixture at its container rate and converts it once
+                // with the shared sinc resampler. Decode the same bytes through that same import path
+                // rather than through the context's different browser resampler.
+                const expected = await audio.decodeAudioFileBuffer(
+                    new File([await response.arrayBuffer()], 'DCClar_stac_F2_v1_rr1_sum.wav', {
+                        type: 'audio/wav',
+                    })
+                );
                 if (
                     actual.sampleRate !== expected.sampleRate ||
                     actual.length !== expected.length ||
