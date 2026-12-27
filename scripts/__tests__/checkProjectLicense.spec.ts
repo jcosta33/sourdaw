@@ -235,7 +235,9 @@ describe('project license', () => {
         expect(validateProjectLicense(root, cargo)).toEqual([]);
     });
 
-    it('validates the locked Cargo inventory without invoking cargo', () => {
+    // Cold live node_modules crawl (359 packages / 1,267 dirs / 22,595 files) plus `pnpm licenses list --prod --json`:
+    // ~3.4s cold / 5.5s uncontended, 14.7s under parallel native builds (#5898), and 27.6s under host contention; matches evidenceClosure.spec.ts (60s).
+    it('validates the locked Cargo inventory without invoking cargo', { timeout: 60_000 }, () => {
         const unavailableCargoPath = mkdtempSync(join(tmpdir(), 'sourdaw-unavailable-cargo-'));
         const originalPath = process.env.PATH;
         const originalSentinelPath = process.env.CARGO_SENTINEL_PATH;
@@ -408,6 +410,164 @@ describe('project license', () => {
         expect(firstBuildLookupCount).toBeGreaterThan(1);
         expect(secondBuildLookupCount).toBeGreaterThan(1);
         expect(parseCount).toBe(2);
+    });
+
+    it('parses Cargo.lock once per artifact build across repeated Cargo proof lookups', () => {
+        const legalContents = readFileSync(join(process.cwd(), 'release/spdx-license-texts/MIT.txt'), 'utf8');
+        const legalSha256 = createHash('sha256').update(legalContents).digest('hex');
+        const legalFile = { label: 'MIT.txt', sha256: legalSha256, contents: legalContents };
+        const legalReference = { label: legalFile.label, sha256: legalFile.sha256 };
+        const crateNames = ['fixture-cargo-alpha', 'fixture-cargo-beta'];
+        const cargoSource = 'registry+https://index.crates.io/';
+        const records: DependencyLicenseRecord[] = [];
+        const proofs: Record<string, DependencyLicenseProof> = {};
+        const lockBlocks: string[] = [];
+        const checksums = new Map<string, string | undefined>();
+        for (const name of crateNames) {
+            const archive = gzipSync(
+                Buffer.concat([
+                    encodeTarEntry(`${name}-1.0.0/LICENSE`, 'File', Buffer.from(legalContents)),
+                    Buffer.alloc(1024),
+                ])
+            );
+            const archivePath = `release/dependency-license-proofs/${name}.crate`;
+            mkdirSync(dirname(join(root, archivePath)), { recursive: true });
+            writeFileSync(join(root, archivePath), archive);
+            const checksum = createHash('sha256').update(archive).digest('hex');
+            records.push({
+                ecosystem: 'cargo',
+                name,
+                version: '1.0.0',
+                license: 'MIT',
+                legalFiles: [],
+                cargoSource,
+                graphs: ['Cargo.lock'],
+            });
+            proofs[`cargo:${name}@1.0.0`] = {
+                source: `https://crates.io/api/v1/crates/${name}/1.0.0/download`,
+                revision: `sha256:${checksum}`,
+                files: [{ archivePath, sourcePath: 'LICENSE', sha256: legalSha256 }],
+            };
+            lockBlocks.push(
+                `[[package]]\nname = "${name}"\nversion = "1.0.0"\nsource = "${cargoSource}"\nchecksum = "${checksum}"\n`
+            );
+            checksums.set(`${name}\u00001.0.0\u0000${cargoSource}`, checksum);
+        }
+        const serverRecord: DependencyLicenseRecord = {
+            ecosystem: 'npm',
+            name: 'fixture-server',
+            version: '1.0.0',
+            license: 'MIT',
+            legalFiles: [legalFile],
+            graphs: ['server/package-lock.json'],
+        };
+        write(root, 'pnpm-lock.yaml', "lockfileVersion: '9.0'\npackages: {}\n");
+        write(root, 'server/package-lock.json', '{"packages":{}}\n');
+        write(root, 'Cargo.lock', lockBlocks.join('\n'));
+        write(
+            root,
+            DEPENDENCY_LICENSE_PROOFS_PATH,
+            `${JSON.stringify(
+                {
+                    schemaVersion: 5,
+                    packages: proofs,
+                    cargoRuntimeInventory: {
+                        cargoLockSha256: '0'.repeat(64),
+                        sourceInputs: [{ path: 'Cargo.lock', projection: 'whole-file', sha256: '0'.repeat(64) }],
+                        featureSelection: CARGO_RUNTIME_FEATURE_SELECTION,
+                        packages: records.map((record) => {
+                            const proof = proofs[`cargo:${record.name}@${record.version}`]!;
+                            return {
+                                name: record.name,
+                                version: record.version,
+                                source: record.cargoSource,
+                                license: record.license,
+                                legalFiles: [legalReference],
+                                reportedLegalFiles: [
+                                    { label: `LICENSE from ${proof.source}@${proof.revision}`, sha256: legalSha256 },
+                                ],
+                            };
+                        }),
+                    },
+                },
+                null,
+                4
+            )}\n`
+        );
+
+        let parseCount = 0;
+        let lookupCount = 0;
+        const loadCargoChecksums = () => {
+            parseCount += 1;
+            return new Proxy(checksums, {
+                get: (target, prop) => {
+                    if (prop === 'get') {
+                        return (key: string) => {
+                            lookupCount += 1;
+                            return target.get(key);
+                        };
+                    }
+                    const value = Reflect.get(target, prop, target);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+        };
+
+        const options = {
+            loadCargoChecksums,
+            collectNpmDependencies: () => [],
+            collectNpmLockDependencies: () => [serverRecord],
+            collectCargoDependencies: () => records,
+        };
+        const first = buildDependencyLicenseArtifacts(root, options);
+        const firstBuildLookupCount = lookupCount;
+        const second = buildDependencyLicenseArtifacts(root, options);
+        const secondBuildLookupCount = lookupCount - firstBuildLookupCount;
+
+        expect(second).toEqual(first);
+        expect(firstBuildLookupCount).toBeGreaterThan(1);
+        expect(secondBuildLookupCount).toBeGreaterThan(1);
+        expect(parseCount).toBe(2);
+    });
+
+    it('indexes Cargo.lock once across the locked Cargo inventory', () => {
+        writeCargoInventoryFixture(root);
+        const checksums = new Map<string, string | undefined>();
+        for (const block of readFileSync(join(root, 'Cargo.lock'), 'utf8').split('[[package]]')) {
+            const name = /^name = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            const version = /^version = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            const source = /^source = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+            if (name === undefined || version === undefined || source === undefined) {
+                continue;
+            }
+            const key = `${name}\u0000${version}\u0000${source}`;
+            if (!checksums.has(key)) {
+                checksums.set(key, /^checksum = "([0-9a-f]{64})"$/mu.exec(block)?.[1]);
+            }
+        }
+        let parseCount = 0;
+        let lookupCount = 0;
+        const loadCargoChecksums = () => {
+            parseCount += 1;
+            return new Proxy(checksums, {
+                get: (target, prop) => {
+                    if (prop === 'get') {
+                        return (key: string) => {
+                            lookupCount += 1;
+                            return target.get(key);
+                        };
+                    }
+                    const value = Reflect.get(target, prop, target);
+                    return typeof value === 'function' ? value.bind(target) : value;
+                },
+            });
+        };
+
+        const records = collectCargoDependencyLicenses(root, loadCargoChecksums);
+
+        expect(records.length).toBeGreaterThan(1);
+        expect(lookupCount).toBe(records.length);
+        expect(parseCount).toBe(1);
     });
 
     it('binds the offline Cargo inventory to the shipped feature contract', () => {
@@ -1143,6 +1303,14 @@ describe('project license', () => {
             root,
             'Cargo.lock',
             `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "git+https://example.com/example"\nchecksum = "${checksum}"\n`
+        );
+        expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('Cargo.lock checksum is missing');
+
+        write(
+            root,
+            'Cargo.lock',
+            `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\n` +
+                `[[package]]\nname = "example"\nversion = "1.0.0"\nsource = "registry+https://github.com/rust-lang/crates.io-index"\nchecksum = "${checksum}"\n`
         );
         expect(() => validateDependencyLicenseProof(root, record, proof)).toThrow('Cargo.lock checksum is missing');
     });
