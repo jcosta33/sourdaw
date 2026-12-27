@@ -27,7 +27,6 @@
     "scripts/resourceGuard.ts": 2510,
     "scripts/supersedePullRequest.ts": 1981,
     "scripts/trustedGithubWriteBootstrap.ts": 2061,
-    "server/collab-server.ts": 925,
     "src/app/captureCommandBatchPreflightState.ts": 734,
     "src/components/daw/Fader.tsx": 600,
     "src/components/daw/RotaryKnob.tsx": 600,
