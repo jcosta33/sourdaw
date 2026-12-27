@@ -671,7 +671,7 @@ namespace = {}
 exec(source, namespace)
 root = pathlib.Path(sys.argv[1])
 proc = root / 'proc-fixture'
-workspace = root / 'workspace'
+workspace = (root / 'workspace').resolve()
 pack = workspace / '.git' / 'objects' / 'pack'
 pack.mkdir(parents=True)
 (pack / 'tmp_pack_one').write_bytes(b'12345')
