@@ -21,7 +21,9 @@ import {
 } from './vitestProgressDiagnostics.ts';
 import { appendUnitShardExclusions } from './vitestUnitShardExclusions.ts';
 import {
+    attachStderrMonitor,
     formatSilentZeroCollectionFailure,
+    formatVitestTeardownTimeoutFailure,
     formatZeroExecutedAssertionsFailure,
     readVitestJsonReport,
     silentZeroCollectedFiles,
@@ -36,6 +38,7 @@ const productionVitestBin = join(repoRoot, 'node_modules', '.bin', 'vitest');
 export const VITEST_STALL_TIMEOUT_MS = 600_000;
 const STALL_POLL_MS = 2_000;
 const KILL_GRACE_MS = 5_000;
+const STDERR_DRAIN_TIMEOUT_MS = 1_000;
 
 type SpawnChild = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
 
@@ -48,6 +51,8 @@ export type ZeroTestGuardOptions = {
     stallTimeoutMs?: number;
     stallPollMs?: number;
     killGraceMs?: number;
+    /** Test seam: bound for draining child stderr and forwarded stderr writes after exit. */
+    stderrDrainTimeoutMs?: number;
     /** Test seams: the child handle and the process listing used by the stall stop. */
     spawnChild?: SpawnChild;
     stopHost?: ChildStopHost;
@@ -62,6 +67,7 @@ type VitestOutcome = {
     error?: string;
     stalled?: string;
     interrupted?: boolean;
+    teardownTimeouts: readonly string[];
 };
 
 function formatSpawnError(error: unknown): string {
@@ -209,9 +215,38 @@ type RunOptions = {
     stdio: 'inherit' | 'pipe';
     env: NodeJS.ProcessEnv;
     graceMs: number;
+    stderrDrainTimeoutMs: number;
     spawnChild: SpawnChild;
     stopHost: ChildStopHost;
 };
+
+function spawnVitestProcess(command: string, args: readonly string[], options: RunOptions): ChildProcess {
+    const {
+        graceMs: _graceMs,
+        stderrDrainTimeoutMs: _drainMs,
+        spawnChild,
+        stopHost: _stopHost,
+        stdio,
+        ...spawnOptions
+    } = options;
+    // Keep stdin/stdout inherited (preserving stdout.isTTY) while piping stderr for teardown detection (child.stderr.isTTY becomes false).
+    return spawnChild(command, args, {
+        ...spawnOptions,
+        stdio: stdio === 'pipe' ? 'pipe' : ['inherit', 'inherit', 'pipe'],
+        shell: false,
+    });
+}
+
+function buildMissingPidOutcome(error: unknown): VitestOutcome {
+    return {
+        status: 1,
+        code: null,
+        signal: null,
+        exitObserved: false,
+        error: formatSpawnError(error),
+        teardownTimeouts: [],
+    };
+}
 
 function runVitest(
     command: string,
@@ -220,16 +255,14 @@ function runVitest(
     watch: StallWatch | undefined
 ): Promise<VitestOutcome> {
     return new Promise((resolve) => {
-        const { graceMs, spawnChild, stopHost, ...spawnOptions } = options;
-        const child = spawnChild(command, args, { ...spawnOptions, shell: false });
+        const { graceMs, stderrDrainTimeoutMs, stopHost, stdio } = options;
+        const child = spawnVitestProcess(command, args, options);
         if (child.pid === undefined) {
-            child.once('error', (error) =>
-                resolve({ status: 1, code: null, signal: null, exitObserved: false, error: formatSpawnError(error) })
-            );
+            child.once('error', (error) => resolve(buildMissingPidOutcome(error)));
             return;
         }
         child.stdout?.resume();
-        child.stderr?.resume();
+        const stderrMonitor = attachStderrMonitor(child.stderr ?? null, stdio !== 'pipe', stderrDrainTimeoutMs);
         let spawnError: string | undefined;
         let observedExit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
         let stalled: string | undefined;
@@ -238,7 +271,8 @@ function runVitest(
         let settled = false;
         const finish = (
             status: number,
-            exit: { code: number | null; signal: NodeJS.Signals | null; exitObserved: boolean }
+            exit: { code: number | null; signal: NodeJS.Signals | null; exitObserved: boolean },
+            teardownTimeouts: readonly string[]
         ): void => {
             if (settled) {
                 return;
@@ -247,17 +281,22 @@ function runVitest(
             clearInterval(poll);
             process.off('SIGINT', onInterrupt);
             process.off('SIGTERM', onTerminate);
-            const outcome: VitestOutcome = { status, ...exit, stalled, interrupted };
+            const outcome: VitestOutcome = { status, ...exit, stalled, interrupted, teardownTimeouts };
             if (spawnError !== undefined) {
                 outcome.error = spawnError;
             }
             resolve(outcome);
         };
+        const noExitYet = (): boolean =>
+            observedExit === undefined && child.exitCode === null && child.signalCode === null;
         const stop = (signal: NodeJS.Signals): void => {
-            terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(() => {
+            terminating ??= stopVitestChild(child, signal, graceMs, stopHost).then(async () => {
                 // A child that never reports 'exit' must not hold the run past the stop's bounds.
-                if (child.exitCode === null && child.signalCode === null) {
-                    finish(1, { code: null, signal: null, exitObserved: false });
+                if (noExitYet()) {
+                    const teardownTimeouts = await stderrMonitor.finish();
+                    if (noExitYet()) {
+                        finish(1, { code: null, signal: null, exitObserved: false }, teardownTimeouts);
+                    }
                 }
                 return undefined;
             });
@@ -280,22 +319,30 @@ function runVitest(
             reportStall(stalledWatch, stalled);
             stop('SIGTERM');
         });
+        const finishFromError = (): void => {
+            void Promise.all([Promise.resolve(terminating), stderrMonitor.finish()]).then(([, teardownTimeouts]) => {
+                if (observedExit !== undefined) {
+                    const { code, signal } = observedExit;
+                    finish(code === 0 ? 1 : (code ?? 1), { code, signal, exitObserved: true }, teardownTimeouts);
+                    return undefined;
+                }
+                const exitObserved = child.exitCode !== null || child.signalCode !== null;
+                finish(1, { code: child.exitCode, signal: child.signalCode, exitObserved }, teardownTimeouts);
+                return undefined;
+            });
+        };
         child.once('error', (error) => {
             spawnError = formatSpawnError(error);
             if (observedExit !== undefined) {
                 return;
             }
-            if (child.exitCode !== null || child.signalCode !== null) {
-                finish(1, { code: child.exitCode, signal: child.signalCode, exitObserved: true });
-                return;
-            }
-            finish(1, { code: null, signal: null, exitObserved: false });
+            finishFromError();
         });
         child.once('exit', (code, signal) => {
             observedExit = { code, signal };
             clearInterval(poll);
-            void Promise.resolve(terminating).then(() => {
-                finish(code ?? 1, { code, signal, exitObserved: true });
+            void Promise.all([Promise.resolve(terminating), stderrMonitor.finish()]).then(([, teardownTimeouts]) => {
+                finish(code ?? 1, { code, signal, exitObserved: true }, teardownTimeouts);
                 return undefined;
             });
         });
@@ -391,6 +438,89 @@ function retainFailureDiagnostics(progress: string | undefined, cwd: string, rep
     }
 }
 
+function reportTeardownTimeouts(result: VitestOutcome, report: VitestJsonReport | undefined): void {
+    if (result.teardownTimeouts.length > 0) {
+        console.error(formatVitestTeardownTimeoutFailure(report, result.teardownTimeouts));
+    }
+}
+
+function evaluateVitestOutcome(
+    result: VitestOutcome,
+    jsonPath: string,
+    progress: string | undefined,
+    cwd: string
+): number {
+    if (result.stalled !== undefined || result.interrupted === true) {
+        reportTeardownTimeouts(result, undefined);
+        console.error(`vitest zero-test guard: child exited (${formatVitestTermination(result)})`);
+        return result.status === 0 ? 1 : result.status;
+    }
+    const vitestStatus = result.status;
+    let report: VitestJsonReport;
+    try {
+        report = readVitestJsonReport(readFileSync(jsonPath, 'utf8'));
+    } catch (error) {
+        console.error(
+            `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)} (${formatVitestTermination(result)})`
+        );
+        reportTeardownTimeouts(result, undefined);
+        return vitestStatus === 0 ? 1 : vitestStatus;
+    }
+    if (isAbnormalTermination(result)) {
+        console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
+    }
+    if (vitestStatus !== 0) {
+        retainFailureDiagnostics(progress, cwd, report);
+    }
+    const silent = silentZeroCollectedFiles(report);
+    if (silent.length > 0) {
+        console.error(formatSilentZeroCollectionFailure(silent));
+        reportTeardownTimeouts(result, report);
+        return 1;
+    }
+    if (silentZeroExecutedAssertions(report)) {
+        console.error(formatZeroExecutedAssertionsFailure(report));
+        reportTeardownTimeouts(result, report);
+        return 1;
+    }
+    if (result.teardownTimeouts.length > 0) {
+        reportTeardownTimeouts(result, report);
+        return vitestStatus === 0 ? 1 : vitestStatus;
+    }
+    return vitestStatus;
+}
+
+let activeStderrErrorGuards = 0;
+
+function onParentStderrError(error: unknown): void {
+    if (
+        error instanceof Error &&
+        'code' in error &&
+        (error.code === 'EPIPE' || error.code === 'ERR_STREAM_DESTROYED')
+    ) {
+        return;
+    }
+    throw error;
+}
+
+function acquireParentStderrErrorGuard(): () => void {
+    if (activeStderrErrorGuards === 0 || !process.stderr.listeners('error').includes(onParentStderrError)) {
+        process.stderr.on('error', onParentStderrError);
+    }
+    activeStderrErrorGuards += 1;
+    let released = false;
+    return () => {
+        if (released) {
+            return;
+        }
+        released = true;
+        activeStderrErrorGuards = Math.max(0, activeStderrErrorGuards - 1);
+        if (activeStderrErrorGuards === 0) {
+            process.stderr.off('error', onParentStderrError);
+        }
+    };
+}
+
 export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<number> {
     const directory = mkdtempSync(join(tmpdir(), 'sourdaw-vitest-json-'));
     const jsonPath = join(directory, 'report.json');
@@ -406,6 +536,7 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
         console.error('vitest watchdog disabled: no progress directory could be created');
     }
     let succeeded = false;
+    const releaseStderrGuard = options.stdio !== 'pipe' ? acquireParentStderrErrorGuard() : undefined;
     try {
         const watch = progress === undefined ? undefined : createStallWatch(progress, options);
         const result = await runVitest(
@@ -423,42 +554,15 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
                 stdio: options.stdio ?? 'inherit',
                 env,
                 graceMs: options.killGraceMs ?? KILL_GRACE_MS,
+                stderrDrainTimeoutMs: options.stderrDrainTimeoutMs ?? STDERR_DRAIN_TIMEOUT_MS,
                 spawnChild: options.spawnChild ?? ((command, args, spawnOptions) => spawn(command, args, spawnOptions)),
                 stopHost: options.stopHost ?? createChildStopHost(),
             },
             watch
         );
-        if (result.stalled !== undefined || result.interrupted === true) {
-            console.error(`vitest zero-test guard: child exited (${formatVitestTermination(result)})`);
-            return result.status === 0 ? 1 : result.status;
-        }
-        const vitestStatus = result.status;
-        let report: VitestJsonReport;
-        try {
-            report = readVitestJsonReport(readFileSync(jsonPath, 'utf8'));
-        } catch (error) {
-            console.error(
-                `vitest zero-test guard: could not read Vitest's JSON report at ${jsonPath}: ${String(error)} (${formatVitestTermination(result)})`
-            );
-            return vitestStatus === 0 ? 1 : vitestStatus;
-        }
-        if (isAbnormalTermination(result)) {
-            console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
-        }
-        if (vitestStatus !== 0) {
-            retainFailureDiagnostics(progress, options.cwd, report);
-        }
-        const silent = silentZeroCollectedFiles(report);
-        if (silent.length > 0) {
-            console.error(formatSilentZeroCollectionFailure(silent));
-            return 1;
-        }
-        if (silentZeroExecutedAssertions(report)) {
-            console.error(formatZeroExecutedAssertionsFailure(report));
-            return 1;
-        }
-        succeeded = vitestStatus === 0;
-        return vitestStatus;
+        const status = evaluateVitestOutcome(result, jsonPath, progress, options.cwd);
+        succeeded = status === 0;
+        return status;
     } finally {
         if (progress !== undefined) {
             if (succeeded) {
@@ -468,6 +572,10 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             }
         }
         rmSync(directory, { recursive: true, force: true });
+        if (releaseStderrGuard !== undefined) {
+            await new Promise<void>((resolve) => setImmediate(resolve));
+            releaseStderrGuard();
+        }
     }
 }
 
@@ -480,5 +588,5 @@ function main(): Promise<number> {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-    process.exit(await main());
+    process.exitCode = await main();
 }
