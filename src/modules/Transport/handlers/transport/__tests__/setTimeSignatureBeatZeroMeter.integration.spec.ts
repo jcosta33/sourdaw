@@ -314,4 +314,60 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
         expect(meterAt(12)).toEqual({ numerator: 6, denominator: 8 });
         expect(readPersistedChanges()).toEqual(groupedChanges);
     });
+
+    it('refuses a grouped add at beat 4 after a no-op setTimeSignature and beat-0 removal', async () => {
+        seedProject(3, 4, [{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }]);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTimeSignature', payload: { numerator: 4, denominator: 4 } },
+                { type: 'removeTimeSignatureChange', payload: { beat: 0 } },
+                { type: 'addTimeSignatureChange', payload: { beat: 4, numerator: 6, denominator: 8 } },
+            ],
+            { groupId: 'grouped-noop-set-mid-bar' }
+        );
+
+        expect(result.status).toBe('conflicted');
+        if (result.status !== 'conflicted') {
+            throw new Error('Expected the grouped add to conflict');
+        }
+        expect(result.reason).toContain('Beat 4 is not the start of a bar');
+
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }]);
+        expect(readPersistedChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }]);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('commits a grouped add at beat 8 after a no-op setTimeSignature and beat-0 removal', async () => {
+        seedProject(4, 4, [{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }]);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
+                { type: 'removeTimeSignatureChange', payload: { beat: 0 } },
+                { type: 'addTimeSignatureChange', payload: { beat: 8, numerator: 6, denominator: 8 } },
+            ],
+            { groupId: 'grouped-noop-set-bar-line' }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual([{ id: 'ts-8', beat: 8, numerator: 6, denominator: 8 }]);
+        expect(meterAt(0)).toEqual({ numerator: 4, denominator: 4 });
+        expect(meterAt(8)).toEqual({ numerator: 6, denominator: 8 });
+        expect(readPersistedChanges()).toEqual([{ id: 'ts-8', beat: 8, numerator: 6, denominator: 8 }]);
+
+        await undo();
+
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }]);
+        expect(meterAt(0)).toEqual({ numerator: 3, denominator: 4 });
+        expect(readPersistedChanges()).toEqual([{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }]);
+
+        await redo();
+
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual([{ id: 'ts-8', beat: 8, numerator: 6, denominator: 8 }]);
+    });
 });

@@ -7,46 +7,13 @@ import { resolveNextLoopRegion } from '../../useCases/transportControls/resolveN
 
 import { isValidLoopRegion, normalizeLoopRegionBounds } from './isLoopRegionSessionEntry';
 import { isValidPunchRegion, type PunchRegion } from './isPunchRegionSessionEntry';
-
-const VALID_TIME_SIGNATURE_DENOMINATORS = new Set([2, 4, 8, 16]);
+import { isValidTimeSignature } from './plannedTimeSignatureChanges';
 
 function priorActions(context: HandlerValidationContext | undefined): readonly AppAction[] {
     return context === undefined ? [] : context.actions.slice(0, context.actionIndex);
 }
 
-export function isValidTimeSignature(numerator: number, denominator: number): boolean {
-    return (
-        Number.isInteger(numerator) &&
-        numerator >= 1 &&
-        numerator <= 32 &&
-        VALID_TIME_SIGNATURE_DENOMINATORS.has(denominator)
-    );
-}
-
-/**
- * `executeAppActionBatch` validates and describes every action before any executes,
- * so a later transport action in one batch must predict from what earlier valid
- * siblings leave rather than the live pre-batch state. A write refused as a
- * conflict is not modelled because the batch then fails as a whole.
- */
-export function projectTimeSignatureThroughPriorBatchActions(
-    live: { numerator: number; denominator: number },
-    context: HandlerValidationContext | undefined
-): { numerator: number; denominator: number } {
-    let projected = live;
-    for (const action of priorActions(context)) {
-        if (
-            action.type === 'setTimeSignature' &&
-            isValidTimeSignature(action.payload.numerator, action.payload.denominator)
-        ) {
-            projected = {
-                numerator: action.payload.numerator,
-                denominator: action.payload.denominator,
-            };
-        }
-    }
-    return projected;
-}
+export { isValidTimeSignature, projectTimeSignatureThroughPriorBatchActions } from './plannedTimeSignatureChanges';
 
 function applySetLoopEnabledToProjection(projected: TransportState, enabled: boolean): TransportState {
     if (!enabled) {
