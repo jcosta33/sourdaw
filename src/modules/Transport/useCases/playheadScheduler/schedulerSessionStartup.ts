@@ -12,6 +12,7 @@ import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
@@ -161,6 +162,7 @@ function startPreparedSchedulerSession(
             loopAudioSchedule.reset();
             stopActiveSources(schedulerSession.activeAudioSources, ctx);
             stopAllScheduled();
+            forgetHeldSynthVoices();
         }
     }
     // Opened just before the emission so nothing between can strand it open.

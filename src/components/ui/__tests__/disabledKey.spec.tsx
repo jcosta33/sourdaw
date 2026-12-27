@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import { render, screen } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 
+import { DevicePresetSlot } from '#/components/daw/DevicePresetSlot';
 import { utilityBody } from '#/styles/testing/controlSurfaces';
 import { stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 import { surfaceBackdrops } from '#/styles/testing/surfaceBackdrops';
@@ -312,4 +313,32 @@ describe('the label of a disabled key', () => {
 
         expect(ratio).toBeGreaterThanOrEqual(2);
     });
+});
+
+describe('a preset step that cannot be taken', () => {
+    const steps = [
+        { state: 'disabled', props: { disabled: true }, colourClass: 'disabled:text-label-unavailable' },
+        { state: 'refused', props: { stepDisabledReason: 'Locked.' }, colourClass: 'text-label-unavailable' },
+    ];
+
+    it.each(THEMES.flatMap((theme) => steps.map((step) => ({ theme, ...step }))))(
+        'reads at 3:1 in its recess while $state ($theme)',
+        ({ theme, props, colourClass }) => {
+            render(
+                <DevicePresetSlot
+                    name="Drum Bus"
+                    onPrevious={() => {}}
+                    onNext={() => {}}
+                    previousLabel="Previous preset"
+                    nextLabel="Next preset"
+                    {...props}
+                />
+            );
+
+            expect(screen.getByRole('button', { name: 'Previous preset' })).toHaveClass(colourClass);
+            const label = readThemeToken(theme, '--color-label-unavailable');
+            const floor = readThemeToken(theme, '--color-recess-floor');
+            expect(contrastRatio(label, floor)).toBeGreaterThanOrEqual(3);
+        }
+    );
 });

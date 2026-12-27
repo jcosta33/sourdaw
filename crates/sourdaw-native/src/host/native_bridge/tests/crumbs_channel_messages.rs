@@ -2,6 +2,7 @@
 //! message reaching its slot is no key, and must never act as one — least of
 //! all as a release of key 0.
 
+use super::support::*;
 use super::*;
 
 const FRAMES: usize = 512;
