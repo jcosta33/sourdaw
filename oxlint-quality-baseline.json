@@ -14929,11 +14929,6 @@
             "count": 6
         }
     },
-    "src/modules/Transport/handlers/transport/__tests__/tempoMapEditSource.integration.spec.ts": {
-        "vitest/no-conditional-expect": {
-            "count": 26
-        }
-    },
     "src/modules/Transport/handlers/transport/__tests__/tempoSourcePrefix.integration.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 13
