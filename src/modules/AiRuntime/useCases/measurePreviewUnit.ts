@@ -213,7 +213,7 @@ function pairGroupReads(
 /** The prefixes whose own commands leave what plays, and when, as the live project has it. */
 function readPerformanceKeptPrefixes(compiled: ReadonlyMap<string, CompiledPrefix>): ReadonlySet<string> {
     const kept = [...compiled].flatMap(([prefix, { envelope }]) =>
-        keepsPerformance(envelope.commands.map((command) => command.operation)) ? [prefix] : []
+        keepsPerformance(envelope.commands) ? [prefix] : []
     );
     return new Set(kept);
 }

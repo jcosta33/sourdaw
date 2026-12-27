@@ -28,7 +28,6 @@ describe('whether a batch keeps the performance', () => {
         'selectTake',
         'setClipFade',
         'setClipGain',
-        'splitClip',
     ])('holds for %s, which leaves the material in place', (operation) => {
         expect(keepsPerformance([operation])).toBe(true);
     });
@@ -48,8 +47,36 @@ describe('whether a batch keeps the performance', () => {
         ['a stretch', ['setClipStretchRatio']],
         ['a track removal', ['removeTrack']],
         ['a track reorder', ['reorderTrack']],
+        ['a clip split', ['splitClip']],
+        ['a device removal', ['removeDevice']],
+        ['a device bypass', ['bypassDevice']],
+        ['a compressor insert beside a device removal', ['addDevice', 'removeDevice']],
+        ['a compressor insert beside a device bypass', ['addDevice', 'bypassDevice']],
     ])('does not hold for %s', (_label, operations) => {
         expect(keepsPerformance(operations)).toBe(false);
+    });
+
+    it.each([
+        ['humanize', { deviceId: 'levain', paramId: 'humanize', value: 1 }],
+        ['ensembleTiming', { deviceId: 'levain', paramId: 'ensembleTiming', value: 1 }],
+        ['swing', { deviceId: 'toaster', paramId: 'swing', value: 0.5 }],
+    ])('does not hold for a %s device parameter change', (_label, argumentsValue) => {
+        expect(keepsPerformance([{ operation: 'setDeviceParameter', arguments: argumentsValue }])).toBe(false);
+    });
+
+    it('holds for a device parameter change that leaves note timing alone', () => {
+        expect(
+            keepsPerformance([
+                {
+                    operation: 'setDeviceParameter',
+                    arguments: { deviceId: 'compressor', paramId: 'comp-makeup', value: 3 },
+                },
+                {
+                    operation: 'setDeviceParameter',
+                    arguments: { deviceId: 'drums-gain', paramId: 'gain-level', value: -3 },
+                },
+            ])
+        ).toBe(true);
     });
 
     it.each([

@@ -316,7 +316,7 @@ async function renderAndReduce(
             },
         };
     }
-    const samePerformance = keepsPerformance(batch.envelope.commands.map((command) => command.operation));
+    const samePerformance = keepsPerformance(batch.envelope.commands);
     const reduction = await reduceMeasuredTargets({
         targets: pairs,
         run,
