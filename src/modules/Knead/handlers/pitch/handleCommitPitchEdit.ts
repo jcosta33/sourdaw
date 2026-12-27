@@ -1,4 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type KneadPitchBlobSnapshot } from '../../events/kneadAppActions';
 import { kneadStore } from '../../stores/kneadStore';
@@ -6,9 +7,17 @@ import { kneadClipOperations } from '../../useCases/kneadClipOperations';
 import { commitPitchEdit } from '../../useCases/pitch/commitPitchEdit';
 import { findPitchEditClip } from '../../useCases/pitch/findPitchEditClip';
 
+type CommitPitchEditAction = Extract<AppAction, { type: 'commitPitchEdit' }>;
+
+function findCommitPitchEditRefusal(action: CommitPitchEditAction): string | null {
+    return kneadClipOperations.read('commitPitchEdit').findWriteRefusal(action.payload.clipId);
+}
+
 export const handleCommitPitchEdit = createHandler<'commitPitchEdit'>({
-    admitForwardDispatch: (action) =>
-        kneadClipOperations.read('commitPitchEdit').findWriteRefusal(action.payload.clipId),
+    batchExecution: 'singleton',
+    admitForwardDispatch: findCommitPitchEditRefusal,
+    validate: (action) => findCommitPitchEditRefusal(action) === null,
+    validationRefusalReason: findCommitPitchEditRefusal,
     execute: (action) => commitPitchEdit(action.payload),
     describe: (action) => {
         // Capture the pre-edit state BEFORE execute consumes it. When the clip is

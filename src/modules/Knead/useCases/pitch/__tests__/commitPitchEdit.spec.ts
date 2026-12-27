@@ -13,7 +13,14 @@ import { trackStore, type Clip, type Track, type TrackStoreState } from '#/modul
 import { findClipWriteRefusal, updateKneadClipAudio, updateKneadClipState } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, executeUserAppAction, redo, undo } from '#/modules/Command/useCases';
+import {
+    clearUndoHistory,
+    executeAppAction,
+    executeAppActionBatch,
+    executeUserAppAction,
+    redo,
+    undo,
+} from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -597,6 +604,30 @@ describe('commitPitchEdit through action dispatch', () => {
             expect(kneadStore.value?.contours.c1).toEqual(storedContour);
             expect(undoStore.value?.past).toHaveLength(0);
         });
+
+        it.each([
+            ['a locked clip', lockClip, LOCKED_REASON],
+            ['a clip on a frozen track', freezeTrack, FROZEN_REASON],
+        ])(
+            'refuses a one-element batch for %s before rendering and changes nothing',
+            async (_label, protect, reason) => {
+                protect();
+                const before = trackStore.value;
+
+                const result = await executeAppActionBatch([commitAction('c1')]);
+
+                expect(result).toEqual({
+                    status: 'conflicted',
+                    reason: `Action conflicts with current project state: commitPitchEdit: ${reason}`,
+                    actions: [],
+                });
+                expect(commitPitchEditMock).not.toHaveBeenCalled();
+                expect(trackStore.value).toBe(before);
+                expect(kneadStore.value?.contours.c1).toEqual(storedContour);
+                expect(kneadStore.value?.clips.c1?.blobs).toEqual([storedBlob]);
+                expect(undoStore.value?.past).toHaveLength(0);
+            }
+        );
 
         it('warns once, naming the protection, when a person commits a locked clip', async () => {
             lockClip();
