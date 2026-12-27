@@ -58,6 +58,9 @@ const crustPanelSource = readFileSync(
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx',
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');

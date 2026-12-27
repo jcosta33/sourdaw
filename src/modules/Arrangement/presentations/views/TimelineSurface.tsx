@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useRef, useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useState, useEffect, useLayoutEffect } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
@@ -34,12 +34,9 @@ import { useTimelineInteractions } from '../hooks/useTimelineInteractions';
 import { createTimelineRenderer, type TimelineRendererOptions } from '../renderers/createTimelineRenderer';
 
 import { ClipContextMenu } from './ClipContextMenu';
+import { PresenceOverlayHost } from './PresenceOverlayHost';
 import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
-
-const PresenceOverlayLazy = lazy(() =>
-    import('#/modules/Collaboration/presentations/views').then((m) => ({ default: m.PresenceOverlay }))
-);
 
 const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
 const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
@@ -532,31 +529,29 @@ export const TimelineSurface = (): ReactElement => {
                 onPointerCancel={interactions.handlePointerCancel}
             />
 
-            <Suspense fallback={null}>
-                <PresenceOverlayLazy
-                    beatToX={(beat) => {
-                        if (!timelineView) {
-                            return 0;
-                        }
-                        return beat * timelineView.pixelsPerBeat - timelineView.scrollX;
-                    }}
-                    trackIdToCenterY={(trackId) => {
-                        if (!timelineView) {
-                            return null;
-                        }
-                        const model = buildTimelineRenderModel(inlineAutomation, heightMode);
-                        const scrollY = timelineView.scrollY ?? 0;
-                        let y = 0;
-                        for (const track of model.tracks) {
-                            if (track.id === trackId) {
-                                return y + track.height / 2 - scrollY;
-                            }
-                            y += getRenderedTrackExtent(track);
-                        }
+            <PresenceOverlayHost
+                beatToX={(beat) => {
+                    if (!timelineView) {
+                        return 0;
+                    }
+                    return beat * timelineView.pixelsPerBeat - timelineView.scrollX;
+                }}
+                trackIdToCenterY={(trackId) => {
+                    if (!timelineView) {
                         return null;
-                    }}
-                />
-            </Suspense>
+                    }
+                    const model = buildTimelineRenderModel(inlineAutomation, heightMode);
+                    const scrollY = timelineView.scrollY ?? 0;
+                    let y = 0;
+                    for (const track of model.tracks) {
+                        if (track.id === trackId) {
+                            return y + track.height / 2 - scrollY;
+                        }
+                        y += getRenderedTrackExtent(track);
+                    }
+                    return null;
+                }}
+            />
 
             <TimelineVScrollbar controlsId={containerId} canvasRef={canvasRef} />
 
