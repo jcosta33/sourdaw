@@ -940,16 +940,24 @@ export type CargoLockChecksums = ReadonlyMap<string, string | undefined>;
 type CargoLockChecksumReader = (root: string) => CargoLockChecksums;
 const cargoChecksumKey = (name: string, version: string, source: string): string => `${name}\0${version}\0${source}`;
 
+function cargoLockField(lines: readonly string[], key: string): string | undefined {
+    return lines
+        .map((candidate) => candidate.split('"'))
+        .find((parts) => parts.length === 3 && parts[0] === `${key} = ` && parts[2] === '')?.[1];
+}
+
 function cargoLockChecksums(root: string): CargoLockChecksums {
     const checksums = new Map<string, string | undefined>();
     for (const block of readFileSync(resolve(root, 'Cargo.lock'), 'utf8').split('[[package]]')) {
-        const name = /^name = "([^"\r\n]*)"$/mu.exec(block)?.[1];
-        const version = /^version = "([^"\r\n]*)"$/mu.exec(block)?.[1];
-        const source = /^source = "([^"\r\n]*)"$/mu.exec(block)?.[1];
+        const lines = block.split(/\r?\n/u);
+        const name = cargoLockField(lines, 'name');
+        const version = cargoLockField(lines, 'version');
+        const source = cargoLockField(lines, 'source');
         if (name !== undefined && version !== undefined && source !== undefined) {
             const key = cargoChecksumKey(name, version, source);
             if (!checksums.has(key)) {
-                checksums.set(key, /^checksum = "([0-9a-f]{64})"$/mu.exec(block)?.[1]);
+                const checksum = cargoLockField(lines, 'checksum');
+                checksums.set(key, checksum !== undefined && /^[0-9a-f]{64}$/u.test(checksum) ? checksum : undefined);
             }
         }
     }
