@@ -636,11 +636,11 @@ describe.each(FRAMES)('FloatingDevicePanel $frame', ({ deviceColor, opens }) => 
 });
 
 /** Keeps one remembered geometry while the open device changes, as `ActiveDeviceEditor` does. */
-function OneGeometry({ open }: { open: 'Coloured' | 'Plain' }) {
+function OneGeometry({ open, round = 0 }: { open: 'Coloured' | 'Plain'; round?: number }) {
     const [geometry, setGeometry] = useState<DevicePanelGeometry | null>(null);
     return (
         <FloatingDevicePanel
-            key={open}
+            key={`${open}:${String(round)}`}
             label={open}
             labelColor="text-lit"
             deviceColor={open === 'Coloured' ? 'var(--color-device-gluten)' : undefined}
@@ -886,6 +886,64 @@ describe('FloatingDevicePanel — what carries over to the next device window', 
 
             expect(screen.getByRole('dialog', { name: next })).toHaveStyle({ width: '1200px' });
         });
+    });
+
+    it('opens a plain window at its own height after the same kind opened in a 456 room', () => {
+        availableHeight = 456;
+        const { rerender } = render(<OneGeometry open="Plain" />);
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({ height: '456px' });
+
+        availableHeight = 868;
+        rerender(<OneGeometry open="Plain" round={1} />);
+
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({ height: '760px' });
+    });
+
+    it('leaves the height the room shrank unset after a same-kind move', () => {
+        availableHeight = 456;
+        const { rerender } = render(<OneGeometry open="Plain" />);
+        pressOn('button', 'Move Plain panel', 'ArrowRight');
+
+        availableHeight = 868;
+        rerender(<OneGeometry open="Plain" round={1} />);
+
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({ height: '760px' });
+    });
+
+    it('leaves the height the room shrank unset when only the width is resized in the same kind', () => {
+        availableHeight = 456;
+        const { rerender } = render(<OneGeometry open="Plain" />);
+        pressOn('separator', 'Resize Plain width', 'ArrowLeft');
+
+        availableHeight = 868;
+        rerender(<OneGeometry open="Plain" round={1} />);
+
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({
+            width: '1190px',
+            height: '760px',
+        });
+    });
+
+    it('opens a plain window at its own width after the same kind opened in a 1000 wide room', () => {
+        availableWidth = 1000;
+        const { rerender } = render(<OneGeometry open="Plain" />);
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({ width: '1000px' });
+
+        availableWidth = 1568;
+        rerender(<OneGeometry open="Plain" round={1} />);
+
+        expect(screen.getByRole('dialog', { name: 'Plain' })).toHaveStyle({ width: '1200px' });
+    });
+
+    it('opens a coloured window at its own height after the same kind opened in a 640 room', () => {
+        availableHeight = 640;
+        const { rerender } = render(<OneGeometry open="Coloured" />);
+        expect(screen.getByRole('dialog', { name: 'Coloured' })).toHaveStyle({ height: '640px' });
+
+        availableHeight = 868;
+        rerender(<OneGeometry open="Coloured" round={1} />);
+
+        expect(screen.getByRole('dialog', { name: 'Coloured' })).toHaveStyle({ height: '656px' });
     });
 
     it.each(NO_OP_RESIZES)('counts no height as set after $by changes nothing in a 756 room', ({ resize }) => {

@@ -715,7 +715,7 @@ describe('DawTabStrip overflow affordance', () => {
         expect(focusSelectedTab).toHaveBeenCalledWith({ preventScroll: true });
     });
 
-    it('keeps the scroll at the end when a focused scroll affordance becomes hidden', async () => {
+    it('keeps the scroll at the end and focuses a tab still in view when a focused scroll affordance becomes hidden', async () => {
         const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 0 });
         const positions: Record<string, [number, number]> = { Alpha: [10, 70] };
         mockTabPositions(positions);
@@ -732,8 +732,34 @@ describe('DawTabStrip overflow affordance', () => {
         fireEvent.scroll(screen.getByRole('tablist'));
 
         await waitFor(() => expect(scrollRight).toHaveAttribute('tabindex', '-1'));
-        await waitFor(() => expect(tab('Alpha')).toHaveFocus());
+        await waitFor(() => expect(tab('Gamma')).toHaveFocus());
         expect(metrics.scrollLeft).toBe(300);
+        const focused = tab('Gamma').getBoundingClientRect();
+        expect(focused.left).toBeGreaterThanOrEqual(36);
+        expect(focused.right).toBeLessThanOrEqual(300 - 36);
+    });
+
+    it('focuses a tab still in view when the left scroll affordance hides at the start', async () => {
+        const metrics = mockScrollMetrics({ scrollWidth: 600, clientWidth: 300, scrollLeft: 300 });
+        const positions: Record<string, [number, number]> = { Gamma: [10, 70] };
+        mockTabPositions(positions);
+        renderStrip({ activeId: 'c' });
+        const scrollLeft = screen.getByLabelText('Scroll tabs left');
+        await waitFor(() => expect(scrollLeft).toHaveAttribute('tabindex', '0'));
+        scrollLeft.focus();
+        expect(scrollLeft).toHaveFocus();
+
+        // Keyboard scrolling reaches the start: the selected tab has left the viewport.
+        positions.Gamma = [250, 320];
+        metrics.scrollLeft = 0;
+        fireEvent.scroll(screen.getByRole('tablist'));
+
+        await waitFor(() => expect(scrollLeft).toHaveAttribute('tabindex', '-1'));
+        await waitFor(() => expect(tab('Alpha')).toHaveFocus());
+        expect(metrics.scrollLeft).toBe(0);
+        const focused = tab('Alpha').getBoundingClientRect();
+        expect(focused.left).toBeGreaterThanOrEqual(36);
+        expect(focused.right).toBeLessThanOrEqual(300 - 36);
     });
 
     it('moves focus to the first tab when the active id is absent and a focused scroll affordance becomes hidden', async () => {

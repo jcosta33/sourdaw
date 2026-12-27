@@ -304,9 +304,29 @@ type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
     scrollRef: RefObject<HTMLDivElement | null>;
+    fadePx: number;
 };
 
-const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonProps): ReactElement => {
+/** The tab whose focus replaces a hidden scroll arrow: a fully visible one at the reached end, else the tab stop. */
+const tabToFocusAfterHide = (
+    scroller: HTMLElement,
+    direction: 'left' | 'right',
+    fadePx: number
+): HTMLElement | undefined => {
+    const scrollerBox = scroller.getBoundingClientRect();
+    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const inView = tabs.filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        return box.left >= scrollerBox.left + fadePx && box.right <= scrollerBox.right - fadePx;
+    });
+    const tabStop = tabs.find((tab) => tab.getAttribute('tabindex') === '0');
+    if (tabStop !== undefined && inView.includes(tabStop)) {
+        return tabStop;
+    }
+    return (direction === 'left' ? inView[0] : inView[inView.length - 1]) ?? tabStop;
+};
+
+const ScrollEdgeButton = ({ direction, visible, scrollRef, fadePx }: ScrollEdgeButtonProps): ReactElement => {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const Chevron = direction === 'left' ? ChevronLeft : ChevronRight;
     const scrollStepPx = direction === 'left' ? -SCROLL_STEP_PX : SCROLL_STEP_PX;
@@ -319,14 +339,14 @@ const ScrollEdgeButton = ({ direction, visible, scrollRef }: ScrollEdgeButtonPro
         if (!scroller) {
             return;
         }
-        // The affordance hides when the strip reaches this end; focusing the selected tab must not
-        // scroll it back into view and undo the scroll that reached the end. The programmatic focus
-        // still matches :focus-visible and runs the tab's keyboard focus reveal, so restore this
-        // scroll position after the handoff.
+        // The affordance hides when the strip reaches this end. Focus goes to a tab that is fully in
+        // view there, so the handoff neither shows an off-screen focus nor scrolls the reached end
+        // back. The programmatic focus still matches :focus-visible and runs the tab's keyboard focus
+        // reveal, so restore this scroll position after the handoff.
         const scrollLeft = scroller.scrollLeft;
-        scroller.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus({ preventScroll: true });
+        tabToFocusAfterHide(scroller, direction, fadePx)?.focus({ preventScroll: true });
         scroller.scrollLeft = scrollLeft;
-    }, [scrollRef, visible]);
+    }, [direction, fadePx, scrollRef, visible]);
 
     return (
         <Button
@@ -522,8 +542,8 @@ export const DawTabStrip = <TId extends string>({
                     ))}
                 </div>
 
-                <ScrollEdgeButton direction="left" visible={canScrollLeft} scrollRef={scrollRef} />
-                <ScrollEdgeButton direction="right" visible={canScrollRight} scrollRef={scrollRef} />
+                <ScrollEdgeButton direction="left" visible={canScrollLeft} scrollRef={scrollRef} fadePx={fadePx} />
+                <ScrollEdgeButton direction="right" visible={canScrollRight} scrollRef={scrollRef} fadePx={fadePx} />
             </div>
         </div>
     );

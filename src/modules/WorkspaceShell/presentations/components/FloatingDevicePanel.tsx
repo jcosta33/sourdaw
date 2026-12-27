@@ -64,6 +64,24 @@ function preferredSide(preferred: DevicePanelGeometry | null, axis: keyof Size, 
     return { size: preferred[axis], openedFrom };
 }
 
+/** The opening-only sides a window takes at its own kind's opening size when it is opened. */
+function withOpeningSizes(geometry: DevicePanelGeometry, openingSize: Size): DevicePanelGeometry {
+    const openedWidth = geometry.openedFrom.width !== undefined;
+    const openedHeight = geometry.openedFrom.height !== undefined;
+    if (!openedWidth && !openedHeight) {
+        return geometry;
+    }
+    return {
+        ...geometry,
+        width: openedWidth ? openingSize.width : geometry.width,
+        height: openedHeight ? openingSize.height : geometry.height,
+        openedFrom: {
+            width: openedWidth ? openingSize : geometry.openedFrom.width,
+            height: openedHeight ? openingSize : geometry.openedFrom.height,
+        },
+    };
+}
+
 function fitGeometry(preferred: DevicePanelGeometry | null, area: Area): DevicePanelGeometry {
     const preferredWidth = preferredSide(preferred, 'width', area.openingSize);
     const preferredHeight = preferredSide(preferred, 'height', area.openingSize);
@@ -603,7 +621,22 @@ export function FloatingDevicePanel({
     const titleId = useId();
     const workspaceRef = useRef<HTMLDivElement>(null);
     const workspaceSize = useWorkspaceArea(workspaceRef);
-    const area: Area = { ...workspaceSize, openingSize: deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE };
+    const openingSize = deviceColor === undefined ? DEFAULT_SIZE : DEVICE_WINDOW_SIZE;
+    const area: Area = { ...workspaceSize, openingSize };
+    const openingNormalized = useRef(false);
+    useLayoutEffect(() => {
+        if (openingNormalized.current) {
+            return;
+        }
+        openingNormalized.current = true;
+        if (geometry === null) {
+            return;
+        }
+        const opened = withOpeningSizes(geometry, openingSize);
+        if (opened !== geometry) {
+            setGeometry(opened);
+        }
+    }, [geometry, openingSize, setGeometry]);
     // State rather than refs: the slots can only portal once their hosts exist, and a ref callback's
     // update is applied before the first paint.
     const [presetHost, setPresetHost] = useState<HTMLDivElement | null>(null);
