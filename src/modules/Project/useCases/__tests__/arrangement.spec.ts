@@ -282,6 +282,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         captureAutomationRecordingRollback: vi.fn(),
         clipAutomationMoveStateMatches: vi.fn(),
         cloneClipAutomationLanes: vi.fn(),
+        cloneTrackAutomationLanes: vi.fn(() => []),
         duplicateClipAutomation: vi.fn(),
         duplicateClipAutomationBatch: vi.fn(),
         getAutomationLanes: vi.fn(),
