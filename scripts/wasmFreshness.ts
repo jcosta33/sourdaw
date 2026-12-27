@@ -15,7 +15,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { hostedWasmSupportedIds, selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
+import { selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
 import { wasmArtifacts, type WasmPackageSpec } from './wasm-artifacts.ts';
 
 const manifestPath = 'public/wasm/manifest.json';
@@ -58,21 +58,13 @@ export function formatStaleWasmArtifacts(
     selected: readonly string[],
     headSha: string
 ): string {
-    const hostedSupported = selected.every((id) => hostedWasmSupportedIds.some((supported) => supported === id));
-    const routes: string[] = [];
-    if (hostedSupported) {
-        routes.push(
-            'The sanctioned route is the Hosted WASM artifacts workflow and its verified qualified artifact, or a',
-            'local rebuild with the matching `pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the',
-            'regenerated files and re-run `pnpm wasm:verify`.'
-        );
-    } else {
-        routes.push(
-            'The Hosted WASM artifacts workflow cannot build daw-wasm-decoder; rebuild with the matching local',
-            '`pnpm wasm:*` script followed by `pnpm wasm:manifest`. Commit the regenerated files and re-run',
-            '`pnpm wasm:verify`. The hosted workflow covers only daw-dsp, proof-chamber and scoring.'
-        );
-    }
+    const routes = [
+        'The canonical WASM artifacts are the Ubuntu-hosted build. Run the Hosted WASM artifacts workflow',
+        '(all four packages) for this head and copy its verified qualified artifact, or rebuild with the matching',
+        '`pnpm wasm:*` script on the same Ubuntu platform as the required freshness job, then run',
+        '`pnpm wasm:manifest`. A local macOS rebuild alone cannot prove byte freshness. Commit the regenerated',
+        'files and run `pnpm wasm:verify` after staging.',
+    ];
     const lines = [
         `✗ WASM artifacts are stale after rebuilding ${selected.join(', ')} from ${headSha}:`,
         ...stale.map(({ packageId, path }) => `  • ${packageId === null ? path : `${packageId}: ${path}`}`),

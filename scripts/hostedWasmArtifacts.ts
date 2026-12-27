@@ -24,7 +24,7 @@ import {
 import { assertCanonicalArtifactPath, hostedWasmOutputLimit, readHostedArtifactZip } from './hostedWasmZip.ts';
 import { wasmArtifacts } from './wasm-artifacts.ts';
 
-export const hostedWasmSupportedIds = ['scoring', 'proof-chamber', 'daw-dsp'] as const;
+export const hostedWasmSupportedIds = ['scoring', 'proof-chamber', 'daw-dsp', 'daw-wasm-decoder'] as const;
 const supportedIds = hostedWasmSupportedIds;
 const manifestPath = 'public/wasm/manifest.json';
 const outputLimit = hostedWasmOutputLimit;

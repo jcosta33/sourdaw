@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { selectWasmPackagesForRebuild } from '../hostedWasmArtifacts.ts';
+import { hostedWasmSupportedIds, selectWasmPackagesForRebuild } from '../hostedWasmArtifacts.ts';
 import { hostedWasmTriggerPaths, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import { wasmArtifacts } from '../wasm-artifacts.ts';
 import { formatStaleWasmArtifacts, staleWasmArtifacts } from '../wasmFreshness.ts';
@@ -168,7 +168,8 @@ describe('WASM closure changes from Git', () => {
 });
 
 describe('required validation WASM package selection', () => {
-    it('covers all four packages, including the decoder the hosted workflow cannot build', () => {
+    it('covers every declared package, including the decoder', () => {
+        expect([...hostedWasmSupportedIds].sort()).toEqual(allPackageIds.slice().sort());
         expect(
             selectWasmPackagesForRebuild(
                 { changedPaths: [], closureChanged: new Set(['daw-wasm-decoder']) },
@@ -238,6 +239,7 @@ describe('required validation WASM package selection', () => {
         }
         expect(hostedTriggers).toContain('public/wasm/**');
         expect(hostedTriggers).toContain('src/modules/AudioEngine/wasm/**');
+        expect(hostedTriggers).toContain('crates/daw-wasm-decoder/**');
         expect(triggers).toContain('scripts/wasmFreshness.ts');
         expect(triggers).toContain('scripts/ensurePinnedRustToolchain.sh');
         expect(triggers).not.toContain('.github/workflows/validation.yml');
@@ -274,20 +276,24 @@ describe('WASM rebuild comparison', () => {
         expect(message).toContain('scoring: public/wasm/scoring/scoring.js');
         expect(message).toContain('public/wasm/manifest.json');
         expect(message).toContain('Hosted WASM artifacts workflow');
+        expect(message).toContain('Ubuntu-hosted build');
         expect(message).toContain('pnpm wasm:manifest');
         expect(message).toContain('pnpm wasm:*');
     });
 
-    it('does not offer the hosted workflow for a decoder rebuild', () => {
+    it('offers the canonical Ubuntu-hosted route for a decoder rebuild', () => {
         const stale = staleWasmArtifacts({
             selected: ['daw-wasm-decoder'],
             changedPaths: ['public/wasm/daw-wasm-decoder/daw_wasm_decoder_bg.wasm'],
         });
         const message = formatStaleWasmArtifacts(stale, ['daw-wasm-decoder'], 'a'.repeat(40));
-        expect(message).toContain('cannot build daw-wasm-decoder');
-        expect(message).toContain('covers only daw-dsp, proof-chamber and scoring');
+        expect(message).toContain('Hosted WASM artifacts workflow');
+        expect(message).toContain('all four packages');
+        expect(message).toContain('same Ubuntu platform');
+        expect(message).toContain('local macOS rebuild alone cannot prove byte freshness');
         expect(message).toContain('pnpm wasm:manifest');
-        expect(message).not.toContain('The sanctioned route is the Hosted');
+        expect(message).not.toContain('cannot build daw-wasm-decoder');
+        expect(message).not.toContain('covers only daw-dsp, proof-chamber and scoring');
     });
 
     it('runs the pins entrypoint through a symlinked invocation path', () => {

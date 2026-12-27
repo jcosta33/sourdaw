@@ -19,6 +19,7 @@ import {
     buildHostedWasmArtifacts,
     collectHostedArtifacts,
     hostedArtifactPaths,
+    hostedWasmSupportedIds,
     planHostedWasmBuild,
     readHostedBuildIdentity,
     selectHostedWasmPackages,
@@ -32,7 +33,11 @@ const readHostedArtifactZip = (zip: Buffer) =>
 const fixedZipFixtureMtime = new Date(Date.UTC(2026, 0, 1, 12));
 
 describe('hosted WASM package selection', () => {
-    const supported = ['scoring', 'proof-chamber', 'daw-dsp'];
+    const supported = ['scoring', 'proof-chamber', 'daw-dsp', 'daw-wasm-decoder'];
+
+    it('supports every declared WASM package in the hosted workflow', () => {
+        expect([...hostedWasmSupportedIds].sort()).toEqual(wasmArtifacts.packages.map((spec) => spec.id).sort());
+    });
 
     it('does not build a package whose closure did not change', () => {
         expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set() })).toEqual([]);
@@ -103,14 +108,16 @@ describe('hosted WASM package selection', () => {
         ).toEqual(supported);
     });
 
-    it('refuses every changed decoder output path', () => {
+    it('selects the decoder for its closure and every declared decoder output', () => {
         const decoder = wasmArtifacts.packages.find((candidate) => candidate.id === 'daw-wasm-decoder');
         expect(decoder).toBeDefined();
+        expect(selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['daw-wasm-decoder']) })).toEqual([
+            'daw-wasm-decoder',
+        ]);
         for (const artifact of decoder!.artifacts) {
-            expect(
-                () => selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }),
-                artifact
-            ).toThrow('Unsupported stale WASM package: daw-wasm-decoder');
+            expect(selectHostedWasmPackages({ changedPaths: [artifact], closureChanged: new Set() }), artifact).toEqual(
+                ['daw-wasm-decoder']
+            );
         }
     });
 
@@ -127,12 +134,6 @@ describe('hosted WASM package selection', () => {
                 closureChanged: new Set(),
             })
         ).toEqual(['daw-dsp']);
-    });
-
-    it('refuses a changed unsupported decoder closure without expanding the build', () => {
-        expect(() =>
-            selectHostedWasmPackages({ changedPaths: [], closureChanged: new Set(['daw-wasm-decoder']) })
-        ).toThrow('Unsupported stale WASM package: daw-wasm-decoder');
     });
 
     it('rejects an unknown closure package id', () => {
@@ -230,6 +231,18 @@ describe('hosted build qualification', () => {
         for (const path of hostedArtifactPaths(['daw-dsp'])) {
             expect(readFileSync(join(input.outputDirectory, path))).toEqual(readFileSync(join(input.root, path)));
         }
+    });
+
+    it('builds and qualifies the decoder WASM package on the hosted Ubuntu platform', () => {
+        const input = fixture(['daw-wasm-decoder']);
+        const receipt = buildHostedWasmArtifacts(input);
+        expect(input.commands).toEqual([
+            ['pnpm', 'wasm:decoder'],
+            ['pnpm', 'wasm:manifest'],
+            ['pnpm', 'wasm:verify'],
+        ]);
+        expect(Object.keys(receipt?.files ?? {}).sort()).toEqual(hostedArtifactPaths(['daw-wasm-decoder']));
+        expect(receipt?.packages).toEqual(['daw-wasm-decoder']);
     });
 
     it('runs selected scripts sequentially then regenerates the manifest and verifies before returning files', () => {

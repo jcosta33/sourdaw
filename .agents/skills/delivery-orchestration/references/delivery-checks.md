@@ -290,11 +290,18 @@ lane. Resolve conflicts in the integrating lane and regenerate from merged input
 Preserve unrelated hand-curated evidence and measured baselines. Commit affected
 outputs before publication and obtain fresh CI and review on the resolved head.
 
-For each affected WASM package run
-`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
-Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
-`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
-for affected inventory pins. PR CI owns full inventory validation.
+The canonical WASM artifacts are the Ubuntu-hosted build. Use the Hosted WASM artifacts
+workflow, which now builds all four declared packages, for replacement files; the required
+WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is host-dependent, so
+a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
+artifacts when it differs.
+
+For local behavior diagnosis, run an affected WASM package with
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`, rewrite with
+`pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. These local artifacts are not the canonical Ubuntu build. Use the
+[release commands](../../../../AGENTS.md#checks) for affected inventory pins. PR CI owns full
+inventory validation.
 
 ### Committed WASM
 
