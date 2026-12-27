@@ -12,6 +12,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '#/components/ui/tooltip
 import { cn } from '#/utils/Styles/cn';
 
 import { useTempoEditorState } from '../hooks/useTempoEditorState';
+
 import { TimeSignatureControl } from './TimeSignatureControl';
 
 const TEMPO_FIELD_DESCRIPTION_ID = 'tempo-field-description';
