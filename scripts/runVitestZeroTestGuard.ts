@@ -68,16 +68,20 @@ function formatSpawnError(error: unknown): string {
     let raw: string;
     if (error instanceof Error) {
         const code = 'code' in error && typeof error.code === 'string' ? error.code : undefined;
-        raw = code !== undefined && !error.message.startsWith(code) ? `${code}: ${error.message}` : error.message;
+        raw =
+            code !== undefined && code.length > 0 && error.message !== code && !error.message.startsWith(`${code}:`)
+                ? `${code}: ${error.message}`
+                : error.message;
     } else {
         raw = String(error);
     }
     let scrubbed = '';
     for (let i = 0; i < raw.length; i += 1) {
         const code = raw.charCodeAt(i);
-        scrubbed += code <= 0x1f || code === 0x7f ? ' ' : raw[i];
+        scrubbed += code <= 0x1f || (code >= 0x7f && code <= 0x9f) ? ' ' : raw[i];
     }
-    return scrubbed.replaceAll(/ +/g, ' ').trim().slice(0, 256);
+    const summary = scrubbed.replaceAll(/ +/g, ' ').trim().slice(0, 256);
+    return summary.length === 0 ? 'unavailable' : summary;
 }
 
 function formatVitestTermination(result: VitestOutcome): string {
@@ -227,6 +231,7 @@ function runVitest(
         child.stdout?.resume();
         child.stderr?.resume();
         let spawnError: string | undefined;
+        let observedExit: { code: number | null; signal: NodeJS.Signals | null } | undefined;
         let stalled: string | undefined;
         let interrupted = false;
         let terminating: Promise<void> | undefined;
@@ -277,6 +282,9 @@ function runVitest(
         });
         child.once('error', (error) => {
             spawnError = formatSpawnError(error);
+            if (observedExit !== undefined) {
+                return;
+            }
             if (child.exitCode !== null || child.signalCode !== null) {
                 finish(1, { code: child.exitCode, signal: child.signalCode, exitObserved: true });
                 return;
@@ -284,6 +292,7 @@ function runVitest(
             finish(1, { code: null, signal: null, exitObserved: false });
         });
         child.once('exit', (code, signal) => {
+            observedExit = { code, signal };
             clearInterval(poll);
             void Promise.resolve(terminating).then(() => {
                 finish(code ?? 1, { code, signal, exitObserved: true });
@@ -412,7 +421,13 @@ export async function runZeroTestGuard(options: ZeroTestGuardOptions): Promise<n
             );
             return vitestStatus === 0 ? 1 : vitestStatus;
         }
-        if (!result.exitObserved || result.code === null || result.signal !== null || result.error !== undefined) {
+        if (
+            !result.exitObserved ||
+            result.code === null ||
+            result.signal !== null ||
+            result.error !== undefined ||
+            result.code >= 128
+        ) {
             console.error(`vitest zero-test guard: child terminated abnormally (${formatVitestTermination(result)})`);
         }
         if (vitestStatus !== 0 && progress !== undefined) {

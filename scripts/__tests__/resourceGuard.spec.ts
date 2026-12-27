@@ -698,4 +698,35 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', () 
             errorSpy.mockRestore();
         }
     });
+
+    it('keeps guard signal distinct from direct child exit outcome when reason is signal', () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const exitCode = emitGuardedResult('test', {
+                code: 0,
+                signal: 'SIGTERM',
+                reason: 'signal',
+                output: '',
+                omittedBytes: 0,
+                peakRssBytes: 10 * MIB,
+                maxRssBytes: 1 * GIB,
+                durationMs: 100,
+                termination: {
+                    childCode: 0,
+                    childSignal: null,
+                    interruptedSignal: 'SIGTERM',
+                    parentPid: process.pid,
+                    childPid: 4321,
+                    processGroup: { status: 'unavailable' },
+                },
+            });
+            expect(exitCode).toBe(143);
+            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+            expect(message).toContain(
+                '"code":0,"signal":"SIGTERM","reason":"signal","childCode":0,"childSignal":"none","interruptedSignal":"SIGTERM"'
+            );
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
 });

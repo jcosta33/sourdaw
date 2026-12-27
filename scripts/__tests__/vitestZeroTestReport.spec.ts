@@ -1,5 +1,4 @@
-import type { ChildProcess } from 'node:child_process';
-import { EventEmitter } from 'node:events';
+import { ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -574,26 +573,25 @@ describe('runZeroTestGuard', () => {
         }
     });
 
-    function createFakeChild(options: {
-        pid: number | undefined;
-        emitOnStart: (child: EventEmitter & { exitCode: number | null; signalCode: NodeJS.Signals | null }) => void;
-    }): ChildProcess {
-        const emitter = new EventEmitter() as EventEmitter & {
-            pid: number | undefined;
-            stdout: null;
-            stderr: null;
-            exitCode: number | null;
-            signalCode: NodeJS.Signals | null;
-            kill: () => boolean;
-        };
-        emitter.pid = options.pid;
-        emitter.stdout = null;
-        emitter.stderr = null;
-        emitter.exitCode = null;
-        emitter.signalCode = null;
-        emitter.kill = () => true;
-        queueMicrotask(() => options.emitOnStart(emitter));
-        return emitter as unknown as ChildProcess;
+    class FakeChild extends ChildProcess {
+        constructor(pid: number | undefined, emitOnStart: (child: FakeChild) => void) {
+            super();
+            Object.defineProperty(this, 'pid', { value: pid });
+            queueMicrotask(() => emitOnStart(this));
+        }
+
+        override kill(): boolean {
+            return true;
+        }
+
+        setSignalCode(signal: NodeJS.Signals): void {
+            Object.defineProperty(this, 'signalCode', { value: signal });
+        }
+    }
+
+    function withDiagnosticsDir<T>(label: string, run: (dir: string) => Promise<T>): Promise<T> {
+        const dir = mkdtempSync(join(tmpdir(), `sourdaw-vitest-diag-${label}-`));
+        return run(dir).finally(() => rmSync(dir, { recursive: true, force: true }));
     }
 
     it('reports numeric exit 143 without inferring SIGTERM when the JSON report is missing', async () => {
@@ -605,7 +603,11 @@ describe('runZeroTestGuard', () => {
                 args: ['scripts/__tests__/prContract.spec.ts'],
                 cwd: repoRoot,
                 stdio: 'pipe',
-                env: { FAKE_VITEST_JSON: '', FAKE_VITEST_EXIT: '143' },
+                env: {
+                    FAKE_VITEST_JSON: '',
+                    FAKE_VITEST_EXIT: '143',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
             });
 
             expect(status).toBe(143);
@@ -621,24 +623,24 @@ describe('runZeroTestGuard', () => {
     it('reports signal SIGTERM when the child exits by signal and the JSON report is missing', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = await runZeroTestGuard({
-                vitestBin: 'fake-vitest',
-                args: ['scripts/__tests__/prContract.spec.ts'],
-                cwd: repoRoot,
-                stdio: 'pipe',
-                spawnChild: () =>
-                    createFakeChild({
-                        pid: 4242,
-                        emitOnStart: (child) => {
-                            child.signalCode = 'SIGTERM';
+            await withDiagnosticsDir('sigterm-missing', async (dir) => {
+                const status = await runZeroTestGuard({
+                    vitestBin: 'fake-vitest',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(4242, (child) => {
+                            child.setSignalCode('SIGTERM');
                             child.emit('exit', null, 'SIGTERM');
-                        },
-                    }),
-            });
+                        }),
+                });
 
-            expect(status).toBe(1);
-            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
-            expect(message).toContain('code=none signal=SIGTERM error=none');
+                expect(status).toBe(1);
+                const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(message).toContain('code=none signal=SIGTERM error=none');
+            });
         } finally {
             errorSpy.mockRestore();
         }
@@ -647,26 +649,26 @@ describe('runZeroTestGuard', () => {
     it('reports unavailable exit details and spawn error when child.pid is undefined', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = await runZeroTestGuard({
-                vitestBin: 'missing-vitest',
-                args: ['scripts/__tests__/prContract.spec.ts'],
-                cwd: repoRoot,
-                stdio: 'pipe',
-                spawnChild: () =>
-                    createFakeChild({
-                        pid: undefined,
-                        emitOnStart: (child) => {
+            await withDiagnosticsDir('pid-undefined', async (dir) => {
+                const status = await runZeroTestGuard({
+                    vitestBin: 'missing-vitest',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(undefined, (child) => {
                             const err = Object.assign(new Error('spawn missing-vitest ENOENT'), { code: 'ENOENT' });
                             child.emit('error', err);
-                        },
-                    }),
-            });
+                        }),
+                });
 
-            expect(status).toBe(1);
-            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
-            expect(message).toContain('code=unavailable signal=unavailable error=');
-            expect(message).toContain('ENOENT');
-            expect(message).toContain('spawn missing-vitest ENOENT');
+                expect(status).toBe(1);
+                const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(message).toContain('code=unavailable signal=unavailable error=');
+                expect(message).toContain('ENOENT');
+                expect(message).toContain('spawn missing-vitest ENOENT');
+            });
         } finally {
             errorSpy.mockRestore();
         }
@@ -675,26 +677,26 @@ describe('runZeroTestGuard', () => {
     it('reports unavailable exit details and spawn error when child.pid is defined and no exit is emitted', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = await runZeroTestGuard({
-                vitestBin: 'broken-vitest',
-                args: ['scripts/__tests__/prContract.spec.ts'],
-                cwd: repoRoot,
-                stdio: 'pipe',
-                spawnChild: () =>
-                    createFakeChild({
-                        pid: 4243,
-                        emitOnStart: (child) => {
+            await withDiagnosticsDir('pid-defined-error', async (dir) => {
+                const status = await runZeroTestGuard({
+                    vitestBin: 'broken-vitest',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(4243, (child) => {
                             const err = Object.assign(new Error('permission denied'), { code: 'EACCES' });
                             child.emit('error', err);
-                        },
-                    }),
-            });
+                        }),
+                });
 
-            expect(status).toBe(1);
-            const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
-            expect(message).toContain('code=unavailable signal=unavailable error=');
-            expect(message).toContain('EACCES');
-            expect(message).toContain('permission denied');
+                expect(status).toBe(1);
+                const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(message).toContain('code=unavailable signal=unavailable error=');
+                expect(message).toContain('EACCES');
+                expect(message).toContain('permission denied');
+            });
         } finally {
             errorSpy.mockRestore();
         }
@@ -703,29 +705,121 @@ describe('runZeroTestGuard', () => {
     it('logs abnormal child termination even when the JSON report is readable', async () => {
         const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
         try {
-            const status = await runZeroTestGuard({
-                vitestBin: 'fake-vitest',
-                args: ['scripts/__tests__/prContract.spec.ts'],
-                cwd: repoRoot,
-                stdio: 'pipe',
-                spawnChild: (_command, args) =>
-                    createFakeChild({
-                        pid: 4244,
-                        emitOnStart: (child) => {
+            await withDiagnosticsDir('readable-sigterm', async (dir) => {
+                const status = await runZeroTestGuard({
+                    vitestBin: 'fake-vitest',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: (_command, args) =>
+                        new FakeChild(4244, (child) => {
                             const outputArg = args.find((argument) => argument.startsWith('--outputFile='));
                             if (outputArg !== undefined) {
                                 writeFileSync(outputArg.slice('--outputFile='.length), passingJson, 'utf8');
                             }
-                            child.signalCode = 'SIGTERM';
+                            child.setSignalCode('SIGTERM');
                             child.emit('exit', null, 'SIGTERM');
-                        },
-                    }),
+                        }),
+                });
+
+                expect(status).toBe(1);
+                const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(message).toContain('child terminated abnormally');
+                expect(message).toContain('code=none signal=SIGTERM error=none');
+            });
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('logs abnormal child termination for numeric exit 143 with a readable JSON report without inferring SIGTERM', async () => {
+        const fake = fakeVitest('readable-143');
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            const status = await runZeroTestGuard({
+                vitestBin: fake.bin,
+                args: ['scripts/__tests__/prContract.spec.ts'],
+                cwd: repoRoot,
+                stdio: 'pipe',
+                env: {
+                    FAKE_VITEST_JSON: passingJson,
+                    FAKE_VITEST_EXIT: '143',
+                    SOURDAW_VITEST_DIAGNOSTICS_DIR: fake.root,
+                },
             });
 
-            expect(status).toBe(1);
+            expect(status).toBe(143);
             const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
             expect(message).toContain('child terminated abnormally');
-            expect(message).toContain('code=none signal=SIGTERM error=none');
+            expect(message).toContain('code=143 signal=none error=none');
+            expect(message).not.toContain('SIGTERM');
+        } finally {
+            errorSpy.mockRestore();
+            rmSync(fake.root, { recursive: true, force: true });
+        }
+    });
+
+    it('preserves observed exit details when an error event fires after exit', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            await withDiagnosticsDir('error-after-exit', async (dir) => {
+                const status = await runZeroTestGuard({
+                    vitestBin: 'fake-vitest',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(4245, (child) => {
+                            child.emit('exit', null, 'SIGTERM');
+                            child.emit('error', Object.assign(new Error('late failure'), { code: 'EIO' }));
+                        }),
+                });
+
+                expect(status).toBe(1);
+                const message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(message).toContain('code=none signal=SIGTERM error=EIO: late failure');
+            });
+        } finally {
+            errorSpy.mockRestore();
+        }
+    });
+
+    it('normalizes empty, C1 control, and prefix-collision spawn errors', async () => {
+        const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        try {
+            await withDiagnosticsDir('error-normalize', async (dir) => {
+                await runZeroTestGuard({
+                    vitestBin: 'empty-error',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(undefined, (child) => {
+                            child.emit('error', new Error('\n\t'));
+                        }),
+                });
+                const emptyMessage = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(emptyMessage).toContain('code=unavailable signal=unavailable error=unavailable');
+
+                errorSpy.mockClear();
+                await runZeroTestGuard({
+                    vitestBin: 'c1-error',
+                    args: ['scripts/__tests__/prContract.spec.ts'],
+                    cwd: repoRoot,
+                    stdio: 'pipe',
+                    env: { SOURDAW_VITEST_DIAGNOSTICS_DIR: dir },
+                    spawnChild: () =>
+                        new FakeChild(undefined, (child) => {
+                            child.emit('error', Object.assign(new Error('ENOENTfoo\u009Bbar'), { code: 'ENOENT' }));
+                        }),
+                });
+                const c1Message = errorSpy.mock.calls.map(([value]) => String(value)).join('\n');
+                expect(c1Message).toContain('error=ENOENT: ENOENTfoo bar');
+                expect(c1Message).not.toContain('\u009B');
+            });
         } finally {
             errorSpy.mockRestore();
         }

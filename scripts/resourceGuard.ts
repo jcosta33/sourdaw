@@ -151,6 +151,8 @@ export type ResourceSession = {
     release: () => void;
 };
 
+type GroupSnapshot = ReturnType<typeof captureProcessGroupSnapshot>;
+
 export type GuardTerminationDiagnostic = {
     childCode: number | null;
     childSignal: NodeJS.Signals | null;
@@ -158,7 +160,7 @@ export type GuardTerminationDiagnostic = {
     parentPid: number;
     childPid: number | null;
     childStartedAt?: string;
-    processGroup: ReturnType<typeof captureProcessGroupSnapshot>;
+    processGroup: GroupSnapshot;
 };
 
 export type GuardedCommandResult = {
@@ -1246,10 +1248,16 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             session.release();
         }
     };
+    const unavailable: GuardedCommandResult['cleanupEvidence'] = {
+        phase: 'unavailable',
+        run: null,
+        process: 'not-started',
+        storage: 'unavailable',
+    };
     const earlyResult = (
         reason: NonNullable<GuardedCommandResult['reason']>,
         output: string,
-        evidence?: GuardedCommandResult['cleanupEvidence']
+        evidence = unavailable
     ): GuardedCommandResult => ({
         code: null,
         signal: null,
@@ -1259,12 +1267,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         peakRssBytes: 0,
         maxRssBytes,
         durationMs: 0,
-        cleanupEvidence: evidence ?? {
-            phase: 'unavailable',
-            run: null,
-            process: 'not-started',
-            storage: 'unavailable',
-        },
+        cleanupEvidence: evidence,
     });
     let availableBytes: number | undefined;
     try {
@@ -1453,18 +1456,18 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     let reason: GuardedCommandResult['reason'];
     let interruptedSignal: NodeJS.Signals | undefined;
     let childStartedAt: string | undefined;
-    let stopProcessGroup: ReturnType<typeof captureProcessGroupSnapshot> | undefined;
+    let stopProcessGroup: GroupSnapshot | undefined;
+    let cleanupProcessGroup: GroupSnapshot | undefined;
     let forceKillTimer: NodeJS.Timeout | undefined;
     let processSamplerFailures = 0;
     let publishFailures = 0;
     let hostSamplerFailures = 0;
     let lastHostPressureSample = 0;
-    const snapshotGroup = (pid: number | undefined): ReturnType<typeof captureProcessGroupSnapshot> => {
-        if (pid === undefined) {
-            return { status: 'unavailable' };
-        }
+    const snapshotGroup = (pid: number | undefined): GroupSnapshot => {
         try {
-            return (input.processSnapshot ?? captureProcessGroupSnapshot)(pid);
+            return pid === undefined
+                ? { status: 'unavailable' }
+                : (input.processSnapshot ?? captureProcessGroupSnapshot)(pid);
         } catch {
             return { status: 'unavailable' };
         }
@@ -1475,10 +1478,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
             return;
         }
         reason = nextReason;
+        const stopMonotonicNs = process.hrtime.bigint().toString();
         stopProcessGroup = snapshotGroup(childPid);
         const diagnostic = `guard stop diagnostic: ${JSON.stringify({
             reason: nextReason,
-            monotonicNs: process.hrtime.bigint().toString(),
+            monotonicNs: stopMonotonicNs,
             command: basename(input.command).slice(0, 256),
             argumentCount: input.args.length,
             parentPid: process.pid,
@@ -1498,9 +1502,11 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
     const onSigint = () => onInterrupt('SIGINT');
     const onSigterm = () => onInterrupt('SIGTERM');
     const detachListeners = () => {
-        clearTimeout(forceKillTimer);
         process.removeListener('SIGINT', onSigint);
         process.removeListener('SIGTERM', onSigterm);
+        if (forceKillTimer !== undefined) {
+            clearTimeout(forceKillTimer);
+        }
     };
     function onInterrupt(signal: NodeJS.Signals): void {
         if (interruptedSignal !== undefined && child.pid !== undefined) {
@@ -1648,7 +1654,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         reason ??= 'leak';
     }
     if (child.pid !== undefined && !treeExitProved) {
-        const processGroup = snapshotGroup(child.pid);
+        cleanupProcessGroup = snapshotGroup(child.pid);
         const blockingPid =
             blockingTreeObservation?.blockingTracked?.pid ??
             blockingTreeObservation?.sessionPid ??
@@ -1675,7 +1681,7 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
                     treeExitProved,
                     lastObservation: boundedProcessTreeObservation(treeObservation),
                     blockingObservation: boundedProcessTreeObservation(blockingTreeObservation),
-                    metadataAtReport: { processGroup, blockingProcess },
+                    metadataAtReport: { processGroup: cleanupProcessGroup, blockingProcess },
                     signalFailures,
                     signalFailuresTruncated: signalFailureCount > signalFailures.length,
                 })}\n`
@@ -1701,19 +1707,15 @@ export async function runGuardedCommand(input: GuardedCommandInput): Promise<Gua
         durationMs: Date.now() - startedAt,
         cleanupEvidence: cleanupEvidence(processState),
     };
-    if (
-        reason !== undefined ||
-        completion.result.signal !== null ||
-        completion.result.code === null ||
-        completion.result.code >= 128
-    ) {
+    const { code: childCode, signal: childSignal } = completion.result;
+    if (reason !== undefined || childSignal !== null || childCode === null || childCode >= 128) {
         const termination: GuardTerminationDiagnostic = {
-            childCode: completion.result.code,
-            childSignal: completion.result.signal,
+            childCode,
+            childSignal,
             interruptedSignal: interruptedSignal ?? null,
             parentPid: process.pid,
             childPid: child.pid ?? null,
-            processGroup: stopProcessGroup ?? snapshotGroup(child.pid),
+            processGroup: stopProcessGroup ?? cleanupProcessGroup ?? snapshotGroup(child.pid),
         };
         if (childStartedAt !== undefined) {
             termination.childStartedAt = childStartedAt;
