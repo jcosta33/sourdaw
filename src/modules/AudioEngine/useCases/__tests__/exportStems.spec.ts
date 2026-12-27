@@ -2128,16 +2128,39 @@ describe('exportStems', () => {
             const allTracks = [toasterParent, padChild, snareVerb];
             offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(allTracks));
             const contexts = primeStemRoutingRender();
+            const snapshots: Array<{
+                tracks: unknown;
+                stripIds: string[];
+                deviceEntryTrackIds: string[];
+            }> = [];
+            offlineRenderMocks.connectOfflineToasterPadRoutes.mockImplementation(
+                (arg: {
+                    tracks: unknown;
+                    trackStripsById: ReadonlyMap<string, unknown>;
+                    deviceEntriesByTrack: ReadonlyMap<string, unknown>;
+                }) => {
+                    snapshots.push({
+                        tracks: arg.tracks,
+                        stripIds: [...arg.trackStripsById.keys()].sort(),
+                        deviceEntryTrackIds: [...arg.deviceEntriesByTrack.keys()].sort(),
+                    });
+                }
+            );
 
-            await exportStems(4);
+            try {
+                await exportStems(4);
+            } finally {
+                offlineRenderMocks.connectOfflineToasterPadRoutes.mockReset();
+            }
 
             const busContext = contexts.find((entry) => entry.strips.has('snare-verb'));
             expect([...busContext!.strips.keys()].sort()).toEqual(['snare-pad', 'snare-verb', 'toaster-parent']);
-            expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
-                expect.objectContaining({
-                    tracks: allTracks,
-                })
-            );
+            const busSnapshot = snapshots.find((entry) => entry.stripIds.includes('snare-verb'));
+            expect(busSnapshot).toEqual({
+                tracks: allTracks,
+                stripIds: ['snare-pad', 'snare-verb', 'toaster-parent'],
+                deviceEntryTrackIds: ['snare-pad', 'snare-verb', 'toaster-parent'],
+            });
             const padSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
                 .map((call) => call[0] as { offlineCtx: object; track: { id: string; clips: unknown[] } })
                 .find((arg) => arg.offlineCtx === busContext!.ctx && arg.track.id === 'snare-pad');

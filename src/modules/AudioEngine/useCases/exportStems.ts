@@ -365,6 +365,11 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // multiplier rides the dedicated post-fader `vcaGainNode`.
                 await buildStemStrips(groupedTracks, false);
                 const strip = trackStripsById.get(track.id)!;
+                connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
+
+                // Auxiliary feeders (sends, output-routed submix sources, feeder Toaster parents)
+                // and FX-9 sidechain keys honor mute/VCA mute and never connect to destination.
+                await buildStemStrips(stemGraph.auxiliaryTracks, true);
                 const auxiliaryHasToasterPad = stemGraph.auxiliaryTracks.some((candidate) =>
                     Boolean(resolveToasterPadBinding(tracks.tracks, candidate.id))
                 );
@@ -378,11 +383,6 @@ export const exportStems: ExportStemsFn = async function exportStems(
                     destination: strip.inputNode,
                     sum,
                 });
-                connectOfflineOutputWithRouteDelay(offlineCtx, track.id, strip.outputNode, { latency, sum });
-
-                // Auxiliary feeders (sends, output-routed submix sources, feeder Toaster parents)
-                // and FX-9 sidechain keys honor mute/VCA mute and never connect to destination.
-                await buildStemStrips(stemGraph.auxiliaryTracks, true);
                 const sendAutomationParamsByTrack = connectOfflineStemRoutes({
                     offlineCtx,
                     auxiliaryTracks: stemGraph.auxiliaryTracks,
