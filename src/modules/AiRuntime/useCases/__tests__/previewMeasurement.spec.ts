@@ -935,7 +935,12 @@ function keepAsExcerpt(input: { confirmationId: string; targetId: string }, seco
 }
 
 async function proposeAuditionedDrums(level = -6) {
-    scriptMeasureThenAdoptTurns(captureProjectRevision(), proposalOf(lowerGain(DRUMS_GAIN_ID, level)));
+    scriptMeasureThenAdoptTurns(
+        captureProjectRevision(),
+        proposalOf(lowerGain(DRUMS_GAIN_ID, level)),
+        undefined,
+        previewPlanFor([DRUMS_GAIN_ID])
+    );
     const result = await submitAdmittedPromptRequest({
         prompt: PROMPT,
         source: 'prompt-bar',
