@@ -11,6 +11,7 @@ type MockDevice = {
     externalInstanceId?: string;
     externalStateChunk?: string;
     externalPluginId?: string;
+    externalPluginPortableId?: string;
 };
 
 type BatchOptions = {
@@ -30,9 +31,12 @@ const mocks = vi.hoisted(() => ({
     captureProjectRevision: vi.fn<() => string>(),
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(),
     readExternalPluginStateForCapture: vi.fn<(instanceId: string) => Promise<unknown>>(),
+    recordAcceptedExternalPluginState:
+        vi.fn<(instanceId: string, stateChunk: string, authorityToken?: object) => void>(),
     hasUnresolvedExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     shouldWarnExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => void>(),
+    warn: vi.fn<(message: string) => void>(),
 }));
 
 vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mocks.trackStore }));
@@ -46,10 +50,12 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
     readExternalPluginStateForCapture: mocks.readExternalPluginStateForCapture,
+    recordAcceptedExternalPluginState: mocks.recordAcceptedExternalPluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
     shouldWarnExternalPluginRestoreFailure: mocks.shouldWarnExternalPluginRestoreFailure,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
+vi.mock('#/infra/logger/appLogger', () => ({ logger: { warn: mocks.warn } }));
 
 function device(extra: Partial<MockDevice> = {}): MockDevice {
     return {
@@ -67,6 +73,17 @@ function setTrackDevices(devices: MockDevice[]): void {
 
 function captured(stateChunk: string, authorityToken: object = tokens.alpha, isCurrent = () => true) {
     return { status: 'captured' as const, stateChunk, authorityToken, isCurrent };
+}
+
+const PORTABLE_ID = 'clap:com.vendor.reverb';
+
+function capturedWithPortableId(stateChunk: string, portableId: string = PORTABLE_ID) {
+    return { ...captured(stateChunk), portableId };
+}
+
+function dispatchedPayload(): unknown {
+    const [actions] = mocks.executeAppActionBatch.mock.calls[0]!;
+    return (actions[0] as { payload: unknown }).payload;
 }
 
 async function executeCommitted(_actions: unknown[], options?: BatchOptions): Promise<{ status: string }> {
@@ -232,6 +249,224 @@ describe('captureExternalPluginStates', () => {
         ]);
     });
 
+    it.each([
+        ['is missing', {}],
+        ['differs', { externalPluginPortableId: 'clap:com.vendor.old-reverb' }],
+    ])('writes the portable id with an unchanged chunk when the device value %s', async (_case, stored) => {
+        setTrackDevices([device({ externalStateChunk: 'same', ...stored })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+
+        expect(dispatchedPayload()).toEqual({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'same',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: 'same',
+            portableId: PORTABLE_ID,
+        });
+    });
+
+    it('writes nothing when the chunk and portable id are already stored', async () => {
+        setTrackDevices([device({ externalStateChunk: 'same', externalPluginPortableId: PORTABLE_ID })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+    });
+
+    it('writes a missing portable id although this chunk was already accepted', async () => {
+        setTrackDevices([device({ externalStateChunk: 'same' })]);
+        capturedNativePluginStateCache.set('inst-1', { stateChunk: 'same', authorityToken: tokens.alpha });
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('same'));
+
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+        ['another portable id', 'clap:com.vendor.other-reverb'],
+        ['no portable id', undefined],
+    ])(
+        'keeps a peer chunk with %s when the local state is unchanged since it was accepted',
+        async (_case, peerPortableId) => {
+            const current = device({ externalStateChunk: 'local', externalPluginPortableId: PORTABLE_ID });
+            setTrackDevices([current]);
+            mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+            await captureExternalPluginStates();
+
+            current.externalStateChunk = 'peer-state';
+            current.externalPluginPortableId = peerPortableId;
+            await captureExternalPluginStates();
+
+            expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        }
+    );
+
+    it('commits a changed local state with the loaded portable id over a peer chunk and id', async () => {
+        const current = device({ externalStateChunk: 'local', externalPluginPortableId: PORTABLE_ID });
+        setTrackDevices([current]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        await captureExternalPluginStates();
+
+        current.externalStateChunk = 'peer-state';
+        current.externalPluginPortableId = 'clap:com.vendor.other-reverb';
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local-edit'));
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(1);
+        expect(dispatchedPayload()).toEqual({
+            intent: 'capture',
+            deviceId: 'd1',
+            stateChunk: 'local-edit',
+            expectedInstanceId: 'inst-1',
+            expectedStateChunk: 'peer-state',
+            portableId: PORTABLE_ID,
+        });
+    });
+
+    // What this session did before the save under test. "Accepted" is this copy's state 'local'.
+    const NEW = 'not accepted, no write yet';
+    const SEEN = 'accepted by reading it stored';
+    const WRITTEN = 'accepted by an accepted write';
+    const ID_REFUSED = 'accepted, its id-only write refused';
+    const STATE_REFUSED = 'not accepted, its state write refused';
+    // The stored state against what the host returns now.
+    const SAME = 'stored state equals the host';
+    const EDITED = 'the local host changed';
+    const PEER = 'a peer changed the stored state';
+    const NO_ID = 'id missing';
+    const OWN_ID = 'same id';
+    const OTHER_ID = 'another id';
+    const NOTHING = 'writes nothing';
+    const LOCAL = 'writes local';
+    const EDIT = 'writes the local edit';
+
+    const earlierSaves = {
+        [NEW]: null,
+        [SEEN]: { stored: 'local', portableId: PORTABLE_ID, status: 'committed' },
+        [WRITTEN]: { stored: 'before', portableId: PORTABLE_ID, status: 'committed' },
+        [ID_REFUSED]: { stored: 'local', portableId: undefined, status: 'rejected' },
+        [STATE_REFUSED]: { stored: 'before', portableId: PORTABLE_ID, status: 'rejected' },
+    };
+    const states = {
+        [SAME]: { stored: 'local', host: 'local' },
+        [EDITED]: { stored: 'local', host: 'local-edit' },
+        [PEER]: { stored: 'peer-state', host: 'local' },
+    };
+    const storedIds = { [NO_ID]: undefined, [OWN_ID]: PORTABLE_ID, [OTHER_ID]: 'clap:com.vendor.other-reverb' };
+    const writtenChunks = { [NOTHING]: [], [LOCAL]: ['local'], [EDIT]: ['local-edit'] };
+
+    it.each<[keyof typeof earlierSaves, keyof typeof states, keyof typeof storedIds, keyof typeof writtenChunks]>([
+        [NEW, SAME, NO_ID, LOCAL],
+        [NEW, SAME, OWN_ID, NOTHING],
+        [NEW, SAME, OTHER_ID, LOCAL],
+        [NEW, EDITED, NO_ID, EDIT],
+        [NEW, EDITED, OWN_ID, EDIT],
+        [NEW, EDITED, OTHER_ID, EDIT],
+        [NEW, PEER, NO_ID, LOCAL],
+        [NEW, PEER, OWN_ID, LOCAL],
+        [NEW, PEER, OTHER_ID, LOCAL],
+        [SEEN, SAME, NO_ID, LOCAL],
+        [SEEN, SAME, OWN_ID, NOTHING],
+        [SEEN, SAME, OTHER_ID, LOCAL],
+        [SEEN, EDITED, NO_ID, EDIT],
+        [SEEN, EDITED, OWN_ID, EDIT],
+        [SEEN, EDITED, OTHER_ID, EDIT],
+        [SEEN, PEER, NO_ID, NOTHING],
+        [SEEN, PEER, OWN_ID, NOTHING],
+        [SEEN, PEER, OTHER_ID, NOTHING],
+        [WRITTEN, SAME, NO_ID, LOCAL],
+        [WRITTEN, SAME, OWN_ID, NOTHING],
+        [WRITTEN, SAME, OTHER_ID, LOCAL],
+        [WRITTEN, EDITED, NO_ID, EDIT],
+        [WRITTEN, EDITED, OWN_ID, EDIT],
+        [WRITTEN, EDITED, OTHER_ID, EDIT],
+        [WRITTEN, PEER, NO_ID, NOTHING],
+        [WRITTEN, PEER, OWN_ID, NOTHING],
+        [WRITTEN, PEER, OTHER_ID, NOTHING],
+        [ID_REFUSED, SAME, NO_ID, LOCAL],
+        [ID_REFUSED, SAME, OWN_ID, NOTHING],
+        [ID_REFUSED, SAME, OTHER_ID, LOCAL],
+        [ID_REFUSED, EDITED, NO_ID, EDIT],
+        [ID_REFUSED, EDITED, OWN_ID, EDIT],
+        [ID_REFUSED, EDITED, OTHER_ID, EDIT],
+        [ID_REFUSED, PEER, NO_ID, NOTHING],
+        [ID_REFUSED, PEER, OWN_ID, NOTHING],
+        [ID_REFUSED, PEER, OTHER_ID, NOTHING],
+        [STATE_REFUSED, SAME, NO_ID, LOCAL],
+        [STATE_REFUSED, SAME, OWN_ID, NOTHING],
+        [STATE_REFUSED, SAME, OTHER_ID, LOCAL],
+        [STATE_REFUSED, EDITED, NO_ID, EDIT],
+        [STATE_REFUSED, EDITED, OWN_ID, EDIT],
+        [STATE_REFUSED, EDITED, OTHER_ID, EDIT],
+        [STATE_REFUSED, PEER, NO_ID, LOCAL],
+        [STATE_REFUSED, PEER, OWN_ID, LOCAL],
+        [STATE_REFUSED, PEER, OTHER_ID, LOCAL],
+    ])('%s; %s; %s: %s', async (history, state, storedId, outcome) => {
+        const earlier = earlierSaves[history];
+        const current = device();
+        setTrackDevices([current]);
+        if (earlier) {
+            current.externalStateChunk = earlier.stored;
+            current.externalPluginPortableId = earlier.portableId;
+            mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+            mocks.executeAppActionBatch.mockResolvedValueOnce({ status: earlier.status });
+            await captureExternalPluginStates();
+            mocks.executeAppActionBatch.mockReset();
+            mocks.executeAppActionBatch.mockImplementation(executeCommitted);
+        }
+        const { stored, host } = states[state];
+        current.externalStateChunk = stored;
+        current.externalPluginPortableId = storedIds[storedId];
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId(host));
+
+        await captureExternalPluginStates();
+
+        expect(mocks.executeAppActionBatch.mock.calls.map(([actions]) => actions)).toEqual(
+            writtenChunks[outcome].map((stateChunk) => [
+                {
+                    type: 'setExternalPluginState',
+                    payload: {
+                        intent: 'capture',
+                        deviceId: 'd1',
+                        stateChunk,
+                        expectedInstanceId: 'inst-1',
+                        expectedStateChunk: stored,
+                        portableId: PORTABLE_ID,
+                    },
+                },
+            ])
+        );
+    });
+
+    it('logs a refused id-only write without reporting it, and tries the id again on the next save', async () => {
+        setTrackDevices([device({ externalPluginId: 'serum', externalStateChunk: 'local' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        mocks.executeAppActionBatch.mockResolvedValue({ status: 'rejected' });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+
+        expect(mocks.executeAppActionBatch).toHaveBeenCalledTimes(2);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(mocks.warn).toHaveBeenCalledWith('Plugin id write for device d1 was not accepted: rejected.');
+    });
+
+    it('still reports a refused write of a changed chunk', async () => {
+        setTrackDevices([device({ externalPluginId: 'serum', externalStateChunk: 'before' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValue(capturedWithPortableId('local'));
+        mocks.executeAppActionBatch.mockResolvedValue({ status: 'rejected' });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: ['serum'] });
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+    });
+
     it.each(['committed', 'committed-with-warning', 'ambiguous'])(
         'accepts %s as published project truth',
         async (status) => {
@@ -345,6 +580,32 @@ describe('captureExternalPluginStates', () => {
 
         expect(mocks.executeAppActionBatch).toHaveBeenCalledOnce();
         expect(capturedNativePluginStateCache).toHaveLength(0);
+    });
+
+    it('records the accepted baseline in PluginHost on committed and store-equal reads', async () => {
+        setTrackDevices([device({ externalStateChunk: 'original' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce(captured('fresh'));
+        await captureExternalPluginStates();
+
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledWith('inst-1', 'fresh', tokens.alpha);
+
+        mocks.recordAcceptedExternalPluginState.mockClear();
+        setTrackDevices([device({ externalStateChunk: 'same' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce(captured('same'));
+        await captureExternalPluginStates();
+
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledWith('inst-1', 'same', tokens.alpha);
+    });
+
+    it('keeps a collaborator chunk when PluginHost acceptedStateChunk matches the live host even with an empty cache', async () => {
+        setTrackDevices([device({ externalStateChunk: 'peer-state' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce({
+            ...captured('s0', tokens.alpha),
+            acceptedStateChunk: 's0',
+        });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
     });
 
     it('ignores built-ins, missing instance ids, and a missing live project', async () => {

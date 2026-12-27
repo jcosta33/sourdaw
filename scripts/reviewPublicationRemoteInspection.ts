@@ -91,6 +91,7 @@ export function inspectReviewPublicationRemote(
                     comment === null ||
                     typeof comment !== 'object' ||
                     typeof (comment as { path?: unknown }).path !== 'string' ||
+                    (comment as { path: string }).path.trim().length === 0 ||
                     !Number.isSafeInteger((comment as { original_line?: unknown }).original_line) ||
                     ((comment as { side?: unknown }).side !== 'LEFT' &&
                         (comment as { side?: unknown }).side !== 'RIGHT') ||
@@ -198,6 +199,7 @@ export function readReviewComments(
             id === undefined ||
             line === undefined ||
             typeof entry.path !== 'string' ||
+            entry.path.trim().length === 0 ||
             (entry.side !== 'LEFT' && entry.side !== 'RIGHT') ||
             typeof entry.body !== 'string'
         ) {
@@ -256,6 +258,24 @@ export function readRemoteReview(
     };
 }
 
+/**
+ * Matches a live GitHub review comment against the document comment at the same index. `path` is
+ * treated as descriptive (requiring only a non-empty value) because GitHub rewrites live `path`
+ * when a later push renames the file and exposes no `original_path`; `line` reads `original_line`.
+ */
+export function publishedCommentMatchesDocument(
+    comment: RemotePublishedReview['comments'][number],
+    expected: ReviewDocument['comments'][number] | undefined
+): boolean {
+    return (
+        expected !== undefined &&
+        comment.path.trim().length > 0 &&
+        comment.line === expected.line &&
+        comment.side === expected.side &&
+        comment.body === composeReviewCommentBody(expected)
+    );
+}
+
 export function exactPublishedReview(
     review: RemotePublishedReview,
     document: ReviewDocument,
@@ -271,16 +291,9 @@ export function exactPublishedReview(
     ) {
         return false;
     }
-    return review.comments.every((comment, index) => {
-        const expected = document.comments[index];
-        return (
-            expected !== undefined &&
-            comment.path === expected.path &&
-            comment.line === expected.line &&
-            comment.side === expected.side &&
-            comment.body === composeReviewCommentBody(expected)
-        );
-    });
+    return review.comments.every((comment, index) =>
+        publishedCommentMatchesDocument(comment, document.comments[index])
+    );
 }
 
 /**

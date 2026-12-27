@@ -19,9 +19,9 @@ describe('DawMiniSectionHeader', () => {
         expect(container.querySelector('.daw-seam')).toBeNull();
     });
 
-    it('should merge custom className onto the root', () => {
-        const { container } = render(<DawMiniSectionHeader label="L" className="extra" />);
-        expect(container.firstElementChild).toHaveClass('extra', 'w-full', 'space-y-0.5');
+    it('should fill the width with its own spacing', () => {
+        const { container } = render(<DawMiniSectionHeader label="L" />);
+        expect(container.firstElementChild).toHaveClass('w-full', 'space-y-0.5');
     });
 
     it('should forward div attributes', () => {

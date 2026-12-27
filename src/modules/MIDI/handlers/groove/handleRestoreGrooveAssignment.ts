@@ -2,13 +2,15 @@ import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
-import { type GrooveTemplateState } from '../../models/GrooveTemplateState';
+import { type GrooveTemplateState, isGrooveTemplateAssignment } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 import { getGrooveAssignment } from '../../useCases/grooveTemplates/getGrooveAssignment';
 import { getGrooveTemplate } from '../../useCases/grooveTemplates/getGrooveTemplate';
 import { markGrooveTemplateProjectWrite } from '../../useCases/grooveTemplates/markGrooveTemplateProjectWrite';
 import { projectGrooveTemplateState } from '../../useCases/grooveTemplates/projectGrooveTemplateState';
 import { restoreGrooveAssignment } from '../../useCases/grooveTemplates/restoreGrooveAssignment';
+
+import { findProtectedClipGrooveConflict } from './grooveConflictGuards';
 
 type RestoreGrooveAssignmentAction = Extract<AppAction, { type: 'restoreGrooveAssignment' }>;
 
@@ -17,16 +19,23 @@ type RestoreGrooveAssignmentAction = Extract<AppAction, { type: 'restoreGrooveAs
  * leave, or null when it may: an assignment changed since the action it undoes is a later edit the
  * undo must not overwrite.
  */
-function findRestoreConflict(action: RestoreGrooveAssignmentAction, context: HandlerValidationContext): string | null {
+function findRestoreConflict(action: RestoreGrooveAssignmentAction, context?: HandlerValidationContext): string | null {
     const { consumerType, consumerId, expectedAssignment } = action.payload;
     if (expectedAssignment === undefined) {
         return null;
+    }
+    const protectedClipConflict = findProtectedClipGrooveConflict(consumerType, consumerId);
+    if (protectedClipConflict !== null) {
+        return protectedClipConflict;
     }
     const liveState = grooveTemplateStore.value;
     if (!liveState) {
         return 'The groove pool is unavailable';
     }
-    const state = projectGrooveTemplateState(liveState, context.actions.slice(0, context.actionIndex));
+    let state = liveState;
+    if (context) {
+        state = projectGrooveTemplateState(liveState, context.actions.slice(0, context.actionIndex));
+    }
     const current = getGrooveAssignment({ consumerType, consumerId }, state) ?? null;
     if (!valuesEqual(current, expectedAssignment)) {
         return `The groove assignment of ${consumerType} "${consumerId}" changed after the edit this restores`;
@@ -53,11 +62,12 @@ export const handleRestoreGrooveAssignment = createHandler<'restoreGrooveAssignm
     validate: (action, context) => findRestoreConflict(action, context) === null,
     validationRefusalReason: findRestoreConflict,
     // Only a restore guarded by the assignment it expects can be replayed after divergence.
-    canReapplyAfterDivergence: (action) => action.payload.expectedAssignment !== undefined,
+    canReapplyAfterDivergence: (action) =>
+        action.payload.expectedAssignment === null || isGrooveTemplateAssignment(action.payload.expectedAssignment),
     execute: (action) => {
-        const missingTemplate = findMissingRestoredTemplate(action);
-        if (missingTemplate !== null) {
-            return { status: 'conflict', reason: missingTemplate };
+        const conflict = findRestoreConflict(action);
+        if (conflict !== null) {
+            return { status: 'conflict', reason: conflict };
         }
         const result = restoreGrooveAssignment(action.payload);
         if (result.status === 'no-write') {
@@ -70,5 +80,6 @@ export const handleRestoreGrooveAssignment = createHandler<'restoreGrooveAssignm
         };
     },
     describe: () => ({ label: 'Restore groove assignment' }),
+    canReportConflict: true,
     undoable: false,
 });

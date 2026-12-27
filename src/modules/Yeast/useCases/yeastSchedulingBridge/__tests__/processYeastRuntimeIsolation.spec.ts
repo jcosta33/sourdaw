@@ -36,6 +36,7 @@ vi.mock('../../../stores/yeastStore', () => ({
     // device pinned the temporary-pin path is never taken here.
     getPinnedYeastDevice: () => null,
     setActiveYeastDevice: vi.fn(),
+    yeastDeviceIdsInProjectOrder: () => ['rack-a'],
 }));
 
 vi.mock('../../../engine/yeastRuntime', () => ({

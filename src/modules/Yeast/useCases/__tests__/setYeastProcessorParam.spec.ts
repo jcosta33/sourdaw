@@ -271,4 +271,84 @@ describe('setYeastProcessorParam', () => {
             runtimeError: error.message,
         });
     });
+
+    describe('when deferRuntime is true', () => {
+        it('commits a plain parameter with deferRuntime without pushing runtime or preview revisions', async () => {
+            const revisions: YeastPreviewRevision[] = [];
+            const unsubscribe = subscribeYeastPreviewRevision((revision) => {
+                revisions.push(revision);
+            });
+            commit.mockReturnValueOnce(true);
+
+            const result = await setYeastProcessorParam(
+                null,
+                'cm-1',
+                { name: 'transpose_mode', value: 0 },
+                {
+                    deferRuntime: true,
+                }
+            );
+            unsubscribe();
+
+            expect(result).toBe(true);
+            expect(commit).toHaveBeenCalledWith(
+                [
+                    {
+                        ...store.value.processors[0],
+                        params: { transpose_mode: 0 },
+                    },
+                    store.value.processors[1],
+                ],
+                { deferRuntime: true }
+            );
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+            expect(revisions).toHaveLength(0);
+        });
+
+        it('skips a transient preview without pushing runtime or preview revisions', async () => {
+            const revisions: YeastPreviewRevision[] = [];
+            const unsubscribe = subscribeYeastPreviewRevision((revision) => {
+                revisions.push(revision);
+            });
+
+            const result = await setYeastProcessorParam(
+                null,
+                'cm-1',
+                { name: 'transpose_mode', value: 0 },
+                {
+                    isTransient: true,
+                    deferRuntime: true,
+                }
+            );
+            unsubscribe();
+
+            expect(result).toBe(false);
+            expect(commit).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+            expect(revisions).toHaveLength(0);
+        });
+
+        it('skips the groove amount route without pushing runtime or preview revisions', async () => {
+            const revisions: YeastPreviewRevision[] = [];
+            const unsubscribe = subscribeYeastPreviewRevision((revision) => {
+                revisions.push(revision);
+            });
+
+            const result = await setYeastProcessorParam(
+                null,
+                'groove-1',
+                { name: 'amount', value: 0.75 },
+                {
+                    deferRuntime: true,
+                }
+            );
+            unsubscribe();
+
+            expect(result).toBe(false);
+            expect(grooveMocks.setYeastGrooveTemplate).not.toHaveBeenCalled();
+            expect(commit).not.toHaveBeenCalled();
+            expect(runtimeMocks.applyYeastRuntimeProjection).not.toHaveBeenCalled();
+            expect(revisions).toHaveLength(0);
+        });
+    });
 });

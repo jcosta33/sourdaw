@@ -1,19 +1,29 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CLIP_COLOR_PRESETS, TRACK_COLOR_PRESETS } from '#/utils/UI/colorPresets';
+import { clampRgba, parseCssColor, type Rgba } from '#/utils/UI/signalInk';
+
+import {
+    applyShippedTheme,
+    applyTimelineTestTokens,
+    removeShippedTheme,
+    removeTimelineTestTokens,
+} from '../../../__tests__/timelineThemeTokens';
+import { SECTION_COLORS, TRACK_COLOR_PALETTE } from '../../../models/ColorPalette';
 import {
     type ClipRenderModel,
     type TimelineRenderModel,
     type TrackRenderModel,
 } from '../../../models/TimelineRenderModel';
+import { clipFade, clipInkVariant } from '../clipAppearance';
+import { type ClipCanvas, type ClipRow } from '../clipDrawingTypes';
+import { CLIP_LABEL_INSET_CSS_PX } from '../clipLabel';
 import { createCanvasRenderer } from '../createCanvasRenderer';
+import { getPlayheadShape } from '../playheadShape';
+import { readTimelinePalette } from '../timelinePalette';
+import { type ClipStacking, COMP_REGION_ALPHA, drawnClipRight } from '../timelineRows';
 
-type DrawClipMock = (
-    ctx: CanvasRenderingContext2D,
-    clip: ClipRenderModel,
-    model: TimelineRenderModel,
-    trackY: number,
-    trackHeight: number
-) => void;
+type DrawClipMock = (canvas: ClipCanvas, clip: ClipRenderModel, row: ClipRow, stacking?: ClipStacking) => void;
 
 type TransportSnapshot = { isLooping: boolean; loopStart: number; loopEnd: number };
 type TakeLaneTake = { id: string; name: string; startBeat: number; endBeat: number; selected: boolean };
@@ -33,7 +43,14 @@ const takeLaneMock = vi.hoisted((): { takeLanes: TakeLaneSnapshot } => ({
 
 vi.mock('../clipDrawing', () => ({ drawClip: mocks.drawClip }));
 
-vi.mock('#/modules/Transport/stores', () => ({
+// Counted, and otherwise itself.
+vi.mock('../timelinePalette', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../timelinePalette')>();
+    return { ...actual, readTimelinePalette: vi.fn(actual.readTimelinePalette) };
+});
+
+vi.mock('#/modules/Transport/stores', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Transport/stores')>()),
     get transportStore() {
         return { value: mocks.transport };
     },
@@ -52,6 +69,14 @@ type FillRectEntry = { fillStyle: string; x: number; y: number; w: number; h: nu
 type FillTextEntry = { fillStyle: string; text: string; x: number; y: number };
 type PathCommand = [command: 'moveTo' | 'lineTo', x: number, y: number];
 type StrokePath = { color: string; commands: PathCommand[] };
+
+/** The CSS ink of a flat paint. A gradient or pattern fails the test. */
+const cssInk = (ink: unknown): string => {
+    if (typeof ink !== 'string') {
+        throw new TypeError(`expected a CSS ink, got ${typeof ink}`);
+    }
+    return ink;
+};
 
 function createMockCtx() {
     const fillRectLog: FillRectEntry[] = [];
@@ -107,6 +132,7 @@ function createMockCtx() {
         fillText: vi.fn((text: string, x: number, y: number) => {
             fillTextLog.push({ fillStyle: currentFillStyle, text, x, y });
         }),
+        measureText: vi.fn(() => ({ width: 10 })),
         setLineDash: vi.fn(),
     };
 
@@ -177,6 +203,7 @@ describe('createCanvasRenderer', () => {
         vi.clearAllMocks();
         mocks.transport = null;
         mocks.timeSignatureChanges = [];
+        applyTimelineTestTokens();
         takeLaneMock.takeLanes = { lanes: [] };
         Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1 });
 
@@ -197,6 +224,8 @@ describe('createCanvasRenderer', () => {
     });
 
     afterEach(() => {
+        removeShippedTheme();
+        removeTimelineTestTokens();
         vi.restoreAllMocks();
     });
 
@@ -219,47 +248,146 @@ describe('createCanvasRenderer', () => {
         expect(ctx.restore).toHaveBeenCalledTimes(2);
     });
 
-    it('draws the playhead at the viewport-derived pixel position, and grid beat lines dimmer than bar lines', () => {
+    it('draws the playhead at the viewport-derived pixel position in its own ink, after everything else', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        renderer.render(
-            createTestModel({
-                playheadPosition: 10,
-                viewportStartBeat: 2,
-                pixelsPerBeat: 20,
-                timeSignatureNumerator: 4,
-            })
-        );
-        // x = (10 - 2) * 20 = 160
-        expect(ctx.moveTo).toHaveBeenCalledWith(160, 0);
-        expect(ctx.lineTo).toHaveBeenCalledWith(160, 200);
-        expect(ctx.moveTo).toHaveBeenCalledWith(156, 0);
-        expect(ctx.lineTo).toHaveBeenCalledWith(164, 0);
-        expect(ctx.lineTo).toHaveBeenCalledWith(160, 6);
+        renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2, scrollY: 30 }));
 
-        const beatIndex = strokeLog.indexOf('rgba(255, 255, 255, 0.05)');
-        const barIndex = strokeLog.indexOf('rgba(255, 255, 255, 0.13)');
-        expect(beatIndex).toBeGreaterThanOrEqual(0);
-        expect(barIndex).toBeGreaterThan(beatIndex);
+        // x = (10 - 2) * 20 = 160, in screen space whatever the scroll.
+        const { playhead } = readTimelinePalette();
+        expect(fillRectLog.at(-1)).toEqual({ fillStyle: playhead.css, x: 160, y: 0, w: 1, h: 200 });
+        // The line only: no head is drawn over the lanes.
+        expect(ctx.moveTo).not.toHaveBeenCalled();
+        expect(ctx.fill).not.toHaveBeenCalled();
     });
 
-    it('draws the loop region from loopStart/loopEnd pixel bounds only while the transport is looping', () => {
+    it.each([1, 2])('lays the glow columns beside the playhead line, under it, at %d device px to one', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const columns: { x: number; width: number; alpha: number }[] = [];
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { playheadGlow } = readTimelinePalette();
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, width, height) => {
+            if (ctx.fillStyle === playheadGlow.css && y === 0 && height === 200) {
+                columns.push({ x: x * dpr, width: width * dpr, alpha: ctx.globalAlpha });
+            }
+            fillRectLog.push({ fillStyle: cssInk(ctx.fillStyle), x, y, w: width, h: height });
+        });
+
+        renderer.render(createTestModel({ playheadPosition: 10, viewportStartBeat: 2 }));
+
+        const { thickness, glow } = getPlayheadShape(dpr);
+        const left = 160 * dpr;
+        expect(columns).toEqual(
+            glow.flatMap((alpha, column) => [
+                { x: left - column - 1, width: 1, alpha },
+                { x: left + thickness + column, width: 1, alpha },
+            ])
+        );
+        expect(fillRectLog.at(-1)!.fillStyle).toBe(readTimelinePalette().playhead.css);
+        expect(ctx.globalAlpha).toBe(1);
+    });
+
+    it('draws bar lines in the stronger grid ink and beat lines in the quieter one', () => {
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        renderer.render(createTestModel({ playheadPosition: 999 }));
+
+        const { gridBar, gridBeat } = readTimelinePalette();
+        const linesIn = (ink: string) => fillRectLog.filter((entry) => entry.fillStyle === ink).map(({ x }) => x);
+        expect(linesIn(gridBar.css)).toEqual([0, 80, 160, 240, 320, 400]);
+        expect(linesIn(gridBeat.css).slice(0, 3)).toEqual([20, 40, 60]);
+    });
+
+    it.each([1.25, 1.5, 2])('draws grid lines as thick and as placed as WebGPU does at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ playheadPosition: 999, viewportStartBeat: 0.3 }));
+
+        const { gridBeat } = readTimelinePalette();
+        const lines = fillRectLog.filter((entry) => entry.fillStyle === gridBeat.css);
+        expect(lines.length).toBeGreaterThan(0);
+        for (const { x, w } of lines) {
+            expect(x * dpr).toBeCloseTo(Math.round(x * dpr), 6);
+            expect(w * dpr).toBeCloseTo(Math.round(dpr), 6);
+        }
+        // The device px WebGPU places beats 1 to 3 on: 20 px a beat from beat 0.3, to the nearest.
+        const nearest = new Map([
+            [1.25, [18, 43, 68]],
+            [1.5, [21, 51, 81]],
+            [2, [28, 68, 108]],
+        ]);
+        expect(lines.slice(0, 3).map(({ x }) => Math.round(x * dpr))).toEqual(nearest.get(dpr));
+    });
+
+    it('draws variation lane names over the grid', () => {
+        const track = createTestTrack({ id: 't0', index: 0, variationLanes: [{ id: 'a', name: 'Alt', clips: [] }] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { gridBar, gridBeat } = readTimelinePalette();
+        const order: string[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation(() => {
+            if (ctx.fillStyle === gridBar.css || ctx.fillStyle === gridBeat.css) {
+                order.push('grid');
+            }
+        });
+        vi.mocked(ctx.fillText).mockImplementation((text) => {
+            order.push(text);
+        });
+
+        renderer.render(createTestModel({ tracks: [track], playheadPosition: 999 }));
+
+        expect(order).toContain('grid');
+        expect(order.lastIndexOf('grid')).toBeLessThan(order.indexOf('Alt'));
+    });
+
+    it('draws nothing in the canvas for the loop range of a looping project', () => {
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
 
         mocks.transport = { isLooping: false, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ viewportStartBeat: 0, pixelsPerBeat: 20 }));
-        expect(ctx.setLineDash).not.toHaveBeenCalled();
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+        const notLooping = fillRectLog.splice(0);
 
         mocks.transport = { isLooping: true, loopStart: 4, loopEnd: 8 };
-        renderer.render(createTestModel({ viewportStartBeat: 0, pixelsPerBeat: 20 }));
-        // x1 = 4 * 20 = 80, x2 = 8 * 20 = 160 → width 80
-        const region = fillRectLog.find((entry) => entry.fillStyle === 'rgba(255, 255, 255, 0.03)');
-        expect(region).toEqual(expect.objectContaining({ x: 80, w: 80 }));
-        expect(ctx.setLineDash).toHaveBeenCalledWith([4, 4]);
+        renderer.render(createTestModel({ playheadPosition: 10 }));
+
+        expect(fillRectLog).toEqual(notLooping);
+        expect(ctx.setLineDash).not.toHaveBeenCalled();
+        expect(ctx.stroke).not.toHaveBeenCalled();
     });
 
-    it('draws track rows (selected vs alternating background) and a folder row with fixed height/accent/label', () => {
+    it('draws a selected row as any other, with its ground and its row line and no more', () => {
+        const tracks = [
+            createTestTrack({ id: 't0', index: 0, height: 40 }),
+            createTestTrack({ id: 't1', index: 1, height: 40 }),
+        ];
+        const alphas: number[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
+            fillRectLog.push({ fillStyle: cssInk(ctx.fillStyle), x, y, w, h });
+            alphas.push(ctx.globalAlpha);
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        renderer.render(createTestModel({ tracks, selectedTrackId: 't0', playheadPosition: 999 }));
+
+        const { lane, rowLine, textTertiary } = readTimelinePalette();
+        const linesIn = (ink: string) =>
+            fillRectLog.flatMap((entry, index) =>
+                entry.fillStyle === ink && entry.w === 400 ? [[entry.y, entry.h, alphas[index]]] : []
+            );
+        expect(linesIn(textTertiary.css)).toEqual([]);
+        expect(linesIn(rowLine.css)).toEqual([
+            [39, 1, 1],
+            [79, 1, 1],
+        ]);
+        const fills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 0 && entry.h === 40);
+        expect(fills.map((entry) => entry.fillStyle)).toEqual([lane.css]);
+    });
+
+    it('draws a folder row at its model height as empty folder ink, also when selected', () => {
         const tracks = [
             createTestTrack({ id: 't0', index: 0, height: 40 }),
             createTestTrack({ id: 't1', index: 1, height: 40 }),
@@ -267,19 +395,102 @@ describe('createCanvasRenderer', () => {
         ];
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        renderer.render(createTestModel({ tracks, selectedTrackId: 't1' }));
+        renderer.render(createTestModel({ tracks, selectedTrackId: 'f0', playheadPosition: 999 }));
 
-        const rowBackgrounds = fillRectLog.filter((entry) => entry.w === 400);
-        expect(rowBackgrounds.find((entry) => entry.y === 0)?.fillStyle).toBe('rgba(255, 255, 255, 0.008)');
-        expect(rowBackgrounds.find((entry) => entry.y === 40)?.fillStyle).toBe('rgba(255, 255, 255, 0.018)');
+        const { folderLane } = readTimelinePalette();
+        const folderFills = fillRectLog.filter((entry) => entry.w === 400 && entry.y === 80 && entry.h === 60);
+        expect(folderFills.map((entry) => entry.fillStyle)).toEqual([folderLane.css]);
+        expect(fillTextLog.filter((entry) => /drums bus/iu.test(entry.text))).toEqual([]);
+    });
 
-        const folderBackground = rowBackgrounds.find((entry) => entry.fillStyle === 'rgba(0, 0, 0, 0.5)');
-        const folderAccent = fillRectLog.find(
-            (entry) => entry.w === 3 && entry.fillStyle === 'rgba(176, 144, 64, 0.4)'
-        );
-        expect(folderBackground?.h).toBe(26); // fixed regardless of the model's 60px height
-        expect(folderAccent).toBeTruthy();
-        expect(fillTextLog.some((entry) => entry.text === 'DRUMS BUS')).toBe(true);
+    it('hands each clip its place among the overlapping clips of its row', () => {
+        const clips = [
+            createTestClip({ id: 'under', startBeat: 0, endBeat: 5 }),
+            createTestClip({ id: 'over', startBeat: 4, endBeat: 8 }),
+        ];
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, clips })] }));
+
+        const places = mocks.drawClip.mock.calls.map((call) => call[3]);
+        expect(places).toMatchObject([
+            { covers: [], endCovered: true },
+            { covers: [{ startBeat: 4, endBeat: 5 }], endCovered: false },
+        ]);
+    });
+
+    it('hands each clip the ground of its row, which its cuts are drawn in', () => {
+        const clip = createTestClip({ id: 'main' });
+        const folder = createTestTrack({ id: 'f', index: 0, kind: 'folder', clips: [clip] });
+        const track = createTestTrack({
+            id: 't',
+            index: 1,
+            clips: [createTestClip({ id: 'plain' })],
+            variationLanes: [{ id: 'v', name: 'V', clips: [createTestClip({ id: 'varied' })] }],
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [folder, track] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => [call[1].id, call[2].ground])).toEqual([
+            ['main', 'folderLane'],
+            ['plain', 'lane'],
+            ['varied', 'folderRow'],
+        ]);
+    });
+
+    it('draws a clip that lies on a folder row', () => {
+        const clip = createTestClip({ id: 'on-folder', startBeat: 2, endBeat: 6 });
+        const folder = createTestTrack({ id: 'f0', index: 0, kind: 'folder', clips: [clip] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [folder] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['on-folder']);
+    });
+
+    it('writes take names over the comp tint', () => {
+        takeLaneMock.takeLanes = {
+            lanes: [
+                {
+                    trackId: 't0',
+                    takes: [{ id: 'take1', name: 'Take 1', startBeat: 0, endBeat: 4, selected: false }],
+                    activeCompRegions: [{ startBeat: 0, endBeat: 2, takeId: 'take1' }],
+                },
+            ],
+        };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { comp } = readTimelinePalette();
+        const order: string[] = [];
+        vi.mocked(ctx.fillRect).mockImplementation(() => {
+            if (ctx.fillStyle === comp.css) {
+                order.push('tint');
+            }
+        });
+        vi.mocked(ctx.fillText).mockImplementation((text) => {
+            order.push(text);
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't0', index: 0, height: 80 })] }));
+
+        expect(order.filter((entry) => entry === 'tint' || entry === 'Take 1')).toEqual(['tint', 'Take 1']);
+    });
+
+    it('draws a dragged clip after the clip it lies on, covering it', () => {
+        const dragged = createTestClip({ id: 'dragged', startBeat: 2, endBeat: 6 });
+        const under = createTestClip({ id: 'under', startBeat: 0, endBeat: 5 });
+        const track = createTestTrack({ id: 't0', index: 0, clips: [dragged, under] });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [{ ...track, drawnClips: [under, dragged] }] }));
+
+        expect(mocks.drawClip.mock.calls.map((call) => call[1].id)).toEqual(['under', 'dragged']);
+        expect(mocks.drawClip.mock.calls[1]![3]).toMatchObject({ covers: [{ startBeat: 2, endBeat: 5 }] });
     });
 
     it('culls off-screen clips from drawClip, and draws/highlights take rows only for a matching lane', () => {
@@ -292,8 +503,14 @@ describe('createCanvasRenderer', () => {
         renderer.render(model);
 
         expect(mocks.drawClip).toHaveBeenCalledTimes(1);
-        expect(mocks.drawClip).toHaveBeenCalledWith(ctx, onscreenClip, model, 0, 40);
-        expect(fillRectLog.some((entry) => entry.fillStyle === 'rgba(80, 160, 110, 0.12)')).toBe(false);
+        expect(mocks.drawClip).toHaveBeenCalledWith(
+            expect.objectContaining({ ctx, model }),
+            onscreenClip,
+            { trackY: 0, trackHeight: 40, trackMuted: false, ground: 'lane' },
+            undefined
+        );
+        const { comp } = readTimelinePalette();
+        expect(fillRectLog.some((entry) => entry.fillStyle === comp.css)).toBe(false);
 
         takeLaneMock.takeLanes = {
             lanes: [
@@ -306,25 +523,560 @@ describe('createCanvasRenderer', () => {
         };
         renderer.render(model);
         expect(fillTextLog.some((entry) => entry.text === 'Take 1')).toBe(true);
-        const highlight = fillRectLog.find((entry) => entry.fillStyle === 'rgba(80, 160, 110, 0.12)');
+        const highlight = fillRectLog.find((entry) => entry.fillStyle === comp.css);
         expect(highlight).toEqual(expect.objectContaining({ x: 0, w: 40 }));
     });
 
-    it('stops scanning time-signature changes once a change reaches the viewport start beat', () => {
-        // Two changes: one before the viewport (sets the active numerator) and one
-        // at/after the viewport start (must trigger the loop break so the earlier
-        // change remains the governing bar length for grid drawing).
-        mocks.timeSignatureChanges = [
-            { beat: 2, numerator: 3 },
-            { beat: 8, numerator: 5 },
-        ];
+    describe.each([25, 40, 80])('takes on a %d px lane', (height) => {
+        it.each([1, 3, 12])('keeps all %d inside the lane, and names them only where a name fits', (count) => {
+            const takes = Array.from({ length: count }, (_unused, index) => ({
+                id: `take-${index}`,
+                name: `Take ${index}`,
+                startBeat: 0,
+                endBeat: 4,
+                selected: false,
+            }));
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+            const tracks = [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1, height })];
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            // A border covers half its line width past the path it strokes.
+            const boxes: { top: number; bottom: number }[] = [];
+            vi.mocked(ctx.strokeRect).mockImplementation((_x, y, _w, h) => {
+                boxes.push({ top: y - ctx.lineWidth / 2, bottom: y + h + ctx.lineWidth / 2 });
+            });
+
+            renderer.render(createTestModel({ tracks }));
+
+            expect(boxes).toHaveLength(count);
+            // The lane under test starts below a 40 px track.
+            expect(Math.min(...boxes.map((box) => box.top))).toBeGreaterThanOrEqual(40);
+            expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height);
+            expect(boxes.every((box) => box.bottom > box.top)).toBe(true);
+            const named = fillTextLog.filter((entry) => entry.text.startsWith('Take '));
+            // Takes share the lane under the 18 px of the clip's name; a name needs 14 px.
+            const rowHeight = Math.min(16, Math.max(6, height - 20) / count);
+            expect(named).toHaveLength(rowHeight >= 14 ? count : 0);
+        });
+    });
+
+    // 100 takes leave boxes far under a pixel high.
+    it.each([1, 100])('keeps the border of %d takes inside their boxes', (count) => {
+        const takes = Array.from({ length: count }, (_unused, index) => ({
+            id: `take-${index}`,
+            name: `Take ${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected: false,
+        }));
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const borders: { left: number; top: number; right: number; bottom: number; w: number; h: number }[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, y, w, h) => {
+            const half = ctx.lineWidth / 2;
+            borders.push({ left: x - half, top: y - half, right: x + w + half, bottom: y + h + half, w, h });
+        });
         const renderer = createCanvasRenderer(canvas);
         renderer.resize(400, 200);
-        // viewportStartBeat 8 -> startBeat 8; the beat-8 change triggers the break,
-        // so currentNumerator stays at 3 (from the beat-2 change that set barStart).
-        renderer.render(createTestModel({ viewportStartBeat: 8, pixelsPerBeat: 20 }));
-        // No throw and the grid stroke ran; assert a stroke occurred.
-        expect(strokeLog.length).toBeGreaterThan(0);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        const { fill } = readTimelinePalette().takeInk('#336699', false);
+        const boxes = fillRectLog.filter((entry) => entry.fillStyle === fill.css && entry.h < 40);
+        expect(boxes).toHaveLength(count);
+        expect(borders).toHaveLength(count);
+        for (const [index, border] of borders.entries()) {
+            const box = boxes[index]!;
+            expect(border.left).toBeCloseTo(box.x);
+            expect(border.top).toBeCloseTo(box.y);
+            expect(border.right).toBeCloseTo(box.x + box.w);
+            expect(border.bottom).toBeCloseTo(box.y + box.h);
+            expect(Math.min(border.w, border.h)).toBeGreaterThanOrEqual(0);
+        }
+    });
+
+    it('strokes a take that has no width yet as a pixel line, whatever width was left', () => {
+        // A take being recorded starts where it ends.
+        const take = { id: 'take-0', name: 'Take 0', startBeat: 2, endBeat: 2, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const strokes: { lineWidth: number; w: number; h: number }[] = [];
+        // A real context ignores a line width of zero and keeps the one it had.
+        let width = 7;
+        Object.defineProperty(ctx, 'lineWidth', {
+            configurable: true,
+            get: () => width,
+            set: (value: number) => {
+                width = value > 0 ? value : width;
+            },
+        });
+        vi.mocked(ctx.strokeRect).mockImplementation((_x, _y, w, h) => {
+            strokes.push({ lineWidth: ctx.lineWidth, w, h });
+        });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        expect(strokes).toEqual([{ lineWidth: 1, w: 0, h: 14 }]);
+    });
+
+    const takes_of = (count: number, selected = false) =>
+        Array.from({ length: count }, (_unused, index) => ({
+            id: `take-${index}`,
+            name: `Take ${index}`,
+            startBeat: 0,
+            endBeat: 4,
+            selected,
+        }));
+
+    /** Every box stroked, to the outer edges of its line, and every take fill, with the alpha of each. */
+    const recordTakes = () => {
+        const borders: { top: number; bottom: number; width: number; ink: string; alpha: number }[] = [];
+        const fills: { ink: string; alpha: number; h: number }[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((_x, y, _w, h) => {
+            const half = ctx.lineWidth / 2;
+            borders.push({
+                top: y - half,
+                bottom: y + h + half,
+                width: ctx.lineWidth,
+                ink: cssInk(ctx.strokeStyle),
+                alpha: ctx.globalAlpha,
+            });
+        });
+        vi.mocked(ctx.fillRect).mockImplementation((_x, _y, _w, h) => {
+            fills.push({ ink: cssInk(ctx.fillStyle), alpha: ctx.globalAlpha, h });
+        });
+        return { borders, fills };
+    };
+
+    describe.each([18.75, 25, 40, 64])('the place of takes on a %s px lane', (height) => {
+        it.each([1, 2, 3, 6])('keeps %d takes under the clip name where 6 px are left for them', (count) => {
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(count), activeCompRegions: [] }] };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders } = recordTakes();
+
+            renderer.render(
+                createTestModel({
+                    tracks: [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1, height })],
+                })
+            );
+
+            expect(borders).toHaveLength(count);
+            // The name's band ends 18 px down the lane, which starts 40 px down. Boxes land on whole pixels.
+            const highest = height - 20 >= 6 ? 40 + 18 : 40 + height - 8;
+            expect(Math.min(...borders.map((box) => box.top))).toBeGreaterThanOrEqual(highest - 0.5);
+            expect(Math.max(...borders.map((box) => box.bottom))).toBeLessThanOrEqual(40 + height - 1);
+        });
+    });
+
+    it('names all of three takes on a 64 px lane', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(3), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(fillTextLog.map((entry) => entry.text).filter((text) => text.startsWith('Take '))).toHaveLength(3);
+    });
+
+    it('writes a take name where a clip name starts, and hands the box behind it to the clips of the row', () => {
+        const take = { id: 'take', name: 'Take 0', startBeat: 2, endBeat: 6, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const clip = createTestClip({ id: 'c', startBeat: 2, endBeat: 6 });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64, clips: [clip] })] })
+        );
+
+        // The take's box starts at x 40; a clip name stands 6 px into its clip.
+        expect(fillTextLog.find((entry) => entry.text === 'Take 0')).toMatchObject({ x: 46, y: 58 });
+        // The 10 px name and 3 px more, the height of the box.
+        expect(mocks.drawClip.mock.calls[0]![2].takeNames).toEqual([{ left: 40, right: 59, top: 46, bottom: 61 }]);
+    });
+
+    it.each([
+        { case: 'a take too thin to hold its name', height: 30, startBeat: 2, endBeat: 6 },
+        { case: 'a take with no room for its name', height: 64, startBeat: 2, endBeat: 2.4 },
+    ])('dims nothing for $case', ({ height, startBeat, endBeat }) => {
+        const take = { id: 'take', name: 'Take 0', startBeat, endBeat, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const clip = createTestClip({ id: 'c', startBeat: 2, endBeat: 6 });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height, clips: [clip] })] }));
+
+        expect(fillTextLog.some((entry) => entry.text.startsWith('Take '))).toBe(false);
+        expect(mocks.drawClip.mock.calls[0]![2].takeNames).toBeUndefined();
+    });
+
+    it('draws the selected take with a line of 2 device px and the others of 1 at ratio 2', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 2 });
+        const takes = [...takes_of(1, true), { ...takes_of(1)[0]!, id: 'other' }];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { borders } = recordTakes();
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(borders.map((box) => box.width * 2)).toEqual([2, 1]);
+    });
+
+    it('draws the chosen take of a dark lane in the track colour and veils the others', () => {
+        applyShippedTheme('dark');
+        const takes = [...takes_of(1, true), { ...takes_of(1)[0]!, id: 'other' }];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { borders, fills } = recordTakes();
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        const palette = readTimelinePalette();
+        const chosen = palette.takeInk('#336699', true);
+        const other = palette.takeInk('#336699', false);
+        expect(borders.map((box) => box.ink)).toEqual([chosen.line.css, other.line.css]);
+        expect(fills.filter((fill) => fill.h === 15).map(({ ink, alpha }) => ({ ink, alpha }))).toEqual([
+            // The stored colour as it is: the name reads on it over the thinned content.
+            { ink: 'rgb(51, 102, 153)', alpha: 0.65 },
+            { ink: palette.lane.css, alpha: 0.6 },
+        ]);
+    });
+
+    it('lays a take on whole device pixels after the scroll, where WebGPU lays it', () => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: 1.5 });
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const boxes: number[][] = [];
+        vi.mocked(ctx.fillRect).mockImplementation((_x, y, _w, h) => {
+            // The canvas is translated by the scroll of 1 and scaled by the ratio.
+            if (Math.abs(h * 1.5 - 23) < 1e-6) {
+                boxes.push([(y - 1) * 1.5, (y + h - 1) * 1.5]);
+            }
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })], scrollY: 1 }));
+
+        // The box createWebGpuRenderer.spec pins for this row, ratio and scroll.
+        expect(boxes).toHaveLength(1);
+        expect(boxes[0]![0]).toBeCloseTo(32, 6);
+        expect(boxes[0]![1]).toBeCloseTo(55, 6);
+    });
+
+    it.each([1, 2])('draws a take with no width yet as one line from its start at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        const take = { id: 'take-0', name: 'Take 0', startBeat: 2, endBeat: 2, selected: true };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const sides: number[][] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, _y, w) => {
+            sides.push([x - ctx.lineWidth / 2, x + w + ctx.lineWidth / 2]);
+        });
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] }));
+
+        // Beat 2 at 50 px a beat in this model.
+        const start = 2 * createTestModel({}).pixelsPerBeat;
+        expect(sides).toEqual([[start, start + 1]]);
+    });
+
+    it.each([1, 1.5, 2])('ends a take where a clip over the same beats is drawn to at ratio %d', (dpr) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1, true), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const rights: number[] = [];
+        vi.mocked(ctx.strokeRect).mockImplementation((x, _y, w) => {
+            rights.push((x + w + ctx.lineWidth / 2) * dpr);
+        });
+        const model = createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })] });
+
+        renderer.render(model);
+
+        // The take runs over beats 0 to 4, and a clip stops the shared gap short of its end.
+        const clipRight = drawnClipRight({ startBeat: 0, endBeat: 4 }, { ...model, dpr }, false);
+        expect(clipRight).toBe(Math.round(4 * model.pixelsPerBeat * dpr) - Math.max(1, Math.round(dpr)));
+        expect(rights).toHaveLength(1);
+        expect(rights[0]).toBeCloseTo(clipRight, 6);
+    });
+
+    /** Every fill in the ink of a take that is chosen or not, in device px as [left, top, right, bottom]. */
+    const recordInkedTakes = (dpr: number) => {
+        const veiled: number[][] = [];
+        const chosen: number[][] = [];
+        const palette = readTimelinePalette();
+        const veil = palette.takeInk('#336699', false);
+        const fill = palette.takeInk('#336699', true);
+        expect(veil.fill.css).not.toBe(fill.fill.css);
+        vi.mocked(ctx.fillRect).mockImplementation((x, y, w, h) => {
+            const box = [x * dpr, y * dpr, (x + w) * dpr, (y + h) * dpr].map(Math.round);
+            if (ctx.fillStyle === veil.fill.css && ctx.globalAlpha === veil.fillAlpha) {
+                veiled.push(box);
+            }
+            if (ctx.fillStyle === fill.fill.css && ctx.globalAlpha === fill.fillAlpha) {
+                chosen.push(box);
+            }
+        });
+        return { veiled, chosen };
+    };
+
+    // Takes 1 and 2 of three each veil the strip down to the take below, as wide as their own box,
+    // wherever the rows leave a whole pixel there. Take 0 has none. createWebGpuRenderer.spec pins
+    // the same boxes.
+    it.each([
+        { height: 40, dpr: 1, strips: [[75, 72, 124, 73]] },
+        {
+            height: 40,
+            dpr: 1.5,
+            strips: [
+                [225, 118, 373, 119],
+                [113, 108, 186, 109],
+            ],
+        },
+        {
+            height: 40,
+            dpr: 2,
+            strips: [
+                [300, 156, 498, 159],
+                [150, 143, 248, 145],
+            ],
+        },
+        { height: 64, dpr: 1, strips: [[75, 80, 124, 81]] },
+        {
+            height: 64,
+            dpr: 1.5,
+            strips: [
+                [225, 142, 373, 143],
+                [113, 120, 186, 121],
+            ],
+        },
+        {
+            height: 64,
+            dpr: 2,
+            strips: [
+                [300, 188, 498, 191],
+                [150, 159, 248, 161],
+            ],
+        },
+    ])('veils the strips between takes on a $height px row at ratio $dpr', ({ height, dpr, strips }) => {
+        Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+        // All chosen, so that only a strip is drawn in the veil of a take that is not.
+        const takes = [
+            { id: 'a', name: 'Take A', startBeat: 2, endBeat: 6, selected: true },
+            { id: 'b', name: 'Take B', startBeat: 6, endBeat: 10, selected: true },
+            { id: 'c', name: 'Take C', startBeat: 3, endBeat: 5, selected: true },
+        ];
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes, activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { veiled, chosen } = recordInkedTakes(dpr);
+        const tracks = [
+            createTestTrack({ id: 't0', index: 0, height: 48 }),
+            createTestTrack({ id: 't1', index: 1, height }),
+        ];
+
+        renderer.render(createTestModel({ tracks, pixelsPerBeat: 25 }));
+
+        expect(veiled).toEqual(strips);
+        expect(chosen).toHaveLength(3);
+        for (const [left, top, right, bottom] of chosen) {
+            for (const [stripLeft, stripTop, stripRight, stripBottom] of veiled) {
+                const apart =
+                    stripBottom! <= top! || stripTop! >= bottom! || stripRight! <= left! || stripLeft! >= right!;
+                expect(apart).toBe(true);
+            }
+        }
+    });
+
+    it('draws no strip under a single take', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: takes_of(1, true), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const { veiled, chosen } = recordInkedTakes(1);
+
+        renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+        expect(chosen).toHaveLength(1);
+        expect(veiled).toEqual([]);
+    });
+
+    describe.each([1, 1.5, 2])('a shortened take name at ratio %d', (dpr) => {
+        it.each([19, 37.3, 64])('keeps its letters through fractional scrolls at %d px a beat', (pixelsPerBeat) => {
+            Object.defineProperty(window, 'devicePixelRatio', { configurable: true, value: dpr });
+            // No spaces, so that no cut is trimmed back and each px of room is a letter.
+            const name = 'Vocal_comp_pass_'.repeat(30);
+            const take = { id: 'take', name, startBeat: 3, endBeat: 4.2, selected: false };
+            takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+            Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const tracks = [createTestTrack({ id: 't1', index: 0, height: 40 })];
+
+            for (let step = 0; step < 50; step += 1) {
+                const viewportStartBeat = (step * 0.29) / pixelsPerBeat;
+                renderer.render(createTestModel({ tracks, pixelsPerBeat, viewportStartBeat }));
+            }
+
+            // The take's beats, short of the shared gap and of the 4 px held at the end of a name.
+            const gap = Math.max(1, Math.round(dpr)) / dpr;
+            const room = Math.floor((4.2 - 3) * pixelsPerBeat - gap - CLIP_LABEL_INSET_CSS_PX - 4);
+            const written = fillTextLog.map(({ text }) => text).filter((text) => text.startsWith('Vocal'));
+            expect(written).toEqual(Array(50).fill(`${name.slice(0, room - 1)}\u2026`));
+        });
+    });
+
+    it('ends a long take name inside its box', () => {
+        const name = 'Vocal_comp_pass_'.repeat(30);
+        const take = { id: 'take', name, startBeat: 3, endBeat: 7.3, selected: false };
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't1', takes: [take], activeCompRegions: [] }] };
+        Object.assign(ctx, { measureText: (text: string) => ({ width: text.length }) });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 40 })], pixelsPerBeat: 37.3 })
+        );
+
+        const { fill } = readTimelinePalette().takeInk('#336699', false);
+        const box = fillRectLog.find((entry) => entry.fillStyle === fill.css && entry.h < 40)!;
+        const written = fillTextLog.find(({ text }) => text.startsWith('Vocal'))!;
+        expect(written.x).toBeGreaterThan(box.x);
+        expect(written.x + written.text.length).toBeLessThanOrEqual(box.x + box.w);
+    });
+
+    it('reads the palette no more often for 200 clips than for one', async () => {
+        const { drawClip } = await vi.importActual<typeof import('../clipDrawing')>('../clipDrawing');
+        mocks.drawClip.mockImplementation(drawClip);
+        // What the real clip drawing asks of a context beyond the renderer's own frame.
+        Object.assign(ctx, { createLinearGradient: () => ({ addColorStop: vi.fn() }), roundRect: vi.fn() });
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+        const readsFor = (count: number): number => {
+            const clips = Array.from({ length: count }, (_unused, index) =>
+                createTestClip({ id: `clip-${index}`, startBeat: index, endBeat: index + 1 })
+            );
+            mocks.drawClip.mockClear();
+            vi.mocked(readTimelinePalette).mockClear();
+
+            // A px a beat keeps every clip on the canvas, so each is drawn.
+            const tracks = [createTestTrack({ id: 't1', index: 0, clips })];
+            renderer.render(createTestModel({ tracks, pixelsPerBeat: 1 }));
+
+            expect(mocks.drawClip).toHaveBeenCalledTimes(count);
+            return vi.mocked(readTimelinePalette).mock.calls.length;
+        };
+
+        try {
+            const one = readsFor(1);
+            expect(one).toBe(1);
+            expect(readsFor(200)).toBe(one);
+        } finally {
+            mocks.drawClip.mockReset();
+        }
+    });
+
+    it('gives the hint to the next empty row when the first one holds takes', () => {
+        takeLaneMock.takeLanes = { lanes: [{ trackId: 't0', takes: takes_of(1), activeCompRegions: [] }] };
+        const renderer = createCanvasRenderer(canvas);
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({
+                tracks: [createTestTrack({ id: 't0', index: 0 }), createTestTrack({ id: 't1', index: 1 })],
+            })
+        );
+
+        const hints = fillTextLog.filter((entry) => entry.text.startsWith('Drop audio'));
+        expect(hints.map((entry) => entry.y)).toEqual([64]);
+    });
+
+    describe.each(['dark', 'light'] as const)('takes composited as drawn in the %s theme', (theme) => {
+        beforeEach(() => applyShippedTheme(theme));
+        afterEach(removeShippedTheme);
+
+        const rgbaOf = (css: string): Rgba => clampRgba(parseCssColor(css)!);
+
+        const over = (ink: Rgba, alpha: number, ground: Rgba): Rgba => {
+            const share = ink[3] * alpha;
+            const mix = (channel: 0 | 1 | 2) => ink[channel] * share + ground[channel] * (1 - share);
+            return [mix(0), mix(1), mix(2), 1];
+        };
+
+        const luminance = ([red, green, blue]: Rgba) => {
+            const linear = (value: number) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4);
+            return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue);
+        };
+
+        const contrast = (first: Rgba, second: Rgba) => {
+            const [low, high] = [luminance(first), luminance(second)].sort((a, b) => a - b);
+            return (high! + 0.05) / (low! + 0.05);
+        };
+
+        /** The lane, and every clip body a track can show, as each is composited over the lane. */
+        const grounds = (): Rgba[] => {
+            const palette = readTimelinePalette();
+            const lane = palette.lane.rgba;
+            const colours = [
+                ...new Set([...TRACK_COLOR_PALETTE, ...SECTION_COLORS, ...TRACK_COLOR_PRESETS, ...CLIP_COLOR_PRESETS]),
+            ];
+            const looks = [false, true].flatMap((muted) =>
+                [false, true].flatMap((selected) => [false, true].map((ghost) => ({ muted, selected, ghost })))
+            );
+            const bodies = colours.flatMap((color) =>
+                looks.flatMap(({ muted, selected, ghost }) => {
+                    const ink = palette.clipInk(color, clipInkVariant({ muted, selected }));
+                    const alpha = clipFade({ muted, ghost }).body;
+                    return [ink.bodyTop, ink.bodyBottom].map((body) => over(body.rgba, alpha, lane));
+                })
+            );
+            return [lane, palette.folderLane.rgba, ...bodies];
+        };
+
+        it.each([
+            { state: 'selected', selected: true },
+            { state: 'unselected', selected: false },
+        ])('reads the outline and name of a $state take, under a comp region too', ({ selected }) => {
+            takeLaneMock.takeLanes = {
+                lanes: [{ trackId: 't1', takes: takes_of(1, selected), activeCompRegions: [] }],
+            };
+            const renderer = createCanvasRenderer(canvas);
+            renderer.resize(400, 200);
+            const { borders, fills } = recordTakes();
+
+            renderer.render(createTestModel({ tracks: [createTestTrack({ id: 't1', index: 0, height: 64 })] }));
+
+            const palette = readTimelinePalette();
+            const line = borders[0]!;
+            const fill = fills.find(
+                (entry) => entry.h === 15 && entry.ink === palette.takeInk('#336699', selected).fill.css
+            )!;
+            const name = fillTextLog.find((entry) => entry.text === 'Take 0')!;
+            expect(fill.alpha).toBe(selected ? 0.65 : 0.6);
+
+            // A comp region is tinted over the take's box and line, and under its name.
+            const tints = [
+                (colour: Rgba) => colour,
+                (colour: Rgba) => over(palette.comp.rgba, COMP_REGION_ALPHA, colour),
+            ];
+            const filled = grounds().map((ground) => over(rgbaOf(fill.ink), fill.alpha, ground));
+            // The chosen take's line is read on the clips and its own fill; another's on its own veil
+            // and on the bare lane.
+            const lineGrounds = selected ? [...grounds(), ...filled] : [...filled, palette.lane.rgba];
+            for (const tint of tints) {
+                for (const ground of lineGrounds) {
+                    const drawnLine = over(rgbaOf(line.ink), line.alpha, ground);
+                    expect(contrast(tint(drawnLine), tint(ground))).toBeGreaterThanOrEqual(3);
+                }
+                for (const behind of filled) {
+                    expect(contrast(rgbaOf(name.fillStyle), tint(behind))).toBeGreaterThanOrEqual(4.5);
+                }
+            }
+        });
     });
 
     it('starts the next track row below the variation lanes of the track above, and draws lanes in that gap', () => {
@@ -346,15 +1098,19 @@ describe('createCanvasRenderer', () => {
         renderer.render(createTestModel({ tracks, selectedTrackId: 't1' }));
 
         // Row t1 follows t0's 40px row and its two 24px lanes.
-        const rowBackgrounds = fillRectLog.filter((entry) => entry.w === 400 && entry.h === 40);
+        const { lane } = readTimelinePalette();
+        const rowBackgrounds = fillRectLog.filter(
+            (entry) => entry.w === 400 && entry.h === 40 && entry.fillStyle === lane.css
+        );
         expect(rowBackgrounds.map((entry) => entry.y)).toEqual([0, 88]);
-        const laneBackgrounds = fillRectLog.filter((entry) => entry.fillStyle === 'rgba(0, 0, 0, 0.15)');
+        const { folderRow } = readTimelinePalette();
+        const laneBackgrounds = fillRectLog.filter((entry) => entry.fillStyle === folderRow.css);
         expect(laneBackgrounds.map((entry) => [entry.y, entry.h])).toEqual([
             [40, 24],
             [64, 24],
         ]);
         const laneDraw = mocks.drawClip.mock.calls.find((call) => call[1].id === 'lane-clip');
-        expect(laneDraw?.[3]).toBe(40);
+        expect(laneDraw?.[2]).toMatchObject({ trackY: 40 });
     });
 
     it('draws visible inline automation after variations and culls rows below the scrolled viewport', () => {
@@ -407,14 +1163,18 @@ describe('createCanvasRenderer', () => {
         renderer.render(createTestModel({ tracks, viewportStartBeat: 8, pixelsPerBeat: 4, scrollY: 12 }));
 
         expect(ctx.translate).toHaveBeenCalledWith(0, -12);
-        expect(mocks.drawClip.mock.calls.map(([, clip, , top, height]) => [clip.id, top, height])).toEqual([
+        expect(mocks.drawClip.mock.calls.map(([, clip, row]) => [clip.id, row.trackY, row.trackHeight])).toEqual([
             ['base', 0, 40],
             ['variation', 40, 24],
             ['following', 168, 40],
         ]);
-        expect(fillRectLog.filter(({ fillStyle }) => fillStyle === 'rgba(0, 0, 0, 0.25)')).toEqual([
-            { fillStyle: 'rgba(0, 0, 0, 0.25)', x: 0, y: 88, w: 16, h: 40 },
-            { fillStyle: 'rgba(0, 0, 0, 0.25)', x: 0, y: 128, w: 16, h: 40 },
+        const { lane } = readTimelinePalette();
+        const backings = fillRectLog.filter(({ fillStyle, y, h }) => fillStyle === lane.css && h === 40 && y >= 88);
+        // The third lane, at 208, is under the viewport; the second track's own row starts at 168.
+        expect(backings.map(({ x, y, w }) => [x, y, w])).toEqual([
+            [0, 88, 16],
+            [0, 128, 16],
+            [0, 168, 16],
         ]);
         expect(strokePaths.find(({ color }) => color === pan.color)?.commands).toEqual([
             ['moveTo', 0, 126],
@@ -449,5 +1209,58 @@ describe('createCanvasRenderer', () => {
         const drawn = mocks.drawClip.mock.calls.map((call) => call[1]);
         expect(drawn.map((clip) => clip.id)).toEqual(['var-on']);
         expect(drawn.map((clip) => clip.id)).not.toContain('var-off');
+    });
+});
+
+describe('createCanvasRenderer muted rows', () => {
+    afterEach(() => {
+        removeTimelineTestTokens();
+        vi.restoreAllMocks();
+    });
+
+    it('writes nothing on a muted folder row, whose state its header shows', () => {
+        applyTimelineTestTokens();
+        const { ctx, fillTextLog } = createMockCtx();
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
+        const renderer = createCanvasRenderer(document.createElement('canvas'));
+        renderer.resize(400, 200);
+
+        renderer.render(
+            createTestModel({
+                tracks: [createTestTrack({ id: 'f0', index: 0, kind: 'folder', name: 'Drums', muted: true })],
+            })
+        );
+
+        expect(fillTextLog).toEqual([]);
+    });
+
+    it('writes only the hint, once, on the first empty row whose clips play, wherever the rows are scrolled', () => {
+        applyTimelineTestTokens();
+        const { ctx, fillTextLog } = createMockCtx();
+        vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(
+            (() => ctx) as unknown as typeof HTMLCanvasElement.prototype.getContext
+        );
+        const renderer = createCanvasRenderer(document.createElement('canvas'));
+        renderer.resize(400, 200);
+        const tracks = [
+            createTestTrack({ id: 'f0', index: 0, kind: 'folder', name: 'Drums' }),
+            createTestTrack({ id: 'b0', index: 1, kind: 'bus' }),
+            createTestTrack({ id: 't0', index: 2 }),
+            createTestTrack({ id: 'm0', index: 3, kind: 'midi' }),
+        ];
+
+        renderer.render(createTestModel({ tracks }));
+
+        const { textTertiary } = readTimelinePalette();
+        expect(fillTextLog).toEqual([
+            { fillStyle: textTertiary.css, text: 'Drop audio/MIDI here or use Draw tool', x: 8, y: 104 },
+        ]);
+
+        // With the hinted row scrolled out of view, the next empty row does not take it over.
+        fillTextLog.length = 0;
+        renderer.render(createTestModel({ tracks, scrollY: 120 }));
+        expect(fillTextLog).toEqual([]);
     });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
-import { startRecording, stopRecording } from '#/modules/Arrangement/useCases';
+import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
 import { metronomeSchedulingState } from '../../scheduling/metronomeSchedulingState';
@@ -21,6 +21,7 @@ import { startPlayheadScheduler } from '../startPlayheadScheduler';
 const transportStoreState: { value: typeof defaultTransportState | null } = { value: null };
 const tempoMapStoreState: { value: { changes: unknown[] } | null } = { value: { changes: [] } };
 const trackStoreState: { value: { tracks: unknown[] } | null } = { value: { tracks: [] } };
+const activeRecordingIds = vi.hoisted(() => ({ current: [] as string[] }));
 const midiStoreState: {
     value: { notesByClipId: Record<string, unknown[]>; probabilitySeed: number } | null;
 } = { value: null };
@@ -63,6 +64,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
@@ -75,7 +77,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -93,9 +94,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
             },
         },
         takeLaneStore: { value: { lanes: [] } },
-        // The loop-wrap take path reads which clips are actively recording; no test
-        // here records, so the ref stays empty.
-        activeRecordingRef: { current: [] },
+        activeRecordingRef: activeRecordingIds,
         // Pulled in transitively: the scheduler reaches Levain's param bridge, whose
         // dependency bundle destructures these off this barrel at module scope. A
         // factory that omits them fails the whole file at import, not at a test.
@@ -308,6 +307,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
@@ -365,6 +365,38 @@ function armedAudioTrack(): unknown {
     return { id: 'rec-1', armed: true, kind: 'audio', inputId: 'dev-punch', clips: [] };
 }
 
+function armedRecordingAudioTrack(): unknown {
+    return {
+        id: 'rec-1',
+        armed: true,
+        kind: 'audio',
+        inputId: 'dev-punch',
+        disabled: false,
+        muted: false,
+        sends: [],
+        frozen: false,
+        freezeState: { status: 'unfrozen' },
+        clips: [
+            {
+                id: 'rec-clip',
+                trackId: 'rec-1',
+                name: 'rec-clip',
+                startBeat: 4,
+                endBeat: 8,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                gain: 1,
+                locked: false,
+                muted: false,
+                type: 'audio',
+                audioBufferId: 'buf-1',
+                audioOffsetSeconds: 0.375,
+                color: '#abcdef',
+            },
+        ],
+    };
+}
+
 function playingState(overrides: Partial<typeof defaultTransportState> = {}): typeof defaultTransportState {
     return { ...defaultTransportState, isPlaying: true, tempo: TEMPO_BPM, playheadPosition: 0, ...overrides };
 }
@@ -414,6 +446,7 @@ async function runUntilWraps(worker: SchedulerWorkerHarness, wrapsWanted: number
 
 function resetPunchHarness(): void {
     vi.clearAllMocks();
+    activeRecordingIds.current = [];
     evaluateFollowActionsMock.mockImplementation(() => ({ jumpToPosition: null, shouldStop: false }));
     tempoMapStoreState.value = { changes: [] };
     midiStoreState.value = null;
@@ -526,6 +559,35 @@ describe('startPlayheadScheduler punch across the loop seam', () => {
         expect(receipt!.contextSeconds).toBeCloseTo(1.975, 13);
         expect(receipt!.beatAtContextSeconds(1.975)).toBeCloseTo(PUNCH_OUT_ON_SEAM_BEAT, 13);
         expect(schedulerSession.punchRecordingActive).toBe(false);
+    });
+
+    it('stages the pending seam take once when a punch opens on its tick', async () => {
+        trackStoreState.value = { tracks: [armedRecordingAudioTrack()] };
+        transportStoreState.value = playingState({
+            playheadPosition: 7.66,
+            isLooping: true,
+            loopStart: 4,
+            loopEnd: 8,
+            punchInEnabled: true,
+            punchInBeat: 3.9,
+            punchOutBeat: 4,
+        });
+
+        startPlayheadScheduler();
+        const worker = schedulerWorker();
+        await runTick(worker);
+        expect(schedulerSession.pendingSeam?.seamAudioTime).toBeCloseTo(0.17, 6);
+        expect(schedulerSession.punchRecordingActive).toBe(false);
+        expect(stageRecordingTake).not.toHaveBeenCalled();
+
+        activeRecordingIds.current = ['rec-clip'];
+        await runTick(worker);
+        expect(vi.mocked(startRecording)).toHaveBeenCalledOnce();
+        expect(schedulerSession.punchRecordingActive).toBe(true);
+        expect(stageRecordingTake).toHaveBeenCalledTimes(1);
+        const staged = vi.mocked(stageRecordingTake).mock.calls[0]?.[0];
+        expect(staged).toMatchObject({ clipId: 'rec-clip', plannedPassEnd: true, startBeat: 4, endBeat: 8 });
+        expect(staged?.passEndContextSeconds).toBeCloseTo(0.17, 6);
     });
 });
 

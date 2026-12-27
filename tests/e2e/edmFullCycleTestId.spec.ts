@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
+import { hover_track_row, setupWorkspace, wait_for_workspace_ready } from './e2eUtils';
 
 test.describe('EDM full cycle — playback, mixer, transport, tools', () => {
     test.beforeEach(async ({ page }) => {
@@ -44,6 +44,7 @@ test.describe('EDM full cycle — playback, mixer, transport, tools', () => {
 
     test('arm a track, then disarm', async ({ page }) => {
         const arm = page.locator('[data-testid^="track-arm-"]').first();
+        await hover_track_row(arm);
         await arm.click();
         await expect(arm).toHaveAttribute('data-active', 'true');
         await arm.click();

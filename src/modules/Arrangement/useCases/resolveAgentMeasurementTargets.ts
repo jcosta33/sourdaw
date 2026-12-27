@@ -2,11 +2,11 @@ import { acceptsSidechainInput, hostsPadOutputs } from '#/modules/AudioEngine/us
 import { sidechainStore } from '#/modules/Routing/stores';
 
 import { type Track } from '../models/Track';
-import { deriveEffectiveAudibility, type EffectiveAudibility } from '../stores/effectiveAudibility';
-import { soloModeStore } from '../stores/soloModeStore';
+import { type EffectiveAudibility } from '../stores/effectiveAudibility';
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
 
+import { readLiveAudibility } from './readLiveAudibility';
 import { selectOfflineRenderSubgraph, type OfflineRenderSubgraph } from './selectOfflineRenderSubgraph';
 
 type ResolveAgentMeasurementTargetsInput = { kind: 'master' } | { kind: 'tracks' | 'buses'; ids: readonly string[] };
@@ -37,28 +37,6 @@ type AgentMeasurementTargetRefusal = {
 
 type ResolveAgentMeasurementTargetsResult =
     { status: 'resolved'; soloActive: boolean; targets: AgentMeasurementTarget[] } | AgentMeasurementTargetRefusal;
-
-/**
- * The live solo read model, derived exactly as the live solo path derives it:
- * the strip set excludes a disabled track, exactly as `readLiveStripTracks` does.
- */
-function readLiveAudibility(tracks: Track[]): EffectiveAudibility {
-    const stripTrackIds = new Set(
-        tracks
-            .filter(
-                (track) =>
-                    !track.disabled &&
-                    shouldCreateLiveTrackStrip(track, hostsPadOutputs) &&
-                    tracks.filter((candidate) => candidate.id === track.id).length === 1
-            )
-            .map((track) => track.id)
-    );
-    return deriveEffectiveAudibility({
-        tracks,
-        soloMode: soloModeStore.value?.soloMode ?? 'sip',
-        stripTrackIds,
-    });
-}
 
 function liveAudibilityOf(track: Track | undefined, audibility: EffectiveAudibility): LiveAudibility {
     if (track?.disabled) {

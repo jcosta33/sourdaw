@@ -49,6 +49,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: mocks.isFaustModule,
+    findScannedPluginForDevice: vi.fn(),
     forgetRetiredPluginInstances: vi.fn(),
     isFaustInstrumentModule: mocks.isFaustInstrumentModule,
     markExternalPluginEngineAttached: vi.fn(),

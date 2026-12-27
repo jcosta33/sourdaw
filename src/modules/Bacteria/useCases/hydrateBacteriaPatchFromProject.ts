@@ -150,8 +150,11 @@ function isStoredTrue(stored: number): boolean {
 function hydrateNumericGlobalFields(patch: BacteriaPatch, parameters: Record<string, number>): BacteriaPatch {
     let next = patch;
     for (const field of NUMERIC_GLOBAL_FIELDS) {
-        // The Input action removes a formerly absent parameter on Undo.
-        const fallback = field === 'inputGain' ? DEFAULT_PATCH.inputGain : undefined;
+        // These actions remove formerly absent parameters on Undo.
+        let fallback: number | undefined;
+        if (field === 'inputGain' || field === 'mix') {
+            fallback = DEFAULT_PATCH[field];
+        }
         const stored = parameters[field] ?? fallback;
         if (isFiniteNumber(stored) && !Object.is(next[field], stored)) {
             next = { ...next, [field]: stored };

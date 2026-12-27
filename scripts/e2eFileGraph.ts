@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { isAbsolute, resolve } from 'node:path';
 
 import ts from 'typescript';
@@ -17,7 +18,8 @@ export async function cruiseFileGraph(
     root: string,
     scope: CruiseScope
 ): Promise<{ kind: 'modules'; modules: SourceNode[] } | { kind: 'full'; reason: string }> {
-    const configPath = resolve(root, 'tsconfig.json');
+    const canonicalRoot = realpathSync(root);
+    const configPath = resolve(canonicalRoot, 'tsconfig.json');
     const config = ts.getParsedCommandLineOfConfigFile(
         configPath,
         {},
@@ -41,7 +43,7 @@ export async function cruiseFileGraph(
         if (
             typeof declaringBase !== 'string' ||
             !isAbsolute(declaringBase) ||
-            resolve(declaringBase) !== resolve(root)
+            resolve(declaringBase) !== canonicalRoot
         ) {
             return {
                 kind: 'full',
@@ -50,7 +52,10 @@ export async function cruiseFileGraph(
         }
     }
     // The resolver reads aliases from configPath, but otherwise substitutes cwd for an implicit base.
-    const graphConfig = { ...config, options: { ...config.options, baseUrl: config.options.baseUrl ?? resolve(root) } };
+    const graphConfig = {
+        ...config,
+        options: { ...config.options, baseUrl: config.options.baseUrl ?? canonicalRoot },
+    };
     if (process.env.TS_NODE_PROJECT || process.env.TS_NODE_BASEURL) {
         return { kind: 'full', reason: 'caller TypeScript alias override prevents proving the requested root' };
     }
@@ -58,7 +63,7 @@ export async function cruiseFileGraph(
     const result = await cruise(
         [...scope.roots],
         {
-            baseDir: root,
+            baseDir: canonicalRoot,
             outputType: 'json',
             doNotFollow: { path: scope.doNotFollow },
             exclude: { path: scope.exclude },

@@ -2,6 +2,7 @@ import { type ExportAudioSource, type ExportByteWriter, type ExportEncodeResult 
 
 import { type PcmDitherOptions } from './convertFloatChannelsToPcm';
 import { createPcmBlockReader } from './createPcmBlockReader';
+import { keepsOvers } from './keepsOvers';
 
 function validateWavShape(buffer: ExportAudioSource, bitDepth: number, blockAlign: number, totalLength: number): void {
     if (
@@ -94,11 +95,6 @@ function packWavBlock(
         }
     }
     return bytes;
-}
-
-/** A float WAV holds peaks above full scale; a normalised export still scales them down. */
-function keepsOvers(buffer: ExportAudioSource, bitDepth: 16 | 24 | 32): boolean {
-    return bitDepth === 32 && !buffer.normalized;
 }
 
 function joinChunks(chunks: readonly Uint8Array[], totalLength: number): ArrayBuffer {

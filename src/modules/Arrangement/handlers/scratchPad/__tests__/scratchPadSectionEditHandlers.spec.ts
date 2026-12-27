@@ -101,6 +101,50 @@ describe('scratch pad section edit handlers', () => {
                 replacementMarkerSections: [],
             },
         });
+        expect(described.redoAction).toEqual({
+            type: 'restoreScratchPadState',
+            payload: {
+                expectedSections: [FIRST, SECOND],
+                replacementSections: [{ ...FIRST, color: '#ffffff' }, SECOND],
+                expectedMarkerSections: [],
+                replacementMarkerSections: [],
+            },
+        });
+    });
+
+    it('refuses guarded forward edits and reports isNoop=false when expectedSections diverges', () => {
+        const stale = [FIRST];
+        expect(
+            handleRenameScratchPadSection.isNoop?.({
+                type: 'renameScratchPadSection',
+                payload: { sectionId: FIRST.id, name: FIRST.name, expectedSections: stale },
+            })
+        ).toBe(false);
+        expect(
+            handleRenameScratchPadSection.execute({
+                type: 'renameScratchPadSection',
+                payload: { sectionId: FIRST.id, name: 'Hook', expectedSections: stale },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(
+            handleRemoveScratchPadSection.execute({
+                type: 'removeScratchPadSection',
+                payload: { sectionId: FIRST.id, expectedSections: stale },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(
+            handleReorderScratchPadSection.execute({
+                type: 'reorderScratchPadSection',
+                payload: { sectionId: FIRST.id, direction: 'right', expectedSections: stale },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(
+            handleSetScratchPadSectionColor.execute({
+                type: 'setScratchPadSectionColor',
+                payload: { sectionId: FIRST.id, color: '#ffffff', expectedSections: stale },
+            })
+        ).toEqual({ status: 'conflict' });
+        expect(scratchPadStore.value?.sections).toEqual([FIRST, SECOND]);
     });
 
     it.each([

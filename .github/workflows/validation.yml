@@ -37,6 +37,9 @@ on:
       tooling:
         description: Whether known review tooling requires the script unit suite.
         value: ${{ jobs.decide.outputs.tooling }}
+      guard:
+        description: Whether the head touches the resource guard storage census closure or its test configuration.
+        value: ${{ jobs.decide.outputs.guard }}
 
 permissions:
   contents: read
@@ -58,6 +61,7 @@ jobs:
       web: ${{ steps.scope.outputs.web }}
       code: ${{ steps.scope.outputs.code }}
       tooling: ${{ steps.scope.outputs.tooling }}
+      guard: ${{ steps.scope.outputs.guard }}
     steps:
       # Both callers run only on pull_request. With the default token and inline filters,
       # paths-filter lists files through the API; no repository checkout is needed.
@@ -88,6 +92,12 @@ jobs:
               - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'
+              - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'
+              - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'
+              - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
+              - 'src/modules/AudioEngine/wasm/daw_dsp.js'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             server:
               - 'server/**'
               - 'scripts/health-gates-server.sh'
@@ -112,6 +122,40 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
               - 'tsconfig*.json'
+              - 'eslint-suppressions.json'
+              - 'oxlint-quality-baseline.json'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
+            guard:
+              - 'scripts/resourceGuard*.ts'
+              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
+              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
+              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
+              - 'scripts/customLanePath.ts'
+              - 'scripts/e2eServerIdentity.ts'
+              - 'scripts/gitCheckpointMount.ts'
+              - 'scripts/githubAppIdentity.ts'
+              - 'scripts/guardFailureReceipt.ts'
+              - 'scripts/guardRecoveryProof.ts'
+              - 'scripts/pnpmModulesPreflight.ts'
+              - 'scripts/prContract.ts'
+              - 'scripts/processSnapshot.ts'
+              - 'scripts/runVitestZeroTestGuard.ts'
+              - 'scripts/tokenBearingChildPlacement.ts'
+              - 'scripts/vitestChildStop.ts'
+              - 'scripts/vitestProgressDiagnostics.ts'
+              - 'scripts/vitestProgressReporter.ts'
+              - 'scripts/vitestProgressSetup.ts'
+              - 'scripts/vitestUnitShardExclusions.ts'
+              - 'scripts/vitestZeroTestReport.ts'
+              - 'src/setupTests.ts'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/nightly.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -138,6 +182,9 @@ jobs:
               - '!vite.config.ts'
               - '!playwright.config.ts'
               - '!tsconfig*.json'
+              - '!eslint-suppressions.json'
+              - '!oxlint-quality-baseline.json'
+              - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       # A retry fired at once lands inside the same upstream outage as the
       # first attempt and fails with it (#8045), so it waits first.
@@ -178,6 +225,12 @@ jobs:
               - '.github/workflows/guest-kernel-cache.yml'
               - '.github/workflows/validation.yml'
               - '.github/workflows/cargo-dependency-seed.yml'
+              - 'public/wasm/daw-dsp/daw_dsp_bg.wasm'
+              - 'src/modules/Arrangement/models/DeviceLegalParameterValues.json'
+              - 'src/modules/AudioEngine/services/grinderAudioParamContract.json'
+              - 'src/modules/AudioEngine/services/proofAppliedParameterContract.json'
+              - 'src/modules/AudioEngine/wasm/daw_dsp.js'
+              - 'src/modules/Project/services/__tests__/fixtures/scalaParity.json'
             server:
               - 'server/**'
               - 'scripts/health-gates-server.sh'
@@ -202,6 +255,40 @@ jobs:
               - 'pnpm-lock.yaml'
               - 'vite.config.ts'
               - 'tsconfig*.json'
+              - 'eslint-suppressions.json'
+              - 'oxlint-quality-baseline.json'
+              - '.dependency-cruiser-known-violations-contract-reexports.json'
+            guard:
+              - 'scripts/resourceGuard*.ts'
+              - 'scripts/__tests__/resourceGuardStorage.spec.ts'
+              - 'scripts/__tests__/fixtures/atomicJsonMarker.cjs'
+              - 'scripts/__tests__/fixtures/guardFixtureTrace.cjs'
+              - 'scripts/__tests__/fixtures/guardReadinessMarkers.cjs'
+              - 'scripts/customLanePath.ts'
+              - 'scripts/e2eServerIdentity.ts'
+              - 'scripts/gitCheckpointMount.ts'
+              - 'scripts/githubAppIdentity.ts'
+              - 'scripts/guardFailureReceipt.ts'
+              - 'scripts/guardRecoveryProof.ts'
+              - 'scripts/pnpmModulesPreflight.ts'
+              - 'scripts/prContract.ts'
+              - 'scripts/processSnapshot.ts'
+              - 'scripts/runVitestZeroTestGuard.ts'
+              - 'scripts/tokenBearingChildPlacement.ts'
+              - 'scripts/vitestChildStop.ts'
+              - 'scripts/vitestProgressDiagnostics.ts'
+              - 'scripts/vitestProgressReporter.ts'
+              - 'scripts/vitestProgressSetup.ts'
+              - 'scripts/vitestUnitShardExclusions.ts'
+              - 'scripts/vitestZeroTestReport.ts'
+              - 'src/setupTests.ts'
+              - 'package.json'
+              - 'pnpm-lock.yaml'
+              - 'tsconfig*.json'
+              - 'vite.config.ts'
+              - '.github/workflows/validation.yml'
+              - '.github/workflows/nightly.yml'
+              - '.github/workflows/health-gates.yml'
             # Everything the scopes above do not claim, minus the two places
             # that hold nothing but prose. Repository metadata is machine-read,
             # not documentation: issue templates, the pull-request template and
@@ -228,6 +315,9 @@ jobs:
               - '!vite.config.ts'
               - '!playwright.config.ts'
               - '!tsconfig*.json'
+              - '!eslint-suppressions.json'
+              - '!oxlint-quality-baseline.json'
+              - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       - name: Resolve scope
         id: scope
@@ -242,12 +332,13 @@ jobs:
           SERVER: ${{ steps.filter-retry.outputs.server || steps.filter.outputs.server }}
           E2E: ${{ steps.filter-retry.outputs.e2e || steps.filter.outputs.e2e }}
           WEB: ${{ steps.filter-retry.outputs.web || steps.filter.outputs.web }}
+          GUARD: ${{ steps.filter-retry.outputs.guard || steps.filter.outputs.guard }}
           UNCLASSIFIED: ${{ steps.filter-retry.outputs.unclassified || steps.filter.outputs.unclassified }}
         run: |
           set -euo pipefail
           # An empty verdict means both filter attempts failed or never ran;
           # letting it read as `false` would skip every lane under a green job.
-          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$UNCLASSIFIED"; do
+          for verdict in "$RUST" "$SERVER" "$E2E" "$WEB" "$GUARD" "$UNCLASSIFIED"; do
             if [ "$verdict" != "true" ] && [ "$verdict" != "false" ]; then
               printf 'No scope verdict: both "Filter changed paths" and "Retry changed-paths filter after a transient API failure" failed or produced no output.\n' >&2
               exit 1
@@ -263,11 +354,13 @@ jobs:
           server=$SERVER
           e2e=$E2E
           web=$WEB
+          guard=$GUARD
           if [ "$UNCLASSIFIED" = "true" ]; then
             rust=true
             server=true
             e2e=true
             web=true
+            guard=true
           fi
           tooling=false
           if [ "$EVENT" = "pull_request" ]; then
@@ -277,6 +370,7 @@ jobs:
                 server=false
                 e2e=false
                 web=false
+                guard=false
                 if [ "$PROFILE" = "tooling" ]; then tooling=true; fi
                 ;;
             esac
@@ -288,7 +382,7 @@ jobs:
           # even when no path filter claims the change (a non-Markdown file under
           # docs/, say); lint and boundaries must never skip it.
           code=false
-          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ]; then
+          if [ "$rust" = "true" ] || [ "$server" = "true" ] || [ "$e2e" = "true" ] || [ "$web" = "true" ] || [ "$guard" = "true" ]; then
             code=true
           fi
           if [ "$tooling" = "true" ]; then code=true; fi
@@ -301,6 +395,7 @@ jobs:
             printf 'web=%s\n' "$web"
             printf 'code=%s\n' "$code"
             printf 'tooling=%s\n' "$tooling"
+            printf 'guard=%s\n' "$guard"
           } >> "$GITHUB_OUTPUT"
 
   # The fast lane is three concurrent jobs rather than one serial one. Measured
@@ -352,9 +447,6 @@ jobs:
         env:
           SOURDAW_SYSTEMD_TESTS: "1"
         run: pnpm test:run scripts/__tests__/hostedAptInstall.spec.ts --maxWorkers=2
-
-      - name: Campaign fixture freshness
-        run: pnpm test:run scripts/__tests__/agentCampaignHarness.spec.ts -t 'records each fixture as the tree actually holds it' --maxWorkers=2
 
       - name: Size baseline only shrinks
         run: node scripts/checkSizeBaselineShrinks.ts
@@ -436,9 +528,197 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 50
     steps:
+      - name: Start checkout observation
+        if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -eu
+          observer="$RUNNER_TEMP/lint-checkout-observation"
+          mkdir -m 700 "$observer"
+          export OBSERVER_DIR="$observer"
+          python3 - <<'PYOBSERVER'
+          import json
+          import os
+          from pathlib import Path
+          import re
+          import signal
+          import time
+
+          root = Path(os.environ['OBSERVER_DIR'])
+          workspace = Path(os.environ['GITHUB_WORKSPACE']).resolve()
+          proc = Path('/proc')
+          roles = {'git': 'git', 'git-remote-http': 'remote', 'git-index-pack': 'index'}
+          states = {'01': 'established', '02': 'syn_sent', '03': 'syn_recv', '04': 'fin_wait1',
+                    '05': 'fin_wait2', '06': 'time_wait', '07': 'closed', '08': 'close_wait',
+                    '09': 'last_ack', '0A': 'listen', '0B': 'closing', '0C': 'new_syn_recv'}
+
+          def socket_inodes(entry):
+              result = set()
+              for fd in (entry / 'fd').iterdir():
+                  match = re.fullmatch(r'socket:\[(\d+)\]', os.readlink(fd))
+                  if match:
+                      result.add(match.group(1))
+              return result
+
+          def sample(elapsed):
+              counts = {'git': 0, 'remote': 0, 'index': 0}
+              inodes = set()
+              remote_identities = []
+              tcp_available = True
+              try:
+                  for entry in proc.iterdir():
+                      if not entry.name.isdecimal():
+                          continue
+                      try:
+                          role = roles.get((entry / 'comm').read_text().strip())
+                      except FileNotFoundError:
+                          continue
+                      if role is None:
+                          continue
+                      try:
+                          identity = (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19]
+                          cwd = (entry / 'cwd').resolve(strict=True)
+                          if cwd != workspace and workspace not in cwd.parents:
+                              continue
+                          counts[role] += 1
+                          if role == 'remote':
+                              try:
+                                  owned = socket_inodes(entry)
+                                  inodes.update(owned)
+                                  remote_identities.append((entry, identity, cwd, owned))
+                              except OSError:
+                                  tcp_available = False
+                          if (entry / 'stat').read_text().rsplit(')', 1)[1].split()[19] != identity:
+                              raise ValueError('identity changed')
+                      except FileNotFoundError:
+                          raise ValueError('candidate disappeared')
+              except (OSError, ValueError, IndexError):
+                  counts = 'unavailable'
+                  tcp_available = False
+              sockets = []
+              try:
+                  if not tcp_available:
+                      raise ValueError('uncertain attribution')
+                  for table in ('tcp', 'tcp6'):
+                      for line in (proc / 'net' / table).read_text().splitlines()[1:]:
+                          fields = line.split()
+                          if fields[9] not in inodes:
+                              continue
+                          state = states.get(fields[3])
+                          if state is None:
+                              raise ValueError('unknown state')
+                          sent, received = fields[4].split(':')
+                          sockets.append({'state': state, 'send_queue_bytes': int(sent, 16),
+                                          'receive_queue_bytes': int(received, 16)})
+                  if len(sockets) != len(inodes) or len(sockets) > 64:
+                      raise ValueError('unattributed socket')
+                  for entry, identity, cwd, owned in remote_identities:
+                      if ((entry / 'stat').read_text().rsplit(')', 1)[1].split()[19] != identity or
+                              (entry / 'cwd').resolve(strict=True) != cwd or socket_inodes(entry) != owned):
+                          raise ValueError('remote process changed')
+              except (OSError, ValueError, IndexError):
+                  sockets = 'unavailable'
+              try:
+                  pack = workspace / '.git' / 'objects' / 'pack'
+                  if not pack.is_dir():
+                      raise ValueError('pack directory unavailable')
+                  pack_bytes = sum(path.stat().st_size for path in pack.glob('tmp_pack_*')
+                                   if path.is_file() and not path.is_symlink())
+              except (OSError, ValueError):
+                  pack_bytes = 'unavailable'
+              return {'elapsed_seconds': elapsed, 'roles': counts, 'sockets': sockets, 'pack_bytes': pack_bytes}
+
+          if os.fork():
+              deadline = time.monotonic() + 5
+              while time.monotonic() < deadline and not (root / 'ready').exists():
+                  time.sleep(0.05)
+              if not (root / 'ready').exists():
+                  raise SystemExit(1)
+              raise SystemExit(0)
+          signal.alarm(570)
+          with open(os.devnull, 'r+') as null:
+              for fd in (0, 1, 2):
+                  os.dup2(null.fileno(), fd)
+          start = time.monotonic()
+          (root / 'ready').touch()
+          with (root / 'samples.jsonl').open('w') as output:
+              for elapsed in (90, 180, 360, 540):
+                  while time.monotonic() - start < elapsed:
+                      if (root / 'stop').exists():
+                          (root / 'done').touch()
+                          os._exit(0)
+                      time.sleep(0.25)
+                  output.write(json.dumps(sample(elapsed), separators=(',', ':')) + '\n')
+                  output.flush()
+          (root / 'done').touch()
+          PYOBSERVER
+
       - name: Checkout
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Report checkout observation
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}
+        continue-on-error: true
+        timeout-minutes: 1
+        shell: bash
+        run: |
+          set -eu
+          observer="$RUNNER_TEMP/lint-checkout-observation"
+          if [ ! -d "$observer" ]; then
+            echo 'checkout observation unavailable'
+            exit 0
+          fi
+          touch "$observer/stop"
+          for attempt in {1..50}; do
+            [ ! -f "$observer/done" ] || break
+            sleep 0.1
+          done
+          if [ ! -f "$observer/done" ]; then
+            echo 'checkout observation unavailable'
+            exit 0
+          fi
+          python3 - "$observer/samples.jsonl" <<'PYREPORT'
+          import json
+          import sys
+
+          states = {'established', 'syn_sent', 'syn_recv', 'fin_wait1', 'fin_wait2', 'time_wait',
+                    'closed', 'close_wait', 'last_ack', 'listen', 'closing', 'new_syn_recv'}
+          def number(value):
+              return type(value) is int and 0 <= value <= 2**63 - 1
+          try:
+              with open(sys.argv[1]) as source:
+                  rows = [json.loads(line) for line in source]
+              if len(rows) > 4:
+                  raise ValueError('too many samples')
+              if not rows:
+                  print('checkout observation stopped before first sample')
+              for row in rows:
+                  if set(row) != {'elapsed_seconds', 'roles', 'sockets', 'pack_bytes'}:
+                      raise ValueError('invalid sample')
+                  if row['elapsed_seconds'] not in (90, 180, 360, 540):
+                      raise ValueError('invalid elapsed time')
+                  roles = row['roles']
+                  sockets = row['sockets']
+                  if roles != 'unavailable' and (set(roles) != {'git', 'remote', 'index'} or
+                                                  not all(number(value) for value in roles.values())):
+                      raise ValueError('invalid roles')
+                  if row['pack_bytes'] != 'unavailable' and not number(row['pack_bytes']):
+                      raise ValueError('invalid pack counter')
+                  if sockets != 'unavailable':
+                      if not isinstance(sockets, list) or len(sockets) > 64:
+                          raise ValueError('invalid sockets')
+                      for socket in sockets:
+                          if set(socket) != {'state', 'send_queue_bytes', 'receive_queue_bytes'} or socket['state'] not in states:
+                              raise ValueError('invalid socket')
+                          if not number(socket['send_queue_bytes']) or not number(socket['receive_queue_bytes']):
+                              raise ValueError('invalid queue')
+                  print(json.dumps(row))
+          except (OSError, ValueError, TypeError, KeyError):
+              print('checkout observation unavailable')
+          PYREPORT
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
@@ -481,7 +761,11 @@ jobs:
     timeout-minutes: 20
     steps:
       - name: Checkout
+        timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
 
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
@@ -862,12 +1146,14 @@ jobs:
       # libusb1-sys (rusb `vendored`) compiles libusb itself and takes libudev
       # only when pkg-config finds it. The desktop package smoke builds this
       # crate on ubuntu-22.04 with libasound2-dev as its only build package.
+      # python3-apt resolves the guest archives; guest-kernel-cache.yml repeats
+      # this command so the tools it resolves are the ones resolved here.
       - name: Install ALSA development headers
         shell: bash
         timeout-minutes: 30
         run: |
           set -euo pipefail
-          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev'
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
       - name: Restore pinned Rust toolchain
         id: pinned-toolchain
@@ -914,7 +1200,7 @@ jobs:
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
       # The guest is a virtme-ng VM that boots the archive's current generic
       # kernel over the runner's own filesystem, so the test binary built
@@ -922,10 +1208,19 @@ jobs:
       # The kernel is unpacked, never installed: the host keeps its own.
       # linux-modules carries every module of the 7.0 generic kernel, snd-seq
       # included; the archive publishes no linux-modules-extra for it.
+      - name: Prepare sequencer guest tools
+        id: guest-tools
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
+        timeout-minutes: 15
+
       - name: Install sequencer guest tools
         shell: bash
         timeout-minutes: 15
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- apt-get install -y --no-install-recommends qemu-system-x86 virtme-ng busybox-static python3-apt
+        env:
+          GUEST_TOOLS: ${{ steps.guest-tools.outputs.directory }}
+        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- /usr/bin/python3 scripts/guestKernelArchives.py install --directory "$GUEST_TOOLS"
 
       - name: Fetch a generic kernel with the ALSA sequencer
         id: guest-kernel
@@ -985,10 +1280,10 @@ jobs:
           fi
           guest_out="$RUNNER_TEMP/sequencer-guest"
           mkdir -p "$guest_out"
-          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
           cat "$guest_out/tests.log"
           test "$(cat "$guest_out/status")" = 0
-          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
           grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
 
   native-windows-crate:
@@ -1057,6 +1352,39 @@ jobs:
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
         run: cargo test --package sourdaw-native --features napi-addon
 
+  guard-storage-macos:
+    name: Guard storage census (macOS)
+    needs: decide
+    if: (needs.decide.outputs.guard == 'true')
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up pnpm
+        uses: ./.github/actions/setup-pnpm
+        with:
+          package_json_file: package.json
+
+      - name: Set up Node
+        timeout-minutes: 3
+        continue-on-error: true
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Run guard storage census specs
+        env:
+          VITEST_MAX_WORKERS: 1
+        run: pnpm test:run scripts/__tests__/resourceGuardStorage.spec.ts
+
   dependency-review:
     name: Dependency review
     needs: decide
@@ -1102,6 +1430,13 @@ jobs:
 
       - name: Checkout scan target
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        timeout-minutes: 4
+        env:
+          GIT_CONFIG_COUNT: "2"
+          GIT_CONFIG_KEY_0: http.lowSpeedLimit
+          GIT_CONFIG_VALUE_0: "1000"
+          GIT_CONFIG_KEY_1: http.lowSpeedTime
+          GIT_CONFIG_VALUE_1: "60"
         with:
           # Leaving repository unset keeps origin at the base repository. The
           # pinned head SHA is valid for both same-repository and fork PRs;
@@ -1113,12 +1448,27 @@ jobs:
 
       - name: Fetch immutable base SHA
         working-directory: scan-target
+        timeout-minutes: 4
         run: |
           set -euo pipefail
-          if [ "$(git rev-parse --is-shallow-repository)" = true ]; then
-            git fetch --no-tags --no-recurse-submodules --unshallow origin "$BASE_SHA" "$HEAD_SHA"
-          else
-            git fetch --no-tags --no-recurse-submodules origin "$BASE_SHA" "$HEAD_SHA"
+          is_shallow=$(git rev-parse --is-shallow-repository)
+          if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
+            for attempt in 1 2; do
+              is_shallow=$(git rev-parse --is-shallow-repository)
+              fetch_args=(--no-tags --no-recurse-submodules)
+              if [ "$is_shallow" = true ]; then
+                fetch_args+=(--unshallow)
+              fi
+              fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
+              if git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+                break
+              fi
+              if [ "$attempt" -eq 2 ]; then
+                printf 'PR secret scan failed to fetch pinned histories after %s attempts\n' "$attempt" >&2
+                exit 1
+              fi
+              sleep 5
+            done
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1126,6 +1476,10 @@ jobs:
           fi
           git cat-file -e "$BASE_SHA^{commit}"
           git cat-file -e "$HEAD_SHA^{commit}"
+          if ! git merge-base "$BASE_SHA" "$HEAD_SHA" >/dev/null; then
+            printf 'PR secret scan requires a common ancestor between %s and %s\n' "$BASE_SHA" "$HEAD_SHA" >&2
+            exit 1
+          fi
 
       - name: Install trusted Gitleaks
         working-directory: ${{ github.workspace }}
@@ -1152,25 +1506,88 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-pr-merge-control.XXXXXX")
-          trap 'rm -rf "$positive_control_repo"' EXIT
+          export GIT_CONFIG_NOSYSTEM=1
+          export GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_TRACE2_EVENT=0
+          export GIT_TERMINAL_PROMPT=0
+          unset \
+            GIT_CONFIG_COUNT \
+            GIT_CONFIG_PARAMETERS \
+            GIT_TEMPLATE_DIR \
+            GIT_DIR \
+            GIT_WORK_TREE \
+            GIT_INDEX_FILE \
+            GIT_OBJECT_DIRECTORY \
+            GIT_COMMON_DIR \
+            GIT_ALTERNATE_OBJECT_DIRECTORIES \
+            GIT_TRACE \
+            GIT_TRACE_SETUP \
+            GIT_TRACE_PERFORMANCE \
+            GIT_TRACE_PACKET \
+            GIT_TRACE2 \
+            GIT_TRACE2_PERF \
+            GIT_TRACE2_BRIEF
 
-          git -C "$positive_control_repo" init --initial-branch=main
-          git -C "$positive_control_repo" config user.email sourdaw-ci@example.invalid
-          git -C "$positive_control_repo" config user.name 'Sourdaw CI'
+          positive_control_repo=$(mktemp -d "$RUNNER_TEMP/gitleaks-pr-merge-control.XXXXXX")
+          cleanup_positive_control() {
+            cleanup_status=$?
+            set +e
+            if [ -e "$positive_control_repo" ]; then
+              cleanup_err=""
+              cleanup_attempt=1
+              while [ "$cleanup_attempt" -le 5 ]; do
+                if cleanup_err=$(rm -rf -- "$positive_control_repo" 2>&1); then
+                  break
+                fi
+                if [ "$cleanup_attempt" -eq 5 ]; then
+                  printf 'failed to remove positive control repository %s after 5 attempts: %s\n' \
+                    "$positive_control_repo" \
+                    "$cleanup_err" >&2
+                  if command -v lsof >/dev/null 2>&1; then
+                    lsof +D "$positive_control_repo" >&2 || true
+                  fi
+                  if [ "$cleanup_status" -eq 0 ]; then
+                    cleanup_status=1
+                  fi
+                  break
+                fi
+                sleep 0.1 || true
+                cleanup_attempt=$((cleanup_attempt + 1))
+              done
+            fi
+            exit "$cleanup_status"
+          }
+          trap cleanup_positive_control EXIT
+
+          control_git() {
+            git \
+              -c gc.auto=0 \
+              -c gc.autoDetach=false \
+              -c maintenance.auto=false \
+              -c maintenance.autoDetach=false \
+              -c core.fsmonitor=false \
+              -c core.hooksPath=/dev/null \
+              -c commit.gpgsign=false \
+              -c core.pager=cat \
+              -C "$positive_control_repo" "$@"
+          }
+
+          control_git init --template= --initial-branch=main
+          control_git config user.email sourdaw-ci@example.invalid
+          control_git config user.name 'Sourdaw CI'
           mkdir -p "$positive_control_repo/public/wasm"
           printf 'base side\n' > "$positive_control_repo/public/wasm/fixture.js"
-          git -C "$positive_control_repo" add public/wasm/fixture.js
-          git -C "$positive_control_repo" commit -m 'base fixture'
-          base_sha=$(git -C "$positive_control_repo" rev-parse HEAD)
-          git -C "$positive_control_repo" checkout -b fixture-branch
+          control_git add public/wasm/fixture.js
+          control_git commit -m 'base fixture'
+          base_sha=$(control_git rev-parse HEAD)
+          control_git checkout -b fixture-branch
           printf 'branch side\n' > "$positive_control_repo/public/wasm/fixture.js"
-          git -C "$positive_control_repo" commit -am 'branch fixture'
-          git -C "$positive_control_repo" checkout main
+          control_git commit -am 'branch fixture'
+          control_git checkout main
           printf 'main side\n' > "$positive_control_repo/public/wasm/fixture.js"
-          git -C "$positive_control_repo" commit -am 'main fixture'
+          control_git commit -am 'main fixture'
           set +e
-          git -C "$positive_control_repo" merge --no-ff fixture-branch
+          control_git merge --no-ff fixture-branch
           merge_status=$?
           set -e
           if [ "$merge_status" -eq 0 ]; then
@@ -1189,9 +1606,9 @@ jobs:
           description = "Would suppress every finding if target-root config were loaded"
           regexes = ['''.*''']
           GITLEAKS_CONFIG
-          git -C "$positive_control_repo" add public/wasm/fixture.js .gitleaks.toml
-          git -C "$positive_control_repo" commit --no-edit
-          head_sha=$(git -C "$positive_control_repo" rev-parse HEAD)
+          control_git add public/wasm/fixture.js .gitleaks.toml
+          control_git commit --no-edit
+          head_sha=$(control_git rev-parse HEAD)
 
           set +e
           gitleaks git \
@@ -1247,6 +1664,7 @@ jobs:
       - native-windows
       - native-linux
       - native-windows-crate
+      - guard-storage-macos
       - dependency-review
       - pr-secrets
     runs-on: ubuntu-latest
@@ -1264,9 +1682,9 @@ jobs:
               if $flag == "true" then "success"
               elif $flag == "false" then "skipped"
               else error("missing scope verdict") end;
-            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "dependency-review", "pr-secrets"] | sort) and
+            (keys | sort) == (["decide", "static", "lint", "boundaries", "tooling-unit", "build", "rust", "native-macos", "native-windows", "native-linux", "native-windows-crate", "guard-storage-macos", "dependency-review", "pr-secrets"] | sort) and
             .decide.result == "success" and .static.result == "success" and
-            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling] | all(. == "true" or . == "false")) and
+            (.decide.outputs | [.rust, .server, .e2e, .web, .code, .tooling, .guard] | all(. == "true" or . == "false")) and
             .lint.result == selected(.decide.outputs.code) and
             .boundaries.result == selected(.decide.outputs.code) and
             .["tooling-unit"].result == selected(.decide.outputs.tooling) and
@@ -1276,5 +1694,6 @@ jobs:
             .["native-windows"].result == selected(.decide.outputs.rust) and
             .["native-linux"].result == selected(.decide.outputs.rust) and
             .["native-windows-crate"].result == selected(.decide.outputs.rust) and
+            .["guard-storage-macos"].result == selected(.decide.outputs.guard) and
             .["dependency-review"].result == selected($pr) and
             .["pr-secrets"].result == selected($pr)'

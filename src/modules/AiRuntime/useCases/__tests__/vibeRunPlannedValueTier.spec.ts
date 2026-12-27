@@ -62,7 +62,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 const DRUMS_CHOICE = [
     { step: 0, paramId: 'eq-low-freq', value: 90 },
-    { step: 0, paramId: 'eq-low-gain', value: 3.5 },
+    { step: 0, paramId: 'eq-low-gain', value: 1.75 },
     { step: 0, paramId: 'eq-high-freq', value: 9000 },
     { step: 0, paramId: 'eq-high-gain', value: -1.5 },
 ];
@@ -199,7 +199,7 @@ describe('the backend tier a vibe run was planned on', () => {
         /** The pre-tier plan as an older build stored it: no tier, sealed by the digest formula it used. */
         async function legacyPlan() {
             const { run, schedule, stored } = await storedPlan();
-            const { valueChoiceTier: _recorded, ...rest } = stored;
+            const { valueChoiceTier: _recorded, unmatchedQualities: _unmatched, ...rest } = stored;
             const legacy = {
                 ...rest,
                 planDigest: digest({

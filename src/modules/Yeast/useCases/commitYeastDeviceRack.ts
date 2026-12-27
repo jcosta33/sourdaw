@@ -13,10 +13,14 @@ import { reconcileYeastGrooveAssignments } from './reconcileYeastGrooveAssignmen
  * visible rack and the runtime projection where they are; its params are normalized and groove
  * assignments reconciled exactly as for the active rack. Returns whether groove assignments changed.
  */
-export function commitYeastDeviceRack(deviceId: string | null, processors: readonly YeastProcessorInfo[]): boolean {
+export function commitYeastDeviceRack(
+    deviceId: string | null,
+    processors: readonly YeastProcessorInfo[],
+    options?: { readonly deferRuntime?: boolean }
+): boolean {
     const otherDeviceId = nonActiveYeastDeviceId(deviceId);
     if (otherDeviceId === null) {
-        return commitYeastProjection(processors);
+        return options ? commitYeastProjection(processors, options) : commitYeastProjection(processors);
     }
     let grooveChanged = false;
     batchStoreUpdates(() => {

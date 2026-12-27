@@ -19,7 +19,7 @@ export const InviteCodeRow = ({ value, copied, onCopy, className }: InviteCodeRo
             className
         )}
     >
-        <code className="min-w-0 flex-1 truncate text-[9px] font-mono text-foreground/90" aria-label={value}>
+        <code className="min-w-0 flex-1 truncate text-[9px] font-code text-foreground/90" aria-label={value}>
             <span aria-hidden="true">{value.length > 40 ? `${value.slice(0, 40)}...` : value}</span>
         </code>
         <Button

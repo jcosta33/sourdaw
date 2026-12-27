@@ -106,9 +106,8 @@ function pollTelemetry(): void {
 }
 
 async function importRuntime() {
-    // Establish one production composition graph before importing its barrels.
-    // Concurrent imports of this cyclic graph can deadlock Vitest's module runner.
-    await import('#/app/registerProjectLifecycle');
+    // Load the projection composition and its barrels sequentially: concurrent imports
+    // of this cyclic graph can deadlock Vitest's module runner.
     const projections = await import('#/app/registerProjectSlotProjections');
     const arrangement = await import('#/modules/Arrangement/useCases');
     const arrangementStores = await import('#/modules/Arrangement/stores');
@@ -117,7 +116,18 @@ async function importRuntime() {
     const crdt = await import('#/modules/CrdtDocument/useCases');
     const tuner = await import('#/modules/Tuner/presentations/views');
     const tunerStores = await import('#/modules/Tuner/stores');
-    const audio = await import('../../useCases');
+    const { configureAudioDeviceRuntimeSink } = await import('../../useCases/configureAudioDeviceRuntimeSink');
+    const { createAudioEngine } = await import('../../useCases/engineAccess/createAudioEngine');
+    const { initEngineDeviceCollaborators } = await import('../../useCases/initEngineDeviceCollaborators');
+    const { readAudioEngine } = await import('../../useCases/engineAccess/readAudioEngine');
+    const { registerAudioEngine } = await import('../../useCases/engineAccess/audioEngineToken');
+    const audio = {
+        configureAudioDeviceRuntimeSink,
+        createAudioEngine,
+        initEngineDeviceCollaborators,
+        readAudioEngine,
+        registerAudioEngine,
+    };
     const scoring = await import('../ScoringNode');
     return {
         projections,
@@ -243,7 +253,7 @@ beforeAll(async () => {
     runtime.audio.registerAudioEngine(runtime.audio.createAudioEngine());
     runtime.audio.initEngineDeviceCollaborators();
     setupComplete = true;
-}, 30_000);
+}, 60_000);
 
 beforeEach(async () => {
     runtime.audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());

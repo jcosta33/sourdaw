@@ -28,7 +28,7 @@ export const LibraryBrowserToolbar = ({
 }: LibraryBrowserToolbarProps): ReactElement => {
     const reasonId = useId();
     return (
-        <Row gap={1} shrink={false} className="px-2 pb-1">
+        <Row gap={1} shrink={false} className="px-1 pb-1">
             <Button
                 variant="bare"
                 size="bare"

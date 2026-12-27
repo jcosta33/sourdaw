@@ -79,6 +79,22 @@ describe('handleRemoveSend', () => {
         expect(mocks.removeSend).not.toHaveBeenCalled();
     });
 
+    it('rejects an unguarded removeSend when replaying recorded history', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', sends: [{ busId: 'bus-1', level: 0.8, preFader: true }] }],
+        });
+        const action = { type: 'removeSend' as const, payload: { trackId: 't1', busId: 'bus-1' } };
+
+        const result = handleRemoveSend.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            replaysRecordedHistory: true,
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.removeSend).not.toHaveBeenCalled();
+    });
+
     it('provides a description', () => {
         const desc = handleRemoveSend.describe({
             type: 'removeSend',
@@ -108,6 +124,15 @@ describe('handleRemoveSend', () => {
                 expectedAbsent: true,
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'removeSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                expectedLevel: 0.7,
+                expectedPreFader: true,
+            },
+        });
     });
 
     it('describes an inverse from planned track state when an earlier batch action modified or added the send', () => {
@@ -134,6 +159,15 @@ describe('handleRemoveSend', () => {
                 expectedAbsent: true,
             },
         });
+        expect(desc.redoAction).toEqual({
+            type: 'removeSend',
+            payload: {
+                trackId: 't1',
+                busId: 'bus-1',
+                expectedLevel: 0.2,
+                expectedPreFader: false,
+            },
+        });
 
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [TrackDummy.create({ id: 't1', kind: 'audio', sends: [] })],
@@ -156,8 +190,9 @@ describe('handleRemoveSend', () => {
         });
     });
 
-    it('is undoable', () => {
+    it('is undoable and declares conflict reporting', () => {
         expect(handleRemoveSend.undoable).toBe(true);
+        expect(handleRemoveSend.canReportConflict).toBe(true);
     });
 
     it('certifies only fully guarded removals for divergent reapplication', () => {

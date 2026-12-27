@@ -189,13 +189,16 @@ async function renderBank(
         'fetch',
         vi.fn(async (url: string) => {
             if (url.endsWith('/manifest.json')) {
-                return { ok: true, json: async () => trimmed };
+                return new Response(JSON.stringify(trimmed), {
+                    status: 200,
+                    headers: { 'content-type': 'application/json' },
+                });
             }
             const file = readFileSync(resolve(root, url.split('/').at(-1)!));
-            return {
-                ok: true,
-                arrayBuffer: async () => file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength),
-            };
+            return new Response(file.buffer.slice(file.byteOffset, file.byteOffset + file.byteLength), {
+                status: 200,
+                headers: { 'content-type': 'audio/wav' },
+            });
         })
     );
     port.postMessage({ type: 'init' });

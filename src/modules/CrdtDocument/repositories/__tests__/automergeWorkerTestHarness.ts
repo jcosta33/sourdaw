@@ -14,6 +14,7 @@ import {
 import { isRecord } from '#/utils/structuralEquality';
 
 import { compareIncrementalKeys } from '../crdtPersistence/compareIncrementalKeys';
+import { concatPersistenceBytes } from '../crdtPersistence/concatPersistenceBytes';
 
 import type { EncodedIncrementalFrames, IncrementalEncodingInput } from '../../models/IncrementalPersistenceEncoding';
 import type { TransactionalPersistence } from '../../testing/transactionalPersistence';
@@ -27,6 +28,7 @@ export type LoadBundleRequest = {
     type: 'loadBundle';
     bundle: BundleEntry[];
     retainShadow?: boolean;
+    allowUnreadableNonRoot?: boolean;
 };
 
 export type MergeBundleRequest = {
@@ -65,7 +67,7 @@ export type WorkerRequest =
     | EncodeIncrementalsRequest;
 
 export type WorkerResponse =
-    | { id: number; type: 'loaded'; compacted: BundleEntry[]; rootId: string }
+    | { id: number; type: 'loaded'; compacted: BundleEntry[]; rootId: string; unreadableDocIds?: string[] }
     | { id: number; type: 'merged'; compacted: BundleEntry[]; mergedDocIds: string[]; newDocIds: string[] }
     | { id: number; type: 'compacted'; bundle: BundleEntry[] }
     | { id: number; type: 'incrementalsEncoded'; documents: EncodedIncrementalFrames[] }
@@ -134,7 +136,8 @@ function parseWorkerRequest(value: unknown): WorkerRequest {
     }
     if (value.type === 'loadBundle' && 'bundle' in value && isBundleEntries(value.bundle)) {
         const retainShadow = 'retainShadow' in value && value.retainShadow === true;
-        return { id: value.id, type: value.type, bundle: value.bundle, retainShadow };
+        const allowUnreadableNonRoot = 'allowUnreadableNonRoot' in value && value.allowUnreadableNonRoot === true;
+        return { id: value.id, type: value.type, bundle: value.bundle, retainShadow, allowUnreadableNonRoot };
     }
     if (
         value.type === 'mergeBundle' &&
@@ -248,7 +251,11 @@ export class ControlledWorker {
     }
 
     private dispatch(type: string, event: Event): void {
-        for (const listener of [...(this.listeners.get(type) ?? [])]) {
+        const listeners = this.listeners.get(type);
+        if (!listeners) {
+            return;
+        }
+        for (const listener of [...listeners]) {
             if (typeof listener === 'function') {
                 listener(event);
             } else {
@@ -277,23 +284,55 @@ export function respondToEncodeIncrementals(worker: ControlledWorker, request: E
 }
 
 export function respondToLoad(worker: ControlledWorker, request: LoadBundleRequest): void {
-    const documents = new Map<string, ReturnType<typeof load<Record<string, unknown>>>>();
-    const incrementals: BundleEntry[] = [];
+    const allowUnreadableNonRoot = request.allowUnreadableNonRoot === true;
+    const baseDocs = new Map<string, Uint8Array>();
+    const incrementalsByDoc = new Map<string, BundleEntry[]>();
+    const unreadableSet = new Set<string>();
     for (const [id, bytes] of request.bundle) {
-        if (id.includes(':incremental:')) {
-            incrementals.push([id, bytes]);
+        const sep = id.indexOf(':incremental:');
+        if (sep !== -1) {
+            const docId = id.slice(0, sep);
+            const list = incrementalsByDoc.get(docId);
+            if (list) {
+                list.push([id, bytes]);
+            } else {
+                incrementalsByDoc.set(docId, [[id, bytes]]);
+            }
         } else {
-            documents.set(id, load<Record<string, unknown>>(bytes));
+            baseDocs.set(id, bytes);
         }
     }
-    incrementals.sort(([left], [right]) => compareIncrementalKeys(left, right));
-    for (const [key, bytes] of incrementals) {
-        const documentId = key.slice(0, key.indexOf(':incremental:'));
-        const document = documents.get(documentId);
-        if (!document) {
-            throw new Error(`Missing base document for ${key}`);
+    for (const [docId, entries] of incrementalsByDoc) {
+        if (!baseDocs.has(docId)) {
+            entries.sort(([left], [right]) => compareIncrementalKeys(left, right));
+            if (!allowUnreadableNonRoot || docId === 'root') {
+                const firstKey = entries[0]?.[0] ?? docId;
+                throw new Error(
+                    `[AutomergeWorkerHarness] Incremental chunk ${firstKey} references missing base document ${docId}`
+                );
+            }
+            unreadableSet.add(docId);
         }
-        documents.set(documentId, loadIncremental(document, bytes));
+    }
+    const documents = new Map<string, ReturnType<typeof load<Record<string, unknown>>>>();
+    for (const [id, bytes] of baseDocs) {
+        const entries = incrementalsByDoc.get(id);
+        let combined = bytes;
+        if (entries) {
+            entries.sort(([left], [right]) => compareIncrementalKeys(left, right));
+            combined = concatPersistenceBytes(
+                bytes,
+                entries.map(([, chunk]) => chunk)
+            );
+        }
+        try {
+            documents.set(id, load<Record<string, unknown>>(combined));
+        } catch (error) {
+            if (!allowUnreadableNonRoot || id === 'root') {
+                throw error;
+            }
+            unreadableSet.add(id);
+        }
     }
 
     if (request.retainShadow === true) {
@@ -303,12 +342,17 @@ export function respondToLoad(worker: ControlledWorker, request: LoadBundleReque
         }
     }
 
-    worker.emitMessage({
+    const unreadableDocIds = [...unreadableSet].sort();
+    const response: WorkerResponse = {
         id: request.id,
         type: 'loaded',
         compacted: [...documents].map(([id, document]) => [id, save(document)]),
         rootId: 'root',
-    });
+    };
+    if (unreadableDocIds.length > 0) {
+        response.unreadableDocIds = unreadableDocIds;
+    }
+    worker.emitMessage(response);
 }
 
 /** Mirror of the worker's `compactShadow` handler for repository-level tests. */

@@ -68,6 +68,27 @@ function captureModulationSnapshots(
     };
 }
 
+function attachVcaMemberPatches(
+    snapshot: RestoreTrackPayloadSnapshot,
+    track: { id: string; kind: string },
+    remainingTracks: readonly { id: string; vcaGroupId: string | null }[]
+): RestoreTrackPayloadSnapshot {
+    if (track.kind !== 'vca') {
+        return snapshot;
+    }
+    const vcaMemberPatches = remainingTracks
+        .filter((candidate) => candidate.vcaGroupId === track.id)
+        .map((candidate) => ({
+            trackId: candidate.id,
+            expectedVcaGroupId: null,
+            replacementVcaGroupId: track.id,
+        }));
+    if (vcaMemberPatches.length > 0) {
+        snapshot.vcaMemberPatches = vcaMemberPatches;
+    }
+    return snapshot;
+}
+
 /**
  * Snapshot everything `removeTrack` deletes for one track, so the inverse action
  * (`restoreTrack`) can replay it. Must run pre-execute, before the track is removed.
@@ -131,30 +152,34 @@ export function captureTrackRemovalSnapshot(
     );
     const modulators = modulationStore.value?.modulators ?? [];
 
-    return {
-        trackId,
-        trackSnapshot,
-        trackName: track.name,
-        trackKind: track.kind,
-        trackGain: track.gain,
-        trackParentId: track.parentId,
-        trackIndex: tracks.indexOf(track),
-        wasSelected: trackState?.selectedTrackId === trackId,
-        routingPatches,
-        automationLaneSnapshots,
-        clipSatellites,
-        midiNotesByClipId,
-        midiCcByClipId,
-        midiPitchBendByClipId,
-        takeLaneSnapshots,
-        sidechainRouteSnapshots,
-        ...captureModulationSnapshots(trackId, modulators),
-        listOrder: {
-            trackIds: tracks.map((candidate) => candidate.id),
-            automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
-            takeLaneIds,
-            sidechainRouteIds: sidechainRoutes.map((route) => route.id),
-            modulatorIds: modulators.map((modulator) => modulator.id),
+    return attachVcaMemberPatches(
+        {
+            trackId,
+            trackSnapshot,
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: tracks.indexOf(track),
+            wasSelected: trackState?.selectedTrackId === trackId,
+            routingPatches,
+            automationLaneSnapshots,
+            clipSatellites,
+            midiNotesByClipId,
+            midiCcByClipId,
+            midiPitchBendByClipId,
+            takeLaneSnapshots,
+            sidechainRouteSnapshots,
+            ...captureModulationSnapshots(trackId, modulators),
+            listOrder: {
+                trackIds: tracks.map((candidate) => candidate.id),
+                automationLaneIds: autoState?.lanes.map((lane) => lane.id) ?? [],
+                takeLaneIds,
+                sidechainRouteIds: sidechainRoutes.map((route) => route.id),
+                modulatorIds: modulators.map((modulator) => modulator.id),
+            },
         },
-    };
+        track,
+        remainingTracks
+    );
 }

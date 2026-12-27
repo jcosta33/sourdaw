@@ -72,7 +72,7 @@ const Collapsible = ({
     const [open, setOpen] = useState(defaultOpen);
     return (
         <div>
-            <DawHeaderBand compact className="mb-2 rounded-sm hover:bg-surface-raised/50">
+            <DawHeaderBand compact placement="inPanel" className="rounded-sm hover:bg-surface-raised/50">
                 <Button
                     variant="bare"
                     size="bare"

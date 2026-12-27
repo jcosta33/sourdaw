@@ -11,7 +11,13 @@ type Clip = Track['clips'][number];
 type TrackAlternative = Track['alternatives'][number];
 
 type CreateTrackAlternativeAction = {
-    payload: { trackId: string; name: string; duplicateActive: boolean; alternativeId?: string };
+    payload: {
+        trackId: string;
+        name: string;
+        duplicateActive: boolean;
+        alternativeId?: string;
+        expectedActiveAlternativeId?: string;
+    };
 };
 
 // Mirror of handleDuplicateClip's ensureTargetClipId: the inverse needs the new
@@ -52,44 +58,108 @@ function isValidAlternativeCollection(value: unknown): value is TrackAlternative
     return true;
 }
 
+function resolveEligibleCreateTarget(
+    action: CreateTrackAlternativeAction
+): { state: TrackState; targetTrack: Track } | null {
+    const { trackId, name, duplicateActive, alternativeId, expectedActiveAlternativeId } = action.payload;
+    if (typeof name !== 'string' || typeof duplicateActive !== 'boolean') {
+        return null;
+    }
+
+    const resolution = resolveEligibleClipWriteTarget({ trackId });
+    if (resolution.status !== 'eligible') {
+        return null;
+    }
+
+    const state = getTrackStoreState();
+    if (!state) {
+        return null;
+    }
+
+    const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
+    if (
+        !targetTrack ||
+        !Array.isArray(targetTrack.clips) ||
+        !isValidAlternativeCollection(targetTrack.alternatives) ||
+        typeof targetTrack.activeAlternativeId !== 'string' ||
+        targetTrack.activeAlternativeId.length === 0
+    ) {
+        return null;
+    }
+
+    const activeAlternatives = targetTrack.alternatives.filter(
+        (alternative) => alternative.id === targetTrack.activeAlternativeId
+    );
+    if (activeAlternatives.length !== 1) {
+        return null;
+    }
+
+    if (expectedActiveAlternativeId !== undefined && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return null;
+    }
+    if (
+        alternativeId !== undefined &&
+        targetTrack.alternatives.some((alternative) => alternative.id === alternativeId)
+    ) {
+        return null;
+    }
+
+    return { state, targetTrack };
+}
+
+function findCreateRefusal(action: CreateTrackAlternativeAction): string | null {
+    const { trackId, name, duplicateActive, alternativeId, expectedActiveAlternativeId } = action.payload;
+    if (typeof name !== 'string' || typeof duplicateActive !== 'boolean') {
+        return 'Invalid track alternative parameters';
+    }
+    const resolution = resolveEligibleClipWriteTarget({ trackId });
+    if (resolution.status !== 'eligible') {
+        return `Track "${trackId}" cannot create alternatives`;
+    }
+    const state = getTrackStoreState();
+    const targetTrack = state?.tracks.find((track) => track.id === resolution.trackId);
+    if (!targetTrack) {
+        return `Track "${trackId}" does not exist`;
+    }
+    if (expectedActiveAlternativeId !== undefined && targetTrack.activeAlternativeId !== expectedActiveAlternativeId) {
+        return `Track "${trackId}" active alternative has changed`;
+    }
+    if (
+        alternativeId !== undefined &&
+        Array.isArray(targetTrack.alternatives) &&
+        targetTrack.alternatives.some((alternative) => alternative.id === alternativeId)
+    ) {
+        return `Alternative "${alternativeId}" already exists on track "${trackId}"`;
+    }
+    if (!resolveEligibleCreateTarget(action)) {
+        return `Track "${trackId}" alternatives are invalid`;
+    }
+    return null;
+}
+
 export const handleCreateTrackAlternative = createHandler<'createTrackAlternative'>({
+    canReportConflict: true,
+    validate: (action) => resolveEligibleCreateTarget(action) !== null,
+    validationRefusalReason: findCreateRefusal,
+    compensationRefusalReason: findCreateRefusal,
+    canReapplyAfterDivergence: (action) =>
+        typeof action.payload.expectedActiveAlternativeId === 'string' &&
+        action.payload.expectedActiveAlternativeId.length > 0 &&
+        typeof action.payload.alternativeId === 'string' &&
+        action.payload.alternativeId.length > 0,
     execute: (action) => {
-        const { trackId, name, duplicateActive } = action.payload;
-        if (typeof name !== 'string' || typeof duplicateActive !== 'boolean') {
-            return toHandlerExecutionResult(false);
+        const guarded = action.payload.expectedActiveAlternativeId !== undefined;
+        const refuse = () => (guarded ? ({ status: 'conflict' } as const) : toHandlerExecutionResult(false));
+        const target = resolveEligibleCreateTarget(action);
+        if (!target) {
+            return refuse();
         }
-
-        const resolution = resolveEligibleClipWriteTarget({ trackId });
-        if (resolution.status !== 'eligible') {
-            return toHandlerExecutionResult(false);
-        }
-
-        const state = getTrackStoreState();
-        if (!state) {
-            return toHandlerExecutionResult(false);
-        }
-
-        const targetTrack = state.tracks.find((track) => track.id === resolution.trackId);
-        if (
-            !targetTrack ||
-            !Array.isArray(targetTrack.clips) ||
-            !isValidAlternativeCollection(targetTrack.alternatives) ||
-            typeof targetTrack.activeAlternativeId !== 'string' ||
-            targetTrack.activeAlternativeId.length === 0
-        ) {
-            return toHandlerExecutionResult(false);
-        }
-
-        const activeAlternatives = targetTrack.alternatives.filter(
-            (alternative) => alternative.id === targetTrack.activeAlternativeId
-        );
-        if (activeAlternatives.length !== 1) {
-            return toHandlerExecutionResult(false);
-        }
+        const { state, targetTrack } = target;
+        const { name, duplicateActive } = action.payload;
 
         const newAltId = ensureAlternativeId(action);
         if (targetTrack.alternatives.some((alternative) => alternative.id === newAltId)) {
-            return toHandlerExecutionResult(false);
+            return refuse();
         }
 
         let newClips: Clip[] = [];
@@ -132,17 +202,32 @@ export const handleCreateTrackAlternative = createHandler<'createTrackAlternativ
         const prevActiveId = getTrackStoreState()?.tracks.find(
             (track) => track.id === action.payload.trackId
         )?.activeAlternativeId;
-        if (typeof prevActiveId !== 'string' || prevActiveId.length === 0) {
+        if (
+            typeof prevActiveId !== 'string' ||
+            prevActiveId.length === 0 ||
+            typeof action.payload.name !== 'string' ||
+            typeof action.payload.duplicateActive !== 'boolean'
+        ) {
             return { label: 'Create Alternative', inverseAction: null };
         }
+        const newAltId = ensureAlternativeId(action);
         return {
             label: 'Create Alternative',
             inverseAction: {
                 type: 'deleteTrackAlternative',
                 payload: {
                     trackId: action.payload.trackId,
-                    alternativeId: ensureAlternativeId(action),
+                    alternativeId: newAltId,
                     fallbackAlternativeId: prevActiveId,
+                    expectedActiveAlternativeId: newAltId,
+                },
+            },
+            redoAction: {
+                type: 'createTrackAlternative',
+                payload: {
+                    ...action.payload,
+                    alternativeId: newAltId,
+                    expectedActiveAlternativeId: prevActiveId,
                 },
             },
         };

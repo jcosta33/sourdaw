@@ -50,7 +50,7 @@ vi.mock('../../agentErrorAndSaga', () => ({
     normalizeAgentFailure: mocks.normalizeFailure,
 }));
 
-vi.mock('../../agentReference/createStemImportConfirmationResourceLease', () => ({
+vi.mock('../../stemImport/createStemImportConfirmationResourceLease', () => ({
     createStemImportConfirmationResourceLease: mocks.createResourceLease,
 }));
 

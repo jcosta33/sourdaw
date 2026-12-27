@@ -91,7 +91,7 @@ test('piano-roll notes keep the active option and selection summary in view when
     await expect.poll(async () => (await measureActiveOption(listbox)).clippedPixels).toBeLessThanOrEqual(1);
 
     const initial = await measureActiveOption(listbox);
-    await page.setViewportSize({ width: 980, height: 580 });
+    await page.setViewportSize({ width: 980, height: 544 });
     await expect.poll(async () => (await measureActiveOption(listbox)).height).toBeLessThan(initial.height);
     await expect(listbox).toBeFocused();
     await expect(listbox).toHaveAttribute('aria-activedescendant', lastId);

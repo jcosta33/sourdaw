@@ -7,6 +7,7 @@ vi.mock('../../../useCases/midiNoteTransforms/getMidiClipNotesSnapshot', () => (
     getMidiClipNotesSnapshot: vi.fn(),
 }));
 
+import { midiStore } from '../../../stores/midiStore';
 import { getMidiClipNotesSnapshot } from '../../../useCases/midiNoteTransforms/getMidiClipNotesSnapshot';
 import { prepareMidiNoteTransformUndo } from '../prepareMidiNoteTransformUndo';
 
@@ -137,5 +138,55 @@ describe('prepareMidiNoteTransformUndo — with changes', () => {
         });
 
         expect(result).toEqual({ description: { label: 'Quantize' }, isNoop: false });
+    });
+});
+
+describe('prepareMidiNoteTransformUndo — HandlerNoopContext vs batch prefix context', () => {
+    it('projects prefix notes when context carries actions and actionIndex', () => {
+        const liveNotes = [makeNote({ velocity: 40 })];
+        midiStore.set({
+            notesByClipId: { [CLIP_ID]: liveNotes },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        mockedSnapshot.mockReturnValue(liveNotes);
+
+        const result = prepareMidiNoteTransformUndo({
+            clipId: CLIP_ID,
+            label: 'Set velocity 127',
+            transform: (notes) => notes.map((note) => ({ ...note, velocity: 127 })),
+            context: {
+                replaysRecordedHistory: true,
+                actions: [{ type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 127 } }],
+                actionIndex: 1,
+            },
+        });
+
+        expect(result).toEqual({ description: { label: 'Set velocity 127' }, isNoop: true });
+        expect(mockedSnapshot).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        { name: 'empty object context', context: {} },
+        { name: 'replay-only context', context: { replaysRecordedHistory: true } },
+    ])('reads the live snapshot when passed $name without actions/actionIndex', ({ context }) => {
+        const liveNotes = [makeNote({ velocity: 40 })];
+        midiStore.set({
+            notesByClipId: { [CLIP_ID]: liveNotes },
+            ccByClipId: {},
+            pitchBendByClipId: {},
+        });
+        mockedSnapshot.mockReturnValue(liveNotes);
+
+        const result = prepareMidiNoteTransformUndo({
+            clipId: CLIP_ID,
+            label: 'Set velocity 127',
+            transform: (notes) => notes.map((note) => ({ ...note, velocity: 127 })),
+            context,
+        });
+
+        expect(result.isNoop).toBe(false);
+        expect(result.description.inverseAction?.type).toBe('restoreMidiClipNotes');
+        expect(mockedSnapshot).toHaveBeenCalledOnce();
     });
 });

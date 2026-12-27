@@ -61,6 +61,68 @@ describe('groove template lifecycle', () => {
         expect(handleAssignGrooveTemplate.isNoop?.(action)).toBe(true);
     });
 
+    it('returns no-write without mutating store or revision when assigning Straight to an unassigned clip or Straight clip at another amount', () => {
+        const beforeUnassigned = grooveTemplateStore.value;
+        const revisionBefore = grooveTemplateProjectRevisionStore.value;
+        const unassignedInput = {
+            consumerType: 'clip' as const,
+            consumerId: 'clip-unassigned',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 0.5,
+        };
+
+        expect(assignGrooveTemplate(unassignedInput)).toEqual({
+            ok: true,
+            status: 'no-write',
+            assignment: unassignedInput,
+        });
+        expect(grooveTemplateStore.value).toBe(beforeUnassigned);
+        expect(grooveTemplateProjectRevisionStore.value).toBe(revisionBefore);
+
+        const existingAssignment = {
+            consumerType: 'clip' as const,
+            consumerId: 'clip-existing-straight',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 1,
+        };
+        grooveTemplateStore.set({
+            ...beforeUnassigned!,
+            assignments: [existingAssignment],
+        });
+        const afterSeed = grooveTemplateStore.value;
+        const revisionAfterSeed = grooveTemplateProjectRevisionStore.value;
+
+        expect(
+            assignGrooveTemplate({
+                consumerType: 'clip',
+                consumerId: 'clip-existing-straight',
+                templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+                amount: 0.5,
+            })
+        ).toEqual({
+            ok: true,
+            status: 'no-write',
+            assignment: existingAssignment,
+        });
+        expect(grooveTemplateStore.value).toBe(afterSeed);
+        expect(grooveTemplateProjectRevisionStore.value).toBe(revisionAfterSeed);
+    });
+
+    it('writes Straight when assigning to an unassigned non-clip consumer', () => {
+        const yeastInput = {
+            consumerType: 'yeast-processor' as const,
+            consumerId: 'yeast-1',
+            templateId: STRAIGHT_GROOVE_TEMPLATE_ID,
+            amount: 0.5,
+        };
+
+        expect(assignGrooveTemplate(yeastInput)).toEqual({
+            ok: true,
+            status: 'written',
+            assignment: yeastInput,
+        });
+    });
+
     it('treats an identical legacy apply action as no command change', () => {
         const action = {
             type: 'applyGroove' as const,
@@ -197,7 +259,17 @@ describe('groove template lifecycle', () => {
         expect(handleCreateGrooveTemplate.undoable).toBe(true);
         expect(createDescription.inverseAction).toEqual({
             type: 'deleteGrooveTemplate',
-            payload: { templateId: 'handler-groove' },
+            payload: {
+                templateId: 'handler-groove',
+                expectedTemplate: {
+                    id: 'handler-groove',
+                    name: 'Handler groove',
+                    schemaVersion: 1,
+                    subdivision: '1/16',
+                    slots: [{ index: 1, timingOffset: 0.1, dynamicsOffset: 0 }],
+                    provenance: { type: 'user', sourceId: 'handler' },
+                },
+            },
         });
         void handleCreateGrooveTemplate.execute(createAction);
 
@@ -254,9 +326,10 @@ describe('groove template lifecycle', () => {
         if (inverse?.type !== 'restoreGrooveTemplateName') {
             throw new Error('Expected guarded rename inverse');
         }
-        expect(() => handleRestoreGrooveTemplateName.execute(inverse)).toThrow(
-            'Cannot restore groove template name: current value diverged from the action result'
-        );
+        expect(handleRestoreGrooveTemplateName.execute(inverse)).toEqual({
+            status: 'conflict',
+            reason: 'Cannot restore groove template name: current value diverged from the action result',
+        });
         expect(
             grooveTemplateStore.value?.templates.find((template) => template.id === 'collaborative-rename')?.name
         ).toBe('Collaborator rename');
@@ -276,7 +349,17 @@ describe('groove template lifecycle', () => {
 
         expect(handleCreateGrooveTemplate.describe(action).inverseAction).toEqual({
             type: 'deleteGrooveTemplate',
-            payload: { templateId: 'canonical-id' },
+            payload: {
+                templateId: 'canonical-id',
+                expectedTemplate: {
+                    id: 'canonical-id',
+                    name: 'Canonical ID',
+                    schemaVersion: 1,
+                    subdivision: '1/16',
+                    slots: [],
+                    provenance: { type: 'user', sourceId: 'canonical-id' },
+                },
+            },
         });
         void handleCreateGrooveTemplate.execute(action);
         expect(grooveTemplateStore.value?.templates).toContainEqual(expect.objectContaining({ id: 'canonical-id' }));

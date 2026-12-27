@@ -1,4 +1,4 @@
-import { type ReactElement } from 'react';
+import { type ReactElement, useState } from 'react';
 
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
@@ -84,5 +84,46 @@ describe('UnisonSection', () => {
         // Exercises the default-param branch (Knob = RotaryKnob).
         const { container } = render(<UnisonSection {...props} />);
         expect(container.firstChild).toBeTruthy();
+    });
+});
+
+describe('UnisonSection with the real knob', () => {
+    function ControlledUnison({ initialVoices }: { initialVoices: number }): ReactElement {
+        const [voices, setVoices] = useState(initialVoices);
+        return (
+            <UnisonSection
+                voices={voices}
+                detune={23.6}
+                spread={0.555}
+                onVoicesChange={setVoices}
+                onDetuneChange={vi.fn()}
+                onSpreadChange={vi.fn()}
+            />
+        );
+    }
+
+    it('shows the effective fractional voice count and steps from it', () => {
+        render(<ControlledUnison initialVoices={3.655078125} />);
+        const voices = screen.getByRole('slider', { name: 'Voices' });
+        expect(voices).toHaveAttribute('aria-valuenow', '3');
+        expect(screen.getByText('3')).toBeInTheDocument();
+        expect(screen.getByText('24ct')).toBeInTheDocument();
+        expect(screen.getByText('56%')).toBeInTheDocument();
+        fireEvent.keyDown(voices, { key: 'ArrowRight' });
+        expect(voices).toHaveAttribute('aria-valuenow', '4');
+        expect(screen.getByText('4')).toBeInTheDocument();
+        fireEvent.keyDown(voices, { key: 'ArrowLeft' });
+        expect(voices).toHaveAttribute('aria-valuenow', '3');
+        expect(screen.getByText('3')).toBeInTheDocument();
+    });
+
+    it.each([
+        { raw: 3.99999999, effective: '4' },
+        { raw: 0.5, effective: '1' },
+        { raw: 16.9, effective: '16' },
+    ])('shows $effective voices for the raw value $raw', ({ raw, effective }) => {
+        render(<ControlledUnison initialVoices={raw} />);
+        expect(screen.getByRole('slider', { name: 'Voices' })).toHaveAttribute('aria-valuenow', effective);
+        expect(screen.getByText(effective)).toBeInTheDocument();
     });
 });

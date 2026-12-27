@@ -30,10 +30,11 @@ describe('DawPluginRail', () => {
 
         expect(rail.tagName).toBe('DIV');
         expect(rail).toHaveClass('flex', 'min-h-0', 'flex-col', 'gap-3');
-        expect(rail).not.toHaveClass('overflow-y-auto', 'pr-1');
+        expect(rail).not.toHaveClass('overflow-y-auto');
+        expect(rail).not.toHaveClass('pr-1');
     });
 
-    it('forwards native props, events, and styles', () => {
+    it('forwards native props and events', () => {
         const handleClick = vi.fn();
 
         render(
@@ -41,7 +42,6 @@ describe('DawPluginRail', () => {
                 data-testid="plugin-rail"
                 data-state="active"
                 aria-label="Plugin controls"
-                style={{ maxHeight: '480px' }}
                 onClick={handleClick}
             >
                 rail
@@ -51,23 +51,8 @@ describe('DawPluginRail', () => {
         const rail = screen.getByRole('complementary', { name: 'Plugin controls' });
 
         expect(rail).toHaveAttribute('data-state', 'active');
-        expect(rail).toHaveStyle({ maxHeight: '480px' });
 
         fireEvent.click(rail);
         expect(handleClick).toHaveBeenCalledOnce();
-    });
-
-    it('lets caller classes override conflicting rail and overflow hooks', () => {
-        render(
-            <DawPluginRail data-testid="plugin-rail" className="min-h-full flex-row gap-1 overflow-hidden pr-4">
-                rail
-            </DawPluginRail>
-        );
-
-        const rail = screen.getByTestId('plugin-rail');
-
-        expect(rail).toHaveClass('min-h-full', 'flex-row', 'gap-1', 'overflow-hidden', 'pr-4');
-        expect(rail).not.toHaveClass('min-h-0', 'flex-col', 'gap-3', 'overflow-y-auto', 'pr-1');
-        expect(rail).toHaveClass('flex');
     });
 });

@@ -4,6 +4,8 @@ import {
     stopAppTree,
     stopLaunchedApp,
     treeDependencies,
+    type KnownProcesses,
+    type LaunchState,
     type ListSpawn,
     type TreeDependencies,
     type TreeStop,
@@ -112,18 +114,16 @@ function attemptHold(hold: () => DeviceRestore): DeviceRestore {
     }
 }
 
-export type EmergencyState = {
+/** `launchStarted` is set just before the launch, so a pid that was never learned counts as unconfirmed. */
+export type EmergencyState = LaunchState & {
     snapshot: DeviceSnapshot;
-    appPid: number | null;
-    /** Set just before the launch starts, so a pid that was never learned counts as unconfirmed. */
-    launchStarted: boolean;
     lock: HeldLock | null;
 };
 
 export type EmergencyOutcome = { reason: string; tree: TreeStop | null; settled: OutputSettlement };
 
 export type EmergencyDependencies = {
-    stopTree: (root: number, timeoutMs: number) => TreeStop;
+    stopTree: (root: number, timeoutMs: number, known: KnownProcesses) => TreeStop;
     restore: (snapshot: DeviceSnapshot, log: (line: string) => void) => DeviceRestore;
     hold: () => DeviceRestore;
     exit: (code: number) => void;
@@ -188,7 +188,8 @@ export type EmergencySeams = {
 export function emergencyDefaults(seams: EmergencySeams = {}): EmergencyDependencies {
     const set = seams.setOutput;
     return {
-        stopTree: (root, timeoutMs) => stopAppTree(root, emergencyTreeDependencies(seams.spawn, seams.tree), timeoutMs),
+        stopTree: (root, timeoutMs, known) =>
+            stopAppTree(root, emergencyTreeDependencies(seams.spawn, seams.tree), timeoutMs, known),
         restore: (snapshot, log) => restoreOutput(snapshot, { log, timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
         hold: () => holdOnBlackHole({ timeoutMs: EMERGENCY_SWITCH_TIMEOUT_MS, set }),
         exit: (code) => process.exit(code),
@@ -226,7 +227,7 @@ export function installEmergencyHandlers(
         }
         progress.started = true;
         deps.log(`Emergency cleanup (${reason}).`);
-        const tree = stopLaunchedApp(state, (root) => deps.stopTree(root, EMERGENCY_TREE_STOP_MS));
+        const tree = stopLaunchedApp(state, (root, known) => deps.stopTree(root, EMERGENCY_TREE_STOP_MS, known));
         const settled = settleOutput(
             state.snapshot,
             tree,

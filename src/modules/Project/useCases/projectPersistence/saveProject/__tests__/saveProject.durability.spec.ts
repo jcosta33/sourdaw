@@ -27,7 +27,7 @@ const mocks = vi.hoisted(() => ({
     persistCrdtProject: vi.fn<() => Promise<void>>(),
     captureProjectRevision: vi.fn<() => string>(),
     flushAutomergeStorageWrites: vi.fn<() => void>(),
-    addToRecentProjects: vi.fn<(name: string, key: string) => void>(),
+    addToRecentProjects: vi.fn<(name: string, key: string, projectId?: string) => void>(),
     buildProjectData: vi.fn<
         () => Promise<{
             data: unknown;
@@ -171,7 +171,14 @@ describe('saveProject durability', () => {
         mocks.flushAutomergeStorageWrites.mockImplementation(() => undefined);
         mocks.captureExternalPluginStates.mockResolvedValue({ rejectedPlugins: [] });
         mocks.buildProjectData.mockResolvedValue({
-            data: { version: 1, meta: { name: 'My Song', updatedAt: 1700000000000 } },
+            data: {
+                version: 1,
+                meta: {
+                    name: 'My Song',
+                    projectId: '11111111-2222-4333-8444-555555555555',
+                    updatedAt: 1700000000000,
+                },
+            },
             requiredAudioBufferIds: [],
             snapshotRevision: 'saved-revision',
         });
@@ -501,9 +508,20 @@ describe('saveProject durability', () => {
 
         await expect(saveProject()).resolves.toBe(true);
 
-        expect(mocks.addToRecentProjects).toHaveBeenCalledWith('My Song', RECENT_KEY);
+        expect(mocks.addToRecentProjects).toHaveBeenCalledWith(
+            'My Song',
+            RECENT_KEY,
+            '11111111-2222-4333-8444-555555555555'
+        );
         expect(controls.values.get(RECENT_KEY)).toBe(
-            JSON.stringify({ version: 1, meta: { name: 'My Song', updatedAt: 1700000000000 } })
+            JSON.stringify({
+                version: 1,
+                meta: {
+                    name: 'My Song',
+                    projectId: '11111111-2222-4333-8444-555555555555',
+                    updatedAt: 1700000000000,
+                },
+            })
         );
         expect(localStorage.getItem(RECENT_KEY)).toBeNull();
     });

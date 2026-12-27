@@ -15,13 +15,6 @@ import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import { logger } from '#/infra/logger/appLogger';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import {
-    addClip,
-    addTrack,
-    getArrangementHandlers,
-    renameTrack,
-    setArrangementEventBus,
-} from '#/modules/Arrangement/useCases';
-import {
     cacheAudioBuffer,
     configureDurableAudioBufferOwnership,
     createAudioEngine,
@@ -44,7 +37,12 @@ import { getWorkspaceHandlers } from '#/modules/WorkspaceShell/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 import { isRecord } from '#/utils/structuralEquality';
 
-import { trackStore } from '../../../stores';
+import { trackStore } from '../../../stores/trackStore';
+import { addTrack } from '../../addTrack';
+import { setArrangementEventBus } from '../../arrangementEventBus';
+import { addClip } from '../../clip/addClip';
+import { getArrangementHandlers } from '../../getArrangementHandlers';
+import { renameTrack } from '../../renameTrack';
 import { renderTrackOffline } from '../renderOffline';
 
 vi.mock('../renderOffline', () => ({ renderTrackOffline: vi.fn() }));
@@ -382,12 +380,15 @@ describe('a save whose preparation overlaps a freeze that is reporting progress'
             const saving = saveProject();
             await held.requested;
             reportProgress?.(0.5);
+            const retry = holdNextNativePreparation();
             renameTrack(TRACK_ID, 'Renamed during the freeze');
             held.release();
+            await retry.requested;
+            retry.release();
 
             expect(await saving).toBe(true);
             // The rename is not progress: the first preparation goes stale and the retry saves the edit.
-            expect(saveProjectRejectionMessages(loggerError).length).toBeGreaterThan(0);
+            expect(saveProjectRejectionMessages(loggerError)).toEqual([]);
             expect(notifications.filter((note) => note.level === 'error')).toEqual([]);
 
             const snapshotKey = getProjectSnapshotKey(CREATED_AT);

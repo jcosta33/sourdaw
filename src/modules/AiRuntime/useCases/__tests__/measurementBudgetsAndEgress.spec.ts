@@ -76,9 +76,7 @@ import {
 } from '../../repositories/providerAdapterRegistry';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { chatStore } from '../../stores/chatStore';
-import { tryCompoundFastPath, tryParameterizedPath, tryPresetMatch } from '../../transformers/promptParser/parsing';
-import { type ToolCallResult } from '../../transformers/toolCallParser';
-import { admitCreativeInterpretation } from '../admitCreativeInterpretation';
+import { tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
@@ -91,7 +89,6 @@ import { generateToolPlanningOutcome, type ProviderAttemptAdmission } from '../l
 import { mixHealthAnalysis } from '../mixHealthAnalysis';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { planPromptActions } from '../planPromptActions';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { sendChatMessage } from '../sendChatMessage';
 import { buildVibeBatchCorrectionMessage } from '../vibeRun/buildVibeBatchCorrectionMessage';
 import { VIBE_BATCH_VALUE_TOOLS, type VibeBatchValueRequest } from '../vibeRun/buildVibeBatchValueRequest';
@@ -182,8 +179,6 @@ vi.mock('../../repositories/cloudLlm/getCloudProviderInfo', () => ({
 vi.mock('../../transformers/promptParser/parsing', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../../transformers/promptParser/parsing')>()),
     tryPresetMatch: vi.fn(),
-    tryParameterizedPath: vi.fn(),
-    tryCompoundFastPath: vi.fn(),
 }));
 
 // An Explain row picks the hosted dialect the request builders see; with none picked the real session answers.
@@ -314,52 +309,8 @@ function renderUntilAborted(request: SubgraphRequest): Promise<AudioBuffer> {
     });
 }
 
-function interpretationCall(revision: string): ToolCallResult {
-    const catalog = prepareCreativeInterpretationCatalog({
-        prompt: PROMPT,
-        context: getProjectContext(),
-        projectRevision: revision,
-    });
-    const drums = catalog.targets.find((target) => target.objectIds.includes('drums'));
-    const processing = catalog.dimensions.find((dimension) => dimension.dimension === 'processing');
-    const deviceSlot = catalog.creationSlots.find((slot) => slot.objectType === 'device');
-    if (drums === undefined || processing === undefined || deviceSlot === undefined) {
-        throw new Error('Expected the creative catalog to offer the drums track, its processing and a device.');
-    }
-    return {
-        id: 'interpretation-1',
-        name: 'selectCreativeInterpretation',
-        arguments: {
-            catalogId: catalog.catalogId,
-            modeId: 'edit',
-            targetCandidateIds: [drums.candidateId],
-            editDimensionCandidateIds: catalog.dimensions
-                .filter(({ dimension }) => dimension === 'processing' || dimension === 'arrangement')
-                .map(({ candidateId }) => candidateId),
-            constraintCandidateIds: [],
-            creationSlotIds: catalog.creationSlots
-                .filter((slot) => slot.objectType === 'device' || slot.objectType === 'track')
-                .map((slot) => slot.candidateId),
-            uncertainty: 'none',
-        },
-    };
-}
-
-function previewDependencies(revision: string) {
-    const admission = admitCreativeInterpretation({
-        catalog: prepareCreativeInterpretationCatalog({
-            prompt: PROMPT,
-            context: getProjectContext(),
-            projectRevision: revision,
-        }),
-        call: interpretationCall(revision),
-        projectRevision: revision,
-    });
-    if (admission.status !== 'admitted') {
-        throw new Error(`Expected the drums interpretation to be admitted: ${admission.reason}`);
-    }
-    const { authority } = admission;
-    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => authority };
+function previewDependencies(_revision?: string) {
+    return { context: getProjectContext(), prompt: PROMPT, runId: RUN_ID, readCreativeAuthority: () => undefined };
 }
 
 type MeasureOptions = {
@@ -491,8 +442,6 @@ beforeEach(() => {
     vi.mocked(projectRevisionMatchesLiveIgnoringSaveWrites).mockReset();
     vi.mocked(generateToolPlanningOutcome).mockReset();
     vi.mocked(tryPresetMatch).mockReturnValue([]);
-    vi.mocked(tryParameterizedPath).mockReturnValue([]);
-    vi.mocked(tryCompoundFastPath).mockReturnValue(null);
     backend.chain.value = [];
     backend.getCloudProviderInfo.mockReset();
     backend.generateCloudToolCalls.mockReset();

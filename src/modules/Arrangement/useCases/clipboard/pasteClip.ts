@@ -1,6 +1,7 @@
 import { cloneClipAutomationLanes, shiftClipAutomation } from '#/modules/Automation/useCases';
 import { restoreMidiClipData, setNotesForClip } from '#/modules/MIDI/useCases';
 import { playheadPositionRef, transportStore } from '#/modules/Transport/stores';
+import { copyPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { type MidiCC, type MidiNote, type MidiPitchBend } from '../../models/MidiNoteViewTypes';
@@ -13,6 +14,20 @@ import { addClip } from '../clip/addClip';
 import { isClipDropCompatible } from '../clip/isClipDropCompatible';
 import { relocateAudioSourceTimeFields } from '../clip/relocateAudioSourceTimeFields';
 import { removeClip } from '../clip/removeClip';
+
+function captureSkipMicroFadeFields(
+    clip: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean } & PartialClipFadeEndpoints
+) {
+    const fields: { skipMicroFadeIn?: boolean; skipMicroFadeOut?: boolean } & PartialClipFadeEndpoints = {};
+    if (clip.skipMicroFadeIn === true) {
+        fields.skipMicroFadeIn = true;
+    }
+    if (clip.skipMicroFadeOut === true) {
+        fields.skipMicroFadeOut = true;
+    }
+    copyPartialFadeEndpoints(clip, fields);
+    return fields;
+}
 
 export function pasteClip(): boolean {
     const clipClipboard = clipboardStore.value?.clipClipboard ?? [];
@@ -123,7 +138,7 @@ export function pasteClip(): boolean {
             // Apart from identity and position a pasted clip equals its
             // source, same carry-over list as `duplicateClipCore`: only the
             // id, target track, span and name differ.
-            const newClip = addClip({
+            const addInput: Parameters<typeof addClip>[0] = {
                 trackId: targetTrackId,
                 startBeat,
                 endBeat,
@@ -149,7 +164,9 @@ export function pasteClip(): boolean {
                 ...shiftLoopOriginEntry(entry.clip, offset),
                 ...relocateAudioSourceTimeFields(entry.clip, offset),
                 followAction: entry.clip.followAction,
-            });
+                ...captureSkipMicroFadeFields(entry.clip),
+            };
+            const newClip = addClip(addInput);
 
             if (!newClip) {
                 pasteCompleted = false;

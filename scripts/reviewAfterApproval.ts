@@ -210,12 +210,7 @@ export async function coordinateAfterApproval(input: {
         primaryRoot,
         number,
         (boundary) => {
-            const lockedPort = dependencies.reviewPort(
-                session,
-                primaryRoot,
-                boundary.markRemoteMutationAttempt,
-                boundary.markDefinitiveNoMutationHttpStatus
-            );
+            const lockedPort = dependencies.reviewPort(session, primaryRoot, boundary.markRemoteMutationAttempt);
             const lockedDigest = readAfterApprovalDigest(number, head, approvalId, lockedPort);
             if (lockedPort.pullRequest(number).head !== head || lockedDigest !== digest) {
                 fail('after-approval input changed before acquiring the publication fence');

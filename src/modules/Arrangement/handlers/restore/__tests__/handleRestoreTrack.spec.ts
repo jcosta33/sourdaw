@@ -107,7 +107,12 @@ vi.mock(
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     getTrackStrip: mocks.getTrackStrip,
+    hostsPadOutputs: vi.fn(() => false),
     rearmCommittedTrackInputMonitoring: mocks.rearmCommittedTrackInputMonitoring,
+    setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
+    setTrackMute: vi.fn(),
+    setTrackSoloGate: vi.fn(),
 }));
 
 vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
@@ -115,11 +120,13 @@ vi.mock('../../../useCases/refreshToasterPadBindings', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isExactAutomationLaneSnapshots: vi.fn(),
     restoreAutomationLanes: mocks.restoreAutomationLanes,
     restoreTrackModulationReferences: mocks.restoreTrackModulationReferences,
 }));
 
 vi.mock('#/modules/MIDI/useCases', () => ({
+    decodeMidiClipDataSnapshots: vi.fn(),
     replaceFrozenMidiTakeRow: vi.fn(),
     restoreMidiClipData: mocks.restoreMidiClipData,
 }));
@@ -311,7 +318,9 @@ describe('handleRestoreTrack', () => {
         // Each captured lane goes through the shared insert, which owns the
         // one-lane-per-track merge — never a blind append (#4527).
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.restoreTrackModulationReferences).toHaveBeenCalledWith({
             ownedModulators: action.payload.ownedModulatorSnapshots,
             incomingMappings: action.payload.incomingModulationMappingSnapshots,
@@ -984,7 +993,9 @@ describe('handleRestoreTrack', () => {
         // The handler delegates every snapshot; the absent-store guard lives in
         // `insertTakeLane`, so no write reaches the store.
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(1);
-        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0);
+        expect(mocks.insertTakeLane).toHaveBeenCalledWith(action.payload.takeLaneSnapshots[0], 0, {
+            preserveCliplessTakes: true,
+        });
         expect(mocks.setTakeLaneStore).not.toHaveBeenCalled();
     });
 
@@ -1004,8 +1015,12 @@ describe('handleRestoreTrack', () => {
             throw new Error('expected a written result');
         }
         expect(mocks.insertTakeLane).toHaveBeenCalledTimes(2);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0);
-        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1);
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(1, takeLane('lane-a', 'track-1'), 0, {
+            preserveCliplessTakes: true,
+        });
+        expect(mocks.insertTakeLane).toHaveBeenNthCalledWith(2, takeLane('lane-b', 'track-1'), 1, {
+            preserveCliplessTakes: true,
+        });
     });
 
     describe('a captured track row', () => {

@@ -339,6 +339,7 @@ describe('the native engine playhead feed', () => {
 
         expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
             positionSeconds: 3.25,
+            loopWraps: 0,
         });
         nativeLiveMidiWriter.pendingRearm = false;
     });

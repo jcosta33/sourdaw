@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { scheduleDrumVoice } from '../drumSynthVoices';
 import { scheduleBuiltinSynthNote } from '../scheduleBuiltinSynthNote';
+import { scheduleBuiltinSynthNoteOffline } from '../scheduleBuiltinSynthNoteOffline';
 
 type ParamEvent = { method: string; value: number; time: number; param?: string };
 
@@ -739,5 +740,162 @@ describe('scheduleBuiltinSynthNote noise layer', () => {
 
         expect(maracas).toHaveLength(synthNoise.length);
         expect(synthNoise).not.toEqual(Array.from(maracas));
+    });
+});
+
+describe('scheduleBuiltinSynthNote — node teardown on source end', () => {
+    type TrackedNode = {
+        connected: boolean;
+        disconnect: () => void;
+        connect: (destination: unknown) => unknown;
+    };
+
+    type TrackedSource = TrackedNode & {
+        start: () => void;
+        stop: () => void;
+        onended: null | (() => void);
+    };
+
+    function makeTrackedContext() {
+        const events: ParamEvent[] = [];
+        const nodes: TrackedNode[] = [];
+        const sources: TrackedSource[] = [];
+
+        function makeNode(): TrackedNode {
+            const node: TrackedNode = {
+                connected: true,
+                disconnect: () => {
+                    node.connected = false;
+                },
+                connect: (dest: unknown) => dest,
+            };
+            nodes.push(node);
+            return node;
+        }
+
+        function makeSource(): TrackedSource {
+            const source = makeNode() as TrackedSource;
+            source.start = () => {};
+            source.stop = () => {};
+            source.onended = null;
+            sources.push(source);
+            return source;
+        }
+
+        class FakeStereoPannerNode {
+            connected = true;
+            disconnect = () => {
+                this.connected = false;
+            };
+            connect = (dest: unknown) => dest;
+            constructor() {
+                nodes.push(this);
+            }
+        }
+        vi.stubGlobal('StereoPannerNode', FakeStereoPannerNode);
+
+        const ctx = {
+            sampleRate: 48000,
+            currentTime: 0,
+            createGain: () => Object.assign(makeNode(), { gain: makeParam(events, 'gain') }),
+            createOscillator: () =>
+                Object.assign(makeSource(), {
+                    type: 'sawtooth',
+                    frequency: makeParam(events),
+                    detune: makeParam(events),
+                }),
+            createBiquadFilter: () =>
+                Object.assign(makeNode(), {
+                    type: 'lowpass',
+                    frequency: makeParam(events, 'filterFrequency'),
+                    Q: makeParam(events),
+                }),
+            createBufferSource: () => Object.assign(makeSource(), { buffer: null }),
+            createBuffer: (_channels: number, length: number) => {
+                const data = new Float32Array(length);
+                return { getChannelData: () => data };
+            },
+        } as unknown as BaseAudioContext;
+
+        return { ctx, nodes, sources };
+    }
+
+    const layeredParams = {
+        ...baseBuiltinSynthParams,
+        osc2Mix: 0.5,
+        stereoSpread: 0.5,
+        subOscLevel: 0.2,
+        vibratoRate: 5,
+        vibratoDepth: 15,
+    };
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it('disconnects every created node when osc1 ends on a live context', () => {
+        const { ctx, nodes, sources } = makeTrackedContext();
+
+        const osc1 = scheduleBuiltinSynthNote({
+            ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(nodes.length).toBeGreaterThan(0);
+        expect(sources.length).toBeGreaterThan(0);
+        expect(osc1.onended).not.toBeNull();
+
+        osc1.onended?.(new Event('ended'));
+
+        const stillConnected = nodes.filter((node) => node.connected);
+        expect(stillConnected).toEqual([]);
+    });
+
+    it('attaches no onended handler on OfflineAudioContext for direct and offline scheduling', () => {
+        class FakeOfflineAudioContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineAudioContext);
+
+        const direct = makeTrackedContext();
+        Object.setPrototypeOf(direct.ctx, OfflineAudioContext.prototype);
+
+        const osc1 = scheduleBuiltinSynthNote({
+            ctx: direct.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(direct.nodes.length).toBeGreaterThan(0);
+        expect(direct.sources.length).toBeGreaterThan(0);
+        expect(osc1.onended).toBeNull();
+        expect(direct.sources.every((source) => source.onended === null)).toBe(true);
+
+        const offline = makeTrackedContext();
+        Object.setPrototypeOf(offline.ctx, OfflineAudioContext.prototype);
+
+        scheduleBuiltinSynthNoteOffline({
+            ctx: offline.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 100,
+            params: layeredParams,
+            clipGain: 1,
+        });
+
+        expect(offline.nodes.length).toBeGreaterThan(0);
+        expect(offline.sources.length).toBeGreaterThan(0);
+        expect(offline.sources.every((source) => source.onended === null)).toBe(true);
     });
 });

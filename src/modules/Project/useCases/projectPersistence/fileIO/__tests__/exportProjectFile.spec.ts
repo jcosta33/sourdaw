@@ -1,14 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { logger } from '#/infra/logger/appLogger';
-import { exportCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
+import { captureCachedAudioBuffersForExport } from '#/modules/AudioEngine/useCases';
 import { captureProjectOriginalMedia } from '#/modules/Collaboration/useCases';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { CANONICAL_PROJECT_ID_VERSION, type ProjectData } from '../../../../models/ProjectData';
+import { captureWrittenPortableBundle } from '../../../../__tests__/portableBundleTestHelper';
+import { CANONICAL_PROJECT_ID_VERSION } from '../../../../models/ProjectData';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { downloadProjectFile } from '../../../../repositories/project/downloadProjectFile';
+import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
 import { pluginStateEditCount } from '../../saveProject/pluginStateEditCount';
 import { cvGateProjection } from '../cvGateProjection';
 import { exportProjectFile } from '../exportProjectFile';
@@ -16,7 +18,6 @@ import { midiLearnProjection } from '../midiLearnProjection';
 
 import type { Track } from '#/modules/Arrangement/stores';
 import type { DownloadProjectFileOutcome } from '../../../../repositories/project/downloadProjectFile';
-import type { ProjectDataWithOriginalMedia } from '../projectOriginalMediaArchive';
 
 const captureExternalPluginStatesMock = vi.hoisted(() =>
     vi.fn<() => Promise<{ readonly rejectedPlugins: readonly string[] }>>(() =>
@@ -24,6 +25,7 @@ const captureExternalPluginStatesMock = vi.hoisted(() =>
     )
 );
 const agentProjectRepairStateStoreMock = vi.hoisted((): { value: unknown } => ({ value: null }));
+const projectLoading = vi.hoisted(() => ({ value: false }));
 const trackStoreMock = vi.hoisted((): { value: { tracks: Track[] } } => ({ value: { tracks: [] } }));
 
 vi.mock('../../../../repositories/project/downloadProjectFile', () => ({
@@ -50,9 +52,11 @@ vi.mock('#/modules/Collaboration/useCases', () => ({
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureProjectRevision: vi.fn(() => 'export-revision'),
+    exportRootCrdtDocument: vi.fn(() => new Uint8Array([0x85, 0x6f, 0x4a, 0x83, 1, 2])),
 }));
 vi.mock('#/modules/Routing/useCases', () => ({ getAllSidechainRoutes: () => [] }));
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    captureCachedAudioBuffersForExport: vi.fn().mockResolvedValue({}),
     exportCachedAudioBuffers: vi.fn().mockResolvedValue({}),
     isMidiTransformDevice: (deviceType: string) => deviceType === 'yeast',
 }));
@@ -91,21 +95,26 @@ vi.mock('../../../../stores/arrangementStore', () => ({
 }));
 vi.mock('../../../../stores/projectStore', () => ({
     projectStore: {
-        value: {
-            // buildProjectData refuses to serialize without a canonical
-            // project id; this fixture predates that guard.
-            projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
-            name: 'P',
-            createdAt: 1,
-            keyRoot: 0,
-            scaleName: 'major',
-            tuning: { name: '12-TET', frequencies: [] },
+        get value() {
+            return {
+                // buildProjectData refuses to serialize without a canonical
+                // project id; this fixture predates that guard.
+                projectId: 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
+                name: 'P',
+                createdAt: 1,
+                keyRoot: 0,
+                scaleName: 'major',
+                tuning: { name: '12-TET', frequencies: [] },
+                loading: projectLoading.value,
+            };
         },
     },
 }));
 vi.mock('../../saveProject/captureExternalPluginStates', () => ({
     captureExternalPluginStates: captureExternalPluginStatesMock,
 }));
+
+const MISSING_ORIGINAL_HASH = 'sha256:0000000000000000000000000000000000000000000000000000000000000001';
 
 function seedMissingOriginalExport(): void {
     const track: Track = {
@@ -150,7 +159,7 @@ function seedMissingOriginalExport(): void {
         endBeat: 4,
         type: 'audio',
         audioBufferId: 'pcm',
-        assetHash: 'sha256:missing-original',
+        assetHash: MISSING_ORIGINAL_HASH,
         fadeInBeats: 0,
         fadeOutBeats: 0,
         gain: 1,
@@ -159,12 +168,17 @@ function seedMissingOriginalExport(): void {
         muted: false,
     });
     trackStoreMock.value = { tracks: [track] };
-    vi.mocked(exportCachedAudioBuffers).mockResolvedValue({
-        pcm: { sampleRate: 48_000, numberOfChannels: 1, channelData: ['playable-pcm'] },
+    vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValue({
+        pcm: {
+            sampleRate: 48_000,
+            numberOfChannels: 1,
+            length: 4,
+            readChannelSlice: () => new Float32Array([0.1, 0.2, 0.3, 0.4]),
+        },
     });
     vi.mocked(captureProjectOriginalMedia).mockResolvedValueOnce({
         media: new Map(),
-        unavailable: ['sha256:missing-original'],
+        unavailable: [MISSING_ORIGINAL_HASH],
     });
 }
 
@@ -182,13 +196,38 @@ describe('exportProjectFile', () => {
             activate: async () => undefined,
         });
         agentProjectRepairStateStoreMock.value = null;
+        projectLoading.value = false;
+        projectLoadFailureStore.set(null);
         vi.mocked(downloadProjectFile).mockClear();
         vi.mocked(logger.error).mockClear();
         vi.mocked(notifyUser).mockClear();
-        vi.mocked(exportCachedAudioBuffers).mockClear();
-        vi.mocked(exportCachedAudioBuffers).mockResolvedValue({});
+        vi.mocked(captureCachedAudioBuffersForExport).mockClear();
+        vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValue({});
         captureExternalPluginStatesMock.mockClear();
         trackStoreMock.value = { tracks: [] };
+    });
+
+    it.each(['loading', 'failed'] as const)('does not capture or export when the project is %s', async (state) => {
+        if (state === 'loading') {
+            projectLoading.value = true;
+        } else {
+            projectLoadFailureStore.set({ message: 'failed', projectName: 'project' });
+        }
+        await exportProjectFile();
+        expect(captureExternalPluginStatesMock).not.toHaveBeenCalled();
+        expect(captureCachedAudioBuffersForExport).not.toHaveBeenCalled();
+        expect(downloadProjectFile).not.toHaveBeenCalled();
+    });
+
+    it('does not read project audio if loading starts during plugin capture', async () => {
+        const capture = Promise.withResolvers<{ readonly rejectedPlugins: readonly string[] }>();
+        captureExternalPluginStatesMock.mockReturnValueOnce(capture.promise);
+        const exporting = exportProjectFile();
+        projectLoading.value = true;
+        capture.resolve({ rejectedPlugins: [] });
+        await exporting;
+        expect(captureCachedAudioBuffersForExport).not.toHaveBeenCalled();
+        expect(downloadProjectFile).not.toHaveBeenCalled();
     });
 
     it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {
@@ -197,8 +236,12 @@ describe('exportProjectFile', () => {
         await exportProjectFile();
 
         expect(downloadProjectFile).toHaveBeenCalledTimes(1);
-        const written = vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectData;
-        expect(written.version).toBe(CANONICAL_PROJECT_ID_VERSION);
+        const captured = await captureWrittenPortableBundle(
+            vi.mocked(downloadProjectFile).mock.calls[0]![0].writeBundle
+        );
+        expect(captured.entryOrder.at(-1)).toBe('manifest.json');
+        expect(captured.snapshot.version).toBe(CANONICAL_PROJECT_ID_VERSION);
+        expect(captured.snapshot.audioBuffers).toBeUndefined();
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             'Project exported successfully. Setlist and Loop Station setups are not included in the exported project file — they stay in this live session only.',
             'info'
@@ -262,13 +305,12 @@ describe('exportProjectFile', () => {
 
         await exportProjectFile();
 
-        const archive = vi.mocked(downloadProjectFile).mock.calls[0]?.[0].data as ProjectDataWithOriginalMedia;
-        expect(archive.audioBuffers?.pcm?.channelData).toEqual(['playable-pcm']);
-        expect(archive.originalMedia).toEqual({
-            format: 'sourdaw-original-media-v1',
-            assets: [],
-            unavailable: ['sha256:missing-original'],
-        });
+        const captured = await captureWrittenPortableBundle(
+            vi.mocked(downloadProjectFile).mock.calls[0]![0].writeBundle
+        );
+        expect(captured.manifest.assets).toHaveLength(1);
+        expect(captured.manifest.assets[0]?.bufferIds).toEqual(['pcm']);
+        expect(captured.manifest.unavailableOriginals).toEqual([MISSING_ORIGINAL_HASH]);
         expect(notifyUser).toHaveBeenCalledWith(
             'Project exported with 1 unavailable original audio file — playable audio is included, but the original source files cannot be recovered from this export.',
             'warning'
@@ -289,7 +331,7 @@ describe('exportProjectFile', () => {
 
     it('reports a late plugin edit alongside missing PCM and originals', async () => {
         seedMissingOriginalExport();
-        vi.mocked(exportCachedAudioBuffers).mockResolvedValueOnce({});
+        vi.mocked(captureCachedAudioBuffersForExport).mockResolvedValueOnce({});
         vi.mocked(downloadProjectFile).mockImplementationOnce(async () => {
             pluginStateEditCount.record();
             return 'written';
@@ -343,12 +385,14 @@ describe('exportProjectFile', () => {
         await exportProjectFile();
 
         expect(downloadProjectFile).not.toHaveBeenCalled();
-        expect(exportCachedAudioBuffers).not.toHaveBeenCalled();
+        expect(captureCachedAudioBuffersForExport).not.toHaveBeenCalled();
     });
 
     it('does not download when CRDT repair becomes required during audio export', async () => {
+        seedMissingOriginalExport();
+        vi.mocked(captureProjectOriginalMedia).mockReset();
         let resolveAudioExport!: (buffers: Record<string, never>) => void;
-        vi.mocked(exportCachedAudioBuffers).mockReturnValue(
+        vi.mocked(captureCachedAudioBuffersForExport).mockReturnValue(
             new Promise<Record<string, never>>((resolve) => {
                 resolveAudioExport = resolve;
             })
@@ -356,7 +400,7 @@ describe('exportProjectFile', () => {
 
         const exportPromise = exportProjectFile();
         await vi.waitFor(() => {
-            expect(exportCachedAudioBuffers).toHaveBeenCalledTimes(1);
+            expect(captureCachedAudioBuffersForExport).toHaveBeenCalledTimes(1);
         });
         agentProjectRepairStateStoreMock.value = {
             audioGraphValid: true,

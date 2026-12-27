@@ -12,10 +12,10 @@ function select(selectedClipId: string | null): void {
     clipSelectionStore.set({ ...defaultClipSelectionState, selectedClipId, selectedClipIds });
 }
 
-/** Marker selection and detection state a reopen would reset. */
+/** Marker selection and in-flight re-detection state carried on the editor store. */
 function markEditorWork(): void {
     const current = elasticAudioStore.value ?? defaultElasticAudioState;
-    elasticAudioStore.set({ ...current, selectedMarkerIds: ['marker'], detected: true });
+    elasticAudioStore.set({ ...current, selectedMarkerIds: ['marker'], redetectingClipId: 'a' });
 }
 
 const stops: (() => void)[] = [];
@@ -42,7 +42,7 @@ describe('initElasticEditorSelectionFollow', () => {
         trackStore.set({ tracks: [], selectedTrackId: null });
     });
 
-    it('opens the newly selected clip with marker selection and detection reset', () => {
+    it('opens the newly selected clip with marker selection reset and preserves redetectingClipId', () => {
         select('a');
         openElasticEditor('a');
         markEditorWork();
@@ -50,7 +50,11 @@ describe('initElasticEditorSelectionFollow', () => {
 
         select('b');
 
-        expect(elasticAudioStore.value).toEqual({ ...defaultElasticAudioState, openClipId: 'b' });
+        expect(elasticAudioStore.value).toEqual({
+            ...defaultElasticAudioState,
+            openClipId: 'b',
+            redetectingClipId: 'a',
+        });
     });
 
     it('stays put on selection writes that keep the selected clip', () => {
@@ -69,7 +73,7 @@ describe('initElasticEditorSelectionFollow', () => {
             ...defaultElasticAudioState,
             openClipId: 'c',
             selectedMarkerIds: ['marker'],
-            detected: true,
+            redetectingClipId: 'a',
         });
     });
 

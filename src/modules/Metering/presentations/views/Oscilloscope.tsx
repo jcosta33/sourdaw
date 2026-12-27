@@ -5,9 +5,12 @@
  */
 import { type ReactElement, useRef, useEffect } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
 import { getMasterAnalyser, getTrackAnalyser } from '#/modules/AudioEngine/useCases';
-import { resolveToken } from '#/utils/UI/resolveToken';
+
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
+import { screenColor } from '../renderers/screenPalette';
+
+import { ScreenFrame } from './ScreenFrame';
 
 type OscilloscopeProps = {
     trackId?: string;
@@ -16,12 +19,70 @@ type OscilloscopeProps = {
     color?: string;
 };
 
-export const Oscilloscope = ({
-    trackId,
-    width = 200,
-    height = 80,
-    color = resolveToken('--color-meter-safe', '#4a9960'),
-}: OscilloscopeProps): ReactElement => {
+type Canvas2D = CanvasRenderingContext2D;
+
+type ScreenSize = { width: number; height: number };
+
+/** Snaps a coordinate to the centre of a device pixel so a 1px line stays crisp. */
+const snapToPixel = (value: number): number => Math.round(value) + 0.5;
+
+const drawGrid = (ctx: Canvas2D, width: number, height: number): void => {
+    const midY = height / 2;
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1;
+
+    ctx.strokeStyle = screenColor.gridStrong();
+    const centreY = snapToPixel(midY);
+    ctx.beginPath();
+    ctx.moveTo(0, centreY);
+    ctx.lineTo(width, centreY);
+    ctx.stroke();
+
+    ctx.strokeStyle = screenColor.grid();
+    ctx.beginPath();
+    const upperQuarterY = snapToPixel(midY / 2);
+    ctx.moveTo(0, upperQuarterY);
+    ctx.lineTo(width, upperQuarterY);
+    const lowerQuarterY = snapToPixel(midY + midY / 2);
+    ctx.moveTo(0, lowerQuarterY);
+    ctx.lineTo(width, lowerQuarterY);
+    for (let x = 0; x < width; x += width / 8) {
+        const snappedX = snapToPixel(x);
+        ctx.moveTo(snappedX, 0);
+        ctx.lineTo(snappedX, height);
+    }
+    ctx.stroke();
+};
+
+/** Builds the waveform path once, strokes a wide faint pass then a sharp pass over it. */
+const drawTrace = (ctx: Canvas2D, plot: ScreenSize, data: Float32Array, traceColor: string): void => {
+    const midY = plot.height / 2;
+    const bufferLength = data.length;
+    const sliceWidth = plot.width / bufferLength;
+    let x = 0;
+
+    ctx.beginPath();
+    for (let index = 0; index < bufferLength; index++) {
+        const sample = data[index]!;
+        const y = midY - sample * midY * 0.9;
+        if (index === 0) {
+            ctx.moveTo(x, y);
+        } else {
+            ctx.lineTo(x, y);
+        }
+        x += sliceWidth;
+    }
+
+    ctx.strokeStyle = traceColor;
+    ctx.globalAlpha = 0.18;
+    ctx.lineWidth = 4;
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+};
+
+export const Oscilloscope = ({ trackId, width = 200, height = 80, color }: OscilloscopeProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
 
     useEffect(() => {
@@ -34,25 +95,11 @@ export const Oscilloscope = ({
             return () => {};
         }
 
+        sizeScreenCanvas(canvas, ctx, width, height);
+        const plot: ScreenSize = { width, height };
         let rafId = 0;
         // Reused across frames — reallocated only if frequencyBinCount changes.
         let data: Float32Array<ArrayBuffer> | null = null;
-
-        // Pre-generate noise texture once into an offscreen canvas.
-        const noiseCanvas = document.createElement('canvas');
-        noiseCanvas.width = width;
-        noiseCanvas.height = height;
-        const noiseCtx = noiseCanvas.getContext('2d');
-        if (noiseCtx) {
-            noiseCtx.globalAlpha = 0.025;
-            for (let nx = 0; nx < width; nx += 3) {
-                for (let ny = 0; ny < height; ny += 3) {
-                    const value = Math.random() * 255;
-                    noiseCtx.fillStyle = `rgb(${value},${value},${value})`;
-                    noiseCtx.fillRect(nx, ny, 2, 2);
-                }
-            }
-        }
 
         const draw = (): void => {
             const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
@@ -63,84 +110,12 @@ export const Oscilloscope = ({
             }
             analyser.getFloatTimeDomainData(data);
 
-            // Background — deep black with subtle noise texture
-            ctx.fillStyle = '#050508';
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = screenColor.bed();
             ctx.fillRect(0, 0, width, height);
-            // Cached noise overlay
-            ctx.drawImage(noiseCanvas, 0, 0);
 
-            // Grid lines — subtle dashed
-            ctx.setLineDash([2, 4]);
-            ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-            ctx.lineWidth = 0.5;
-            const midY = height / 2;
-
-            // Horizontal center line (slightly brighter)
-            ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-            ctx.beginPath();
-            ctx.moveTo(0, midY);
-            ctx.lineTo(width, midY);
-            ctx.stroke();
-
-            // Quarter lines
-            ctx.strokeStyle = 'rgba(255,255,255,0.03)';
-            ctx.beginPath();
-            ctx.moveTo(0, midY / 2);
-            ctx.lineTo(width, midY / 2);
-            ctx.moveTo(0, midY + midY / 2);
-            ctx.lineTo(width, midY + midY / 2);
-            ctx.stroke();
-
-            // Vertical grid
-            for (let x = 0; x < width; x += width / 8) {
-                ctx.beginPath();
-                ctx.moveTo(x, 0);
-                ctx.lineTo(x, height);
-                ctx.stroke();
-            }
-            ctx.setLineDash([]);
-
-            // Draw waveform — glow pass first (wider, semi-transparent with shadow)
-            const sliceWidth = width / bufferLength;
-            let x = 0;
-
-            ctx.beginPath();
-            for (let index = 0; index < bufferLength; index++) {
-                const sample = data[index]!;
-                const y = midY - sample * midY * 0.9;
-                if (index === 0) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-                x += sliceWidth;
-            }
-            ctx.strokeStyle = `${color}25`;
-            ctx.lineWidth = 6;
-            ctx.shadowColor = color;
-            ctx.shadowBlur = 12;
-            ctx.stroke();
-            ctx.shadowBlur = 0;
-
-            // Draw waveform — sharp pass on top
-            ctx.strokeStyle = color;
-            ctx.lineWidth = 1.5;
-            ctx.beginPath();
-            x = 0;
-
-            for (let index = 0; index < bufferLength; index++) {
-                const sample = data[index]!;
-                const y = midY - sample * midY * 0.9;
-
-                if (index === 0) {
-                    ctx.moveTo(x, y);
-                } else {
-                    ctx.lineTo(x, y);
-                }
-                x += sliceWidth;
-            }
-
-            ctx.stroke();
+            drawGrid(ctx, width, height);
+            drawTrace(ctx, plot, data, color ?? screenColor.traceWave());
 
             rafId = requestAnimationFrame(draw);
         };
@@ -150,8 +125,15 @@ export const Oscilloscope = ({
     }, [trackId, width, height, color]);
 
     return (
-        <DawMeterFrame>
-            <canvas ref={canvasRef} width={width} height={height} className="block" aria-label="Oscilloscope" />
-        </DawMeterFrame>
+        <ScreenFrame>
+            <canvas
+                ref={canvasRef}
+                width={width}
+                height={height}
+                style={{ width: `${width}px`, height: `${height}px` }}
+                className="block"
+                aria-label="Oscilloscope"
+            />
+        </ScreenFrame>
     );
 };

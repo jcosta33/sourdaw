@@ -32,10 +32,12 @@ import {
 import {
     clearUndoHistory,
     executeAppAction,
+    pushUndoEntry,
     redo,
     registerProductionCommandHandlers,
     resetActionReplayAuthority,
     revertAction,
+    revertActionGroup,
     setActionHistoryMetadataPort,
     syncActionReplayMetadata,
     undo,
@@ -976,5 +978,209 @@ describe('undo history audio buffer residency (#6003)', () => {
         await settleAudioPersistence();
         fillCacheWithUnrelatedBuffers('evict-check');
         expect(audioBufferCache.has('transition-cached-take')).toBe(false);
+    });
+
+    it('warns once naming both clips when a non-atomic undo unit restores two missing buffers (#8013)', async () => {
+        await addStoredClip('clip-a', 'non-atomic-buf-a', 'Clip A', 0, [0.25]);
+        await addStoredClip('clip-b', 'non-atomic-buf-b', 'Clip B', 8, [0.5]);
+        await removeClip('clip-a');
+        await removeClip('clip-b');
+
+        const history = undoHistoryStore.value!;
+        const tail = history.past.slice(-2).map((entry) => ({ ...entry, groupId: 'non-atomic-group' }));
+        undoHistoryStore.set({
+            past: [...history.past.slice(0, -2), ...tail],
+            future: history.future,
+        });
+        pushUndoEntry(
+            'Non-atomic marker',
+            () => true,
+            () => true,
+            { groupId: 'non-atomic-group' }
+        );
+
+        await simulateReload();
+        await deleteStoredPcm('non-atomic-buf-a');
+        await deleteStoredPcm('non-atomic-buf-b');
+        vi.mocked(notifyUser).mockClear();
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+
+        expect(liveClipIds()).toEqual(['clip-a', 'clip-b']);
+        expect(missingMediaStore.value?.items.map((item) => item.bufferId).sort()).toEqual([
+            'non-atomic-buf-a',
+            'non-atomic-buf-b',
+        ]);
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).toContain('Clip A');
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).toContain('Clip B');
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[1]).toBe('warning');
+    });
+
+    it('warns once naming both clips when revertActionGroup restores two missing buffers (#8013)', async () => {
+        await addStoredClip('agent-clip-a', 'agent-buf-a', 'Agent A', 0, [0.25]);
+        await addStoredClip('agent-clip-b', 'agent-buf-b', 'Agent B', 8, [0.5]);
+        await removeClip('agent-clip-a');
+        await removeClip('agent-clip-b');
+
+        const history = undoHistoryStore.value!;
+        const tail = history.past.slice(-2).map((entry) => ({ ...entry, groupId: 'agent-group' }));
+        undoHistoryStore.set({
+            past: [...history.past.slice(0, -2), ...tail],
+            future: history.future,
+        });
+
+        await simulateReload();
+        await deleteStoredPcm('agent-buf-a');
+        await deleteStoredPcm('agent-buf-b');
+        vi.mocked(notifyUser).mockClear();
+
+        await revertActionGroup('agent-group');
+
+        expect(liveClipIds()).toEqual(['agent-clip-a', 'agent-clip-b']);
+        expect(missingMediaStore.value?.items.map((item) => item.bufferId).sort()).toEqual([
+            'agent-buf-a',
+            'agent-buf-b',
+        ]);
+        expect(notifyUser).toHaveBeenCalledTimes(1);
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).toContain('Agent A');
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[0]).toContain('Agent B');
+        expect(vi.mocked(notifyUser).mock.calls[0]?.[1]).toBe('warning');
+    });
+
+    it('refuses an in-flight uncached undo replay across resetCrdtProjectAuthority without clearRuntimeCachedAudioBuffers (#8013)', async () => {
+        sessionStorage.removeItem('sourdaw-undo-session');
+        registerProductionContracts();
+        await addRecordedClip('project-switch-take', 0.25);
+        await removeClip();
+        await simulateReloadThroughSessionMirror();
+        vi.mocked(notifyUser).mockClear();
+
+        let getStarted!: () => void;
+        const waitForGet = new Promise<void>((resolve) => {
+            getStarted = resolve;
+        });
+        let releaseGet!: () => void;
+        const getGate = new Promise<void>((resolve) => {
+            releaseGet = resolve;
+        });
+
+        const objectStore = FakeIDBTransaction.prototype.objectStore;
+        let intercepted = false;
+        const objectStoreSpy = vi.spyOn(FakeIDBTransaction.prototype, 'objectStore').mockImplementation(function (
+            this: InstanceType<typeof FakeIDBTransaction>,
+            name: string
+        ) {
+            const store = objectStore.call(this, name);
+            if (!intercepted && this.mode === 'readonly' && name === 'buffers') {
+                intercepted = true;
+                const realGet = store.get.bind(store);
+                let getIntercepted = false;
+                vi.spyOn(store, 'get').mockImplementation((key) => {
+                    const request = realGet(key);
+                    if (!getIntercepted) {
+                        getIntercepted = true;
+                        let successHandler: ((this: IDBRequest<unknown>, event: Event) => unknown) | null = null;
+                        Object.defineProperty(request, 'onsuccess', {
+                            configurable: true,
+                            get: () => (event: Event) => {
+                                void (async () => {
+                                    await getGate;
+                                    successHandler?.call(request, event);
+                                })();
+                            },
+                            set: (handler: ((this: IDBRequest<unknown>, event: Event) => unknown) | null) => {
+                                successHandler = handler;
+                            },
+                        });
+                        getStarted();
+                    }
+                    return request;
+                });
+            }
+            return store;
+        });
+
+        try {
+            const pendingUndo = undo();
+            await waitForGet;
+            resetCrdtProjectAuthority('mid-read project switch');
+            releaseGet();
+
+            await expect(pendingUndo).resolves.toEqual({ headConsumed: false });
+        } finally {
+            objectStoreSpy.mockRestore();
+        }
+
+        expect(audioBufferCache.has('project-switch-take')).toBe(false);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('the project changed before the audio finished loading'),
+            'warning'
+        );
+    });
+
+    it('refuses a redo while storage cannot be read after reload and loads the audio on retry (#8013)', async () => {
+        await addRecordedClip('import-unreadable-redo', 0.625);
+        await undo();
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+        const failedRead = failNextAudioStorageRead();
+
+        try {
+            await redo();
+        } finally {
+            failedRead.mockRestore();
+        }
+
+        expect(liveBufferIds()).toEqual([]);
+        expect(futureEntryTypes()).toEqual(['addClip']);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('could not be read from storage'),
+            'warning'
+        );
+
+        await redo();
+        expect(liveBufferIds()).toEqual(['import-unreadable-redo']);
+        expect(residentSample('import-unreadable-redo')).toBe(0.625);
+    });
+
+    it('refuses an atomic group undo while storage cannot be read after reload and restores both on retry (#8013)', async () => {
+        await addStoredClip('group-clip-a', 'group-unreadable-a', 'Group A', 0, [0.25]);
+        await addStoredClip('group-clip-b', 'group-unreadable-b', 'Group B', 8, [0.75]);
+        await removeClip('group-clip-a');
+        await removeClip('group-clip-b');
+
+        const history = undoHistoryStore.value!;
+        const tail = history.past.slice(-2).map((entry) => ({ ...entry, groupId: 'atomic-unreadable-group' }));
+        undoHistoryStore.set({
+            past: [...history.past.slice(0, -2), ...tail],
+            future: history.future,
+        });
+
+        await simulateReload();
+        vi.mocked(notifyUser).mockClear();
+        const failedRead = failNextAudioStorageRead();
+
+        try {
+            await expect(undo()).resolves.toEqual({ headConsumed: false });
+        } finally {
+            failedRead.mockRestore();
+        }
+
+        expect(liveClipIds()).toEqual([]);
+        expect(pastEntryTypes()).toEqual(['addClip', 'addClip', 'removeClip', 'removeClip']);
+        expect(futureEntryTypes()).toEqual([]);
+        expect(missingMediaStore.value?.items).toEqual([]);
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            expect.stringContaining('could not be read from storage'),
+            'warning'
+        );
+
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(liveClipIds()).toEqual(['group-clip-a', 'group-clip-b']);
+        expect(residentSample('group-unreadable-a')).toBe(0.25);
+        expect(residentSample('group-unreadable-b')).toBe(0.75);
     });
 });

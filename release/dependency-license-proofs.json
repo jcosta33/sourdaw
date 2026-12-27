@@ -1,7 +1,7 @@
 {
     "schemaVersion": 5,
     "cargoRuntimeInventory": {
-        "cargoLockSha256": "583c641c1c4462cf36eae32ca8955431981dff3e5e42894f4c250490315ded06",
+        "cargoLockSha256": "32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
         "sourceInputs": [
             {
                 "path": ".cargo/config.toml",
@@ -61,7 +61,7 @@
             {
                 "path": "crates/sourdaw-harness-fx/Cargo.toml",
                 "projection": "cargo-manifest-licence-graph",
-                "sha256": "87eabccded429b0391a2eced9f760d282c3597301891aa8a5b27e810ac273e3e"
+                "sha256": "fb87548900d45c5383cafa49fb90db6626f2518fc5d360d527f7e2e084b06e03"
             },
             {
                 "path": "crates/sourdaw-harness-tone/Cargo.toml",
@@ -81,7 +81,7 @@
             {
                 "path": "package.json",
                 "projection": "package-json-packaging",
-                "sha256": "203ec235530cf9486a835aa3a56eb4259f585fb3af5daabf00b4833720acf875"
+                "sha256": "3a04f38104b0288946fbb1a6701c9d9ff63520f953000d51e2425a23c4b94ec3"
             },
             {
                 "path": "rust-toolchain.toml",

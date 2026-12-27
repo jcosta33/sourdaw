@@ -424,6 +424,58 @@ describe('NotePropertyLane', () => {
             expect(multi.container.querySelector('svg line')).not.toBeNull();
         });
 
+        it('uses percentage y coordinates inside a 2px-inset wrapper for the ramp guide and handles', () => {
+            seedNotes([makeNote('n1', 0, 68), makeNote('n3', 4, 25)]);
+            const { container, rerender } = render(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const line = container.querySelector('svg line');
+            const handles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(line).not.toBeNull();
+            expect(handles).toHaveLength(2);
+
+            const initialLeftPct = (1 - 68 / 127) * 100;
+            const rightPct = (1 - 25 / 127) * 100;
+            expect(line?.getAttribute('y1')).toBe(`${initialLeftPct}%`);
+            expect(line?.getAttribute('y2')).toBe(`${rightPct}%`);
+            expect(line?.getAttribute('y1')).not.toContain('calc(');
+            expect(line?.getAttribute('y2')).not.toContain('calc(');
+
+            expect(handles[0]?.style.top).toMatch(/%$/);
+            expect(handles[1]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(handles[0]?.style.top ?? '')).toBeCloseTo(initialLeftPct, 3);
+            expect(Number.parseFloat(handles[1]?.style.top ?? '')).toBeCloseTo(rightPct, 3);
+
+            const svg = container.querySelector('svg');
+            const wrapper = handles[0]?.parentElement;
+            expect(svg).not.toBeNull();
+            expect(svg?.parentElement).toBe(wrapper);
+            expect(wrapper).toBe(handles[1]?.parentElement);
+            expect(wrapper?.classList.contains('inset-x-0')).toBe(true);
+            expect(wrapper?.classList.contains('top-[2px]')).toBe(true);
+            expect(wrapper?.classList.contains('bottom-[2px]')).toBe(true);
+            expect(wrapper?.classList.contains('pointer-events-none')).toBe(true);
+            expect(svg?.classList.contains('h-full')).toBe(true);
+            expect(svg?.classList.contains('w-full')).toBe(true);
+            expect(svg?.classList.contains('overflow-visible')).toBe(true);
+            expect(handles[0]?.classList.contains('pointer-events-auto')).toBe(true);
+            expect(handles[1]?.classList.contains('pointer-events-auto')).toBe(true);
+
+            seedNotes([makeNote('n1', 0, 30), makeNote('n3', 4, 25)]);
+            rerender(
+                <NotePropertyLane {...defaultProps} setValue={liveSetValue} selectedNoteIds={new Set(['n1', 'n3'])} />
+            );
+
+            const updatedLeftPct = (1 - 30 / 127) * 100;
+            const updatedLine = container.querySelector('svg line');
+            const updatedHandles = container.querySelectorAll<HTMLDivElement>('div.cursor-ns-resize');
+            expect(updatedLine?.getAttribute('y1')).toBe(`${updatedLeftPct}%`);
+            expect(updatedLine?.getAttribute('y1')).not.toContain('calc(');
+            expect(updatedHandles[0]?.style.top).toMatch(/%$/);
+            expect(Number.parseFloat(updatedHandles[0]?.style.top ?? '')).toBeCloseTo(updatedLeftPct, 3);
+        });
+
         it('dragging the right ramp handle rewrites the ramp and undoes through setValues', () => {
             seedNotes([makeNote('n1', 0, 100), makeNote('n3', 4, 100)]);
             const setValues = vi.fn();
@@ -1374,6 +1426,59 @@ describe('NotePropertyLane', () => {
             liveSetValue.mockClear();
             fireEvent.pointerDown(getCanvas(), { pointerId: 3, clientX: 100, clientY: 2 });
             expect(liveSetValue).not.toHaveBeenCalled();
+        });
+
+        it('keeps scroll listeners and ResizeObserver attached across note/selection re-renders and disconnects on unmount', () => {
+            const scrollRef = scrollContainer(0, 200);
+            const addSpy = vi.spyOn(scrollRef.current, 'addEventListener');
+            const removeSpy = vi.spyOn(scrollRef.current, 'removeEventListener');
+            const observeSpy = vi.fn();
+            const disconnectSpy = vi.fn();
+            const originalResizeObserver = globalThis.ResizeObserver;
+            class FakeResizeObserver {
+                observe = observeSpy;
+                disconnect = disconnectSpy;
+                unobserve = vi.fn();
+            }
+            globalThis.ResizeObserver = FakeResizeObserver;
+            try {
+                seedNotes([makeNote('n1', 0, 100)]);
+                const { rerender, unmount } = render(
+                    <NotePropertyLane {...defaultProps} scrollRef={scrollRef} setValue={liveSetValue} />
+                );
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                seedNotes([makeNote('n1', 0, 42)]);
+                rerender(
+                    <NotePropertyLane
+                        {...defaultProps}
+                        scrollRef={scrollRef}
+                        selectedNoteIds={new Set(['n1'])}
+                        setValue={liveSetValue}
+                    />
+                );
+                expect(addSpy).toHaveBeenCalledTimes(1);
+                expect(removeSpy).toHaveBeenCalledTimes(0);
+                expect(observeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(0);
+
+                const fillTextSpy = vi.spyOn(ctx2d, 'fillText');
+                fillTextSpy.mockClear();
+                fireEvent.scroll(scrollRef.current);
+                expect(fillTextSpy.mock.calls.map(([text]) => text)).toEqual(['4', '2']);
+                fillTextSpy.mockRestore();
+
+                unmount();
+                expect(removeSpy).toHaveBeenCalledTimes(1);
+                expect(disconnectSpy).toHaveBeenCalledTimes(1);
+            } finally {
+                addSpy.mockRestore();
+                removeSpy.mockRestore();
+                globalThis.ResizeObserver = originalResizeObserver;
+            }
         });
     });
 });

@@ -177,6 +177,10 @@ impl AudioPlugin for HostedRuntime {
         delegate!(self, backend => backend.editor_can_resize())
     }
 
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        delegate!(self, backend => backend.editor_aspect_ratio())
+    }
+
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
         delegate!(self, backend => AudioPlugin::request_editor_size(backend, width, height))
     }

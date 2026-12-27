@@ -67,6 +67,31 @@ type AutomatedBuiltinSynthNote = {
     advance: BuiltinSynthAdvance;
 };
 
+// Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
+// callbacks fire at a varying render quantum while the offline render thread
+// advances, mutating the live graph mid-render. Offline contexts and all their
+// nodes are discarded after `startRendering()`.
+function disconnectOnEnded(
+    ctx: BaseAudioContext,
+    source: AudioScheduledSourceNode,
+    nodes: AudioNode[],
+    onEnded?: () => void
+): void {
+    if (typeof OfflineAudioContext !== 'undefined' && ctx instanceof OfflineAudioContext) {
+        return;
+    }
+    source.onended = () => {
+        onEnded?.();
+        for (const node of nodes) {
+            try {
+                node.disconnect();
+            } catch {
+                /* already disconnected */
+            }
+        }
+    };
+}
+
 export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation: BuiltinSynthVoiceAutomation }
 ): AutomatedBuiltinSynthNote;
@@ -357,16 +382,7 @@ export function scheduleBuiltinSynthNote({
         });
     }
 
-    osc1.onended = () => {
-        follower?.end();
-        for (const node of cleanupNodes) {
-            try {
-                node.disconnect();
-            } catch {
-                /* already disconnected */
-            }
-        }
-    };
+    disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
 
     // Expose the amplitude-envelope GainNode on the returned oscillator so
     // note-off handlers (audition, live MIDI, MIDI reset) can apply the

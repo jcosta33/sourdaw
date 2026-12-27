@@ -4,6 +4,7 @@ import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapsh
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 
 import { handleAddTrack } from './handleAddTrack';
+import { isCreateBusSessionEntry } from './isTrackLifecycleSessionEntry';
 import { pinCreationIdentity } from './pinTrackCreationInputs';
 
 type CreateBusAction = {
@@ -76,6 +77,8 @@ function matchesExpectedScope(action: CreateBusAction): boolean {
 }
 
 export const handleCreateBus = createHandler<'createBus'>({
+    canReportConflict: true,
+    validateSessionEntry: isCreateBusSessionEntry,
     previewExecution: 'isolated-project',
     validate: (action, context) =>
         matchesExpectedScope(action) && Boolean(handleAddTrack.validate?.(toCreatingAddTrackAction(action), context)),
@@ -127,7 +130,12 @@ export const handleCreateBus = createHandler<'createBus'>({
                     : inverseAction,
         };
     },
-    isNoop: (action) => handleAddTrack.isNoop?.(toAddTrackAction(action)) ?? false,
+    isNoop: (action, context) => {
+        if (!matchesExpectedScope(action) || context?.replaysRecordedHistory === true) {
+            return false;
+        }
+        return handleAddTrack.isNoop?.(toAddTrackAction(action), context) ?? false;
+    },
     requiresAbortCompensation: false,
     undoable: true,
 });
