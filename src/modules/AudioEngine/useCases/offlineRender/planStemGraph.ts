@@ -58,13 +58,21 @@ function collectAudioFeeders<TTrack extends StemGraphTrack>(
     }
 }
 
-function collectSidechainKeys<TTrack extends StemGraphTrack>(
-    currentTrack: TTrack,
-    sidechainRoutes: readonly StemSidechainRoute[],
-    tracksById: ReadonlyMap<string, TTrack>,
-    stemSidechainRoutes: StemSidechainRoute[],
-    enqueueAuxiliary: (candidate: TTrack) => void
-): void {
+type CollectSidechainKeysInput<TTrack extends StemGraphTrack> = {
+    currentTrack: TTrack;
+    sidechainRoutes: readonly StemSidechainRoute[];
+    tracksById: ReadonlyMap<string, TTrack>;
+    stemSidechainRoutes: StemSidechainRoute[];
+    enqueueAuxiliary: (candidate: TTrack) => void;
+};
+
+function collectSidechainKeys<TTrack extends StemGraphTrack>({
+    currentTrack,
+    sidechainRoutes,
+    tracksById,
+    stemSidechainRoutes,
+    enqueueAuxiliary,
+}: CollectSidechainKeysInput<TTrack>): void {
     for (const route of sidechainRoutes) {
         if (route.targetTrackId !== currentTrack.id) {
             continue;
@@ -118,7 +126,11 @@ export function planStemGraph<TTrack extends StemGraphTrack>({
     }
 
     for (let index = 0; index < pendingTrackIds.length; index++) {
-        const currentTrack = tracksById.get(pendingTrackIds[index]!);
+        const currentTrackId = pendingTrackIds[index];
+        if (currentTrackId === undefined) {
+            continue;
+        }
+        const currentTrack = tracksById.get(currentTrackId);
         if (!currentTrack) {
             continue;
         }
@@ -131,7 +143,13 @@ export function planStemGraph<TTrack extends StemGraphTrack>({
             enqueueAuxiliary(parentTrack);
         }
 
-        collectSidechainKeys(currentTrack, sidechainRoutes, tracksById, stemSidechainRoutes, enqueueAuxiliary);
+        collectSidechainKeys({
+            currentTrack,
+            sidechainRoutes,
+            tracksById,
+            stemSidechainRoutes,
+            enqueueAuxiliary,
+        });
     }
 
     return { auxiliaryTracks, sidechainRoutes: stemSidechainRoutes };

@@ -66,6 +66,35 @@ function isDeviceRefusal(error: unknown): boolean {
     );
 }
 
+function resolveStemAuxAllTracks<
+    TTrack extends Parameters<typeof resolveToasterPadBinding>[0][number] & {
+        freezeState?: { status: string };
+        clips?: unknown[];
+    },
+>(projectTracks: readonly TTrack[], auxiliaryHasToasterPad: boolean): readonly TTrack[] {
+    if (!auxiliaryHasToasterPad) {
+        return projectTracks;
+    }
+    return projectTracks.map((candidate) => {
+        if (candidate.freezeState?.status === 'frozen' && resolveToasterPadBinding(projectTracks, candidate.id)) {
+            return { ...candidate, clips: [] };
+        }
+        return candidate;
+    });
+}
+
+function resolveScheduledAuxTrack<TTrack extends { id: string; clips?: unknown[] }>(
+    auxTrack: TTrack,
+    projectTracks: Parameters<typeof resolveToasterPadBinding>[0],
+    allStemTrackIds: ReadonlySet<string>
+): TTrack {
+    const padBinding = resolveToasterPadBinding(projectTracks, auxTrack.id);
+    if (padBinding && allStemTrackIds.has(padBinding.toasterParentTrackId)) {
+        return { ...auxTrack, clips: [] };
+    }
+    return auxTrack;
+}
+
 export const exportStems: ExportStemsFn = async function exportStems(
     optsOrBeats: OfflineRenderOptions | number,
     maybeSampleRate?: number
@@ -330,18 +359,18 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 // Auxiliary feeders (sends, output-routed submix sources, feeder Toaster parents)
                 // and FX-9 sidechain keys honor mute/VCA mute and never connect to destination.
                 await buildStemStrips(stemGraph.auxiliaryTracks, true);
-                const sendAutomationParamsByTrack =
-                    stemGraph.auxiliaryTracks.length > 0
-                        ? connectOfflineStemRoutes({
-                              offlineCtx,
-                              auxiliaryTracks: stemGraph.auxiliaryTracks,
-                              trackStripsById,
-                              busTrackIds,
-                              groupedPadIds: new Set(groupedPads.map((pad) => pad.id)),
-                              latency,
-                              sum,
-                          })
-                        : new Map<string, ReadonlyMap<string, AudioParam>>();
+                let sendAutomationParamsByTrack = new Map<string, ReadonlyMap<string, AudioParam>>();
+                if (stemGraph.auxiliaryTracks.length > 0) {
+                    sendAutomationParamsByTrack = connectOfflineStemRoutes({
+                        offlineCtx,
+                        auxiliaryTracks: stemGraph.auxiliaryTracks,
+                        trackStripsById,
+                        busTrackIds,
+                        groupedPadIds: new Set(groupedPads.map((pad) => pad.id)),
+                        latency,
+                        sum,
+                    });
+                }
                 if (stemGraph.sidechainRoutes.length > 0) {
                     connectOfflineSidechainRoutes({
                         offlineCtx,
@@ -385,21 +414,10 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 }
 
                 const allStemTrackIds = new Set(allStemTracks.map((candidate) => candidate.id));
-                const auxAllTracks = auxiliaryHasToasterPad
-                    ? tracks.tracks.map((candidate) =>
-                          candidate.freezeState?.status === 'frozen' &&
-                          resolveToasterPadBinding(tracks.tracks, candidate.id)
-                              ? { ...candidate, clips: [] }
-                              : candidate
-                      )
-                    : tracks.tracks;
+                const auxAllTracks = resolveStemAuxAllTracks(tracks.tracks, auxiliaryHasToasterPad);
                 for (const auxTrack of stemGraph.auxiliaryTracks) {
                     const auxStrip = trackStripsById.get(auxTrack.id)!;
-                    const padBinding = resolveToasterPadBinding(tracks.tracks, auxTrack.id);
-                    const scheduledAuxTrack =
-                        padBinding && allStemTrackIds.has(padBinding.toasterParentTrackId)
-                            ? { ...auxTrack, clips: [] }
-                            : auxTrack;
+                    const scheduledAuxTrack = resolveScheduledAuxTrack(auxTrack, tracks.tracks, allStemTrackIds);
                     await scheduleTrackClips({
                         latency,
                         offlineCtx,

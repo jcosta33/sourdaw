@@ -23,6 +23,71 @@ type ConnectOfflineStemRoutesInput = {
     sum?: ReturnType<typeof offlineDeterministicSum>;
 };
 
+type FeederRouteContext = {
+    offlineCtx: OfflineAudioContext;
+    trackStripsById: ReadonlyMap<string, OfflineTrackStrip>;
+    busTrackIds: ReadonlySet<string>;
+    groupedPadIds?: ReadonlySet<string>;
+    latency: LatencyCompensationInput;
+    sum: ReturnType<typeof offlineDeterministicSum>;
+};
+
+function connectFeederOutput(feeder: StemRouteTrack, feederStrip: OfflineTrackStrip, ctx: FeederRouteContext): void {
+    if (ctx.groupedPadIds?.has(feeder.id) || !feeder.outputId || feeder.outputId === feeder.id) {
+        return;
+    }
+    const targetStrip = ctx.trackStripsById.get(feeder.outputId);
+    if (!targetStrip) {
+        return;
+    }
+    connectOfflineRouteWithDelay({
+        context: ctx.offlineCtx,
+        source: feederStrip.outputNode,
+        destination: targetStrip.inputNode,
+        delaySeconds: getOutputRouteDelaySeconds(feeder.id, ctx.offlineCtx.sampleRate, { input: ctx.latency }),
+        sum: ctx.sum,
+    });
+}
+
+function connectFeederSends(
+    feeder: StemRouteTrack,
+    feederStrip: OfflineTrackStrip,
+    ctx: FeederRouteContext
+): ReadonlyMap<string, AudioParam> | undefined {
+    const sends = feeder.sends;
+    if (!sends || sends.length === 0) {
+        return undefined;
+    }
+    let sendParams: Map<string, AudioParam> | undefined;
+    for (const send of sends) {
+        if (!ctx.busTrackIds.has(send.busId) || send.busId === feeder.id) {
+            continue;
+        }
+        const busStrip = ctx.trackStripsById.get(send.busId);
+        if (!busStrip) {
+            continue;
+        }
+        const sendGain = ctx.offlineCtx.createGain();
+        sendGain.gain.value = Math.max(0, Math.min(1, send.level));
+        const tapNode = send.preFader ? feederStrip.preFaderTap : feederStrip.outputNode;
+        tapNode.connect(sendGain);
+        connectOfflineRouteWithDelay({
+            context: ctx.offlineCtx,
+            source: sendGain,
+            destination: busStrip.inputNode,
+            delaySeconds: getSendRouteDelaySeconds(feeder.id, send.busId, ctx.offlineCtx.sampleRate, {
+                input: ctx.latency,
+            }),
+            sum: ctx.sum,
+        });
+        if (!sendParams) {
+            sendParams = new Map<string, AudioParam>();
+        }
+        sendParams.set(`send:${send.busId}`, sendGain.gain);
+    }
+    return sendParams;
+}
+
 /**
  * Wire internal output and send routes for auxiliary feeder tracks inside a
  * stem's `OfflineAudioContext`, keeping feeder outputs away from
@@ -38,7 +103,14 @@ export function connectOfflineStemRoutes({
     latency,
     sum: providedSum,
 }: ConnectOfflineStemRoutesInput): Map<string, ReadonlyMap<string, AudioParam>> {
-    const sum = providedSum ?? offlineDeterministicSum(offlineCtx);
+    const ctx: FeederRouteContext = {
+        offlineCtx,
+        trackStripsById,
+        busTrackIds,
+        groupedPadIds,
+        latency,
+        sum: providedSum ?? offlineDeterministicSum(offlineCtx),
+    };
     const sendAutomationParamsByTrack = new Map<string, ReadonlyMap<string, AudioParam>>();
 
     for (const feeder of auxiliaryTracks) {
@@ -46,48 +118,8 @@ export function connectOfflineStemRoutes({
         if (!feederStrip) {
             continue;
         }
-
-        if (!groupedPadIds?.has(feeder.id) && feeder.outputId && feeder.outputId !== feeder.id) {
-            const targetStrip = trackStripsById.get(feeder.outputId);
-            if (targetStrip) {
-                connectOfflineRouteWithDelay({
-                    context: offlineCtx,
-                    source: feederStrip.outputNode,
-                    destination: targetStrip.inputNode,
-                    delaySeconds: getOutputRouteDelaySeconds(feeder.id, offlineCtx.sampleRate, { input: latency }),
-                    sum,
-                });
-            }
-        }
-
-        let sendParams: Map<string, AudioParam> | undefined;
-        for (const send of feeder.sends ?? []) {
-            if (!busTrackIds.has(send.busId) || send.busId === feeder.id) {
-                continue;
-            }
-            const busStrip = trackStripsById.get(send.busId);
-            if (!busStrip) {
-                continue;
-            }
-            const sendGain = offlineCtx.createGain();
-            sendGain.gain.value = Math.max(0, Math.min(1, send.level));
-            const tapNode = send.preFader ? feederStrip.preFaderTap : feederStrip.outputNode;
-            tapNode.connect(sendGain);
-            connectOfflineRouteWithDelay({
-                context: offlineCtx,
-                source: sendGain,
-                destination: busStrip.inputNode,
-                delaySeconds: getSendRouteDelaySeconds(feeder.id, send.busId, offlineCtx.sampleRate, {
-                    input: latency,
-                }),
-                sum,
-            });
-            if (!sendParams) {
-                sendParams = new Map<string, AudioParam>();
-            }
-            sendParams.set(`send:${send.busId}`, sendGain.gain);
-        }
-
+        connectFeederOutput(feeder, feederStrip, ctx);
+        const sendParams = connectFeederSends(feeder, feederStrip, ctx);
         if (sendParams) {
             sendAutomationParamsByTrack.set(feeder.id, sendParams);
         }
