@@ -59,6 +59,7 @@ import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandL
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
+import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
 import { getBriefMixIntentSchema } from './getBriefMixIntentSchema';
 
 export {
@@ -92,12 +93,6 @@ export const AGENT_CATALOG_CURSOR_JSON_SCHEMA = {
     minLength: 1,
     maxLength: AGENT_CATALOG_CURSOR_MAX_LENGTH,
     pattern: AGENT_CATALOG_CURSOR_PATTERN,
-} as const;
-
-const PLAN_BEAT_RANGE_SCHEMA = {
-    type: 'object',
-    properties: { startBeat: { type: 'number', minimum: 0 }, endBeat: { type: 'number', minimum: 0 } },
-    required: ['startBeat', 'endBeat'],
 } as const;
 
 function tool(
@@ -440,86 +435,7 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
                 },
                 constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
-                plan: {
-                    type: 'object',
-                    properties: {
-                        semantic: {
-                            type: 'object',
-                            properties: {
-                                classification: { type: 'string', enum: ['simple', 'complex'] },
-                                uncertainty: {
-                                    type: 'array',
-                                    maxItems: 32,
-                                    items: { type: 'string' },
-                                    description:
-                                        'ambiguous-target (which object), exploratory-outcome (matter of taste), conflicted-constraints (requests clash), capability-mismatch (no exact command).',
-                                },
-                            },
-                            required: ['classification', 'uncertainty'],
-                            additionalProperties: false,
-                        },
-                        objective: { type: 'string', minLength: 1, maxLength: 512 },
-                        constraints: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        scope: {
-                            type: 'object',
-                            properties: {
-                                targetIds: { type: 'array', maxItems: 128, items: { type: 'string', maxLength: 512 } },
-                                targetRanges: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: PLAN_BEAT_RANGE_SCHEMA,
-                                    description: 'Best omitted; else song beats covering all changes.',
-                                },
-                                protectedTargetIds: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: { type: 'string', maxLength: 512 },
-                                },
-                                protectedRanges: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: PLAN_BEAT_RANGE_SCHEMA,
-                                    description:
-                                        'Leave empty and keep commands off beats the user protects; any range here refuses a plan of commands.',
-                                },
-                            },
-                            required: ['targetIds', 'protectedTargetIds', 'protectedRanges'],
-                            additionalProperties: false,
-                        },
-                        capabilityIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        assetIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        alternatives: {
-                            type: 'array',
-                            maxItems: 32,
-                            items: {
-                                type: 'object',
-                                properties: {
-                                    id: { type: 'string', minLength: 1, maxLength: 128 },
-                                    label: { type: 'string', minLength: 1, maxLength: 512 },
-                                    changesAuthority: {
-                                        type: 'boolean',
-                                        description: 'True if it changes what may be edited or the outcome.',
-                                    },
-                                },
-                                required: ['id', 'label', 'changesAuthority'],
-                            },
-                        },
-                        validationStrategy: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        stoppingConditions: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                    },
-                    required: [
-                        'semantic',
-                        'objective',
-                        'constraints',
-                        'scope',
-                        'capabilityIds',
-                        'assetIds',
-                        'alternatives',
-                        'validationStrategy',
-                        'stoppingConditions',
-                    ],
-                    additionalProperties: false,
-                },
+                plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,
             },
             []
         ),
