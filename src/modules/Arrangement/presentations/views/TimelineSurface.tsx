@@ -101,26 +101,8 @@ export const TimelineSurface = (): ReactElement => {
         showHiddenTracks
     );
 
-    const {
-        handleMouseDown,
-        handleMouseMove,
-        handleMouseUp,
-        handleMouseLeave,
-        handleDoubleClick,
-        handleContextMenu,
-        handlePointerDown,
-        handlePointerMove,
-        handlePointerUp,
-        handlePointerCancel,
-        handleFileDrop,
-        getCursor,
-        setIsDragOver,
-        isDragOver,
-        isImporting,
-        rubberBand,
-        contextMenu,
-        setContextMenu,
-    } = useTimelineInteractions(canvasRef, canvasGeneration);
+    const interactions = useTimelineInteractions(canvasRef, canvasGeneration);
+    const { rubberBand, contextMenu, setContextMenu } = interactions;
 
     const closeContextMenu = () => setContextMenu(null);
 
@@ -250,7 +232,11 @@ export const TimelineSurface = (): ReactElement => {
             onZoomToSelection(handleZoomToSelection),
             onScrollToPlayhead(handleScrollToPlayhead),
         ];
-        return () => unsubs.forEach((unsub) => unsub());
+        return () => {
+            for (const unsub of unsubs) {
+                unsub();
+            }
+        };
     }, []);
 
     useEffect(() => {
@@ -455,7 +441,9 @@ export const TimelineSurface = (): ReactElement => {
             resizeObserver.disconnect();
             rendererRef.current?.dispose();
             rendererRef.current = null;
-            unsubs.forEach((unsub) => unsub());
+            for (const unsub of unsubs) {
+                unsub();
+            }
         };
     }, [canvasGeneration]);
 
@@ -473,16 +461,16 @@ export const TimelineSurface = (): ReactElement => {
             onDragOver={(e) => {
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'copy';
-                setIsDragOver(true);
+                interactions.setIsDragOver(true);
             }}
             onDragLeave={(e) => {
                 if (e.currentTarget === e.target || !e.currentTarget.contains(e.relatedTarget as Node)) {
-                    setIsDragOver(false);
+                    interactions.setIsDragOver(false);
                 }
             }}
-            onDrop={handleFileDrop}
+            onDrop={interactions.handleFileDrop}
         >
-            {isDragOver ? (
+            {interactions.isDragOver ? (
                 <Stack
                     align="center"
                     justify="center"
@@ -496,7 +484,7 @@ export const TimelineSurface = (): ReactElement => {
                     </Stack>
                 </Stack>
             ) : null}
-            {isImporting ? (
+            {interactions.isImporting ? (
                 <Row
                     justify="center"
                     className="absolute inset-0 z-20 bg-surface-base/60 pointer-events-none"
@@ -516,23 +504,23 @@ export const TimelineSurface = (): ReactElement => {
                 ref={canvasRef}
                 // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
                 className="peer absolute inset-0 touch-none"
-                style={{ cursor: getCursor() }}
+                style={{ cursor: interactions.getCursor() }}
                 aria-label="Timeline editor surface"
                 aria-description="Arrangement timeline showing tracks, clips, and playhead position. Scroll to pan, Ctrl+scroll to zoom. Click to set playhead. Click clips to select. Double-click clip to edit."
                 tabIndex={0}
                 onMouseDown={(e) => {
                     closeContextMenu();
-                    handleMouseDown(e);
+                    interactions.handleMouseDown(e);
                 }}
-                onMouseMove={handleMouseMove}
-                onMouseUp={handleMouseUp}
-                onMouseLeave={handleMouseLeave}
-                onDoubleClick={handleDoubleClick}
-                onContextMenu={handleContextMenu}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
+                onMouseMove={interactions.handleMouseMove}
+                onMouseUp={interactions.handleMouseUp}
+                onMouseLeave={interactions.handleMouseLeave}
+                onDoubleClick={interactions.handleDoubleClick}
+                onContextMenu={interactions.handleContextMenu}
+                onPointerDown={interactions.handlePointerDown}
+                onPointerMove={interactions.handlePointerMove}
+                onPointerUp={interactions.handlePointerUp}
+                onPointerCancel={interactions.handlePointerCancel}
             />
 
             <Suspense fallback={null}>

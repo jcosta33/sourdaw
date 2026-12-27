@@ -441,22 +441,21 @@ export async function createWebGpuRenderer(
         let disposed = false;
         let lost = false;
 
-        void device.lost.then(
-            (info) => {
+        const watchDeviceLoss = async (): Promise<void> => {
+            try {
+                const info = await activeDevice.lost;
                 lost = true;
-                if (disposed || info.reason === 'destroyed') {
-                    return;
+                if (!disposed && info.reason !== 'destroyed') {
+                    options?.onDeviceLost?.();
                 }
-                options?.onDeviceLost?.();
-            },
-            () => {
+            } catch {
                 lost = true;
-                if (disposed) {
-                    return;
+                if (!disposed) {
+                    options?.onDeviceLost?.();
                 }
-                options?.onDeviceLost?.();
             }
-        );
+        };
+        void watchDeviceLoss();
 
         // ─── Per-frame render ─────────────────────────────────────────────
         function render(model: TimelineRenderModel): void {
