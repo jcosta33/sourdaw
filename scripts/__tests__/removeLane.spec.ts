@@ -55,6 +55,7 @@ import { clearGuardFailureReceipt, writeGuardFailureReceipt } from '../resourceG
 // A global `trace2.eventtarget` can feed a background daemon (git-ai) that writes `.git/ai` into a
 // repository after each git command returns, racing the fixtures' deletion with ENOTEMPTY. Global
 // config can also invoke signing helpers, LFS filters, hooks, or detached maintenance daemons.
+delete process.env.GIT_CONFIG_PARAMETERS;
 process.env.GIT_TRACE2_EVENT = '0';
 process.env.GIT_CONFIG_GLOBAL = '/dev/null';
 process.env.GIT_CONFIG_NOSYSTEM = '1';
@@ -69,7 +70,7 @@ const FIXTURE_GIT_CHILD_TIMEOUT_MS = 2_000;
 const FIXTURE_CLEANUP_HEADROOM_MS = 2_000;
 
 function fixtureGitEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-    return {
+    const env: NodeJS.ProcessEnv = {
         ...process.env,
         GIT_TRACE2_EVENT: '0',
         GIT_CONFIG_GLOBAL: '/dev/null',
@@ -84,8 +85,9 @@ function fixtureGitEnv(overrides?: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
         GIT_AUTHOR_EMAIL: 'fixture@example.com',
         GIT_COMMITTER_NAME: 'Fixture',
         GIT_COMMITTER_EMAIL: 'fixture@example.com',
-        ...overrides,
     };
+    delete env.GIT_CONFIG_PARAMETERS;
+    return overrides === undefined ? env : { ...env, ...overrides };
 }
 
 function realGitCaseTimeout(maxGitCalls: number, childTimeoutMs = FIXTURE_GIT_CHILD_TIMEOUT_MS): number {
@@ -3903,7 +3905,7 @@ describe('failed removal ownership preservation (#5706)', () => {
                 const ownershipModule = resolve(import.meta.dirname, '..', 'laneRemovalOwnership.ts');
                 const script = `
                     import fs from 'node:fs';
-                    import { execFileSync } from 'node:child_process';
+                    import { spawnSync } from 'node:child_process';
                     import { syncBuiltinESMExports } from 'node:module';
                     const lane = ${JSON.stringify(f.lane)};
                     const repo = ${JSON.stringify(repo)};
@@ -3919,7 +3921,25 @@ describe('failed removal ownership preservation (#5706)', () => {
                     };
                     syncBuiltinESMExports();
                     const { shellFailedRemovalOwnershipPort } = await import(${JSON.stringify(ownershipModule)});
-                    const shell = { capture: (cmd, args) => execFileSync(cmd, args, { cwd: repo, encoding: 'utf8' }).trim() };
+                    const shell = {
+                        capture: (cmd, args) => {
+                            const result = spawnSync(cmd, args, {
+                                cwd: repo,
+                                encoding: 'utf8',
+                                timeout: ${FIXTURE_GIT_CHILD_TIMEOUT_MS},
+                            });
+                            if (result.error !== undefined) {
+                                throw result.error;
+                            }
+                            if (result.status !== 0) {
+                                throw new Error(
+                                    result.stderr.trim() ||
+                                        cmd + ' ' + args.join(' ') + ' failed with exit ' + String(result.status ?? result.signal)
+                                );
+                            }
+                            return result.stdout.trim();
+                        },
+                    };
                     const port = shellFailedRemovalOwnershipPort(shell, repo);
                     const record = port.read(lane);
                     let message = '';
@@ -4747,26 +4767,48 @@ describe('detached review-probe failed-removal recovery (#5186)', () => {
 describe('real-Git fixture isolation and timeout contract (#5697)', () => {
     it(
         'isolates Git config and creates commits without writing repo-local identity',
-        { timeout: realGitCaseTimeout(9) },
+        { timeout: realGitCaseTimeout(10) },
         () => {
             withGitFixture(({ repository, git }) => {
-                const expectUnsetConfig = (args: string[]) => {
-                    const result = spawnSync('git', args, {
+                withTempDirectory('sourdaw-git-fake-home-', (fakeHome) => {
+                    const fakeXdg = join(fakeHome, '.config');
+                    mkdirSync(join(fakeXdg, 'git'), { recursive: true });
+                    writeFileSync(join(fakeHome, '.gitconfig'), '[commit]\n\tgpgsign = true\n');
+                    writeFileSync(join(fakeXdg, 'git', 'config'), '[commit]\n\tgpgsign = true\n');
+
+                    const isolatedEnv = fixtureGitEnv({ HOME: fakeHome, XDG_CONFIG_HOME: fakeXdg });
+                    const unisolatedEnv: NodeJS.ProcessEnv = Object.fromEntries(
+                        Object.entries(isolatedEnv).filter(([key]) => key !== 'GIT_CONFIG_GLOBAL')
+                    );
+
+                    const canary = spawnSync('git', ['config', '--get', 'commit.gpgsign'], {
                         cwd: repository,
-                        env: fixtureGitEnv(),
+                        env: unisolatedEnv,
                         encoding: 'utf8',
                         timeout: FIXTURE_GIT_CHILD_TIMEOUT_MS,
                     });
-                    expect(result.error).toBeUndefined();
-                    expect(result.status).toBe(1);
-                };
+                    expect(canary.error).toBeUndefined();
+                    expect(canary.status).toBe(0);
+                    expect(canary.stdout.trim()).toBe('true');
 
-                expectUnsetConfig(['config', '--get', 'commit.gpgsign']);
-                expectUnsetConfig(['config', '--local', '--get', 'user.name']);
-                expectUnsetConfig(['config', '--local', '--get', 'user.email']);
-                expect(git(['config', '--get', 'maintenance.auto'])).toBe('false');
-                expect(git(['config', '--get', 'gc.auto'])).toBe('0');
-                expect(git(['log', '-1', '--format=%an <%ae>'])).toBe('Fixture <fixture@example.com>');
+                    const expectUnsetConfig = (args: string[]) => {
+                        const result = spawnSync('git', args, {
+                            cwd: repository,
+                            env: isolatedEnv,
+                            encoding: 'utf8',
+                            timeout: FIXTURE_GIT_CHILD_TIMEOUT_MS,
+                        });
+                        expect(result.error).toBeUndefined();
+                        expect(result.status).toBe(1);
+                    };
+
+                    expectUnsetConfig(['config', '--get', 'commit.gpgsign']);
+                    expectUnsetConfig(['config', '--local', '--get', 'user.name']);
+                    expectUnsetConfig(['config', '--local', '--get', 'user.email']);
+                    expect(git(['config', '--get', 'maintenance.auto'])).toBe('false');
+                    expect(git(['config', '--get', 'gc.auto'])).toBe('0');
+                    expect(git(['log', '-1', '--format=%an <%ae>'])).toBe('Fixture <fixture@example.com>');
+                });
             });
         }
     );
