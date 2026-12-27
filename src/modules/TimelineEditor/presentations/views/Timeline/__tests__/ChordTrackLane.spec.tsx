@@ -8,6 +8,7 @@ import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { createAppActionCommittedError } from '#/modules/Command/useCases';
 import { chordTrackStore } from '#/modules/MIDI/stores';
+import { projectStore } from '#/modules/Project/stores';
 import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
@@ -20,9 +21,10 @@ vi.unmock('#/components/ui/tooltip');
 const render = (ui: ReactElement) => renderBare(ui, { wrapper: TooltipProvider });
 
 let mockChordState: { enabled: boolean; events: Array<Record<string, unknown>> } = { enabled: false, events: [] };
+let mockProjectState: { keyRoot: number; scaleName: string } = { keyRoot: 0, scaleName: 'chromatic' };
 
 vi.mock('#/infra/store/useStore', () => ({
-    useStore: vi.fn(() => mockChordState),
+    useStore: vi.fn((store: unknown) => (store === projectStore ? mockProjectState : mockChordState)),
 }));
 
 const { executeAppAction } = vi.hoisted(() => ({
@@ -93,6 +95,7 @@ describe('ChordTrackLane', () => {
         vi.clearAllMocks();
         executeAppAction.mockReturnValue(new Promise<void>(() => {}));
         mockChordState = { enabled: false, events: [] };
+        mockProjectState = { keyRoot: 0, scaleName: 'chromatic' };
     });
 
     afterEach(() => {
@@ -1546,6 +1549,106 @@ describe('ChordTrackLane', () => {
 
             expect(nameOf(chip)).toHaveTextContent('A#maj7');
             expect(nameOf(chip).style.left).toBe('');
+        });
+    });
+
+    describe('flat spelling in flat keys', () => {
+        beforeEach(() => {
+            mockProjectState = { keyRoot: 5, scaleName: 'minor' };
+        });
+
+        it('spells chord block labels, aria-labels, and titles with flats in F minor', () => {
+            mockChordState = {
+                enabled: false,
+                events: [
+                    { id: 'c1', beat: 0, duration: 4, root: 5, quality: 'min7' },
+                    { id: 'c2', beat: 4, duration: 4, root: 1, quality: 'maj7' },
+                    { id: 'c3', beat: 8, duration: 4, root: 8, quality: 'major' },
+                    { id: 'c4', beat: 12, duration: 4, root: 3, quality: 'major' },
+                ],
+            };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+            expect(screen.getByRole('button', { name: 'Fm7 chord at beat 0' })).toHaveTextContent('Fm7');
+            const dbChip = screen.getByRole('button', { name: 'Dbmaj7 chord at beat 4' });
+            expect(dbChip).toHaveTextContent('Dbmaj7');
+            expect(dbChip).toHaveAttribute('title', 'Dbmaj7 — 4 beats');
+            const abChip = screen.getByRole('button', { name: 'Ab chord at beat 8' });
+            expect(abChip).toHaveTextContent('Ab');
+            expect(abChip).toHaveAttribute('title', 'Ab — 4 beats');
+            const ebChip = screen.getByRole('button', { name: 'Eb chord at beat 12' });
+            expect(ebChip).toHaveTextContent('Eb');
+            expect(ebChip).toHaveAttribute('title', 'Eb — 4 beats');
+        });
+
+        it('spells the chord context menu and dispatches numeric root when a flat root is chosen', () => {
+            mockChordState = {
+                enabled: false,
+                events: [{ id: 'c1', beat: 4, duration: 4, root: 1, quality: 'maj7' }],
+            };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+
+            fireEvent.keyDown(screen.getByRole('button', { name: 'Dbmaj7 chord at beat 4' }), { key: 'Enter' });
+            const menu = screen.getByRole('menu', { name: 'Chord actions for Dbmaj7' });
+            expect(within(menu).getByText('Dbmaj7')).toBeInTheDocument();
+
+            const rootGroup = within(menu).getByRole('group', { name: 'Root' });
+            const roots = within(rootGroup)
+                .getAllByRole('menuitemradio')
+                .map((item) => item.textContent);
+            expect(roots).toEqual(['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B']);
+
+            fireEvent.click(within(rootGroup).getByRole('menuitemradio', { name: 'Ab' }));
+            expectAction({ type: 'updateChordEvent', payload: { eventId: 'c1', root: 8 } });
+        });
+
+        it('spells the empty-lane add menu with flats and dispatches numeric root', () => {
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const menu = openEmptySpotMenu();
+
+            const addLabels = within(menu)
+                .getAllByRole('menuitem')
+                .map((item) => item.textContent.trim())
+                .filter((text) => text.startsWith('Add '));
+            expect(addLabels).toEqual(['Add C', 'Add Db', 'Add D', 'Add Eb', 'Add E', 'Add F', 'Add Gb']);
+
+            fireEvent.click(within(menu).getByRole('menuitem', { name: 'Add Db' }));
+            expectAction({
+                type: 'addChordEvent',
+                payload: { beat: 31, root: 1, quality: 'major', duration: 4 },
+            });
+        });
+
+        it('spells the chord picker popover headings and buttons with flats', () => {
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            chooseOption('menuitem', 'Add chord');
+
+            const picker = screen.getByRole('menu', { name: 'Choose a chord' });
+            expect(within(picker).getByRole('button', { name: 'Dbmaj7' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'Ab' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'Eb' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'Gb' })).toBeInTheDocument();
+            expect(within(picker).getByRole('button', { name: 'Bb' })).toBeInTheDocument();
+            for (const heading of ['Db', 'Eb', 'Gb', 'Ab', 'Bb']) {
+                expect(within(picker).getAllByText(heading).length).toBeGreaterThanOrEqual(2);
+            }
+        });
+
+        it.each([
+            { key: 'ArrowRight', said: 'Moved Ab chord to beat 4.25.' },
+            { key: 'Delete', said: 'Removed Ab chord at beat 4.' },
+        ])('announces the flat-spelled chord name after $key', async ({ key, said }) => {
+            executeAppAction.mockResolvedValue(undefined);
+            mockChordState = {
+                enabled: false,
+                events: [{ id: 'c1', beat: 4, duration: 4, root: 8, quality: 'major' }],
+            };
+            render(<ChordTrackLane pixelsPerBeat={16} scrollX={0} viewportWidth={1000} />);
+            const chip = screen.getByRole('button', { name: 'Ab chord at beat 4' });
+
+            await runAndSettle(() => fireEvent.keyDown(chip, { key }));
+
+            expect(screen.getByRole('status')).toHaveTextContent(said);
         });
     });
 });
