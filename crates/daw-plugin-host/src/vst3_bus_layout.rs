@@ -350,13 +350,25 @@ fn seed_possibly_active_buses(active_mask: &mut u64, count: int32) {
     };
 }
 
+/// Record every row in both directions as possibly active.
+///
+/// A bus count outside the host's supported range leaves the component's
+/// actual rows unknown, so any of them may still be active. Recording all bits
+/// keeps a later restart from treating an active row as inactive until an
+/// explicit `activateBus(..., 0)` returns `kResultOk`.
+fn seed_all_possibly_active(active_inputs: &mut u64, active_outputs: &mut u64) {
+    *active_inputs = u64::MAX;
+    *active_outputs = u64::MAX;
+}
+
 /// Read the plugin's audio bus declaration, agree an arrangement the host can
 /// actually feed, and freeze the result.
 ///
 /// Seeds `active_inputs` and `active_outputs` with every `default_active` bus
-/// before `refuse_unfeedable_main_bus` can return an error, and every row of
-/// both settled counts before `ChangedAudioBusCount` can, so later restart
-/// passes never lose track of a bus that may still be active.
+/// before `refuse_unfeedable_main_bus` can return an error, every settled row
+/// before `ChangedAudioBusCount` can, and every bit before any
+/// `InvalidAudioBusCount` read can, so later restart passes never lose track
+/// of a bus that may still be active.
 ///
 /// # Safety
 /// `component` must be initialised and inactive, and `processor` must be its
@@ -368,18 +380,22 @@ pub(crate) unsafe fn negotiate_bus_layout(
     active_outputs: &mut u64,
     name: &str,
 ) -> Result<NegotiatedBusLayout, BusLayoutError> {
-    let read_count = |direction| {
+    let read_count = |direction, active_inputs: &mut u64, active_outputs: &mut u64| {
         // SAFETY: this function's contract makes the component initialised.
-        unsafe { checked_audio_bus_count(component, direction) }.map_err(|count| {
-            BusLayoutError::InvalidAudioBusCount {
-                name: name.to_string(),
-                direction,
-                count,
+        match unsafe { checked_audio_bus_count(component, direction) } {
+            Ok(count) => Ok(count),
+            Err(count) => {
+                seed_all_possibly_active(active_inputs, active_outputs);
+                Err(BusLayoutError::InvalidAudioBusCount {
+                    name: name.to_string(),
+                    direction,
+                    count,
+                })
             }
-        })
+        }
     };
-    let input_count = read_count(BusDirection::Input)?;
-    let output_count = read_count(BusDirection::Output)?;
+    let input_count = read_count(BusDirection::Input, active_inputs, active_outputs)?;
+    let output_count = read_count(BusDirection::Output, active_inputs, active_outputs)?;
     // SAFETY: these counts just came from the initialised component.
     let mut inputs = unsafe { declared_buses(component, BusDirection::Input, input_count) };
     // SAFETY: likewise for the output count.
@@ -389,8 +405,8 @@ pub(crate) unsafe fn negotiate_bus_layout(
     // initialised, inactive component, the state `setBusArrangements` needs.
     unsafe { negotiate_main_pair(processor, &inputs, &outputs) };
 
-    let settled_input_count = read_count(BusDirection::Input)?;
-    let settled_output_count = read_count(BusDirection::Output)?;
+    let settled_input_count = read_count(BusDirection::Input, active_inputs, active_outputs)?;
+    let settled_output_count = read_count(BusDirection::Output, active_inputs, active_outputs)?;
 
     // The rows and the process tables keep the declared count: a later count
     // change would leave them shorter than the component's own buses, and
