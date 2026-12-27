@@ -1,5 +1,3 @@
-import { getVcaGroupsState } from '#/modules/Arrangement/stores';
-
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../../engine/audioDeviceRuntimeSink';
 import { createExportError } from '../../errors/ExportError';
 import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
@@ -16,7 +14,8 @@ import { type OfflineRenderOptions } from './types';
 function captureNativeDeviceProjection(
     device: Parameters<typeof projectDeviceForNativeBody>[0],
     sink: ReturnType<typeof getAudioDeviceRuntimeSink>,
-    calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>
+    calibrationByDevice: ReadonlyMap<string, Readonly<Record<string, number>> | null>,
+    projectOnly: boolean
 ): ReturnType<typeof projectDeviceForNativeBody> | null {
     // A Grinder carrying digest words or a legacy imported scalar profile
     // degrades to Web Audio in `selectOfflineRenderEngine` (#3774), where
@@ -31,10 +30,14 @@ function captureNativeDeviceProjection(
         nativeSampleBankKey: sink.nativeSampleBankKey,
         nativeModAssignments: sink.nativeModAssignments,
         projectNativeDeviceState: (input) => {
-            if (capturesNativeCalibration(input.deviceType)) {
-                return calibrationByDevice.get(input.deviceId) ?? null;
+            if (!capturesNativeCalibration(input.deviceType)) {
+                return sink.projectNativeDeviceState(input);
             }
-            return sink.projectNativeDeviceState(input);
+            const calibration = calibrationByDevice.get(input.deviceId) ?? null;
+            if (!projectOnly) {
+                return calibration;
+            }
+            return sink.projectNativeDeviceState({ ...input, projectOnly: true, calibration });
         },
     });
 }
@@ -54,7 +57,7 @@ function captureTrackDevices(
                 setupSource = { projectOnly: true, calibration: calibrationByDevice.get(device.id) ?? null };
             }
             instruments.set(device.id, sink.captureOfflineInstrument(device, setupSource));
-            const nativeDevice = captureNativeDeviceProjection(device, sink, calibrationByDevice);
+            const nativeDevice = captureNativeDeviceProjection(device, sink, calibrationByDevice, projectOnly);
             if (nativeDevice) {
                 nativeDevices.set(device.id, nativeDevice);
             }
@@ -104,7 +107,6 @@ export function captureOfflineRenderInput(
         renderContext,
         sampleRate,
         scheduling: captureOfflineSchedulingInput(tracks, project, runtime),
-        vcaGroups: structuredClone(project ? project.vcaGroups : getVcaGroupsState()),
         soloMode: runtime.soloMode,
         instruments,
         nativeDevices,

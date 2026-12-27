@@ -18,7 +18,7 @@ import type { BriefReadings } from '../../models/BriefReading';
 import type { ChatActionConfirmationStatus, ChatActionFollowUpStatus } from '../../models/Chat';
 import type { ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import type { MeasuredPreview } from '../../models/MeasuredPreview';
-import type { ProposalGroundingBasis, ProposalProtectionFacts } from '../../models/ProposalGroundingBasis';
+import type { ProposalProtectionFacts } from '../../models/ProposalGroundingBasis';
 import type { AdoptedRecipe } from '../../models/RetainedCompilation';
 import type { SemanticCommandListMatchSelectorRecord } from '../../models/SemanticCommandList';
 import type { VibeBatchValueChoice } from '../../models/VibeBatchValueChoice';
@@ -65,7 +65,6 @@ type ProposePendingActionConfirmationInput = {
     measuredPreview?: MeasuredPreview;
     metricGoalState?: string;
     batchPosition?: PendingActionBatchPosition;
-    groundingBasis?: ProposalGroundingBasis;
     protectionFacts?: ProposalProtectionFacts;
     briefReadings?: BriefReadings;
     vibeValueChoice?: VibeBatchValueChoice;
@@ -112,9 +111,6 @@ function assignOptionalPendingActionApprovalFields(
 ): void {
     if (input.batchPosition !== undefined) {
         approvalSnapshot.batchPosition = structuredClone(input.batchPosition);
-    }
-    if (input.groundingBasis !== undefined) {
-        approvalSnapshot.groundingBasis = structuredClone(input.groundingBasis);
     }
     if (input.protectionFacts !== undefined) {
         approvalSnapshot.protectionFacts = structuredClone(input.protectionFacts);

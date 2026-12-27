@@ -1,5 +1,6 @@
 import { wireSidechainRoutes } from '#/modules/Routing/useCases';
 import { createHandler } from '#/utils/createHandler';
+import { type AppAction } from '#/utils/handlerContract';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
 import { type RestoreTrackPayloadSnapshot } from '../../events/arrangementTrackSnapshots';
@@ -14,11 +15,26 @@ import { removeTrack } from '../../useCases/removeTrack';
 import { removeTrackModulationReferences } from '../../useCases/removeTrackModulationReferences';
 
 import { recordDiscardedPluginStates } from './discardedPluginStateCarry';
+import { rememberRedoInverse, stageRedoInverseCapture } from './trackRemovalRedoInverse';
+
+type RemoveAllTracksAction = Extract<AppAction, { type: 'removeAllTracks' }>;
 
 // `removeTrack` refuses the master bus, so "all tracks" never includes it and
 // its undo must not try to put the surviving master back.
 function getRemovableTracks() {
     return (getTrackStoreState()?.tracks ?? []).filter((track) => track.kind !== 'master');
+}
+
+function matchesExpectedTrackIds(action: RemoveAllTracksAction): boolean {
+    const expectedTrackIds = action.payload?.expectedTrackIds;
+    if (expectedTrackIds === undefined) {
+        return true;
+    }
+    if (!getTrackStoreState()) {
+        return false;
+    }
+    const liveIds = getRemovableTracks().map((track) => track.id);
+    return liveIds.length === expectedTrackIds.length && liveIds.every((id, index) => id === expectedTrackIds[index]);
 }
 
 function isRestoreSnapshot(value: RestoreTrackPayloadSnapshot | null): value is RestoreTrackPayloadSnapshot {
@@ -81,38 +97,55 @@ function restoreSurvivorRoutingOnce(
     });
 }
 
+function removeAllCurrentTracks(tracks: readonly Track[]) {
+    const removals: Array<{
+        trackId: string;
+        finalizeRuntimeRemoval: () => Promise<void>;
+        modulationRemoval: ReturnType<typeof removeTrackModulationReferences>;
+    }> = [];
+    for (const track of tracks) {
+        const result = removeTrack(track.id, {
+            deferRuntimeEffects: true,
+            suppressRemovedEvent: true,
+        });
+        if (result.removed) {
+            removals.push({
+                trackId: track.id,
+                finalizeRuntimeRemoval: result.finalizeRuntimeRemoval,
+                modulationRemoval: removeTrackModulationReferences({
+                    trackId: track.id,
+                    deferRuntimeEffects: true,
+                }),
+            });
+        }
+    }
+    return removals;
+}
+
 export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
-    execute: (_action, context) => {
+    canReportConflict: true,
+    batchExecution: 'singleton',
+    canReapplyAfterDivergence: (action) => action.payload?.expectedTrackIds !== undefined,
+    validate: (action) => matchesExpectedTrackIds(action),
+    execute: (action, context) => {
+        if (!matchesExpectedTrackIds(action)) {
+            return { status: 'conflict' };
+        }
+        // A replay that removed nothing would return the entry to `past` with the first removal's snapshot.
+        if (context?.replaysRecordedHistory === true && getRemovableTracks().length === 0) {
+            return { status: 'conflict' };
+        }
         const state = getTrackStoreState();
         if (!state || state.tracks.length === 0) {
             return { status: 'no-write' };
         }
-        // A redo replays this removal with the first run's restore snapshots.
+        // If a redo's fresh snapshots are not installed, Undo restores older ones.
         if (context?.undoEntryId !== undefined) {
             recordDiscardedPluginStates(context.undoEntryId, state.tracks);
         }
+        stageRedoInverseCapture(action, context);
         const runtimeAuthority = captureTrackRemovalRuntimeAuthority();
-        const removals: Array<{
-            trackId: string;
-            finalizeRuntimeRemoval: () => Promise<void>;
-            modulationRemoval: ReturnType<typeof removeTrackModulationReferences>;
-        }> = [];
-        for (const track of state.tracks) {
-            const result = removeTrack(track.id, {
-                deferRuntimeEffects: true,
-                suppressRemovedEvent: true,
-            });
-            if (result.removed) {
-                removals.push({
-                    trackId: track.id,
-                    finalizeRuntimeRemoval: result.finalizeRuntimeRemoval,
-                    modulationRemoval: removeTrackModulationReferences({
-                        trackId: track.id,
-                        deferRuntimeEffects: true,
-                    }),
-                });
-            }
-        }
+        const removals = removeAllCurrentTracks(state.tracks);
         if (removals.length === 0) {
             return { status: 'no-write' };
         }
@@ -157,7 +190,7 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
             postCommitEffect: { kind: 'external-effect', remediation: 'manual-repair' },
         };
     },
-    describe: (alpha) => {
+    describe: (alpha, context) => {
         // Capture every live track before execute deletes them, in track order, so the
         // whole arrangement comes back as one undo unit rather than N separate undos.
         const tracks = getRemovableTracks();
@@ -170,13 +203,26 @@ export const handleRemoveAllTracks = createHandler<'removeAllTracks'>({
             getTrackStoreState()?.tracks ?? [],
             tracks.map((track) => track.id)
         );
+        const inverseAction: Extract<AppAction, { type: 'restoreTracks' }> = {
+            type: 'restoreTracks',
+            payload: { restores },
+        };
+        if (context?.recordedRedo?.inverseAction?.type === 'restoreTracks') {
+            rememberRedoInverse(alpha, inverseAction, context.recordedRedo);
+        }
         return {
             label: 'Remove all tracks',
-            inverseAction: { type: 'restoreTracks', payload: { restores } },
+            inverseAction,
             redoAction: alpha,
         };
     },
-    isNoop: () => getRemovableTracks().length === 0,
+    // A replay must reach `execute`, which refuses it; a no-op would count it as applied.
+    isNoop: (action, context) => {
+        if (!matchesExpectedTrackIds(action)) {
+            return false;
+        }
+        return context?.replaysRecordedHistory !== true && getRemovableTracks().length === 0;
+    },
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,

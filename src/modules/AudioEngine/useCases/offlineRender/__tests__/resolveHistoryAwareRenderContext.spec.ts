@@ -47,6 +47,19 @@ describe('resolveHistoryAwareRenderContext', () => {
         expect(renderContext.startBeat).toBe(0);
     });
 
+    it('ends the region at its musical end on the timeline it renders from beat 0, ahead of the tail', () => {
+        // Beats 4-8 at 120 BPM: the render starts at beat 0 and the region ends at beat 8, 4 s in.
+        const { renderContext } = resolveHistoryAwareRenderContext({
+            durationBeats: 4,
+            startBeat: 4,
+            tailSeconds: 3,
+            sampleRate: SAMPLE_RATE,
+        });
+
+        expect(renderContext.regionEndSeconds).toBeCloseTo(4, 6);
+        expect(renderContext.durationSeconds).toBeCloseTo(7, 6);
+    });
+
     it('plays the first change tempo before it when the render starts after that change', () => {
         const changes = [{ id: 'slow', beat: 4, tempo: 90, curve: 'instant' as const }];
         restoreTimelineMapSnapshot({ tempoMap: { changes } });

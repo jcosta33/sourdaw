@@ -10,6 +10,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { captureArrangementMediaAuthority } from './captureArrangementMediaAuthority';
 import { pickFiles } from './fileDialog';
 import { collectMissingMedia } from './projectPersistence/helpers/collectMissingMedia';
+import { publishMissingMediaScan } from './projectPersistence/helpers/publishMissingMediaScan';
 import { verifyAudioBufferReferences } from './projectPersistence/helpers/verifyAudioBufferReferences';
 
 const AUDIO_FILTER = { name: 'Audio files', extensions: [...AUDIO_EXTENSION_ROSTER] };
@@ -215,6 +216,8 @@ async function recoverSameFolderSelections(
     }
     if (repaired) {
         verifyAudioBufferReferences();
+    } else if (skippedCount > 0) {
+        publishMissingMediaScan();
     }
     if (skippedCount > 0) {
         notifyUser(

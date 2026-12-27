@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 import { type DeviceWriteTargetResolution } from '#/modules/Arrangement/stores';
-import { getAllTracks } from '#/modules/Arrangement/useCases';
 import { getTrackStrip } from '#/modules/AudioEngine/useCases';
 
 import { updatePad } from '../../stores/toasterStore';
@@ -31,11 +30,13 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    getAudioTime: vi.fn(() => 0),
     getTrackStrip: vi.fn(),
     writeNativeBuiltinParameters: vi.fn(),
 }));
 
 vi.mock('../../stores/toasterStore', () => ({
+    toasterStore: { value: {} },
     updatePad: vi.fn(),
 }));
 
@@ -101,23 +102,13 @@ describe('trigger16Level', () => {
         { target: 'tune', gridIndex: 15, paramKey: 'tune', expectedValue: 24 },
         { target: 'decay', gridIndex: 7, paramKey: 'decay', expectedValue: 0.5 },
         { target: 'filter', gridIndex: 15, paramKey: 'filterCutoff', expectedValue: 20000 },
-    ] as const)('sends $target to the worklet synchronously before triggering', (input) => {
-        const setPadParam = vi.fn();
-        vi.mocked(getAllTracks).mockReturnValue([{ id: 't1', devices: [{ id: 'd1', type: 'toaster' }] }] as never);
-        vi.mocked(getTrackStrip).mockReturnValue({
-            deviceNodes: [{ deviceId: 'd1', toasterControls: { ready: true, setPadParam, noteOn: vi.fn() } }],
-        } as never);
-
+    ] as const)('attaches $target to the hit without updating the kit', (input) => {
         enter16Levels('d1', 2, input.target);
         trigger16Level(input.gridIndex, 'd1');
-
-        // Param reached the worklet without any rAF tick having run.
-        expect(setPadParam).toHaveBeenCalledWith(2, input.paramKey, input.expectedValue);
-        // Store kept in sync too.
-        expect(updatePad).toHaveBeenCalledWith('d1', 2, { [input.paramKey]: input.expectedValue });
-        // And the param was sent before the note fired.
-        const paramOrder = setPadParam.mock.invocationCallOrder[0]!;
-        const triggerOrder = vi.mocked(triggerToasterPad).mock.invocationCallOrder[0]!;
-        expect(paramOrder).toBeLessThan(triggerOrder);
+        expect(triggerToasterPad).toHaveBeenCalledWith('d1', 2, 127, {
+            name: input.paramKey,
+            value: input.expectedValue,
+        });
+        expect(updatePad).not.toHaveBeenCalled();
     });
 });

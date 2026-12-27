@@ -6,6 +6,7 @@ import type { MeasuredPreview } from '../../models/MeasuredPreview';
 import type { MeasurementAdmitter } from '../../models/MeasurementBudget';
 import type { MetricNativeLiteralUse } from '../../models/MetricGoalAdmission';
 import type { ModelProviderResult, ModelProviderStreamIdentity } from '../../models/ModelProviderProtocol';
+import type { PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import type { AnswerSuggestion } from '../../models/PlanningOutcome';
 import type { PlanningProfile } from '../../models/PlanningProfile';
 import type { PlanningRejectionEvidence } from '../../models/PlanningRejectionEvidence';
@@ -31,13 +32,7 @@ import type {
 import type { materializeTransformToolCalls } from '../materializeTransformToolCalls';
 import type { MeasurementUnitProgress } from '../measureProjectUnit';
 import type { MetricGoalState, MetricRequestAuthority } from '../metricGoalContractTypes';
-import type { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import type { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import type { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
-import type { prepareWorkflowMetricScopes } from '../prepareWorkflowMetricScopes';
 import type { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
-import type { PlanningAnswerPhase } from '../projectPlanningProviderToolSchemas';
-import type { selectRecipeObjectiveDetail } from '../selectRecipeObjectiveDetail';
 
 type PromptContext = ReturnType<typeof getProjectContext>;
 type PlanningContext = ReturnType<typeof buildAgentContext>;
@@ -74,12 +69,9 @@ export type PromptPlanningInput = {
     chatHandOff?: true;
 };
 
-export type WorkflowMetricScope = ReturnType<typeof prepareWorkflowMetricScopes>[number];
-
 export type PromptPlanningAuthorities = {
     creativeAuthority: CreativeRequestAuthority | undefined;
     metricAuthority: MetricRequestAuthority | undefined;
-    admittedWorkflow: WorkflowMetricScope | undefined;
 };
 
 export type PendingPromptConfirmation = NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
@@ -88,10 +80,10 @@ export type PromptPlanningProposal = {
     outcome: Extract<ApplicationOwnedToolLoopOutcome, { status: 'complete' }>;
     providerProposal: NonNullable<IntentResult['providerProposal']> | null;
     proposedBatch: ToolCallResult | undefined;
+    proposedConstraints: PerceptualConstraintReading;
     refinement: ReturnType<typeof admitProposalRefinement>;
     refinementFields: { refines?: string; requiresConfirmation?: boolean };
     refinedCard: PendingPromptConfirmation | null;
-    refinedBasis: PendingPromptConfirmation['approvalSnapshot']['groundingBasis'] | undefined;
     refinedProtections: PendingPromptConfirmation['approvalSnapshot']['protectionFacts'] | undefined;
     selectedCompilations: readonly RetainedCompilation[];
     adoptedRecipes: NonNullable<IntentResult['adoptedRecipes']>;
@@ -107,7 +99,7 @@ export type PromptPlanningProposal = {
         steps?: MetricGoalState['steps'][number][],
         nativeLiteralUses?: readonly MetricNativeLiteralUse[]
     ) => string;
-    applicationToolReceiptFields: Pick<IntentResult, 'applicationToolReceipts' | 'terminalMeasurementSettlement'>;
+    applicationToolReceiptFields: Pick<IntentResult, 'applicationToolReceipts'>;
 };
 
 export type PromptMetricStateInput = {
@@ -127,26 +119,20 @@ export type PromptPlanningRun = {
     logger: Logger;
     prepared: PreparedPromptPlanning;
     serialize: SerializePromptMetricState;
-    applicationToolReceiptFields: Pick<IntentResult, 'applicationToolReceipts' | 'terminalMeasurementSettlement'>;
+    applicationToolReceiptFields: Pick<IntentResult, 'applicationToolReceipts'>;
 };
 
 export type PreparedPromptPlanning = {
     readonly: boolean;
-    getPlanningSystemPrompt: (phase?: PlanningAnswerPhase) => string;
-    buildPlanningContext: (receiptContext: string | null, phase?: PlanningAnswerPhase) => PlanningContext;
+    getPlanningSystemPrompt: () => string;
+    buildPlanningContext: (receiptContext: string | null) => PlanningContext;
     initialPlanningContext: PlanningContext;
-    metricCatalog: ReturnType<typeof prepareMetricIntentCatalog>;
-    recipeObjectiveDetail: ReturnType<typeof selectRecipeObjectiveDetail>;
-    workflowMetricScopes: ReturnType<typeof prepareWorkflowMetricScopes>;
     offersBrief: boolean;
-    creativeCatalog: ReturnType<typeof prepareCreativeInterpretationCatalog> | undefined;
-    answerCatalog: ReturnType<typeof prepareAnswerInterpretationCatalog>;
-    providerToolSchemas: ToolSchema[];
+    providerToolSchemas: readonly ToolSchema[];
     terminalToolNames: ReadonlySet<string>;
     transformSnapshot: ReturnType<typeof projectDeclarativeTransformSnapshot> | null;
     transientRead: ReturnType<typeof executeTransientOnsetRead> | undefined;
     createMeasurement: () => Parameters<typeof runApplicationOwnedToolLoop>[0]['measurement'];
-    offeredMusicalWorkflows: NonNullable<Parameters<typeof runApplicationOwnedToolLoop>[0]['offeredMusicalWorkflows']>;
     authorities: PromptPlanningAuthorities;
 };
 

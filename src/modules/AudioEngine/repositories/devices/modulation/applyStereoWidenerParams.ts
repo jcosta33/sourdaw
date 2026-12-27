@@ -51,6 +51,15 @@ function fadeGain(gain: AudioParam, level: number, target: number, start: number
     gain.linearRampToValueAtTime(target, start + MONO_BASS_SWITCH_CROSSFADE_SECONDS);
 }
 
+function readContextBaseLatency(context: BaseAudioContext & { readonly baseLatency?: unknown }): number {
+    const { baseLatency } = context;
+    return typeof baseLatency === 'number' && Number.isFinite(baseLatency) && baseLatency > 0 ? baseLatency : 0;
+}
+
+function monoBassFadeLeadSeconds(context: BaseAudioContext): number {
+    return Math.max(RENDER_QUANTUM_FRAMES / context.sampleRate, readContextBaseLatency(context));
+}
+
 /**
  * Steep Mono Bass (ADR 0067), toggled by crossfade (ADR 0069). On sounds the 4th-order Linkwitz-Riley
  * path, off the legacy single high-pass. Both filters always run on the side signal, so a toggle is an
@@ -68,10 +77,12 @@ function applyMonoBassSteepSwitch(steepGain: GainNode, legacyGain: GainNode, ste
         return;
     }
     const { context } = steepGain;
-    // The main thread's currentTime trails the render thread, so a fade starting there would begin
-    // part-way through; one render quantum ahead it starts at its first frame. That assumes the render
-    // thread runs at most a quantum ahead, which a live context with a larger output buffer can exceed.
-    const start = context.currentTime + RENDER_QUANTUM_FRAMES / context.sampleRate;
+    // The main thread's currentTime trails the render thread by up to baseLatency on a live AudioContext
+    // (outputLatency is downstream of the render clock and excluded). OfflineAudioContext has no
+    // baseLatency, so max(one render quantum, baseLatency) keeps offline renders one quantum ahead
+    // while starting live toggles at their first frame. Clamp against state.fadeStart so a shrinking
+    // baseLatency cannot step backward into an earlier uncancelled fade.
+    const start = Math.max(context.currentTime + monoBassFadeLeadSeconds(context), state.fadeStart);
     const level = steepLevelAt(state, start);
     const target = steep ? 1 : 0;
     fadeGain(steepGain.gain, level, target, start);

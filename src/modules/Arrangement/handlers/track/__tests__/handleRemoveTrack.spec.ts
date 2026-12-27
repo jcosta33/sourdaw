@@ -85,7 +85,6 @@ const mocks = vi.hoisted(() => ({
     projectTrackToLiveStrip: vi.fn(),
     wireSidechainRoutes: vi.fn(),
     removeTrackModulationReferences: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     automationStoreValue: { value: null } as any,
     modulationStoreValue: { value: null } as any,
     getAllSidechainRoutes: vi.fn(),
@@ -160,10 +159,6 @@ vi.mock('../../../stores/takeLaneStore', () => ({
     },
 }));
 
-vi.mock('../../../stores/vcaGroupStore', () => ({
-    getVcaGroupsState: mocks.getVcaGroupsState,
-}));
-
 vi.mock('../../../stores/clipSatelliteState', () => ({
     readClipSatelliteEntry: mocks.readClipSatelliteEntry,
 }));
@@ -189,7 +184,6 @@ describe('handleRemoveTrack', () => {
         mocks.midiStoreValue.value = null;
         mocks.takeLaneStoreValue.value = null;
         mocks.getAllSidechainRoutes.mockReturnValue([]);
-        mocks.getVcaGroupsState.mockReturnValue([]);
         mocks.readClipSatelliteEntry.mockImplementation((clipId: string) => ({
             clipId,
             gainEnvelope: null,
@@ -289,6 +283,20 @@ describe('handleRemoveTrack', () => {
             expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
         });
 
+        it('returns no-write for an absent track when executed without a replay context', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+
+            expect(result).toEqual({ status: 'no-write' });
+        });
+
         it('rejects an alternative-content guard mismatch before project or runtime removal', async () => {
             const alternativeClip = ClipDummy.create({ id: 'c-hidden', trackId: 't1' });
             const track = TrackDummy.create({
@@ -333,28 +341,16 @@ describe('handleRemoveTrack', () => {
             expect(mocks.removeTrack).toHaveBeenCalledTimes(1);
         });
 
-        it('rejects either VCA membership guard mismatch before project or runtime removal', async () => {
+        it('rejects a VCA membership guard mismatch before project or runtime removal', async () => {
             const track = TrackDummy.create({ id: 't1', vcaGroupId: 'vca-linked' });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
-            mocks.getVcaGroupsState.mockReturnValue([
-                { id: 'vca-authoritative', name: 'VCA', gain: 1, muted: false, trackIds: ['t1'] },
-            ]);
 
             const trackGuardResult = await handleRemoveTrack.execute({
                 type: 'removeTrack',
                 payload: { trackId: 't1', expectedVcaGroupId: null },
             });
-            const groupGuardResult = await handleRemoveTrack.execute({
-                type: 'removeTrack',
-                payload: {
-                    trackId: 't1',
-                    expectedVcaGroupId: 'vca-linked',
-                    expectedVcaMembershipGroupIds: [],
-                },
-            });
 
             expect(trackGuardResult).toEqual({ status: 'conflict' });
-            expect(groupGuardResult).toEqual({ status: 'conflict' });
             expect(mocks.removeTrack).not.toHaveBeenCalled();
             expect(mocks.removeTrackModulationReferences).not.toHaveBeenCalled();
             expect(mocks.finalizeRuntimeRemoval).not.toHaveBeenCalled();
@@ -700,8 +696,22 @@ describe('handleRemoveTrack', () => {
             expect(payload.sidechainRouteSnapshots).toEqual([removedSidechainRoute]);
             expect(payload.ownedModulatorSnapshots).toEqual([ownedModulator]);
             expect(payload.incomingModulationMappingSnapshots).toEqual([
-                { modulatorId: 'mod-survivor', mapping: incomingMapping },
+                {
+                    modulatorId: 'mod-survivor',
+                    mapping: incomingMapping,
+                    targetOrder: [
+                        { targetTrackId: 't1', targetDeviceId: 'device-1', targetParamId: 'cutoff' },
+                        { targetTrackId: 't3', targetDeviceId: 'device-1', targetParamId: 'gain' },
+                    ],
+                },
             ]);
+            expect(payload.listOrder).toEqual({
+                trackIds: [track.id, routedSurvivor.id],
+                automationLaneIds: [removedAutomationLane.id, unrelatedAutomationLane.id],
+                takeLaneIds: ['take1', 'take2'],
+                sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],
+                modulatorIds: ['mod-owned', 'mod-survivor'],
+            });
         });
 
         it('captures the gain envelope and warp state of every clip on the removed track (regression #2108)', () => {

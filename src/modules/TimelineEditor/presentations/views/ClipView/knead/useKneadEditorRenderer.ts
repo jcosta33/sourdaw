@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react';
 
+import { useFontRevision } from '#/components/useFontRevision';
 import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 import { playheadPositionRef, type TempoMapStoreState, type TransportState } from '#/modules/Transport/stores';
 import { secondsBetweenBeats } from '#/modules/Transport/useCases';
@@ -281,6 +282,7 @@ export const useKneadEditorRenderer = ({
     zoom,
     windowDurationSeconds,
 }: KneadRenderOptions): void => {
+    const fontRevision = useFontRevision();
     useEffect(() => {
         if (!hasKnead) {
             return undefined;
@@ -323,7 +325,7 @@ export const useKneadEditorRenderer = ({
             cancelAnimationFrame(animationFrameId);
             canvas.removeEventListener('contextrestored', handleContextRestored);
         };
-    }, [hasKnead, canvasRef, stateRef, dragStartRef]);
+    }, [hasKnead, canvasRef, stateRef, dragStartRef, fontRevision]);
 
     useLayoutEffect(() => {
         const resizeCanvas = (): void => {

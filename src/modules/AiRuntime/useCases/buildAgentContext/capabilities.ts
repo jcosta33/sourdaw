@@ -10,9 +10,8 @@ const { stableJson } = buildAgentContextValueFunctions;
  * not all fit. A `request` capability exists only because the request asked for its workflow: the
  * sidechain routing scope matches the request's own wording, and the stem import scope exists only
  * after the planner asked to prepare an import. A `project` capability is derived from the project
- * alone whenever its shape fits the workflow, so the request may or may not need it. The
- * `creative` catalog interprets a request no workflow covers. Every key has a kind, so a new
- * capability cannot be added without one.
+ * alone whenever its shape fits the workflow, so the request may or may not need it. Every key
+ * has a kind, so a new capability cannot be added without one.
  */
 const LOCAL_CAPABILITY_KIND = {
     sidechainRoutingCapability: 'request',
@@ -26,15 +25,14 @@ const LOCAL_CAPABILITY_KIND = {
     midiOverlapTransformCapability: 'project',
     sharedVocalFxBusesCapability: 'project',
     syncopatedArpeggioCapability: 'project',
-    creativeInterpretationCatalog: 'creative',
-} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project' | 'creative'>;
+} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project'>;
 
 type LocalCapabilityKey = keyof typeof LOCAL_CAPABILITY_KIND;
 
 /**
  * The workflow each capability entry grounds, so the local offer can name the workflows whose
  * capability the local message kept. Every key has an answer, so a new capability cannot be
- * added without saying which workflow, if any, it grounds.
+ * added without saying which workflow it grounds.
  */
 const LOCAL_CAPABILITY_WORKFLOW = {
     sidechainRoutingCapability: 'sidechain-routing',
@@ -48,27 +46,21 @@ const LOCAL_CAPABILITY_WORKFLOW = {
     midiOverlapTransformCapability: 'midi-overlap-shortening',
     sharedVocalFxBusesCapability: 'shared-vocal-fx-buses',
     syncopatedArpeggioCapability: 'syncopated-arpeggio',
-    creativeInterpretationCatalog: null,
-} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId | null>;
+} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId>;
 
 function isLocalCapabilityKey(key: string): key is LocalCapabilityKey {
     return Object.hasOwn(LOCAL_CAPABILITY_KIND, key);
 }
 
 /**
- * Where an entry stands: workflow capabilities the request asked for, then the workflow
- * capabilities the project offers, then the creative catalog, which a workflow covering the
- * request makes the wrong tool. With no workflow capability present the catalog stands alone.
+ * Where an entry stands: workflow capabilities the request asked for, then workflow capabilities
+ * the project offers.
  */
 function capabilityTier(key: LocalCapabilityKey): number {
-    const kind = LOCAL_CAPABILITY_KIND[key];
-    if (kind === 'request') {
+    if (LOCAL_CAPABILITY_KIND[key] === 'request') {
         return 0;
     }
-    if (kind === 'project') {
-        return 1;
-    }
-    return 2;
+    return 1;
 }
 
 /**
@@ -99,10 +91,7 @@ function selectLocalCapabilities(capabilityData: LlmActionCapabilityData | undef
     const { kept, omitted } = fitWholeCapabilityEntries(present.map(({ key, value }) => [key, value] as const));
     const workflowCapabilityIds = Object.keys(kept)
         .filter(isLocalCapabilityKey)
-        .flatMap((key) => {
-            const capabilityId = LOCAL_CAPABILITY_WORKFLOW[key];
-            return capabilityId === null ? [] : [capabilityId];
-        });
+        .map((key) => LOCAL_CAPABILITY_WORKFLOW[key]);
     return { serialized: stableJson(capabilityData === undefined ? null : kept), omitted, workflowCapabilityIds };
 }
 

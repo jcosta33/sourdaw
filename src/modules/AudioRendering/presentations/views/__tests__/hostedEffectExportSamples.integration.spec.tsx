@@ -148,6 +148,7 @@ function makeNativeHarness(fixtureDirectory: string, workDirectory: string) {
         editorWindowExists: () => false,
         setEditorWindowSize: unexpectedEditor,
         setEditorWindowResizable: unexpectedEditor,
+        setEditorWindowAspectRatio: unexpectedEditor,
         showAndFocusEditorWindow: unexpectedEditor,
         destroyEditorWindow: unexpectedEditor,
         hideEditorWindow: unexpectedEditor,
@@ -344,12 +345,15 @@ function readStereoFloatWav(path: string, sampleRate: number) {
     expect(bytes.readUInt16LE(22)).toBe(2);
     expect(bytes.readUInt32LE(24)).toBe(sampleRate);
     expect(bytes.readUInt16LE(34)).toBe(32);
-    const data = 28 + bytes.readUInt32LE(16);
+    const fact = 20 + bytes.readUInt32LE(16);
+    expect(bytes.toString('ascii', fact, fact + 4)).toBe('fact');
+    const data = fact + 8 + bytes.readUInt32LE(fact + 4) + 8;
     expect(bytes.toString('ascii', data - 8, data - 4)).toBe('data');
     const dataBytes = bytes.readUInt32LE(data - 4);
     expect(bytes.length).toBe(data + dataBytes);
     const frames = dataBytes / 8;
     expect(Number.isInteger(frames)).toBe(true);
+    expect(bytes.readUInt32LE(fact + 8)).toBe(frames);
     return {
         frames,
         sample: (frame: number, channel: 0 | 1) => bytes.readFloatLE(data + frame * 8 + channel * 4),

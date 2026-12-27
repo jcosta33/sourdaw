@@ -15,6 +15,7 @@
 //! per-bus storage the negotiated layout sizes — and refilled in place.
 //! `process` takes no lock, allocates nothing, and performs no I/O.
 
+use crate::held_host_writes::HeldHostWrites;
 use crate::output_notes::{OutputNoteProducer, OutputNoteQueue, OUTPUT_NOTE_CAPACITY};
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
@@ -35,8 +36,8 @@ use crate::vst3_editor::{
     plugin_offers_an_editor, EditorError, EditorSession, EditorSize, Vst3Editor,
 };
 use crate::vst3_host::{
-    read_string128, MessageTarget, Vst3HostContext, Vst3HostState, COMPONENT_RESTART_FLAGS,
-    MAX_PARAMETER_GESTURES,
+    accepted_processor_report, read_string128, MessageTarget, Vst3HostContext, Vst3HostState,
+    COMPONENT_RESTART_FLAGS, MAX_PARAMETER_GESTURES,
 };
 use crate::vst3_midi_mapping::MidiControllerAssignments;
 use crate::vst3_module::{ModuleError, Vst3Module};
@@ -99,6 +100,9 @@ const MAX_PROCESSING_START_REFUSALS: u32 = 8;
 /// above any real plugin state and still far below what refusing would cost a
 /// legitimate one.
 const MAX_STREAM_BYTES: usize = 256 * 1024 * 1024;
+/// Maximum byte length of a formatted layout-refusal line, keeping the
+/// trailing block-handling suffix intact even for oversized plugin names.
+pub const MAX_LAYOUT_REFUSAL_LINE_BYTES: usize = 300;
 
 /// Magic and version of the container that carries a VST3 instance's two state
 /// chunks as the one opaque blob the seam persists.
@@ -122,8 +126,8 @@ const STATE_HEADER_BYTES: usize = 14;
 /// keeps every step beside that ramp.
 ///
 /// The bound on distinct parameters is different: gestures and host writes
-/// share the `MAX_PARAMETER_QUEUES` queue table, so parameters past it are
-/// dropped (#7194).
+/// share the `MAX_PARAMETER_QUEUES` queue table, so a write to a parameter past
+/// it waits for the next block.
 ///
 /// A queue at its bound never refuses: a further point replaces the last, so the
 /// queue still ends on the newest value. That is the law for host staging and
@@ -252,6 +256,9 @@ impl IParamValueQueueTrait for HostParamValueQueue {
 struct HostParameterChanges {
     queues: Vec<ComWrapper<HostParamValueQueue>>,
     used: Cell<usize>,
+    /// Queues the plugin asked for through `addParameterData` since the last
+    /// reset and was refused because every one was taken.
+    refused: Cell<u32>,
 }
 
 impl HostParameterChanges {
@@ -261,25 +268,28 @@ impl HostParameterChanges {
                 .map(|_| ComWrapper::new(HostParamValueQueue::default()))
                 .collect(),
             used: Cell::new(0),
+            refused: Cell::new(0),
         }
     }
 
     /// Release every queue for reuse. RT-safe.
     fn reset(&self) {
         self.used.set(0);
+        self.refused.set(0);
     }
 
     /// Stage one point of a parameter for the coming block, after any already
     /// staged for it — or over the last one, at its own offset. RT-safe;
-    /// a parameter past `MAX_PARAMETER_QUEUES` is dropped rather than grown on
-    /// the audio thread, and a full queue ends on the newest value (see
-    /// `MAX_QUEUE_POINTS`).
-    fn stage(&self, param_id: ParamID, sample_offset: u32, value: ParamValue) {
+    /// a full queue ends on the newest value (see `MAX_QUEUE_POINTS`). A
+    /// parameter past `MAX_PARAMETER_QUEUES` is not staged, rather than the
+    /// table grown on the audio thread, and `false` tells the caller so.
+    fn stage(&self, param_id: ParamID, sample_offset: u32, value: ParamValue) -> bool {
         let Some(position) = self.queue_index_for(param_id) else {
-            return;
+            return false;
         };
         let offset = int32::try_from(sample_offset).unwrap_or(int32::MAX);
         self.queues[position].push(offset, value);
+        true
     }
 
     /// The queue already holding this parameter, or a freshly claimed one.
@@ -363,6 +373,7 @@ impl IParameterChangesTrait for HostParameterChanges {
         // SAFETY: non-null (checked above); `addParameterData`'s `id` points at
         // the plugin's `ParamID`, live for this call.
         let Some(position) = self.queue_index_for(unsafe { *id }) else {
+            self.refused.set(self.refused.get().saturating_add(1));
             return ptr::null_mut();
         };
         if !index.is_null() {
@@ -549,11 +560,15 @@ impl IEventListTrait for HostOutputEventList {
     }
 }
 
+/// The channels a MIDI note can be on.
+const NOTE_CHANNELS: std::ops::RangeInclusive<i16> = 0..=15;
+
 /// What one output event is to the note capture.
 enum OutputEvent {
     Note(HostMidiEvent),
     /// A note the host cannot stand behind: its pitch is not a MIDI note, its
-    /// velocity is not finite, or its offset lies outside the call's block.
+    /// channel is not a MIDI channel, its velocity is not finite, or its offset
+    /// lies outside the call's block.
     Malformed,
     /// Any event type other than a note.
     Other,
@@ -581,7 +596,7 @@ fn output_event(event: &Event, block_frames: usize) -> OutputEvent {
     let Some(frame_offset) = offset_within(event.sampleOffset, block_frames) else {
         return OutputEvent::Malformed;
     };
-    if !velocity.is_finite() {
+    if !NOTE_CHANNELS.contains(&channel) || !velocity.is_finite() {
         return OutputEvent::Malformed;
     }
     OutputEvent::Note(HostMidiEvent {
@@ -1567,17 +1582,26 @@ pub struct Vst3Wrapper {
     /// The notes the plugin produced, for the control path to drain.
     output_notes: Arc<OutputNoteQueue>,
     /// The plugin's read-only parameters — meters and readouts — in ascending
-    /// order, read on the control path whenever the list may have changed so a
-    /// block can tell a readout from a value without asking the controller.
+    /// order, so a block can tell a readout from a value without asking the
+    /// controller. Read at construction, on a component reload, and after
+    /// `kParamTitlesChanged` or `kMidiCCAssignmentChanged`.
     read_only_parameters: Vec<ParamID>,
     process_context: Box<ProcessContext>,
     has_transport: bool,
     /// Scratch the audio thread drains editor gestures into, so draining costs
     /// no allocation.
     gesture_scratch: Box<[HostParameterUpdate; MAX_PARAMETER_QUEUES]>,
+    /// The writes of failed `process` calls, waiting for a call to succeed.
+    /// Apart from the gesture queue, which holds what no block has carried:
+    /// whatever waits there for one of these parameters is newer.
+    failed_writes: HeldHostWrites,
+    /// The parameters the staged block resends from `failed_writes`;
+    /// `resent_count` are live.
+    resent: Box<[ParamID; MAX_PARAMETER_GESTURES]>,
+    resent_count: usize,
     /// Which parameter each MIDI controller, the pitch wheel and channel
     /// pressure drive, as the plugin's `IMidiMapping` answered on the control
-    /// path.
+    /// path, read whenever `read_only_parameters` is.
     midi_controller_assignments: MidiControllerAssignments,
     /// The block's mapped channel messages, `(parameter, offset, value)`,
     /// waiting for the parameter list to be staged; `midi_parameter_count`
@@ -1615,18 +1639,25 @@ pub struct Vst3Wrapper {
     /// refused. A requested stop is not this. Raised by the audio thread, read
     /// by the control path, like the process-failure latch above. The block is
     /// still passed through: only a caller that needs every block processed
-    /// (an offline print) refuses on it.
+    /// (an offline print) refuses on it. Never cleared: it records that a block
+    /// was passed, not that a refusal stands now.
     processing_start_refused: bool,
-    /// Whether the refusal standing now has already raised the service hint.
-    /// Cleared when the start succeeds, or when the host stops wanting processing
-    /// (which raises the hint so the control path retracts the refusal), so each
-    /// refusal episode raises it once; `processing_start_refused` is the
-    /// sticky record that one ever happened. Audio thread plain write.
+    /// Whether a block has found a refusal that still stands, which raised the
+    /// service hint once. Cleared when the start succeeds, or when a block or a
+    /// service check finds the host no longer wants processing: the block raises
+    /// the hint so the control path retracts the refusal, and the check is that
+    /// retraction. The control path reads it to say whether the slot is out of
+    /// service now. A plain bool: the service check holds the wrapper
+    /// exclusively, so no block runs beside it.
     start_refusal_signalled: bool,
     /// Whether that refusal has already been reported. A plugin that refuses
     /// every block would otherwise print once per control visit for the rest of
     /// the session.
     process_refusal_reported: bool,
+    /// Whether lost parameter edits have already been reported.
+    dropped_edits_reported: bool,
+    /// Whether lost processor reports have already been reported.
+    dropped_reports_reported: bool,
     /// The restart flags this host does not act on, as last reported. Held so a
     /// flag word that stops growing stops printing.
     reported_restart_flags: int32,
@@ -1704,14 +1735,6 @@ impl Vst3Wrapper {
         mode: ProcessMode,
     ) -> Result<Self, Vst3Error> {
         let (output_note_producer, output_notes) = OutputNoteQueue::default_channel();
-        let read_only_parameters = instance
-            .controller()
-            .map(read_only_parameter_ids)
-            .unwrap_or_default();
-        let midi_controller_assignments = instance.controller().map_or_else(
-            MidiControllerAssignments::none,
-            MidiControllerAssignments::read,
-        );
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -1734,11 +1757,14 @@ impl Vst3Wrapper {
             output_events: ComWrapper::new(HostOutputEventList::new()),
             output_note_producer,
             output_notes,
-            read_only_parameters,
+            read_only_parameters: Vec::new(),
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),
-            midi_controller_assignments,
+            failed_writes: HeldHostWrites::new(MAX_PARAMETER_GESTURES),
+            resent: Box::new([0; MAX_PARAMETER_GESTURES]),
+            resent_count: 0,
+            midi_controller_assignments: MidiControllerAssignments::none(),
             midi_parameter_scratch: Box::new([(0, 0, 0.0); MAX_MIDI_EVENTS_PER_BLOCK]),
             midi_parameter_count: 0,
             bus_layout: BusLayout::default(),
@@ -1757,13 +1783,34 @@ impl Vst3Wrapper {
             processing_start_refused: false,
             start_refusal_signalled: false,
             process_refusal_reported: false,
+            dropped_edits_reported: false,
+            dropped_reports_reported: false,
             reported_restart_flags: 0,
             layout_refusal: None,
             layout_refusal_reported: false,
             published_out_of_service: None,
         };
+        wrapper.read_controller_caches();
         wrapper.activate()?;
+        // A plugin may ask for a re-read while activating, before the wake
+        // that would carry it is installed.
+        wrapper.re_read_controller();
         Ok(wrapper)
+    }
+
+    /// Read what the wrapper keeps from the controller: the read-only
+    /// parameters and the MIDI controller assignments. **Control path, on the
+    /// UI thread**, which VST3 binds the controller to.
+    fn read_controller_caches(&mut self) {
+        self.read_only_parameters = self
+            .instance
+            .controller()
+            .map(read_only_parameter_ids)
+            .unwrap_or_default();
+        self.midi_controller_assignments = self.instance.controller().map_or_else(
+            MidiControllerAssignments::none,
+            MidiControllerAssignments::read,
+        );
     }
 
     /// Find the component's audio processor and bring the component up on it.
@@ -2064,6 +2111,8 @@ impl Vst3Wrapper {
             );
         }
 
+        self.report_dropped_values();
+
         if let Some(report) = self.take_layout_refusal_report() {
             eprintln!("{report}");
         }
@@ -2076,6 +2125,40 @@ impl Vst3Wrapper {
                 self.instance.name()
             );
         }
+    }
+
+    /// Say how many parameter values were lost. Apart from the other
+    /// observations because `Drop` says these too: an offline instance gets no
+    /// reporting visit.
+    fn report_dropped_values(&mut self) {
+        for report in self.take_dropped_value_reports() {
+            eprintln!("{report}");
+        }
+    }
+
+    /// The lines saying how many writes and processor reports were refused,
+    /// each kind the first time it is asked after its first loss. **Control
+    /// path only.**
+    fn take_dropped_value_reports(&mut self) -> Vec<String> {
+        let mut reports = Vec::new();
+        let edits = self.instance.host.state.dropped_parameter_edits();
+        if edits != 0 && !self.dropped_edits_reported {
+            self.dropped_edits_reported = true;
+            reports.push(format!(
+                "[VST3] '{}': {edits} parameter edits so far were never taken by its processor",
+                self.instance.name()
+            ));
+        }
+
+        let lost = self.instance.host.state.dropped_controller_updates();
+        if lost != 0 && !self.dropped_reports_reported {
+            self.dropped_reports_reported = true;
+            reports.push(format!(
+                "[VST3] '{}': {lost} processor reports so far never reached the plugin's editor",
+                self.instance.name()
+            ));
+        }
+        reports
     }
 
     /// Leave the processing state from a thread that is not the audio thread.
@@ -2392,7 +2475,10 @@ impl Vst3Wrapper {
     }
 
     /// Run the reactivation cycles the plugin asked for with `kIoChanged` or
-    /// `kReloadComponent`, and report whether any ran.
+    /// `kReloadComponent`, then any re-read of the controller it asked for with
+    /// `kParamTitlesChanged` or `kMidiCCAssignmentChanged`, and report whether
+    /// a reactivation ran. The re-read deactivates nothing, and runs when a
+    /// reactivation failed too.
     ///
     /// Each cycle stops processing, deactivates, re-reads and re-negotiates the
     /// buses, sets processing up again and reactivates — the deactivate,
@@ -2409,6 +2495,33 @@ impl Vst3Wrapper {
     /// slot out of service, with the reason latched for the control path to
     /// report; the cycle answers with that reason.
     pub fn apply_component_restart(&mut self) -> Result<bool, Vst3Error> {
+        let reactivated = self.run_reactivation_passes();
+        self.re_read_controller();
+        reactivated
+    }
+
+    /// Read the controller again if a title or controller-map change is
+    /// waiting, leaving any bus change or reload waiting. **Control path, on
+    /// the UI thread.**
+    pub fn re_read_controller(&mut self) {
+        for _ in 0..MAX_COMPONENT_RESTART_PASSES {
+            // Taken before the read, so a flag raised during it is read again.
+            if !self.instance.host.state.take_pending_re_read() {
+                return;
+            }
+            self.read_controller_caches();
+        }
+        if self.instance.host.state.take_pending_re_read() {
+            eprintln!(
+                "[VST3] '{}' asked for another controller re-read on all {} passes; \
+                 keeping what the last read answered and dropping the request",
+                self.instance.name(),
+                MAX_COMPONENT_RESTART_PASSES
+            );
+        }
+    }
+
+    fn run_reactivation_passes(&mut self) -> Result<bool, Vst3Error> {
         let mut restarted = false;
         for _ in 0..MAX_COMPONENT_RESTART_PASSES {
             let flags = self.instance.host.state.take_component_restart();
@@ -2453,15 +2566,7 @@ impl Vst3Wrapper {
         }
 
         if flags & RestartFlags_::kReloadComponent != 0 {
-            self.read_only_parameters = self
-                .instance
-                .controller()
-                .map(read_only_parameter_ids)
-                .unwrap_or_default();
-            self.midi_controller_assignments = self.instance.controller().map_or_else(
-                MidiControllerAssignments::none,
-                MidiControllerAssignments::read,
-            );
+            self.read_controller_caches();
             self.instance.host.state.request_parameters_rescan();
         }
         Ok(())
@@ -2516,7 +2621,12 @@ impl Vst3Wrapper {
     /// slot's blocks, while a refusal stands.
     fn layout_refusal_line(&self) -> Option<String> {
         let reason = self.layout_refusal.as_ref()?;
-        Some(format!("{reason}; {}", self.unserved_block_handling()))
+        let suffix = format!("; {}", self.unserved_block_handling());
+        let reason_budget = MAX_LAYOUT_REFUSAL_LINE_BYTES.saturating_sub(suffix.len());
+        Some(format!(
+            "{}{suffix}",
+            truncate_utf8_with_ellipsis(reason, reason_budget)
+        ))
     }
 
     /// What a slot out of service does with its blocks.
@@ -2534,17 +2644,12 @@ impl Vst3Wrapper {
         if let Some(line) = self.layout_refusal_line() {
             return Some(line);
         }
-        // The latch is sticky, so a refused start is current only while the
-        // host still wants processing and the plugin is not in it; a requested
-        // stop is not a refusal.
-        let refused_now = self.processing_start_refused
-            && self.processing.wants_processing()
-            && !self.processing.is_processing();
+        // A found refusal is current only while the plugin is still not in the
+        // processing state.
+        let refused_now = self.start_refusal_signalled && !self.processing.is_processing();
         // The refused-start path hands the engine's input back for every
         // plugin, instrument or not (`pass_through`).
-        refused_now.then(|| {
-            "it refused to start processing; its blocks pass through unprocessed".to_string()
-        })
+        refused_now.then(|| crate::traits::PROCESSING_START_REFUSED_REASON.to_string())
     }
 
     /// Hand the plugin the parameter writes waiting for it, with no audio, while
@@ -2581,6 +2686,8 @@ impl Vst3Wrapper {
         if peeked == 0 {
             return;
         }
+        // A peek holds no more parameters than the table has queues, so every
+        // write it read is staged.
         for update in &self.gesture_scratch[..peeked] {
             self.parameter_changes
                 .stage(update.param_id, 0, update.value);
@@ -2610,12 +2717,17 @@ impl Vst3Wrapper {
         unsafe { processor.setProcessing(0) };
 
         if flushed {
+            self.discard_failed_writes_reported_over();
             self.forward_processor_output();
             self.output_events.commit(&mut self.output_note_producer);
             self.instance
                 .host
                 .state
                 .settle_parameter_edits(&self.gesture_scratch[..peeked]);
+            // What the flush delivered is newer than a failed call's write.
+            for update in &self.gesture_scratch[..peeked] {
+                self.failed_writes.discard(update.param_id);
+            }
         }
         self.parameter_changes.reset();
     }
@@ -2632,17 +2744,73 @@ impl Vst3Wrapper {
     /// played. Any other value passes, including a correction of the one it was
     /// handed: unlike a CLAP event, the input list holds the value the host
     /// wrote, so an echo can be told from a clamp.
+    ///
+    /// A component with no controller declares no parameter, so its reports
+    /// have no reader: none is forwarded and none counted as lost.
     fn forward_processor_output(&mut self) {
-        for (param_id, value) in self.output_parameter_changes.settled() {
-            if self.parameter_changes.carries(param_id, value) {
+        if self.instance.controller().is_none() {
+            self.output_parameter_changes.reset();
+            return;
+        }
+        self.instance
+            .host
+            .state
+            .add_dropped_controller_updates(self.output_parameter_changes.refused.get());
+        for (param_id, reported) in self.output_parameter_changes.settled() {
+            let Some(value) = self.own_report(param_id, reported) else {
                 continue;
-            }
+            };
             let observed = self.read_only_parameters.binary_search(&param_id).is_err();
             self.instance
                 .host
                 .record_processor_output(param_id, value, observed);
         }
         self.output_parameter_changes.reset();
+    }
+
+    /// The value a report of `reported` moves `param_id` to, or `None` when it
+    /// is unusable or only repeats what this call handed the processor.
+    fn own_report(&self, param_id: ParamID, reported: ParamValue) -> Option<ParamValue> {
+        let value = accepted_processor_report(reported)?;
+        // The host's own value in either form: a write past the range repeated
+        // as it was, or a report past the range against a write at its edge.
+        let repeated = self.parameter_changes.carries(param_id, reported)
+            || self.parameter_changes.carries(param_id, value);
+        (!repeated).then_some(value)
+    }
+
+    /// Let go of each failed call's write whose parameter a successful call
+    /// reported a value for. **RT-safe.**
+    fn discard_failed_writes_reported_over(&mut self) {
+        for (param_id, reported) in self.output_parameter_changes.settled() {
+            if accepted_processor_report(reported).is_some() {
+                self.failed_writes.discard(param_id);
+            }
+        }
+    }
+
+    /// Settle the writes of a block the processor failed: a resend has had its
+    /// second attempt and is counted as lost, and each other parameter's last
+    /// value waits for a success. What the processor reported in that call
+    /// decides nothing. **RT-safe.**
+    fn keep_failed_writes(&mut self, parameter_updates: &[HostParameterUpdate]) {
+        let resent = &self.resent[..self.resent_count];
+        let mut lost = resent.len() as u32;
+        let mapped = &self.midi_parameter_scratch[..self.midi_parameter_count];
+        for (param_id, value) in self.parameter_changes.settled() {
+            // A newer value of the block's own beside a resend gets its own
+            // attempts.
+            let written_by_the_block = parameter_updates
+                .iter()
+                .any(|update| update.param_id == param_id)
+                || mapped.iter().any(|&(mapped_id, ..)| mapped_id == param_id);
+            if (written_by_the_block || !resent.contains(&param_id))
+                && !self.failed_writes.hold(param_id, value, true)
+            {
+                lost += 1;
+            }
+        }
+        self.instance.host.state.add_dropped_parameter_edits(lost);
     }
 
     /// The notes this instance's plugin produced, for the control path to
@@ -2652,20 +2820,50 @@ impl Vst3Wrapper {
         Arc::clone(&self.output_notes)
     }
 
-    /// Queue the engine's writes for a block the plugin is not handed, so they
-    /// land on the first block that reaches the processor. They go in as host
-    /// writes, which take precedence over a gesture for the same parameter
-    /// exactly as they would have inside the block. They are late by then, so
-    /// they land at the head of that block, each parameter on the last value
-    /// its points reached.
+    /// Queue the engine's writes and the block's mapped controller values for a
+    /// block the plugin is not handed, so they land on the first block that
+    /// reaches the processor. They go in as host writes, which take precedence
+    /// over a gesture for the same parameter exactly as they would have inside
+    /// the block. They are late by then, so they land at the head of that
+    /// block, each parameter on the last value its points reached.
+    ///
+    /// Each is newer than a failed call's waiting write, which is let go even
+    /// when the queue has no room for the newer one.
     ///
     /// RT-safe: the queue coalesces into preallocated slots without a lock.
-    fn hold_host_parameter_updates(&self, parameter_updates: &[HostParameterUpdate]) {
+    fn hold_block_parameter_writes(&mut self, parameter_updates: &[HostParameterUpdate]) {
         for update in parameter_updates {
             self.instance
                 .host
                 .state
                 .queue_host_parameter_write(update.param_id, update.value);
+            self.failed_writes.discard(update.param_id);
+        }
+        for index in 0..self.midi_parameter_count {
+            let (param_id, offset, value) = self.midi_parameter_scratch[index];
+            self.hold_mapped_value(parameter_updates, param_id, offset, value);
+        }
+    }
+
+    /// Queue a mapped controller's value for a later block, unless a host write
+    /// to the same parameter later in this block than the controller's message
+    /// is the newer value and keeps the slot. **RT-safe.**
+    fn hold_mapped_value(
+        &mut self,
+        parameter_updates: &[HostParameterUpdate],
+        param_id: ParamID,
+        offset: u32,
+        value: f64,
+    ) {
+        let superseded = parameter_updates
+            .iter()
+            .any(|update| update.param_id == param_id && update.sample_offset > offset);
+        if !superseded {
+            self.instance
+                .host
+                .state
+                .queue_host_parameter_write(param_id, value);
+            self.failed_writes.discard(param_id);
         }
     }
 
@@ -2691,16 +2889,25 @@ impl Vst3Wrapper {
     }
 
     /// Stage every parameter write the coming block should carry: first the
-    /// edits the plugin's own editor made, at the block's head, then the
-    /// host's, each at its own sample offset — so a value the app just wrote at
-    /// the head wins over a stale gesture for the same parameter, and an
-    /// automation ramp keeps every point.
+    /// edits the plugin's own editor made and the failed calls' writes, at the
+    /// block's head, then the host's, each at its own sample offset — so a
+    /// value the app just wrote at the head wins over a stale gesture for the
+    /// same parameter, and an automation ramp keeps every point.
+    ///
+    /// A failed call's write goes only once a call has succeeded, and only
+    /// while nothing newer for its parameter waits or writes at the head.
+    ///
+    /// A write the table has no queue for is held for the next block, at its
+    /// head.
     ///
     /// RT-safe: drains into preallocated scratch and writes into preallocated
-    /// queues.
+    /// queues and slots.
     fn stage_parameter_updates(&mut self, parameter_updates: &[HostParameterUpdate]) {
         self.parameter_changes.reset();
 
+        // The gesture queue goes first, into an empty table no smaller than
+        // it, so everything waiting there is handed to the plugin in this
+        // block. A failed call's write takes a queue that is left, or waits.
         let drained = self
             .instance
             .host
@@ -2709,17 +2916,51 @@ impl Vst3Wrapper {
         for update in &self.gesture_scratch[..drained] {
             self.parameter_changes
                 .stage(update.param_id, 0, update.value);
+            self.failed_writes.discard(update.param_id);
         }
+
+        let mapped = &self.midi_parameter_scratch[..self.midi_parameter_count];
+        self.failed_writes.discard_superseded(parameter_updates);
+        for &(param_id, offset, _) in mapped {
+            if offset == 0 {
+                self.failed_writes.discard(param_id);
+            }
+        }
+        self.resent_count = 0;
+        self.failed_writes.release(|write, _| {
+            let staged = self.parameter_changes.stage(write.param_id, 0, write.value);
+            if staged {
+                self.resent[self.resent_count] = write.param_id;
+                self.resent_count += 1;
+            }
+            staged
+        });
+        // What did not fit is older than the block's own write of it.
+        self.failed_writes
+            .discard_overridden_by_block(parameter_updates);
+        for &(param_id, ..) in mapped {
+            self.failed_writes.discard(param_id);
+        }
+
         for update in parameter_updates {
-            self.parameter_changes
-                .stage(update.param_id, update.sample_offset, update.value);
+            if !self
+                .parameter_changes
+                .stage(update.param_id, update.sample_offset, update.value)
+            {
+                self.instance
+                    .host
+                    .state
+                    .queue_host_parameter_write(update.param_id, update.value);
+            }
         }
         // After the host's own writes, each at its sample: a controller the
         // block carried moves its parameter from the value the host set, and
         // on a sample both wrote the controller's value is the one that stands.
-        for &(param_id, offset, value) in &self.midi_parameter_scratch[..self.midi_parameter_count]
-        {
-            self.parameter_changes.stage(param_id, offset, value);
+        for index in 0..self.midi_parameter_count {
+            let (param_id, offset, value) = self.midi_parameter_scratch[index];
+            if !self.parameter_changes.stage(param_id, offset, value) {
+                self.hold_mapped_value(parameter_updates, param_id, offset, value);
+            }
         }
     }
 
@@ -2765,6 +3006,11 @@ impl Vst3Wrapper {
     /// reach the plugin: a block it is not handed leaves the editor's gestures
     /// queued and queues the engine's writes behind them, so nothing is lost
     /// and nothing older is put back over a newer edit.
+    ///
+    /// A block the plugin is handed and fails keeps each parameter's last value
+    /// in `failed_writes`: it leads the block after the next successful call,
+    /// once. Nothing the processor produced in the failed call is used, its
+    /// notes are not redelivered, and the failure is latched.
     fn process_block(
         &mut self,
         inputs: &[&[f32]],
@@ -2774,7 +3020,7 @@ impl Vst3Wrapper {
         detector: Option<(HostedDetectorBinding, &[f32])>,
     ) {
         if self.layout_refusal.is_some() || !self.activated {
-            self.hold_host_parameter_updates(parameter_updates);
+            self.hold_block_parameter_writes(parameter_updates);
             if self.layout_refusal.is_some() {
                 self.pass_failed_block(inputs, outputs, num_samples);
             } else {
@@ -2800,7 +3046,7 @@ impl Vst3Wrapper {
                 self.processing_start_refused = true;
                 signal_pending_service_change();
             }
-            self.hold_host_parameter_updates(parameter_updates);
+            self.hold_block_parameter_writes(parameter_updates);
             Self::pass_through(inputs, outputs, num_samples);
             return;
         }
@@ -2918,18 +3164,19 @@ impl Vst3Wrapper {
             unsafe { processor.process(&mut data) != kResultOk }
         };
 
-        if !refused {
-            self.forward_processor_output();
-            self.output_events.commit(&mut self.output_note_producer);
-        }
-
+        self.failed_writes.finish_call(!refused);
         if refused {
-            // The output scratch holds nothing the plugin stands behind, so it
-            // never reaches the bus.
+            // A refused block's output reaches nobody: its audio, notes and
+            // reports are all dropped.
+            self.keep_failed_writes(parameter_updates);
             self.pass_failed_block(inputs, outputs, num_samples);
             self.latch_process_refusal();
             return;
         }
+
+        self.output_events.commit(&mut self.output_note_producer);
+        self.discard_failed_writes_reported_over();
+        self.forward_processor_output();
 
         if taken_channels == 0 {
             // No audio output bus at all — an analyzer taps the signal and
@@ -2960,6 +3207,31 @@ impl Drop for Vst3Wrapper {
         // plugin that created its view is still initialised.
         self.close_editor();
         self.force_stop_processing_off_audio_thread();
+        // An offline print has no block after its last one, and an inactive or
+        // layout-refused instance has no block left to take a value, so what
+        // still waits is lost.
+        if self.process_mode == ProcessModes_::kOffline as int32
+            || !self.activated
+            || self.layout_refusal.is_some()
+        {
+            let state = &self.instance.host.state;
+            let counted_before = state.dropped_parameter_edits();
+            // An edit waiting beside a failed write of its parameter is one
+            // loss, not two.
+            let edits = state.peek_parameter_edits(self.gesture_scratch.as_mut_slice());
+            for update in &self.gesture_scratch[..edits] {
+                self.failed_writes.discard(update.param_id);
+            }
+            let failed = u32::try_from(self.failed_writes.len()).unwrap_or(u32::MAX);
+            state.add_dropped_parameter_edits(failed);
+            state.drop_waiting_parameter_edits();
+            // An earlier loss line does not include these, so the total is
+            // said again.
+            if state.dropped_parameter_edits() != counted_before {
+                self.dropped_edits_reported = false;
+            }
+        }
+        self.report_dropped_values();
 
         if !self.activated {
             return;
@@ -2996,6 +3268,8 @@ impl AudioPlugin for Vst3Wrapper {
             .host
             .state
             .queue_host_parameter_write(param_id, clamped);
+        // Newer than any value a failed call left waiting.
+        self.failed_writes.discard(param_id);
         self.flush_parameters_while_idle();
     }
 
@@ -3084,6 +3358,7 @@ impl AudioPlugin for Vst3Wrapper {
             .into());
         }
         self.instance.host.state.discard_parameter_edits();
+        self.failed_writes.clear();
 
         let Some(controller) = self.instance.controller() else {
             return Ok(());
@@ -3393,6 +3668,14 @@ impl HostedPluginRuntime for Vst3Wrapper {
         Ok(Vst3Wrapper::apply_component_restart(self)?)
     }
 
+    fn re_read_controller(&mut self) {
+        Vst3Wrapper::re_read_controller(self)
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        self.instance.host.state.re_read_is_pending()
+    }
+
     fn report_plugin_observations(&mut self) {
         Vst3Wrapper::report_plugin_observations(self)
     }
@@ -3408,6 +3691,10 @@ impl HostedPluginRuntime for Vst3Wrapper {
     }
 
     fn take_service_change(&mut self) -> Option<ServiceChange> {
+        // A requested stop is not a refusal, and ends the one found before it.
+        if !self.processing.wants_processing() {
+            self.start_refusal_signalled = false;
+        }
         let current = self.out_of_service_reason();
         let change = ServiceChange::between(&self.published_out_of_service, &current)?;
         self.published_out_of_service = current;
@@ -3854,6 +4141,30 @@ fn fill_process_context(target: &mut ProcessContext, source: HostTransport, samp
     target.barPositionMusic = 0.0;
     target.cycleStartMusic = 0.0;
     target.cycleEndMusic = 0.0;
+}
+
+/// Truncates `text` to at most `max_bytes` UTF-8 bytes, appending `"..."` when
+/// shortened so the caller stays within its byte budget without splitting a
+/// character.
+fn truncate_utf8_with_ellipsis(text: &str, max_bytes: usize) -> String {
+    if text.len() <= max_bytes {
+        return text.to_string();
+    }
+    if max_bytes < 3 {
+        let mut end = max_bytes;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        return text[..end].to_string();
+    }
+    let mut end = max_bytes - 3;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    let mut truncated = String::with_capacity(end + 3);
+    truncated.push_str(&text[..end]);
+    truncated.push_str("...");
+    truncated
 }
 
 #[cfg(test)]

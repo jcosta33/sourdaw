@@ -118,6 +118,7 @@ function buildInvocations(): Record<string, () => unknown> {
                 disposition: 'discard',
             }),
         getWaveformPeaks: () => audioBufferCache.getWaveformPeaks('pcm', 4),
+        captureBuffersForExport: () => audioBufferCache.captureBuffersForExport(['pcm']),
         restoreFromIdb: () => audioBufferCache.restoreFromIdb({ context: makeContext() }),
         prepareFromIdb: () => audioBufferCache.prepareFromIdb({ context: makeContext() }),
         readTransitionRevision: () => audioBufferCache.readTransitionRevision(),

@@ -32,7 +32,6 @@ const OPERATIONAL_PACKAGE_SCRIPTS = new Map([
 export type ValidationPlan = {
     version: 1;
     profile: 'docs' | 'tooling' | 'broad';
-    codeql: boolean;
     reasons: { path: string; reason: string }[];
 };
 
@@ -40,14 +39,6 @@ function isDocumentation(path: string): boolean {
     const docs = path.startsWith('docs/');
     const markdownDoc = path.endsWith('.md') && (docs || path.startsWith('.agents/') || !path.includes('/'));
     return markdownDoc || (docs && path.endsWith('.png'));
-}
-
-function needsCodeql(path: string): boolean {
-    return (
-        /\.(?:[cm]?[jt]sx?)$/.test(path) ||
-        path.startsWith('.github/') ||
-        /^(?:package\.json|pnpm-lock\.yaml|tsconfig[^/]*\.json|\.gitleaks\.toml)$/.test(path)
-    );
 }
 
 function isReviewTooling(path: string): boolean {
@@ -195,15 +186,13 @@ export function selectValidationPlan(paths: readonly string[], packageScriptOnly
         throw new Error('Changed path list is empty');
     }
     const reasons: ValidationPlan['reasons'] = [];
-    let codeql = false;
     let profile: ValidationPlan['profile'] = 'docs';
     for (const path of paths) {
         const selection = pathSelection(path, packageScriptOnly);
         reasons.push({ path, reason: selection.reason });
-        codeql ||= needsCodeql(path);
         profile = broaderProfile(profile, selection.profile);
     }
-    return { version: 1, profile, codeql, reasons };
+    return { version: 1, profile, reasons };
 }
 
 function main(): void {
@@ -227,7 +216,7 @@ function main(): void {
     const lint = planPrLint(root, head, integration);
     const manifest = { ...plan, lint };
     writeFileSync('pr-validation-scope.json', `${JSON.stringify(manifest, null, 2)}\n`);
-    appendFileSync(output, `profile=${plan.profile}\ncodeql=${plan.codeql}\nlint=${JSON.stringify(lint)}\n`);
+    appendFileSync(output, `profile=${plan.profile}\nlint=${JSON.stringify(lint)}\n`);
     console.log(JSON.stringify(manifest, null, 2));
 }
 

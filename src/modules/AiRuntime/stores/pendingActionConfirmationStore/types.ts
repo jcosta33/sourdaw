@@ -3,7 +3,7 @@ import type { BriefReadings } from '../../models/BriefReading';
 import type { ChatActionConfirmationStatus, ChatActionFollowUpStatus } from '../../models/Chat';
 import type { ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
 import type { MeasuredPreview } from '../../models/MeasuredPreview';
-import type { ProposalGroundingBasis, ProposalProtectionFacts } from '../../models/ProposalGroundingBasis';
+import type { ProposalProtectionFacts } from '../../models/ProposalGroundingBasis';
 import type { AdoptedRecipe } from '../../models/RetainedCompilation';
 import type { SemanticCommandListMatchSelectorRecord } from '../../models/SemanticCommandList';
 import type { VibeBatchValueChoice } from '../../models/VibeBatchValueChoice';
@@ -126,12 +126,7 @@ export type PendingActionApprovalSnapshot = {
     metricGoalState?: string;
     /** Which of a run's successive batches this proposal is, present only when the request has more than one. */
     batchPosition?: PendingActionBatchPosition;
-    /**
-     * What an ordinary card was grounded in: its request texts, each command's target tuple and value
-     * form, and every object the chain protects. A terse refinement of the card inherits from it.
-     */
-    groundingBasis?: ProposalGroundingBasis;
-    /** Immutable admission facts, present even for a compiled card without a grounding basis. */
+    /** Immutable structured protection facts enforced across refinements and approval. */
     protectionFacts?: ProposalProtectionFacts;
     /** The readings an ambiguous brief request offers; absent on every other card. */
     briefReadings?: BriefReadings;

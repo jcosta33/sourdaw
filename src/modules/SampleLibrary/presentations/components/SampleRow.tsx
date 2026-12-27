@@ -5,6 +5,7 @@ import { type ReactElement, useId } from 'react';
 
 import { File, Star, SearchCode, AlertTriangle, Plus } from 'lucide-react';
 
+import { FOCUS_ROW_CLASS_NAME } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { cn } from '#/utils/Styles/cn';
@@ -129,7 +130,10 @@ export const SampleRow = ({
     return (
         <Row
             gap={1}
-            className="rounded px-1.5 py-0.5 hover:bg-white/[0.06] focus:bg-white/[0.08] focus:outline-none focus-visible:ring-1 focus-visible:ring-accent-cyan/60 relative cursor-grab active:cursor-grabbing group"
+            className={cn(
+                'rounded px-1.5 py-0.5 hover:bg-choice-fill-hover focus:bg-choice-fill relative cursor-grab active:cursor-grabbing group',
+                FOCUS_ROW_CLASS_NAME
+            )}
             role="option"
             aria-selected={tabIndex === 0}
             aria-describedby={description ? descriptionId : undefined}

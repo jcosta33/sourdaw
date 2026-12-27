@@ -32,23 +32,28 @@ function clipOwnMediaOffset(clip: Clip): number {
  */
 function legacyPassMedia(clip: Clip, sourceOffsetBeats: number, timeline: TempoTimeline): TakeMedia {
     const mediaOriginBeat = clip.startBeat - sourceOffsetBeats;
+    let sourceRate = 1;
+    if (clip.type === 'audio' && clip.stretchMode && clip.stretchMode !== 'off') {
+        sourceRate = boundStretchRatio(clip.stretchRatio ?? 1);
+    }
     return {
         earliestBeat: clip.startBeat,
         sourceStartBeat: mediaOriginBeat,
         offsetAt: (beat) => {
-            const displacementBeats = beat - mediaOriginBeat;
-            if (displacementBeats === 0) {
+            const elapsedBeats = beat - clip.startBeat;
+            if (elapsedBeats === 0 && sourceOffsetBeats === 0) {
                 return clipOwnMediaOffset(clip);
             }
             if (clip.type !== 'audio' || isTempoConstantBetween(timeline, clip.startBeat, beat)) {
-                return clipOwnMediaOffset(clip) + displacementBeats;
+                return clipOwnMediaOffset(clip) + sourceOffsetBeats + elapsedBeats * sourceRate;
             }
             const passSeconds = clipEntrySeconds(
                 timeline,
                 clip.startBeat,
                 (clip.audioOffsetBeats ?? 0) + sourceOffsetBeats
             );
-            const mediaSeconds = passSeconds + timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat);
+            const mediaSeconds =
+                passSeconds + (timeline.secondsAtBeat(beat) - timeline.secondsAtBeat(clip.startBeat)) * sourceRate;
             return (mediaSeconds * timeline.tempoAtBeat(beat)) / 60;
         },
     };

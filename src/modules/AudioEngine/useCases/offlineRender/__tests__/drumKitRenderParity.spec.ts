@@ -220,6 +220,7 @@ async function renderVoicesByPitch(device: DeviceCase): Promise<Map<number, stri
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds: 60,
+        regionEndSeconds: 60,
         defaultTempo: 120,
         changes: [],
         projections: {

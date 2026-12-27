@@ -1,17 +1,24 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationValueAtBeat } from '#/modules/Automation/useCases';
+import { getAutomationValueAtBeat, type getAutomationLanes } from '#/modules/Automation/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 import { resolveAutomationCurveSplit } from '#/utils/resolveAutomationCurveSplit';
 
 import { type AutomationLane, type AutomationPoint } from '../../../models/AutomationViewTypes';
 import { insertAutomationPointPreservingShape } from '../automationDrag';
 
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
+
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
     executeUserAppAction: vi.fn(),
 }));
+
+type StoredLane = ReturnType<typeof getAutomationLanes>[number];
 
 const makeLane = (points: AutomationPoint[]): AutomationLane => ({
     id: 'lane-1',
@@ -204,6 +211,21 @@ describe('insertAutomationPointPreservingShape', () => {
         expect(insertAutomationPointPreservingShape('lane-1', 3)).toBe(false);
 
         expect(storedPoints()).toEqual([]);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
+    });
+
+    it('refuses a linked follower lane with a warning and dispatches nothing', () => {
+        const points: AutomationPoint[] = [
+            { id: 'a', beat: 0, value: 0.1, curve: 'linear', tension: 0 },
+            { id: 'b', beat: 8, value: 0.9, curve: 'linear', tension: 0 },
+        ];
+        const follower: StoredLane = { ...makeLane(points), linkedLaneId: 'source-lane', linkScale: 1 };
+        automationStore.set({ lanes: [follower] });
+
+        expect(insertAutomationPointPreservingShape('lane-1', 3)).toBe(false);
+
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringContaining('source-lane'), 'warning');
+        expect(storedPoints()).toEqual(points);
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 });

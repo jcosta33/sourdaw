@@ -67,8 +67,9 @@ export type ExecuteAppActionBatchResult =
           reason: string;
           actions: [];
           failureKind?: 'verification';
-          /** With `conflicted`: a handler refused for a transient runtime state, not a diverged document (`AppActionBlockedError`). */
+          /** `blocked`: transient runtime refusal; `reported`: handler already notified the user. */
           blocked?: true;
+          reported?: true;
       };
 
 export type ExecuteAppActionBatchOptions = ExecuteOptions & {

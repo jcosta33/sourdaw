@@ -1,6 +1,6 @@
 import { adjustmentLayerStore, markerStore, timelineEditingStore, trackStore } from '#/modules/Arrangement/stores';
 import { getHeldClips } from '#/modules/Arrangement/useCases';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { chordTrackStore } from '#/modules/MIDI/stores';
 import { transportStore } from '#/modules/Transport/stores';
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
@@ -37,6 +37,7 @@ function captureProductionBriefActionFootprint(actions: readonly AppAction[]): P
         actions: structuredClone(actions),
         adjustmentLayers: adjustmentLayerStore.value,
         automation: automationStore.value,
+        modulation: modulationStore.value,
         chordTrack: chordTrackStore.value,
         markers: markerStore.value,
         tracks: trackStore.value,
@@ -160,6 +161,92 @@ function trackOwnedIds(trackId: string, footprint: ProductionBriefActionFootprin
     ]);
 }
 
+const CHORD_TRACK_EDIT_ACTION_TYPES: ReadonlySet<AppActionType> = new Set([
+    'addChordEvent',
+    'moveChordEvent',
+    'updateChordEvent',
+    'removeChordEvent',
+    'toggleChordTrack',
+    'clearChordTrack',
+    'restoreChordTrackState',
+]);
+
+function hasLinkedLaneFollower(
+    removedTrackId: string,
+    protectedTrackId: string,
+    lanes: readonly ProductionBriefAutomationLane[]
+): boolean {
+    const visitedLaneIds = new Set<string>();
+    const queue: string[] = [];
+    for (const lane of lanes) {
+        if (lane.trackId === removedTrackId) {
+            visitedLaneIds.add(lane.id);
+            queue.push(lane.id);
+        }
+    }
+    for (let index = 0; index < queue.length; index++) {
+        const sourceLaneId = queue[index];
+        for (const lane of lanes) {
+            if (lane.linkedLaneId !== sourceLaneId || visitedLaneIds.has(lane.id)) {
+                continue;
+            }
+            if (lane.trackId === protectedTrackId) {
+                return true;
+            }
+            visitedLaneIds.add(lane.id);
+            queue.push(lane.id);
+        }
+    }
+    return false;
+}
+
+function indirectlyMutatesTrack(
+    action: AppAction,
+    protectedTrackId: string,
+    footprint: ProductionBriefActionFootprint
+): boolean {
+    if (action.type === 'removeTrack') {
+        const removedTrackId = action.payload.trackId;
+        const modulatesProtectedTrack = (footprint.modulation?.modulators ?? []).some(
+            (modulator) =>
+                modulator.trackId === removedTrackId &&
+                modulator.mappings.some((mapping) => mapping.targetTrackId === protectedTrackId)
+        );
+        if (modulatesProtectedTrack) {
+            return true;
+        }
+        return hasLinkedLaneFollower(removedTrackId, protectedTrackId, footprint.automation?.lanes ?? []);
+    }
+    if (CHORD_TRACK_EDIT_ACTION_TYPES.has(action.type)) {
+        const protectedTrack = footprint.tracks?.tracks.find((track) => track.id === protectedTrackId);
+        return protectedTrack?.followChordTrack === true;
+    }
+    return false;
+}
+
+function doesProductionBriefAllowTrackScope(
+    trackId: string,
+    projectActions: readonly AppAction[],
+    actionStrings: ReadonlySet<string>,
+    footprint: ProductionBriefActionFootprint
+): boolean {
+    if (
+        projectActions.some(
+            (action) => ownValue(productionBriefRefusalByActionType, action.type, 'none') === 'track-scope'
+        )
+    ) {
+        return false;
+    }
+    if (projectActions.some((action) => ownValue(globalTimeMutatesTrackByActionType, action.type, false))) {
+        return false;
+    }
+    const ownedIds = trackOwnedIds(trackId, footprint);
+    return (
+        [...ownedIds].every((id) => !actionStrings.has(id)) &&
+        projectActions.every((action) => !indirectlyMutatesTrack(action, trackId, footprint))
+    );
+}
+
 function referencedClipOverlapsRange(
     action: AppAction,
     scope: ProductionBriefRangeScope,
@@ -229,18 +316,7 @@ function doesProductionBriefAllowActionFootprint(footprint: ProductionBriefActio
             return projectActions.every((action) => !actionOverlapsRange(action, scope, footprint));
         }
         if (scope.kind === 'track') {
-            if (
-                projectActions.some(
-                    (action) => ownValue(productionBriefRefusalByActionType, action.type, 'none') === 'track-scope'
-                )
-            ) {
-                return false;
-            }
-            if (projectActions.some((action) => ownValue(globalTimeMutatesTrackByActionType, action.type, false))) {
-                return false;
-            }
-            const ownedIds = trackOwnedIds(scope.trackId, footprint);
-            return [...ownedIds].every((id) => !actionStrings.has(id));
+            return doesProductionBriefAllowTrackScope(scope.trackId, projectActions, actionStrings, footprint);
         }
         if (scope.kind === 'section') {
             if (actionStrings.has(scope.sectionId)) {

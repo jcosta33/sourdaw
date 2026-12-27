@@ -24,6 +24,8 @@ export type ChaseInput = Readonly<{
     registeredBoundaryFrame: number;
     /** The fold of RPN and NRPN state, or `'none'` where the caller chases none. */
     registeredParameterChase: RegisteredParameterChase;
+    /** Default values to restore for controllers the stream writes only after `atFrame`. */
+    controllerDefaults?: ReadonlyMap<number, number>;
 }>;
 
 const NULL_REGISTERED_PARAMETER_VALUE = 127;

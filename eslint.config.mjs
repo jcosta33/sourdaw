@@ -17,6 +17,7 @@ import eslintPluginReactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
+import { releasingTypeScriptParser } from './scripts/lint/releasingTypeScriptParser.mjs';
 import sourdawPlugin from './scripts/lint/sourdaw.mjs';
 import sourdawCraftPlugin from './scripts/oxlintCraft/plugin.mjs';
 
@@ -197,7 +198,7 @@ export default tseslint.config(
             ecmaVersion: 'latest',
             sourceType: 'module',
             globals: globals.browser,
-            parser: tseslint.parser,
+            parser: releasingTypeScriptParser,
             parserOptions: {
                 project: './tsconfig.eslint.json',
                 tsconfigRootDir: import.meta.dirname,

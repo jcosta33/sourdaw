@@ -1,5 +1,6 @@
 import { logger } from '#/infra/logger/appLogger';
 
+import { createHandlerConflictError } from '../../errors/AppActionExecutionError';
 import { describeCommandConflict } from '../describeCommandConflict';
 import { findSingletonBatchAction } from '../findSingletonBatchAction';
 import { getProjectMutationAdmissionFailure } from '../getProjectMutationAdmissionFailure';
@@ -7,6 +8,7 @@ import { PROJECT_REPAIR_REQUIRED_MESSAGE } from '../isProjectMutationAllowed';
 import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 import { traceAppAction } from '../traceAppAction';
 
+import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
 
 import type { ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
@@ -159,11 +161,11 @@ async function finishRuntimeBatchAction(
         return { status: 'no-op', actions: [] };
     }
     if (result?.status === 'conflict') {
-        return {
-            status: 'conflicted',
-            reason: `Action conflicts with current project state: ${prepared.action.type}`,
-            actions: [],
-        };
+        const reason = `Action conflicts with current project state: ${prepared.action.type}`;
+        return conflictedBatchResult(
+            createHandlerConflictError(prepared.action.type, { ...result, blocked: false }),
+            reason
+        );
     }
     const actions = [createExecutedBatchAction(prepared)];
     if (!result?.afterRuntimeExecution) {

@@ -96,22 +96,6 @@ function buildProviderSection(section: NonNullable<ProjectContext['sections']>[n
     };
 }
 
-function buildProviderVcaGroup(group: NonNullable<ProjectContext['vcaGroups']>[number]) {
-    return {
-        id: group.id,
-        name: { trust: 'untrusted_imported_string' as const, ...boundedString(group.name) },
-        gain: group.gain,
-        gainDb: toLevelDb(group.gain),
-        muted: group.muted,
-        trackIds: group.trackIds.slice(0, MAX_CONTEXT_TARGETS),
-        omittedTrackCount: Math.max(0, group.trackIds.length - MAX_CONTEXT_TARGETS),
-    };
-}
-
-function buildProjectVcaGroups(context: ProjectContext) {
-    return (context.vcaGroups ?? []).slice(0, MAX_CONTEXT_TARGETS).map(buildProviderVcaGroup);
-}
-
 function buildProjectAutomationLanes(context: ProjectContext) {
     return (context.automationLanes ?? []).slice(0, MAX_CONTEXT_TARGETS).map(buildProviderAutomationLane);
 }
@@ -124,14 +108,6 @@ function isProviderTargetTruncated(target: { omittedClipCount: number; omittedSe
     return target.omittedClipCount > 0 || target.omittedSendCount > 0;
 }
 
-function areProjectVcaGroupsTruncated(context: ProjectContext): boolean {
-    const vcaGroups = context.vcaGroups ?? [];
-    if (vcaGroups.length > MAX_CONTEXT_TARGETS) {
-        return true;
-    }
-    return vcaGroups.some((group) => group.trackIds.length > MAX_CONTEXT_TARGETS);
-}
-
 function isProjectDataTruncated(input: {
     context: ProjectContext;
     selectedTrack: ReturnType<typeof buildProviderTrack> | null;
@@ -141,9 +117,6 @@ function isProjectDataTruncated(input: {
 }): boolean {
     const { context, selectedTrack, selectableTargets, sections, automationLanes } = input;
     if (context.tracks.length > selectableTargets.length) {
-        return true;
-    }
-    if (areProjectVcaGroupsTruncated(context)) {
         return true;
     }
     if (sections.length < (context.sections?.length ?? 0)) {
@@ -164,7 +137,6 @@ function buildProjectData(context: ProjectContext) {
     const selectableTargets = context.tracks.slice(0, MAX_CONTEXT_TARGETS).map(buildProviderTrack);
     const automationLanes = buildProjectAutomationLanes(context);
     const sections = buildProjectSections(context);
-    const vcaGroups = buildProjectVcaGroups(context);
     return {
         tempo: context.tempo,
         timeSignature: context.timeSignature,
@@ -176,7 +148,6 @@ function buildProjectData(context: ProjectContext) {
         masterGainDb: context.masterGainDb ?? toLevelDb(context.masterGain),
         metronomeVolume: context.metronomeVolume,
         metronomeVolumeDb: toLevelDb(context.metronomeVolume),
-        vcaGroups,
         selectedTrack,
         selectableTargets,
         automationLanes,
@@ -222,7 +193,6 @@ function snapshotProjectData(projectData: ReturnType<typeof buildProjectData>) {
             masterGain: projectData.masterGain,
             masterGainDb: projectData.masterGainDb,
             metronomeVolume: projectData.metronomeVolume,
-            vcaGroups: projectData.vcaGroups,
             selectedTrack,
             selectableTargets,
             automationLanes,

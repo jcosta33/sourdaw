@@ -110,6 +110,8 @@ describe('ProofChamberProcessor WASM-view lifecycle (audit RT-1 / RT-7)', () => 
             for (let block = 0; block < 16; block++) {
                 const { inputs, outputs } = makeBlock();
                 proc.process(inputs, outputs);
+                proc.process([[]], outputs);
+                proc.process(inputs, outputs);
             }
         });
 

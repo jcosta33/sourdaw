@@ -29,6 +29,7 @@
  */
 import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
+import { countCodePoints } from '#/utils/countCodePoints';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
@@ -39,7 +40,12 @@ import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAct
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
-import { LEVEL_PAYLOAD_FIELDS, statesLevelOnce, type LevelPayloadFields } from './levelPayloadFields';
+import {
+    LEVEL_PAYLOAD_FIELDS,
+    MAX_LEVEL_DELTA_DB,
+    statesLevelOnce,
+    type LevelPayloadFields,
+} from './levelPayloadFields';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
@@ -102,15 +108,6 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
 function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     return Reflect.ownKeys(value).every((key) => typeof key === 'string' && keys.includes(key));
 }
-
-/**
- * The widest relative level change a single command may ask for.
- *
- * A fader's whole useful travel is 60 dB, so a larger step is never an edit
- * anybody meant: it is a misplaced decimal point, and one that would otherwise
- * be reported only as "out of range" after the arithmetic ran.
- */
-const MAX_LEVEL_DELTA_DB = 60;
 
 const VELOCITY_CURVE_NAMES = new Set(['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand']);
 
@@ -380,14 +377,18 @@ const validators = {
             'expectedClipIds',
             'expectedAlternativeClipIds',
             'expectedVcaGroupId',
-            'expectedVcaMembershipGroupIds',
         ]) &&
         Object.hasOwn(param, 'trackId') &&
         isNonEmptyString(param.trackId) &&
         isOptional(
             param.expectedKind,
             (value): value is NonNullable<PayloadOf<'removeTrack'>['expectedKind']> =>
-                value === 'audio' || value === 'midi' || value === 'bus' || value === 'master' || value === 'folder'
+                value === 'audio' ||
+                value === 'midi' ||
+                value === 'bus' ||
+                value === 'master' ||
+                value === 'folder' ||
+                value === 'vca'
         ) &&
         isOptional(param.expectedMuted, (value): value is boolean => typeof value === 'boolean') &&
         isOptional(
@@ -401,10 +402,6 @@ const validators = {
         isOptional(
             param.expectedVcaGroupId,
             (value): value is string | null => value === null || isNonEmptyString(value)
-        ) &&
-        isOptional(
-            param.expectedVcaMembershipGroupIds,
-            (value): value is readonly string[] => Array.isArray(value) && value.every(isNonEmptyString)
         ),
     renameTrack: (param): param is PayloadOf<'renameTrack'> =>
         isObj(param) && isString(param.trackId) && isString(param.name),
@@ -451,10 +448,11 @@ const validators = {
         isNonNegativeNumber(param.startBeat),
     moveClips: (param): param is PayloadOf<'moveClips'> =>
         isObj(param) &&
-        hasExactKeys(param, ['moves']) &&
+        hasExactKeys(param, ['moves', 'ripple']) &&
         Array.isArray(param.moves) &&
         param.moves.length > 0 &&
-        param.moves.every(isClipMoveTarget),
+        param.moves.every(isClipMoveTarget) &&
+        param.ripple === false,
 
     // Device lifecycle
     addDevice: (param): param is PayloadOf<'addDevice'> =>
@@ -504,8 +502,11 @@ const validators = {
     // tempo event without naming a position, so the exact-keys check rejects it.
     setTempo: (param): param is PayloadOf<'setTempo'> =>
         isObj(param) && hasExactKeys(param, ['bpm']) && isInRange(param.bpm, 20, 300),
+    // `expectedNumerator` and `expectedDenominator` are internal undo/redo conflict guards
+    // rejected through the AI action boundary.
     setTimeSignature: (param): param is PayloadOf<'setTimeSignature'> =>
         isObj(param) &&
+        hasExactKeys(param, ['numerator', 'denominator']) &&
         isInRange(param.numerator, 1, 32) &&
         (param.denominator === 2 || param.denominator === 4 || param.denominator === 8 || param.denominator === 16),
     // Only the application composes a brief write (`brief.compile`), and the Project handler reads
@@ -866,7 +867,7 @@ const validators = {
         hasExactKeys(param, ['trackId', 'notes']) &&
         isNonEmptyString(param.trackId) &&
         typeof param.notes === 'string' &&
-        param.notes.length <= MAX_TRACK_NOTES_LENGTH,
+        countCodePoints(param.notes) <= MAX_TRACK_NOTES_LENGTH,
     hideTrack: (param): param is PayloadOf<'hideTrack'> =>
         isObj(param) &&
         hasExactKeys(param, ['trackId', 'hidden']) &&
@@ -1265,27 +1266,11 @@ const validators = {
     setControlSurface: 'unchecked',
 
     // CV / VCA
-    createVcaGroup: (param): param is PayloadOf<'createVcaGroup'> =>
+    setTrackVca: (param): param is PayloadOf<'setTrackVca'> =>
         isObj(param) &&
-        hasExactKeys(param, ['name', 'trackIds']) &&
-        isNonEmptyString(param.name) &&
-        isUniqueNonEmptyStringArray(param.trackIds),
-    assignToVca: (param): param is PayloadOf<'assignToVca'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['trackId', 'vcaGroupId']) &&
+        hasExactKeys(param, ['trackId', 'vcaTrackId']) &&
         isNonEmptyString(param.trackId) &&
-        isNonEmptyString(param.vcaGroupId),
-    removeFromVca: (param): param is PayloadOf<'removeFromVca'> =>
-        isObj(param) && hasExactKeys(param, ['trackId']) && isNonEmptyString(param.trackId),
-    // `VCA_MAX_GAIN` (not `FADER_MAX_GAIN`): a VCA group's gain is a
-    // pre-fold multiplier, not a fader position — see the constant's own
-    // doc comment for why the render fold makes those two ceilings
-    // different things.
-    setVcaGain: (param): param is PayloadOf<'setVcaGain'> =>
-        isObj(param) &&
-        hasOnlyKeys(param, ['vcaGroupId', 'gain', 'gainDb', 'deltaDb']) &&
-        isNonEmptyString(param.vcaGroupId) &&
-        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setVcaGain),
+        (param.vcaTrackId === null || isNonEmptyString(param.vcaTrackId)),
 
     // Groove
     // A provider names the clip and the grid; the template and its source revision are application-materialized.

@@ -6,6 +6,7 @@ import { loadSnapshot } from '../../arrangement/loadSnapshot';
 import { hydrateArrangementTracks } from '../fileIO/hydrateArrangementTracks';
 import { hydrateProjectMidi } from '../fileIO/hydrateProjectMidi';
 
+import { applyLegacyVcaGroupMigration } from './applyLegacyVcaGroupMigration';
 import {
     type HydratableArrangementSnapshot,
     type HydratableProjectData,
@@ -25,8 +26,6 @@ function hydrateInlineMidiNotes(notes: ProjectMidi['notesByClipId'][string]): Pr
         const hydrated = {
             ...note,
             probability: note.probability ?? 100,
-            pressure: note.pressure ?? 0,
-            pitchBend: note.pitchBend ?? 0,
         };
         if (note.expression) {
             hydrated.expression = structuredClone(note.expression);
@@ -129,50 +128,69 @@ type HydrateArrangementStoreFromProjectDataInput = {
     preserveSavedArrangements?: boolean;
 };
 
+function publishArrangementState(
+    arrangements: ArrangementSnapshot[],
+    activeArrangementId: string,
+    vcaTracksMigrated: boolean
+): void {
+    if (vcaTracksMigrated) {
+        arrangementStore.set({ arrangements, activeArrangementId, vcaTracksMigrated: true });
+        return;
+    }
+    arrangementStore.set({ arrangements, activeArrangementId });
+}
+
 export function hydrateArrangementStoreFromProjectData({
     data,
     preserveSavedArrangements = false,
 }: HydrateArrangementStoreFromProjectDataInput): void {
-    hydrateMidiProjectState(
-        data.midi ? hydrateProjectMidi(data.midi) : { notesByClipId: {}, ccByClipId: {}, pitchBendByClipId: {} }
-    );
+    const { data: migratedData, migrated } = applyLegacyVcaGroupMigration(data);
+    const vcaTracksMigrated = migrated || migratedData.vcaTracksMigrated === true;
+    let projectMidi: ReturnType<typeof hydrateProjectMidi> = {
+        notesByClipId: {},
+        ccByClipId: {},
+        pitchBendByClipId: {},
+    };
+    if (migratedData.midi) {
+        projectMidi = hydrateProjectMidi(migratedData.midi);
+    }
 
-    if (preserveSavedArrangements && data.arrangements && data.arrangements.length > 0) {
-        const arrangements = data.arrangements.map((snapshot) => hydrateSavedArrangement({ data, snapshot }));
+    hydrateMidiProjectState(projectMidi);
 
+    if (preserveSavedArrangements && migratedData.arrangements && migratedData.arrangements.length > 0) {
+        const arrangements = migratedData.arrangements.map((snapshot) =>
+            hydrateSavedArrangement({ data: migratedData, snapshot })
+        );
         const fallbackArrangement = arrangements[0];
         if (fallbackArrangement) {
-            const effectiveActiveArrangementId = resolveActiveArrangementSnapshot(data)?.id;
+            const effectiveActiveArrangementId = resolveActiveArrangementSnapshot(migratedData)?.id;
             const activeArrangement =
                 arrangements.find((snapshot) => snapshot.id === effectiveActiveArrangementId) ?? fallbackArrangement;
-            arrangementStore.set({ arrangements, activeArrangementId: activeArrangement.id });
+            publishArrangementState(arrangements, activeArrangement.id, vcaTracksMigrated);
             loadSnapshot(activeArrangement);
             return;
         }
     }
 
     const arrangementMidi = hydrateMidiWithInlineNotes({
-        midi: data.midi,
-        tracks: data.arrangement.tracks,
+        midi: migratedData.midi,
+        tracks: migratedData.arrangement.tracks,
     });
 
     const arrangement: ArrangementSnapshot = {
         id: defaultArrangementId,
         name: 'Arrangement 1',
         tracks: {
-            tracks: hydrateArrangementTracks(data.arrangement.tracks),
+            tracks: hydrateArrangementTracks(migratedData.arrangement.tracks),
             selectedTrackId: null,
         },
-        automation: data.automation ?? { lanes: [] },
+        automation: migratedData.automation ?? { lanes: [] },
         midi: arrangementMidi,
-        tempoMap: hydrateTempoMap(data.tempoMap),
-        timeSignatureMap: hydrateTimeSignatureMap(data.timeSignatureMap),
-        markers: { markers: data.markers ?? [], sections: [] },
-        takeLanes: data.takeLanes,
+        tempoMap: hydrateTempoMap(migratedData.tempoMap),
+        timeSignatureMap: hydrateTimeSignatureMap(migratedData.timeSignatureMap),
+        markers: { markers: migratedData.markers ?? [], sections: [] },
+        takeLanes: migratedData.takeLanes,
     };
-    arrangementStore.set({
-        arrangements: [arrangement],
-        activeArrangementId: defaultArrangementId,
-    });
+    publishArrangementState([arrangement], defaultArrangementId, vcaTracksMigrated);
     loadSnapshot(arrangement);
 }

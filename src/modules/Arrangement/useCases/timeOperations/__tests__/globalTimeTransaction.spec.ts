@@ -129,21 +129,14 @@ function createClip(input: {
 
 function createTrack(
     id: string,
-    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder',
+    kind: 'audio' | 'midi' | 'bus' | 'master' | 'folder' | 'vca',
     clips: ReturnType<typeof createClip>[]
 ) {
     return TrackDummy.create({ id, kind, clips });
 }
 
-function createDormantTrack(id: string, clips: ReturnType<typeof createClip>[]) {
-    const track = TrackDummy.create({ id, kind: 'folder', clips });
-    Object.defineProperty(track, 'kind', {
-        configurable: true,
-        enumerable: true,
-        value: 'vca',
-        writable: true,
-    });
-    return track;
+function createVcaTrack(id: string) {
+    return TrackDummy.create({ id, kind: 'vca', gain: 1, outputId: '', clips: [] });
 }
 
 function setStates(input?: {
@@ -224,21 +217,15 @@ describe('executeGlobalTimeOperation', () => {
         restoreAutomationSnapshot({ lanes: [] });
     });
 
-    it('applies insert geometry, complete owner snapshots, and dormant identity preservation in one batch', () => {
+    it('applies insert geometry, complete owner snapshots, and canonical vca identity preservation in one batch', () => {
         const before = createClip({ id: 'before', startBeat: 0, endBeat: 2 });
         const straddler = createClip({ id: 'straddler', startBeat: 2, endBeat: 6 });
         const after = createClip({ id: 'after', startBeat: 5, endBeat: 7 });
-        const dormantClip = createClip({
-            id: 'dormant',
-            trackId: 'vca-1',
-            startBeat: 5,
-            endBeat: 8,
-        });
         const eligibleTrack = createTrack('track-1', 'midi', [before, straddler, after]);
         eligibleTrack.pan = -0;
-        const dormantTrack = createDormantTrack('vca-1', [dormantClip]);
+        const vcaTrack = createVcaTrack('vca-1');
         setStates({
-            tracks: [eligibleTrack, dormantTrack],
+            tracks: [eligibleTrack, vcaTrack],
             markers: [
                 { id: 'before-marker', beat: 3, name: 'Before', color: '' },
                 { id: 'after-marker', beat: 5, name: 'After', color: '' },
@@ -268,8 +255,8 @@ describe('executeGlobalTimeOperation', () => {
             { ...straddler, endBeat: 8 },
             { ...after, startBeat: 7, endBeat: 9 },
         ]);
-        expect(nextState.tracks[1]).toBe(dormantTrack);
-        expect(nextState.tracks[1]!.clips[0]).toBe(dormantClip);
+        expect(nextState.tracks[1]).toBe(vcaTrack);
+        expect(nextState.tracks[1]!.clips).toEqual([]);
         expect(nextState.selectedTrackId).toBe('track-1');
         expect(nextState.ghostClips).toEqual([
             createClip({ id: 'ghost-1', trackId: 'ghost-track', startBeat: 0, endBeat: 1 }),
@@ -291,7 +278,7 @@ describe('executeGlobalTimeOperation', () => {
                 {
                     trackId: 'vca-1',
                     eligible: false,
-                    clipIds: ['dormant'],
+                    clipIds: [],
                 },
             ],
             removedClipIds: [],
@@ -312,7 +299,7 @@ describe('executeGlobalTimeOperation', () => {
                 {
                     trackId: 'vca-1',
                     eligible: false,
-                    clips: [{ clipId: 'dormant', startBeat: 5, endBeat: 8 }],
+                    clips: [],
                 },
             ],
         });
@@ -549,15 +536,9 @@ describe('executeGlobalTimeOperation', () => {
         const inside = createClip({ id: 'inside', startBeat: 4, endBeat: 6 });
         const partial = createClip({ id: 'partial', startBeat: 3, endBeat: 5 });
         const after = createClip({ id: 'after', startBeat: 8, endBeat: 10 });
-        const dormant = createClip({
-            id: 'dormant',
-            trackId: 'vca-1',
-            startBeat: 4,
-            endBeat: 6,
-        });
-        const dormantTrack = createDormantTrack('vca-1', [dormant]);
+        const vcaTrack = createVcaTrack('vca-1');
         setStates({
-            tracks: [createTrack('track-1', 'midi', [inside, partial, after]), dormantTrack],
+            tracks: [createTrack('track-1', 'midi', [inside, partial, after]), vcaTrack],
             markers: [{ id: 'marker', beat: 8, name: 'Marker', color: '' }],
         });
         vi.spyOn(crypto, 'randomUUID').mockReturnValue('44444444-4444-4444-8444-444444444444');
@@ -575,7 +556,7 @@ describe('executeGlobalTimeOperation', () => {
             'after',
             'clip-dup-44444444-4444-4444-8444-444444444444',
         ]);
-        expect(nextState.tracks[1]).toBe(dormantTrack);
+        expect(nextState.tracks[1]).toBe(vcaTrack);
         expect(dependencies.prepareAutomationTimeOperation).toHaveBeenCalledWith(
             expect.objectContaining({
                 operation: { type: 'insert', atBeat: 6, durationBeats: 2 },

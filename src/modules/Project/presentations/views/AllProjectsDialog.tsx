@@ -1,0 +1,204 @@
+import { type ReactElement, useEffect, useRef, useState } from 'react';
+
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '#/components/ui/dialog';
+import { useStore } from '#/infra/store/useStore';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
+import { getProjectSnapshotKey } from '../../useCases/projectPersistence/getProjectSnapshotKey';
+import {
+    listStoredProjects,
+    type ReadableStoredProjectEntry,
+    type StoredProjectEntry,
+} from '../../useCases/recentProjects/listStoredProjects';
+import { openStoredProject } from '../../useCases/recentProjects/openStoredProject';
+import { removeFromRecentProjects } from '../../useCases/recentProjects/removeFromRecentProjects';
+
+import { StoredProjectsList } from './StoredProjectsList';
+
+export type AllProjectsDialogProps = {
+    open: boolean;
+    onClose: () => void;
+};
+
+const LOAD_ERROR_MESSAGE = 'Could not load stored projects. Please try again.';
+
+function useStoredProjectsList(open: boolean) {
+    const [entries, setEntries] = useState<readonly StoredProjectEntry[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    const [loadGeneration, setLoadGeneration] = useState(0);
+
+    const refresh = (): void => {
+        setError(null);
+        setLoading(true);
+        setLoadGeneration((generation) => generation + 1);
+    };
+
+    const [prevOpen, setPrevOpen] = useState(open);
+    if (prevOpen !== open) {
+        setPrevOpen(open);
+        if (open) {
+            setEntries([]);
+            refresh();
+        }
+    }
+
+    useEffect(() => {
+        if (!open) {
+            return undefined;
+        }
+        const controller = new AbortController();
+        void (async () => {
+            try {
+                const nextEntries = await listStoredProjects();
+                if (controller.signal.aborted) {
+                    return;
+                }
+                setEntries(nextEntries);
+                setError(null);
+                setLoading(false);
+            } catch {
+                if (controller.signal.aborted) {
+                    return;
+                }
+                setEntries([]);
+                setError(LOAD_ERROR_MESSAGE);
+                setLoading(false);
+            }
+        })();
+        return () => {
+            controller.abort();
+        };
+    }, [open, loadGeneration]);
+
+    return { entries, loading, error, refresh };
+}
+
+type RunOpenStoredProjectInput = {
+    entry: ReadableStoredProjectEntry;
+    isCurrent: () => boolean;
+    onClose: () => void;
+    onRefresh: () => void;
+    onSettled: () => void;
+};
+
+async function runOpenStoredProject({
+    entry,
+    isCurrent,
+    onClose,
+    onRefresh,
+    onSettled,
+}: RunOpenStoredProjectInput): Promise<void> {
+    try {
+        const outcome = await openStoredProject(entry);
+        if (!isCurrent()) {
+            return;
+        }
+        if (outcome === 'committed' || outcome === 'already-open') {
+            onClose();
+            return;
+        }
+        if (outcome === 'not-found') {
+            notifyUser(`Could not find "${entry.name}".`, 'error');
+            removeFromRecentProjects(entry.key);
+            onRefresh();
+            return;
+        }
+        if (outcome === 'failed') {
+            notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+        }
+    } catch {
+        if (isCurrent()) {
+            notifyUser(`Could not open "${entry.name}" — see logs for details.`, 'error');
+        }
+    } finally {
+        onSettled();
+    }
+}
+
+export const AllProjectsDialog = ({ open, onClose }: AllProjectsDialogProps): ReactElement => {
+    const list = useStoredProjectsList(open);
+    const [openingKey, setOpeningKey] = useState<string | null>(null);
+    const mountedRef = useRef(true);
+    const openingRef = useRef(false);
+    const sessionRef = useRef(0);
+
+    const activeProject = useStore(projectStore, defaultProjectStoreState);
+    const activeKey = activeProject.initialized ? getProjectSnapshotKey(activeProject.createdAt) : null;
+    const activeProjectId = activeProject.projectId;
+
+    const [prevOpen, setPrevOpen] = useState(open);
+    if (prevOpen !== open) {
+        setPrevOpen(open);
+        if (open) {
+            setOpeningKey(null);
+        }
+    }
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    useEffect(() => {
+        sessionRef.current += 1;
+        openingRef.current = false;
+    }, [open]);
+
+    const handleSelect = (entry: ReadableStoredProjectEntry): void => {
+        if (openingRef.current) {
+            return;
+        }
+        openingRef.current = true;
+        const session = sessionRef.current;
+        const isCurrent = (): boolean => mountedRef.current && session === sessionRef.current;
+        setOpeningKey(entry.key);
+        void runOpenStoredProject({
+            entry,
+            isCurrent,
+            onClose,
+            onRefresh: list.refresh,
+            onSettled: () => {
+                if (session === sessionRef.current) {
+                    openingRef.current = false;
+                }
+                if (isCurrent()) {
+                    setOpeningKey(null);
+                }
+            },
+        });
+    };
+
+    return (
+        <Dialog
+            open={open}
+            onOpenChange={(nextOpen) => {
+                if (!nextOpen && openingKey === null) {
+                    onClose();
+                }
+            }}
+        >
+            <DialogContent className="sm:max-w-[520px] overflow-hidden">
+                <DialogHeader>
+                    <DialogTitle className="text-base">All Projects</DialogTitle>
+                    <DialogDescription className="text-xs">
+                        All projects stored in this browser, newest first. Removing a project from Recent keeps it here.
+                    </DialogDescription>
+                </DialogHeader>
+                <StoredProjectsList
+                    entries={list.entries}
+                    loading={list.loading}
+                    error={list.error}
+                    activeKey={activeKey}
+                    activeProjectId={activeProjectId}
+                    openingKey={openingKey}
+                    onSelect={handleSelect}
+                    onRetry={list.refresh}
+                />
+            </DialogContent>
+        </Dialog>
+    );
+};

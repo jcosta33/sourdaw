@@ -5,5 +5,11 @@
         "checkJs": true,
         "types": ["node"]
     },
-    "include": ["eslint.config.mjs", "scripts/lint/sourdaw.mjs", "scripts/types/eslint-plugin-promise.d.ts"]
+    "include": [
+        "eslint.config.mjs",
+        "scripts/lint/releasingTypeScriptParser.mjs",
+        "scripts/lint/reportPeakHeap.mjs",
+        "scripts/lint/sourdaw.mjs",
+        "scripts/types/eslint-plugin-promise.d.ts"
+    ]
 }

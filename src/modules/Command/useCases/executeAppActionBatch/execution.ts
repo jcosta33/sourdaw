@@ -4,7 +4,7 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
-import { AppActionBlockedError, AppActionConflictError } from '../../errors/AppActionExecutionError';
+import { AppActionConflictError, createHandlerConflictError } from '../../errors/AppActionExecutionError';
 import { appendAbortFailures } from '../appendAbortFailures';
 import { commitRedoInverseCapture } from '../commitRedoInverseCapture';
 import { getProjectMutationAdmissionFailure } from '../getProjectMutationAdmissionFailure';
@@ -12,6 +12,7 @@ import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionCont
 import { registerHandlerCommitValidation } from '../registerHandlerCommitValidation';
 
 import { commitExecutedBatch } from './commit';
+import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchApprovalError, AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
 import { recoverAttemptedBatchEffects } from './recovery';
 
@@ -31,20 +32,6 @@ import type {
 
 function failureReason(error: unknown): string {
     return error instanceof Error ? error.message : String(error);
-}
-
-function handlerRefusalError(actionType: string, result: HandlerExecutionResult): AppActionConflictError {
-    if (result.blocked === true) {
-        return new AppActionBlockedError(actionType, result.reason);
-    }
-    return new AppActionConflictError(actionType, result.reason);
-}
-
-function conflictedBatchResult(error: unknown, reason: string): ExecuteAppActionBatchResult {
-    if (error instanceof AppActionBlockedError) {
-        return { status: 'conflicted', reason, actions: [], blocked: true };
-    }
-    return { status: 'conflicted', reason, actions: [] };
 }
 
 function assertBatchApproval(input: {
@@ -100,7 +87,7 @@ function applyPreparedHandlerResult(input: {
     prepared.commitValidation = result.commitValidation ?? null;
     if (result.status === 'no-write' || result.status === 'conflict') {
         input.attemptedActions.pop();
-        throw handlerRefusalError(prepared.action.type, result);
+        throw createHandlerConflictError(prepared.action.type, result);
     }
     prepared.afterCommit = result.afterCommit ?? null;
     prepared.afterAmbiguousCommit = result.afterAmbiguousCommit ?? null;

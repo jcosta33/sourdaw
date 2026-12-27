@@ -1,11 +1,13 @@
 import { getAutomationLanes, removeAutomationLane, restoreAutomationLanes } from '#/modules/Automation/useCases';
 
+import { readTrackMixerAutomationLanes, type TrackAutomationLaneValue } from '../clip/readTrackMixerAutomationLanes';
+
 /**
  * The lanes this module retires, kept so the bounce's undo can put them back.
  * Derived from the barrel's own return type rather than restated, so the shape
  * cannot drift; use-case barrels do not re-export types across modules.
  */
-export type RetiredAutomationLane = ReturnType<typeof getAutomationLanes>[number];
+export type RetiredAutomationLane = TrackAutomationLaneValue;
 
 export type CommittedMixerAutomation = {
     /** The lanes the commit retired, for callers that must observe the write. */
@@ -15,10 +17,6 @@ export type CommittedMixerAutomation = {
     /** Redo half: retire the same lanes again, by their captured ids. */
     retire: () => void;
 };
-
-function isTrackMixerLane(lane: RetiredAutomationLane, trackId: string): boolean {
-    return lane.trackId === trackId && !lane.clipId && (lane.parameterId === 'gain' || lane.parameterId === 'pan');
-}
 
 /**
  * Retire a track's gain/pan automation lanes because the bounce committed their
@@ -31,7 +29,7 @@ function isTrackMixerLane(lane: RetiredAutomationLane, trackId: string): boolean
  * retire them again on redo, or undo would resurrect doubled mixer moves.
  */
 export function commitMixerAutomation(trackId: string): CommittedMixerAutomation {
-    const retiredLanes = getAutomationLanes().filter((lane) => isTrackMixerLane(lane, trackId));
+    const retiredLanes = readTrackMixerAutomationLanes(trackId);
     for (const lane of retiredLanes) {
         removeAutomationLane(lane.id);
     }

@@ -74,7 +74,7 @@ test('a first Arpeggiator Rate gesture restores and redoes its canonical project
     await page.getByRole('button', { name: 'MIDI Keys & synths' }).click();
     const row = page.getByRole('grid', { name: 'Track list' }).getByRole('row').filter({ hasText: 'MIDI 1' }).first();
     await expect(row).toBeVisible();
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const armId = await row.locator('[data-testid^="track-arm-"]').getAttribute('data-testid');
     if (!armId?.startsWith('track-arm-')) {
         throw new Error('The new MIDI track has no observable identity');

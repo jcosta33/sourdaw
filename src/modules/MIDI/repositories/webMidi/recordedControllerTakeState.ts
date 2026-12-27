@@ -35,7 +35,23 @@ export type RecordedControllerBuffer = {
 };
 
 /** How many controller and pitch-bend rows a buffer holds. */
-export type RecordedRowCounts = { cc: number; pitchBend: number };
+export type RecordedRowCounts = {
+    cc: number;
+    pitchBend: number;
+    /**
+     * How far into a carried-over buffer declarations have already been inserted,
+     * the registered-parameter state left live at that boundary so a later
+     * planning pass or buffered suffix continues from it without re-declaring,
+     * and the IDs of changeover declarations inserted so retirement or a late
+     * `finish()` can strip them cleanly.
+     */
+    declared?: {
+        cc: number;
+        pitchBend: number;
+        stateAfter: readonly MidiCC[];
+        insertedIds: ReadonlySet<string>;
+    };
+};
 
 type RecordedControllerTakeState = {
     /** Buffered rows, keyed by the clip the take records into. */

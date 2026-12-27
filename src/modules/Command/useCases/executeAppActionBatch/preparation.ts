@@ -4,15 +4,14 @@ import { bindCanonicalRedoAction } from '../bindCanonicalRedoAction';
 import { captureDeviceHistoryRebind } from '../captureDeviceHistoryRebind';
 import { captureRecordedRedoContext } from '../captureRecordedRedoContext';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
-import { describeCommandConflict } from '../describeCommandConflict';
 import { getCommandHandler } from '../getCommandHandler';
 import { getVersionedCommandArgumentsDigest } from '../getVersionedCommandArgumentsDigest';
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { materializeCommandHandlerArguments } from '../materializeCommandHandlerArguments';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
-import { recordedHistoryExecutionContext } from '../recordedHistoryExecutionContext';
 
 import { admitPreparedBatchActions } from './admission';
+import { compensationRefusal } from './compensationRefusal';
 
 import type {
     AppAction,
@@ -41,6 +40,7 @@ function materializationContext(input: {
     undoEntryIds: readonly string[] | undefined;
     recordedRedos: ReadonlyMap<AppAction, HandlerValidationContext['recordedRedo']>;
     action: AppAction;
+    hasCommandEnvelope: boolean;
 }): HandlerMaterializationContext {
     let context: HandlerMaterializationContext = {
         actions: input.actions,
@@ -48,6 +48,7 @@ function materializationContext(input: {
             .slice(0, input.actionIndex)
             .map((prior, index) => input.materializedActions[index]?.action ?? prior),
         actionIndex: input.actionIndex,
+        hasCommandEnvelope: input.hasCommandEnvelope,
     };
     const undoEntryId = input.undoEntryIds?.[input.actionIndex];
     if (undoEntryId !== undefined) {
@@ -62,6 +63,7 @@ function materializationContext(input: {
 
 function materializeAdmissionBatchActions(input: {
     actions: readonly AppAction[];
+    options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
     recordedRedos: ReadonlyMap<AppAction, HandlerValidationContext['recordedRedo']>;
 }):
@@ -77,6 +79,7 @@ function materializeAdmissionBatchActions(input: {
             materializedActions.push(undefined);
             continue;
         }
+        const suppliedEnvelope = input.options?.commandEnvelopes?.[actionIndex];
         try {
             materializedActions.push({
                 action: materializeCommandHandlerArguments(
@@ -89,6 +92,7 @@ function materializeAdmissionBatchActions(input: {
                         undoEntryIds: input.undoEntryIds,
                         recordedRedos: input.recordedRedos,
                         action,
+                        hasCommandEnvelope: suppliedEnvelope !== undefined,
                     })
                 ),
                 handler,
@@ -110,11 +114,13 @@ function canonicalMaterializationContext(input: {
     undoEntryIds: readonly string[] | undefined;
     recordedRedos: ReadonlyMap<AppAction, HandlerValidationContext['recordedRedo']>;
     requestedAction: AppAction;
+    hasCommandEnvelope: boolean;
 }): HandlerMaterializationContext {
     let context: HandlerMaterializationContext = {
         actions: input.actions,
         preparedPrefix: input.canonicalizedActions.map((prior) => prior.action),
         actionIndex: input.actionIndex,
+        hasCommandEnvelope: input.hasCommandEnvelope,
     };
     const undoEntryId = input.undoEntryIds?.[input.actionIndex];
     if (undoEntryId !== undefined) {
@@ -188,6 +194,7 @@ function validateCanonicalizedAction(input: {
                     undoEntryIds: input.options?.undoEntryIds,
                     recordedRedos: input.recordedRedos,
                     requestedAction: input.requestedAction,
+                    hasCommandEnvelope: input.suppliedEnvelope !== undefined,
                 })
             );
         }
@@ -299,85 +306,6 @@ function describeBatchAction(
     } catch (error) {
         return { status: 'rejected', reason: `Could not preflight ${action.type}: ${failureReason(error)}` };
     }
-}
-
-function uncompensableActionRefusal(input: {
-    action: AppAction;
-    handler: CanonicalizedBatchAction['handler'];
-    description: HandlerDescribeResult | null;
-    context: HandlerValidationContext;
-    options: ExecuteAppActionBatchOptions;
-}): string | null {
-    if (input.handler.executionKind === 'runtime' || input.description?.inverseAction) {
-        return null;
-    }
-    if (input.handler.isNoop?.(input.action, recordedHistoryExecutionContext(input.options.undoEntryIds))) {
-        return null;
-    }
-    const refusal = input.handler.compensationRefusalReason?.(input.action, input.context);
-    if (refusal) {
-        return describeCommandConflict(input.action.type, refusal);
-    }
-    return `Action is not compensable inside an atomic batch: ${input.action.type}`;
-}
-
-function compensationGuardRefusal(input: {
-    action: AppAction;
-    inverseAction: AppAction;
-    canonicalActions: readonly AppAction[];
-    index: number;
-    options: ExecuteAppActionBatchOptions;
-}): string | null {
-    const inverseHandler = getCommandHandler(input.inverseAction);
-    const compensationActions = [...input.canonicalActions.slice(0, input.index + 1), input.inverseAction];
-    if (
-        !inverseHandler?.validate ||
-        inverseHandler.batchRestriction === 'missing-validation' ||
-        inverseHandler.canReapplyAfterDivergence?.(input.inverseAction, {
-            actions: compensationActions,
-            actionIndex: compensationActions.length - 1,
-            signal: input.options.signal,
-        }) !== true
-    ) {
-        return `Action compensation is not guarded inside an atomic batch: ${input.action.type}`;
-    }
-    return null;
-}
-
-function compensationRefusal(input: {
-    action: AppAction;
-    handler: CanonicalizedBatchAction['handler'];
-    description: HandlerDescribeResult | null;
-    context: HandlerValidationContext;
-    canonicalActions: readonly AppAction[];
-    canonicalized: CanonicalizedBatchAction;
-    index: number;
-    options: ExecuteAppActionBatchOptions | undefined;
-}): string | null {
-    if (!input.options?.requireCompensation) {
-        return null;
-    }
-    const uncompensable = uncompensableActionRefusal({
-        action: input.action,
-        handler: input.handler,
-        description: input.description,
-        context: input.context,
-        options: input.options,
-    });
-    if (uncompensable) {
-        return uncompensable;
-    }
-    const inverseAction = input.description?.inverseAction;
-    if (!inverseAction) {
-        return null;
-    }
-    return compensationGuardRefusal({
-        action: input.action,
-        inverseAction,
-        canonicalActions: input.canonicalActions,
-        index: input.index,
-        options: input.options,
-    });
 }
 
 function commandEnvelope(input: {
@@ -571,6 +499,7 @@ export async function prepareAppActionBatch(input: {
     }
     const admission = materializeAdmissionBatchActions({
         actions: input.actions,
+        options: input.options,
         undoEntryIds,
         recordedRedos,
     });

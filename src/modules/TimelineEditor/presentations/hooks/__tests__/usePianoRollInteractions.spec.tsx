@@ -338,6 +338,8 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 0,
                         displayedStartBeat: 2,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -351,6 +353,8 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 6,
                         displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
                 [
@@ -364,10 +368,13 @@ describe('usePianoRollInteractions', () => {
                         occurrenceIndex: 1,
                         displayedStartBeat: 4,
                         displayedDuration: 1,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
                     },
                 ],
             ]),
             coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+            takeRowRoomBeats: () => Infinity,
             insertOwnerAtBeat: (beat: number) => {
                 if (beat !== 4) {
                     return null;
@@ -460,11 +467,30 @@ describe('usePianoRollInteractions', () => {
             baseNotes: [first, second],
             ownersByViewId: new Map(),
             baseOwnersByViewId: new Map([
-                [first.id, { row: original, displayedStartBeat: 0, displayedDuration: 2 }],
-                [second.id, { row: original, displayedStartBeat: 4, displayedDuration: 2 }],
+                [
+                    first.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 0,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
+                [
+                    second.id,
+                    {
+                        row: original,
+                        displayedStartBeat: 4,
+                        displayedDuration: 2,
+                        soundingEndBeat: 16,
+                        showsNoteStart: true,
+                    },
+                ],
             ]),
             coveredWindows: [{ startBeat: 2, endBeat: 4 }],
             insertOwnerAtBeat: () => null,
+            takeRowRoomBeats: () => Infinity,
         };
         const { canvas, unmount } = renderRoll({
             notes: [first, second],
@@ -2154,6 +2180,7 @@ describe('usePianoRollInteractions', () => {
                 baseOwnersByViewId: new Map(),
                 ownersByViewId: new Map(),
                 coveredWindows: [{ startBeat: 0, endBeat: 8 }],
+                takeRowRoomBeats: () => Infinity,
                 insertOwnerAtBeat: () => ({
                     laneId: 'lane',
                     takeId: 'take',
@@ -2201,6 +2228,8 @@ describe('usePianoRollInteractions', () => {
                             occurrenceIndex: 0,
                             displayedStartBeat: redisplayed,
                             displayedDuration: 1 / 3,
+                            soundingEndBeat: 16,
+                            showsNoteStart: true,
                         },
                     ],
                 ]),

@@ -2,33 +2,24 @@ import { requiresAppActionConfirmation } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import { doesProductionBriefAllowActionBatch } from '#/modules/Project/useCases';
 import { digest } from '#/utils/canonicalDigest';
-import { type AppAction } from '#/utils/handlerContract';
 
 import { type CreativeRequestAuthority, getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { type IntentResult } from '../../models/IntentResult';
-import { type LastCommitContinuationLiteral } from '../../models/MetricGoalAdmission';
 import { type AnswerSuggestion } from '../../models/PlanningOutcome';
 import { PRESET_ACTIONS } from '../../models/PresetActions/Registry';
 import { type RuntimeAction } from '../../models/RuntimeAction';
 import { type ThreadContext } from '../../models/ThreadContext';
 import { getAvailablePresets } from '../../services/fuzzySearch';
 import { findDeniedPromptIntent } from '../../transformers/promptParser/findDeniedPromptIntent';
-import {
-    buildPresetContext,
-    tryCompoundFastPath,
-    tryParameterizedPath,
-    tryPresetMatch,
-} from '../../transformers/promptParser/parsing';
+import { buildPresetContext, tryPresetMatch } from '../../transformers/promptParser/parsing';
 import { resolveRawPresetActions } from '../aiRuntimeQueries/resolveRawPresetActions';
 import { compileAdoptedRecipeMetricAuthority } from '../compileAdoptedRecipeMetricAuthority';
 import { describeRejectedActions } from '../describeRejectedActions';
 import { type ProjectContext } from '../getProjectContext';
-import { type ContinuedFigure } from '../lastCommitContinuation/lastCommitOutcome';
 import { listRejectedActions } from '../listRejectedActions';
 import { materializeActionStateGuards } from '../materializeActionStateGuards';
 import { type MetricGoalState } from '../metricGoalContractTypes';
 import { planAnswerSuggestion } from '../planAnswerSuggestion';
-import { planLastCommitContinuation } from '../planLastCommitContinuation';
 import { validateActions } from '../validateActions';
 
 import { type PromptPlanningInput, type SerializePromptMetricState } from './promptPlanningTypes';
@@ -38,48 +29,7 @@ type CreateFastPathResultInput = {
     actions: RuntimeAction[];
     context: ProjectContext;
     prompt: string;
-    continuedFigures?: readonly ContinuedFigure[];
 };
-
-const METRIC_LITERAL_UNITS = ['LUFS', 'dBTP', 'dBFS', 'Hz'] as const;
-
-function isMetricLiteralUnit(unit: string): unit is LastCommitContinuationLiteral['unit'] {
-    return METRIC_LITERAL_UNITS.some((candidate) => candidate === unit);
-}
-
-function readContinuationLiterals(
-    prompt: string,
-    figures: readonly ContinuedFigure[],
-    actions: readonly AppAction[]
-): LastCommitContinuationLiteral[] {
-    return figures.flatMap((figure) => {
-        if (!isMetricLiteralUnit(figure.unit)) {
-            return [];
-        }
-        const actionIndex = actions.findIndex(
-            (action) =>
-                action.type === 'setDeviceParameter' &&
-                action.payload.deviceId === figure.deviceId &&
-                action.payload.paramId === figure.paramId &&
-                action.payload.value === figure.landed
-        );
-        if (actionIndex < 0) {
-            return [];
-        }
-        return [
-            {
-                kind: 'last-commit-continuation' as const,
-                requestDigest: digest(prompt.trim()),
-                actionIndex,
-                unit: figure.unit,
-                figure: figure.figure,
-                comparative: figure.comparative,
-                committed: figure.committed,
-                landed: figure.landed,
-            },
-        ];
-    });
-}
 
 function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
     const validated = validateActions(input.actions);
@@ -111,11 +61,6 @@ function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
         };
     }
 
-    const continuationLiterals = readContinuationLiterals(
-        input.prompt,
-        input.continuedFigures ?? [],
-        materialized.actions
-    );
     const metricGoalState: MetricGoalState = {
         schemaVersion: 1,
         authorities: [
@@ -139,16 +84,9 @@ function createFastPathResult(input: CreateFastPathResultInput): IntentResult {
         proofs: [],
         binding: null,
     };
-    let serializedMetricGoalState = JSON.stringify(metricGoalState);
-    if (continuationLiterals.length > 0) {
-        serializedMetricGoalState = JSON.stringify({
-            ...metricGoalState,
-            lastCommitContinuations: continuationLiterals,
-        });
-    }
     return {
         actions: materialized.actions,
-        metricGoalState: serializedMetricGoalState,
+        metricGoalState: JSON.stringify(metricGoalState),
         rawText: input.prompt,
         requiresConfirmation: requiresAppActionConfirmation(materialized.actions),
     };
@@ -159,7 +97,7 @@ function createAdoptedRecipeResult(input: {
     creativeAuthority: CreativeRequestAuthority;
     adoptedRecipes: NonNullable<IntentResult['adoptedRecipes']>;
     compilations: Extract<ReturnType<typeof planAnswerSuggestion>, { status: 'grounded' }>['compilations'];
-    origin: 'answer-suggestion' | 'last-commit-recipe';
+    origin: 'answer-suggestion';
     prompt: string;
     context: ProjectContext;
     serialize: SerializePromptMetricState;
@@ -203,73 +141,6 @@ function createAdoptedRecipeResult(input: {
         result.providerKnownTargetIds = grounded.providerKnownTargetIds;
     }
     return result;
-}
-
-function createLastCommitContinuationResult(input: {
-    prompt: string;
-    context: ProjectContext;
-    thread: ThreadContext | null;
-    projectRevision?: string;
-    serialize: SerializePromptMetricState;
-}): IntentResult | null {
-    const continuation = planLastCommitContinuation({
-        prompt: input.prompt,
-        context: input.context,
-        thread: input.thread,
-        projectRevision: input.projectRevision,
-    });
-    switch (continuation.status) {
-        case 'none':
-            return null;
-        case 'actions':
-            return createFastPathResult({
-                actions: continuation.actions,
-                context: input.context,
-                prompt: input.prompt,
-                projectRevision: input.projectRevision,
-                continuedFigures: continuation.continuedFigures,
-            });
-        case 'recipe':
-            return createAdoptedRecipeResult({
-                grounded: continuation.grounded,
-                creativeAuthority: continuation.creativeAuthority,
-                adoptedRecipes: continuation.adoptedRecipes,
-                compilations: continuation.compilations,
-                origin: 'last-commit-recipe',
-                prompt: input.prompt,
-                context: input.context,
-                serialize: input.serialize,
-            });
-        case 'revert':
-            return {
-                actions: [],
-                rawText: input.prompt,
-                requiresConfirmation: false,
-                planningOutcome: {
-                    kind: 'revert',
-                    runId: continuation.runId,
-                    revertGroupId: continuation.revertGroupId,
-                },
-            };
-        case 'clarify':
-            return {
-                actions: [],
-                rawText: input.prompt,
-                requiresConfirmation: false,
-                planningOutcome: { kind: 'clarify', reason: continuation.reason, questions: continuation.questions },
-            };
-        case 'denied':
-            return {
-                actions: [],
-                rawText: input.prompt,
-                requiresConfirmation: false,
-                planningOutcome: { kind: 'denied', reason: continuation.reason },
-            };
-        default: {
-            const exhaustive: never = continuation;
-            throw new Error(`Unsupported last-commit continuation: ${JSON.stringify(exhaustive)}`);
-        }
-    }
 }
 
 function createAnswerSuggestionResult(input: {
@@ -406,12 +277,7 @@ function resolvePresetFastPath(input: PromptPlanningInput, readonly: boolean): I
     };
 }
 
-function runFirstFastPaths(
-    input: PromptPlanningInput,
-    normalized: string,
-    trimmedPrompt: string,
-    serialize: SerializePromptMetricState
-): IntentResult | null {
+function runFirstFastPaths(input: PromptPlanningInput, normalized: string): IntentResult | null {
     const deniedActionType = findDeniedPromptIntent(normalized);
     if (deniedActionType !== null) {
         return {
@@ -421,41 +287,11 @@ function runFirstFastPaths(
             rejectionReason: `Action ${deniedActionType} cannot be executed by AI because it does not report completion.`,
         };
     }
-    if (input.thread !== undefined) {
-        const continuation = createLastCommitContinuationResult({
-            prompt: input.prompt,
-            context: input.context,
-            thread: input.thread,
-            projectRevision: input.projectRevision,
-            serialize,
-        });
-        if (continuation !== null) {
-            return continuation;
-        }
-    }
     const presetCtx = buildPresetContext(input.context);
     const presetResult = tryPresetMatch(normalized, presetCtx);
     if (presetResult.length > 0) {
         return createFastPathResult({
             actions: presetResult,
-            context: input.context,
-            prompt: input.prompt,
-            projectRevision: input.projectRevision,
-        });
-    }
-    const paramResult = tryParameterizedPath(trimmedPrompt, input.context);
-    if (paramResult.length > 0) {
-        return createFastPathResult({
-            actions: paramResult,
-            context: input.context,
-            prompt: input.prompt,
-            projectRevision: input.projectRevision,
-        });
-    }
-    const compoundResult = tryCompoundFastPath(trimmedPrompt, input.context);
-    if (compoundResult !== null) {
-        return createFastPathResult({
-            actions: compoundResult,
             context: input.context,
             prompt: input.prompt,
             projectRevision: input.projectRevision,
@@ -470,7 +306,6 @@ export function runFastPromptPlanning(
 ): IntentResult | null {
     const readonly = input.profile === 'readonly-answer';
     const normalized = input.prompt.toLowerCase().trim();
-    const trimmedPrompt = input.prompt.trim();
     const presetResult = resolvePresetFastPath(input, readonly);
     if (presetResult !== null) {
         return presetResult;
@@ -487,7 +322,7 @@ export function runFastPromptPlanning(
         });
     }
     if (!readonly) {
-        const early = runFirstFastPaths(input, normalized, trimmedPrompt, serialize);
+        const early = runFirstFastPaths(input, normalized);
         if (early !== null) {
             return early;
         }

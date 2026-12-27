@@ -47,7 +47,7 @@ function settleWith(launchStarted: boolean, appPid: number | null) {
     const restored: string[] = [];
     const settled = settleOutput(
         SNAPSHOT,
-        stopLaunchedApp({ appPid, launchStarted }),
+        stopLaunchedApp({ appPid, launchStarted, known: new Map() }),
         (snapshot) => {
             restored.push(snapshot.output);
             return { ok: true, readBack: snapshot.output, error: null };
@@ -70,8 +70,9 @@ describe('a launch whose pid was never learned', () => {
             laneHead: 'head',
             buildInputs: [],
             lockPath: 'lock',
+            restorePath: 'restore',
         });
-        record.appTree = stopLaunchedApp({ appPid: null, launchStarted: true });
+        record.appTree = stopLaunchedApp({ appPid: null, launchStarted: true, known: new Map() });
         record.outputHeld = settled.held;
 
         expect(restored).toEqual(['BlackHole 2ch']);

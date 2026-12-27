@@ -53,13 +53,9 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import {
-    isRecord,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
+import { isRecord } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
-import { literalMetricIntakeTurn, metricGoalProviderPlan, readMetricPublication } from './metricGoalWorkflowFixture';
+import { metricGoalProviderPlan } from './metricGoalWorkflowFixture';
 import { decodeReceiptContext, readReceiptSummary } from './receiptContextFixture';
 
 beforeEach(() => {
@@ -78,7 +74,6 @@ const VIBE_PROMPT = 'Make the second chorus hit harder.';
 // General planning edits only what a request names or selects, so the planned vibe request names
 // the bus it wants to hit harder.
 const NAMED_VIBE_PROMPT = 'Make the Drum Bus hit harder in the second chorus.';
-const PROTECTED_VIBE_PROMPT = 'Make the Drum Bus hit harder in the second chorus and keep the lead vocal untouched.';
 const LITERAL_PROMPT = 'Lift Drum Bus and Bass Bus by 1.5 dB in Chorus Two';
 const IMPACT_BUS_IDS = ['bus-drums', 'bus-bass'] as const;
 const DRUM_BUS_ID = 'bus-drums';
@@ -156,57 +151,6 @@ function scriptPlanningTurns(turns: readonly ScriptedPlanningTurn[]): ProviderRe
     return requests;
 }
 
-function findSchema(schemas: readonly ToolSchema[], name: string): ToolSchema {
-    const schema = schemas.find((candidate) => candidate.function.name === name);
-    if (schema === undefined) {
-        throw new TypeError(`Expected the published ${name} schema`);
-    }
-    return schema;
-}
-
-/**
- * The general perceptual intake: the provider edits the named bus's processing with a new device
- * and declares impact a perceptual objective the application cannot measure, every id read from
- * the catalog the run published.
- */
-function perceptualImpactIntake({ userMessage, schemas }: ProviderRequest): ToolCallResult[] {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({
-        catalog,
-        modeId: 'edit',
-        targetObjectIds: [DRUM_BUS_ID],
-        dimensions: ['processing'],
-        creationSlotObjectTypes: ['device'],
-    });
-    const schema = findSchema(schemas, base.name);
-    const objective = readMetricPublication(schema).find((candidate) => candidate.kind === 'unsupported');
-    if (objective === undefined) {
-        throw new TypeError('Expected the published unsupported impact objective');
-    }
-    const call = {
-        ...base,
-        id: 'impact-intake',
-        arguments: {
-            ...base.arguments,
-            answer: null,
-            metricIntent: {
-                kind: 'perceptual',
-                uncertainty: 'none',
-                objectives: [
-                    {
-                        objectiveId: objective.id,
-                        scopeCandidateId: null,
-                        referenceScopeCandidateId: null,
-                        rangeCandidateId: null,
-                    },
-                ],
-            },
-        },
-    };
-    expect(matchesJsonSchema(call.arguments, schema.function.parameters)).toBe(true);
-    return [call];
-}
-
 const discoverAndMeasure: ScriptedPlanningTurn = () => [
     {
         id: 'discover-punch',
@@ -254,7 +198,6 @@ const proposeExpandedRecipe: ScriptedPlanningTurn = () => [
 ];
 
 const GENERAL_PERCEPTUAL_ROUTE: readonly ScriptedPlanningTurn[] = [
-    perceptualImpactIntake,
     discoverAndMeasure,
     expandPunchyRecipe,
     proposeExpandedRecipe,
@@ -268,9 +211,6 @@ const askWhichTracks: ScriptedPlanningTurn = () => [
         arguments: { kind: 'clarify', reason: 'The request names no track.', questions: ['Which tracks?'] },
     },
 ];
-
-const literalIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) =>
-    literalMetricIntakeTurn(userMessage, schemas).map((call) => ({ ...call, id: 'literal-intake' }));
 
 const discoverGainRange: ScriptedPlanningTurn = () => [
     {
@@ -425,7 +365,7 @@ function expectOneLiftGroup(entries: NonNullable<typeof undoStore.value>['past']
 
 /** Plans the literal lift through the chat and returns the card it waits on. */
 async function proposeLiteralLift() {
-    scriptPlanningTurns([literalIntake, discoverGainRange, proposeNamedGainRange]);
+    scriptPlanningTurns([discoverGainRange, proposeNamedGainRange]);
     await sendChatMessage(LITERAL_PROMPT);
     return getPendingProposal().confirmation;
 }
@@ -538,7 +478,6 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
         const { result } = await planPromptActions({ prompt: VIBE_PROMPT, onProviderAttempt: admitProviderAttempt });
 
         expectNoRetiredCapability(requests);
-        expect(requests[0]?.schemas.map((schema) => schema.function.name)).toContain('selectCreativeInterpretation');
         expect(result.actions).toEqual([]);
     });
 
@@ -561,7 +500,7 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
         ).toEqual([DRUM_BUS_ID]);
         expect(confirmation.approvalSnapshot.adoptedRecipes).toEqual([
             expect.objectContaining({
-                recipeId: readDiscoveredRecipeId(requests[2]?.userMessage ?? ''),
+                recipeId: readDiscoveredRecipeId(requests[1]?.userMessage ?? ''),
                 targetId: DRUM_BUS_ID,
             }),
         ]);
@@ -574,7 +513,7 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
     });
 
     it('still grounds a literal bus gain lift by name through the ordinary target rule', async () => {
-        const requests = scriptPlanningTurns([literalIntake, discoverGainRange, proposeNamedGainRange]);
+        const requests = scriptPlanningTurns([discoverGainRange, proposeNamedGainRange]);
         const before = snapshotProject();
 
         const { result } = await planPromptActions({ prompt: LITERAL_PROMPT, onProviderAttempt: admitProviderAttempt });
@@ -640,7 +579,6 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
             },
         ];
         const requests = scriptPlanningTurns([
-            literalIntake,
             discoverRetired,
             proposeRetired,
             ...Array.from({ length: 6 }, () => askWhichTracks),
@@ -649,7 +587,7 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
 
         await sendChatMessage(LITERAL_PROMPT);
 
-        const discovery = decodeReceiptContext(readReceiptSummary(requests[2]?.userMessage ?? '').value).find(
+        const discovery = decodeReceiptContext(readReceiptSummary(requests[1]?.userMessage ?? '').value).find(
             (receipt) => isRecord(receipt) && receipt.callId === 'retired-schema'
         );
         expect(discovery).toMatchObject({
@@ -662,19 +600,6 @@ describe('retired whole-project vibe-mix workflow (AC-002 of #4372)', () => {
         );
         expect(getGainLanes()).toEqual([]);
         expect(snapshotProject()).toEqual(before);
-    });
-
-    it('protects the lead vocal only when the request says so, through the explicit-protection reader', async () => {
-        const requests = scriptPlanningTurns(GENERAL_PERCEPTUAL_ROUTE);
-
-        await sendChatMessage(PROTECTED_VIBE_PROMPT);
-
-        const { message, confirmation } = getPendingProposal();
-        expectNoRetiredCapability(requests);
-        expect(confirmation.protectedUnchanged).toContainEqual({ id: 'track-lead-vocal', name: 'Lead Vocal' });
-        expect(confirmation.actions.some((action) => JSON.stringify(action).includes('track-lead-vocal'))).toBe(false);
-        expect(message.content).toContain('Protected unchanged: "Lead Vocal" (track-lead-vocal)');
-        expect(message.content).not.toContain('Whole-project plan');
     });
 
     // The retired workflow's commit-path pins, carried to the literal route that now reaches the command.

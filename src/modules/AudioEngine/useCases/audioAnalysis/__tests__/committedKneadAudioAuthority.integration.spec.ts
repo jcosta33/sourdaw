@@ -34,7 +34,16 @@ async function importRuntime() {
     const knead = await import('#/modules/Knead/useCases');
     const kneadStores = await import('#/modules/Knead/stores');
     const transport = await import('#/modules/Transport/useCases');
-    const audio = await import('../../index');
+    const { cacheAudioBuffer } = await import('../../cacheAudioBuffer');
+    const { clearRuntimeCachedAudioBuffers } = await import('../../clearRuntimeCachedAudioBuffers');
+    const { ensureCachedAudioBuffersDurable } = await import('../../ensureCachedAudioBuffersDurable');
+    const { prepareCachedAudioBuffersFromIdb } = await import('../../prepareCachedAudioBuffersFromIdb');
+    const audio = {
+        cacheAudioBuffer,
+        clearRuntimeCachedAudioBuffers,
+        ensureCachedAudioBuffersDurable,
+        prepareCachedAudioBuffersFromIdb,
+    };
     const cache = await import('../../../stores/audioBufferCache');
     const dsp = await import('../../../wasm/daw_dsp.js');
     const project = await import('#/modules/Project/stores');
@@ -434,11 +443,9 @@ describe('Knead committed pitch audio and project authority', () => {
         expect(runtime.cache.audioBufferCache.get(renderedId)?.getChannelData(0)).toEqual(shiftedSnapshots[0]);
         expect(runtime.cache.audioBufferCache.get(branchId)?.getChannelData(0)).toEqual(branchSnapshot);
 
-        // Replace the real root and seed the other project's metadata projection.
-        // This exercises CRDT replacement, not the full project-load workflow.
-        runtime.crdt.removeCrdtDoc('root');
-        runtime.crdt.createCrdtDoc('root');
-        runtime.crdt.registerCrdtStorageRuntime();
+        // Replace project authority so project A's projections (including
+        // trackStore) clear before seeding project B under reused IDs.
+        runtime.crdt.resetCrdtProjectAuthority('Other project');
         runtime.project.projectStore.set({
             ...runtime.project.defaultProjectStoreState,
             projectId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',

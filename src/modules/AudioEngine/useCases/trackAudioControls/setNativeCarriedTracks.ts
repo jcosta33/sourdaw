@@ -1,6 +1,7 @@
 import { inject } from '#/infra/di/inject';
 
 import { AudioEngineToken } from '../engineAccess/audioEngineToken';
+import { refreshRouteDelays } from '../engineAccess/refreshRouteDelays';
 
 /**
  * Name the tracks the native live session currently sounds, which is the only
@@ -14,6 +15,7 @@ export const setNativeCarriedTracks = inject({ audioEngine: AudioEngineToken })(
                 audioEngine.setCueNativeOwned(true);
             }
             audioEngine.setNativeCarriedTracks(trackIds);
+            refreshRouteDelays(audioEngine);
             if (readNativeOutputOwned) {
                 queueMicrotask(() => audioEngine.setCueNativeOwned(readNativeOutputOwned()));
             }

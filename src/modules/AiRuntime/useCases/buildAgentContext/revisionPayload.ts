@@ -19,7 +19,6 @@ function buildFullRevisionPayload(projectData: ProjectData, revision: string | n
     const {
         metronomeVolume: _metronomeVolume,
         metronomeVolumeDb: _metronomeVolumeDb,
-        vcaGroups: _vcaGroups,
         ...fullProjectData
     } = projectData;
     return {
@@ -122,7 +121,6 @@ function buildDeltaRevisionPayload(input: {
             masterGainDb: projectData.masterGainDb,
             metronomeVolume: projectData.metronomeVolume,
             metronomeVolumeDb: projectData.metronomeVolumeDb,
-            vcaGroups: projectData.vcaGroups,
             ...optionalFields(priorSnapshot.tempo !== snapshot.tempo, { tempo: projectData.tempo }),
             ...optionalFields(stableJson(priorSnapshot.timeSignature) !== stableJson(snapshot.timeSignature), {
                 timeSignature: projectData.timeSignature,
