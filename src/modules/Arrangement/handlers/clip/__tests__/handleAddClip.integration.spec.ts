@@ -10,6 +10,7 @@ import {
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     executeAppActionBatch,
     redo,
     resetActionReplayAuthority,
@@ -24,6 +25,7 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
+import { type AppAction } from '#/utils/handlerContract';
 import {
     type ConfirmPayload,
     type NotifyPayload,
@@ -31,9 +33,11 @@ import {
     setNotificationEventBus,
 } from '#/utils/Notification/notificationEventBus';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { trackStore } from '../../../stores/trackStore';
 import { getArrangementHandlers } from '../../../useCases/getArrangementHandlers';
+import { handleAddClip } from '../handleAddClip';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -241,5 +245,114 @@ describe('handleAddClip atomic integration', () => {
         ]);
 
         expect(trackStore.value!.tracks[0]!.clips).toEqual([]);
+    });
+
+    it('refuses a cross-creator duplicate batch and writes neither entity', async () => {
+        const before = structuredClone(trackStore.value);
+        const authoritativeBefore = authoritativeProjectSlots();
+        const historyBefore = structuredClone(undoStore.value);
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addDevice',
+                    payload: { trackId: 'track-keys', deviceType: 'builtin-eq', deviceId: 'shared-entity' },
+                },
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: 'shared-entity',
+                        trackId: 'track-keys',
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Duplicate',
+                        type: 'midi',
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+
+        expect(result).toMatchObject({ status: 'conflicted' });
+        expect(trackStore.value).toEqual(before);
+        expect(authoritativeProjectSlots()).toEqual(authoritativeBefore);
+        expect(undoStore.value).toEqual(historyBefore);
+    });
+
+    it('creates a clip using an id held only by the active alternative stale snapshot', async () => {
+        const staleClip = ClipDummy.create({
+            id: 'clip-stale',
+            trackId: 'track-keys',
+            name: 'Stale',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi',
+        });
+        const track = TrackDummy.create({
+            id: 'track-keys',
+            name: 'Keys',
+            kind: 'midi',
+            clips: [],
+            activeAlternativeId: 'alt-active',
+            alternatives: [{ id: 'alt-active', name: 'Active', clips: [staleClip] }],
+        });
+        trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addClip',
+                    payload: {
+                        id: 'clip-stale',
+                        trackId: 'track-keys',
+                        startBeat: 0,
+                        endBeat: 4,
+                        name: 'Fresh',
+                        type: 'midi',
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(trackStore.value!.tracks[0]!.clips).toMatchObject([{ id: 'clip-stale', name: 'Fresh' }]);
+    });
+
+    it('validates reusing a drawn clip id after a batch-prefix discard and executes addClip', async () => {
+        const track = trackStore.value!.tracks[0]!;
+        const drawnClip = ClipDummy.create({
+            id: 'clip-reused',
+            trackId: 'track-keys',
+            name: 'Drawn',
+            startBeat: 0,
+            endBeat: 4,
+            type: 'midi',
+        });
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, clips: [drawnClip] }] });
+
+        const discard: Extract<AppAction, { type: 'discardDrawnClip' }> = {
+            type: 'discardDrawnClip',
+            payload: { clipId: 'clip-reused', trackId: 'track-keys', ripplePlan: null },
+        };
+        const add: Extract<AppAction, { type: 'addClip' }> = {
+            type: 'addClip',
+            payload: {
+                id: 'clip-reused',
+                trackId: 'track-keys',
+                startBeat: 0,
+                endBeat: 4,
+                name: 'Reused',
+                type: 'midi',
+            },
+        };
+        const context = { actions: [discard, add], actionIndex: 1 };
+
+        // discardDrawnClip is a singleton action, so validate the batch prefix and execute sequentially.
+        expect(handleAddClip.validate?.(add, context)).toBe(true);
+        await executeAppAction(discard);
+        await executeAppAction(add);
+
+        expect(trackStore.value!.tracks[0]!.clips).toMatchObject([{ id: 'clip-reused', name: 'Reused' }]);
     });
 });

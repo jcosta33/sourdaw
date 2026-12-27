@@ -1414,7 +1414,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:a395d8829b22f924baba1f9baf9d077167092a29ddd4e267a4337839c35e5bad:public/wasm/manifest.json"
+                "sha256:35aa8621f7490ccd57d17bc932e0a0d13c4422bbf7cdd753c65d03f1827fa64c:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1425,7 +1425,7 @@
                 "desktop webview DSP"
             ],
             "evidence": [
-                "The WASM verify gate proves schema, artifact digest, toolchain and metadata integrity; the required PR validation job rebuilds affected packages and compares the result with committed artifacts."
+                "The WASM gate binds every artifact to its crate closure and pinned toolchain."
             ],
             "obligations": [
                 "Keep generated hashes, package metadata, Apache-2.0 project licensing, and third-party notices aligned."
@@ -1970,7 +1970,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "a395d8829b22f924baba1f9baf9d077167092a29ddd4e267a4337839c35e5bad"
+            "sha256": "35aa8621f7490ccd57d17bc932e0a0d13c4422bbf7cdd753c65d03f1827fa64c"
         }
     ],
     "externalReferences": [

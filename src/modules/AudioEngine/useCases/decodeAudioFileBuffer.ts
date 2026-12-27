@@ -67,7 +67,13 @@ function selectDecodeContext(
     if (containerSampleRate === null || !hasTargetRate || containerSampleRate === targetSampleRate) {
         return ctx;
     }
-    return getDecodeContextForRate(containerSampleRate) ?? ctx;
+    const decodeContext = getDecodeContextForRate(containerSampleRate);
+    if (decodeContext === null || typeof Reflect.get(decodeContext, 'decodeAudioData') !== 'function') {
+        // A hosted/test context may expose the constructor without a decoder; the
+        // live context remains the decoder of record.
+        return ctx;
+    }
+    return decodeContext;
 }
 
 /**
