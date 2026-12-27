@@ -107,29 +107,39 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             .getByRole('button', { name: 'Amp', exact: true })
             .click();
         const dialog = page.getByRole('dialog', { name: 'Grinder', exact: true });
-        const clean = await dialog.getByRole('button', { name: 'Clean', exact: true }).boundingBox();
-        const lead = await dialog.getByRole('button', { name: 'Lead', exact: true }).boundingBox();
-        if (!clean || !lead) {
-            throw new Error('Voice controls have no layout');
-        }
-        expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
-        const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
-        const lineCount = await solidState.evaluate((element) => {
-            const range = document.createRange();
-            range.selectNodeContents(element);
-            return new Set(
-                Array.from(range.getClientRects())
-                    .filter((rect) => rect.width > 0)
-                    .map((rect) => Math.round(rect.top))
-            ).size;
-        });
-        expect(lineCount).toBe(1);
         const controls = dialog.getByRole('region', { name: 'Grinder controls' });
         for (const viewport of [
             { width: 1280, height: 800 },
             { width: 1680, height: 1020 },
         ]) {
             await page.setViewportSize(viewport);
+            if (viewport.width === 1680) {
+                await dialog.getByRole('separator', { name: 'Resize Grinder width' }).press('End');
+                const widened = await dialog.boundingBox();
+                if (!widened) {
+                    throw new Error('Grinder dialog has no layout');
+                }
+                expect(widened.width).toBeGreaterThan(1200);
+            }
+            const clean = await dialog.getByRole('button', { name: 'Clean', exact: true }).boundingBox();
+            const crunch = await dialog.getByRole('button', { name: 'Crunch', exact: true }).boundingBox();
+            const lead = await dialog.getByRole('button', { name: 'Lead', exact: true }).boundingBox();
+            if (!clean || !crunch || !lead) {
+                throw new Error('Voice controls have no layout');
+            }
+            expect(Math.abs(clean.y - crunch.y)).toBeLessThan(2);
+            expect(Math.abs(clean.y - lead.y)).toBeLessThan(2);
+            const solidState = dialog.getByRole('button', { name: 'solid-state', exact: true });
+            const lineCount = await solidState.evaluate((element) => {
+                const range = document.createRange();
+                range.selectNodeContents(element);
+                return new Set(
+                    Array.from(range.getClientRects())
+                        .filter((rect) => rect.width > 0)
+                        .map((rect) => Math.round(rect.top))
+                ).size;
+            });
+            expect(lineCount).toBe(1);
             const lineup = await dialog.getByText('Amp lineup', { exact: true }).boundingBox();
             const firstAmp = await dialog.getByRole('button', { name: /Clean Twin/ }).boundingBox();
             const controlsBox = await controls.boundingBox();
@@ -142,6 +152,13 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
             );
             expect(Math.abs(lineup.y - voice.y)).toBeLessThan(40);
         }
+        await page.setViewportSize({ width: 960, height: 640 });
+        const stackedLineup = await dialog.getByText('Amp lineup', { exact: true }).boundingBox();
+        const stackedVoice = await dialog.getByText('Voice switches', { exact: true }).boundingBox();
+        if (!stackedLineup || !stackedVoice) {
+            throw new Error('Intermediate amp layout missing');
+        }
+        expect(stackedLineup.y).toBeGreaterThan(stackedVoice.y);
         await dialog.getByRole('separator', { name: 'Resize Grinder width' }).press('Home');
         await dialog.getByRole('separator', { name: 'Resize Grinder height' }).press('Home');
         const floor = await dialog.boundingBox();
@@ -158,7 +175,12 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         await dialog.getByRole('button', { name: 'Focus Grinder controls' }).focus();
         await page.keyboard.press('Enter');
         await page.keyboard.press('End');
-        expect(await controls.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
+        const scroll = await controls.evaluate((element) => ({
+            scrollTop: element.scrollTop,
+            lowerLimit: element.scrollHeight - element.clientHeight,
+        }));
+        expect(scroll.lowerLimit).toBeGreaterThan(0);
+        expect(Math.abs(scroll.scrollTop - scroll.lowerLimit)).toBeLessThanOrEqual(1);
         await page.keyboard.press('Home');
         expect(await controls.evaluate((element) => element.scrollTop)).toBe(0);
         const ampControl = dialog.getByRole('button', { name: 'Clean', exact: true });
@@ -167,6 +189,7 @@ test.describe('Grinder preset search — filtering narrows the preset list', () 
         }
         await expect(ampControl).toBeFocused();
         await expect(ampControl).toBeVisible();
+        await expect(ampControl).toBeInViewport({ ratio: 1 });
     });
 
     test('named sections preserve an edited tone through navigation and reopen', async ({ page }) => {

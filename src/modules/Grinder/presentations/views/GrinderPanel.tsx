@@ -2128,7 +2128,7 @@ function SectionControls({ deviceId, patch, replacePatch, section }: Parameters<
     return (
         <div
             className={
-                section === 'amp' ? 'grid min-w-0 gap-3 @4xl/grinder:grid-cols-2 @4xl/grinder:items-start' : 'contents'
+                section === 'amp' ? 'grid min-w-0 gap-3 @6xl/grinder:grid-cols-2 @6xl/grinder:items-start' : 'contents'
             }
         >
             <ControlDeck deviceId={deviceId} patch={patch} replacePatch={replacePatch} section={section} />
