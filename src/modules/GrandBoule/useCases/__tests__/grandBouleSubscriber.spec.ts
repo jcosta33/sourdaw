@@ -50,11 +50,11 @@ describe('initGrandBouleSubscribers', () => {
         };
 
         const stop = initGrandBouleSubscribers({ eventBus, logger: { info: vi.fn() } });
-        const notify = vi.fn(() => expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1'));
+        const notify = vi.fn(() => expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1', 'restore'));
         const unsubscribeRuntime = subscribeToGrandBouleRuntime('grand-1', notify);
         loaded?.({ deviceId: 'grand-1', deviceType: 'grand-boule' });
 
-        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1');
+        expect(mocks.reconcile).toHaveBeenCalledExactlyOnceWith('grand-1', 'restore');
         expect(notify).toHaveBeenCalledOnce();
         unsubscribeRuntime();
         stop();

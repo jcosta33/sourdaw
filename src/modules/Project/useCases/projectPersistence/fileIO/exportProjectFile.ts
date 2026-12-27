@@ -12,6 +12,7 @@ import { writePortableProjectBundle } from '../../../repositories/project/portab
 import { collectProjectAllBufferIds } from '../helpers/collectProjectAllBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { type HydratableProjectData, type HydratableProjectTrack } from '../helpers/isHydratableProjectData';
+import { isProjectLoadSettled } from '../helpers/isProjectLoadSettled';
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
@@ -157,7 +158,7 @@ async function writeCapturedPortableProject(input: {
 
     const outcome = await downloadProjectFile({
         projectName: data.meta.name,
-        shouldWrite: () => agentProjectRepairStateStore.value === null,
+        shouldWrite: () => isProjectLoadSettled() && agentProjectRepairStateStore.value === null,
         writeBundle: async (sink, checkContinue) => {
             await writePortableProjectBundle({
                 projectId,
@@ -176,10 +177,16 @@ async function writeCapturedPortableProject(input: {
 }
 
 export async function exportProjectFile(): Promise<void> {
+    if (!isProjectLoadSettled()) {
+        return;
+    }
     const pluginEditsAtCapture = pluginStateEditCount.read();
     const everyPluginCaptured = await captureEveryPluginState();
+    if (!isProjectLoadSettled()) {
+        return;
+    }
     const built = await buildProjectData({ includeAudioBuffers: false });
-    if (!built) {
+    if (!built || !isProjectLoadSettled()) {
         return;
     }
 
@@ -193,7 +200,11 @@ export async function exportProjectFile(): Promise<void> {
 
     function isSnapshotCurrent(): boolean {
         flushAutomergeStorageWrites();
-        return agentProjectRepairStateStore.value === null && captureProjectRevision() === snapshotRevision;
+        return (
+            isProjectLoadSettled() &&
+            agentProjectRepairStateStore.value === null &&
+            captureProjectRevision() === snapshotRevision
+        );
     }
 
     const allBufferIds = collectProjectAllBufferIds(data);

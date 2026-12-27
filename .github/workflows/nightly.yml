@@ -765,7 +765,7 @@ jobs:
         env:
           CARGO_HTTP_MULTIPLEXING: 'false'
           CARGO_NET_OFFLINE: ${{ steps.cargo-deps.outputs.cache-hit == 'true' && 'true' || 'false' }}
-        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
+        run: cargo test --package sourdaw-native --features napi-addon -- --exact --skip commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances --skip shutdown::tests::the_cascade_releases_the_open_midi_input
 
       # The guest is a virtme-ng VM that boots the archive's current generic
       # kernel over the runner's own filesystem, so the test binary built
@@ -845,10 +845,10 @@ jobs:
           fi
           guest_out="$RUNNER_TEMP/sequencer-guest"
           mkdir -p "$guest_out"
-          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
+          vng --verbose --run "$GUEST_KERNEL" --user root --rwdir "$guest_out" --exec "modprobe snd-seq && test -c /dev/snd/seq && '$test_binary' --exact --test-threads 1 commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances shutdown::tests::the_cascade_releases_the_open_midi_input > '$guest_out/tests.log' 2>&1; echo \$? > '$guest_out/status'"
           cat "$guest_out/tests.log"
           test "$(cat "$guest_out/status")" = 0
-          grep -Fx 'test commands::midi::tests::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
+          grep -Fx 'test commands::midi::tests::ports::a_virtual_port_keeps_its_id_across_enumerations_and_instances ... ok' "$guest_out/tests.log"
           grep -Fx 'test shutdown::tests::the_cascade_releases_the_open_midi_input ... ok' "$guest_out/tests.log"
 
   native-windows-crate:

@@ -75,7 +75,7 @@ const SLOT_STATE_LABEL: Record<LoopSlotState, string> = {
 const PENDING_RECORD_STATES = new Set<LoopSlotState>(['queuedRecord', 'queuedFinish', 'finishing']);
 const FINISH_RECORD_STATES = new Set<LoopSlotState>(['recording', 'queuedFinish', 'overdubbing']);
 
-function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number) {
+function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: number, trackName: string) {
     const { state, layers } = slot;
     const pending = PENDING_RECORD_STATES.has(state);
     const canFinish = FINISH_RECORD_STATES.has(state);
@@ -84,7 +84,7 @@ function describeRecordButton(slot: LoopSlot, canStartCapture: boolean, row: num
     }
     return {
         pending,
-        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1}`,
+        label: `${canFinish ? 'Finish' : 'Record or overdub'} slot ${row + 1} on ${trackName}`,
         filled: canFinish,
     };
 }
@@ -189,7 +189,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5 opacity-40 hover:opacity-100"
-                    aria-label={`Create loop slot row ${row + 1}`}
+                    aria-label={`Create loop slot row ${row + 1} on ${trackName}`}
                     onClick={() => createSlot(trackId, row, row)}
                 >
                     <Plus className="size-2.5" />
@@ -201,7 +201,7 @@ const LoopStationSlotCell = ({
     const variant = SLOT_STATE_VARIANT[slot.state];
     const stateLabel = SLOT_STATE_LABEL[slot.state];
     const hasContent = slot.layers.length > 0 || slot.state !== 'empty';
-    const recordButton = describeRecordButton(slot, canStartCapture, row);
+    const recordButton = describeRecordButton(slot, canStartCapture, row, trackName);
     const feedback = draft?.slotId === slot.id ? draft.feedback : 100;
 
     return (
@@ -257,7 +257,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Play slot ${row + 1}`}
+                    aria-label={`Play slot ${row + 1} on ${trackName}`}
                     disabled={slot.layers.length === 0}
                     onClick={() => triggerSlot(slot.id)}
                 >
@@ -274,7 +274,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Stop slot ${row + 1}`}
+                    aria-label={`Stop slot ${row + 1} on ${trackName}`}
                     onClick={() => stopSlot(slot.id)}
                 >
                     <Square className="size-2.5" />
@@ -283,7 +283,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Undo last layer on slot ${row + 1}`}
+                    aria-label={`Undo last layer on slot ${row + 1} for ${trackName}`}
                     disabled={isUndoDisabled(slot)}
                     onClick={() => {
                         void executeUserAppAction(
@@ -300,7 +300,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Redo last layer on slot ${row + 1}`}
+                    aria-label={`Redo last layer on slot ${row + 1} for ${trackName}`}
                     disabled={slot.overdubHistory !== 'redo'}
                     onClick={() => {
                         void executeUserAppAction(
@@ -317,7 +317,7 @@ const LoopStationSlotCell = ({
                     variant="ghost"
                     size="icon-xs"
                     className="size-5"
-                    aria-label={`Clear slot ${row + 1}`}
+                    aria-label={`Clear slot ${row + 1} on ${trackName}`}
                     onClick={() => clearSlot(slot.id)}
                 >
                     <Eraser className="size-2.5" />

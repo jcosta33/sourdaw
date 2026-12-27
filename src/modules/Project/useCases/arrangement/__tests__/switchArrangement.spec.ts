@@ -26,6 +26,7 @@ import { isTransportIdle } from '#/modules/Transport/useCases';
 
 import { type ArrangementSnapshot, arrangementStore } from '../../../stores/arrangementStore';
 import { missingMediaStore } from '../../../stores/missingMediaStore';
+import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { defaultProjectStoreState, projectStore } from '../../../stores/projectStore';
 import { runProjectLoadTransaction } from '../../projectPersistence/helpers/runProjectLoadTransaction';
 import { verifyAudioBufferReferences } from '../../projectPersistence/helpers/verifyAudioBufferReferences';
@@ -164,6 +165,8 @@ describe('switchArrangement', () => {
         mocks.stopPlayback.mockReset().mockResolvedValue(undefined);
         mocks.clearUndoHistory.mockReset();
         mocks.markDirty.mockReset();
+        projectStore.set({ ...defaultProjectStoreState, loading: false });
+        projectLoadFailureStore.set(null);
         // buf-x is missing from the cache (the repair premise); buf-new, the
         // relink replacement, resolves.
         mocks.getCachedAudioBuffer.mockImplementation(({ bufferId }) =>
@@ -178,6 +181,31 @@ describe('switchArrangement', () => {
             activeArrangementId: 'arr-a',
         });
         trackStore.set({ tracks: [trackFixture([clipA])], selectedTrackId: null });
+    });
+
+    it.each(['loading', 'failed'] as const)('refuses a switch while the project is %s', async (state) => {
+        if (state === 'loading') {
+            projectStore.set({ ...defaultProjectStoreState, loading: true });
+        } else {
+            projectLoadFailureStore.set({ message: 'failed', projectName: 'project' });
+        }
+        await subject.switchArrangement('arr-b');
+        expect(mocks.prepareCachedAudioBuffersFromIdb).not.toHaveBeenCalled();
+        expect(arrangementStore.value?.activeArrangementId).toBe('arr-a');
+    });
+
+    it('cancels prepared buffers if project loading begins during preparation', async () => {
+        const gate = Promise.withResolvers<{ publish: () => void; cancel: () => void } | null>();
+        const publish = vi.fn();
+        const cancel = vi.fn();
+        mocks.prepareCachedAudioBuffersFromIdb.mockReturnValueOnce(gate.promise);
+        const switching = subject.switchArrangement('arr-b');
+        projectStore.set({ ...defaultProjectStoreState, loading: true });
+        gate.resolve({ publish, cancel });
+        await switching;
+        expect(cancel).toHaveBeenCalledOnce();
+        expect(publish).not.toHaveBeenCalled();
+        expect(arrangementStore.value?.activeArrangementId).toBe('arr-a');
     });
 
     it('should export switchArrangement', () => {

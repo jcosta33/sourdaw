@@ -19,8 +19,6 @@ import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { planPromptActions } from '../planPromptActions';
 import * as preparation from '../stemImport/prepareStemImport';
 
-import { answerIntakeFromTools, structuralAnswerArguments } from './answerWireFixture';
-
 registerDeviceEnginePorts();
 
 vi.mock('../llmOrchestration/inference', async (original) => ({
@@ -90,23 +88,10 @@ function parse(prompt = 'Explain the project') {
         profile: 'readonly-answer',
     });
 }
+const DIRECT_ANSWER_ARGUMENTS = { answer: 'The project has 0 tracks at 120 BPM.' };
+
 function script(toolCalls: ToolCallResult[]) {
-    const hasAnswer = toolCalls.some((call) => call.name === 'answer.respond');
-    if (hasAnswer && toolCalls.length === 1) {
-        vi.mocked(generateToolPlanningOutcome)
-            .mockImplementationOnce(async (_system, _message, tools) => ({
-                status: 'complete',
-                toolCalls: [answerIntakeFromTools(tools)],
-                proposal: null,
-            }))
-            .mockResolvedValue({
-                status: 'complete',
-                toolCalls: toolCalls.map((call) => ({ ...call, arguments: structuralAnswerArguments })),
-                proposal: null,
-            });
-    } else {
-        vi.mocked(generateToolPlanningOutcome).mockResolvedValue({ status: 'complete', toolCalls, proposal: null });
-    }
+    vi.mocked(generateToolPlanningOutcome).mockResolvedValue({ status: 'complete', toolCalls, proposal: null });
 }
 
 describe('application-selected Explain profile', () => {
@@ -157,7 +142,7 @@ describe('application-selected Explain profile', () => {
                 {
                     id: 'answer',
                     name: 'answer.respond',
-                    arguments: structuralAnswerArguments,
+                    arguments: DIRECT_ANSWER_ARGUMENTS,
                 },
             ]);
             expect((await parse(prompt)).planningOutcome.kind).toBe('answer');
@@ -176,7 +161,7 @@ describe('application-selected Explain profile', () => {
             {
                 id: 'answer',
                 name: 'answer.respond',
-                arguments: structuralAnswerArguments,
+                arguments: DIRECT_ANSWER_ARGUMENTS,
             },
         ]);
         const result = await parsePromptToActions({
@@ -199,7 +184,7 @@ describe('application-selected Explain profile', () => {
             },
         });
         expect(result).toMatchObject({ actions: [], planningOutcome: { kind: 'answer' } });
-        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
+        expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(1);
     });
 
     it('allows a legitimate clarification without asking for an actionable perceptual plan', async () => {

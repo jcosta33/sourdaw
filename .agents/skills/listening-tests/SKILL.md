@@ -25,10 +25,10 @@ pnpm guard --profile focused --show-output -- pnpm exec install-electron
 pnpm guard --profile focused --show-output -- pnpm exec vite build --sourcemap false
 pnpm guard --profile focused --show-output -- pnpm exec tsc -p electron/tsconfig.build.json
 pnpm guard --profile focused --show-output -- node scripts/buildElectronPreload.ts
-pnpm guard --profile focused --show-output -- node scripts/buildNativeAddon.ts
+pnpm guard --profile broad --show-output -- node scripts/buildNativeAddon.ts
 ```
 
-These are the `desktop:build` steps minus packaging. `BUILD_COMMANDS` in `scripts/listening/runner/buildInputs.ts` is the source if they drift.
+These are the `desktop:build` steps minus packaging. The native addon step uses `broad` (30 min) instead of `focused` (10 min) because a cold Rust build in a fresh lane can exceed `focused`'s 10-minute timeout. `BUILD_COMMANDS` in `scripts/listening/runner/buildInputs.ts` is the source if they drift.
 
 ## Capture
 

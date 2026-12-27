@@ -1591,6 +1591,74 @@ describe('TrackNode — metering, devices, sends, and teardown', () => {
             ]);
         });
 
+        it('replays pending Fermenter patches between scalar writes and forwards ready patches directly', () => {
+            const deferred = installDeferredWasmDevice({ deviceType: 'fermenter', requiresContent: false });
+            const track = new TrackNode('t1', makeDeps(ctx));
+            const patch = { filter_cutoff: 5000, macro0: 0.3 };
+            const readyPatch = { filter_cutoff: 7000, macro0: 0.8 };
+            const forwarded: (['param', string, number] | ['patch', Record<string, unknown>])[] = [];
+            const loaded = createLoadedDevice();
+            loaded.device.type = 'fermenter';
+            loaded.device.controller = {
+                ...loaded.controller,
+                ready: true,
+                setParam: (name, value) => forwarded.push(['param', name, value]),
+                setPatch: (value) => forwarded.push(['patch', value]),
+            };
+
+            track.addDevice('wasm-1', 'fermenter');
+            track.updateParam('wasm-1', 'filterCutoff', 1000);
+            track.updatePatch('wasm-1', patch);
+            track.updateParam('wasm-1', 'filterCutoff', 9000);
+            expect(forwarded).toEqual([]);
+
+            deferred.resolve(loaded.device);
+            expect(forwarded).toEqual([
+                ['param', 'filterCutoff', 1000],
+                ['patch', patch],
+                ['param', 'filterCutoff', 9000],
+            ]);
+
+            track.updatePatch('wasm-1', readyPatch);
+            expect(forwarded).toEqual([
+                ['param', 'filterCutoff', 1000],
+                ['patch', patch],
+                ['param', 'filterCutoff', 9000],
+                ['patch', readyPatch],
+            ]);
+        });
+
+        it('discards a pending Fermenter patch when the same device ID is replaced', () => {
+            const oldGeneration = installDeferredWasmDevice({ deviceType: 'fermenter', requiresContent: false });
+            const track = new TrackNode('t1', makeDeps(ctx));
+            const oldPatch = { filter_cutoff: 1000, macro0: 0.2 };
+            const newPatch = { filter_cutoff: 8000, macro0: 0.7 };
+            const oldDevice = createLoadedDevice();
+            const oldSetPatch = vi.fn();
+            oldDevice.device.type = 'fermenter';
+            oldDevice.device.controller = { ...oldDevice.controller, ready: true, setPatch: oldSetPatch };
+
+            track.addDevice('wasm-1', 'fermenter');
+            track.updatePatch('wasm-1', oldPatch);
+            track.removeDevice('wasm-1');
+
+            const newGeneration = installDeferredWasmDevice({ deviceType: 'fermenter', requiresContent: false });
+            const newDevice = createLoadedDevice();
+            const newSetPatch = vi.fn();
+            newDevice.device.type = 'fermenter';
+            newDevice.device.controller = { ...newDevice.controller, ready: true, setPatch: newSetPatch };
+            track.addDevice('wasm-1', 'fermenter');
+            track.updatePatch('wasm-1', newPatch);
+            expect(oldSetPatch).not.toHaveBeenCalled();
+            expect(newSetPatch).not.toHaveBeenCalled();
+
+            oldGeneration.resolve(oldDevice.device);
+            expect(oldDevice.dispose).toHaveBeenCalledOnce();
+            newGeneration.resolve(newDevice.device);
+            expect(oldSetPatch).not.toHaveBeenCalled();
+            expect(newSetPatch).toHaveBeenCalledExactlyOnceWith(newPatch);
+        });
+
         it('preserves ordering of reentered scheduled, param, and bypass writes during queued replay', () => {
             const deferred = installDeferredWasmDevice();
             const track = new TrackNode('t1', makeDeps(ctx));

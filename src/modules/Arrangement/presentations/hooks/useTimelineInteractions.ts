@@ -228,15 +228,16 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // never sees stale state and never trips the no-refs-during-render rule.
     const dragStateRef = useRef<DragState | null>(null);
 
+    const hasActiveGesture = (): boolean =>
+        dragStateRef.current !== null ||
+        slipDragRef.current !== null ||
+        drawDragRef.current !== null ||
+        autoDragRef.current !== null ||
+        noteDragRef.current !== null ||
+        rubberBandRef.current !== null;
+
     const cancelActiveGesture = (): boolean => {
-        const hadGesture =
-            dragStateRef.current !== null ||
-            slipDragRef.current !== null ||
-            drawDragRef.current !== null ||
-            autoDragRef.current !== null ||
-            noteDragRef.current !== null ||
-            rubberBandRef.current !== null;
-        if (!hadGesture) {
+        if (!hasActiveGesture()) {
             return false;
         }
         // Every gesture previews through refs; project truth is only written
@@ -337,16 +338,15 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     };
 
     const handleMouseDown = (event: MouseEvent<HTMLCanvasElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
         // The ref only ever describes the press currently in flight. Clear
         // it unconditionally before anything below can re-arm it — a press
         // whose drag never started (e.g. beginClipDrag rejects a hit that
         // hitTestClip returned but trackStore no longer holds) otherwise
         // leaves it armed for a later, unrelated press to consume.
         pendingCollapseClipIdRef.current = null;
-
-        if (event.button !== 0) {
-            return;
-        }
         const { x, y } = getCanvasCoords(event);
         const beat = getBeatFromX(x);
         const tool = getActiveTool();
@@ -867,6 +867,9 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
     // ── Mouse Up ──────────────────────────────────────────────────────────────
 
     const handleMouseUp = (event: MouseEvent<HTMLCanvasElement>) => {
+        if (event.button !== 0) {
+            return;
+        }
         if (noteDragRef.current) {
             const drag = noteDragRef.current;
             const preview = inlineMidiNotePreviewRef.current;
@@ -941,9 +944,6 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         }
 
         const rubberBandGesture = rubberBandRef.current;
-        if (rubberBandGesture && event.button !== 0) {
-            return;
-        }
         rubberBandRef.current = null;
         setRubberBand(null);
         if (rubberBandGesture?.kind === 'dragging') {
@@ -1130,7 +1130,7 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
         event.preventDefault();
         // macOS Ctrl+click raises this with the primary button, after its own
         // press has already armed a gesture, so only other buttons are ignored.
-        if (rubberBandRef.current && event.button !== 0) {
+        if (hasActiveGesture() && event.button !== 0) {
             return;
         }
         const { x, y } = getCanvasCoords(event);

@@ -19,6 +19,7 @@ import { RecentProjectsMenu } from '../RecentProjectsMenu';
 const mocks = vi.hoisted(() => ({
     projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
     recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
+    abandonImport: vi.fn(),
 }));
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
@@ -79,7 +80,7 @@ vi.mock('../../../useCases/projectPersistence/helpers/runProjectLoadTransaction'
     runProjectLoadTransaction: vi.fn(() => ({
         isCurrent: () => true,
         canActivate: () => true,
-        abandon: vi.fn(),
+        abandon: mocks.abandonImport,
     })),
 }));
 
@@ -641,7 +642,7 @@ describe('RecentProjectsMenu', () => {
             chooseOpenProject();
             read.resolve();
 
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await waitFor(() => expect(mocks.abandonImport).toHaveBeenCalledOnce());
             expect(applyImportedProjectData).not.toHaveBeenCalled();
             expect(notifyUser).not.toHaveBeenCalled();
             expect(loadRecentProject).not.toHaveBeenCalled();
