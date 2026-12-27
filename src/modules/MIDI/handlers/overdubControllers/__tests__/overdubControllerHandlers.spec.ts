@@ -6,7 +6,9 @@ import { type MidiStoreStateInput } from '../../../stores/midiStore';
 
 const mocks = vi.hoisted(() => ({
     midi: { value: null as MidiStoreStateInput | null },
-    trackState: { value: null as { tracks: { id: string; clips: { id: string }[] }[] } | null },
+    trackState: {
+        value: null as { tracks: { id: string; frozen?: boolean; clips: { id: string; locked?: boolean }[] }[] } | null,
+    },
 }));
 
 vi.mock('../../../stores/midiStore', () => ({
@@ -208,6 +210,89 @@ describe('overdub controller handlers', () => {
 
             expect(handleAppendOverdubControllers.validate?.(pass, validationContext)).toBe(true);
         });
+
+        it('refuses a locked clip with conflict without mutating midiStore', () => {
+            mocks.trackState.value = { tracks: [{ id: 'track-1', clips: [{ id: CLIP, locked: true }] }] };
+            const before = structuredClone(mocks.midi.value);
+
+            expect(
+                handleAppendOverdubControllers.execute(append({ clipId: CLIP, cc: [cc('new-cc', 2)], pitchBend: [] }))
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot modify overdub controllers: clip "${CLIP}" is locked`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+        });
+
+        it('refuses a frozen track with conflict without mutating midiStore', () => {
+            mocks.trackState.value = { tracks: [{ id: 'track-1', frozen: true, clips: [{ id: CLIP }] }] };
+            const before = structuredClone(mocks.midi.value);
+
+            expect(
+                handleAppendOverdubControllers.execute(append({ clipId: CLIP, cc: [cc('new-cc', 2)], pitchBend: [] }))
+            ).toEqual({
+                status: 'conflict',
+                reason: 'Cannot modify overdub controllers: track "track-1" is frozen',
+            });
+            expect(mocks.midi.value).toEqual(before);
+        });
+
+        it('refuses an append whose row ID already exists with different content (cc, notes, pitchBend)', () => {
+            mocks.midi.value = {
+                notesByClipId: {
+                    [CLIP]: [
+                        { id: 'earlier-note', pitch: 60, startBeat: 0, duration: 0.5, velocity: 100, probability: 1 },
+                    ],
+                },
+                ccByClipId: { [CLIP]: [cc('earlier-cc', 0)] },
+                pitchBendByClipId: { [CLIP]: [bend('earlier-bend', 0)] },
+            };
+            const before = structuredClone(mocks.midi.value);
+
+            expect(
+                handleAppendOverdubControllers.execute(
+                    append({ clipId: CLIP, cc: [{ ...cc('earlier-cc', 0), value: 99 }], pitchBend: [] })
+                )
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot append overdub CC: row "earlier-cc" on clip "${CLIP}" diverged`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+
+            expect(
+                handleAppendOverdubControllers.execute(
+                    append({
+                        clipId: CLIP,
+                        notes: [
+                            {
+                                id: 'earlier-note',
+                                pitch: 72,
+                                startBeat: 0,
+                                duration: 0.5,
+                                velocity: 100,
+                                probability: 1,
+                            },
+                        ],
+                        cc: [],
+                        pitchBend: [],
+                    })
+                )
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot append overdub notes: row "earlier-note" on clip "${CLIP}" diverged`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+
+            expect(
+                handleAppendOverdubControllers.execute(
+                    append({ clipId: CLIP, cc: [], pitchBend: [{ ...bend('earlier-bend', 0), value: 2048 }] })
+                )
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot append overdub pitch bend: row "earlier-bend" on clip "${CLIP}" diverged`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+        });
     });
 
     describe('removeOverdubControllers', () => {
@@ -333,6 +418,27 @@ describe('overdub controller handlers', () => {
 
         it('is the inverse only, so it adds no history entry of its own', () => {
             expect(handleRemoveOverdubControllers.undoable).toBe(false);
+        });
+
+        it('refuses removing overdub rows from a locked clip or frozen track', () => {
+            const before = structuredClone(mocks.midi.value);
+            mocks.trackState.value = { tracks: [{ id: 'track-1', clips: [{ id: CLIP, locked: true }] }] };
+            expect(
+                handleRemoveOverdubControllers.execute(remove({ clipId: CLIP, ccIds: ['new-cc'], pitchBendIds: [] }))
+            ).toEqual({
+                status: 'conflict',
+                reason: `Cannot modify overdub controllers: clip "${CLIP}" is locked`,
+            });
+            expect(mocks.midi.value).toEqual(before);
+
+            mocks.trackState.value = { tracks: [{ id: 'track-1', frozen: true, clips: [{ id: CLIP }] }] };
+            expect(
+                handleRemoveOverdubControllers.execute(remove({ clipId: CLIP, ccIds: ['new-cc'], pitchBendIds: [] }))
+            ).toEqual({
+                status: 'conflict',
+                reason: 'Cannot modify overdub controllers: track "track-1" is frozen',
+            });
+            expect(mocks.midi.value).toEqual(before);
         });
     });
 });

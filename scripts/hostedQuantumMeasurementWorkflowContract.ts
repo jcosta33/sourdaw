@@ -56,6 +56,7 @@ export const HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS = [
 ].sort();
 
 const EXPECTED_STEP_NAMES = [
+    'Checkout workflow control',
     'Checkout source head',
     'Set up pnpm',
     'Set up Node',
@@ -191,8 +192,36 @@ function assertMeasurementJobLimit(limit: unknown): void {
     }
 }
 
+function requireWorkingDirectory(step: UnknownRecord, expected: 'source' | undefined): void {
+    const description =
+        expected === undefined
+            ? `no working-directory on ${String(step.name)}`
+            : `working-directory: ${expected} on ${String(step.name)}`;
+    requireEqual(step['working-directory'], expected, description);
+}
+
 function assertCheckout(named: (name: string) => UnknownRecord): void {
+    const control = named('Checkout workflow control');
+    requireWorkingDirectory(control, undefined);
+    requireEqual(
+        control.uses,
+        'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+        'the pinned workflow control checkout action'
+    );
+    requireEqual(
+        control.with,
+        {
+            ref: '${{ github.event.pull_request.base.sha }}',
+            path: 'control',
+            'fetch-depth': 1,
+            'persist-credentials': false,
+            'sparse-checkout': '/.github/actions/setup-pnpm/**\n/scripts/setupPnpm.ts\n',
+            'sparse-checkout-cone-mode': false,
+        },
+        'the credentialless sparse base-branch workflow control checkout'
+    );
     const checkout = named('Checkout source head');
+    requireWorkingDirectory(checkout, undefined);
     requireEqual(
         checkout.uses,
         'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
@@ -200,61 +229,82 @@ function assertCheckout(named: (name: string) => UnknownRecord): void {
     );
     requireEqual(
         checkout.with,
-        { ref: '${{ github.event.pull_request.head.sha }}', 'fetch-depth': 0, 'persist-credentials': false },
-        'the credentialless exact PR head checkout with full history'
+        {
+            ref: '${{ github.event.pull_request.head.sha }}',
+            path: 'source',
+            'fetch-depth': 0,
+            'persist-credentials': false,
+        },
+        'the credentialless exact PR head checkout into source with full history'
     );
 }
 
 function assertSetup(named: (name: string) => UnknownRecord): void {
-    requireEqual(named('Set up pnpm').uses, './.github/actions/setup-pnpm', 'the verified native pnpm action');
+    const pnpm = named('Set up pnpm');
+    requireWorkingDirectory(pnpm, undefined);
     requireEqual(
-        named('Set up Node').uses,
-        'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
-        'the pinned Node action'
+        pnpm.uses,
+        './control/.github/actions/setup-pnpm',
+        'the verified native pnpm action from base control'
     );
-    requireEqual(record(named('Set up Node').with, 'Node setup')['node-version'], '26.13.1', 'Node 26.13.1');
     requireEqual(
-        named('Install dependencies').run,
+        pnpm.with,
+        { package_json_file: 'source/package.json' },
+        'the source pnpm manifest selection for base control'
+    );
+    const node = named('Set up Node');
+    requireWorkingDirectory(node, undefined);
+    requireEqual(node.uses, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', 'the pinned Node action');
+    requireEqual(record(node.with, 'Node setup')['node-version'], '26.13.1', 'Node 26.13.1');
+    const install = named('Install dependencies');
+    requireWorkingDirectory(install, 'source');
+    requireEqual(
+        install.run,
         'pnpm install --frozen-lockfile --ignore-scripts',
         'the frozen dependency installation without lifecycle scripts'
     );
-    assertBoundedChromeInstall(named('Install Google Chrome'));
+    const chrome = named('Install Google Chrome');
+    requireWorkingDirectory(chrome, 'source');
+    assertBoundedChromeInstall(chrome);
 }
 
 function assertSourceAdmission(named: (name: string) => UnknownRecord): void {
     const source = named('Verify exact clean source');
+    requireWorkingDirectory(source, 'source');
     requireEqual(source.shell, 'bash', 'the bash source verifier');
     requireRunDigest(source, COMMAND_DIGESTS.sourceAdmission, 'canonical exact-head and clean-tree admission');
-    requireEqual(named('Verify committed WASM artifacts').run, 'pnpm wasm:verify', 'WASM freshness admission');
+    const wasm = named('Verify committed WASM artifacts');
+    requireWorkingDirectory(wasm, 'source');
+    requireEqual(wasm.run, 'pnpm wasm:verify', 'WASM freshness admission');
 }
 
 function assertMeasurement(named: (name: string) => UnknownRecord): void {
     const measurement = named('Run full browser measurement');
+    requireWorkingDirectory(measurement, 'source');
     requireEqual(measurement.shell, 'bash', 'the bash measurement runner');
     requireRunDigest(
         measurement,
         COMMAND_DIGESTS.measurement,
         'the full default measurement with fail-fast raw logging'
     );
+    const render = named('Render measurement table');
+    requireWorkingDirectory(render, 'source');
+    requireEqual(render.run, 'node crates/daw-dsp/benches/wasm/renderTable.mjs', 'the complete table renderer');
+    const verifyTable = named('Verify generated table');
+    requireWorkingDirectory(verifyTable, 'source');
     requireEqual(
-        named('Render measurement table').run,
-        'node crates/daw-dsp/benches/wasm/renderTable.mjs',
-        'the complete table renderer'
-    );
-    requireEqual(
-        named('Verify generated table').run,
+        verifyTable.run,
         'node crates/daw-dsp/benches/wasm/renderTable.mjs --check',
         'the rendered-table check'
     );
-    requireRunDigest(
-        named('Verify measurement admission'),
-        COMMAND_DIGESTS.admission,
-        'the Grand Boule measurement admission gate'
-    );
+    const admission = named('Verify measurement admission');
+    requireWorkingDirectory(admission, 'source');
+    requireRunDigest(admission, COMMAND_DIGESTS.admission, 'the Grand Boule measurement admission gate');
 }
 
 function assertArtifact(named: (name: string) => UnknownRecord): void {
     const assembly = named('Assemble qualified artifact');
+    requireWorkingDirectory(assembly, 'source');
     requireEqual(
         assembly.env,
         { ARTIFACT_DIRECTORY: '${{ runner.temp }}/qualified-quantum-measurement' },
@@ -266,6 +316,7 @@ function assertArtifact(named: (name: string) => UnknownRecord): void {
         'the exact bounded data members, identity receipt, and content hashes'
     );
     const upload = named('Upload qualified artifact');
+    requireWorkingDirectory(upload, undefined);
     requireEqual(
         upload.uses,
         'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',

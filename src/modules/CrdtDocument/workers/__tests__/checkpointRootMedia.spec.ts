@@ -52,7 +52,11 @@ describe('checkpoint root media worker inspection', () => {
                 tracks: [
                     {
                         clips: [
-                            { audioBufferId: 'live-buffer' },
+                            {
+                                audioBufferId: 'live-buffer',
+                                originalAudioBufferId: 'live-original-buffer',
+                                denoisedAudioBufferId: 'live-denoised-buffer',
+                            },
                             { audioBufferId: 'live-buffer' },
                             { bufferId: 'ignored-legacy-buffer' },
                         ],
@@ -109,6 +113,8 @@ describe('checkpoint root media worker inspection', () => {
                 'freeze-state-buffer',
                 'inactive-buffer',
                 'live-buffer',
+                'live-denoised-buffer',
+                'live-original-buffer',
                 'track-frozen-buffer',
             ],
         });
@@ -140,6 +146,8 @@ describe('checkpoint root media worker inspection', () => {
         ['freeze state audio reference', { tracks: { tracks: [{ freezeState: { frozenBufferId: 42 } }] } }],
         ['track frozen audio reference', { tracks: { tracks: [{ frozenBufferId: 42 }] } }],
         ['audio reference', { tracks: { tracks: [{ clips: [{ audioBufferId: 42 }] }] } }],
+        ['original audio reference', { tracks: { tracks: [{ clips: [{ originalAudioBufferId: 42 }] }] } }],
+        ['denoised audio reference', { tracks: { tracks: [{ clips: [{ denoisedAudioBufferId: 42 }] }] } }],
     ])('rejects a malformed present %s', (_label, malformedRoot) => {
         const response = dispatch({
             id: 11,

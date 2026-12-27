@@ -1,4 +1,12 @@
+import { type MidiMappingScaleMode } from '../../stores/midiLearnStore';
+
 import type { Track } from '#/modules/Arrangement/stores';
+
+export type MidiLearnParameterRange = {
+    min: number;
+    max: number;
+    scaleMode?: MidiMappingScaleMode;
+};
 
 /**
  * Cross-module writers that MIDI learn dispatches mappings to. Registered once
@@ -25,6 +33,23 @@ export type MidiLearnDependencies = {
     getTransportIsPlaying: () => boolean;
     getTransportPlayheadPosition: () => number;
     getAllTracks: () => Track[];
+    /**
+     * Resolve the declared physical `[min, max]` span and taper law for a
+     * `deviceParam` target at learn time so MIDI CC sweeps drive physical units
+     * rather than `[0, 1]`. Returns `null` when the device or parameter has no
+     * declared descriptor contract.
+     */
+    resolveDeviceParameterRange: (input: {
+        deviceId: string;
+        paramId: string;
+        trackId?: string;
+    }) => MidiLearnParameterRange | null;
+    /**
+     * Resolve the declared physical `[min, max]` span and taper law for a
+     * `fermenterGlobalParam` target at learn time. Returns `null` when the
+     * parameter id is unknown.
+     */
+    resolveFermenterParameterRange: (paramId: string) => MidiLearnParameterRange | null;
 };
 
 export const midiLearnDependenciesHolder: { current: MidiLearnDependencies | null } = {

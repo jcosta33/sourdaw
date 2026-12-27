@@ -1,6 +1,8 @@
 import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import { panicLiveNotes } from '#/modules/MIDI/useCases';
 
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
+
 import { notePanicParticipants } from './notePanicParticipants';
 import { panicYeastRuntime } from './panicYeastRuntime';
 
@@ -30,6 +32,7 @@ import { panicYeastRuntime } from './panicYeastRuntime';
 export async function panicAllNotes(): Promise<void> {
     panicLiveNotes();
     stopAllScheduled();
+    forgetHeldSynthVoices();
     await panicYeastRuntime();
     for (const releaseVoices of notePanicParticipants.read('panicAllNotes').voiceReleases) {
         await releaseVoices();

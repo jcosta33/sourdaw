@@ -39,27 +39,51 @@ const knob = TestKnob as unknown as RotaryKnobComponent;
 function defaultProps(overrides: Record<string, unknown> = {}) {
     return {
         rotaryKnob: knob,
+        activeLayer: 0,
+        numLayers: 1,
         engine: 0,
         waveform: 1,
         level: 0.8,
         coarse: 0,
         fine: 0,
         pulseWidth: 0.5,
-        noiseLevel: 0,
-        noiseColor: 0,
         onEngineChange: vi.fn(),
         onWaveformChange: vi.fn(),
         onLevelChange: vi.fn(),
         onCoarseChange: vi.fn(),
         onFineChange: vi.fn(),
         onPulseWidthChange: vi.fn(),
-        onNoiseLevelChange: vi.fn(),
-        onNoiseColorChange: vi.fn(),
         ...overrides,
     };
 }
 
 describe('OscillatorSection', () => {
+    it('identifies the selected layer and qualifies the waveform model', () => {
+        const { rerender } = render(<OscillatorSection {...defaultProps()} />);
+        expect(screen.getByText('Layer 1 edit target')).toBeInTheDocument();
+        expect(screen.getByText('Patch waveform model')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'sawtooth oscillator waveform' })).toBeInTheDocument();
+        expect(screen.queryByText('Patch settings may differ from individual layers')).not.toBeInTheDocument();
+        rerender(<OscillatorSection {...defaultProps({ activeLayer: 1, numLayers: 1, engine: 2 })} />);
+        expect(screen.getByText('Layer 2 edit target · inactive')).toBeInTheDocument();
+        expect(screen.getByText('Patch settings may differ from individual layers')).toBeInTheDocument();
+        expect(
+            screen.getByText('Stored patch waveform setting · model available for Wavetable and Analog')
+        ).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Oscillator waveform' })).toBeInTheDocument();
+        expect(screen.queryByRole('img', { name: /oscillator waveform/u })).not.toBeInTheDocument();
+    });
+
+    it('qualifies the fixed square model while retaining the pulse-width control', () => {
+        render(<OscillatorSection {...defaultProps({ engine: 1, waveform: 2, pulseWidth: 0.2 })} />);
+        expect(screen.getByText('Patch waveform model · pulse width not shown')).toBeInTheDocument();
+        expect(screen.getByRole('img', { name: 'square oscillator waveform' })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Analog' })).toHaveAttribute('aria-pressed', 'true');
+        expect(
+            screen.getAllByTestId('knob').find((candidate) => candidate.dataset.paramid === 'pulseWidth')
+        ).toHaveAttribute('data-value', '0.2');
+    });
+
     describe('engine selection', () => {
         it('routes an engine-chip click to onEngineChange with the clicked index', () => {
             const onEngineChange = vi.fn();
@@ -83,18 +107,6 @@ describe('OscillatorSection', () => {
             expect(onWaveformChange).toHaveBeenLastCalledWith(1);
             fireEvent.click(screen.getByText('Triangle'));
             expect(onWaveformChange).toHaveBeenLastCalledWith(3);
-        });
-    });
-
-    describe('noise color selection', () => {
-        it('routes a noise-color chip click to onNoiseColorChange with the clicked index', () => {
-            const onNoiseColorChange = vi.fn();
-            render(<OscillatorSection {...defaultProps({ onNoiseColorChange })} />);
-            // NOISE_COLOR_NAMES = ['White','Pink','Brown']
-            fireEvent.click(screen.getByText('White'));
-            expect(onNoiseColorChange).toHaveBeenLastCalledWith(0);
-            fireEvent.click(screen.getByText('Brown'));
-            expect(onNoiseColorChange).toHaveBeenLastCalledWith(2);
         });
     });
 
@@ -154,17 +166,6 @@ describe('OscillatorSection', () => {
             expect(onCoarseChange).toHaveBeenCalledWith(0.9);
             fireEvent.click(knobs[2]!);
             expect(onFineChange).toHaveBeenCalledWith(0.9);
-        });
-
-        it('routes the Noise level knob to onNoiseLevelChange', () => {
-            const onNoiseLevelChange = vi.fn();
-            render(<OscillatorSection {...defaultProps({ onNoiseLevelChange })} />);
-            const knobs = screen.getAllByTestId('knob');
-            // noise knob is the last (no PW in engine=0 config)
-            const noiseKnob = knobs[knobs.length - 1]!;
-            expect(noiseKnob.dataset.paramid).toBe('noiseLevel');
-            fireEvent.click(noiseKnob);
-            expect(onNoiseLevelChange).toHaveBeenCalledWith(0.9);
         });
     });
 

@@ -60,7 +60,7 @@ const TrackRoleControl = ({ track, project, notesByClipId }: TrackRoleControlPro
 
     return (
         <div>
-            <DawHeaderBand compact title="Track Role" />
+            <DawHeaderBand compact placement="inPanel" title="Track Role" />
             <SurfaceCard>
                 <DawCompactSelect
                     aria-label="Track role"
