@@ -1,0 +1,147 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
+import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+
+import { type AutomationPoint, createAutomationLane } from '../../../models/Automation';
+import { automationStore } from '../../../stores/automationStore';
+import { createOfflineAutomationEvaluator } from '../../automation/createOfflineAutomationEvaluator';
+import { getAutomationValueAtBeat } from '../../automation/getAutomationValueAtBeat';
+import { pendingAutoMatch } from '../autoMatchState';
+import { recordAutomationValue } from '../recordAutomationValue';
+import { setAutomationRecordingDependencies } from '../recordingDependencies';
+import { activeRecording, laneBaselines, pendingOwners, pendingPoints, touchActive } from '../recordingSessionState';
+import { releaseTouchAutomation } from '../releaseTouchAutomation';
+import { startAutomationRecording } from '../startAutomationRecording';
+import { stopAutomationRecording } from '../stopAutomationRecording';
+
+const TRACK_ID = 'touch-return-track';
+const LANE_ID = 'touch-return-lane';
+
+/**
+ * The issue's lane: a Step (Hold) from the beginning, a step up at bar 3, and
+ * an untouched ramp after it. A touch ride ends in bar 1; after its return the
+ * lane must draw this same curve again, not a ramp from the last captured
+ * value to the bar-3 point.
+ */
+const baselinePoints: AutomationPoint[] = [
+    { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+    { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+    { beat: 20, value: 0.3, curve: 'linear', tension: 0 },
+];
+
+function seedProject(points: AutomationPoint[] = baselinePoints): void {
+    const track = createTrack({ id: TRACK_ID, name: 'Ride', kind: 'audio', withoutDefaultDevice: true });
+    trackStore.set({ tracks: [{ ...track, automationMode: 'touch' }], selectedTrackId: track.id, ghostClips: [] });
+
+    const lane = createAutomationLane(TRACK_ID, 'gain', 'Gain');
+    automationStore.set({
+        lanes: [{ ...lane, id: LANE_ID, points: points.map((point) => ({ ...point })) }],
+    });
+    transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
+}
+
+function storedLanePoints(): AutomationPoint[] {
+    return automationStore.value?.lanes.find((lane) => lane.id === LANE_ID)?.points ?? [];
+}
+
+function recordShortRide(): void {
+    startAutomationRecording();
+    recordAutomationValue(TRACK_ID, 'gain', 0.05, 4.25);
+    recordAutomationValue(TRACK_ID, 'gain', 0.04, 4.5);
+}
+
+function expectPreExistingCurveAfterRide(): void {
+    for (const beat of [5, 6, 8, 10, 11.5]) {
+        expect(getAutomationValueAtBeat(LANE_ID, beat)).toBeCloseTo(0.2, 10);
+    }
+    expect(getAutomationValueAtBeat(LANE_ID, 12)).toBeCloseTo(0.8, 10);
+    expect(getAutomationValueAtBeat(LANE_ID, 16)).toBeCloseTo(0.55, 10);
+    expect(getAutomationValueAtBeat(LANE_ID, 20)).toBeCloseTo(0.3, 10);
+
+    const offline = createOfflineAutomationEvaluator();
+    for (const beat of [5, 6, 8, 10, 11.5]) {
+        expect(offline(LANE_ID, beat)).toBeCloseTo(0.2, 10);
+    }
+    expect(offline(LANE_ID, 12)).toBeCloseTo(0.8, 10);
+    expect(offline(LANE_ID, 16)).toBeCloseTo(0.55, 10);
+
+    // The untouched points keep their own values and curve fields.
+    const points = storedLanePoints();
+    expect(points.find((point) => point.beat === 0)).toMatchObject({ value: 0.2, curve: 'step', tension: 0 });
+    expect(points.find((point) => point.beat === 12)).toMatchObject({ value: 0.8, curve: 'linear', tension: 0 });
+    expect(points.find((point) => point.beat === 20)).toMatchObject({ value: 0.3, curve: 'linear', tension: 0 });
+}
+
+describe('a Touch ride returns to the pre-existing lane', () => {
+    beforeEach(() => {
+        activeRecording.clear();
+        pendingPoints.clear();
+        pendingOwners.clear();
+        touchActive.clear();
+        laneBaselines.clear();
+        pendingAutoMatch.clear();
+        setAutomationRecordingDependencies({
+            getAudioContext: () => ({ baseLatency: 0, outputLatency: 0 }) as unknown as AudioContext,
+            getCompensationDelay: () => 0,
+        });
+        seedProject();
+    });
+
+    it('rejoins the old hold after release instead of ramping to the next old point', () => {
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(storedLanePoints().some((point) => point.beat === 4.25 && point.value === 0.05)).toBe(true);
+        expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value === 0.04)).toBe(true);
+        expectPreExistingCurveAfterRide();
+    });
+
+    it('rejoins the old curve when the touch gesture is still held at stop', () => {
+        recordShortRide();
+        stopAutomationRecording(8);
+
+        expectPreExistingCurveAfterRide();
+    });
+
+    it('continues the old line through the return', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        for (const [beat, expected] of [
+            [5, 0.45],
+            [8, 0.6],
+            [11.5, 0.775],
+        ] as const) {
+            expect(getAutomationValueAtBeat(LANE_ID, beat)).toBeCloseTo(expected, 10);
+        }
+    });
+
+    it('continues an old bezier segment exactly through the return', () => {
+        seedProject([
+            {
+                beat: 0,
+                value: 0.2,
+                curve: 'bezier',
+                tension: 0,
+                cp1: { x: 0.2, y: 0.9 },
+                cp2: { x: 0.8, y: 0.1 },
+            },
+            { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        const sweep = [5, 6, 8, 10, 11.5];
+        const beforeRide = sweep.map((beat) => getAutomationValueAtBeat(LANE_ID, beat));
+
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        for (const [index, beat] of sweep.entries()) {
+            expect(Math.abs(getAutomationValueAtBeat(LANE_ID, beat)! - beforeRide[index]!)).toBeLessThan(5e-6);
+        }
+    });
+});

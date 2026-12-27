@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest';
+
+import { evaluateAutomationCurve } from '#/utils/automationCurve';
+
+import { type AutomationPoint } from '../../../models/Automation';
+import { buildTouchReturnPoint } from '../buildTouchReturnPoint';
+
+function point(beat: number, value: number, curve: AutomationPoint['curve'] = 'linear'): AutomationPoint {
+    return { beat, value, curve, tension: 0 };
+}
+
+describe('buildTouchReturnPoint', () => {
+    it('returns nothing for a lane with no curve to return to', () => {
+        expect(buildTouchReturnPoint([], 4)).toBeNull();
+    });
+
+    it('holds the first old point value before that point', () => {
+        const oldLane = [point(4, 0.8), point(8, 0.2)];
+        expect(buildTouchReturnPoint(oldLane, 2)).toEqual({
+            beat: 2,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
+        });
+    });
+
+    it('holds the last old point value after it', () => {
+        const oldLane = [point(0, 0.2), point(4, 0.8)];
+        expect(buildTouchReturnPoint(oldLane, 6)).toEqual({
+            beat: 6,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
+        });
+    });
+
+    it('re-anchors a linear segment on the value its old line reaches there', () => {
+        const oldLane = [point(0, 0.2), point(12, 0.8)];
+        const returned = buildTouchReturnPoint(oldLane, 3);
+
+        expect(returned).not.toBeNull();
+        expect(returned!.value).toBeCloseTo(0.35, 12);
+        expect(returned!.curve).toBe('linear');
+        for (const beat of [3, 4, 8, 11.9]) {
+            const expected = evaluateAutomationCurve({ firstPoint: oldLane[0]!, secondPoint: oldLane[1]!, beat });
+            const actual = evaluateAutomationCurve({ firstPoint: returned!, secondPoint: oldLane[1]!, beat });
+            expect(actual).toBeCloseTo(expected, 10);
+        }
+    });
+
+    it('keeps a step segment holding the value its old point held', () => {
+        const oldLane = [point(0, 0.2, 'step'), point(12, 0.8)];
+        const returned = buildTouchReturnPoint(oldLane, 3);
+
+        expect(returned).toMatchObject({ beat: 3, value: 0.2, curve: 'step', tension: 0 });
+        expect(evaluateAutomationCurve({ firstPoint: returned!, secondPoint: oldLane[1]!, beat: 8 })).toBeCloseTo(
+            0.2,
+            12
+        );
+    });
+
+    it('keeps the old point and its outgoing shape when the return lands on that point', () => {
+        const oldLane = [point(0, 0.2, 'step'), point(4, 0.5, 'linear'), point(12, 0.8)];
+        expect(buildTouchReturnPoint(oldLane, 4)).toMatchObject({
+            beat: 4,
+            value: 0.5,
+            curve: 'linear',
+            tension: 0,
+        });
+        expect(buildTouchReturnPoint(oldLane, 7)).toMatchObject({ beat: 7, value: 0.6125, curve: 'linear' });
+    });
+
+    it('continues a bezier segment with the right-half controls of the old quad', () => {
+        const oldLane: AutomationPoint[] = [
+            {
+                beat: 0,
+                value: 0.2,
+                curve: 'bezier',
+                tension: 0,
+                cp1: { x: 0.2, y: 0.9 },
+                cp2: { x: 0.8, y: 0.1 },
+            },
+            point(12, 0.8),
+        ];
+        const returned = buildTouchReturnPoint(oldLane, 3)!;
+
+        expect(returned.curve).toBe('bezier');
+        expect(returned.cp1).toBeDefined();
+        expect(returned.cp2).toBeDefined();
+        for (const beat of [3, 4, 6, 9, 11.9]) {
+            const expected = evaluateAutomationCurve({ firstPoint: oldLane[0]!, secondPoint: oldLane[1]!, beat });
+            const actual = evaluateAutomationCurve({ firstPoint: returned, secondPoint: oldLane[1]!, beat });
+            expect(Math.abs(actual - expected)).toBeLessThan(5e-6);
+        }
+    });
+
+    it('carries the shaped families their tension and stair count', () => {
+        const exponential: AutomationPoint = { ...point(0, 0.2, 'exponential'), tension: 0.4 };
+        expect(buildTouchReturnPoint([exponential, point(12, 0.8)], 3)).toMatchObject({
+            curve: 'exponential',
+            tension: 0.4,
+        });
+
+        const stairs: AutomationPoint = { ...point(0, 0.2, 'stairs'), stairSteps: 7 };
+        expect(buildTouchReturnPoint([stairs, point(12, 0.8)], 3)).toMatchObject({
+            curve: 'stairs',
+            stairSteps: 7,
+        });
+    });
+});

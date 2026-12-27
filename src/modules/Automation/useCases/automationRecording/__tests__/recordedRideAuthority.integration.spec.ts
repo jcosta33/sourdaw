@@ -85,6 +85,10 @@ const touched = points([
     [1.5, 0.8],
     [2.5, 0.2],
     [3.5, 0.8],
+    // The Touch return point: the old lane's line at the last captured beat.
+    // It follows that beat's captured point so the lane steps back onto the
+    // curve the gesture never touched (a linear re-anchoring of 1.25 -> 4).
+    [3.5, 0.4],
     [4, 0.44],
     [7.5, 0.66],
     [12, 0.77],
