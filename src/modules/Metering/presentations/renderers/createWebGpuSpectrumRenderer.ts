@@ -114,12 +114,13 @@ export async function createWebGpuSpectrumRenderer(
         }
         const activeDevice = await adapter.requestDevice();
         device = activeDevice;
-        const context = canvas.getContext('webgpu');
-        if (!context) {
+        const canvasContext = canvas.getContext('webgpu');
+        if (!canvasContext) {
             activeDevice.destroy();
             device = null;
             return null;
         }
+        const context: GPUCanvasContext = canvasContext;
         const format = navigator.gpu.getPreferredCanvasFormat();
         context.configure({ device: activeDevice, format });
 

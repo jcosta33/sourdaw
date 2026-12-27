@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createWebGpuSpectrumRenderer } from '../createWebGpuSpectrumRenderer';
 
 /**
- * `createWebGpuSpectrumRenderer` owns exactly one piece of non-trivial logic:
- * the heatmap history ring buffer. Each render with `showHeatmap=true` copies
- * `freqData` into `heatmapHistory` at `currentHistoryHead * numBins`, then
- * advances the head modulo `HISTORY_COUNT` (120). The spec stubs the WebGPU
- * device so it can capture each `writeBuffer` call's payload and assert exactly
- * which slice of the ring received the new frame.
+ * `createWebGpuSpectrumRenderer` owns the heatmap history ring buffer and the
+ * device-loss lifecycle. Each render with `showHeatmap=true` copies `freqData`
+ * into `heatmapHistory` at `currentHistoryHead * numBins`, then advances the
+ * head modulo `HISTORY_COUNT` (120). The spec stubs the WebGPU device so it can
+ * capture each `writeBuffer` call's payload, assert exactly which slice of the
+ * ring received the new frame, and observe device loss and cleanup.
  */
 
 const NUM_BINS = 8;
