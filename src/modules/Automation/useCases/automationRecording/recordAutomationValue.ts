@@ -3,6 +3,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type AutomationPoint } from '../../models/Automation';
+import { automationStore } from '../../stores/automationStore';
 
 import { commitRecordedPass } from './commitRecordedPass';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
@@ -57,6 +58,16 @@ export function recordAutomationValue(
     const tempo = session.tempoAtStart;
 
     const compensatedBeat = latencyCompensatedBeat(beat, trackId, tempo);
+
+    // A Touch gesture starts when the key is not already touched. Snapshot the
+    // lane here: a loop wrap flushes this gesture's earlier lap into it, and
+    // the return must still find the curve the gesture began from.
+    if (track.automationMode === 'touch' && !touchActive.has(key)) {
+        const lane = automationStore.value?.lanes.find(
+            (candidate) => candidate.trackId === trackId && candidate.parameterId === parameterId
+        );
+        session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
+    }
 
     // A loop wrap ends the pass. Every pass used to accumulate into one buffer,
     // which made it non-monotonic in beat the moment the playhead jumped back:

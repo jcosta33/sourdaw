@@ -114,5 +114,12 @@ export function commitRecordedPass(key: string, mode: PassMode, boundaryRawBeat:
         clearPointsInRange(laneId, heldFromBeat, endBeat);
     }
 
-    flushPendingPoints(key);
+    // A loop wrap passes the pass's last raw beat; the gesture continues on
+    // the next lap. Only the transport stop passes null for Touch, and that
+    // gesture end is when the lane returns to the curve it started from.
+    if (mode === 'touch' && boundaryRawBeat === null) {
+        flushPendingPoints(key, true);
+    } else {
+        flushPendingPoints(key);
+    }
 }

@@ -60,13 +60,13 @@ describe('releaseTouchAutomation', () => {
 
         expect(touchActive.has('t1::gain')).toBe(false);
         expect(flushPendingPoints).toHaveBeenCalledTimes(1);
-        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain', true);
     });
 
     it('is a no-op on touchActive when the key was not active', () => {
         releaseTouchAutomation('t2', 'pan');
 
-        expect(flushPendingPoints).toHaveBeenCalledWith('t2::pan');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t2::pan', true);
         expect(touchActive.size).toBe(0);
     });
 
@@ -278,7 +278,7 @@ describe('releaseTouchAutomation', () => {
         releaseTouchAutomation('t1', 'gain', producerF);
 
         expect(flushPendingPoints).toHaveBeenCalledTimes(1);
-        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain', true);
         expect(touchActive.has('t1::gain')).toBe(false);
         expect(activeRecording.get('t1::gain')?.lastValue).toBeNull();
         expect(pendingAutoMatch.get('t1::gain')).toEqual({ releasedValue: 0.3, startedAtSeconds: null });

@@ -145,4 +145,42 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             expect(Math.abs(getAutomationValueAtBeat(LANE_ID, beat)! - beforeRide[index]!)).toBeLessThan(5e-6);
         }
     });
+
+    it('returns to the pre-gesture lane after a Touch gesture held across a loop wrap', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 3.9);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 2.5)).toBeCloseTo(0.2, 10);
+    });
+
+    it('does not let a sampled spline overshoot raise a legacy gain lane ceiling', () => {
+        seedProject([
+            {
+                beat: 0,
+                value: 0.9,
+                curve: 'bezier',
+                tension: 0,
+                cp1: { x: 0.2, y: 1.5 },
+                cp2: { x: 0.8, y: 1.5 },
+            },
+            { beat: 12, value: 0.9, curve: 'linear', tension: 0 },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 4.5)).toBeCloseTo(1, 10);
+
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 4.5)).toBeLessThanOrEqual(1);
+        expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value > 1)).toBe(false);
+    });
 });

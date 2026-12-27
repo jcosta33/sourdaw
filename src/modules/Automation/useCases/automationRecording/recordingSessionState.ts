@@ -47,6 +47,14 @@ export type RecordingSession = {
      * wrap); absent/`null` until the span's first gesture lands.
      */
     passWriteStartBeat?: number | null;
+    /**
+     * The lane's points as they stood before the current Touch gesture began.
+     * A loop wrap flushes mid-gesture, so by release the lane carries samples
+     * from an earlier lap of the same gesture; the return anchor must sample
+     * the curve the gesture started from, not those samples. Captured at the
+     * gesture's first value and used only when the gesture ends.
+     */
+    gestureBaseline?: AutomationPoint[];
 };
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
