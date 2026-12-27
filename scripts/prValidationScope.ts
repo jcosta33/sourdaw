@@ -52,7 +52,7 @@ export type ValidationScopeManifest = ValidationPlan & {
     digest: string;
 };
 
-function isDocumentation(path: string): boolean {
+export function isDocumentation(path: string): boolean {
     const docs = path.startsWith('docs/');
     const markdownDoc = path.endsWith('.md') && (docs || path.startsWith('.agents/') || !path.includes('/'));
     return markdownDoc || (docs && path.endsWith('.png'));

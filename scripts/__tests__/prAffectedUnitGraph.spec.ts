@@ -10,6 +10,7 @@ import {
     readAffectedUnitEngineVersions,
     type AffectedUnitGraph,
 } from '../prAffectedUnitGraph';
+import { buildAffectedUnitPlan } from '../prAffectedUnitPlan';
 
 const ALIAS_SPEC = 'src/specs/alias.spec.ts';
 const BARREL_SPEC = 'src/specs/barrel.spec.ts';
@@ -18,7 +19,9 @@ const GLOB_SPEC = 'src/specs/glob.spec.ts';
 const MOCK_SPEC = 'src/specs/mock.spec.ts';
 const TYPE_ONLY_SPEC = 'src/specs/typeOnly.spec.ts';
 const BASELINE_SPEC = 'src/specs/unmockedBaseline.spec.ts';
+const PUBLIC_ASSET_SPEC = 'src/specs/publicAsset.spec.ts';
 const EXCLUDED_SPEC = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
+const PUBLIC_ASSET = 'public/wasm/daw-dsp/daw_dsp.js';
 const ELIGIBLE_SPECS = [
     ALIAS_SPEC,
     BARREL_SPEC,
@@ -27,15 +30,17 @@ const ELIGIBLE_SPECS = [
     MOCK_SPEC,
     TYPE_ONLY_SPEC,
     BASELINE_SPEC,
+    PUBLIC_ASSET_SPEC,
 ].sort();
 
 const FIXTURE_FILES: Record<string, string> = {
     'vite.config.mjs': [
         "import { fileURLToPath } from 'node:url';",
+        "import { fixtureHelper } from './scripts/configHelper.ts';",
         'export default {',
         "    resolve: { alias: [{ find: '#', replacement: fileURLToPath(new URL('./src', import.meta.url)) }] },",
         '    test: {',
-        '        globals: true,',
+        '        globals: fixtureHelper === 1,',
         "        environment: 'node',",
         "        include: ['src/**/*.spec.ts', 'scripts/**/*.spec.ts', 'electron/**/*.spec.ts', '.agents/**/*.spec.ts'],",
         '        watch: false,',
@@ -43,6 +48,12 @@ const FIXTURE_FILES: Record<string, string> = {
         '};',
         '',
     ].join('\n'),
+    'scripts/configHelper.ts': [
+        "import { fixtureConfigLeaf } from './configLeaf.ts';",
+        'export const fixtureHelper = fixtureConfigLeaf;',
+        '',
+    ].join('\n'),
+    'scripts/configLeaf.ts': 'export const fixtureConfigLeaf = 1;\n',
     'src/aliasTarget.ts': 'export const aliasValue = 1;\n',
     'src/internal/leaf.ts': 'export const leaf = 2;\n',
     'src/leafTypes.ts': 'export type LeafShape = { leaf: number };\n',
@@ -97,6 +108,12 @@ const FIXTURE_FILES: Record<string, string> = {
     [BASELINE_SPEC]: [
         "import { otherValue } from '../other';",
         "it('imports an unrelated baseline module', () => { expect(otherValue).toBe(6); });",
+        '',
+    ].join('\n'),
+    [PUBLIC_ASSET]: 'export const dawDspValue = 8;\n',
+    [PUBLIC_ASSET_SPEC]: [
+        "import { dawDspValue } from '../../public/wasm/daw-dsp/daw_dsp.js';",
+        "it('imports a public asset', () => { expect(dawDspValue).toBe(8); });",
         '',
     ].join('\n'),
     [EXCLUDED_SPEC]: "it('is owned by the existing static runner', () => { expect(1).toBe(1); });\n",
@@ -190,6 +207,35 @@ describe('affected unit graph adapter', () => {
         expect(await current.selectForPath('src/mocked.ts')).toEqual([]);
         expect(await current.selectForPath('src/mockedConsumer.ts')).toEqual([MOCK_SPEC]);
         expect(await current.selectForPath(TYPE_ONLY_SPEC)).toContain(TYPE_ONLY_SPEC);
+    }, 30_000);
+
+    it('records resolved Vite config dependencies including transitive imports', () => {
+        const current = activeGraph();
+        expect(current.configDependencies).toEqual(
+            expect.arrayContaining(['vite.config.mjs', 'scripts/configHelper.ts', 'scripts/configLeaf.ts'])
+        );
+        expect(current.configDependencies).toEqual([...current.configDependencies].sort());
+        expect(
+            current.configDependencies.every((path) => !path.startsWith('/') && !path.split('/').includes('..'))
+        ).toBe(true);
+    });
+
+    it('selects a spec importing a public asset and plans that non-src path as affected', async () => {
+        const current = activeGraph();
+        expect(await current.selectForPath(PUBLIC_ASSET)).toEqual([PUBLIC_ASSET_SPEC]);
+        const plan = await buildAffectedUnitPlan(
+            {
+                base: 'a'.repeat(40),
+                head: 'b'.repeat(40),
+                checkout: 'b'.repeat(40),
+                changes: [{ path: PUBLIC_ASSET, status: 'M' }],
+                diffSummary: [],
+            },
+            current
+        );
+        expect(plan.outcome).toBe('affected');
+        expect(plan.selectedSpecs).toEqual([PUBLIC_ASSET_SPEC]);
+        expect(plan.reasons).toContainEqual({ code: 'graph-affected', path: PUBLIC_ASSET });
     }, 30_000);
 
     it('returns an empty set for an unreferenced source and a filtered-out excluded spec', async () => {

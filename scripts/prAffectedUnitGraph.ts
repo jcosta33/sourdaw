@@ -10,10 +10,10 @@ import { realpathSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 
-import type { TestSpecification } from 'vitest/node';
-
 import { e2eSpecPattern, specFilePattern } from './vitestCollectionPatterns.ts';
 import { UNIT_SHARD_EXCLUDED_SPECS } from './vitestUnitShardExclusions.ts';
+
+import type { TestSpecification } from 'vitest/node';
 
 /** The only source root v1 selects unit specs from. */
 export const V1_UNIT_SPEC_ROOT = 'src/';
@@ -42,6 +42,8 @@ export type AffectedUnitGraph = {
     totalUnitSpecs: number;
     unitSpecs: readonly string[];
     engineVersions: AffectedUnitEngineVersions;
+    /** Resolved Vite config files and their transitive imports; a change here fails closed to full. */
+    configDependencies: readonly string[];
     /** One unfiltered related query for all changed paths, to warm the module graph once. */
     selectForPaths(paths: readonly string[]): Promise<string[]>;
     /** Reuse the same warm instance to check one changed source path. */
@@ -69,7 +71,7 @@ function isSafeRelativePath(path: string): boolean {
     return path !== '' && path !== '..' && !path.startsWith('../') && !isAbsolute(path);
 }
 
-function toRepoRelative(root: string, moduleId: string): string | undefined {
+function toRepoRelative(root: string, canonicalRoot: string, moduleId: string): string | undefined {
     if (!isAbsolute(moduleId)) {
         return undefined;
     }
@@ -78,19 +80,30 @@ function toRepoRelative(root: string, moduleId: string): string | undefined {
         return direct;
     }
     // A tmpdir on macOS can be spelled through a symlink; compare real paths before rejecting.
-    try {
-        const canonical = relative(realpathSync(root), realpathSync(moduleId)).split(sep).join('/');
-        return isSafeRelativePath(canonical) ? canonical : undefined;
-    } catch {
-        return undefined;
-    }
+    const canonical = relative(canonicalRoot, realpathSync(moduleId)).split(sep).join('/');
+    return isSafeRelativePath(canonical) ? canonical : undefined;
 }
 
-function v1SpecsFrom(root: string, specifications: readonly Pick<TestSpecification, 'moduleId'>[]): string[] {
+function v1SpecsFrom(
+    root: string,
+    canonicalRoot: string,
+    specifications: readonly Pick<TestSpecification, 'moduleId'>[]
+): string[] {
     const paths = new Set<string>();
     for (const specification of specifications) {
-        const path = toRepoRelative(root, specification.moduleId);
+        const path = toRepoRelative(root, canonicalRoot, specification.moduleId);
         if (path !== undefined && isV1UnitSpecPath(path)) {
+            paths.add(path);
+        }
+    }
+    return [...paths].sort();
+}
+
+function configDependencyPaths(root: string, canonicalRoot: string, dependencies: readonly string[]): string[] {
+    const paths = new Set<string>();
+    for (const dependency of dependencies) {
+        const path = toRepoRelative(root, canonicalRoot, dependency);
+        if (path !== undefined && isSafeRelativePath(path)) {
             paths.add(path);
         }
     }
@@ -113,20 +126,26 @@ export async function openAffectedUnitGraph(root: string): Promise<AffectedUnitG
     const { createVitest } = await import('vitest/node');
     const vitest = await createVitest({ root, watch: false, related: [] });
     try {
+        const canonicalRoot = realpathSync(root);
         const collected = await vitest.globTestSpecifications();
-        const unitSpecs = v1SpecsFrom(root, collected);
+        const unitSpecs = v1SpecsFrom(root, canonicalRoot, collected);
+        const configDependencies = configDependencyPaths(root, canonicalRoot, [
+            ...vitest.vite.config.configFileDependencies,
+            ...vitest.projects.flatMap((project) => project.vite.config.configFileDependencies),
+        ]);
         const select = async (paths: readonly string[]): Promise<string[]> => {
             if (paths.length === 0) {
                 return [];
             }
             vitest.config.related = paths.map((path) => relatedAbsolute(root, path));
             const specifications = await vitest.getRelevantTestSpecifications();
-            return v1SpecsFrom(root, specifications);
+            return v1SpecsFrom(root, canonicalRoot, specifications);
         };
         return {
             totalUnitSpecs: unitSpecs.length,
             unitSpecs,
             engineVersions: readAffectedUnitEngineVersions(),
+            configDependencies,
             selectForPaths: select,
             selectForPath: (path) => select([path]),
             close: async () => {

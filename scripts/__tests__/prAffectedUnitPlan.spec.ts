@@ -18,8 +18,9 @@ import {
     type AffectedUnitPlanContent,
     type AffectedUnitReason,
 } from '../prAffectedUnitPlan';
-import type { AffectedUnitGraph } from '../prAffectedUnitGraph';
 import { manifestDigest } from '../prManifestDigest';
+
+import type { AffectedUnitGraph } from '../prAffectedUnitGraph';
 import type { ChangedRecord } from '../prValidationScopeCheckout';
 
 const BASE = '1'.repeat(40);
@@ -36,6 +37,7 @@ type FakeGraphOptions = {
     unitSpecs: readonly string[];
     selectedByPath?: Readonly<Record<string, readonly string[]>>;
     combined?: readonly string[];
+    configDependencies?: readonly string[];
     failSelection?: boolean;
     failPath?: string;
 };
@@ -46,19 +48,22 @@ function fakeGraph(options: FakeGraphOptions) {
         totalUnitSpecs: options.unitSpecs.length,
         unitSpecs: options.unitSpecs,
         engineVersions: ENGINES,
+        configDependencies: options.configDependencies ?? [],
         selectForPaths: async (paths) => {
             calls.combined.push([...paths]);
             if (options.failSelection === true) {
                 throw new Error('graph selection failed');
             }
-            return [...(options.combined ?? [])];
+            const combined = options.combined ?? [];
+            return [...combined];
         },
         selectForPath: async (path) => {
             calls.perPath.push(path);
             if (options.failPath === path) {
                 throw new Error('graph path failed');
             }
-            return [...(options.selectedByPath?.[path] ?? [])];
+            const selected = options.selectedByPath?.[path];
+            return selected === undefined ? [] : [...selected];
         },
         close: async () => {},
     };
@@ -73,6 +78,7 @@ async function planFor(
         unitSpecs: options.unitSpecs ?? [],
         selectedByPath: options.selectedByPath,
         combined: options.combined,
+        configDependencies: options.configDependencies,
         failSelection: options.failSelection,
         failPath: options.failPath,
     });
@@ -158,22 +164,59 @@ function temporaryGitRoot(): { root: string; head: string } {
     return { root, head: git(root, 'rev-parse', 'HEAD') };
 }
 
+function parseJsonObject(source: string, label: string): Record<string, unknown> {
+    const value: unknown = JSON.parse(source);
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`${label} must be a JSON object`);
+    }
+    return Object.fromEntries(Object.entries(value));
+}
+
 describe('affected unit plan classification', () => {
-    it('keeps docs-only and ordinary scripts-only changes out of the v1 unit inputs', async () => {
+    it('keeps documentation-only changes out of the v1 unit inputs', async () => {
         const { content, calls } = await planFor([
             change('docs/06-testing.md'),
-            change('scripts/affectedUnitFixtureTool.ts'),
-            change('electron/affectedUnitFixture.ts'),
+            change('README.md'),
+            change('.agents/skills/example.md'),
         ]);
         expect(content.outcome).toBe('not-applicable');
         expect(content.selectedSpecs).toEqual([]);
         expect(content.selectedCount).toBe(0);
+        expect(content.reasons).toHaveLength(3);
         expect(content.reasons.every((reason) => reason.code === 'outside-v1-scope')).toBe(true);
         expect(content.scopeExclusions).toContainEqual(
             expect.objectContaining({ path: EXCLUDED_SPEC, reason: expect.stringContaining('static') })
         );
         expect(calls.combined).toEqual([]);
         expect(calls.perPath).toEqual([]);
+    });
+
+    it.each([
+        'scripts/affectedUnitFixtureTool.ts',
+        'electron/affectedUnitFixture.ts',
+        'public/wasm/daw-dsp/daw_dsp.js',
+    ])('passes non-src input %s through the resolved graph', async (path) => {
+        const { content, calls } = await planFor([change(path)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [path]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('affected');
+        expect(content.selectedSpecs).toEqual([SPEC_A]);
+        expect(content.selectedCount).toBe(1);
+        expect(content.reasons).toContainEqual({ code: 'graph-affected', path });
+        expect(calls.combined).toEqual([[path]]);
+        expect(calls.perPath).toEqual([path]);
+    });
+
+    it('routes an uncovered non-src input to full, never outside-v1-scope or not-applicable', async () => {
+        const input = 'public/unreferenced-asset.js';
+        const { content, calls } = await planFor([change(input)], { unitSpecs: [SPEC_A], combined: [] });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({ code: 'no-covering-spec', path: input });
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([[input]]);
+        expect(calls.perPath).toEqual([input]);
     });
 
     it('routes a change to the existing-runner excluded spec to full without selecting it', async () => {
@@ -265,6 +308,9 @@ describe('affected unit plan classification', () => {
         ['src/setupTests.ts', 'test-runner-input'],
         ['scripts/runVitestZeroTestGuard.ts', 'test-runner-input'],
         ['scripts/prAffectedUnitPlan.ts', 'selector-self-change'],
+        ['scripts/prAffectedUnitContract.ts', 'selector-self-change'],
+        ['scripts/prAffectedUnitRules.ts', 'selector-self-change'],
+        ['scripts/prAffectedUnitManifest.ts', 'selector-self-change'],
         ['scripts/prValidationScopeCheckout.ts', 'selector-self-change'],
         ['.github/workflows/validation.yml', 'workflow-self-change'],
     ])('routes global/test-runner input %s to full fallback', async (path, code) => {
@@ -273,6 +319,25 @@ describe('affected unit plan classification', () => {
         expect(content.reasons).toContainEqual(expect.objectContaining({ code, path }));
         expect(content.selectedSpecs).toEqual([]);
         expect(calls.combined).toEqual([]);
+    });
+
+    it('routes a transitive Vite config dependency to full without graph selection', async () => {
+        const leaf = 'scripts/configLeaf.ts';
+        const { content, calls } = await planFor([change(leaf)], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [leaf]: [SPEC_A] },
+            combined: [SPEC_A],
+            configDependencies: ['vite.config.ts', 'scripts/configHelper.ts', leaf],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toContainEqual({
+            code: 'global-config-input',
+            path: leaf,
+            detail: 'resolved Vite config dependency',
+        });
+        expect(content.selectedSpecs).toEqual([]);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
     });
 
     it('routes a changed src source with no covering spec to full, never zero success', async () => {
@@ -487,10 +552,7 @@ describe('validation scope manifest validation and error outcomes', () => {
         });
         expect(result.status, result.stderr).toBe(1);
 
-        const plan = JSON.parse(readFileSync(join(root, 'pr-affected-unit-scope.json'), 'utf8')) as Record<
-            string,
-            unknown
-        >;
+        const plan = parseJsonObject(readFileSync(join(root, 'pr-affected-unit-scope.json'), 'utf8'), 'plan manifest');
         expect(plan.outcome).toBe('error');
         expect(plan.selectedSpecs).toEqual([]);
         expect(plan.selectedCount).toBe(0);
@@ -541,10 +603,7 @@ describe('validation scope manifest validation and error outcomes', () => {
         });
         expect(result.status, result.stderr).toBe(0);
 
-        const plan = JSON.parse(readFileSync(join(root, 'pr-affected-unit-scope.json'), 'utf8')) as Record<
-            string,
-            unknown
-        >;
+        const plan = parseJsonObject(readFileSync(join(root, 'pr-affected-unit-scope.json'), 'utf8'), 'plan manifest');
         expect(plan.outcome).toBe('not-applicable');
         expect(plan.base).toBe(base);
         expect(plan.head).toBe(head);

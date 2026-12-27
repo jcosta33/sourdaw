@@ -18,11 +18,9 @@ export function canonicalChangedRecords(records: readonly ChangedRecord[]): Chan
 
 /** `git diff --summary` lines in one deterministic order, without blank or trailing-whitespace noise. */
 export function normalizeDiffSummary(summary: string): string[] {
-    return summary
-        .split('\n')
-        .map((line) => line.trim())
-        .filter((line) => line !== '')
-        .sort(compareText);
+    const lines = summary.split('\n').map((line) => line.trim());
+    const nonEmpty = lines.filter((line) => line !== '');
+    return nonEmpty.sort(compareText);
 }
 
 /** Working-tree inputs the selection checkout must hold committed; an uncommitted change to them is refused. */
