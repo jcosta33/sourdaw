@@ -1353,4 +1353,77 @@ mod tests {
             "unvoiced passthrough collapsed stereo: L/R correlation {corr:.2}, expected ~ -1 for inverted right"
         );
     }
+
+    /// The live path has no offline render plan, but it shares the PSOLA span
+    /// with the committed render. Check that the same mixed source does not
+    /// lose its unvoiced breath or let the last voiced tail run into silence.
+    #[test]
+    fn live_shift_preserves_unvoiced_breath_and_trailing_silence() {
+        let sr = 44100.0;
+        let note_len = 22050usize;
+        let breath_len = 13230usize;
+        let total = note_len + breath_len + 8820;
+        let mut input = Vec::with_capacity(total);
+        input.extend((0..note_len).map(|i| pitched(220.0, sr, i)));
+        let mut state = 0x9154_0061_u32;
+        input.extend((0..breath_len).map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((state >> 8) as f32 / 16_777_216.0 - 0.5) * 0.22
+        }));
+        input.resize(total, 0.0);
+
+        let mut engine = KneadEngine::new(sr);
+        engine.set_shift_semitones(6.0);
+        engine.set_retune_speed_ms(0.0);
+        engine.set_formant_preserve(true);
+        let mut out = Vec::with_capacity(total);
+        for block in input.chunks(128) {
+            let mut left = block.to_vec();
+            let mut right = left.clone();
+            engine.process_block(&mut left, &mut right);
+            out.extend_from_slice(&left);
+        }
+
+        let latency = engine.latency_samples() as usize;
+        let note_f0 = estimate_f0(&out[latency + 8192..latency + 12288], sr)
+            .expect("the live shift must leave a shifted note in its output");
+        let expected = 220.0 * 2.0_f32.powf(6.0 / 12.0);
+        let cents_off = 1200.0 * (note_f0 / expected).log2().abs();
+        assert!(
+            cents_off < 60.0,
+            "live shift f0 {note_f0:.1} Hz, expected {expected:.1} Hz ({cents_off:.0} cents off)"
+        );
+
+        let breath_start = note_len + 8192;
+        let breath = &input[breath_start..breath_start + 4096];
+        assert!(
+            rms(breath) > 0.02,
+            "the breath fixture must carry audible unvoiced energy"
+        );
+        let mut best = 0.0_f32;
+        for lag in latency.saturating_sub(512)..=latency + 512 {
+            let start = breath_start + lag;
+            let Some(candidate) = out.get(start..start + breath.len()) else {
+                continue;
+            };
+            let mut dot = 0.0_f32;
+            let mut out_energy = 0.0_f32;
+            let mut input_energy = 0.0_f32;
+            for (&actual, &expected) in candidate.iter().zip(breath) {
+                dot += actual * expected;
+                out_energy += actual * actual;
+                input_energy += expected * expected;
+            }
+            best = best.max(dot / (out_energy * input_energy).sqrt().max(1e-12));
+        }
+        assert!(
+            best > 0.9,
+            "live shift did not preserve the unvoiced breath: best source correlation {best:.3}"
+        );
+        assert!(
+            rms(&out[total - 4096..]) < 0.005,
+            "the live shift let a tail sound in trailing silence: rms {:.4}",
+            rms(&out[total - 4096..])
+        );
+    }
 }
