@@ -4,15 +4,9 @@ import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import * as arrangement from '#/modules/Arrangement/useCases';
 import { getMixRecipeCatalog } from '#/modules/Arrangement/useCases';
 
-import { getProjectContext } from '../getProjectContext';
 import { METRIC_HOLD_TOLERANCES, readRecipeExpectationTolerance } from '../metricHoldTolerances';
 import { OBJECTIVE_METRIC_UNITS } from '../objectiveMetricProjection';
 import { PERCEPTUAL_CONSTRAINT_INVARIANTS } from '../perceptualConstraints/perceptualConstraintInvariants';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
-
-import { createPlanningProject } from './planningProjectFixture';
-import { withLowFrequencyStereoHold } from './recipeHoldCatalogFixture';
 
 registerDeviceEnginePorts();
 
@@ -31,16 +25,6 @@ afterEach(() => {
 
 function isMetricWithEntry(metric: string): metric is keyof typeof METRIC_HOLD_TOLERANCES {
     return Object.hasOwn(METRIC_HOLD_TOLERANCES, metric);
-}
-
-type CatalogRecipe = ReturnType<typeof authoredCatalog>['recipes'][number];
-
-/** The bass-wide recipe rewritten to hold a metric the tolerance table has no entry for. */
-function holdStereoCorrelationOnBassWide(recipe: CatalogRecipe): CatalogRecipe {
-    if (recipe.id !== 'bass-wide') {
-        return recipe;
-    }
-    return { ...recipe, metrics: [{ metric: 'stereoCorrelation', direction: 'hold' }] };
 }
 
 describe('versioned hold tolerances', () => {
@@ -108,56 +92,5 @@ describe('versioned hold tolerances', () => {
             tolerance: 0,
         });
         expect(readRecipeExpectationTolerance('stereoCorrelation', 'hold')).toEqual({ status: 'missing' });
-    });
-});
-
-describe('the metric intent catalog compiles recipe holds', () => {
-    function recipeGoals(prompt: string) {
-        const context = createPlanningProject(getProjectContext(), 3);
-        const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: 'metric-revision' });
-        return prepareMetricIntentCatalog({ prompt, answer }).objectives.flatMap((objective) =>
-            objective.goals.flatMap((goal) =>
-                goal.source.kind === 'recipe' ? [{ recipeId: goal.source.recipeId, goal }] : []
-            )
-        );
-    }
-
-    it('gives a provider-selected hold its metric tolerance and a movement zero', () => {
-        vi.mocked(arrangement.getMixRecipeCatalog).mockImplementation(() =>
-            withLowFrequencyStereoHold(authoredCatalog())
-        );
-        const goals = new Map(
-            recipeGoals('Make the bass punchy and wide').map(
-                ({ recipeId, goal }) => [`${recipeId}:${goal.metricName}`, goal] as const
-            )
-        );
-        expect(goals.get('bass-wide:lowFrequencyStereoContent')).toMatchObject({
-            metricId: 'lowFrequencyStereoContent',
-            relation: 'hold',
-            tolerance: 0.01,
-        });
-        expect(goals.get('bass-wide:sideEnergyFraction')).toMatchObject({
-            relation: 'increase',
-            tolerance: 0,
-        });
-        expect(goals.get('bass-punchy:transientDensity')).toMatchObject({
-            metricId: 'transientDensity',
-            relation: 'hold',
-            tolerance: 0.25,
-        });
-    });
-
-    it('compiles a hold on a metric with no versioned tolerance as unsupported with no metric, never at zero', () => {
-        const catalog = authoredCatalog();
-        vi.mocked(arrangement.getMixRecipeCatalog).mockImplementation(() => ({
-            ...catalog,
-            recipes: catalog.recipes.map(holdStereoCorrelationOnBassWide),
-        }));
-        const goals = recipeGoals('Make the bass wide')
-            .filter((entry) => entry.recipeId === 'bass-wide')
-            .map((entry) => entry.goal);
-        expect(goals).toMatchObject([
-            { metricName: 'stereoCorrelation', metricId: null, relation: 'hold', tolerance: 0 },
-        ]);
     });
 });

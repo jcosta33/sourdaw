@@ -188,6 +188,20 @@ function getChannelBendOrderingFrame(
  * with no bend sounds under the channel bend in force, the last move at or before the start frame that
  * reaches it (`reachesChannel`). From then on the later event wins (`advanceNoteExpression`).
  */
+function createCutNoteBendFilter(
+    noteStartBeat: number,
+    beatsIntoNote: number,
+    channelBendFrameAtBeat: (beat: number) => number
+): ((move: ChannelBendPoint) => boolean) | undefined {
+    if (beatsIntoNote <= 0) {
+        return undefined;
+    }
+    const uncutStartFrame = channelBendFrameAtBeat(noteStartBeat);
+    return (move) =>
+        move.noteStartOnly !== true ||
+        (getChannelBendOrderingFrame(move, channelBendFrameAtBeat) ?? Number.NEGATIVE_INFINITY) <= uncutStartFrame;
+}
+
 export function startNoteExpression({
     note,
     channelBend = [],
@@ -208,12 +222,18 @@ export function startNoteExpression({
             { pressure: note.pressure, slide: note.slide, pitchBend: note.pitchBend },
             note.pitchBendRangeSemitones
         );
-    const inForce = findChannelBendInForce(channelBend, startFrame, note.channel);
+    const noteStartBeat = startBeat - beatsIntoNote;
+    const inForce = findChannelBendInForce(
+        channelBend,
+        startFrame,
+        note.channel,
+        createCutNoteBendFilter(noteStartBeat, beatsIntoNote, channelBendFrameAtBeat)
+    );
     const channel = inForce && { value: inForce.value, rangeSemitones: inForce.rangeSemitones };
     const ownBendFrame = findOwnBendFrame({
         scalarBend: note.pitchBend,
         passedMoments: moments.slice(0, passedCount),
-        noteStartBeat: startBeat - beatsIntoNote,
+        noteStartBeat,
         recordedOwnBendBeat,
         frameAtBeat: channelBendFrameAtBeat,
     });

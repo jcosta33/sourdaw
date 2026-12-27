@@ -215,4 +215,155 @@ describe('replaceClipAudioBuffer', () => {
         expect(clips?.[0]?.audioBufferId).toBe('buf-other');
         expect(clips?.[1]?.audioBufferId).toBe('buf-new');
     });
+
+    it('rejects expectedSource mismatch on audioBufferId, trackId, trackKind, or activeAlternativeId', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-1',
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        kneadStore.set({ ...defaultKneadState, contours: { 'clip-1': storedContour } });
+        const before = trackStore.value;
+
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-other' })).toBe(false);
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', trackId: 'track-2' })).toBe(
+            false
+        );
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', trackKind: 'midi' })).toBe(
+            false
+        );
+        expect(
+            replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', activeAlternativeId: 'alt-2' })
+        ).toBe(false);
+        expect(trackStore.value).toBe(before);
+        expect(kneadStore.value?.contours['clip-1']).toEqual(storedContour);
+    });
+
+    it('matches strictly by clip.id when expectedSource is provided and does not sweep buffer-id matches', () => {
+        const aliasClip: Clip = { ...clip, id: 'clip-alias', audioBufferId: 'buf-old' };
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', clips: [clip, aliasClip] })],
+            selectedTrackId: null,
+        });
+        const before = trackStore.value;
+
+        expect(replaceClipAudioBuffer('buf-old', 'buf-new', { audioBufferId: 'buf-old' })).toBe(false);
+        expect(trackStore.value).toBe(before);
+
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old' })).toBe(true);
+        const clips = trackStore.value?.tracks[0]?.clips;
+        expect(clips?.[0]?.audioBufferId).toBe('buf-new');
+        expect(clips?.[1]?.audioBufferId).toBe('buf-old');
+    });
+
+    it('requires exact match when expectedSource.audioBufferId is undefined', () => {
+        const undefinedSourceClip: Clip = { ...clip, audioBufferId: undefined };
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', clips: [undefinedSourceClip] })],
+            selectedTrackId: null,
+        });
+
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: undefined })).toBe(true);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-new');
+
+        expect(replaceClipAudioBuffer('clip-1', 'buf-newer', { audioBufferId: undefined })).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-new');
+    });
+
+    it('enforces activeAlternativeId when explicitly provided as undefined', () => {
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: 'alt-1',
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        const before = trackStore.value;
+
+        expect(
+            replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', activeAlternativeId: undefined })
+        ).toBe(false);
+        expect(trackStore.value).toBe(before);
+
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    activeAlternativeId: undefined,
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        expect(
+            replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old', activeAlternativeId: undefined })
+        ).toBe(true);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.audioBufferId).toBe('buf-new');
+    });
+
+    it('refuses frozen tracks and locked clips for both 2-arg and 3-arg calls', () => {
+        kneadStore.set({ ...defaultKneadState, contours: { 'clip-1': storedContour } });
+
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', frozen: true, clips: [clip] })],
+            selectedTrackId: null,
+        });
+        const frozenBefore = trackStore.value;
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new')).toBe(false);
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old' })).toBe(false);
+        expect(trackStore.value).toBe(frozenBefore);
+        expect(kneadStore.value?.contours['clip-1']).toEqual(storedContour);
+
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    frozen: false,
+                    freezeState: { status: 'freezing' },
+                    clips: [clip],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+        const freezingBefore = trackStore.value;
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new')).toBe(false);
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old' })).toBe(false);
+        expect(trackStore.value).toBe(freezingBefore);
+
+        trackStore.set({
+            tracks: [TrackDummy.create({ id: 'track-1', clips: [{ ...clip, locked: true }] })],
+            selectedTrackId: null,
+        });
+        const lockedBefore = trackStore.value;
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new')).toBe(false);
+        expect(replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old' })).toBe(false);
+        expect(trackStore.value).toBe(lockedBefore);
+        expect(kneadStore.value?.contours['clip-1']).toEqual(storedContour);
+    });
+
+    it('keeps untouched sibling tracks by original object reference', () => {
+        const untouchedTrack = TrackDummy.create({
+            id: 'track-2',
+            clips: [{ ...clip, id: 'clip-2', trackId: 'track-2', audioBufferId: 'buf-other' }],
+        });
+        const targetTrack = TrackDummy.create({ id: 'track-1', clips: [clip] });
+        trackStore.set({ tracks: [targetTrack, untouchedTrack], selectedTrackId: null });
+
+        const didWrite = replaceClipAudioBuffer('clip-1', 'buf-new', { audioBufferId: 'buf-old' });
+
+        expect(didWrite).toBe(true);
+        expect(trackStore.value?.tracks[1]).toBe(untouchedTrack);
+        expect(trackStore.value?.tracks[0]).not.toBe(targetTrack);
+    });
 });

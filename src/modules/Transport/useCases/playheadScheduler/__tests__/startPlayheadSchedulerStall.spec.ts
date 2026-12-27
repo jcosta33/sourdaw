@@ -68,6 +68,7 @@ vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => {
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         isFrozenTrackRefusingRecording: actual.isFrozenTrackRefusingRecording,
@@ -79,7 +80,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         deriveEffectiveAudibility: actual.deriveEffectiveAudibility,
         deriveVcaMultiplier: actual.deriveVcaMultiplier,
         getStoredWarpState: actual.getStoredWarpState,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,

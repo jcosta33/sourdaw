@@ -1,7 +1,12 @@
 import { logger } from '#/infra/logger/appLogger';
 import { canonicalJson } from '#/utils/canonicalDigest';
 
-import { branchStore, createDefaultBranchStoreState, type BranchStoreState } from '../stores/branchStore';
+import {
+    branchStore,
+    createDefaultBranchStoreState,
+    type BranchRecord,
+    type BranchStoreState,
+} from '../stores/branchStore';
 
 import { getResetSettlement } from './branchReset/getResetSettlement';
 import { isSameResetRecord } from './branchReset/isSameResetRecord';
@@ -12,11 +17,13 @@ import {
     type BranchSessionRecord,
     type BranchStateEnvelope,
 } from './branchStateEnvelopeStorage';
+import { commitDetachedBranchRegistration } from './commitDetachedBranchRegistration';
 import { loadPersistenceSnapshotFromIdb } from './crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
     type CrdtPersistenceAuthority,
 } from './crdtPersistence/persistenceAuthorityModel';
+import { decideBranchStateCommit } from './decideBranchStateCommit';
 import {
     BRANCH_RESET_LOCK_PREFIX,
     BRANCH_SESSION_LOCK_PREFIX,
@@ -252,32 +259,6 @@ async function transact<TRefusal extends BranchStateRefusal>(
 /** A live collaboration session other than this instance's own holds the list. */
 function isForeignSession(session: BranchStateEnvelope['session']): boolean {
     return session !== null && session.owner !== ownSession?.owner;
-}
-
-function decideCommit(
-    envelope: BranchStateEnvelope,
-    expectedRevision: number,
-    next: BranchStoreState
-): BranchStateDecision<'conflict' | 'session-active' | 'reset-pending'> {
-    if (envelope.reset !== null) {
-        // A reset in progress owns the envelope: the list it publishes is
-        // decided by whether its replacement bundle commits, and an ordinary
-        // write landing in between would be rolled back or finalized away
-        // without its author ever learning that it was.
-        return { kind: 'refuse', reason: 'reset-pending' };
-    }
-    if (envelope.revision !== expectedRevision) {
-        return { kind: 'refuse', reason: 'conflict' };
-    }
-
-    // Another instance's collaboration session owns the envelope. A live
-    // session keeps ownership until it ends; an abandoned session's backup is
-    // restored at boot once its lifetime lock is free, never overwritten by a
-    // local commit.
-    if (isForeignSession(envelope.session)) {
-        return { kind: 'refuse', reason: 'session-active' };
-    }
-    return { kind: 'write', next: advance(envelope, { current: next, session: envelope.session }) };
 }
 
 /**
@@ -830,6 +811,23 @@ export const branchStateAuthority = {
         );
     },
 
+    readStoredState(): BranchStoreState | null {
+        const observed = observeEnvelope();
+        return observed.status === 'read' && observed.envelope !== null ? observed.envelope.current : null;
+    },
+
+    readDurableState(): BranchStoreState | null {
+        const observed = observeEnvelope();
+        return observed.status === 'storage-unavailable' ? null : (observed.envelope ?? seedEnvelope()).current;
+    },
+
+    async registerDetachedBranch(
+        record: BranchRecord
+    ): Promise<BranchStateCommitResult<'session-active' | 'reset-pending'>> {
+        await branchStateAuthority.settleBoot();
+        return commitDetachedBranchRegistration({ record, seedEnvelope, isForeignSession, advance });
+    },
+
     /**
      * Whether an ordinary commit is refused because a reset is pending or another
      * instance's session holds the list. An unreadable list counts, since no
@@ -861,7 +859,7 @@ export const branchStateAuthority = {
     }): Promise<BranchStateCommitResult<'conflict' | 'session-active' | 'reset-pending'>> {
         await branchStateAuthority.settleBoot();
         return transact<'conflict' | 'session-active' | 'reset-pending'>(
-            (envelope) => decideCommit(envelope, expectedRevision, next),
+            (envelope) => decideBranchStateCommit({ envelope, expectedRevision, next, isForeignSession, advance }),
             projectionScope
         );
     },

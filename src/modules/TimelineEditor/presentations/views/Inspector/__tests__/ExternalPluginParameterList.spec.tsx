@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AutomationLane, automationStore } from '#/modules/Automation/stores';
@@ -262,6 +262,7 @@ describe('ExternalPluginParameterList', () => {
     });
 
     afterEach(() => {
+        cleanup();
         vi.unstubAllGlobals();
         automationStore.set({ lanes: [] });
         transportStore.set(defaultTransportState);
@@ -416,22 +417,28 @@ describe('ExternalPluginParameterList', () => {
         expect(slider).toHaveValue('0.9');
     });
 
-    it('sends the keyed value of a slider change to the plugin', () => {
+    it('sends the keyed value of a slider change to the plugin', async () => {
         seed([parameter({ id: 7, name: 'Decay' })]);
         render(<ExternalPluginParameterList device={device} />);
 
-        fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
+        await act(async () => {
+            fireEvent.change(screen.getByRole('slider', { name: 'Decay' }), { target: { value: '0.75' } });
+            await sentPromise(0);
+        });
 
         expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 7, value: 0.75 });
     });
 
-    it('renders a stepped two-value parameter as a switch that sends its range ends', () => {
+    it('renders a stepped two-value parameter as a switch that sends its range ends', async () => {
         seed([parameter({ id: 3, name: 'Freeze', value: 0, stepCount: 1 })]);
         render(<ExternalPluginParameterList device={device} />);
 
         const toggle = screen.getByRole('switch', { name: 'Freeze' });
         expect(toggle).not.toBeChecked();
-        fireEvent.click(toggle);
+        await act(async () => {
+            fireEvent.click(toggle);
+            await sentPromise(0);
+        });
 
         expect(mockEdit).toHaveBeenCalledExactlyOnceWith({ instanceId: INSTANCE_ID, parameterId: 3, value: 1 });
         expect(screen.queryByRole('slider', { name: 'Freeze' })).not.toBeInTheDocument();
@@ -952,10 +959,14 @@ describe('ExternalPluginParameterList', () => {
             const readGate = new Promise<void>((resolve) => {
                 releaseRead = resolve;
             });
-            mockRefresh.mockImplementation(async () => {
+            let refreshDone: Promise<readonly ExternalPluginParameter[]> = Promise.resolve([]);
+            mockRefresh.mockImplementation(() => {
                 const issuedAt = mockWriteSequence;
-                await readGate;
-                return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                refreshDone = (async () => {
+                    await readGate;
+                    return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                })();
+                return refreshDone;
             });
             seedAutomated();
             setPlaying(true);
@@ -971,7 +982,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(50);
             await act(async () => {
                 releaseRead();
-                await readGate;
+                await refreshDone;
             });
             runFrame(100);
             runFrame(150);
@@ -986,10 +997,14 @@ describe('ExternalPluginParameterList', () => {
             const readGate = new Promise<void>((resolve) => {
                 releaseRead = resolve;
             });
-            mockRefresh.mockImplementation(async () => {
+            let refreshDone: Promise<readonly ExternalPluginParameter[]> = Promise.resolve([]);
+            mockRefresh.mockImplementation(() => {
                 const issuedAt = mockWriteSequence;
-                await readGate;
-                return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                refreshDone = (async () => {
+                    await readGate;
+                    return publishTagged(issuedAt, 7, 'Decay', 0.9);
+                })();
+                return refreshDone;
             });
             seedAutomated();
             setPlaying(true);
@@ -1002,7 +1017,7 @@ describe('ExternalPluginParameterList', () => {
             runFrame(50);
             await act(async () => {
                 releaseRead();
-                await readGate;
+                await refreshDone;
             });
             runFrame(100);
 

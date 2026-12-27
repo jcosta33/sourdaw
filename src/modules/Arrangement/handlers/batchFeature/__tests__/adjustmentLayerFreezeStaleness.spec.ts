@@ -1,5 +1,7 @@
 import { change, from, toJS, type Doc } from '@automerge/automerge';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
@@ -320,7 +322,7 @@ describe('adjustmentLayerFreezeStaleness', () => {
             ),
         });
 
-        await expect(undo()).rejects.toThrow('Adjustment-layer state changed after this action was committed');
+        await expect(undo()).resolves.toEqual({ headConsumed: false });
 
         // The guard declined: the newer edit stands and the entry stays undoable
         // rather than being consumed by a no-op.

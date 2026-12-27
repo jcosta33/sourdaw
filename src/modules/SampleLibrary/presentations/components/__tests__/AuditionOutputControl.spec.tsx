@@ -20,4 +20,12 @@ describe('AuditionOutputControl', () => {
         expect(screen.getByRole('option', { name: 'Cue 3/4' })).toBeDisabled();
         expect(output).toHaveAccessibleDescription('Cue is unavailable while native playback owns the output.');
     });
+
+    it('names the output select as the control of its label', () => {
+        render(<AuditionOutputControl output="main" availability="available" onChange={vi.fn()} />);
+
+        const output = screen.getByRole('combobox', { name: 'Audition output' });
+        expect(output.id).not.toBe('');
+        expect(screen.getByText('Audition output')).toHaveAttribute('for', output.id);
+    });
 });

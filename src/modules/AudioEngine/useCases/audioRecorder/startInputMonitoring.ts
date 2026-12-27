@@ -4,6 +4,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { isAutoInputMonitoringHeld } from '../../services/autoInputMonitoringSuspension';
 import { readCommittedInputMonitoringTrack } from '../../stores/inputMonitoringProjectAccess';
 import { getSelectedInputId } from '../audioDeviceSelection/getSelectedInputId';
+import { tryRefreshRouteDelays } from '../engineAccess/tryRefreshRouteDelays';
 
 import { admitInputMonitoring } from './admitInputMonitoring';
 import { deriveAutoMonitorEdge } from './deriveAutoInputMonitoring';
@@ -85,5 +86,7 @@ export function startInputMonitoring(trackId: string, inputId?: string | null): 
             canAttach: canAttach && !isAutoInputMonitoringHeld(),
         };
     };
-    return admitInputMonitoring(trackId, selectedInputId, readIntent);
+    const result = admitInputMonitoring(trackId, selectedInputId, readIntent);
+    tryRefreshRouteDelays();
+    return result.finally(tryRefreshRouteDelays);
 }

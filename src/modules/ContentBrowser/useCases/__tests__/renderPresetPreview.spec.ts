@@ -102,7 +102,6 @@ describe('renderPresetPreview owner composition and completed PCM admission', ()
             takeLanes: { lanes: [] },
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: { templates: [], assignments: [] },
             chordTrack: { enabled: false, events: [] },
             yeastProcessorsByDevice: {},

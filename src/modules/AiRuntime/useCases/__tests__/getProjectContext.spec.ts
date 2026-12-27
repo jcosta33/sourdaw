@@ -7,7 +7,6 @@ import {
     type ProjectContextAdjustmentLayer,
     type ProjectContextSection,
     type ProjectContextSidechainRoute,
-    type ProjectContextVcaGroup,
 } from '../getProjectContext';
 
 const mocks = vi.hoisted(() => {
@@ -17,6 +16,7 @@ const mocks = vi.hoisted(() => {
     const workspaceStoreValue: { value: unknown } = { value: null };
     const clipSelectionStoreValue: { value: unknown } = { value: null };
     const automationStoreValue: { value: unknown } = { value: null };
+    const modulationStoreValue: { value: unknown } = { value: null };
     const adjustmentLayerStoreValue: { value: { layers: ProjectContextAdjustmentLayer[] } | null } = { value: null };
     const sidechainStoreValue: { value: { routes: ProjectContextSidechainRoute[] } | null } = { value: null };
     const markerStoreValue: {
@@ -25,7 +25,6 @@ const mocks = vi.hoisted(() => {
             markers?: { id: string; name: string; beat: number; color: string }[];
         } | null;
     } = { value: null };
-    const vcaStoreValue: { value: { groups: ProjectContextVcaGroup[] } | null } = { value: null };
     const projectStoreValue: { value: unknown } = { value: null };
     const repairStateStoreValue: { value: unknown } = { value: null };
     return {
@@ -35,10 +34,10 @@ const mocks = vi.hoisted(() => {
         workspaceStoreValue,
         clipSelectionStoreValue,
         automationStoreValue,
+        modulationStoreValue,
         adjustmentLayerStoreValue,
         sidechainStoreValue,
         markerStoreValue,
-        vcaStoreValue,
         projectStoreValue,
         repairStateStoreValue,
         getPluginById: vi.fn(),
@@ -65,11 +64,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
             return mocks.clipSelectionStoreValue.value;
         },
     },
-    vcaGroupStore: {
-        get value() {
-            return mocks.vcaStoreValue.value;
-        },
-    },
     markerStore: {
         get value() {
             return mocks.markerStoreValue.value;
@@ -90,6 +84,11 @@ vi.mock('#/modules/Automation/stores', async (importOriginal) => ({
     automationStore: {
         get value() {
             return mocks.automationStoreValue.value;
+        },
+    },
+    modulationStore: {
+        get value() {
+            return mocks.modulationStoreValue.value;
         },
     },
 }));
@@ -159,10 +158,10 @@ describe('getProjectContext', () => {
         mocks.workspaceStoreValue.value = null;
         mocks.clipSelectionStoreValue.value = null;
         mocks.automationStoreValue.value = null;
+        mocks.modulationStoreValue.value = null;
         mocks.adjustmentLayerStoreValue.value = null;
         mocks.sidechainStoreValue.value = null;
         mocks.markerStoreValue.value = null;
-        mocks.vcaStoreValue.value = null;
         mocks.projectStoreValue.value = null;
         mocks.repairStateStoreValue.value = null;
         mocks.getPluginById.mockReturnValue(undefined);
@@ -340,7 +339,6 @@ describe('getProjectContext', () => {
         expect(context.automationLanes).toEqual([]);
         expect(context.sidechainRoutes).toEqual([]);
         expect(context.sections).toEqual([]);
-        expect(context.vcaGroups).toEqual([]);
         expect(context.markers).toEqual([]);
         expect(context.tracks).toEqual([]);
         expect(context.selectedTrackId).toBeNull();
@@ -726,24 +724,6 @@ describe('getProjectContext', () => {
         expect(second.automationLanes?.[0]?.enabled).toBe(false);
     });
 
-    it('maps VCA groups and invalidates the cache when VCA state changes', () => {
-        mocks.vcaStoreValue.value = {
-            groups: [{ id: 'vca-drums', name: 'Drums', gain: 0.75, muted: false, trackIds: ['track-kick'] }],
-        };
-
-        const first = getProjectContext();
-        expect(first.vcaGroups).toEqual([{ ...mocks.vcaStoreValue.value.groups[0], gainDb: 20 * Math.log10(0.75) }]);
-
-        mocks.vcaStoreValue.value = {
-            groups: [{ ...mocks.vcaStoreValue.value.groups[0]!, gain: 0.6 }],
-        };
-        const second = getProjectContext();
-
-        expect(second).not.toBe(first);
-        expect(second.vcaGroups?.[0]?.gain).toBe(0.6);
-        expect(second.vcaGroups?.[0]?.gainDb).toBeCloseTo(20 * Math.log10(0.6));
-    });
-
     it('maps arrangement sections and invalidates the cache when their bounds change', () => {
         mocks.markerStoreValue.value = {
             sections: [{ id: 'section-verse-two', name: 'Verse Two', startBeat: 16, endBeat: 32 }],
@@ -832,5 +812,66 @@ describe('getProjectContext', () => {
         const second = getProjectContext();
         expect(second).not.toBe(first);
         expect(second.adjustmentLayers?.[0]?.regions).toHaveLength(2);
+    });
+
+    it('projects modulators and followChordTrack and invalidates the cache when modulation state changes', () => {
+        mocks.trackStoreValue.value = {
+            selectedTrackId: null,
+            tracks: [
+                {
+                    id: 'track-bass',
+                    name: 'Bass',
+                    kind: 'midi',
+                    muted: false,
+                    soloed: false,
+                    soloSafe: false,
+                    armed: false,
+                    frozen: false,
+                    followChordTrack: true,
+                    gain: 1,
+                    pan: 0,
+                    automationMode: 'read',
+                    clips: [],
+                    alternatives: [],
+                    devices: [],
+                    sends: [],
+                },
+            ],
+        };
+        mocks.modulationStoreValue.value = {
+            modulators: [
+                {
+                    id: 'mod-1',
+                    name: 'LFO 1',
+                    trackId: 'track-synth',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 1, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-bass',
+                            targetDeviceId: 'dev-bass',
+                            targetParamId: 'cutoff',
+                            amount: 0.5,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        };
+
+        const first = getProjectContext();
+        expect(first.tracks[0]?.followChordTrack).toBe(true);
+        expect(first.modulators).toEqual([
+            {
+                id: 'mod-1',
+                trackId: 'track-synth',
+                mappings: [{ targetTrackId: 'track-bass', targetDeviceId: 'dev-bass', targetParamId: 'cutoff' }],
+            },
+        ]);
+
+        mocks.modulationStoreValue.value = { modulators: [] };
+        const second = getProjectContext();
+        expect(second).not.toBe(first);
+        expect(second.modulators).toEqual([]);
     });
 });

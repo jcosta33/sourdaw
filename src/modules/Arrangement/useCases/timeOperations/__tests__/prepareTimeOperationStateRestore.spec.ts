@@ -1563,4 +1563,118 @@ describe('prepareTimeOperationStateRestore', () => {
         expect(takeLaneStore.value?.lanes).toEqual([]);
         expect(mocks.trackState.value).toEqual(expectedTrackState);
     });
+
+    it('preserves disjoint peer marker and section edits across apply, revert, and failed-owner compensation', () => {
+        const expectedTrackState = createTrackState(2);
+        const replacementTrackState = createTrackState(1);
+        const expectedMarkerState = {
+            markers: [{ id: 'marker-1', beat: 8, name: 'Shifted', color: '#111111' }],
+            sections: [{ id: 'sec-1', startBeat: 0, endBeat: 4, name: 'Verse (L)', color: '#222222' }],
+        };
+        const replacementMarkerState = {
+            markers: [{ id: 'marker-1', beat: 4, name: 'Shifted', color: '#111111' }],
+            sections: [{ id: 'sec-1', startBeat: 0, endBeat: 8, name: 'Verse', color: '#222222' }],
+        };
+        const peerMarker = { id: 'peer-marker', beat: 1, name: 'Peer', color: '#333333' };
+        const peerSection = { id: 'peer-section', startBeat: 12, endBeat: 16, name: 'Outro', color: '#444444' };
+        const liveWithPeer = {
+            markers: [...expectedMarkerState.markers, peerMarker],
+            sections: [...expectedMarkerState.sections, peerSection],
+        };
+        const restoredWithPeer = {
+            markers: [...replacementMarkerState.markers, peerMarker],
+            sections: [...replacementMarkerState.sections, peerSection],
+        };
+
+        setCurrentState(expectedTrackState, liveWithPeer);
+        installDependencies();
+
+        const prepared = prepareTimeOperationStateRestore(
+            createPlan({
+                scope: 'global',
+                expectedTrackState,
+                replacementTrackState,
+                expectedMarkerState,
+                replacementMarkerState,
+            })
+        );
+        expect(prepared.status).toBe('ready');
+        expect(prepared.apply()).toBe(true);
+        expect(mocks.trackState.value).toEqual(replacementTrackState);
+        expect(mocks.markerState.value).toEqual(restoredWithPeer);
+
+        expect(prepared.revert()).toBe(true);
+        expect(mocks.trackState.value).toEqual(expectedTrackState);
+        expect(mocks.markerState.value).toEqual(liveWithPeer);
+
+        // Compensation when a later owner fails must restore the peer-preserved marker snapshot.
+        setCurrentState(expectedTrackState, liveWithPeer);
+        installDependencies({
+            prepareAutomation: () => createOwnerPreparation('automation', { applyResult: false }),
+        });
+        const failingPrepared = prepareTimeOperationStateRestore(
+            createPlan({
+                scope: 'global',
+                expectedTrackState,
+                replacementTrackState,
+                expectedMarkerState,
+                replacementMarkerState,
+                automation: OWNER_PLAN,
+            })
+        );
+        expect(failingPrepared.status).toBe('ready');
+        expect(failingPrepared.apply()).toBe(false);
+        expect(mocks.trackState.value).toEqual(expectedTrackState);
+        expect(mocks.markerState.value).toEqual(liveWithPeer);
+    });
+
+    it('refuses global restore atomically with zero writes when a marker touched by the plan diverged', () => {
+        const expectedTrackState = createTrackState(2);
+        const replacementTrackState = createTrackState(1);
+        const expectedMarkerState = {
+            markers: [{ id: 'marker-1', beat: 8, name: 'Shifted', color: '#111111' }],
+            sections: [],
+        };
+        const replacementMarkerState = {
+            markers: [{ id: 'marker-1', beat: 4, name: 'Shifted', color: '#111111' }],
+            sections: [],
+        };
+        const divergedMarkerState = {
+            markers: [{ id: 'marker-1', beat: 8, name: 'Renamed by peer', color: '#111111' }],
+            sections: [],
+        };
+
+        setCurrentState(expectedTrackState, divergedMarkerState);
+        const automation = createOwnerPreparation('automation');
+        const midi = createOwnerPreparation('midi');
+        const timelineMap = createOwnerPreparation('timelineMap');
+        installDependencies({
+            prepareAutomation: () => automation,
+            prepareMidi: () => midi,
+            prepareTimelineMap: () => timelineMap,
+        });
+        mocks.events.length = 0;
+
+        const prepared = prepareTimeOperationStateRestore(
+            createPlan({
+                scope: 'global',
+                expectedTrackState,
+                replacementTrackState,
+                expectedMarkerState,
+                replacementMarkerState,
+                automation: OWNER_PLAN,
+                midi: OWNER_PLAN,
+                timelineMap: OWNER_PLAN,
+            })
+        );
+
+        expect(prepared.status).toBe('rejected');
+        expect(prepared.hasChanges).toBe(false);
+        expect(mocks.events).toEqual([]);
+        expect(mocks.trackState.value).toEqual(expectedTrackState);
+        expect(mocks.markerState.value).toEqual(divergedMarkerState);
+        expect(automation.apply).not.toHaveBeenCalled();
+        expect(midi.apply).not.toHaveBeenCalled();
+        expect(timelineMap.apply).not.toHaveBeenCalled();
+    });
 });

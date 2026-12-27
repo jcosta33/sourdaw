@@ -216,6 +216,39 @@ function centredBendChannels(input: ChaseInput, lastWrites: ReadonlyMap<string, 
     return channels;
 }
 
+/** The `(channel, controller)` pairs with a declared default that the stream writes only after the position, in first-write order. */
+function defaultControllerWrites(
+    input: ChaseInput,
+    lastWrites: ReadonlyMap<string, LastWrite>
+): AudioGraphMidiChannelEvent[] {
+    const { controllerDefaults } = input;
+    if (!controllerDefaults || controllerDefaults.size === 0) {
+        return [];
+    }
+    const seen = new Set<string>();
+    const defaults: AudioGraphMidiChannelEvent[] = [];
+    for (const event of input.stream) {
+        if (event.message.kind !== 'control-change') {
+            continue;
+        }
+        const defaultValue = controllerDefaults.get(event.message.controller);
+        if (defaultValue === undefined) {
+            continue;
+        }
+        const key = keyOf(event);
+        if (lastWrites.has(key) || seen.has(key)) {
+            continue;
+        }
+        seen.add(key);
+        defaults.push({
+            time: stampedOnPosition(input),
+            channel: event.channel,
+            message: { kind: 'control-change', controller: event.message.controller, value: defaultValue },
+        });
+    }
+    return defaults;
+}
+
 export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChannelEvent[] {
     const lastWrites = lastWritesAtOrBefore(input);
     const centred = centredBendChannels(input, lastWrites).map((channel): AudioGraphMidiChannelEvent => ({
@@ -223,6 +256,7 @@ export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChanne
         channel,
         message: { kind: 'pitch-bend', value: PITCH_BEND_CENTER },
     }));
+    const defaults = defaultControllerWrites(input, lastWrites);
     const unreleased = Array.from(lastWrites.values()).filter(
         ({ event, liftsForReset }) => liftsForReset || !isReleasedPedal(event.message)
     );
@@ -231,5 +265,5 @@ export function chaseHostedChannelState(input: ChaseInput): AudioGraphMidiChanne
         ...event,
         time: stampedOnPosition(input),
     }));
-    return [...centred, ...written, ...chaseRegisteredParameterState(input)];
+    return [...centred, ...defaults, ...written, ...chaseRegisteredParameterState(input)];
 }

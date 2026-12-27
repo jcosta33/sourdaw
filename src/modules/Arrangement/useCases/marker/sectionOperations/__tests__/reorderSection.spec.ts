@@ -105,4 +105,71 @@ describe('reorderSection', () => {
 
         expect(mocks.markerStoreSet).not.toHaveBeenCalled();
     });
+
+    it('uses song order boundaries and swaps stored list slots for an out-of-order 2-section list', () => {
+        mocks.markerStoreValue.value = {
+            sections: [
+                { id: 'verse', startBeat: 16, endBeat: 32 },
+                { id: 'intro', startBeat: 0, endBeat: 16 },
+            ],
+        };
+
+        reorderSection('intro', 'left');
+        reorderSection('verse', 'right');
+        expect(mocks.markerStoreSet).not.toHaveBeenCalled();
+
+        reorderSection('intro', 'right');
+        expect(mocks.markerStoreSet).toHaveBeenCalledTimes(1);
+        expect(mocks.markerStoreSet.mock.calls[0]?.[0].sections).toEqual([
+            { id: 'intro', startBeat: 16, endBeat: 32 },
+            { id: 'verse', startBeat: 0, endBeat: 16 },
+        ]);
+
+        mocks.markerStoreSet.mockClear();
+        reorderSection('verse', 'left');
+        expect(mocks.markerStoreSet).toHaveBeenCalledTimes(1);
+        expect(mocks.markerStoreSet.mock.calls[0]?.[0].sections).toEqual([
+            { id: 'intro', startBeat: 16, endBeat: 32 },
+            { id: 'verse', startBeat: 0, endBeat: 16 },
+        ]);
+    });
+
+    it('swaps with the song-order neighbor rather than the list-order neighbor in a 3-section list', () => {
+        mocks.markerStoreValue.value = {
+            sections: [
+                { id: 'a', startBeat: 0, endBeat: 16 },
+                { id: 'c', startBeat: 32, endBeat: 48 },
+                { id: 'b', startBeat: 16, endBeat: 32 },
+            ],
+        };
+
+        reorderSection('a', 'right');
+
+        expect(mocks.markerStoreSet).toHaveBeenCalledTimes(1);
+        expect(mocks.markerStoreSet.mock.calls[0]?.[0].sections).toEqual([
+            { id: 'b', startBeat: 0, endBeat: 16 },
+            { id: 'c', startBeat: 32, endBeat: 48 },
+            { id: 'a', startBeat: 16, endBeat: 32 },
+        ]);
+    });
+
+    it('breaks equal startBeat ties stably by stored list index', () => {
+        mocks.markerStoreValue.value = {
+            sections: [
+                { id: 'first', startBeat: 0, endBeat: 8 },
+                { id: 'second', startBeat: 0, endBeat: 16 },
+            ],
+        };
+
+        reorderSection('first', 'left');
+        reorderSection('second', 'right');
+        expect(mocks.markerStoreSet).not.toHaveBeenCalled();
+
+        reorderSection('first', 'right');
+        expect(mocks.markerStoreSet).toHaveBeenCalledTimes(1);
+        expect(mocks.markerStoreSet.mock.calls[0]?.[0].sections).toEqual([
+            { id: 'second', startBeat: 0, endBeat: 16 },
+            { id: 'first', startBeat: 16, endBeat: 24 },
+        ]);
+    });
 });

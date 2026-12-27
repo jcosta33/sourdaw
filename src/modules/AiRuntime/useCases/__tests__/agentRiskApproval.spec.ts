@@ -18,24 +18,19 @@ import {
     getPendingActionConfirmation,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
-import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { describeAgentRiskApproval } from '../describeAgentRiskApproval';
 import { getExactAgentActionHash } from '../getExactAgentActionHash';
-import { getProjectContext } from '../getProjectContext';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
 import {
     configureAiWorkflowCommandCheckpointRuntime,
     resetAiWorkflowCommandCheckpointRuntime,
 } from './aiWorkflowCommandCheckpointRuntime';
+import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
 
@@ -103,49 +98,7 @@ function createBatch(projectRevision: string, intent = 'Set the vocal gain') {
 
 /** These policy cases supply a positive configured literal decision through the real joint admission. */
 function literalGoalState(commandBatch: ReturnType<typeof compilePlannedActionCommandBatch>['commandBatch']): string {
-    const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
-    if (parsed.status !== 'valid') {
-        throw new Error(parsed.reason);
-    }
-    const input = {
-        prompt: parsed.envelope.intent,
-        context: getProjectContext(),
-        projectRevision: parsed.envelope.baseRevision,
-    };
-    const creative = prepareCreativeInterpretationCatalog(input);
-    const answer = prepareAnswerInterpretationCatalog(input);
-    const metric = prepareMetricIntentCatalog({ prompt: input.prompt, answer });
-    const admitted = admitPlanningInterpretation({
-        creative,
-        answer,
-        metric,
-        projectRevision: input.projectRevision,
-        turn: 1,
-        call: {
-            id: 'risk-literal-intake',
-            name: 'selectCreativeInterpretation',
-            arguments: {
-                catalogId: creative.catalogId,
-                modeId: 'literal',
-                uncertainty: 'none',
-                targetCandidateIds: [],
-                editDimensionCandidateIds: [],
-                constraintCandidateIds: [],
-                creationSlotIds: [],
-                answer: null,
-                metricIntent: { kind: 'literal', uncertainty: 'none', objectives: [] },
-            },
-        },
-    });
-    if (admitted.status !== 'admitted' || admitted.kind !== 'literal') {
-        throw new Error('The positive literal fixture must pass the actual joint intake.');
-    }
-    return JSON.stringify(
-        bindMetricGoalsToBatch({
-            commandBatch,
-            state: { schemaVersion: 1, authorities: [admitted.metricAuthority], steps: [], proofs: [], binding: null },
-        })
-    );
+    return configuredLiteralMetricState(commandBatch);
 }
 
 describe('agent risk approval', () => {
@@ -718,5 +671,55 @@ describe('agent risk approval', () => {
         }
         expect(validation.reason).toContain('project identity is stale');
         expect(validation.stale).toBe(true);
+    });
+
+    it('fails closed on corrupt non-empty metricGoalState while keeping absent or empty-authorities state not-required', () => {
+        const revision = captureProjectRevision();
+        const { commandBatch } = createBatch(revision);
+        const corrupt = compileAgentRiskApproval({
+            commandBatch,
+            requireExplicitApproval: false,
+            metricGoalState: '{corrupt',
+        });
+        expect(corrupt.policy.decision).toBe('confirm');
+        expect(corrupt.policy.reasons).toContain('The persisted metric goal verification record is unreadable.');
+
+        const corruptValidation = validateAgentRiskApproval({
+            approval: corrupt,
+            commandBatch,
+            currentRevision: revision,
+        });
+        expect(corruptValidation).toEqual({
+            status: 'invalid',
+            reason: 'The persisted metric goal verification record is unreadable.',
+            stale: false,
+        });
+
+        const absent = compileAgentRiskApproval({
+            commandBatch,
+            requireExplicitApproval: false,
+            metricGoalState: null,
+        });
+        expect(absent.policy.decision).toBe('allow');
+        expect(validateAgentRiskApproval({ approval: absent, commandBatch, currentRevision: revision })).toEqual({
+            status: 'valid',
+        });
+
+        const emptyAuthorities = JSON.stringify({
+            schemaVersion: 1,
+            authorities: [],
+            steps: [],
+            proofs: [],
+            binding: null,
+        });
+        const emptyApproval = compileAgentRiskApproval({
+            commandBatch,
+            requireExplicitApproval: false,
+            metricGoalState: emptyAuthorities,
+        });
+        expect(emptyApproval.policy.decision).toBe('allow');
+        expect(validateAgentRiskApproval({ approval: emptyApproval, commandBatch, currentRevision: revision })).toEqual(
+            { status: 'valid' }
+        );
     });
 });

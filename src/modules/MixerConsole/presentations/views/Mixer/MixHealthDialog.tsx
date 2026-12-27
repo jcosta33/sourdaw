@@ -146,16 +146,16 @@ const MixHealthDialogContent = ({ onOpenChange }: MixHealthDialogContentProps): 
 
             <DawDialogFooter>
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="sm"
                     onClick={handleELI5}
                     disabled={isAnalyzing || !report}
-                    className="bg-[var(--color-accent-lavender)]/10 text-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)]/20 border-[var(--color-accent-lavender)]/20"
+                    className="bg-[var(--color-accent-lavender)]/10 text-[var(--color-accent-lavender)] hover:bg-[var(--color-accent-lavender)]/20"
                 >
                     <GraduationCap className="size-4 mr-2" />
                     Explain Like I'm 5
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => onOpenChange(false)}>
+                <Button variant="default" size="sm" onClick={() => onOpenChange(false)}>
                     Close
                 </Button>
             </DawDialogFooter>

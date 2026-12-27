@@ -1,4 +1,4 @@
-import { gainEnvelopeStore, getVcaGroupsState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
+import { gainEnvelopeStore, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
 import { readPersistedClapAuxReturn, sidechainStore } from '#/modules/Routing/stores';
@@ -25,7 +25,6 @@ export function readLiveOfflineRenderProjectModels(): OfflineRenderDocumentModel
         gainEnvelopes: gainEnvelopeStore.value?.envelopes ?? {},
         sidechainRoutes: sidechainStore.value?.routes ?? [],
         clapAuxReturn: readPersistedClapAuxReturn() ?? null,
-        vcaGroups: getVcaGroupsState(),
         grooveTemplates: grooveTemplateStore.value,
         chordTrack: chordTrackStore.value,
     };

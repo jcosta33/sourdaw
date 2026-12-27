@@ -2,7 +2,7 @@ import { type AutomationPoint } from '../models/Automation';
 import { automationStore, type AutomationStoreState } from '../stores/automationStore';
 
 import { getAutomationLaneCeiling } from './automation/getAutomationLaneCeiling';
-import { automationDrawModeState } from './automationDrawMode';
+import { abortActiveDrawSession, automationDrawModeState } from './automationDrawMode';
 import { flushPendingDrawState } from './flushPendingDrawState';
 import { snapDrawBeatToGrid } from './snapDrawBeatToGrid';
 
@@ -13,6 +13,12 @@ import { snapDrawBeatToGrid } from './snapDrawBeatToGrid';
 export function paintDrawPoint(beat: number, value: number): void {
     const activeSession = automationDrawModeState.activeSession;
     if (activeSession === null) {
+        return;
+    }
+
+    const liveLane = automationStore.value?.lanes.find((candidate) => candidate.id === activeSession.laneId);
+    if (liveLane?.linkedLaneId) {
+        abortActiveDrawSession();
         return;
     }
 

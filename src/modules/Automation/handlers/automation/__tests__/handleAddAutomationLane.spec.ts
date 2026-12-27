@@ -1,5 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getAutomationParameterRange,
+    getAutomationParameterUnavailableReason,
+    setTrackStoreState,
+} from '#/modules/Arrangement/useCases';
+
 vi.mock('../../../useCases/getAutomationStoreState', () => ({
     getAutomationStoreState: vi.fn(),
 }));
@@ -9,6 +17,7 @@ vi.mock('../../../useCases/automation/addAutomationLane', () => ({
 }));
 
 import { addAutomationLane } from '../../../useCases/automation/addAutomationLane';
+import { setAutomationParameterRangeResolver } from '../../../useCases/automation/automationParameterRangeDependencies';
 import { getAutomationStoreState } from '../../../useCases/getAutomationStoreState';
 import { handleAddAutomationLane } from '../handleAddAutomationLane';
 
@@ -25,6 +34,11 @@ function setState(lanes: Array<Record<string, unknown>> | null): void {
 
 beforeEach(() => {
     vi.clearAllMocks();
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
+    setTrackStoreState({
+        ...defaultTrackState,
+        tracks: [createTrack({ id: 't1', name: 'Track 1', kind: 'audio', withoutDefaultDevice: true })],
+    });
     setState(null);
 });
 

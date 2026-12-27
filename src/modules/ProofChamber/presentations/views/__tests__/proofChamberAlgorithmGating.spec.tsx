@@ -464,3 +464,49 @@ describe('the Dutch Oven panel offers only controls the live algorithm can hear'
         expect(vi.mocked(hydrateChamberStateFromProject).mock.calls).toEqual([[DEVICE_ID]]);
     });
 });
+
+describe('Dutch Oven Quick read Shimmer LED', () => {
+    const shimmerInertAlgorithms = ALGORITHMS.filter((algorithm) => isGapped(algorithm, 'shimmer'));
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+    });
+
+    it('reads Shimmer on without neutral tone or inert title on live algorithms', () => {
+        renderPanel('plate', { shimmer: true });
+
+        const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
+        const led = quickRead.getByText('Shimmer on');
+
+        expect(led).not.toHaveClass('text-text-secondary');
+        expect(led.getAttribute('title')).toBeNull();
+    });
+
+    for (const algorithm of shimmerInertAlgorithms) {
+        it(`reads Shimmer inactive with neutral tone and gate explanation on ${algorithm} when shimmer is enabled`, () => {
+            renderPanel(algorithm, { shimmer: true });
+
+            const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
+            expect(quickRead.queryByText('Shimmer on')).toBeNull();
+
+            const led = quickRead.getByText('Shimmer inactive');
+            expect(led).toHaveClass('text-text-secondary');
+
+            const title = led.getAttribute('title');
+            expect(title).toBeTruthy();
+            expect(title).toMatch(/shimmer/i);
+        });
+    }
+
+    it('reads Shimmer off on both live and inert algorithms when shimmer is disabled', () => {
+        renderPanel('plate', { shimmer: false });
+        expect(within(screen.getByRole('region', { name: 'Quick read' })).getByText('Shimmer off')).toBeVisible();
+
+        cleanup();
+
+        renderPanel('reverse', { shimmer: false });
+        const quickRead = within(screen.getByRole('region', { name: 'Quick read' }));
+        expect(quickRead.getByText('Shimmer off')).toBeVisible();
+        expect(quickRead.queryByText('Shimmer inactive')).toBeNull();
+    });
+});

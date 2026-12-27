@@ -725,6 +725,9 @@ function targetKey(target: AudioGraphStripParameterTarget): string {
     if (target.kind === 'track-send-level') {
         return `${target.kind}:${target.trackId}:${target.busId}`;
     }
+    if (target.kind === 'vca-fader') {
+        return `${target.kind}:${target.vcaId}`;
+    }
     return `${target.kind}:${target.trackId}`;
 }
 

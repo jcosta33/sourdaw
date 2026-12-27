@@ -1,5 +1,5 @@
 import { isAuthorBotNodeId, REQUIRED_BASE_BRANCH } from './githubAppIdentity.ts';
-import { PR_STATE, supersessionReplacement } from './prContract.ts';
+import { parseSupersessionReceipt, PR_STATE } from './prContract.ts';
 
 /**
  * The one proof that a closed-unmerged pull request was superseded by work that landed on main.
@@ -15,6 +15,14 @@ export type IssueComment = {
     createdAt: string | null;
 };
 
+export type PullRequestStateEvent = {
+    event: 'closed' | 'reopened';
+    createdAt: string | null;
+    actorNodeId: string | null;
+    actorLogin: string | null;
+    actorType: string | null;
+};
+
 export type ReplacementPullRequest = {
     number: number;
     state: string;
@@ -24,11 +32,15 @@ export type ReplacementPullRequest = {
 
 export type SupersessionReader = {
     comments: (number: number) => IssueComment[];
-    reopenedAt: (number: number) => string[];
+    stateEvents: (number: number) => PullRequestStateEvent[];
     replacement: (number: number) => ReplacementPullRequest;
 };
 
 export type SupersessionProof = { number: number; mergedAt: string };
+
+function isAuthorBotActor(actor: { actorType: string | null; actorNodeId: string | null }): boolean {
+    return actor.actorType === 'Bot' && isAuthorBotNodeId(actor.actorNodeId);
+}
 
 export function mergedTimestamp(value: unknown): string | null {
     if (
@@ -51,8 +63,11 @@ export function restPullRequestState(state: unknown, mergedAt: unknown): string 
     return normalized === PR_STATE.CLOSED && mergedTimestamp(mergedAt) !== null ? PR_STATE.MERGED : normalized;
 }
 
-/** The reason the pull request was reopened at or after its receipt, or undefined when it was not. */
-function reopenedSinceReceiptReason(
+/**
+ * Checks that the pull request was closed exactly once at or after its receipt by the author App
+ * and was never reopened at or after its receipt.
+ */
+function stateEventsRefusalReason(
     number: number,
     receiptCreatedAt: string | null,
     reader: SupersessionReader
@@ -61,40 +76,68 @@ function reopenedSinceReceiptReason(
     if (receiptAt === null) {
         return `PR #${number} supersession receipt has no readable timestamp`;
     }
-    for (const reopenedAt of reader.reopenedAt(number)) {
-        const reopened = mergedTimestamp(reopenedAt);
+    const receiptMs = Date.parse(receiptAt);
+    const events = reader.stateEvents(number);
+    for (const event of events) {
+        if (event.event !== 'reopened') {
+            continue;
+        }
+        const reopened = mergedTimestamp(event.createdAt);
         if (reopened === null) {
             return `PR #${number} reopen history has an unreadable timestamp`;
         }
-        if (Date.parse(reopened) >= Date.parse(receiptAt)) {
+        if (Date.parse(reopened) >= receiptMs) {
             return `PR #${number} was reopened after its supersession receipt`;
         }
+    }
+    const closedAtOrAfter: PullRequestStateEvent[] = [];
+    for (const event of events) {
+        if (event.event !== 'closed') {
+            continue;
+        }
+        const closed = mergedTimestamp(event.createdAt);
+        if (closed === null) {
+            return `PR #${number} close history has an unreadable timestamp`;
+        }
+        if (Date.parse(closed) >= receiptMs) {
+            closedAtOrAfter.push(event);
+        }
+    }
+    if (closedAtOrAfter.length === 0) {
+        return `PR #${number} was not closed after its supersession receipt`;
+    }
+    if (closedAtOrAfter.length !== 1 || !isAuthorBotActor(closedAtOrAfter[0]!)) {
+        return `PR #${number} was not closed by the author App after its supersession receipt`;
     }
     return undefined;
 }
 
 /**
  * A pull request is superseded once it carries exactly one author-bot comment that parses as the
- * receipt `pr:supersede` writes, was not reopened at or after that comment, and the replacement it
- * names is merged into main. Reading the receipt back says where the work went, not that it
- * arrived, so the replacement must itself be merged. Only author-bot comments that parse exactly are
- * counted: another account's lookalike never is, and zero or several counted receipts refuse.
+ * receipt `pr:supersede` writes, matches `head` when the receipt is head-bound, was closed once at
+ * or after that comment by the author App with no reopen at or after that comment, and the
+ * replacement it names is merged into main. Reading the receipt back says where the work went, not
+ * that it arrived, so the replacement must itself be merged. Only author-bot comments that parse
+ * exactly are counted: another account's lookalike never is, and zero or several counted receipts
+ * refuse.
  *
- * Reopening is the only way GitHub moves a closed pull request's head, so a pull request never
- * reopened after its receipt cannot have been pushed to since. The window between posting the
- * receipt and closing, while the pull request is still open, rests on `pr:supersede` verifying the
- * head after it closes the pull request.
+ * Historical unbound receipts (without ` at <sha>`) remain accepted when they still satisfy the
+ * author-App close, no-reopen, and merged-replacement checks.
  *
  * Returns the proof, or the reason the pull request is not proven superseded. A reader that cannot
  * answer throws instead, which callers must treat as unproven.
  */
-export function proveSupersession(number: number, reader: SupersessionReader): SupersessionProof | string {
+export function proveSupersession(
+    number: number,
+    head: string,
+    reader: SupersessionReader
+): SupersessionProof | string {
     const receipts = reader
         .comments(number)
         .filter((comment) => comment.authorType === 'Bot' && isAuthorBotNodeId(comment.authorNodeId))
         .flatMap((comment) => {
-            const replacement = supersessionReplacement(comment.body);
-            return replacement === undefined ? [] : [{ replacement, createdAt: comment.createdAt }];
+            const parsed = parseSupersessionReceipt(comment.body);
+            return parsed === undefined ? [] : [{ ...parsed, createdAt: comment.createdAt }];
         });
     const [receipt] = receipts;
     if (receipts.length !== 1 || receipt === undefined) {
@@ -104,9 +147,12 @@ export function proveSupersession(number: number, reader: SupersessionReader): S
     if (replacement === number) {
         return `PR #${number} names itself as its replacement`;
     }
-    const reopenedReason = reopenedSinceReceiptReason(number, receipt.createdAt, reader);
-    if (reopenedReason !== undefined) {
-        return reopenedReason;
+    if (receipt.head !== undefined && receipt.head !== head) {
+        return `PR #${number} supersession receipt is bound to head ${receipt.head}, not ${head}`;
+    }
+    const eventReason = stateEventsRefusalReason(number, receipt.createdAt, reader);
+    if (eventReason !== undefined) {
+        return eventReason;
     }
     const landed = reader.replacement(replacement);
     const mergedAt = mergedTimestamp(landed.mergedAt);
@@ -126,6 +172,7 @@ export type GhCapture = (args: string[]) => string;
 type RestFields = {
     body?: unknown;
     user?: unknown;
+    actor?: unknown;
     node_id?: unknown;
     login?: unknown;
     type?: unknown;
@@ -194,12 +241,31 @@ export function readPullRequestComments(capture: GhCapture, repository: string, 
     });
 }
 
-export function readPullRequestReopenedAt(capture: GhCapture, repository: string, number: number): string[] {
+export function readPullRequestStateEvents(
+    capture: GhCapture,
+    repository: string,
+    number: number
+): PullRequestStateEvent[] {
+    const label = 'pull-request event query';
     const events = pagedRecords(
         capture(['api', '--paginate', '--slurp', `repos/${repository}/issues/${number}/events?per_page=100`]),
-        'pull-request event query'
+        label
     );
-    return events.filter((event) => event.event === 'reopened').map((event) => textOrNull(event.created_at) ?? '');
+    return events.flatMap((event) => {
+        if (event.event !== 'closed' && event.event !== 'reopened') {
+            return [];
+        }
+        const actor = nestedRecord(event.actor, label);
+        return [
+            {
+                event: event.event,
+                createdAt: textOrNull(event.created_at),
+                actorNodeId: textOrNull(actor.node_id),
+                actorLogin: textOrNull(actor.login),
+                actorType: textOrNull(actor.type),
+            },
+        ];
+    });
 }
 
 export function readReplacementPullRequest(

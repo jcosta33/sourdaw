@@ -6,6 +6,7 @@ import { projectTransitionEpoch } from '../../../../stores/projectTransitionEpoc
 import { captureProjectTransitionAuthority } from '../../captureProjectTransitionAuthority';
 import { setProjectIdentityTransitionDependencies } from '../../projectIdentityTransitionDependencies';
 import { resetProjectIdentityTransitionDependencies } from '../../resetProjectIdentityTransitionDependencies';
+import { commitProjectAuthority } from '../committedProjectAuthority';
 import { runProjectLoadTransaction } from '../runProjectLoadTransaction';
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({ cancelPendingAudioBufferImport: vi.fn() }));
@@ -58,6 +59,20 @@ describe('runProjectLoadTransaction', () => {
 
         expect(authority.isCurrent()).toBe(false);
         expect(first.signal.aborted).toBe(true);
+    });
+
+    it('invalidates captured authority when commitProjectAuthority advances without a new preparation', async () => {
+        const active = runProjectLoadTransaction();
+        await expect(active.prepare()).resolves.toBe(true);
+        expect(active.activate()).toBe(true);
+        const beforeCommit = captureProjectTransitionAuthority();
+
+        expect(beforeCommit.isCurrent()).toBe(true);
+
+        commitProjectAuthority();
+
+        expect(beforeCommit.isCurrent()).toBe(false);
+        expect(captureProjectTransitionAuthority().isCurrent()).toBe(true);
     });
 
     it('revokes the lower read authority before a held successor can activate', async () => {

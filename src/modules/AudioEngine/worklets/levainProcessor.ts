@@ -16,7 +16,7 @@
  *   { type: 'beginSampleBank', bankKey, instrumentId, loadToken }
  *   { type: 'abortSampleBank', loadToken }
  *   { type: 'beginSample', loadToken, sampleId, frameCount, channels, sampleRate }
- *   { type: 'sampleChunk', loadToken, sampleId, data }
+ *   { type: 'sampleChunk', loadToken, sampleId, floatOffset, data }
  *   { type: 'sealSample', loadToken, sampleId }
  *   { type: 'zoneDescriptorChunk', loadToken, start, descriptors }
  *   { type: 'addLegatoTransition', loadToken, sampleId, interval, ... }
@@ -34,7 +34,7 @@
  * most one chunk into it and allocates nothing, and `sealSample` publishes the
  * sample once every float is there. The engine enforces the chunk ceiling.
  * Each written chunk is answered with `sampleChunkWritten { loadToken,
- * sampleId }`, which paces the loader: it leaves only a few chunks
+ * sampleId, floatOffset }`, which paces the loader: it leaves only a few chunks
  * unacknowledged, so the worklet's queue never holds a long run of them. A
  * refused chunk is answered by `sampleBankError` instead, never by both.
  *
@@ -43,7 +43,7 @@
  * `reserveZoneTables` reserves their storage (the staging's one allocation),
  * each `zoneTableChunk` appends at most one chunk of LUT or arena entries after
  * the engine checks every one, and `sealZoneTables` installs them in O(1).
- * Each written chunk is answered with `zoneTableChunkWritten { loadToken }`,
+ * Each written chunk is answered with `zoneTableChunkWritten { loadToken, table, start }`,
  * which paces the loader with the same budget as the sample chunks. Every role
  * stages its own tables: zones are per processor, only PCM is shared.
  *
@@ -136,6 +136,14 @@ type LevainAddLegatoTransitionMsg = {
     crossfadeOutMs: number;
 };
 
+type LevainSampleChunkMsg = {
+    type: 'sampleChunk';
+    loadToken: number;
+    sampleId: number;
+    floatOffset: number;
+    data: Float32Array;
+};
+
 /**
  * One chunk of a staged bank's zone tables: LUT entries as interleaved
  * (offset, count) words, or arena entries as zone ids, starting at entry
@@ -191,7 +199,7 @@ type LevainMsg =
           channels: number;
           sampleRate: number;
       }
-    | { type: 'sampleChunk'; loadToken: number; sampleId: number; data: Float32Array }
+    | LevainSampleChunkMsg
     | { type: 'sealSample'; loadToken: number; sampleId: number }
     | { type: 'zoneDescriptorChunk'; loadToken: number; start: number; descriptors: LevainZoneDescriptor[] }
     | LevainAddLegatoTransitionMsg
@@ -800,7 +808,7 @@ class LevainProcessor extends AudioWorkletProcessor {
             }
             case 'sampleChunk':
                 if (this._ownsUpload(msg.loadToken)) {
-                    this._writeSampleChunk(inst, msg.loadToken, msg.sampleId, msg.data);
+                    this._writeSampleChunk(inst, msg);
                 }
                 break;
             case 'sealSample':
@@ -894,7 +902,8 @@ class LevainProcessor extends AudioWorkletProcessor {
      * written. Allocates nothing in steady state: the memory view is cached and
      * rebuilt only when `memory.grow()` detaches its buffer.
      */
-    _writeSampleChunk(inst: LevainInstance, loadToken: number, sampleId: number, data: Float32Array): void {
+    _writeSampleChunk(inst: LevainInstance, msg: LevainSampleChunkMsg): void {
+        const { loadToken, sampleId, floatOffset, data } = msg;
         const memory = this._memory;
         if (!memory) {
             throw new Error('Levain sample chunk arrived before the engine memory existed');
@@ -918,7 +927,7 @@ class LevainProcessor extends AudioWorkletProcessor {
         if (!inst.commit_sample_frames(sampleId, floats)) {
             throw new Error('Levain DSP refused a sample chunk');
         }
-        this.port.postMessage({ type: 'sampleChunkWritten', loadToken, sampleId });
+        this.port.postMessage({ type: 'sampleChunkWritten', loadToken, sampleId, floatOffset });
     }
 
     /**
@@ -956,7 +965,12 @@ class LevainProcessor extends AudioWorkletProcessor {
         if (!this._commitZoneTableChunk(inst, msg.table, msg.start, words / wordsPerEntry)) {
             throw new Error('Levain DSP refused a zone-table chunk');
         }
-        this.port.postMessage({ type: 'zoneTableChunkWritten', loadToken: msg.loadToken });
+        this.port.postMessage({
+            type: 'zoneTableChunkWritten',
+            loadToken: msg.loadToken,
+            table: msg.table,
+            start: msg.start,
+        });
     }
 
     /** Ask the engine to append the `entries` it was just handed in its window to `table`. */

@@ -24,11 +24,15 @@ import {
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { takeSnapshot } from '../../arrangement/takeSnapshot';
 
-import {
-    authorizedPreparations,
-    ProjectSavePreparationStaleError,
-    type SavePreparationIntent,
-} from './savePreparationAuthority';
+import { authorizedPreparations, type SavePreparationIntent } from './savePreparationAuthority';
+
+/** A retry is safe only when the caller still owns the same active project. */
+class ProjectSavePreparationStaleError extends Error {
+    constructor() {
+        super('Project Save inputs changed during preparation');
+        this.name = 'ProjectSavePreparationStaleError';
+    }
+}
 
 function snapshotStores() {
     return [trackStore, automationStore, midiStore, tempoMapStore, timeSignatureMapStore, markerStore, takeLaneStore];
@@ -124,16 +128,30 @@ function captureSaveInputs(readCurrentProject: () => ProjectStoreState) {
 
 function createSaveCommitValidation(
     assertCurrent: () => void,
+    markStale: () => void,
     inputs: ReturnType<typeof captureSaveInputs>
 ): HandlerCommitValidation {
-    return {
-        beforeCommit: () => {
+    function validateCurrent(): string | null {
+        try {
             assertCurrent();
             return null;
-        },
+        } catch (error) {
+            if (error instanceof ProjectSavePreparationStaleError) {
+                markStale();
+                return error.message;
+            }
+            throw error;
+        }
+    }
+
+    return {
+        beforeCommit: validateCurrent,
         documentId: DOC_PREFIX_ROOT,
         validateDocument: (document) => {
-            assertCurrent();
+            const stale = validateCurrent();
+            if (stale) {
+                return stale;
+            }
             if (
                 valuesEqual(document.arrangements, inputs.expectedArrangements) &&
                 valuesEqual(document.projectMeta, inputs.expectedMetadata)
@@ -283,7 +301,22 @@ export async function prepareProjectSaveSnapshot(
             assertCurrent();
         });
         request.initializedLegacyArrangement = inputs.initializeLegacyArrangement;
-        return { status: 'written', commitValidation: createSaveCommitValidation(assertCurrent, inputs) };
+        return {
+            status: 'written',
+            commitValidation: createSaveCommitValidation(
+                assertCurrent,
+                () => {
+                    request.stale = true;
+                },
+                inputs
+            ),
+        };
+    } catch (error) {
+        if (error instanceof ProjectSavePreparationStaleError) {
+            request.stale = true;
+            return { status: 'no-write' };
+        }
+        throw error;
     } finally {
         plan?.discard();
     }

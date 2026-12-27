@@ -83,7 +83,7 @@ test.describe('Export stems mode', () => {
             const dialog = page.getByRole('dialog').filter({ hasText: /Export audio/i });
 
             await dialog.getByTestId('export-mode-stems').click();
-            await expect(dialog.getByTestId('export-mode-stems')).not.toHaveAttribute('data-variant', 'outline');
+            await expect(dialog.getByTestId('export-mode-stems')).toHaveAttribute('aria-pressed', 'true');
 
             const pickerFilename = capture.pickerFilename;
             await dialog.getByRole('button', { name: 'Export stems' }).click();

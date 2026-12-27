@@ -14,7 +14,26 @@ import { MAX_AUDIBLE_FREQ_HZ, MIN_AUDIBLE_FREQ_HZ } from '#/utils/audioSpectrum'
 
 import { FILTER_MODE_NAMES, FILTER_MODEL_NAMES } from '../../models/FermenterPatch';
 
-const MAX_GRAPH_WIDTH = 500;
+const DEFAULT_GRAPH_WIDTH = 500;
+
+const getFilterDescription = (model: number): string => {
+    if (model === 1) {
+        return '24dB Moog — Self-oscillating warmth';
+    }
+    if (model === 2) {
+        return '24dB Diode — Asymmetric acid squelch';
+    }
+    if (model === 3) {
+        return 'Vowel morph — Cutoff sweeps A→E→I→O→U';
+    }
+    if (model === 4) {
+        return 'MS-20 — HP→LP cascade, gritty';
+    }
+    if (model === 5) {
+        return 'SEM 12dB — Creamy LP→Notch→HP morph';
+    }
+    return 'Clean SVF — LP/HP/BP/Notch';
+};
 
 type FilterSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -52,7 +71,7 @@ export const FilterSection = ({
     onKeytrackChange,
 }: FilterSectionProps): ReactElement => {
     const graphRef = useRef<HTMLDivElement>(null);
-    const [graphWidth, setGraphWidth] = useState(MAX_GRAPH_WIDTH);
+    const [graphWidth, setGraphWidth] = useState(DEFAULT_GRAPH_WIDTH);
 
     useEffect(() => {
         const graph = graphRef.current;
@@ -63,7 +82,7 @@ export const FilterSection = ({
         const observer = new ResizeObserver(([entry]) => {
             const width = Math.floor(entry?.contentRect.width ?? 0);
             if (width > 0) {
-                setGraphWidth(Math.min(width, MAX_GRAPH_WIDTH));
+                setGraphWidth(width);
             }
         });
         observer.observe(graph);
@@ -71,20 +90,7 @@ export const FilterSection = ({
     }, []);
 
     const isSvf = model === 0;
-    let description: string;
-    if (model === 1) {
-        description = '24dB Moog — Self-oscillating warmth';
-    } else if (model === 2) {
-        description = '24dB Diode — Asymmetric acid squelch';
-    } else if (model === 3) {
-        description = 'Vowel morph — Cutoff sweeps A→E→I→O→U';
-    } else if (model === 4) {
-        description = 'MS-20 — HP→LP cascade, gritty';
-    } else if (model === 5) {
-        description = 'SEM 12dB — Creamy LP→Notch→HP morph';
-    } else {
-        description = 'Clean SVF — LP/HP/BP/Notch';
-    }
+    const description = getFilterDescription(model);
 
     return (
         <Stack gap={2} className="w-full min-w-0">
@@ -117,11 +123,11 @@ export const FilterSection = ({
                     ))}
                 </Row>
             ) : (
-                <span className="text-[7px] text-muted-foreground/50">{description}</span>
+                <span className="text-[11px] text-muted-foreground">{description}</span>
             )}
 
             {/* HERO: Large interactive filter curve */}
-            <div ref={graphRef} className="rounded-md overflow-hidden border border-border/20 bg-black/20">
+            <div ref={graphRef} className="w-full min-w-0 overflow-hidden rounded-md">
                 <FilterResponse
                     cutoff={cutoff}
                     resonance={resonance}
@@ -153,8 +159,8 @@ export const FilterSection = ({
                         size="xl"
                         tone="sage"
                     />
-                    <span className="text-[7px] text-muted-foreground">Cutoff</span>
-                    <span className="text-[6px] text-muted-foreground/50 font-mono">
+                    <span className="text-[11px] font-medium text-muted-foreground">Cutoff</span>
+                    <span className="text-[11px] font-mono tabular-nums text-foreground">
                         {cutoff >= 1000 ? `${(cutoff / 1000).toFixed(1)}k` : Math.round(cutoff)}
                     </span>
                 </Stack>
@@ -170,8 +176,8 @@ export const FilterSection = ({
                         size="xl"
                         tone="sage"
                     />
-                    <span className="text-[7px] text-muted-foreground">Reso</span>
-                    <span className="text-[6px] text-muted-foreground/50 font-mono">{resonance.toFixed(1)}</span>
+                    <span className="text-[11px] font-medium text-muted-foreground">Reso</span>
+                    <span className="text-[11px] font-mono tabular-nums text-foreground">{resonance.toFixed(1)}</span>
                 </Stack>
                 <Knob
                     paramId="filterDrive"

@@ -79,7 +79,9 @@ test.describe('Prompt bar and AI action history', () => {
         await toggle.click();
         await expect(close).toBeVisible();
         await expect(page.getByText('No actions yet', { exact: true })).toHaveCount(0);
-        await expect(page.getByText(lastAction, { exact: true })).toBeVisible();
+        // The change toast repeats the action's text, so only the history panel is searched.
+        const historyPanel = page.locator('[data-slot="header-band"]').filter({ has: close }).locator('..');
+        await expect(historyPanel.getByText(lastAction, { exact: true })).toBeVisible();
 
         await toggle.click();
         await expect(close).toHaveCount(0);

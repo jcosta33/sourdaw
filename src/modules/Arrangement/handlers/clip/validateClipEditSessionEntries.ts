@@ -228,6 +228,8 @@ function splitRightSourceMatches(
     const inherited = [
         'type',
         'audioBufferId',
+        'originalAudioBufferId',
+        'denoisedAudioBufferId',
         'fileId',
         'assetHash',
         'stretchMode',

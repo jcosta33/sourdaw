@@ -3,6 +3,7 @@ import { describe, it, expect } from 'vitest';
 import {
     getScaleLabel,
     getScalePattern,
+    keyUsesFlats,
     SCALE_LABELS,
     SCALE_PATTERNS,
     SCALE_NAMES,
@@ -143,4 +144,66 @@ describe('getScalePattern', () => {
         expect(quantizeCentsToScale(150, 0, name)).toBe(150);
         expect(quantizeMidiNoteToScale(61, 0, name)).toBe(61);
     });
+});
+
+describe('keyUsesFlats', () => {
+    it.each([1, 3, 5, 8, 10])('uses flats for flat major root %i', (root) => {
+        expect(keyUsesFlats(root, 'major')).toBe(true);
+        expect(keyUsesFlats(root, 'pentatonicMajor')).toBe(true);
+    });
+
+    it.each([0, 2, 4, 6, 7, 9, 11])('uses sharps for non-flat major root %i', (root) => {
+        expect(keyUsesFlats(root, 'major')).toBe(false);
+        expect(keyUsesFlats(root, 'pentatonicMajor')).toBe(false);
+    });
+
+    it.each([0, 2, 5, 7, 10])('uses flats for minor-family keys with flat relative major (root %i)', (root) => {
+        expect(keyUsesFlats(root, 'minor')).toBe(true);
+        expect(keyUsesFlats(root, 'harmonicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'melodicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'pentatonicMinor')).toBe(true);
+        expect(keyUsesFlats(root, 'blues')).toBe(true);
+    });
+
+    it.each([1, 3, 4, 6, 8, 9, 11])(
+        'uses sharps for minor-family keys with sharp/natural relative major (root %i)',
+        (root) => {
+            expect(keyUsesFlats(root, 'minor')).toBe(false);
+            expect(keyUsesFlats(root, 'harmonicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'melodicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'pentatonicMinor')).toBe(false);
+            expect(keyUsesFlats(root, 'blues')).toBe(false);
+        }
+    );
+
+    it('resolves modal keys via their relative major', () => {
+        expect(keyUsesFlats(7, 'dorian')).toBe(true); // G dorian -> F major
+        expect(keyUsesFlats(2, 'dorian')).toBe(false); // D dorian -> C major
+        expect(keyUsesFlats(9, 'phrygian')).toBe(true); // A phrygian -> F major
+        expect(keyUsesFlats(4, 'phrygian')).toBe(false); // E phrygian -> C major
+        expect(keyUsesFlats(10, 'lydian')).toBe(true); // Bb lydian -> F major
+        expect(keyUsesFlats(5, 'lydian')).toBe(false); // F lydian -> C major
+        expect(keyUsesFlats(0, 'mixolydian')).toBe(true); // C mixolydian -> F major
+        expect(keyUsesFlats(7, 'mixolydian')).toBe(false); // G mixolydian -> C major
+    });
+
+    it.each(['chromatic', 'wholeTone', 'diminished', 'custom', '__proto__', 'constructor', 'toString'])(
+        'returns false for neutral, symmetric, unknown, or prototype scale %s',
+        (scaleName) => {
+            expect(keyUsesFlats(5, scaleName)).toBe(false);
+        }
+    );
+
+    it('normalizes negative and wrapped roots', () => {
+        expect(keyUsesFlats(-7, 'major')).toBe(true); // -7 ≡ 5 (F)
+        expect(keyUsesFlats(17, 'major')).toBe(true); // 17 ≡ 5 (F)
+        expect(keyUsesFlats(-1, 'major')).toBe(false); // -1 ≡ 11 (B)
+    });
+
+    it.each([Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY])(
+        'returns false for non-finite root %s',
+        (root) => {
+            expect(keyUsesFlats(root, 'major')).toBe(false);
+        }
+    );
 });

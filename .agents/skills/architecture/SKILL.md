@@ -41,7 +41,7 @@ import { addTrack } from '#/modules/Arrangement/useCases/addTrack';
 import { type Track } from '#/modules/Arrangement/models/Track';
 ```
 
-Enforced by `cross-module-index-only`, `contract-barrel-scope`, `no-models-repos-transformers-in-index`, and the test-inclusive cruise.
+**Enforced by:** `cross-module-index-only`, `contract-barrel-scope`, `no-models-repos-transformers-in-index`, and the test-inclusive cruise.
 
 **Why:** the barrel is the curated public surface. A deep import freezes private layout and lets model changes cascade across modules.
 
@@ -55,7 +55,7 @@ Inside `src/modules/Arrangement/`, import relatively (`../stores/trackStore`, `.
 
 Foreign modules read a store by subscribing with `useStore` (`#/infra/store/useStore`) or a selector. They never call `store.set` on a foreign store (Oxlint `sourdaw/no-foreign-store-write`, **error**); mutations go through the owning module's use cases or `executeAppAction` (`#/modules/Command/useCases`). The owner itself writes a CRDT-backed store only from its handler or use case while an action's transaction is open — canonical rule in `state-and-write-paths` rule 3. A dispatch a person triggered goes through `executeUserAppAction` from the same barrel (canonical: `ui-patterns` rule 8). Leaf components must not import a business store **directly** (**error** `components-no-business-store-access`).
 
-The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. See [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
+The scoped Oxlint rule catches named foreign store instances and their local const aliases calling `set` or `update`. It does not prove that an exported function, callback, or wrapper preserves ownership. Review those paths and use narrow owner operations without introducing heavier barrel cycles. When auditing boundary-gate blind spots, read [enforcement limits](../../../docs/architecture/05-boundary-enforcement-limits.md).
 
 Repository state projections connect explicitly in lifecycle initialization, own an idempotent subscription, and detach on teardown.
 
@@ -70,7 +70,7 @@ presentations/  →  useCases/  →  repositories/ | stores/ | services/
 
 - Business/IO never imports `presentations/` (`business-no-presentations`).
 - Only `useCases/` orchestrate `repositories/` (`usecases-only-write-boundary-to-repositories`).
-- One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown. The use case supplies business authority ([worker ownership](../../../docs/architecture/03-typescript-module.md#workers)).
+- Dedicated worker entries live in `workers/` (or `src/infra/<area>/workers/`) with shared protocol types in `models/`, started via `new Worker(new URL('…', import.meta.url))` rather than direct or Vite `?worker` imports (`module-runtime-no-worker-imports`); in-process worker test doubles live in `testing/`. One-shot file read or extraction workers acting as I/O adapters belong to a repository, with cancellation, deadline and teardown; the use case supplies business authority.
 - Repositories never import any module's `useCases|handlers|presentations` (`repositories-no-business`), and avoid foreign stores/events; same-module store access stays a thin adapter.
 - Models, events, services, validators, and transformers stay pure (`*-are-pure` / `*-must-stay-pure`). Keep vendor and library runtime handles out of them and public data payloads; a module may call the library it owns. Type-only references inside that module are allowed, as are React types in presentation.
 - Replay and projection computations use recorded identities, times and seeds; creation boundaries may
@@ -114,10 +114,6 @@ validate bytes before admitting them to its own cache.
 Renderers may acquire WebGPU adapters and canvas formats in the realm owning their
 canvas. They report failed device admission before canvas context acquisition to
 their caller for fallback. Dedicated workers may acquire their own adapters.
-BrowserAi hardware admission stays in its worker and rejects unavailable, fallback,
-or unverified adapters and unavailable devices.
-The Metering WebGPU spectrum factory returns null on admission failure. Analysis
-Panel uses the normal Canvas spectrum separately.
 
 **Why:** engine → repository couples graph/RT code to I/O and breaks the use-case write boundary.
 
@@ -139,6 +135,5 @@ worker realm.
 
 ## References
 
-- [docs/architecture/03-typescript-module.md](../../../docs/architecture/03-typescript-module.md) — module anatomy, contract barrels, layering.
 - `.dependency-cruiser.cjs` + `scripts/check-dependency-boundaries.mjs` — cache-free exact debt ratchet. PR CI runs `pnpm deps:validate`; inspect that result after cross-module changes.
-- `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest, `allowedCycles` and `acceptedTierEdges` for the `moduleTiers` gate; rules in [docs/architecture/03-typescript-module.md §7.5](../../../docs/architecture/03-typescript-module.md#75-module-tiers).
+- `scripts/boundaries/dependency-cruiser.module-tiers.cjs` — module tier manifest, `allowedCycles` and `acceptedTierEdges` for the `moduleTiers` gate.

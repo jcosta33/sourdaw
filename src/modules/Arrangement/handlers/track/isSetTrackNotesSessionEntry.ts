@@ -1,3 +1,4 @@
+import { countCodePoints } from '#/utils/countCodePoints';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 
@@ -31,7 +32,11 @@ export function isSetTrackNotesSessionEntry(entry: HandlerSessionActionEntry): b
     const forward = readNotesPayload(entry.action);
     // A forward is the action a user or agent dispatched, never a restore: it is bounded and unguarded.
     // Only the inverse of an edit restores whatever the track held, however long.
-    if (forward === null || forward.expectedNotes !== undefined || forward.notes.length > MAX_TRACK_NOTES_LENGTH) {
+    if (
+        forward === null ||
+        forward.expectedNotes !== undefined ||
+        countCodePoints(forward.notes) > MAX_TRACK_NOTES_LENGTH
+    ) {
         return false;
     }
     if (entry.inverseAction === null) {

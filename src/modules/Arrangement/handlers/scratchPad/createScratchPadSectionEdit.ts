@@ -1,6 +1,7 @@
 import { type HandlerDescribeResult } from '#/utils/handlerContract';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { type ScratchPadSectionSnapshot } from '../../events/arrangementClipSnapshots';
 import { type ScratchPadSection } from '../../models/ScratchPadSection';
 import { markerStore } from '../../stores/markerStore';
 import { scratchPadStore } from '../../stores/scratchPadStore';
@@ -9,6 +10,13 @@ type ScratchPadProjection = (sections: readonly ScratchPadSection[]) => readonly
 
 export function readLiveScratchPadSections(): readonly ScratchPadSection[] {
     return scratchPadStore.value?.sections ?? [];
+}
+
+export function matchesExpectedScratchPadSections(expectedSections?: readonly ScratchPadSectionSnapshot[]): boolean {
+    if (expectedSections === undefined) {
+        return true;
+    }
+    return scratchPadStore.value !== null && valuesEqual(scratchPadStore.value.sections, expectedSections);
 }
 
 export function isScratchPadEditNoop(project: ScratchPadProjection): boolean {
@@ -30,6 +38,15 @@ export function describeScratchPadSectionEdit(label: string, project: ScratchPad
             payload: {
                 expectedSections: producedSections,
                 replacementSections: capturedSections,
+                expectedMarkerSections: capturedMarkerSections,
+                replacementMarkerSections: capturedMarkerSections,
+            },
+        },
+        redoAction: {
+            type: 'restoreScratchPadState',
+            payload: {
+                expectedSections: capturedSections,
+                replacementSections: producedSections,
                 expectedMarkerSections: capturedMarkerSections,
                 replacementMarkerSections: capturedMarkerSections,
             },

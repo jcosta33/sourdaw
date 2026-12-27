@@ -63,7 +63,7 @@ const LegalSetParameterControl = ({
     return (
         <DawCompactSelect
             title={`${memberInForce}${param.unit}`}
-            className="w-full min-w-0 truncate bg-surface px-1.5 focus-visible:ring-primary"
+            className="w-full min-w-0 truncate focus-visible:ring-ring"
             // Shown at the member actually in force, not the raw stored
             // number: a project saved before the set was declared, or a
             // MIDI CC scaled across the range, can hold a value between
@@ -95,7 +95,7 @@ const ChoiceParameterControl = ({
 }: ChoiceParameterControlProps): ReactElement => (
     <DawCompactSelect
         title={choices[Math.round(value)]}
-        className="w-full min-w-0 truncate bg-surface px-1.5 focus-visible:ring-primary"
+        className="w-full min-w-0 truncate focus-visible:ring-ring"
         value={Math.round(value)}
         onChange={(event) => commitParameterValue(Number(event.target.value))}
         aria-label={param.name}
@@ -130,7 +130,6 @@ const SliderValueControl = ({ param, mapping, startGesture }: RangeMappingContro
             defaultValue={mapping.mappedDefaultValue}
             aria-label={param.name}
             showValue={false}
-            className="w-full"
         />
     </div>
 );

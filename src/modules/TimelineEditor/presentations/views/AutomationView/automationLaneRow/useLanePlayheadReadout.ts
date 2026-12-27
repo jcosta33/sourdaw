@@ -58,7 +58,10 @@ export const useLanePlayheadReadout = ({
             if (value === null) {
                 return;
             }
-            const text = formatParameterValue(value, lane.parameterId, parameterUnit);
+            const text = formatParameterValue(value, lane.parameterId, parameterUnit, {
+                minValue: lane.minValue,
+                maxValue: lane.maxValue,
+            });
             if (element.textContent !== text) {
                 element.textContent = text;
             }
@@ -90,7 +93,15 @@ export const useLanePlayheadReadout = ({
         };
         rafId = requestAnimationFrame(loop);
         return () => cancelAnimationFrame(rafId);
-    }, [transport.isPlaying, transport.playheadPosition, lane.points, lane.parameterId, parameterUnit]);
+    }, [
+        transport.isPlaying,
+        transport.playheadPosition,
+        lane.points,
+        lane.parameterId,
+        lane.minValue,
+        lane.maxValue,
+        parameterUnit,
+    ]);
 
     return { currentValue, currentValueRef };
 };
