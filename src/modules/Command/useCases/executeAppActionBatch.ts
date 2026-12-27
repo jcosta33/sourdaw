@@ -19,7 +19,11 @@ import {
     type HandlerValidationContext,
 } from '#/utils/handlerContract';
 
-import { AppActionBlockedError, AppActionConflictError } from '../errors/AppActionExecutionError';
+import {
+    AppActionBlockedError,
+    AppActionConflictError,
+    createHandlerConflictError,
+} from '../errors/AppActionExecutionError';
 import { undoEntryStoresCommandIdByActionType } from '../models/UndoEntryCommandIdPolicy';
 import { type VersionedCommandEnvelope, type VersionedCommandReceipt } from '../models/VersionedCommandEnvelope';
 import {
@@ -110,12 +114,12 @@ type ExecuteAppActionBatchResult =
           reason: string;
           actions: [];
           failureKind?: 'verification';
-          /** With `conflicted`: a handler refused for a transient runtime state, not a diverged document (`AppActionBlockedError`). */
+          /** `blocked`: transient runtime refusal; `reported`: handler already notified the user. */
           blocked?: true;
+          reported?: true;
       };
 
 type ExecuteAppActionBatchOptions = ExecuteOptions & {
-    /** Original history identities in replay execution order. */
     undoEntryIds?: readonly string[];
     authorizeFirstHandler?: () => string | null;
     commandEnvelopes?: readonly VersionedCommandEnvelope[];
@@ -127,10 +131,7 @@ type ExecuteAppActionBatchOptions = ExecuteOptions & {
         actions: readonly ExecutedBatchAction[];
         pendingEffects: readonly PendingPostCommitEffect[];
     }) => void;
-    /**
-     * Reports the caller's own action objects — never the canonical clones — in committed order, so
-     * an observer that correlates a commit back to what it dispatched can do so by identity.
-     */
+    /** Reports the caller's own action objects (never the canonical clones) in committed order. */
     onCommitted?: (actions: readonly AppAction[]) => void;
     /** Some document state published, but the transaction is ambiguous. Runs before reconciliation. */
     onAmbiguousCommit?: () => void;
@@ -363,11 +364,11 @@ async function executeRuntimeAction(
             return { status: 'no-op', actions: [] };
         }
         if (result?.status === 'conflict') {
-            return {
-                status: 'conflicted',
-                reason: `Action conflicts with current project state: ${prepared.action.type}`,
-                actions: [],
-            };
+            const reason = `Action conflicts with current project state: ${prepared.action.type}`;
+            return conflictedBatchResult(
+                createHandlerConflictError(prepared.action.type, { ...result, blocked: false }),
+                reason
+            );
         }
 
         const actions = [createExecutedBatchAction(prepared)];
@@ -455,7 +456,7 @@ async function executePreparedBatch(
             prepared.commitValidation = result?.commitValidation ?? null;
             if (result?.status === 'no-write' || result?.status === 'conflict') {
                 attemptedActions.pop();
-                throw handlerRefusalError(prepared.action.type, result);
+                throw createHandlerConflictError(prepared.action.type, result);
             }
             prepared.afterCommit = result?.afterCommit ?? null;
             prepared.afterAmbiguousCommit = result?.afterAmbiguousCommit ?? null;
@@ -471,20 +472,19 @@ async function executePreparedBatch(
     }
 }
 
-/** A handler refusal is a blocked conflict only when the handler said it reflects transient runtime state. */
-function handlerRefusalError(actionType: string, result: HandlerExecutionResult): AppActionConflictError {
-    if (result.blocked === true) {
-        return new AppActionBlockedError(actionType, result.reason);
-    }
-    return new AppActionConflictError(actionType, result.reason);
-}
-
-/** A conflict keeps `blocked` only when a handler refused for a transient runtime state. */
 function conflictedBatchResult(error: unknown, reason: string): ExecuteAppActionBatchResult {
+    const result: ExecuteAppActionBatchResult & { status: 'conflicted' } = {
+        status: 'conflicted',
+        reason,
+        actions: [],
+    };
     if (error instanceof AppActionBlockedError) {
-        return { status: 'conflicted', reason, actions: [], blocked: true };
+        result.blocked = true;
     }
-    return { status: 'conflicted', reason, actions: [] };
+    if (error instanceof AppActionConflictError && error.reported) {
+        result.reported = true;
+    }
+    return result;
 }
 
 function rollbackAttemptedBatch(

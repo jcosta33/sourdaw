@@ -1,4 +1,12 @@
-import { type ReactElement, type PointerEvent, type MouseEvent, useEffect, useRef, useState } from 'react';
+import {
+    type ReactElement,
+    type KeyboardEvent,
+    type PointerEvent,
+    type MouseEvent,
+    useEffect,
+    useRef,
+    useState,
+} from 'react';
 
 import { DawCompactSelect } from '#/components/daw/DawCompactSelect';
 import { DawControlStrip } from '#/components/daw/DawControlStrip';
@@ -148,33 +156,6 @@ export const ElasticEditorPanel = (): ReactElement => {
     const dragRef = useRef<DragState | null>(null);
     const didDragRef = useRef(false);
 
-    useEffect(() => {
-        if (clipId === null) {
-            return undefined;
-        }
-        const onKeyDown = (event: KeyboardEvent): void => {
-            const target = event.target as HTMLElement | null;
-            if (target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) {
-                return;
-            }
-            if (!elasticState.openClipId) {
-                return;
-            }
-            if (event.key === 't' || event.key === 'T') {
-                setElasticTool('add-marker');
-                event.preventDefault();
-            } else if (event.key === 'g' || event.key === 'G') {
-                void quantizeTransients(clipId, snapValue, transientSensitivity);
-                event.preventDefault();
-            } else if (event.key === 'Delete' || event.key === 'Backspace') {
-                void removeWarpMarkers(clipId, elasticState.selectedMarkerIds);
-                event.preventDefault();
-            }
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [clipId, elasticState.openClipId, elasticState.selectedMarkerIds, snapValue, transientSensitivity]);
-
     const beatWidth = Math.max(1, 40 * zoom);
     const sourceFrameKey = `${clipId ?? ''}:${clip?.audioBufferId ?? ''}`;
 
@@ -233,6 +214,22 @@ export const ElasticEditorPanel = (): ReactElement => {
             </Row>
         );
     }
+
+    const onPanelKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
+        if (clipId === null || !elasticState.openClipId || shouldIgnoreElasticKeyEvent(event)) {
+            return;
+        }
+        if (event.key === 't' || event.key === 'T') {
+            setElasticTool('add-marker');
+            event.preventDefault();
+        } else if (event.key === 'g' || event.key === 'G') {
+            void quantizeTransients(clipId, snapValue, transientSensitivity);
+            event.preventDefault();
+        } else if (event.key === 'Delete' || event.key === 'Backspace') {
+            void removeWarpMarkers(clipId, elasticState.selectedMarkerIds);
+            event.preventDefault();
+        }
+    };
 
     const handleDetect = (): void => {
         const request = ++detectRequest.current;
@@ -308,6 +305,7 @@ export const ElasticEditorPanel = (): ReactElement => {
     };
 
     const onPointerDown = (event: PointerEvent<HTMLCanvasElement>): void => {
+        event.currentTarget.focus({ preventScroll: true });
         const x = getCanvasX(event);
         const hit = hitTestMarker(x);
         const tool = elasticState.tool;
@@ -391,7 +389,12 @@ export const ElasticEditorPanel = (): ReactElement => {
     const quantizeDisabled = !elasticState.detected || warpState.markers.length === 0;
 
     return (
-        <Stack className="h-full overflow-hidden" data-testid="elastic-editor-panel">
+        <Stack
+            className="h-full overflow-hidden outline-none"
+            tabIndex={-1}
+            onKeyDown={onPanelKeyDown}
+            data-testid="elastic-editor-panel"
+        >
             <DawControlStrip className="flex-wrap px-3 py-1.5 gap-2">
                 <Row
                     gap={1.5}
@@ -526,7 +529,8 @@ export const ElasticEditorPanel = (): ReactElement => {
             >
                 <canvas
                     ref={canvasRef}
-                    className="cursor-crosshair"
+                    className="cursor-crosshair outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
+                    tabIndex={0}
                     aria-label="Elastic waveform canvas"
                     data-testid="elastic-waveform-canvas"
                     onPointerDown={onPointerDown}
@@ -578,6 +582,34 @@ function countMarkers(markers: ReadonlyArray<WarpMarkerView>): {
 
 function plural(count: number): string {
     return count === 1 ? '' : 's';
+}
+
+function shouldIgnoreElasticKeyEvent(event: KeyboardEvent<HTMLDivElement>): boolean {
+    if (event.defaultPrevented || event.metaKey || event.ctrlKey || event.altKey) {
+        return true;
+    }
+    const target = event.target;
+    if (!(target instanceof Node) || !event.currentTarget.contains(target)) {
+        return true;
+    }
+    return isElasticEditableTarget(target);
+}
+
+function isElasticEditableTarget(target: Node): boolean {
+    if (!(target instanceof Element)) {
+        return false;
+    }
+    if (
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+    ) {
+        return true;
+    }
+    return (
+        target instanceof HTMLElement &&
+        (target.isContentEditable === true || target.getAttribute('contenteditable') === 'true')
+    );
 }
 
 function snapToGrid(beat: number, snap: number): number {

@@ -2,18 +2,17 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createTrack } from '#/modules/Arrangement/useCases';
-import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { captureProjectIdentity, captureProjectRevision } from '#/modules/CrdtDocument/useCases';
+import { digest } from '#/utils/canonicalDigest';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { admitPlanningInterpretation } from '../admitPlanningInterpretation';
+import { getCreativeSelectionSnapshot } from '../../models/CreativeInterpretation';
 import { bindMetricGoalsToBatch } from '../bindMetricGoalsToBatch';
 import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { evaluateMetricGoalAdmission } from '../evaluateMetricGoalAdmission';
 import { getProjectContext } from '../getProjectContext';
+import { type MetricRequestAuthority } from '../metricGoalContractTypes';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import { prepareAnswerInterpretationCatalog } from '../prepareAnswerInterpretationCatalog';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
-import { prepareMetricIntentCatalog } from '../prepareMetricIntentCatalog';
 
 import {
     configuredLiteralMetricState,
@@ -22,17 +21,6 @@ import {
 } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
-
-function hasMetricAuthority(result: ReturnType<typeof admitPlanningInterpretation>): result is ReturnType<
-    typeof admitPlanningInterpretation
-> & {
-    metricAuthority: Extract<
-        ReturnType<typeof import('../admitMetricIntent').admitMetricIntent>,
-        { status: 'admitted' }
-    >['authority'];
-} {
-    return 'metricAuthority' in result && result.metricAuthority !== undefined && result.metricAuthority !== null;
-}
 
 beforeEach(() => {
     const drums = createTrack({ id: 'drums', name: 'Drums', kind: 'audio' });
@@ -216,39 +204,42 @@ describe('request-number closure through real Command metadata', () => {
         const prompt = 'Make Drums more balanced';
         const revision = captureProjectRevision();
         const context = getProjectContext();
-        const creative = prepareCreativeInterpretationCatalog({ prompt, context, projectRevision: revision });
-        const answer = prepareAnswerInterpretationCatalog({ prompt, context, projectRevision: revision });
-        const metric = prepareMetricIntentCatalog({ prompt, answer });
-        const target = creative.targets.find((entry) => entry.objectIds.includes('drums'));
-        const dimension = creative.dimensions.find((entry) => entry.dimension === 'midi-content');
-        if (target === undefined || dimension === undefined) {
-            throw new TypeError('Expected actual published scope and dimension.');
-        }
-        const admitted = admitPlanningInterpretation({
-            creative,
-            answer,
-            metric,
-            projectRevision: revision,
+        const selection = getCreativeSelectionSnapshot(context);
+        const metricAuthority: MetricRequestAuthority = {
+            schemaVersion: 1,
+            authorityId: 'non-acoustic-authority',
+            origin: 'configured-joint-intake',
+            callId: 'non-acoustic-assertion',
             turn: 1,
-            call: {
-                id: 'non-acoustic-assertion',
-                name: 'selectCreativeInterpretation',
-                arguments: {
-                    catalogId: creative.catalogId,
-                    modeId: 'edit',
-                    targetCandidateIds: [target.candidateId],
-                    editDimensionCandidateIds: [dimension.candidateId],
-                    constraintCandidateIds: [],
-                    creationSlotIds: [],
-                    uncertainty: 'none',
-                    answer: null,
-                    metricIntent: { kind: 'non-acoustic', objectives: [], uncertainty: 'none' },
-                },
+            catalogId: 'non-acoustic-catalog',
+            requestDigest: digest(prompt),
+            revision,
+            projectId: captureProjectIdentity(),
+            selection,
+            kind: 'non-acoustic',
+            goals: [],
+            creativeAuthority: {
+                schemaVersion: 1,
+                authorityId: 'non-acoustic-authority',
+                catalogId: 'non-acoustic-catalog',
+                requestDigest: digest(prompt),
+                revision,
+                selection,
+                mode: 'edit',
+                targets: [
+                    {
+                        provenance: 'explicit-reference',
+                        objectType: 'track',
+                        objectIds: ['drums'],
+                        parentTrackId: null,
+                    },
+                ],
+                editDimensions: ['midi-content'],
+                prohibitions: [],
+                creationSlots: [],
+                uncertainty: 'none',
             },
-        });
-        if (admitted.status !== 'admitted' || admitted.kind !== 'creative' || !hasMetricAuthority(admitted)) {
-            throw new TypeError('Expected genuine bounded non-acoustic intake.');
-        }
+        };
         const commandBatch = batch(prompt, {
             type: 'setTrackGain',
             payload: { trackId: 'drums', gain: 0.7, expectedGain: context.tracks[0]!.gain },
@@ -257,7 +248,7 @@ describe('request-number closure through real Command metadata', () => {
             commandBatch,
             state: {
                 schemaVersion: 1,
-                authorities: [admitted.metricAuthority],
+                authorities: [metricAuthority],
                 steps: [],
                 proofs: [],
                 binding: null,

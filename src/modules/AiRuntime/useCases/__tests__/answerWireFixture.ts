@@ -1,55 +1,45 @@
-import {
-    advertisedAnswerCandidateId,
-    advertisedAnswerSchema,
-    readLocalPromptTool,
-} from '#/helpers/__tests__/answerWireFixture';
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
 
-import { type ToolCallResult } from '../../models/ToolCallResult';
-import { type ToolSchema } from '../../models/ToolDefinitions';
-
-export { advertisedAnswerCandidateId, advertisedAnswerSchema, readLocalPromptTool };
-
-export function advertisedAnswerIntake(value: unknown, selection: Record<string, unknown> = {}): ToolCallResult {
-    const schema = advertisedAnswerSchema(value);
-    const properties = schema.parameters.properties as Record<string, { const?: string }>;
-    const answer = {
-        kind: 'project-facts',
-        topicIds: [],
-        scopeCandidateIds: [],
-        rangeCandidateId: null,
-        uncertainty: 'none',
-        ...selection,
-    };
-    let argumentsValue: Record<string, unknown> = { catalogId: properties.catalogId!.const, ...answer };
-    if (schema.name === 'selectCreativeInterpretation') {
-        argumentsValue = {
-            catalogId: properties.catalogId!.const,
-            modeId: 'read-only',
-            targetCandidateIds: [],
-            editDimensionCandidateIds: [],
-            constraintCandidateIds: [],
-            creationSlotIds: [],
-            uncertainty: 'none',
-            answer,
-        };
+function inlineDefinitions(node: unknown, definitions: Record<string, unknown>): unknown {
+    if (Array.isArray(node)) {
+        return node.map((child) => inlineDefinitions(child, definitions));
     }
-    return { id: 'intake', name: schema.name, arguments: argumentsValue };
+    if (!isRecord(node)) {
+        return node;
+    }
+    if (typeof node.$ref === 'string') {
+        return inlineDefinitions(definitions[node.$ref.split('/').at(-1) ?? ''], definitions);
+    }
+    return Object.fromEntries(
+        Object.entries(node)
+            .filter(([keyword]) => keyword !== '$defs')
+            .map(([keyword, child]) => [keyword, inlineDefinitions(child, definitions)])
+    );
 }
 
-/** Read the dynamic catalog actually advertised to the controlled provider. */
-export function answerIntakeFromTools(
-    tools: readonly ToolSchema[],
-    options: Record<string, unknown> = {}
-): ToolCallResult {
-    return advertisedAnswerIntake(tools, options);
+/**
+ * The tool `name` as a local system prompt spells it: its description and its parameters with every
+ * `$ref` replaced by the definition it names, the prompt's shared definitions or the tool's own.
+ */
+export function readLocalPromptTool(
+    prompt: string,
+    name: string
+): { description: string; parameters: Record<string, unknown> } | null {
+    const lines = prompt.split('\n');
+    const line = lines.find((entry) => entry.startsWith(`- ${name}:`));
+    const index = line?.lastIndexOf(' {"type":"object"') ?? -1;
+    if (line === undefined || index < 0) {
+        return null;
+    }
+    const parameters: unknown = JSON.parse(line.slice(index + 1));
+    const sharedIndex = lines.findIndex((entry) => entry.startsWith('Shared schema definitions'));
+    const shared: unknown = sharedIndex < 0 ? {} : JSON.parse(lines[sharedIndex + 1] ?? '{}');
+    if (!isRecord(parameters) || !isRecord(shared)) {
+        return null;
+    }
+    const ownDefinitions = isRecord(parameters.$defs) ? parameters.$defs : {};
+    const inlined = inlineDefinitions(parameters, { ...shared, ...ownDefinitions });
+    return isRecord(inlined) ? { description: line.slice(name.length + 4, index), parameters: inlined } : null;
 }
-
-export function advertisedAnswerCatalogId(value: unknown): string {
-    const properties = advertisedAnswerSchema(value).parameters.properties as Record<string, { const: string }>;
-    return properties.catalogId!.const;
-}
-
-export const structuralAnswerArguments = {
-    intakeCallId: 'intake',
-    statements: [{ kind: 'project-fact', fact: 'summary' }],
-};

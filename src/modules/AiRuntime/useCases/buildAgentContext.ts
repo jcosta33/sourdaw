@@ -66,8 +66,7 @@ const LOCAL_CAPABILITY_KIND = {
     midiOverlapTransformCapability: 'project',
     sharedVocalFxBusesCapability: 'project',
     syncopatedArpeggioCapability: 'project',
-    creativeInterpretationCatalog: 'creative',
-} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project' | 'creative'>;
+} as const satisfies Record<keyof LlmActionCapabilityData, 'request' | 'project'>;
 
 type LocalCapabilityKey = keyof typeof LOCAL_CAPABILITY_KIND;
 
@@ -88,8 +87,7 @@ const LOCAL_CAPABILITY_WORKFLOW = {
     midiOverlapTransformCapability: 'midi-overlap-shortening',
     sharedVocalFxBusesCapability: 'shared-vocal-fx-buses',
     syncopatedArpeggioCapability: 'syncopated-arpeggio',
-    creativeInterpretationCatalog: null,
-} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId | null>;
+} as const satisfies Record<keyof LlmActionCapabilityData, WorkflowCapabilityId>;
 
 function isLocalCapabilityKey(key: string): key is LocalCapabilityKey {
     return Object.hasOwn(LOCAL_CAPABILITY_KIND, key);

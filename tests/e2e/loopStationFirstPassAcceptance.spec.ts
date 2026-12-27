@@ -1,6 +1,7 @@
 import { expect, test } from './e2eTest';
 import {
     FIXTURE_INPUT_LATENCY_SECONDS,
+    LOOP_TRACK_NAME,
     openLoopStationWithStereoInput,
     type FixtureMarker,
     type MarkerInputWindow,
@@ -576,8 +577,11 @@ test('captures stereo input and repeats the compensated first pass at measured o
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await expect
@@ -585,7 +589,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
         .toBeGreaterThanOrEqual(2 * 65_673);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
@@ -605,11 +609,11 @@ test('captures stereo input and repeats the compensated first pass at measured o
     expect(backingReads.reads.length).toBeGreaterThanOrEqual(3);
     expect(guardedWorkerRequests()).toBeGreaterThan(0);
 
-    await region.getByRole('button', { name: 'Stop slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
     const silence = await observeStopSilence(page);
     expect(silence.peak).toBe(0);
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     const replay = await observeLoop(page, 1);
     await testInfo.attach('measured-browser-loop-frames', {
         body: JSON.stringify(
@@ -643,8 +647,11 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     });
 
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await page.getByTestId('transport-play').click();
     const readAnchor = () =>
         page.evaluate(async () => {
@@ -687,11 +694,13 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     try {
         await record.click();
         await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
-        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+        await expect(
+            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeDisabled();
         await expect(region.getByText('Rec', { exact: true })).toBeVisible();
         await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
         expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
-        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+        await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
         await expect(region.getByText('Ready', { exact: true })).toBeVisible();
     } catch (error) {
@@ -736,7 +745,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     }
     expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
 
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect
         .poll(
@@ -1013,8 +1022,11 @@ test('Record starts a real overdub on the sounding loop', async ({ page }) => {
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await expect
@@ -1022,7 +1034,7 @@ test('Record starts a real overdub on the sounding loop', async ({ page }) => {
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
         .toBeGreaterThanOrEqual(2 * 65_673);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
     expect(first.passes[0]?.[0]?.gain).toBeGreaterThan(0.1);
@@ -1178,9 +1190,12 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const trackId = await openLoopStationWithStereoInput(page, { markers: true });
     await attachAudioWitness(page, trackId, 'terminal');
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
 
@@ -1260,7 +1275,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const mixed = await readWitnessLaunch(page, 1);
     await waitForWitnessFrame(page, mixed.frame + 2 * mixed.frames);
 
-    const cancel = region.getByRole('button', { name: 'Stop slot 1', exact: true });
+    const cancel = region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Dub', { exact: true })).toBeVisible();
     await expect
@@ -1284,7 +1299,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     await cancel.click();
     await expect(region.getByText('2L', { exact: true })).toBeVisible();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     const replay = await readWitnessLaunch(page, 2);
     await waitForWitnessFrame(page, replay.frame + replay.frames);
 
@@ -1436,9 +1451,12 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     const trackId = await openLoopStationWithStereoInput(page, { markers: true, inputLatencySeconds: inputLatency });
     await attachAudioWitness(page, trackId, true, inputLatency);
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     const baseMarkerEnd = await page.evaluate(() => {

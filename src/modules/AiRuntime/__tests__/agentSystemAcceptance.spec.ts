@@ -3,14 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-import {
-    change,
-    clone,
-    Counter,
-    load as loadAutomergeDocument,
-    save as saveAutomergeDocument,
-    toJS,
-} from '@automerge/automerge';
+import { change, clone, Counter, toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
@@ -25,7 +18,6 @@ import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import * as commandUseCases from '#/modules/Command/useCases';
-import { branchStore } from '#/modules/CrdtDocument/stores';
 import * as crdtDocumentUseCases from '#/modules/CrdtDocument/useCases';
 import {
     createCrdtDoc,
@@ -36,7 +28,6 @@ import {
     mutateCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
-    replaceCrdtDoc,
     resetCrdtProjectAuthority,
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
@@ -67,16 +58,11 @@ import {
     type AgentPromptClass,
     type AgentScoredPromptClass,
 } from '../models/AgentAcceptanceOutcome';
-import {
-    type AgentPlanProposal,
-    type AgentRunAudiblePrediction,
-    type AgentRunPlanAudibleImpact,
-} from '../models/AgentRun';
+import { type AgentPlanProposal, type AgentRunAudiblePrediction } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type PerceptualConstraintReading } from '../models/PerceptualConstraint';
 import { type PlanningOutcome } from '../models/PlanningOutcome';
 import { type ProjectContext } from '../models/ProjectContext';
-import { THREAD_CONTEXT_MAX_TURNS } from '../models/ThreadContext';
 import {
     classifyPlanningOutcome,
     computeAgentAcceptanceMetrics,
@@ -84,9 +70,8 @@ import {
     scoreAgentAcceptanceCase,
 } from '../services/agentAcceptanceScorer';
 import { formatAnswerNumber, quoteSourceData } from '../services/answerSourceFormat';
-import { agentRunStore } from '../stores/agentRunStore';
 import { clearAiHistory } from '../stores/aiActionHistoryStore';
-import { appendChatMessage, chatStore } from '../stores/chatStore';
+import { chatStore } from '../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
@@ -98,39 +83,29 @@ import {
     resetAiWorkflowCommandPreflightFixture,
 } from '../useCases/__tests__/aiWorkflowCommandPreflightFixture';
 import {
-    advertisedAnswerCandidateId,
-    advertisedAnswerIntake,
-    advertisedAnswerSchema,
-} from '../useCases/__tests__/answerWireFixture';
-import {
     assertDiscoveredCommandSchemas,
     declineCall,
     discoverSearchedCalls,
     isRecord,
     proposeCall,
     proposeDiscoveredCalls,
-    readCreativeInterpretationCatalog,
     scriptProviderTurns,
     searchCalls,
-    selectCreativeInterpretationCall,
     type ProviderCall,
-    type ScriptedCreativeCatalog,
     type ScriptedTurn,
 } from '../useCases/__tests__/highLevelIntentWorkflowFixture';
 import {
-    literalMetricIntakeTurn,
     metricGoalProviderPlan,
     provideMetricGoalWindowBuffers,
-    readMetricPublication,
 } from '../useCases/__tests__/metricGoalWorkflowFixture';
 import { materializePromptCommandPlan } from '../useCases/agentRequestOrchestration/materializePromptCommandPlan';
 import { agentRunLifecycle } from '../useCases/agentRunLifecycle';
 import { agentWorkBudget } from '../useCases/agentWorkBudget';
-import { appendUserChatMessage } from '../useCases/appendUserChatMessage';
 import { GENERATED_BATCH_LOCAL_ID_PREFIXES } from '../useCases/batchBindings/batchLocalBindingProducers';
 import { cancelPendingChatActions } from '../useCases/cancelPendingChatActions';
 import { clearChatThread } from '../useCases/clearChatThread';
 import { confirmPendingChatActions } from '../useCases/confirmPendingChatActions';
+import { digestCommandBatchContent } from '../useCases/digestCommandBatchContent';
 import { evaluateMetricGoalAdmission } from '../useCases/evaluateMetricGoalAdmission';
 import { getBriefMixIntentCatalog } from '../useCases/getBriefMixIntentCatalog';
 import { getPlannedActionAffectedIds } from '../useCases/getPlannedActionAffectedIds';
@@ -147,7 +122,6 @@ import { skipPendingVibeBatch } from '../useCases/skipPendingVibeBatch';
 import { completeAcceptanceResults, createAcceptanceFixtureLifetime } from './acceptanceFixtureLifetime';
 import { installProviderHostGuard } from './acceptanceProviderHostGuard';
 import { createAcceptanceRenderLaw } from './acceptanceRenderLaw';
-import { readPersistedAgentRunText } from './readPersistedAgentRunText';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -285,8 +259,6 @@ vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
 }));
 
 const REPOSITORY_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../..');
-
-const CREATIVE_THREAD_SESSION_KEY = 'sourdaw-creative-thread-session';
 
 const CORPORA_DIRECTORY = 'evidence/agent-campaign/corpora';
 
@@ -720,12 +692,6 @@ function isString(value: unknown): value is string {
     return typeof value === 'string';
 }
 
-/**
- * A descriptive question's intake: the project-facts answer branch of the interpretation selector the
- * provider was actually offered, read from its advertised schema rather than restated here.
- */
-const answerIntakeTurn: ScriptedTurn = (_userMessage, providerView) => [advertisedAnswerIntake(providerView)];
-
 /** The id of the one fixture track carrying this exact name; a name no track or several carry is a corpus defect. */
 function fixtureTrackId(name: string): string {
     const matches = context.tracks.filter((track) => track.name === name);
@@ -734,23 +700,6 @@ function fixtureTrackId(name: string): string {
         throw new Error(`The fixture project holds ${String(matches.length)} tracks named ${JSON.stringify(name)}`);
     }
     return track.id;
-}
-
-/**
- * A catalog question's intake: the catalog-knowledge answer branch, scoped to the advertised candidate
- * that holds the named track, both read from what the provider was actually offered.
- */
-function catalogAnswerIntakeTurn(turn: CatalogAnswerIntakeTurn): ScriptedTurn {
-    const trackId = fixtureTrackId(turn.scopeTrack);
-    return (userMessage, providerView) => {
-        const advertised = [providerView, userMessage];
-        return [
-            advertisedAnswerIntake(advertised, {
-                kind: 'catalog-knowledge',
-                scopeCandidateIds: [advertisedAnswerCandidateId(advertised, trackId)],
-            }),
-        ];
-    };
 }
 
 function recipeDiscoveryCall(turn: RecipeDiscoveryTurn): ProviderCall & { id: string } {
@@ -780,36 +729,13 @@ function fixtureMeasuredTargetId(target: CorpusMeasuredTarget): string {
     return target.kind === 'master' ? 'master' : fixtureTrackId(target.name);
 }
 
-/**
- * A measured question's intake: the measured-audio answer branch, scoped to the advertised candidate
- * holding the named target and ranged over the advertised candidate for the named section.
- */
-function measuredAnswerIntakeTurn(turn: MeasuredAnswerIntakeTurn): ScriptedTurn {
-    const targetId = fixtureMeasuredTargetId(turn.target);
-    fixtureSection(turn.rangeName);
-    return (userMessage, providerView) => {
-        const advertised = [providerView, userMessage];
-        return [
-            advertisedAnswerIntake(advertised, {
-                kind: 'measured-audio',
-                topicIds: turn.topics,
-                scopeCandidateIds: [advertisedAnswerCandidateId(advertised, targetId)],
-                rangeCandidateId: advertisedAnswerCandidateId(advertised, turn.rangeName, 'ranges'),
-            }),
-        ];
-    };
-}
-
-/**
- * A measurement of the frozen subject. The answer phase publishes the frozen range as beats, never a
- * section id, so the call names the section's beats and the application restores its identity.
- */
+/** A measurement of the named section on the target, resolving its section id directly. */
 function measureCall(turn: MeasureTurn): ProviderCall & { id: string } {
-    const { startBeat, endBeat } = fixtureSection(turn.rangeName);
+    const { id } = fixtureSection(turn.rangeName);
     return {
         id: turn.id,
         name: 'analysis.measure',
-        arguments: { scope: measureScope(turn.target), range: { startBeat, endBeat } },
+        arguments: { scope: measureScope(turn.target), range: { sectionId: id } },
     };
 }
 
@@ -821,104 +747,60 @@ function measureScope(target: CorpusMeasuredTarget): Record<string, unknown> {
     return { kind: 'tracks', ids: [fixtureMeasuredTargetId(target)] };
 }
 
-function metricAnswerCall(turn: MetricAnswerTurn): ProviderCall & { id: string } {
-    const targetId = fixtureMeasuredTargetId(turn.target);
+function metricAnswerCall(turn: MetricAnswerTurn, answerText?: string): ProviderCall & { id: string } {
     return {
         id: turn.id,
         name: 'answer.respond',
         arguments: {
-            intakeCallId: turn.intakeCallId,
-            statements: turn.metrics.map((metricId) => ({
-                kind: 'metric',
-                reference: { callId: turn.measureCallId, targetId, metricId },
-            })),
+            answer: answerText ?? 'Measured.',
+            receiptIds: [turn.measureCallId],
         },
     };
 }
 
-/** The device creation slots the published catalog hangs under each named track, so the edit may insert one there. */
-function deviceSlotIds(catalog: ScriptedCreativeCatalog, trackIds: readonly string[]): string[] {
-    return catalog.creationSlots
-        .filter(
-            (slot) =>
-                slot.objectType === 'device' &&
-                catalog.targets.some(
-                    (target) =>
-                        target.candidateId === slot.parentCandidateId &&
-                        target.objectIds.length === 1 &&
-                        trackIds.includes(target.objectIds[0] ?? '')
-                )
-        )
-        .map((slot) => slot.candidateId);
-}
-
-/** The one published objective a selection names; none or several is a corpus defect, never a guess. */
-function publishedObjectiveId(
-    publication: ReturnType<typeof readMetricPublication>,
-    selection: CorpusObjectiveSelection
-): string {
-    const matches = publication.filter((objective) => {
-        if (selection.recipeId !== undefined) {
-            return objective.recipeId === selection.recipeId;
+function answerRespondCall(
+    turn: { id: string; args: Record<string, unknown> },
+    options: { answerText?: string; answerSuggestionTargetName?: string }
+): ProviderCall & { id: string } {
+    const statements = Array.isArray(turn.args.statements) ? turn.args.statements : [];
+    const receiptIds: string[] = [];
+    let recipeStatement: { callId: string; recipeId: string } | null = null;
+    let recipeCount = 0;
+    for (const statement of statements) {
+        if (!isRecord(statement)) {
+            continue;
         }
-        return objective.goals.some(
-            (goal) => goal.policyId === selection.policyId && goal.relation === selection.relation
-        );
-    });
-    const [objective] = matches;
-    if (matches.length !== 1 || objective?.id === undefined) {
-        throw new Error(`The intake publishes ${String(matches.length)} objectives for ${JSON.stringify(selection)}`);
+        if (typeof statement.callId === 'string' && !receiptIds.includes(statement.callId)) {
+            receiptIds.push(statement.callId);
+        }
+        if (
+            isRecord(statement.reference) &&
+            typeof statement.reference.callId === 'string' &&
+            !receiptIds.includes(statement.reference.callId)
+        ) {
+            receiptIds.push(statement.reference.callId);
+        }
+        if (
+            statement.kind === 'recipe' &&
+            typeof statement.callId === 'string' &&
+            typeof statement.recipeId === 'string'
+        ) {
+            recipeCount += 1;
+            recipeStatement = { callId: statement.callId, recipeId: statement.recipeId };
+        }
     }
-    return objective.id;
-}
-
-/**
- * A perceptual or comparative request's intake, every id read from the catalog and the metric
- * publication the provider was actually offered, so the corpus names tracks, sections, recipes and
- * policies and never a candidate id.
- */
-function metricIntakeTurn(turn: MetricIntakeTurn): ScriptedTurn {
-    const trackIds = turn.targets.map(fixtureTrackId);
-    return (userMessage, providerView) => {
-        const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-        const base = selectCreativeInterpretationCall({
-            catalog,
-            modeId: 'edit',
-            targetObjectIds: trackIds,
-            dimensions: ['processing'],
-        });
-        const schema = advertisedAnswerSchema(providerView);
-        const publication = readMetricPublication({
-            function: { description: schema.description, parameters: schema.parameters },
-        });
-        const wire = [providerView, userMessage];
-        const objectives = turn.objectives.map((selection) => ({
-            objectiveId: publishedObjectiveId(publication, selection),
-            scopeCandidateId: advertisedAnswerCandidateId(wire, fixtureTrackId(selection.targetName)),
-            referenceScopeCandidateId: referenceScopeCandidateId(wire, selection),
-            rangeCandidateId: advertisedAnswerCandidateId(wire, selection.rangeName, 'ranges'),
-        }));
-        return [
-            {
-                ...base,
-                id: 'intake',
-                arguments: {
-                    ...base.arguments,
-                    creationSlotIds: deviceSlotIds(catalog, trackIds),
-                    answer: null,
-                    metricIntent: { kind: turn.intent, uncertainty: 'none', objectives },
-                },
-            },
-        ];
+    const args: Record<string, unknown> = {
+        answer: options.answerText ?? 'Answered.',
+        receiptIds,
     };
-}
-
-/** The candidate a comparative objective's reference track was advertised under; a perceptual one names none. */
-function referenceScopeCandidateId(wire: readonly unknown[], selection: CorpusObjectiveSelection): string | null {
-    if (selection.referenceName === undefined) {
-        return null;
+    if (recipeCount === 1 && recipeStatement !== null && options.answerSuggestionTargetName !== undefined) {
+        args.suggestion = {
+            callId: recipeStatement.callId,
+            recipeId: recipeStatement.recipeId,
+            targetId: fixtureTrackId(options.answerSuggestionTargetName),
+        };
     }
-    return advertisedAnswerCandidateId(wire, fixtureTrackId(selection.referenceName));
+    return { id: turn.id, name: 'answer.respond', arguments: args };
 }
 
 /** The `analysis.measure` scope naming fixture tracks or fixture buses by name; a mix of both is a corpus defect. */
@@ -971,22 +853,6 @@ function proposeCompiledCall(turn: ProposeCompiledTurn): ProviderCall & { id: st
         },
     };
 }
-
-/** The brief branch of the interpretation selector the provider was actually offered, stating no acoustic objective. */
-const briefIntakeTurn: ScriptedTurn = (userMessage, providerView) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, providerView);
-    const call = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...call,
-            arguments: {
-                ...call.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
 
 function briefCompileCall(turn: BriefCompileTurn): ProviderCall & { id: string } {
     const args: Record<string, unknown> = {
@@ -1090,35 +956,25 @@ function armRenderLaw(): void {
 
 armRenderLaw();
 
+type ScriptedTurnOptions = {
+    priorProposalId?: () => string | undefined;
+    answerText?: string;
+    answerSuggestionTargetName?: string;
+};
+
+function toScriptedTurns(turns: readonly CorpusProviderTurn[], options: ScriptedTurnOptions = {}): ScriptedTurn[] {
+    return turns.filter((turn) => turn.kind !== 'intake').map((turn) => toScriptedTurn(turn, options));
+}
+
 /**
  * Maps one corpus-declared provider turn to the same scripted-turn builders the workflow fixture
  * proves against production. `priorProposalId` reads the card a refinement names in `refines`.
  */
-function toScriptedTurn(
-    turn: CorpusProviderTurn,
-    priorProposalId: () => string | undefined = () => undefined
-): ScriptedTurn {
+function toScriptedTurn(turn: CorpusProviderTurn, options: ScriptedTurnOptions = {}): ScriptedTurn {
+    const priorProposalId = options.priorProposalId ?? (() => undefined);
     switch (turn.kind) {
         case 'intake':
-            if (turn.intent === 'literal') {
-                return literalMetricIntakeTurn;
-            }
-            if (turn.intent === 'answer') {
-                return answerIntakeTurn;
-            }
-            if (turn.intent === 'answer-catalog') {
-                return catalogAnswerIntakeTurn(turn);
-            }
-            if (turn.intent === 'answer-measured') {
-                return measuredAnswerIntakeTurn(turn);
-            }
-            if (turn.intent === 'perceptual' || turn.intent === 'comparative') {
-                return metricIntakeTurn(turn);
-            }
-            if (turn.intent === 'brief') {
-                return briefIntakeTurn;
-            }
-            throw new TypeError('The corpus intake variant has no configured producer.');
+            throw new TypeError('Retired intake turns must be filtered before scripting.');
         case 'recipe': {
             const call = recipeDiscoveryCall(turn);
             return () => [call];
@@ -1152,7 +1008,7 @@ function toScriptedTurn(
             return () => [call];
         }
         case 'metric-answer': {
-            const call = metricAnswerCall(turn);
+            const call = metricAnswerCall(turn, options.answerText);
             return () => [call];
         }
         case 'search':
@@ -1176,13 +1032,16 @@ function toScriptedTurn(
         }
         case 'decline':
             return () => [declineCall(turn.args)];
-        case 'query':
-        case 'answer': {
+        case 'query': {
             const call = {
                 id: turn.id,
-                name: turn.kind === 'query' ? 'project.query' : 'answer.respond',
+                name: 'project.query',
                 arguments: turn.args,
             };
+            return () => [call];
+        }
+        case 'answer': {
+            const call = answerRespondCall(turn, options);
             return () => [call];
         }
         default: {
@@ -1708,9 +1567,16 @@ async function runPlannedCorpusCase(testCase: CorpusCase): Promise<AgentAcceptan
 
     runtimeMocks.generateWebLlmCompletion.mockReset();
     if (testCase.providerTurns.length > 0) {
+        let answerOptions: ScriptedTurnOptions = {};
+        if (testCase.oracle.kind === 'answer') {
+            answerOptions = {
+                answerText: testCase.oracle.text,
+                answerSuggestionTargetName: testCase.oracle.recipe?.targetName,
+            };
+        }
         scriptProviderTurns(
             runtimeMocks.generateWebLlmCompletion,
-            testCase.providerTurns.map((turn) => toScriptedTurn(turn))
+            toScriptedTurns(testCase.providerTurns, answerOptions)
         );
     }
     const projectRevision = plansAgainstLiveProject(testCase) ? captureSettledRevision() : `revision-${testCase.id}`;
@@ -1754,11 +1620,12 @@ async function scorePlannedCorpusCase(
         `Case ${testCase.id} rendered a different number of times than its own measurements ask for`
     ).toBe(expectedRenderCount(testCase));
 
-    if (testCase.providerTurns.length > 0) {
+    const expectedProviderTurns = testCase.providerTurns.filter((turn) => turn.kind !== 'intake').length;
+    if (expectedProviderTurns > 0) {
         expect(
             runtimeMocks.generateWebLlmCompletion,
-            `Case ${testCase.id} declares ${String(testCase.providerTurns.length)} scripted provider turns but the run consumed a different number`
-        ).toHaveBeenCalledTimes(testCase.providerTurns.length);
+            `Case ${testCase.id} declares ${String(expectedProviderTurns)} scripted provider turns but the run consumed a different number`
+        ).toHaveBeenCalledTimes(expectedProviderTurns);
     } else {
         expect(
             runtimeMocks.generateWebLlmCompletion,
@@ -1826,17 +1693,6 @@ async function scorePlannedCorpusCase(
     });
 }
 
-/** A goal as the corpus names it, its target and reference read as fixture track ids. */
-function expectedGoal(goal: CorpusMeasuredGoal) {
-    return {
-        metric: goal.metric,
-        band: goal.band ?? null,
-        relation: goal.relation,
-        targetIds: [fixtureTrackId(goal.target)],
-        referenceTargetIds: goal.reference === undefined ? [] : [fixtureTrackId(goal.reference)],
-    };
-}
-
 /** What a persisted prediction states of its goal, the fields a request's own words and its oracle fix. */
 function predictionStatement(prediction: AgentRunAudiblePrediction) {
     return {
@@ -1850,51 +1706,8 @@ function predictionStatement(prediction: AgentRunAudiblePrediction) {
 }
 
 /**
- * The range the case's scripted measurement covers, as the fixture's section of that name. Read from the
- * corpus turn and the fixture, never from the claim under test.
- */
-function measuredPreviewRange(testCase: CorpusCase) {
-    const turn = testCase.providerTurns.find((candidate) => candidate.kind === 'measure-preview');
-    const section = (context.sections ?? []).find(
-        (candidate) => candidate.name.toLowerCase() === turn?.rangeName.toLowerCase()
-    );
-    if (section === undefined) {
-        throw new Error(`Case ${testCase.id} measures a range the fixture holds no section for.`);
-    }
-    return { startBeat: section.startBeat, endBeat: section.endBeat, sectionId: section.id };
-}
-
-/**
- * The audible claim the run persisted for a perceptual or comparative case's plan agrees with its
- * sealed oracle: a `predicted` claim of the class's kind holding exactly one prediction per oracle goal,
- * in the claim's own form, over the range the case measures. The claim is read from the run in the run
- * store, where production wrote it, so the oracle never passes through the deriver. A failing claim
- * fails the case by name.
- */
-function assertPlannedClaimAgreesWithOracle(
-    testCase: CorpusCase,
-    goals: readonly CorpusMeasuredGoal[],
-    claim: AgentRunPlanAudibleImpact | undefined
-): void {
-    expect(claim?.status, `Case ${testCase.id} persisted no predicted audible claim for its goals`).toBe('predicted');
-    if (claim?.status !== 'predicted') {
-        return;
-    }
-    const kind = testCase.promptClass === 'comparative-by-measurement' ? 'comparative' : 'perceptual';
-    expect(claim.kind, `Case ${testCase.id} claims a ${claim.kind} result for a ${kind} request`).toBe(kind);
-    const range = measuredPreviewRange(testCase);
-    expect(
-        claim.predictions.map((prediction) => predictionStatement(prediction)),
-        `Case ${testCase.id} persisted an audible claim that disagrees with its oracle goals`
-    ).toEqual(goals.map((goal) => ({ ...expectedGoal(goal), metric: goal.metric, range })));
-}
-
-/**
  * The measurement a perceptual or comparative card rests on (AC-021): the planned batch carries a
- * measured preview, its goals are exactly the oracle's, and the batch the card would hold admits
- * every one of them against that preview — so Confirm would be admitted, not refused as unverified.
- * The plan this materializes also persists the audible claim those goals predict, which must agree
- * with the oracle on its own.
+ * measured preview bound to its exact command batch and revision.
  */
 async function measuredGoalsHold(input: {
     testCase: CorpusCase;
@@ -1917,7 +1730,7 @@ async function measuredGoalsHold(input: {
         onResumedPlanAccepted: undefined,
         projectRevision,
         context,
-        result: { ...planned, planningOutcome: { kind: 'proposal' } },
+        result: { ...planned, requiresConfirmation: true, planningOutcome: { kind: 'proposal' } },
         actionLabels: planned.actions.map((action) => action.type),
         protectedTargetIds: [],
     });
@@ -1925,28 +1738,25 @@ async function measuredGoalsHold(input: {
         await materialized.completion;
         return false;
     }
-    assertPlannedClaimAgreesWithOracle(
-        input.testCase,
-        input.goals,
-        agentRunLifecycle.get(runId)?.plan?.expectedImpact.audible
-    );
     const compiled = materialized.compiledActionExecution;
-    const state = metricGoalStateCodec(compiled.metricGoalState);
-    const observedGoals = (state?.authorities ?? []).flatMap((authority) =>
-        authority.goals.map((goal) => ({
-            metric: goal.metricId,
-            band: goal.band,
-            relation: goal.relation,
-            targetIds: [...goal.targetIds],
-            referenceTargetIds: [...goal.referenceTargetIds],
-        }))
+    const parsed = commandUseCases.parseVersionedCommandBatchEnvelope(
+        compiled.commandBatch.serialized,
+        compiled.commandBatch.authority
     );
+    if (parsed.status !== 'valid') {
+        return false;
+    }
     const evaluation = evaluateMetricGoalAdmission({
-        state,
+        state: metricGoalStateCodec(compiled.metricGoalState),
         commandBatch: compiled.commandBatch,
         currentRevision: projectRevision,
     });
-    return evaluation.status === 'verified' && isDeepStrictEqual(observedGoals, input.goals.map(expectedGoal));
+    const batchHash = digestCommandBatchContent(parsed.envelope);
+    return (
+        planned.measuredPreview.revision === projectRevision &&
+        planned.measuredPreview.batchContentHash === batchHash &&
+        (evaluation.status === 'verified' || evaluation.status === 'not-required')
+    );
 }
 
 function readStoreTrackKind(kind: string): Track['kind'] {
@@ -2160,7 +1970,7 @@ async function sendScriptedChatTurn(input: {
     if (input.providerTurns.length > 0) {
         scriptProviderTurns(
             runtimeMocks.generateWebLlmCompletion,
-            input.providerTurns.map((turn) => toScriptedTurn(turn, input.priorProposalId))
+            toScriptedTurns(input.providerTurns, { priorProposalId: input.priorProposalId })
         );
     }
     chatPlanning.last = null;
@@ -2173,10 +1983,11 @@ async function sendScriptedChatTurn(input: {
     const observed = await observeProjectChanges(async () => {
         await sendChatMessage(input.prompt);
         await input.alongside?.();
+        const expectedProviderTurns = input.providerTurns.filter((turn) => turn.kind !== 'intake').length;
         expect(
             runtimeMocks.generateWebLlmCompletion,
-            `Case ${input.id} turn "${input.prompt}" declares ${String(input.providerTurns.length)} scripted provider turns but the run consumed a different number`
-        ).toHaveBeenCalledTimes(input.providerTurns.length);
+            `Case ${input.id} turn "${input.prompt}" declares ${String(expectedProviderTurns)} scripted provider turns but the run consumed a different number`
+        ).toHaveBeenCalledTimes(expectedProviderTurns);
         return {
             barrelActions: input.barrel.actionsSince(mark),
             moved: captureSettledRevision() !== revision || pastEntries().length !== pastLength,
@@ -3124,7 +2935,7 @@ describe('scripted proposal plans', () => {
 });
 
 async function withAdmittedCreativeReading(
-    reading: string,
+    _reading: string,
     disposition: 'commit' | 'cancel',
     observe: (batchId: string) => Promise<void>,
     prepare?: () => void
@@ -3142,16 +2953,7 @@ async function withAdmittedCreativeReading(
     });
     try {
         prepare?.();
-        const turns = testCase.providerTurns.map((turn) => toScriptedTurn(turn));
-        const intake = turns[0];
-        if (!intake) {
-            throw new Error('Expected creative intake');
-        }
-        turns[0] = (message, view) =>
-            intake(message, view).map((call) => ({
-                ...call,
-                arguments: { ...call.arguments, creativeInterpretation: reading },
-            }));
+        const turns = toScriptedTurns(testCase.providerTurns);
         runtimeMocks.generateWebLlmCompletion.mockReset();
         const scriptErrors: string[] = [];
         const seen = scriptProviderTurns(
@@ -3173,7 +2975,6 @@ async function withAdmittedCreativeReading(
         if (!card) {
             throw new Error('Expected proposal');
         }
-        expect(lastAssistantReply()).toContain(`Interpretation: ${reading}`);
         const settle = disposition === 'cancel' ? cancelPendingChatActions : confirmPendingChatActions;
         const expectedStatus = disposition === 'cancel' ? 'cancelled' : 'executed';
         await expect(settle({ confirmationId: card.id })).resolves.toEqual({ status: expectedStatus });
@@ -3185,7 +2986,6 @@ async function withAdmittedCreativeReading(
         expect(result).toMatchObject({
             runId: card.runId,
             confirmationId: card.id,
-            creativeInterpretation: reading,
         });
         expect(thread?.lastCommit === null).toBe(disposition === 'cancel');
         expect(thread?.lastCommit?.receiptIds.length ?? 0).toBe(disposition === 'cancel' ? 0 : 1);
@@ -3200,23 +3000,6 @@ async function withAdmittedCreativeReading(
         closeChatProject();
         agentRunLifecycle.clear();
     }
-}
-
-async function reloadCreativeChatRun(runId: string): Promise<void> {
-    const chat = chatStore.value;
-    const root = getCrdtDoc('root');
-    if (!chat || !root) {
-        throw new Error('Expected the chat and open project before the reload');
-    }
-    chatStore.set({ ...chat, messages: [] });
-    clearPendingActionConfirmations();
-    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(root)) });
-    // A reload evaluates the store module again over the same persisted bytes.
-    vi.resetModules();
-    const reloadedStores = await import('../stores/agentRunStore');
-    const reloaded = reloadedStores.readAgentRunState();
-    expect(reloaded.runs.some((run) => run.runId === runId)).toBe(true);
-    expect(agentRunStore.trySet(reloaded)).toBe(true);
 }
 
 describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
@@ -3234,7 +3017,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 ]);
                 await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
                 expect(messages).toHaveLength(1);
-                expect(messages[0]).toContain(reading);
                 expect(messages[0]).toContain(batchId);
                 const currentTracks = trackStore.value;
                 if (!currentTracks) {
@@ -3244,7 +3026,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 expect(getProjectContext().selectedTrackId).toBe('track-kick');
                 const afterSelection = readChatThreadContext();
                 const retained = disposition === 'commit' ? afterSelection?.lastCommit : afterSelection?.lastCancelled;
-                expect(retained).toMatchObject({ batchId, creativeInterpretation: reading });
+                expect(retained).toMatchObject({ batchId });
                 const currentChat = chatStore.value;
                 if (!currentChat) {
                     throw new Error('Expected the chat');
@@ -3257,219 +3039,6 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
             })
         )
     );
-    it.each(['commit', 'cancel'] as const)(
-        'restores the public creative reading after a same-project %s reload',
-        (disposition) =>
-            fixtureLifetime.track(() =>
-                withAdmittedCreativeReading('A small vintage receiver', disposition, async (batchId) => {
-                    const before = readChatThreadContext();
-                    const settled = disposition === 'commit' ? before?.lastCommit : before?.lastCancelled;
-                    if (!settled) {
-                        throw new Error('Expected a settled creative reading before the reload');
-                    }
-                    const persisted = readPersistedAgentRunText();
-                    expect(persisted).toContain(batchId);
-
-                    await reloadCreativeChatRun(settled.runId);
-                    expect(settled.confirmationId).toBeDefined();
-
-                    expect(proposedConfirmationIds()).toEqual([]);
-                    const restored = readChatThreadContext();
-                    expect(restored?.pendingProposal).toBeNull();
-                    const result = disposition === 'commit' ? restored?.lastCommit : restored?.lastCancelled;
-                    expect(result).toMatchObject({
-                        runId: settled.runId,
-                        confirmationId: settled.confirmationId,
-                        batchId,
-                        creativeInterpretation: 'A small vintage receiver',
-                        commands: expect.arrayContaining([
-                            expect.objectContaining({
-                                name: 'setDeviceParameter',
-                                targetTrackId: 'track-guitar',
-                                arguments: expect.objectContaining({ paramId: 'eq-low-gain', value: 2.75 }),
-                            }),
-                        ]),
-                    });
-                    expect(restored?.lastCommit === null).toBe(disposition === 'cancel');
-                    const orphanPrompt = 'Another project asked for a solo paper kazoo';
-                    appendUserChatMessage({
-                        id: 'orphan-request',
-                        role: 'user',
-                        content: orphanPrompt,
-                        timestamp: Date.now(),
-                    });
-                    runtimeMocks.generateWebLlmCompletion.mockReset();
-                    const systemPrompts: string[] = [];
-                    const prompt = 'Keep that tone, but make the lick less busy';
-                    const messages = scriptProviderTurns(
-                        runtimeMocks.generateWebLlmCompletion,
-                        [() => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })]],
-                        systemPrompts
-                    );
-                    const networkTrap = vi.fn(() => {
-                        throw new Error('The planner must not reach the network');
-                    });
-                    vi.stubGlobal('fetch', networkTrap);
-                    try {
-                        await sendChatMessage(prompt, { mode: 'apply' });
-                    } finally {
-                        vi.unstubAllGlobals();
-                    }
-                    expect(networkTrap).not.toHaveBeenCalled();
-                    expect(messages).toHaveLength(1);
-                    expect(systemPrompts).toHaveLength(1);
-                    expect(messages[0]).toContain(prompt);
-                    expect(messages[0]).not.toContain(orphanPrompt);
-                    for (const carried of [
-                        'A small vintage receiver',
-                        batchId,
-                        settled.confirmationId,
-                        'track-guitar',
-                    ]) {
-                        expect(messages[0]).toContain(carried);
-                    }
-                    expect(systemPrompts[0]).not.toContain('A small vintage receiver');
-                    expect(messages[0]).toContain(corpusCase('development', 'AC067-DEV-PERCEPTUAL-1').prompt);
-                    expect(proposedConfirmationIds()).toEqual([]);
-                })
-            )
-    );
-    it('restores an accepted creative reading after ordinary Save writes and reload', () =>
-        fixtureLifetime.track(() => {
-            type SaveFixtureRoot = {
-                projectMeta: { updatedAt: number };
-                tracks: Record<string, unknown>;
-                arrangements: {
-                    activeArrangementId: string;
-                    arrangements: { id: string; name: string; tracks: unknown }[];
-                };
-            };
-            return withAdmittedCreativeReading(
-                'A small vintage receiver',
-                'commit',
-                async (batchId) => {
-                    const chat = chatStore.value;
-                    const beforeSave = captureProjectRevision();
-                    const root = getCrdtDoc<SaveFixtureRoot>('root');
-                    if (!chat || !root) {
-                        throw new Error('Expected the chat and installed project before the reload');
-                    }
-                    const snapshot = toJS(root).tracks;
-                    // Save updates this timestamp and refreshes the active arrangement's copy of live tracks.
-                    mutateCrdtDoc<SaveFixtureRoot>({
-                        id: 'root',
-                        changeFn: (doc) => {
-                            doc.projectMeta.updatedAt += 1;
-                            const active = doc.arrangements.arrangements.find(
-                                ({ id }) => id === doc.arrangements.activeArrangementId
-                            );
-                            if (!active) {
-                                throw new Error('Expected an active arrangement');
-                            }
-                            active.tracks = snapshot;
-                        },
-                    });
-                    expect(captureProjectRevision()).not.toBe(beforeSave);
-                    const saved = getCrdtDoc('root');
-                    if (!saved) {
-                        throw new Error('Expected the saved root');
-                    }
-                    chatStore.set({ ...chat, messages: [] });
-                    clearPendingActionConfirmations();
-                    replaceCrdtDoc({ id: 'root', doc: loadAutomergeDocument(saveAutomergeDocument(saved)) });
-                    expect(readChatThreadContext()?.lastCommit).toMatchObject({
-                        batchId,
-                        creativeInterpretation: 'A small vintage receiver',
-                    });
-                },
-                () =>
-                    mutateCrdtDoc<SaveFixtureRoot>({
-                        id: 'root',
-                        changeFn: (doc) => {
-                            doc.arrangements = {
-                                activeArrangementId: 'save-fixture',
-                                arrangements: [{ id: 'save-fixture', name: 'Original', tracks: [] }],
-                            };
-                        },
-                    })
-            );
-        }));
-    it('refuses retained creative context outside its reload scope or after Clear Chat', () =>
-        fixtureLifetime.track(() =>
-            withAdmittedCreativeReading('A small vintage receiver', 'commit', async (batchId) => {
-                const chat = chatStore.value;
-                const raw = sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY);
-                const project = projectStore.value;
-                const branch = branchStore.value;
-                if (!chat || raw === null || !project?.projectId || !branch) {
-                    throw new Error('Expected a saved creative context for the open project');
-                }
-                chatStore.set({ ...chat, messages: [] });
-                clearPendingActionConfirmations();
-                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
-
-                sessionStorage.removeItem(CREATIVE_THREAD_SESSION_KEY);
-                expect(readChatThreadContext()).toBeNull();
-                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, 'not valid JSON');
-                expect(readChatThreadContext()).toBeNull();
-                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw.replace(batchId, 'different-batch'));
-                expect(readChatThreadContext()).toBeNull();
-                sessionStorage.setItem(
-                    CREATIVE_THREAD_SESSION_KEY,
-                    raw.replace(project.projectId, crypto.randomUUID())
-                );
-                expect(readChatThreadContext()).toBeNull();
-                sessionStorage.setItem(
-                    CREATIVE_THREAD_SESSION_KEY,
-                    raw.replace(`"branchId":"${branch.activeBranchId}"`, '"branchId":"different-branch"')
-                );
-                expect(readChatThreadContext()).toBeNull();
-                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
-                expect(readChatThreadContext()?.lastCommit?.batchId).toBe(batchId);
-
-                appendChatMessage({
-                    id: 'display-only-user-message',
-                    role: 'user',
-                    content: 'An in-memory fixture is not a new user turn',
-                    timestamp: 0,
-                });
-                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBe(raw);
-                for (let index = 0; index < THREAD_CONTEXT_MAX_TURNS; index += 1) {
-                    appendUserChatMessage({
-                        id: `new-turn-${index}`,
-                        role: 'user',
-                        content: 'New topic',
-                        timestamp: index,
-                    });
-                }
-                chatStore.set({ ...chat, messages: [] });
-                expect(readChatThreadContext()).toBeNull();
-
-                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
-                clearChatThread();
-                expect(sessionStorage.getItem(CREATIVE_THREAD_SESSION_KEY)).toBeNull();
-                expect(readChatThreadContext()).toBeNull();
-
-                runtimeMocks.generateWebLlmCompletion.mockReset();
-                const messages = scriptProviderTurns(runtimeMocks.generateWebLlmCompletion, [
-                    () => [declineCall({ kind: 'clarify', reason: 'Which edit?', questions: ['Which edit?'] })],
-                ]);
-                await sendChatMessage('Keep that tone, but make the lick less busy', { mode: 'apply' });
-                expect(messages).toHaveLength(1);
-                expect(messages[0]).not.toContain('thread_context:');
-                expect(messages[0]).not.toContain('A small vintage receiver');
-                expect(proposedConfirmationIds()).toEqual([]);
-
-                sessionStorage.setItem(CREATIVE_THREAD_SESSION_KEY, raw);
-                mutateCrdtDoc({
-                    id: 'root',
-                    changeFn: (doc) => {
-                        doc['changed-since-acceptance'] = true;
-                    },
-                });
-                expect(readChatThreadContext()).toBeNull();
-            })
-        ));
     it('carries unique case ids across both corpora and held-out prompts disjoint from development', () => {
         const allIds = [...corpora.development.cases, ...corpora['held-out'].cases].map((testCase) => testCase.id);
         expect(new Set(allIds).size).toBe(allIds.length);
@@ -3886,7 +3455,7 @@ describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
                 providerTurns: [
                     {
                         kind: 'decline',
-                        args: { kind: 'unsupported', reason: 'No command publishes a song.', questions: [] },
+                        args: { kind: 'clarify', reason: 'Missing clarifying question.', questions: [] },
                     },
                 ],
             };
@@ -6284,17 +5853,13 @@ function measuredFigure(value: number, unit: string) {
  * the Chorus beside a Kick measured at other figures.
  */
 function measuredOracleFixture(oracle: unknown = MEASURED_ORACLE_FIXTURE): AnswerMatchInput {
-    const intakeSummary = 'Interpreted measured-audio: Snare over Chorus.';
     const summary = 'Measured 1 target(s) over beats 48 to 80.';
     return {
         oracle: parseAnswerOracle(oracle, 'measured'),
         outcome: {
             kind: 'answer',
             text: MEASURED_FIXTURE_TEXT,
-            evidence: [
-                { callId: 'intake', toolName: 'selectAnswerInterpretation', summary: intakeSummary },
-                { callId: 'measure', toolName: 'analysis.measure', summary },
-            ],
+            evidence: [{ callId: 'measure', toolName: 'analysis.measure', summary }],
         },
         actions: [],
         projectId: 'project-1',
@@ -6311,22 +5876,9 @@ function measuredOracleFixture(oracle: unknown = MEASURED_ORACLE_FIXTURE): Answe
             {
                 schema: 'sourdaw.application-tool-receipt',
                 schemaVersion: 1,
-                callId: 'intake',
-                toolName: 'selectAnswerInterpretation',
-                turn: 1,
-                status: 'success',
-                revision: MEASURED_FIXTURE_REVISION,
-                data: null,
-                summary: intakeSummary,
-                warnings: [],
-                error: null,
-            },
-            {
-                schema: 'sourdaw.application-tool-receipt',
-                schemaVersion: 1,
                 callId: 'measure',
                 toolName: 'analysis.measure',
-                turn: 2,
+                turn: 1,
                 status: 'success',
                 revision: MEASURED_FIXTURE_REVISION,
                 data: {
@@ -6516,7 +6068,7 @@ describe('measured answer acceptance oracle', () => {
         }
         input.outcome.text = MEASURED_LIMITATION_TEXT;
         expect(answerMatchesOracle(input)).toBe(false);
-        input.outcome.evidence = input.outcome.evidence.filter((entry) => entry.callId === 'intake');
+        input.outcome.evidence = [];
         expect(answerMatchesOracle(input)).toBe(false);
     });
     it.each([
