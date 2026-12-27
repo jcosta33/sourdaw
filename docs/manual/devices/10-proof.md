@@ -4,7 +4,7 @@ Proof is a mastering chain: equaliser, four-band dynamics, stereo imager, harmon
 limiter, plus delivery targets and loudness meters. Reach for it on a mix bus or a master when the
 job is a finish, not a single effect.
 
-The panel is labelled **Mastering desk**. New devices open on **Play**.
+The panel is labelled **Mastering desk**. New devices open with **Macros** selected.
 
 **Type** Audio effect · **Category** Mastering · **Load from** Sidebar → Effects → Proof
 
@@ -13,42 +13,31 @@ The panel is labelled **Mastering desk**. New devices open on **Play**.
 ## At a glance
 
 - Five modules in series: **EQ**, **Dynamics**, **Imager**, **Exciter**, **Limiter**.
-- Delivery **Target** chips that set a LUFS goal for the warning, not a loudness processor.
-- **Play · Shape · Build · Route · Lab** change how much of the desk you see.
-- Input and output gain, a ceiling, dither, and loudness meters.
+- **Target** sets a LUFS goal for the warning.
+- The toolbar keeps **A/B**, **Preset**, **Target**, **Ceiling**, and **Reset loudness** close at hand.
+- The reading area shows input and output loudness, integrated loudness and peak.
 
 ## First moves
 
 1. Add Proof to a bus or the master and play the mix through it.
 2. Leave **Target** on **Streaming (−14 LUFS)** unless you are delivering somewhere else.
-3. Watch **Output** and **Ceiling**. The limiter is already on, at −1.0 dBTP.
-4. Open **Build** when you want the equaliser and the other modules, not only the target desk.
-5. Click **B / wet** in **Check** to hear the chain off. It reads **A / dry** while the chain is
-   bypassed.
+3. Watch **Out** and **Peak**. The limiter starts at **Ceiling** −1.0 dBTP.
+4. Open **Macros** to adjust **Threshold**, **Width**, and **Drive**, then visit each module for detail.
+5. Switch to **A / dry** to compare with **B / wet**. Return to **B / wet** to hear the chain.
 
-## Play, Shape, Build, Route, Lab
+## Mastering desk
 
-The shared **Play · Shape · Build · Route · Lab** selector in the rail changes how much of the panel
-you see. Every tier keeps the earlier sections available; scroll within the desk to reach the
-additional controls. Lowering detail hides controls without changing their settings or bypassing the
-chain. Each Proof instance saves its own choice in the project and restores it when you reopen it.
-A device with no saved choice opens on **Play**.
-
-| Tier      | Heading           | Added controls                                                                                                          |
-| --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| **Play**  | **Target desk**   | Target list, Input / Output LUFS, **Ceiling**.                                                                          |
-| **Shape** | **Chain shape**   | The five modules as a strip you can switch off, an **IN** meter at the start, peak meters between them, and four knobs. |
-| **Build** | **Module detail** | Full **EQ**, **Multiband Dynamics**, **Stereo Imager**, **Harmonic Exciter**, and **Limiter**.                          |
-| **Route** | **Chain route**   | **Signal Chain Order**, **Input Gain**, **Output Gain**.                                                                |
-| **Lab**   | **Check bench**   | **Loudness History**, **Tonal Balance**, the full meter grid, and **Reset Integrated LUFS + True Peak**.                |
+The sections are **Macros**, **EQ**, **Dynamics**, **Imager**, **Exciter**, **Limiter**,
+**Signal Chain**, and **Metering**. Section selection belongs to the open panel and is not saved
+with the project. Use **Signal Chain** to see the processing order and move stages with the arrows.
+The stage indicators in **Macros** follow that order.
 
 ## Target
 
 **Target** is a delivery goal for the warning, not a loudness processor. It does not write
-**Ceiling**. Picking a row writes that row's LUFS into the goal the alert uses.
+**Ceiling**. Selecting a target immediately writes its LUFS into the goal the alert uses.
 
-There is no **custom** chip. A saved project can still carry a custom goal; then no row in this list
-is highlighted.
+A saved project can carry a custom goal. The custom value is displayed but cannot be selected as a factory target.
 
 | Row           |     Goal |
 | ------------- | -------: |
@@ -60,33 +49,38 @@ is highlighted.
 
 A warning appears when integrated loudness is more than 1 LU above that goal.
 
-**Streaming**, **Podcast**, and **Broadcast** name the platform and how far it would turn the master
-down. **CD** and **Club / DJ** say that goal is one no platform normalizes. If the master is also
-louder than −14 LUFS, that same warning adds that streaming platforms would still turn it down.
+The warning compares integrated loudness with the selected goal. Its message depends on the target.
 
-Loading a factory preset can also write **Ceiling**. Clicking a **Target** row does not.
+Loading a factory preset can also write **Ceiling**. Selecting a **Target** does not.
 
 ## Ceiling and compare
 
-| Control                   | Range             | Default     | What it does                                                                                  |
-| ------------------------- | ----------------- | ----------- | --------------------------------------------------------------------------------------------- |
-| **Ceiling**               | −12.0 to 0.0 dBTP | −1.0 dBTP   | Limiter stop. On **Play**, **Shape**, **Check**, and **Limiter**.                             |
-| **B / wet** · **A / dry** | those two         | **B / wet** | Bypasses the whole chain at the input. This choice is not saved with the project.             |
-| **Reset loudness**        | —                 | —           | Clears the integrated loudness meters. Also **Reset Integrated LUFS + True Peak** on **Lab**. |
+**Ceiling** ranges from −12.0 to 0.0 dBTP and defaults to −1.0 dBTP. It sets the limiter
+ceiling. Later stages and positive **Output Gain** can raise the final peak above it.
 
-## Shape
+With Proof enabled, **A / dry** returns latency-aligned raw input at unity, bypassing input
+and output gain, the modules and dither. Integrated loudness and LRA hold in dry mode while
+peak, momentary and short-term readings continue. **B / wet** is the default. A/B is not
+saved with the project.
 
-Each module name on the strip is an on/off. **Exciter** starts **OFF**; the other four start **ON**.
+**Reset loudness** resets integrated loudness, true peak and LRA. The same reset is available
+in **Metering**. Momentary and short-term readings continue.
 
-The four knobs are not the full modules. **Threshold**, **Width**, and **Drive** are macros.
-**Ceiling** is the same limiter stop as on **Play**, **Check**, and **Limiter**.
+## Macros
 
-| Control                    | Range             | Default   | What it does                                                                                       |
-| -------------------------- | ----------------- | --------- | -------------------------------------------------------------------------------------------------- |
-| **Dynamics** **Threshold** | −60 to 0 dB       | −20 dB    | Moves all four dynamics thresholds together, keeping the offsets between bands.                    |
-| **Imager** **Width**       | 0 to 2            | 1.0       | Moves **Hi-Mid** and **High** width together. **Sub** and **Low-Mid** stay put.                    |
-| **Exciter** **Drive**      | 0 to 1            | 0.2       | Moves all four drives together. If every band is off, turning Drive up also switches the bands on. |
-| **Limiter** **Ceiling**    | −12.0 to 0.0 dBTP | −1.0 dBTP | The same **Ceiling** as everywhere else on the desk.                                               |
+The **IN** peak meter reads before **Input Gain**. Each stage has an on/off switch and a peak meter after it. **Exciter** starts off and the other modules start on.
+
+**Threshold** shifts the first dynamics band threshold and the other bands with it.
+**Width** moves the **Hi-Mid** and **High** widths together, preserving their offsets. **Sub** and **Low-Mid** stay unchanged. **Drive** moves all four exciter
+drives, with **Low-Mid** as the representative value. Group limits preserve offsets.
+The drive macro preserves enabled bands unless all are off, when values above 0.01 enable
+the corresponding bands. Turn the **Exciter** header on to hear it.
+
+| Macro         | Range       | Init value |
+| ------------- | ----------- | ---------- |
+| **Threshold** | −60 to 0 dB | −20 dB     |
+| **Width**     | 0 to 2      | 1.0        |
+| **Drive**     | 0 to 1      | 0.2        |
 
 ## EQ
 
@@ -158,7 +152,7 @@ Header **ON / OFF**. Width 0 reads **Mono**; any other value is a percentage of 
 | **Auto Mono Bass**             | On / Off     | On       | Lowest split follows the Hz knob after you move that knob. |
 | Hz (beside **Auto Mono Bass**) | 40 to 200 Hz | 80 Hz    | That lowest split, while **Auto Mono Bass** is on.         |
 
-**Correlation** is a meter, not a control.
+**Correlation** is a meter, not a control. It measures the Imager stage in B, even when the Imager is bypassed, and holds its reading in A.
 
 ## Harmonic Exciter
 
@@ -178,8 +172,7 @@ Header **ON / OFF**. The module starts **OFF**, and every band starts disabled.
 | **Drive**   | 0 to 1                              | How hard the saturator is hit.         |
 | **Blend**   | 0 to 1                              | Mix of excited and clean in that band. |
 
-Turn the header **ON** or the Shape **Drive** knob will not be audible. If every band is off,
-turning that Drive up also switches the bands on.
+Turn the header **ON** to hear the exciter. The **Drive** macro can enable bands when all are off.
 
 ## Limiter
 
@@ -187,51 +180,51 @@ Header **ON / OFF**. On by default.
 
 | Control       | Range                         | Default   | What it does                                                          |
 | ------------- | ----------------------------- | --------- | --------------------------------------------------------------------- |
-| **Ceiling**   | −12.0 to 0.0 dBTP             | −1.0 dBTP | Output stop.                                                          |
+| **Ceiling**   | −12.0 to 0.0 dBTP             | −1.0 dBTP | Limiter ceiling before later stages and output trim.                  |
 | **Release**   | 10 to 500 ms                  | 100 ms    | How quickly reduction lets go.                                        |
 | **Lookahead** | 0.5 to 10.0 ms                | 5.0 ms    | Extra delay so reduction can start before the peak.                   |
-| **Dither**    | **Off · TPDF · Noise Shaped** | **Off**   | Dither after the limiter.                                             |
+| **Dither**    | **Off · TPDF · Noise Shaped** | **Off**   | Dither after all modules, before output gain.                         |
 | **Bits**      | **16 · 24**                   | **16**    | Word length for dither. Only matters while **Dither** is not **Off**. |
 
 **GR** is current gain reduction. **True Peak** turns red above −1.0 dBTP, even if **Ceiling** is
 set higher than that.
 
-## Route
+## Signal Chain
 
 **Signal Chain Order** lists **EQ**, **Dynamics**, **Imager**, **Exciter**, **Limiter**. The default
 order is that list, first to last. The arrows move a module earlier or later. The sound follows the
-order.
+order after input trim and before dither and output trim.
 
-| Control         | Range             | Default | What it does            |
-| --------------- | ----------------- | ------- | ----------------------- |
-| **Input Gain**  | −24.0 to +24.0 dB | 0.0 dB  | Push into the chain.    |
-| **Output Gain** | −24.0 to +24.0 dB | 0.0 dB  | Makeup after the chain. |
+| Control         | Range             | Default | What it does                      |
+| --------------- | ----------------- | ------- | --------------------------------- |
+| **Input Gain**  | −24.0 to +24.0 dB | 0.0 dB  | Trim before the ordered stages.   |
+| **Output Gain** | −24.0 to +24.0 dB | 0.0 dB  | Trim after the stages and dither. |
 
 ## Meters and readouts
 
-| Readout                       | Shows                                                                          |
-| ----------------------------- | ------------------------------------------------------------------------------ |
-| **In** / **Out** (header)     | Input and output LUFS                                                          |
-| **Peak**                      | True peak                                                                      |
-| **LRA**                       | Loudness range, in LU                                                          |
-| **Integrated**                | Integrated LUFS                                                                |
-| **Correlation**               | Stereo correlation                                                             |
-| **Limiter GR**                | Limiter gain reduction                                                         |
-| **Input** / **Output** (Play) | The same LUFS pair, larger                                                     |
-| **Short-term**                | Short-term LUFS                                                                |
-| **Loudness History**          | Momentary loudness over time, with integrated loudness and the Target as lines |
-| **Tonal Balance**             | Spectrum against a target curve                                                |
-| **Gain Applied**              | Input versus output on **Lab**                                                 |
-| **Momentary LUFS**            | Momentary loudness                                                             |
-| **Reported latency**          | Delay the chain is adding, in samples (and ms when above 0). On **Route**.     |
+| Readout                           | Shows                                                                                               |
+| --------------------------------- | --------------------------------------------------------------------------------------------------- |
+| **In** / **Out** (header)         | **In** measures before **Input Gain**, **Out** measures Proof’s output (both 400 ms momentary LUFS) |
+| **Peak**                          | Maximum measured Proof output true peak across A/B since reset                                      |
+| **LRA**                           | Loudness range since reset, in LU; held in dry mode                                                 |
+| **Integrated**                    | Integrated LUFS since reset; held in dry mode                                                       |
+| **Correlation**                   | Stereo correlation at the Imager stage; held in A                                                   |
+| **Limiter GR**                    | Limiter gain reduction                                                                              |
+| **Input** / **Output** (Metering) | The same momentary LUFS pair                                                                        |
+| **Short-term**                    | Short-term LUFS (3 s)                                                                               |
+| **Loudness History**              | Momentary loudness over time, with integrated loudness and the Target as lines                      |
+| **Tonal Balance**                 | This insert’s output spectrum against a target curve                                                |
+| **Gain Applied**                  | Momentary output minus input loudness                                                               |
+| **Momentary LUFS**                | Momentary loudness                                                                                  |
+| **Reported latency**              | Delay the chain is adding, in samples (and ms when above 0). In **Signal Chain**.                   |
 
-**Tonal Balance** follows the master output, not this insert. On a track that is not the master,
-the picture is the rest of the mix. When the analyser is missing, the overlay reads **Spectrum
+**Tonal Balance** follows this insert’s output. When the analyser is missing, the overlay reads **Spectrum
 analyser unavailable — showing the target curve only**.
 
 ## Presets
 
-Loading a factory preset replaces the whole patch, including Target, Ceiling, and every module.
+Selecting a factory preset immediately applies its patch, including Target, Ceiling and the modules.
+**Apply preset** reapplies the selected named preset. **Apply target** writes the selected target goal.
 
 ## Automation and control
 
@@ -243,13 +236,12 @@ These panel controls have automation lanes:
 | Output Gain  | Output Gain         |
 | **Ceiling**  | Ceiling             |
 
-Play / Shape / Build / Route / Lab, Target, A/B, module on/off, EQ bands, dynamics, imager,
-exciter, limiter Release and Lookahead, dither, chain order, and Reset loudness do not appear as
+Section selection, Target, A/B, module on/off, EQ bands, dynamics, imager,
+exciter, limiter Release and Lookahead, dither, chain order, and meter reset do not appear as
 lanes.
 
 Target, module on/off, EQ bands, dynamics, imager, exciter, limiter Release and Lookahead, dither,
-and chain order still save with the project. Play / Shape / Build / Route / Lab is this session
-only. **Reset loudness** is an action and stores nothing. A/B is not saved with the project.
+and chain order still save with the project. Reset is an action and stores nothing.
 
 ## See also
 

@@ -111,6 +111,7 @@ const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
 describe('the Electron command surface', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
@@ -461,6 +462,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 
 describe('positional argument contract', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',

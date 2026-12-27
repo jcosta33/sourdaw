@@ -239,4 +239,43 @@ describe('executeUserAppAction', () => {
         );
         expect(notifyUser).not.toHaveBeenCalled();
     });
+
+    it('stays quiet when AppActionConflictError is already reported', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('detectTransients', 'Already shown to the user.', { reported: true })
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stays quiet when AppActionBlockedError is already reported', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionBlockedError('detectTransients', 'Already shown to the user.', { reported: true })
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('still warns when AppActionConflictError has no reported option', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('detectTransients', 'Transient detection was cancelled')
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Detect transients was refused: Transient detection was cancelled.',
+            'warning'
+        );
+    });
 });

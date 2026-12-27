@@ -190,6 +190,7 @@ const midiReplayProducerByActionType: {
     importMidiFile: producesNothing,
     normalizeClip: producesNothing,
     relinkClipAudioSources: producesNothing,
+    setClipDenoiseAudio: producesNothing,
     reverseClip: producesNothing,
     restoreReversedClip: producesNothing,
     glueClips: producesNothing,

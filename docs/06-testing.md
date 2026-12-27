@@ -799,6 +799,13 @@ enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. 
 30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.
 Never bypass it.
 
+After ten minutes waiting for RAM, a request that fits without active reservations can claim a
+two-minute advisory priority window to let existing reservations drain. Compatible work can still
+start. After expiry, ordinary work gets 30 seconds, then another aged waiter gets 30 seconds before
+all may contend. Polling and changing memory prevent a guarantee on total waiting time. The ten-minute
+threshold preserves the earlier backfill policy. The windows allow bounded draining and multiple
+admission polls.
+
 Each guarded command inherits `TMPDIR`, `TMP`, and `TEMP` before startup, pointing to its own
 private directory under `<root>/.agents/artifacts/sourdaw/guard-storage/`, the artifacts root on the
 primary checkout's drive (`resolveGuardStorageRoot`). `<root>` is the home directory when home is on

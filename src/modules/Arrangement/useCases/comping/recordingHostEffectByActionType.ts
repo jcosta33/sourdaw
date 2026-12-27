@@ -181,6 +181,7 @@ export const recordingHostEffectByActionType: {
     importMidiFile: leaveHosts,
     normalizeClip: leaveHosts,
     relinkClipAudioSources: leaveHosts,
+    setClipDenoiseAudio: leaveHosts,
     reverseClip: leaveHosts,
     restoreReversedClip: leaveHosts,
     glueClips: leaveHosts,

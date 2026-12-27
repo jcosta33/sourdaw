@@ -1,7 +1,7 @@
 import { expect, test } from './e2eTest';
 import { hover_track_row, launch_new_project, setupWorkspace } from './e2eUtils';
 
-const effectiveWidths = [1440, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
+const effectiveWidths = [1440, 1320, 1319, 1200, 1024, 819, 683, 640, 512, 410, 341, 320, 256];
 const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
 const longProjectName = 'A maximum length dirty project name that must never cover the command prompt';
 

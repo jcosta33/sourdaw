@@ -14,12 +14,16 @@ import {
     type PersistenceAttempt,
 } from './crdtPersistenceQueueTypes';
 import { crdtProjectCompactionState } from './crdtProjectCompactionState';
+import {
+    reconcileConflictUnreadableRecords,
+    type ConflictSnapshotWithUnreadable,
+} from './reconcileConflictUnreadableRecords';
 
 type FlushPendingChunksCallbacks = {
     ensureAuthorityOrDetached: (generation: number, allowDetached: boolean) => Promise<AuthorityCheckResult>;
     checkConflictDetachedOrMerge: (input: {
         expectedAuthority: CrdtPersistenceAuthority;
-        conflict: { authority: CrdtPersistenceAuthority; bundle: DocumentBundle };
+        conflict: ConflictSnapshotWithUnreadable;
         allowDetached: boolean;
     }) => FlushOutcome | null;
     detachedOutcomeFromCheck: (authorityCheck: AuthorityCheckResult) => FlushOutcome | null;
@@ -77,8 +81,14 @@ async function mergeChunkFlushConflict({
     for (const { id } of chunks) {
         localDocumentIds.add(id);
     }
-    callbacks.assertSamePersistenceMembership(localDocumentIds, conflict.bundle);
-    await automergeRepository.mergeBundle(conflict.bundle, {
+    const { readableBundle, applyUnreadableState } = reconcileConflictUnreadableRecords({
+        state,
+        localDocumentIds,
+        conflict,
+    });
+    callbacks.assertSamePersistenceMembership(localDocumentIds, readableBundle);
+    applyUnreadableState();
+    await automergeRepository.mergeBundle(readableBundle, {
         shouldCommit: () => generation === state.persistenceGeneration,
     });
     if (generation !== state.persistenceGeneration) {

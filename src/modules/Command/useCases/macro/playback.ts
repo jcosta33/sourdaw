@@ -232,7 +232,8 @@ export async function playMacro(macroId: string): Promise<void> {
                         totalSteps: macro.actions.length,
                         error,
                         rollbackFailure,
-                    })
+                    }),
+                    error.reported && rollbackFailure === null ? { reported: true } : undefined
                 );
             }
             if (rollbackFailure !== null) {

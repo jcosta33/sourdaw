@@ -38,7 +38,6 @@ import {
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { agentRunStore } from '../../stores/agentRunStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
@@ -51,9 +50,6 @@ import {
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { getAgentApprovalView } from '../getAgentApprovalView';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
-import * as promptParser from '../parsePromptToActions';
 import { sendChatMessage } from '../sendChatMessage';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
@@ -61,13 +57,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import {
-    type ScriptedTurn,
-    readCreativeInterpretationCatalog,
-    selectCreativeInterpretationCall,
-} from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -77,51 +66,11 @@ beforeEach(() => {
 registerDeviceEnginePorts();
 registerSupportingServicePorts();
 
-const PROMPT =
-    'Import stems, align them to project tempo, name and group them, classify likely instrument roles, and create a sensible starting mix.';
-const PARAPHRASE =
-    'Bring in this stem set, tempo-align and organize it by likely instrument, then establish a practical initial balance.';
-// Import/recovery controls request the published role coefficients, without asserting mix quality.
 const IMPORT_CONTROL_PROMPT =
     'Import stems, align them to project tempo, name and group them, classify likely instrument roles, and apply the published role-based gain and pan values.';
 const IMPORT_CONTROL_PARAPHRASE =
     'Bring in the selected stems, tempo-align and organize them by instrument role, using the published role-based gain and pan values.';
 
-const startingMixMetricIntake: ScriptedTurn = (userMessage, providerView) => {
-    const call = selectCreativeInterpretationCall({
-        catalog: readCreativeInterpretationCatalog(userMessage, providerView),
-        modeId: 'create',
-        creationSlotObjectTypes: ['track'],
-        dimensions: ['processing', 'arrangement'],
-    });
-    const objective = readMetricPublication({ function: advertisedAnswerSchema(providerView) }).find(
-        (candidate) => candidate.kind === 'unsupported'
-    );
-    if (objective === undefined) {
-        throw new TypeError('Expected the published unsupported starting-mix objective.');
-    }
-    return [
-        {
-            ...call,
-            arguments: {
-                ...call.arguments,
-                answer: null,
-                metricIntent: {
-                    kind: 'perceptual',
-                    uncertainty: 'none',
-                    objectives: [
-                        {
-                            objectiveId: objective.id,
-                            scopeCandidateId: null,
-                            referenceScopeCandidateId: null,
-                            rangeCandidateId: null,
-                        },
-                    ],
-                },
-            },
-        },
-    ];
-};
 const STEM_SOURCE_NAMES = [
     'Kick_120.wav',
     'Snare_120.wav',
@@ -523,7 +472,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], finalCalls
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -631,63 +580,23 @@ function getFinalStemImportCalls(
 function getProviderCallsForUserMessage(
     userMessage: string,
     transformPlan: (plan: ProviderCall[]) => ProviderCall[],
-    receipts: readonly unknown[],
-    providerView: string | readonly ToolSchema[],
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    receipts: readonly unknown[]
 ): ProviderCall[] {
-    if (
-        !receipts.some(
-            (receipt) =>
-                isRecord(receipt) && receipt.toolName === 'selectCreativeInterpretation' && receipt.status === 'success'
-        )
-    ) {
-        return intake(userMessage, providerView);
-    }
-    if (
-        intake === startingMixMetricIntake &&
-        receipts.some(
-            (receipt) =>
-                isRecord(receipt) &&
-                receipt.toolName === 'selectWorkflowCapability' &&
-                isRecord(receipt.error) &&
-                receipt.error.code === 'measurement-required'
-        ) &&
-        !receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'analysis.measure')
-    ) {
-        return [
-            {
-                name: 'analysis.measure',
-                arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-            },
-        ];
-    }
     if (getProviderContext(userMessage).stemImportCapability === undefined) {
         return withWorkflowCapabilitySelection('stem-import-starting-mix', []);
     }
     const finalCalls = getFinalStemImportCalls(userMessage, transformPlan);
     if (!receipts.some((receipt) => isRecord(receipt) && receipt.toolName === 'agent.catalog.discover')) {
-        const discovery = catalogDiscoveryPlan(finalCalls);
-        if (intake === startingMixMetricIntake) {
-            discovery.push({
-                name: 'analysis.measure',
-                arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-            });
-        }
-        return discovery;
+        return catalogDiscoveryPlan(finalCalls);
     }
     assertDiscoveredCommandSchemas(receipts, finalCalls);
     return finalCalls;
 }
 
-function createWebLlmResponder(
-    transformPlan: (plan: ProviderCall[]) => ProviderCall[] = (plan) => plan,
-    intake: ScriptedTurn = literalMetricIntakeTurn
-) {
-    return (systemPrompt: string, userMessage: string) => {
+function createWebLlmResponder(transformPlan: (plan: ProviderCall[]) => ProviderCall[] = (plan) => plan) {
+    return (_systemPrompt: string, userMessage: string) => {
         const receipts = hasApplicationToolReceiptContext(userMessage) ? getApplicationToolReceipts(userMessage) : [];
-        return Promise.resolve(
-            JSON.stringify(getProviderCallsForUserMessage(userMessage, transformPlan, receipts, systemPrompt, intake))
-        );
+        return Promise.resolve(JSON.stringify(getProviderCallsForUserMessage(userMessage, transformPlan, receipts)));
     };
 }
 
@@ -699,17 +608,11 @@ function createHostedResponder(
             throw new TypeError('Expected hosted provider request body');
         }
         const userMessage = getHostedUserMessage(init.body);
-        const request = JSON.parse(init.body) as { tools: ToolSchema[] };
         // A hosted turn answers the turns behind it natively, so its receipts arrive as tool
         // messages rather than as text folded into the user message.
         return Promise.resolve(
             toolCallsResponse(
-                getProviderCallsForUserMessage(
-                    userMessage,
-                    transformPlan,
-                    getReplayedToolReceipts(init.body),
-                    request.tools
-                )
+                getProviderCallsForUserMessage(userMessage, transformPlan, getReplayedToolReceipts(init.body))
             )
         );
     };
@@ -837,114 +740,6 @@ describe('stem import and starting mix workflow', () => {
         vi.unstubAllGlobals();
     });
 
-    it.each([PROMPT, PARAPHRASE])(
-        'keeps the original starting-mix request visible and blocks unmeasured approval: %s',
-        async (prompt) => {
-            mocks.generateWebLlmCompletion.mockImplementation(
-                createWebLlmResponder((plan) => plan, startingMixMetricIntake)
-            );
-            flushAutomergeStorageWrites();
-            const before = {
-                tracks: structuredClone(trackStore.value),
-                undo: structuredClone(undoStore.value),
-                revision: captureProjectRevision(),
-            };
-
-            const planning = vi.spyOn(promptParser, 'parsePromptToActions');
-            let plans: Awaited<ReturnType<typeof promptParser.parsePromptToActions>>[];
-            try {
-                await sendChatMessage(prompt);
-                expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(6);
-                expect(planning).toHaveBeenCalledTimes(2);
-                plans = await Promise.all(planning.mock.results.map((result) => result.value));
-            } finally {
-                planning.mockRestore();
-            }
-            expect(plans[0]?.preparationRequest).toBe('stem-import');
-            for (const plan of plans) {
-                const receipts = plan.applicationToolReceipts ?? [];
-                const intake = receipts.find((receipt) => receipt.toolName === 'selectCreativeInterpretation');
-                const measurement = receipts.find((receipt) => receipt.toolName === 'analysis.measure');
-                expect(intake).toMatchObject({ status: 'success', revision: null });
-                expect(measurement).toMatchObject({
-                    status: 'failure',
-                    revision: null,
-                    error: { code: 'unknown-section' },
-                });
-                expect(measurement?.callId).not.toBe(intake?.callId);
-                expect(measurement?.turn).toBeGreaterThan(intake?.turn ?? 0);
-            }
-            const firstReceipts = plans[0]?.applicationToolReceipts ?? [];
-            expect(firstReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'selectWorkflowCapability',
-                    error: expect.objectContaining({ code: 'measurement-required' }),
-                })
-            );
-            const firstSettlement = plans[0]?.terminalMeasurementSettlement;
-            if (firstSettlement === undefined) {
-                throw new TypeError('Expected the held selection settlement.');
-            }
-            const settlement: { revision: string; intake: { callId: string }; measurement: { callId: string } } =
-                JSON.parse(firstSettlement);
-            expect(settlement.revision).toBe(before.revision);
-            expect(settlement.intake.callId).toBe(
-                firstReceipts.find((receipt) => receipt.toolName === 'selectCreativeInterpretation')?.callId
-            );
-            expect(settlement.measurement.callId).toBe(
-                firstReceipts.find((receipt) => receipt.toolName === 'analysis.measure')?.callId
-            );
-            const secondIntake = plans[1]?.applicationToolReceipts?.find(
-                (receipt) => receipt.toolName === 'selectCreativeInterpretation'
-            );
-            expect(metricGoalStateCodec(plans[1]?.metricGoalState)?.authorities).toContainEqual(
-                expect.objectContaining({ revision: before.revision, callId: secondIntake?.callId })
-            );
-            expect(plans[1]?.actions.map((action) => action.type)).toEqual(['importStemSet']);
-
-            const id = confirmationId();
-            const confirmation = getPendingActionConfirmation(id);
-            if (!confirmation) {
-                throw new TypeError('Expected the complete original starting-mix proposal to remain visible.');
-            }
-            const metricState = confirmation.approvalSnapshot.metricGoalState;
-            expect(metricGoalStateCodec(metricState)?.authorities).toMatchObject([
-                { kind: 'perceptual', goals: [{ relation: 'unsupported' }] },
-            ]);
-            expect(metricGoalStateCodec(metricState)?.steps).toEqual([
-                {
-                    stepId: 'overall',
-                    commandCount: 1,
-                    operationTypes: ['importStemSet'],
-                    recipePrefixHash: null,
-                },
-            ]);
-            expect(metricGoalStateCodec(metricState)?.proofs).toEqual([]);
-            expect(confirmation.approvalSnapshot.agentApproval?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.applicationToolReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'analysis.measure',
-                    status: 'failure',
-                    error: expect.objectContaining({ code: 'unknown-section' }),
-                })
-            );
-            expect(confirmation?.actions.map((action) => action.type)).toEqual(['importStemSet']);
-            expect(getAgentApprovalView({ confirmationId: id })).toMatchObject({
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toMatchObject({
-                status: 'failed',
-                reason: expect.stringMatching(/metric|objective|measur/u),
-            });
-            expect(trackStore.value).toEqual(before.tracks);
-            expect(undoStore.value).toEqual(before.undo);
-            expect(captureProjectRevision()).toBe(before.revision);
-            expect(mocks.promoteDurableStagedAsset).not.toHaveBeenCalled();
-        }
-    );
-
     it('routes the separate literal role-coefficient import control to the capability before opening the picker', async () => {
         await sendChatMessage(IMPORT_CONTROL_PARAPHRASE);
         expect(confirmationId()).not.toBe('');
@@ -1031,7 +826,7 @@ describe('stem import and starting mix workflow', () => {
                 }),
             }),
         ]);
-        expect(mocks.fetch).toHaveBeenCalledTimes(5);
+        expect(mocks.fetch).toHaveBeenCalledTimes(3);
         await expect(confirmPendingChatActions({ confirmationId: confirmation!.id })).resolves.toEqual({
             status: 'executed',
         });
@@ -1043,7 +838,7 @@ describe('stem import and starting mix workflow', () => {
 
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(mocks.fetch).not.toHaveBeenCalled();
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual(originalTracks);
@@ -1067,7 +862,7 @@ describe('stem import and starting mix workflow', () => {
         await sending;
 
         expect(mocks.decodeAudioFile).toHaveBeenCalledTimes(1);
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledWith('buffer-Kick_120.wav');
         expect(mocks.stageDurableAsset).not.toHaveBeenCalled();
@@ -1132,7 +927,7 @@ describe('stem import and starting mix workflow', () => {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
         expect(mocks.decodeAudioFile).not.toHaveBeenCalled();
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual([createTrack('track-guide', 'Guide Mix')]);
     });
@@ -1143,7 +938,7 @@ describe('stem import and starting mix workflow', () => {
 
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
 
-        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
+        expect(mocks.generateWebLlmCompletion).toHaveBeenCalledTimes(1);
         expect(confirmationId()).toBe('');
         expect(trackStore.value?.tracks).toEqual(originalTracks);
         expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledWith('buffer-Kick_120.wav');
@@ -1219,7 +1014,7 @@ describe('stem import and starting mix workflow', () => {
             const receipts = hasApplicationToolReceiptContext(userMessage)
                 ? getApplicationToolReceipts(userMessage)
                 : [];
-            const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts, _systemPrompt);
+            const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts);
             return Promise.resolve(
                 JSON.stringify(
                     calls.map((call) => {

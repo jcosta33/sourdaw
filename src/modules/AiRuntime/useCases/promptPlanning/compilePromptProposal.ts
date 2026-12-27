@@ -6,7 +6,6 @@ import { type RetainedCompilation } from '../../models/RetainedCompilation';
 import {
     isWorkflowCapabilityId,
     WORKFLOW_CAPABILITY_TOOL_NAME,
-    WORKFLOW_METRIC_CAPABILITY_IDS,
     type WorkflowCapabilityId,
 } from '../../models/WorkflowCapability';
 import { type ToolCallResult } from '../../transformers/toolCallParser';
@@ -217,12 +216,7 @@ function compileOrdinaryCommandList(
 function readSelectableWorkflowCapability(call: ToolCallResult): WorkflowCapabilityId | null {
     const keys = Object.keys(call.arguments);
     const capabilityId = call.arguments.capabilityId;
-    if (
-        keys.length !== 1 ||
-        keys[0] !== 'capabilityId' ||
-        !isWorkflowCapabilityId(capabilityId) ||
-        WORKFLOW_METRIC_CAPABILITY_IDS.some((id) => id === capabilityId)
-    ) {
+    if (keys.length !== 1 || keys[0] !== 'capabilityId' || !isWorkflowCapabilityId(capabilityId)) {
         return null;
     }
     return capabilityId;
@@ -230,11 +224,10 @@ function readSelectableWorkflowCapability(call: ToolCallResult): WorkflowCapabil
 
 function resolveWorkflowSelection(input: {
     providerToolCalls: ToolCallResult[];
-    admittedWorkflow: PromptPlanningRun['prepared']['authorities']['admittedWorkflow'];
     prompt: string;
     proposal: PromptPlanningProposal;
 }): IntentResult | ResolvedWorkflowSelection {
-    const { providerToolCalls, admittedWorkflow, prompt, proposal } = input;
+    const { providerToolCalls, prompt, proposal } = input;
     const { creativeAuthority } = proposal;
     const workflowSelectionCalls = providerToolCalls.filter((call) => call.name === WORKFLOW_CAPABILITY_TOOL_NAME);
     if (workflowSelectionCalls.length > 1) {
@@ -245,16 +238,9 @@ function resolveWorkflowSelection(input: {
             reason: 'Provider selected more than one specialized workflow.',
         });
     }
-    let workflowCapabilityId = admittedWorkflow?.capabilityId;
+    let workflowCapabilityId: WorkflowCapabilityId | undefined;
     const workflowSelectionCall = workflowSelectionCalls[0];
     if (workflowSelectionCall) {
-        if (admittedWorkflow !== undefined) {
-            return rejectedPromptResult({
-                prompt,
-                proposal,
-                reason: 'An admitted workflow cannot be selected again or replaced.',
-            });
-        }
         if (providerToolCalls[0] !== workflowSelectionCall) {
             return rejectedPromptResult({
                 prompt,
@@ -443,7 +429,6 @@ function prepareCompiledToolCalls(
     }
     const selection = resolveWorkflowSelection({
         providerToolCalls: expandedProposal.calls,
-        admittedWorkflow: run.prepared.authorities.admittedWorkflow,
         prompt,
         proposal,
     });

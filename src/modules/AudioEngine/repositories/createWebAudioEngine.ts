@@ -492,6 +492,15 @@ export function composeWebAudioEngine(
         },
         resetAdjustmentLayers: () => adjustmentRuntime.reset(),
         listLiveAdjustmentBusKeys: () => adjustmentRuntime.listLiveBusKeys(),
+        listLiveTrackStripIds: () => Array.from(trackNodes.keys()),
+        listLiveBusStripIds: () => Array.from(busNodes.keys()),
+        listLiveSendEdges: () =>
+            Array.from(sends.sendNodes.values(), ({ sourceTrackId, busId }) => ({ sourceTrackId, busId })),
+        listLiveSidechainEdges: () => sidechains.listConnections(),
+        getToasterPadBinding: (trackId) => {
+            const route = toasterPads.routes.get(trackId);
+            return route ? { toasterParentTrackId: route.toasterParentTrackId, padIndex: route.padIndex } : undefined;
+        },
     };
 
     /**

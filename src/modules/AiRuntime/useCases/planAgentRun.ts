@@ -412,11 +412,8 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
         return { status: 'rejected', reason: "The brief needs one command within this run's maxCommands budget." };
     }
     const capabilities = deriveCapabilities(input, settledControls);
-    const goals = metricGoalStateCodec(input.metricGoalState);
-    const blockedMetricProposal =
-        input.requiresConfirmation &&
-        goals !== null &&
-        goals.authorities.some((authority) => authority.kind !== 'literal' && authority.goals.length > 0);
+    const allowsUnmeasuredConfirmationProposal =
+        input.requiresConfirmation && input.initialBaselineRefusal === undefined;
     if (
         capabilities.some(
             (capability) =>
@@ -429,7 +426,7 @@ export function planAgentRun(input: PlanAgentRunInput): PlanAgentRunResult {
                             (capability.id === 'budget:maxRenderJobs' || capability.id === 'budget:localAnalysis')))
                 ) &&
                 !(
-                    blockedMetricProposal &&
+                    allowsUnmeasuredConfirmationProposal &&
                     capability.source === 'application-tool-catalog' &&
                     capability.id === ANALYSIS_MEASURE_TOOL_NAME
                 )

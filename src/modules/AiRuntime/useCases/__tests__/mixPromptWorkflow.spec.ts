@@ -57,8 +57,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema } from './answerWireFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -218,22 +216,6 @@ function getHostedRequestBody(): string {
     return body;
 }
 
-function assertAdvertisedToolSchema(
-    schema: ReturnType<typeof advertisedAnswerSchema>
-): asserts schema is ReturnType<typeof advertisedAnswerSchema> &
-    import('../../models/ToolDefinitions').ToolSchema['function'] {
-    const parameters = schema.parameters;
-    if (
-        parameters.type !== 'object' ||
-        !isRecord(parameters.properties) ||
-        !Array.isArray(parameters.required) ||
-        !parameters.required.every((entry: unknown) => typeof entry === 'string') ||
-        (parameters.additionalProperties !== undefined && typeof parameters.additionalProperties !== 'boolean')
-    ) {
-        throw new TypeError('Expected the actual advertised object tool schema.');
-    }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -333,7 +315,7 @@ function assertDiscoveredCommandSchemas(receipts: readonly unknown[], names: rea
     if (
         !isRecord(discovery) ||
         discovery.status !== 'success' ||
-        discovery.turn !== 2 ||
+        discovery.turn !== 1 ||
         !isRecord(discovery.data) ||
         discovery.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discovery.data.schemaVersion !== 1 ||
@@ -381,14 +363,10 @@ function setProviderPlan(
 ): void {
     const names = [...new Set(plan.map((call) => call.name))];
     let webLlmTurn = 0;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage) => {
-        const phase = webLlmTurn % 3;
+    runtimeMocks.generateWebLlmCompletion.mockImplementation((_systemPrompt, userMessage) => {
+        const phase = webLlmTurn % 2;
         webLlmTurn += 1;
-        // The exact mixer controls are literal; every correction still enters through live intake.
         if (phase === 0) {
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt)));
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 JSON.stringify([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );
@@ -401,28 +379,9 @@ function setProviderPlan(
         if (typeof init?.body !== 'string') {
             throw new TypeError('Expected hosted provider request body');
         }
-        const phase = hostedTurn % 3;
+        const phase = hostedTurn % 2;
         hostedTurn += 1;
-        const request: unknown = JSON.parse(init.body);
-        const userMessage =
-            isRecord(request) && Array.isArray(request.messages)
-                ? request.messages.find(
-                      (message) => isRecord(message) && message.role === 'user' && typeof message.content === 'string'
-                  )
-                : undefined;
-        if (!isRecord(userMessage) || typeof userMessage.content !== 'string') {
-            throw new TypeError('Expected hosted provider user message');
-        }
         if (phase === 0) {
-            const schema = advertisedAnswerSchema(request);
-            assertAdvertisedToolSchema(schema);
-            return Promise.resolve(
-                toolCallsResponse(
-                    literalMetricIntakeTurn(userMessage.content, [{ type: 'function', function: schema }])
-                )
-            );
-        }
-        if (phase === 1) {
             return Promise.resolve(
                 toolCallsResponse([{ name: 'agent.catalog.discover', arguments: { category: 'command', names } }])
             );

@@ -885,12 +885,12 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps the plain-text Crust channel labels readable on their raised surface', () => {
-        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">([LR])<\/span>/gu), (match) => ({
+    it('keeps the plain-text Crust peak label readable on its raised surface', () => {
+        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">(Peak)<\/span>/gu), (match) => ({
             className: match[1] ?? '',
             label: match[2],
         }));
-        expect(labels.map(({ label }) => label)).toEqual(['L', 'R']);
+        expect(labels.map(({ label }) => label)).toEqual(['Peak']);
 
         for (const { className } of labels) {
             expect(className).toContain('text-muted-foreground');

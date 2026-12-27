@@ -377,6 +377,7 @@ const notesProjectionByActionType: {
     importMidiFile: noNotesProjection,
     normalizeClip: noNotesProjection,
     relinkClipAudioSources: noNotesProjection,
+    setClipDenoiseAudio: noNotesProjection,
     reverseClip: noNotesProjection,
     restoreReversedClip: noNotesProjection,
     glueClips: noNotesProjection,

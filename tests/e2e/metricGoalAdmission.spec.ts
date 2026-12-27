@@ -1,111 +1,11 @@
 import { type Page } from '@playwright/test';
 
-import { advertisedAnswerCandidateId } from '../../src/modules/AiRuntime/useCases/__tests__/answerWireFixture';
-
 import { admitLoopbackProvider } from './admitLoopbackProvider';
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { startScriptedToolProvider, type ScriptedToolRequest } from './scriptedToolProvider';
+import { startScriptedToolProvider } from './scriptedToolProvider';
 
 const PROMPT = 'Match Drums loudness to Bass over Chorus';
-
-function record(value: unknown): Record<string, unknown> {
-    if (!isRecord(value)) {
-        throw new TypeError('Expected a published planning object.');
-    }
-    return value;
-}
-function isRecord(value: unknown): value is Record<string, unknown> {
-    return !(value === null || typeof value !== 'object' || Array.isArray(value));
-}
-function array(value: unknown): unknown[] {
-    if (!Array.isArray(value)) {
-        throw new TypeError('Expected a published planning array.');
-    }
-    return value;
-}
-function text(value: unknown): string {
-    if (typeof value !== 'string') {
-        throw new TypeError('Expected an actual published candidate ID.');
-    }
-    return value;
-}
-
-/** Select only IDs and semantics in the genuine hosted schema and complete shared view. */
-function comparisonIntake(request: ScriptedToolRequest, drumsId: string, bassId: string) {
-    const tool = request.tools.find((candidate) => candidate.function.name === 'selectCreativeInterpretation');
-    if (tool === undefined) {
-        throw new Error('Missing the actual joint intake tool.');
-    }
-    const properties = tool.function.parameters.properties;
-    const view = record(JSON.parse((tool.function.description ?? '').split('View: ').at(-1) ?? 'null'));
-    const targets = array(view.targets).map(array);
-    const targetIds = array(record(record(properties.targetCandidateIds).items).enum).map(text);
-    const dimensionIds = array(record(record(properties.editDimensionCandidateIds).items).enum).map(text);
-    const dimensions = array(view.dimensions).map(text);
-    const targetIndex = targets.findIndex((row) => row[1] === 'track' && row[4] === 'Drums');
-    const dimensionIndex = dimensions.indexOf('processing');
-    const metric = array(record(properties.metricIntent).anyOf)
-        .map(record)
-        .find((branch) => branch.properties !== undefined);
-    if (targetIndex < 0 || dimensionIndex < 0 || metric === undefined) {
-        throw new Error('The actual catalog did not admit the requested bounded comparison.');
-    }
-    const objectiveProperties = record(record(record(record(metric.properties).objectives).items).properties);
-    const objectiveIds = array(record(objectiveProperties.objectiveId).enum).map(text);
-    const expectations = array(view.metricExpectations).map(array);
-    const policies = array(view.metricPolicies).map(text);
-    const policyIndex = policies.indexOf('integrated-loudness-match-v1');
-    const objectiveIndex = array(view.metricObjectives)
-        .map(array)
-        .findIndex((row) =>
-            array(row[6]).some((reference) => {
-                if (typeof reference !== 'number' || !Number.isSafeInteger(reference)) {
-                    throw new TypeError('Expected a published metric expectation index.');
-                }
-                const expectation = reference < 0 ? undefined : expectations.at(reference);
-                if (expectation === undefined) {
-                    return false;
-                }
-                return (
-                    policyIndex >= 0 &&
-                    expectation[5] === policyIndex &&
-                    expectation[2] === 'match-current' &&
-                    expectation[4] === 0.1
-                );
-            })
-        );
-    const objectiveId = objectiveIndex < 0 ? undefined : objectiveIds.at(objectiveIndex);
-    if (objectiveIndex < 0 || objectiveId === undefined) {
-        throw new Error('Missing the actual published loudness-match policy objective.');
-    }
-    return {
-        id: 'metric-intake',
-        name: tool.function.name,
-        arguments: {
-            catalogId: text(record(properties.catalogId).const),
-            modeId: 'edit',
-            uncertainty: 'none',
-            targetCandidateIds: [text(targetIds[targetIndex])],
-            editDimensionCandidateIds: [text(dimensionIds[dimensionIndex])],
-            constraintCandidateIds: [],
-            creationSlotIds: [],
-            answer: null,
-            metricIntent: {
-                kind: 'comparative',
-                uncertainty: 'none',
-                objectives: [
-                    {
-                        objectiveId,
-                        scopeCandidateId: advertisedAnswerCandidateId(request, drumsId),
-                        referenceScopeCandidateId: advertisedAnswerCandidateId(request, bassId),
-                        rangeCandidateId: advertisedAnswerCandidateId(request, 'Chorus', 'ranges'),
-                    },
-                ],
-            },
-        },
-    };
-}
 
 async function projectTruth(page: Page) {
     return page.evaluate(async () => {
@@ -189,33 +89,8 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
             crdt.settlePendingProjectWritesAndCaptureRevision();
             return { drumsId, bassId, deviceId, sectionId };
         });
-        const provider = await startScriptedToolProvider((request, turn) => {
-            expect(JSON.stringify(request)).not.toContain(subjects.sectionId);
-            if (turn === 0) {
-                return [comparisonIntake(request, subjects.drumsId, subjects.bassId)];
-            }
-            if (turn === 1) {
-                return [
-                    {
-                        id: 'metric-discovery',
-                        name: 'agent_catalog_discover',
-                        arguments: { category: 'command', names: ['setDeviceParameter'] },
-                    },
-                ];
-            }
-            if (turn === 3) {
-                // The held proposal's single-measurement step offers the measurement tool alone. A
-                // live master read witnesses the step without proving the unapplied preview.
-                expect(request.tools.map((tool) => tool.function.name)).toEqual(['analysis_measure']);
-                return [
-                    {
-                        id: 'metric-step-measurement',
-                        name: 'analysis_measure',
-                        arguments: { scope: { kind: 'master' }, range: { startBeat: 0, endBeat: 4 } },
-                    },
-                ];
-            }
-            expect(turn).toBe(2);
+        const provider = await startScriptedToolProvider((_request, turn) => {
+            expect(turn).toBe(0);
             return [
                 {
                     id: 'metric-proposal',
@@ -231,6 +106,17 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
                                 },
                             },
                         ],
+                        constraints: {
+                            constraints: [
+                                {
+                                    id: 'preserve-bass-tightness',
+                                    clause: 'Keep Drums punchy',
+                                    scope: { kind: 'tracks', trackIds: [subjects.drumsId] },
+                                    source: 'explicit',
+                                },
+                            ],
+                            unsupported: [],
+                        },
                         plan: {
                             semantic: { classification: 'complex', uncertainty: [] },
                             objective: PROMPT,
@@ -279,10 +165,7 @@ for (const entry of ['chat', 'prompt-bar'] as const) {
             await expect(confirm).toBeDisabled();
             await expect(page.getByText('Objective verification: blocked', { exact: true })).toBeVisible();
             expect(provider.failures).toEqual([]);
-            expect(provider.requests).toHaveLength(4);
-            expect(JSON.parse(provider.completionRequests[3] ?? 'null') as unknown).toMatchObject({
-                tool_choice: 'required',
-            });
+            expect(provider.requests).toHaveLength(1);
             expect(await projectTruth(page)).toEqual(before);
             await expect(repreview).toBeEnabled();
             await repreview.click();

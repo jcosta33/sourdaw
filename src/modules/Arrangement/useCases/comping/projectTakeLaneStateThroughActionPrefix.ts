@@ -331,6 +331,7 @@ const projectTakeLaneActionByActionType: {
     importMidiFile: keepLanes,
     normalizeClip: keepLanes,
     reverseClip: keepLanes,
+    setClipDenoiseAudio: keepLanes,
     restoreReversedClip: keepLanes,
     relinkClipAudioSources: keepLanes,
     glueClips: keepLanes,

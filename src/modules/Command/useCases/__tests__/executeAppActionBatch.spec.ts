@@ -1193,6 +1193,44 @@ describe('executeAppActionBatch', () => {
     });
 
     it.each([
+        {
+            label: 'project handler',
+            handler: createHandler<SetEditingToolAction>({
+                execute: () => ({ status: 'conflict', reason: 'Already shown', reported: true }),
+                requiresAbortCompensation: false,
+                describe: () => ({
+                    label: 'Set editing tool',
+                    inverseAction: { type: 'setEditingTool', payload: { tool: 'select' } },
+                }),
+            }),
+            expectedReason: 'Action conflicts with current project state: setEditingTool: Already shown',
+        },
+        {
+            label: 'runtime handler',
+            handler: createHandler<SetEditingToolAction>({
+                executionKind: 'runtime',
+                undoable: false,
+                execute: () => ({ status: 'conflict', reason: 'Already shown', reported: true }),
+            }),
+            expectedReason: 'Action conflicts with current project state: setEditingTool',
+        },
+    ])(
+        'propagates reported: true from a $label conflict into the conflicted batch result',
+        async ({ handler, expectedReason }) => {
+            registerHandlerMap({ setEditingTool: handler });
+
+            const result = await executeAppActionBatch([{ type: 'setEditingTool', payload: { tool: 'marquee' } }]);
+
+            expect(result).toEqual({
+                status: 'conflicted',
+                reason: expectedReason,
+                actions: [],
+                reported: true,
+            });
+        }
+    );
+
+    it.each([
         [
             'synchronous',
             () => {

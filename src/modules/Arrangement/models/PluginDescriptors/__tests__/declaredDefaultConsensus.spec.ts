@@ -799,7 +799,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
                 file: 'src/modules/Proof/models/ProofPatch.ts',
                 exportName: 'DEFAULT_PATCH',
                 shape: 'object',
-                resolved: 3,
+                resolved: 4,
                 unresolved: [],
             },
         ],
@@ -808,7 +808,7 @@ const DEFAULT_SOURCES: Record<NativeDspDeviceType, DeviceDefaults> = {
             "Proof's twenty-four reset literals bind either through " +
             "`onPatchChange({ key: 'limCeiling', value })` — an object property, not a positional argument — " +
             "or through `updateBand(i, 'threshold', value)`, where the id is second and the first argument is a " +
-            'band index. Only three of the twenty-four are descriptor parameters in any case; the rest are ' +
+            'band index. Only four of the twenty-four are descriptor parameters in any case; the rest are ' +
             'per-band EQ and dynamics controls the descriptor does not advertise.',
     },
     'dutch-oven': {

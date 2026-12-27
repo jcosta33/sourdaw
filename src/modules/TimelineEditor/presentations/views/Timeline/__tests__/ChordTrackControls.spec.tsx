@@ -16,6 +16,7 @@ const controls = (
         eventCount={eventCount}
         pending={false}
         showAddMenu={showAddMenu}
+        useFlats={false}
         addRef={createRef<HTMLDivElement>()}
         pickerOpenerRef={createRef<HTMLElement>()}
         onToggleEnabled={onToggleEnabled}

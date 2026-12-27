@@ -231,6 +231,7 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     importMidiFile: noHandlerMintedIds,
     normalizeClip: noHandlerMintedIds,
     relinkClipAudioSources: noHandlerMintedIds,
+    setClipDenoiseAudio: noHandlerMintedIds,
     reverseClip: noHandlerMintedIds,
     restoreReversedClip: noHandlerMintedIds,
     glueClips: (argumentsValue) => [

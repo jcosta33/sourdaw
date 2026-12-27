@@ -52,31 +52,26 @@ function contrast(first: number, second: number): number {
 }
 
 /**
- * Which pixels the glyph is painted on, with those directly beside them: where a capture with it differs
- * from one without it.
+ * Which pixels the glyph is painted on: where a capture with it differs from one without it. A lamp line
+ * beside a small glyph is not text ground.
  */
-function groundUnderGlyph(painted: number[], hidden: number[], width: number): number[] {
-    const beside = new Set<number>();
+function groundUnderGlyph(painted: number[], hidden: number[]): number[] {
+    const ground: number[] = [];
     for (let pixel = 0; pixel < hidden.length / 4; pixel += 1) {
         const difference = [0, 1, 2].reduce(
             (sum, channel) => sum + Math.abs(painted[pixel * 4 + channel] - hidden[pixel * 4 + channel]),
             0
         );
-        if (difference <= 24) {
-            continue;
-        }
-        for (const row of [-width, 0, width]) {
-            for (const column of [-1, 0, 1]) {
-                beside.add(pixel + row + column);
-            }
+        if (difference > 24) {
+            ground.push(pixel);
         }
     }
-    return Array.from(beside).filter((pixel) => pixel >= 0 && pixel < hidden.length / 4);
+    return ground;
 }
 
 /**
  * The lowest contrast of the label's colour against what is painted under it: under its whole box, or only
- * under and beside its glyph, for a key that draws its lamp in the same box. A glyph that cannot be told
+ * under its glyph, for a key that draws its lamp in the same box. A glyph that cannot be told
  * from its ground counts as 1.
  */
 async function minimumTextContrast(label: Locator, over: 'box' | 'glyph' = 'box'): Promise<number> {
@@ -85,10 +80,10 @@ async function minimumTextContrast(label: Locator, over: 'box' | 'glyph' = 'box'
     const painted = await label.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP });
     // Remove just the glyph so the capture retains the painted surface underneath it.
     const screenshot = await label.screenshot({ animations: 'disabled', style: HIDE_TOOLTIP + HIDE_GLYPH_PAINT });
-    const { pixels, foreground, width } = await readScreenshot(label, screenshot, fillColor);
+    const { pixels, foreground } = await readScreenshot(label, screenshot, fillColor);
     let ground = Array.from({ length: pixels.length / 4 }, (_, pixel) => pixel);
     if (over === 'glyph') {
-        ground = groundUnderGlyph((await readScreenshot(label, painted)).pixels, pixels, width);
+        ground = groundUnderGlyph((await readScreenshot(label, painted)).pixels, pixels);
         if (ground.length === 0) {
             return 1;
         }

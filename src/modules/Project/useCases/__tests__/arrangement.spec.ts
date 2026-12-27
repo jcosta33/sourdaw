@@ -4,6 +4,8 @@ import { Container } from '#/infra/di/Container';
 import { stopPlayback } from '#/modules/Transport/useCases';
 
 import { arrangementStore, defaultArrangementStoreState } from '../../stores/arrangementStore';
+import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
+import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { switchArrangement } from '../arrangement/switchArrangement';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
@@ -69,6 +71,13 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
         stopTrackInputMonitoring: vi.fn(),
 
         startFaustNote: vi.fn(),
@@ -240,6 +249,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         observeRecordingPassEntry: vi.fn(),
         prepareRecoveredRecording: vi.fn(),
         discardRecording: vi.fn(),
+        placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
         stageRecordingTake: vi.fn(),
         applySoloLogic: vi.fn(),
         clampDeviceParameterValue: vi.fn(),
@@ -259,6 +269,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         resolveClipsWithComping: vi.fn(),
         restoreArrangementMetadataSnapshot: actual.restoreArrangementMetadataSnapshot,
         restoreTrackSnapshot: actual.restoreTrackSnapshot,
+        runtimeGraphTopology: actual.runtimeGraphTopology,
         startRecording: vi.fn(),
         stopRecording: vi.fn(),
         updateClip: vi.fn(),
@@ -280,6 +291,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         captureAutomationRecordingRollback: vi.fn(),
         clipAutomationMoveStateMatches: vi.fn(),
         cloneClipAutomationLanes: vi.fn(),
+        cloneTrackAutomationLanes: vi.fn(() => []),
         duplicateClipAutomation: vi.fn(),
         duplicateClipAutomationBatch: vi.fn(),
         getAutomationLanes: vi.fn(),
@@ -391,6 +403,8 @@ vi.mock('#/modules/MIDI/useCases', async () => {
 
 describe('switchArrangement', () => {
     beforeEach(() => {
+        projectStore.set({ ...structuredClone(defaultProjectStoreState), initialized: true, loading: false });
+        projectLoadFailureStore.set(null);
         Container.clear();
         vi.clearAllMocks();
         setProjectIdentityTransitionDependencies({ leaveCollaborationSession: () => Promise.resolve() });
