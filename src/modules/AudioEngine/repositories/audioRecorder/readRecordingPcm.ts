@@ -118,22 +118,23 @@ async function readBacking(
     if (dataOffset === null || prefixFrames === 0) {
         return null;
     }
-    return readPcmWindows(
+    return readPcmWindows({
         file,
         dataOffset,
-        { sampleRate, channelCount, prefixFrames, frameBytes },
+        format: { sampleRate, channelCount, prefixFrames, frameBytes },
         context,
-        ownsSession
-    );
+        ownsSession,
+    });
 }
 
-async function readPcmWindows(
-    file: File,
-    dataOffset: number,
-    format: { sampleRate: number; channelCount: 1 | 2; prefixFrames: number; frameBytes: number },
-    context: AudioContext,
-    ownsSession: () => boolean
-): Promise<AudioBuffer | null> {
+async function readPcmWindows(input: {
+    file: File;
+    dataOffset: number;
+    format: { sampleRate: number; channelCount: 1 | 2; prefixFrames: number; frameBytes: number };
+    context: AudioContext;
+    ownsSession: () => boolean;
+}): Promise<AudioBuffer | null> {
+    const { file, dataOffset, format, context, ownsSession } = input;
     const { sampleRate, channelCount, prefixFrames, frameBytes } = format;
     const buffer = context.createBuffer(channelCount, prefixFrames, sampleRate);
     const windowFrames = STOP_PCM_READ_BYTES / frameBytes;
@@ -184,13 +185,14 @@ async function readChunkBounds(reader: HeaderReader, cursor: number, fileSize: n
     return { id, size, bodyStart, nextCursor };
 }
 
-async function readFmtChunkBody(
-    reader: HeaderReader,
-    hasFmt: boolean,
-    size: number,
-    bodyStart: number,
-    expected: ExpectedWavFormat
-): Promise<{ size: number } | null> {
+async function readFmtChunkBody(input: {
+    reader: HeaderReader;
+    hasFmt: boolean;
+    size: number;
+    bodyStart: number;
+    expected: ExpectedWavFormat;
+}): Promise<{ size: number } | null> {
+    const { reader, hasFmt, size, bodyStart, expected } = input;
     if (hasFmt) {
         throw new Error('Finalized recording WAV contains duplicate fmt chunks');
     }
@@ -248,7 +250,13 @@ async function locateDataChunk(
             return null;
         }
         if (chunk.id === TAG_FMT) {
-            fmt = await readFmtChunkBody(reader, fmt !== null, chunk.size, chunk.bodyStart, expected);
+            fmt = await readFmtChunkBody({
+                reader,
+                hasFmt: fmt !== null,
+                size: chunk.size,
+                bodyStart: chunk.bodyStart,
+                expected,
+            });
             if (fmt === null) {
                 return null;
             }
