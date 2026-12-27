@@ -223,7 +223,7 @@ for (const recipe of [
             const confirm = page.getByRole('button', { name: 'Confirm pending actions', exact: true });
             await expect(confirm).toBeVisible({ timeout: 45000 });
             expect(provider.failures).toEqual([]);
-            expect(provider.requests).toHaveLength(5);
+            expect(provider.requests).toHaveLength(4);
             const proposed = await sourceState(page);
             expect(proposed.document).toBe(before.document);
             expect(proposed.revision).toBe(before.revision);

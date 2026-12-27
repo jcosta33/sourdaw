@@ -406,10 +406,10 @@ test('drives a whole-project vibe run through brief, per-batch audition, skip an
         expect(await deviceTypes(page, 'Master')).toEqual([]);
 
         expect(provider.failures).toEqual([]);
-        expect(route.brief).toEqual({ intake: 1, compile: 1, propose: 1 });
+        expect(route.brief).toEqual({ compile: 1, propose: 1 });
         // The skipped batch is grounded, and so asks for its values, before its card is shown.
         expect(route.valueRequests).toHaveLength(4);
-        expect(provider.requests).toHaveLength(7);
+        expect(provider.requests).toHaveLength(6);
     } finally {
         const terminal = await page.evaluate(async () => {
             const stores: typeof import('../../src/modules/AiRuntime/stores') =
