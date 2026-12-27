@@ -2183,6 +2183,14 @@ const HOSTED_BODY_COVERAGE: Readonly<Record<string, CoverageRow>> = {
         kind: 'forwards',
         via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
     },
+    [`${AI}/presentations/views/chatPanel/ChatMessageActions.tsx`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/vibeRun/chooseVibeBatchValues.ts`],
+    },
+    [`${AI}/presentations/views/chatPanel/useChatPanelController.ts`]: {
+        kind: 'forwards',
+        via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
+    },
     [`${AI}/presentations/views/AgentRunDecisionPanel.tsx`]: {
         kind: 'forwards',
         via: [`${USE_CASES}/agentRequestOrchestration/orchestratePromptChatRequest.ts`],
