@@ -89,7 +89,7 @@ export const ProofDynSection = ({
 
             {/* Crossover frequencies */}
             <Row wrap gap={2} className="px-1">
-                <span className="text-[7px] text-muted-foreground">Crossovers:</span>
+                <span className="text-xs text-muted-foreground">Crossovers:</span>
                 {patch.dynCrossoverFreqs.map((freq, i) => {
                     const crossoverKey = CROSSOVER_KEYS[i]!;
                     const previous = patch.dynCrossoverFreqs[i - 1];
@@ -113,8 +113,8 @@ export const ProofDynSection = ({
                                 size="sm"
                                 tone="cyan"
                             />
-                            <span className="text-[6px] text-muted-foreground font-mono">
-                                {freq >= 1000 ? `${(freq / 1000).toFixed(1)}k` : `${freq.toFixed(0)}`}
+                            <span className="text-xs text-muted-foreground font-mono">
+                                {freq.toFixed(1).replace(/\.0$/u, '')} Hz
                             </span>
                         </Row>
                     );
@@ -122,19 +122,21 @@ export const ProofDynSection = ({
             </Row>
 
             {/* Per-band controls */}
-            <div className={`flex flex-wrap gap-1 ${patch.dynBypassed ? 'opacity-30' : ''}`}>
+            <div className="flex flex-wrap gap-2">
                 {BAND_LABELS.map((label, i) => {
                     const band = patch.dynBands[i]!;
                     const gr = dynGr[i] ?? 0;
                     return (
                         <Stack
+                            role="group"
+                            aria-label={`Dynamics ${label} band`}
                             align="center"
                             grow
                             gap={0.5}
-                            className="px-1 py-1 rounded bg-surface-base/50"
+                            className="min-w-36 px-2 py-2 rounded bg-surface-base/50"
                             key={label}
                         >
-                            <span className="text-[7px] font-bold uppercase" style={{ color: BAND_COLORS[i] }}>
+                            <span className="text-xs font-bold uppercase" style={{ color: BAND_COLORS[i] }}>
                                 {label}
                             </span>
 
@@ -148,67 +150,88 @@ export const ProofDynSection = ({
                                     }}
                                 />
                             </div>
-                            <span className="text-[6px] text-muted-foreground font-mono">{gr.toFixed(1)} dB</span>
+                            <span className="text-xs text-muted-foreground font-mono">GR {gr.toFixed(1)} dB</span>
 
-                            <RotaryKnob
-                                value={band.threshold}
-                                aria-label={`Dynamics ${label} threshold`}
-                                onChange={(value, isTransient) => updateBand(i, 'threshold', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={-60}
-                                max={0}
-                                step={0.5}
-                                defaultValue={-20}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Thr</span>
-
-                            <RotaryKnob
-                                value={band.ratio}
-                                aria-label={`Dynamics ${label} ratio`}
-                                onChange={(value, isTransient) => updateBand(i, 'ratio', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={1}
-                                max={20}
-                                step={0.5}
-                                defaultValue={2}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Ratio</span>
-
-                            <RotaryKnob
-                                value={band.attack}
-                                aria-label={`Dynamics ${label} attack`}
-                                onChange={(value, isTransient) => updateBand(i, 'attack', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={1}
-                                max={200}
-                                step={1}
-                                defaultValue={10}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Atk</span>
-
-                            <RotaryKnob
-                                value={band.release}
-                                aria-label={`Dynamics ${label} release`}
-                                onChange={(value, isTransient) => updateBand(i, 'release', value, isTransient)}
-                                gestureOwner={gestureOwner}
-                                gestureAuthority={gestureAuthority}
-                                min={10}
-                                max={2000}
-                                step={1}
-                                defaultValue={100}
-                                size="sm"
-                                tone="cyan"
-                            />
-                            <span className="text-[6px] text-muted-foreground">Rel</span>
+                            <div className="grid grid-cols-2 gap-2">
+                                <div className="flex flex-col items-center">
+                                    <RotaryKnob
+                                        value={band.threshold}
+                                        aria-label={`Dynamics ${label} threshold`}
+                                        onChange={(value, isTransient) =>
+                                            updateBand(i, 'threshold', value, isTransient)
+                                        }
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={-60}
+                                        max={0}
+                                        step={0.5}
+                                        defaultValue={-20}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Thr</span>
+                                    <span className="text-xs font-mono">
+                                        {band.threshold.toFixed(2).replace(/0$/u, '')} dB
+                                    </span>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    <RotaryKnob
+                                        value={band.ratio}
+                                        aria-label={`Dynamics ${label} ratio`}
+                                        onChange={(value, isTransient) => updateBand(i, 'ratio', value, isTransient)}
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={1}
+                                        max={20}
+                                        step={0.5}
+                                        defaultValue={2}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Ratio</span>
+                                    <span className="text-xs font-mono">
+                                        {band.ratio.toFixed(2).replace(/0$/u, '')}:1
+                                    </span>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    <RotaryKnob
+                                        value={band.attack}
+                                        aria-label={`Dynamics ${label} attack`}
+                                        onChange={(value, isTransient) => updateBand(i, 'attack', value, isTransient)}
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={1}
+                                        max={200}
+                                        step={1}
+                                        defaultValue={10}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Atk</span>
+                                    <span className="text-xs font-mono">
+                                        {band.attack.toFixed(1).replace(/\.0$/u, '')} ms
+                                    </span>
+                                </div>
+                                <div className="flex flex-col items-center">
+                                    <RotaryKnob
+                                        value={band.release}
+                                        aria-label={`Dynamics ${label} release`}
+                                        onChange={(value, isTransient) => updateBand(i, 'release', value, isTransient)}
+                                        gestureOwner={gestureOwner}
+                                        gestureAuthority={gestureAuthority}
+                                        min={10}
+                                        max={2000}
+                                        step={1}
+                                        defaultValue={100}
+                                        size="sm"
+                                        tone="cyan"
+                                    />
+                                    <span className="text-xs text-muted-foreground">Rel</span>
+                                    <span className="text-xs font-mono">
+                                        {band.release.toFixed(1).replace(/\.0$/u, '')} ms
+                                    </span>
+                                </div>
+                            </div>
                         </Stack>
                     );
                 })}
