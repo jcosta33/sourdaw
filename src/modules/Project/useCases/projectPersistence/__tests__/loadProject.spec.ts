@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtProject,
     loadCrdtProject,
@@ -8,7 +9,9 @@ import {
     projectCrdtToStores,
     startCrdtAutoSave,
 } from '#/modules/CrdtDocument/useCases';
+import { confirmUser } from '#/utils/Notification/confirmUser';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore, type ProjectStoreState } from '../../../stores/projectStore';
 import { projectLoadEpoch, runProjectLoadTransaction } from '../helpers/runProjectLoadTransaction';
@@ -259,6 +262,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 vi.mock('../saveProject/saveProject', () => ({
     saveProject: mocks.saveProject,
 }));
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: vi.fn() }));
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
 }));
@@ -266,6 +270,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 describe('loadProject', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        branchStore.set(branchListFixture());
         projectLoadFailureStore.set(null);
         unsavedClosedTakes.acknowledgeAll();
         mocks.isTransportIdle.mockReturnValue(true);
@@ -448,6 +453,36 @@ describe('loadProject', () => {
         expect(mocks.projectStoreSet.mock.invocationCallOrder[loadingCall]!).toBeLessThan(
             mocks.resetModuleStores.mock.invocationCallOrder[0]!
         );
+    });
+
+    it.each([
+        { load: 'the start-up folder load', explicit: false, asked: 0 },
+        { load: 'a folder the user chose', explicit: true, asked: 1 },
+    ])('asks $asked times about other branches for $load', async ({ explicit, asked }) => {
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(confirmUser).mockResolvedValue(true);
+        const finalize = vi.fn(() => Promise.resolve('finalized' as const));
+        const directory = {
+            projectId: CANONICAL_PROJECT_ID,
+            projectName: 'Directory project',
+            createdAt: 1,
+            decodedAudioBuffers: {},
+            frozenAudioBuffers: {},
+            media: new Map<string, Uint8Array>(),
+            commitDocument: vi.fn((input?: { onAuthorityReplaced?: () => void }) => {
+                input?.onAuthorityReplaced?.();
+                return Promise.resolve({ status: 'replaced' as const, finalize });
+            }),
+        };
+
+        // An activated transaction that does not yield keeps explicit authority for
+        // the rest of this module's life, which would stand later boot loads down.
+        const transaction = runProjectLoadTransaction({ yieldToInFlight: true });
+
+        await expect(loadProject({ directory, transaction, explicit })).resolves.toBe(true);
+
+        expect(confirmUser).toHaveBeenCalledTimes(asked);
+        expect(directory.commitDocument).toHaveBeenCalledOnce();
     });
 
     it('publishes an explicit CRDT-load transition before tearing down module stores', async () => {
