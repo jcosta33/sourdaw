@@ -13,6 +13,8 @@ import { getBarAtBeat, getTimeSignatureAtBeat, type TimeSignatureChange } from '
 import { getTimeSignatureChanges } from '../../useCases/timeSignatureChanges/getTimeSignatureChanges';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isValidTimeSignature } from './projectTransportSettingThroughPriorBatchActions';
+
 type AddAction = Extract<AppAction, { type: 'addTimeSignatureChange' }>;
 type RemoveAction = Extract<AppAction, { type: 'removeTimeSignatureChange' }>;
 
@@ -33,6 +35,15 @@ function projectThroughAction(
     }
     if (action.type === 'restoreTimeSignatureChanges') {
         return action.payload.replacement;
+    }
+    if (action.type === 'setTimeSignature') {
+        if (!isValidTimeSignature(action.payload.numerator, action.payload.denominator)) {
+            return changes;
+        }
+        if (findTimeSignatureChangeAt(changes, 0) === undefined) {
+            return changes;
+        }
+        return addTimeSignatureChangeTo(changes, 0, action.payload.numerator, action.payload.denominator);
     }
     return changes;
 }

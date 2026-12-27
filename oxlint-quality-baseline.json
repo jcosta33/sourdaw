@@ -14814,11 +14814,6 @@
             "count": 6
         }
     },
-    "src/modules/Transport/useCases/__tests__/setTimeSignature.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
-        }
-    },
     "src/modules/Transport/useCases/createMusicalPositionProjector.ts": {
         "eslint/complexity": {
             "count": 1

@@ -9,7 +9,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import { clearUndoHistory, executeAppAction, redo, undo } from '#/modules/Command/useCases';
+import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -249,5 +249,69 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
         expect(meterAt(0)).toEqual({ numerator: 3, denominator: 4 });
         expect(readPersistedChanges()).toEqual(overrideChanges);
         expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('refuses a grouped add at beat 8 once the earlier setTimeSignature makes it mid-bar', async () => {
+        seedProject(4, 4, NEBULA_DRIFT_CHANGES);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
+                { type: 'addTimeSignatureChange', payload: { beat: 8, numerator: 6, denominator: 8 } },
+            ],
+            { groupId: 'grouped-meter-add-mid-bar' }
+        );
+
+        expect(result.status).toBe('conflicted');
+        if (result.status !== 'conflicted') {
+            throw new Error('Expected the grouped add to conflict');
+        }
+        expect(result.reason).toContain('Beat 8 is not the start of a bar');
+
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+        expect(readPersistedChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+    });
+
+    it('commits a grouped setTimeSignature and add from the projected prefix map, and undo/redo replays it exactly', async () => {
+        const groupedChanges: readonly TimeSignatureChange[] = [
+            { id: 'ts-0', beat: 0, numerator: 3, denominator: 4 },
+            { id: 'ts-12', beat: 12, numerator: 6, denominator: 8 },
+            { id: 'ts-148', beat: 148, numerator: 6, denominator: 8 },
+            { id: 'ts-160', beat: 160, numerator: 4, denominator: 4 },
+        ];
+        seedProject(4, 4, NEBULA_DRIFT_CHANGES);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } },
+                { type: 'addTimeSignatureChange', payload: { beat: 12, numerator: 6, denominator: 8 } },
+            ],
+            { groupId: 'grouped-meter-add-bar-line' }
+        );
+
+        expect(result.status).toBe('committed');
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(groupedChanges);
+        expect(meterAt(0)).toEqual({ numerator: 3, denominator: 4 });
+        expect(meterAt(12)).toEqual({ numerator: 6, denominator: 8 });
+        expect(meterAt(148)).toEqual({ numerator: 6, denominator: 8 });
+        expect(meterAt(160)).toEqual({ numerator: 4, denominator: 4 });
+        expect(readPersistedChanges()).toEqual(groupedChanges);
+
+        await undo();
+
+        expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
+        expect(liveChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+        expect(meterAt(0)).toEqual({ numerator: 4, denominator: 4 });
+        expect(readPersistedChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+
+        await redo();
+
+        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
+        expect(liveChanges()).toEqual(groupedChanges);
+        expect(meterAt(12)).toEqual({ numerator: 6, denominator: 8 });
+        expect(readPersistedChanges()).toEqual(groupedChanges);
     });
 });
