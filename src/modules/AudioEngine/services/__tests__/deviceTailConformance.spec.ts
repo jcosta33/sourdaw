@@ -201,6 +201,14 @@ const OFF_GRAPH_TAIL_ATTESTATION: Record<string, { file: string; consumes: strin
         file: 'src/modules/PluginHost/useCases/faustEngine/dsp/supersaw-unison.dsp',
         consumes: 'hslider("release"',
     },
+    'faust-minimoog-lead': {
+        file: 'src/modules/PluginHost/useCases/faustEngine/dsp/minimoog-lead.dsp',
+        consumes: 'hslider("release"',
+    },
+    'faust-morphing-synth': {
+        file: 'src/modules/Synth/useCases/dsp/morphing-synth.dsp',
+        consumes: 'hslider("release"',
+    },
     // `ampRelease` on the descriptor reaches the engine as snake_case.
     fermenter: { file: 'crates/daw-dsp/src/fermenter/layer.rs', consumes: '"amp_release"' },
     'builtin-crumbs': { file: 'crates/daw-dsp/src/crumbs/engine/params.rs', consumes: 'CrumbsParam::Release' },
