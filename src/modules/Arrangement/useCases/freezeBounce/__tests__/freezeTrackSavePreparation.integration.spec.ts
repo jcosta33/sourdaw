@@ -380,12 +380,15 @@ describe('a save whose preparation overlaps a freeze that is reporting progress'
             const saving = saveProject();
             await held.requested;
             reportProgress?.(0.5);
+            const retry = holdNextNativePreparation();
             renameTrack(TRACK_ID, 'Renamed during the freeze');
             held.release();
+            await retry.requested;
+            retry.release();
 
             expect(await saving).toBe(true);
             // The rename is not progress: the first preparation goes stale and the retry saves the edit.
-            expect(saveProjectRejectionMessages(loggerError).length).toBeGreaterThan(0);
+            expect(saveProjectRejectionMessages(loggerError)).toEqual([]);
             expect(notifications.filter((note) => note.level === 'error')).toEqual([]);
 
             const snapshotKey = getProjectSnapshotKey(CREATED_AT);
