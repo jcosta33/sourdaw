@@ -109,4 +109,26 @@ describe('buildTouchReturnPoint', () => {
             tension: 0.4,
         });
     });
+
+    it('keeps every shape field when the return lands on the final old point', () => {
+        const last: AutomationPoint = {
+            beat: 4,
+            value: 0.8,
+            curve: 'bezier',
+            tension: 0.3,
+            stairSteps: 6,
+            cp1: { x: 0.2, y: 0.9 },
+            cp2: { x: 0.8, y: 0.1 },
+        };
+        expect(buildTouchReturnPoint([point(0, 0.2), last], 4)).toEqual(last);
+    });
+
+    it('declines a return that would disturb a smooth segment', () => {
+        const smoothAtStart: AutomationPoint = { ...point(0, 0.2, 'smooth'), tension: 0.2 };
+        expect(buildTouchReturnPoint([smoothAtStart, point(12, 0.8)], 3)).toBeNull();
+        expect(buildTouchReturnPoint([smoothAtStart, point(12, 0.8)], 0)).toBeNull();
+
+        const smoothNext: AutomationPoint = { ...point(4, 1, 'smooth'), tension: 0.2 };
+        expect(buildTouchReturnPoint([point(0, 0.2), smoothNext, point(8, 0)], 2)).toBeNull();
+    });
 });

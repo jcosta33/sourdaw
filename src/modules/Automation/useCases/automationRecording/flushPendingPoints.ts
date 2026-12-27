@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
 
-import { type AutomationPoint } from '../../models/Automation';
+import { type AutomationLane, type AutomationPoint } from '../../models/Automation';
 import { automationStore } from '../../stores/automationStore';
 import { batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling';
@@ -13,6 +13,15 @@ import { type RecordingSession, activeRecording, pendingOwners, pendingPoints } 
 
 function isTouchRecording(trackId: string): boolean {
     return trackStore.value?.tracks.find((track) => track.id === trackId)?.automationMode === 'touch';
+}
+
+function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
+    const derived = getAutomationLaneCeiling(lane);
+    if (derived <= lane.maxValue) {
+        return lane.maxValue;
+    }
+    const highest = Math.max(firstValue, secondValue);
+    return highest > lane.maxValue ? Math.min(derived, highest) : lane.maxValue;
 }
 
 function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
@@ -28,16 +37,23 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
         return;
     }
 
-    const returnPoint = buildTouchReturnPoint(session.gestureBaseline ?? lane.points, lastThinned.beat);
+    const baseline = session.gestureBaseline ?? lane.points;
+    const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
     if (returnPoint === null) {
         return;
     }
-    // A legacy gain lane lets a stored endpoint raise its segment ceiling. If
-    // the old curve sampled above its declared ceiling (spline overshoot),
-    // storing that raw value as an endpoint would unclamp the audio outside
-    // the gesture. Keep the untouched lane in that case.
-    if (returnPoint.value > lane.maxValue && getAutomationLaneCeiling(lane) > lane.maxValue) {
-        return;
+    // A legacy gain lane lets a stored endpoint raise its segment ceiling. A
+    // sampled overshoot must not unclamp audio outside the gesture, but a
+    // return that changes no segment's existing ceiling is valid (the lane may
+    // already hold a point above its declared max).
+    const segmentIndex = baseline.findLastIndex((point) => point.beat <= lastThinned.beat);
+    const nextPoint = segmentIndex < 0 ? undefined : baseline[segmentIndex + 1];
+    if (nextPoint !== undefined && returnPoint.value > lane.maxValue) {
+        const ceilingWithout = segmentCeiling(lane, lastThinned.value, nextPoint.value);
+        const ceilingWith = segmentCeiling(lane, returnPoint.value, nextPoint.value);
+        if (ceilingWith > ceilingWithout) {
+            return;
+        }
     }
 
     // Zero merge epsilon: the return point is the hard step back to the old

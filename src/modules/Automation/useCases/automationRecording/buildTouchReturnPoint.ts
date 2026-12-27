@@ -3,6 +3,20 @@ import { resolveBezierControls, subdivideBezierRightHalf } from '#/utils/automat
 import { type AutomationPoint } from '../../models/Automation';
 import { sampleStoredLaneCurve } from '../../services/sampleStoredLaneCurve';
 
+function pointWithShape(start: AutomationPoint, beat: number, value: number): AutomationPoint {
+    const point: AutomationPoint = { beat, value, curve: start.curve, tension: start.tension };
+    if (start.stairSteps !== undefined) {
+        point.stairSteps = start.stairSteps;
+    }
+    if (start.cp1 !== undefined) {
+        point.cp1 = { x: start.cp1.x, y: start.cp1.y };
+    }
+    if (start.cp2 !== undefined) {
+        point.cp2 = { x: start.cp2.x, y: start.cp2.y };
+    }
+    return point;
+}
+
 /**
  * The point that hands a Touch-released lane back to the curve it drew before
  * the gesture. Without it the last captured point — which carries the generic
@@ -42,6 +56,15 @@ export function buildTouchReturnPoint(
         return null;
     }
     const next = lanePoints[segmentIndex + 1];
+    // Smooth reads the point before its segment's anchor, so inserting a point
+    // here would move that neighbour (and changing an anchor's own shape when
+    // landing exactly would too). #4078: leave smooth outside this return.
+    if (start.curve === 'smooth' || next?.curve === 'smooth') {
+        return null;
+    }
+    if (returnBeat === start.beat) {
+        return pointWithShape(start, returnBeat, start.value);
+    }
     if (next === undefined) {
         return { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
     }
@@ -65,21 +88,12 @@ export function buildTouchReturnPoint(
         };
     }
 
-    if (returnBeat > start.beat && start.curve !== 'linear' && start.curve !== 'step') {
+    if (start.curve !== 'linear' && start.curve !== 'step') {
         // Re-basing an exponential, s-curve, smooth or stairs segment on the
         // shortened span draws a different curve inside a region the gesture
         // never touched (#4078). Keep the lane's existing behavior there.
         return null;
     }
 
-    const point: AutomationPoint = {
-        beat: returnBeat,
-        value: sampleStoredLaneCurve(lanePoints, start.value, returnBeat),
-        curve: start.curve,
-        tension: start.tension,
-    };
-    if (start.stairSteps !== undefined) {
-        point.stairSteps = start.stairSteps;
-    }
-    return point;
+    return pointWithShape(start, returnBeat, sampleStoredLaneCurve(lanePoints, start.value, returnBeat));
 }

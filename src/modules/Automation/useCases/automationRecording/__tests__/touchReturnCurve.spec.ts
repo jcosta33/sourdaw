@@ -183,4 +183,44 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 4.5)).toBeLessThanOrEqual(1);
         expect(storedLanePoints().some((point) => point.beat === 4.5 && point.value > 1)).toBe(false);
     });
+
+    it('keeps a legacy gain lane return that does not raise its existing ceiling', () => {
+        seedProject([
+            { beat: 0, value: 1.5, curve: 'linear', tension: 0 },
+            { beat: 12, value: 1.5, curve: 'linear', tension: 0 },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(1.5, 10);
+
+        recordShortRide();
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(getAutomationValueAtBeat(LANE_ID, 6)).toBeCloseTo(1.5, 10);
+    });
+
+    it('restores the final old point shape when the gesture ends exactly on it', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            {
+                beat: 4,
+                value: 0.8,
+                curve: 'bezier',
+                tension: 0.3,
+                cp1: { x: 0.2, y: 0.9 },
+                cp2: { x: 0.8, y: 0.1 },
+            },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.05, 4);
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEnd = storedLanePoints().filter((point) => point.beat === 4);
+        expect(atEnd.at(-1)).toMatchObject({
+            beat: 4,
+            value: 0.8,
+            curve: 'bezier',
+            tension: 0.3,
+            cp1: { x: 0.2, y: 0.9 },
+            cp2: { x: 0.8, y: 0.1 },
+        });
+    });
 });
