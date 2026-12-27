@@ -327,6 +327,7 @@ const runtimeActionMembershipByActionType = {
     deleteDrumPreviewBranches: false,
     restoreMidiClipNotes: false,
     relinkClipAudioSources: false,
+    setClipDenoiseAudio: false,
     restoreReversedClip: false,
     restoreClipGlueState: false,
     setCompRegion: false,

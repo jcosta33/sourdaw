@@ -331,6 +331,7 @@ const plannedSendByActionType: {
     importMidiFile: unchangedSend,
     normalizeClip: unchangedSend,
     relinkClipAudioSources: unchangedSend,
+    setClipDenoiseAudio: unchangedSend,
     reverseClip: unchangedSend,
     restoreReversedClip: unchangedSend,
     glueClips: unchangedSend,

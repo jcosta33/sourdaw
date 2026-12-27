@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import {
     type compileVersionedCommandBatchEnvelope,
     type executeVersionedCommandBatchEnvelope,
+    formatCommandConflictForUser,
     parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
 
@@ -176,7 +177,9 @@ export async function settleConfirmedCommandExecution(
                 knownDomain: error instanceof AiProposalInvalidatedError,
             });
         }
-        const userVisibleReason = [reason, trackedLeaseSettlement.warning].filter(Boolean).join(' ');
+        const userVisibleReason = [formatCommandConflictForUser(reason), trackedLeaseSettlement.warning]
+            .filter(Boolean)
+            .join(' ');
         updatePendingActionConfirmationStatus({
             confirmationId: confirmation.id,
             status: 'failed',
@@ -480,16 +483,17 @@ export async function settleConfirmedCommandExecution(
     }
 
     if (recoveringPendingEffects && priorVerifiedBatchReceipt) {
+        const userVisibleReason = formatCommandConflictForUser(batchResult.reason);
         await pendingActionResourceSettlement.retainCommitted(confirmation.id);
         updatePendingActionConfirmationStatus({
             confirmationId: confirmation.id,
             status: 'failed',
-            error: batchResult.reason,
+            error: userVisibleReason,
         });
         updateChatMessage(confirmation.assistantMessageId, {
             pendingActionConfirmationStatus: 'failed',
-            error: batchResult.reason,
-            content: `The project change remains durably committed, but pending-effect reconciliation could not continue: ${batchResult.reason}`,
+            error: userVisibleReason,
+            content: `The project change remains durably committed, but pending-effect reconciliation could not continue: ${userVisibleReason}`,
         });
         return confirmedBatchOutcomeSupport.createCommittedEffectFailureResult(
             priorVerifiedBatchReceipt,
@@ -497,7 +501,9 @@ export async function settleConfirmedCommandExecution(
         );
     }
 
-    const userVisibleFailure = [batchResult.reason, trackedLeaseSettlement.warning].filter(Boolean).join(' ');
+    const userVisibleFailure = [formatCommandConflictForUser(batchResult.reason), trackedLeaseSettlement.warning]
+        .filter(Boolean)
+        .join(' ');
     updatePendingActionConfirmationStatus({
         confirmationId: confirmation.id,
         status: 'failed',

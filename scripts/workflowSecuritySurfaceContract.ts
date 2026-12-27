@@ -303,9 +303,22 @@ export function assertCredentiallessCheckouts(workflows: Readonly<Record<string,
         for (const [jobId, stepNames] of Object.entries(CREDENTIALLESS_CHECKOUTS[file] ?? {})) {
             const steps = stepsOf(file, jobId, jobs.get(jobId));
             for (const stepName of stepNames) {
-                if (!isCredentiallessCheckout(steps.find((step) => step.name === stepName))) {
+                const matching = steps.filter((step) => step.name === stepName);
+                if (matching.length === 0 || matching.some((step) => !isCredentiallessCheckout(step))) {
                     throw new Error(
                         `${file} job ${jobId} step ${stepName} must check out with persist-credentials: false`
+                    );
+                }
+            }
+            for (const step of steps) {
+                if (
+                    typeof step.uses === 'string' &&
+                    step.uses.startsWith('actions/checkout@') &&
+                    !isCredentiallessCheckout(step)
+                ) {
+                    const label = typeof step.name === 'string' && step.name !== '' ? step.name : step.uses;
+                    throw new Error(
+                        `${file} job ${jobId} step ${label} must check out with persist-credentials: false`
                     );
                 }
             }
@@ -347,7 +360,7 @@ function isInsideCanonicalRoot(candidate: string, canonicalRepoRoot: string): bo
 
 // A local action must stay inside this repository without parent traversal
 // segments, and every committed symlink segment must resolve inside the root.
-function isRepositoryLocalRef(ref: string, canonicalRepoRoot = realpathSync(DEFAULT_REPO_ROOT)): boolean {
+export function isRepositoryLocalRef(ref: string, canonicalRepoRoot = realpathSync(DEFAULT_REPO_ROOT)): boolean {
     if (ref.includes('\\') || ref.includes('\0') || !ref.startsWith('./')) {
         return false;
     }

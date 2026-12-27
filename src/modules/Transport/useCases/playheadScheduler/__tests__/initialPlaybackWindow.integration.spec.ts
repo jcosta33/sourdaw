@@ -177,6 +177,11 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     collaborationAssetTransfer: {
         read: () => ({ isSessionActive: () => false, current: () => null }),
     },
@@ -186,6 +191,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     observeRecordingPassEntry: vi.fn(),
     prepareRecoveredRecording: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     startRecording: vi.fn(() => []),
     // Provisional rows are modeled without an Arrangement commit group or MIDI admission owner.
     captureRecordingCommitRetirement: () => () => undefined,
@@ -213,6 +219,7 @@ const scheduleClickSpy = vi.hoisted(() => vi.fn<(time: number, isAccent: boolean
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,

@@ -38,7 +38,6 @@ import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { appendUserChatMessage } from '../appendUserChatMessage';
 import { agentRunCancellation } from '../cancelAgentRun';
-import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { formatEmptyBatchNotice } from '../formatEmptyBatchNotice';
 import { getAgentExecutionModeFailure } from '../getAgentExecutionModeFailure';
 import { getProjectContext } from '../getProjectContext';
@@ -51,7 +50,9 @@ import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
+import { readPromptFailureContent } from './agentPromptFailureContent';
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
 import { executePromptCommandPreview } from './executePromptCommandPreview';
@@ -720,23 +721,12 @@ async function dispatchPromptPlan(input: {
         // and the basis it inherited carry those protections into its scope, preflight and card.
         const refinedCardProtections =
             refinement?.status === 'admitted' ? refinement.confirmation.protectedUnchanged : [];
-        const confirmationDescription = describePendingActionConfirmation({
-            actions: result.actions,
+        const confirmationDescription = describeChatConfirmation({
+            result,
             context,
             prompt: request.userText,
-            workflowCapabilityId: result.workflowCapabilityId,
-            inheritedProtectedUnchanged: [
-                refinedCardProtections,
-                result.refinementProtectedUnchanged ?? [],
-                result.groundingBasis?.protectedUnchanged ?? [],
-                result.protectionFacts?.protectedUnchanged ?? [],
-            ].flat(),
-            keptDirectionActionIndexes: result.keptDirectionActionIndexes ?? [],
+            refinedCardProtections,
         });
-        const groundingBasis =
-            result.groundingBasis === undefined
-                ? undefined
-                : { ...result.groundingBasis, protectedUnchanged: confirmationDescription.protectedUnchanged };
         const protectionFacts = unionProposalProtectionFacts(
             result.protectionFacts ?? { protectedUnchanged: [], protectedControls: [] },
             refinement?.status === 'admitted'
@@ -828,14 +818,12 @@ async function dispatchPromptPlan(input: {
                 adoptedRecipes: result.adoptedRecipes,
                 measuredPreview: result.measuredPreview,
                 batchPosition: getBatchPosition(result.batchSchedule),
-                groundingBasis,
                 protectionFacts,
                 briefReadings:
                     result.briefReadings === undefined
                         ? undefined
                         : { ...result.briefReadings, trustCeiling: request.options?.trustCeiling ?? null },
                 plannedRunLines: result.plannedRunLines,
-                keptDirectionActionIndexes: result.keptDirectionActionIndexes,
                 workflowCapabilityId: result.workflowCapabilityId,
                 executionMode: result.executionMode,
                 group: commandGroup,
@@ -991,12 +979,11 @@ async function mapPromptFailure(input: {
     const failureContentWithWarning = settlementWarning
         ? `${failureContent}\n\n_${settlementWarning}_`
         : failureContent;
-    let promptAssistantFailureContent = 'Failed to execute prompt command.';
-    if (configurationChanged) {
-        promptAssistantFailureContent = 'Prompt cancelled because the AI configuration changed.';
-    } else if (settlementWarning) {
-        promptAssistantFailureContent = `Failed to execute prompt command.\n\n_${settlementWarning}_`;
-    }
+    const promptAssistantFailureContent = readPromptFailureContent({
+        error,
+        configurationChanged,
+        settlementWarning,
+    });
     if (state.assistantMessageId) {
         updateChatMessage(state.assistantMessageId, {
             isStreaming: false,

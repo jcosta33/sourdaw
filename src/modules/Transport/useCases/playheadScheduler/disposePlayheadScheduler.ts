@@ -7,6 +7,7 @@ import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { disposeAudioClipScheduling } from '../scheduling/disposeAudioClipScheduling';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
@@ -72,5 +73,6 @@ export function disposePlayheadScheduler(): void {
     // session, so there is nothing left to release them on.
     forgetStoredControllerEngagements();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     disposeAudioClipScheduling();
 }

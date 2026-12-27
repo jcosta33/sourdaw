@@ -156,6 +156,7 @@ export { getDeviceOutputNode } from './engineAccess/getDeviceOutputNode';
 export { getFaustMeterReading } from './engineAccess/getFaustMeterReading';
 export { getBuiltinLufsMeterReading } from './engineAccess/getBuiltinLufsMeterReading';
 export { getTrackStrip } from './engineAccess/getTrackStrip';
+export { listLiveRuntimeGraphTopology } from './engineAccess/listLiveRuntimeGraphTopology';
 export { getToasterDeviceControls } from './engineAccess/getToasterDeviceControls';
 export { ensureTrackStrip } from './engineAccess/ensureTrackStrip';
 export { removeTrackStrip } from './engineAccess/removeTrackStrip';
@@ -189,6 +190,7 @@ export { hasLiveNativeGraphSession } from './livePlayback/hasLiveNativeGraphSess
 // Published because the project-leaving use cases own the commit point the pedal latch is scoped to.
 export { forgetProjectLatchedPedals } from './livePlayback/forgetProjectLatchedPedals';
 export { isDeviceCarriedByNativeSession } from './livePlayback/isDeviceCarriedByNativeSession';
+export { isNativeCarryingTracks } from './livePlayback/isNativeCarryingTracks';
 export { startNativeGrandBoulePreviewNote } from './livePlayback/startNativeGrandBoulePreviewNote';
 // Published because the composition root decides which of the Tuner's two carriers publishes a reading.
 export { isTunerTelemetryNativelyOwned } from './livePlayback/isTunerTelemetryNativelyOwned';

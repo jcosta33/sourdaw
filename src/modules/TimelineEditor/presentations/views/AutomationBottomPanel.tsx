@@ -83,22 +83,22 @@ const LaneSparkline = ({
 }): ReactElement => {
     const color = lane.color ?? trackColor;
     const { points, minValue } = lane;
-    if (points.length < 2) {
-        return <div style={{ height: SPARKLINE_HEIGHT }} className="bg-surface-base/20" />;
-    }
 
     // The same derived ceiling the expanded lane row draws against, not the
     // stored scalar: a gain lane saved before the fader widened still records
     // `maxValue: 1`, and normalising by that would draw a point at 1.5 above the
     // top of this box while the expanded view of the same lane draws it inside.
-    const range = getAutomationLaneCeiling(lane) - minValue;
-    const pathData = points
-        .map((param, index) => {
-            const x = (param.beat / (points[points.length - 1]!.beat || 1)) * width;
-            const y = SPARKLINE_HEIGHT - ((param.value - minValue) / (range || 1)) * (SPARKLINE_HEIGHT - 4) - 2;
-            return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
-        })
-        .join(' ');
+    let pathData: string | null = null;
+    if (points.length >= 2) {
+        const range = getAutomationLaneCeiling(lane) - minValue;
+        pathData = points
+            .map((param, index) => {
+                const x = (param.beat / (points[points.length - 1]!.beat || 1)) * width;
+                const y = SPARKLINE_HEIGHT - ((param.value - minValue) / (range || 1)) * (SPARKLINE_HEIGHT - 4) - 2;
+                return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+            })
+            .join(' ');
+    }
 
     return (
         <DawHitArea
@@ -115,9 +115,11 @@ const LaneSparkline = ({
                     <ChevronRight className="size-2.5 text-muted-foreground" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
-                <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
-                    <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
-                </svg>
+                {pathData !== null ? (
+                    <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
+                        <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
+                    </svg>
+                ) : null}
             </span>
         </DawHitArea>
     );
@@ -246,6 +248,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                     pixelsPerBeat={pixelsPerBeat}
                     scrollX={scrollX}
                     containerWidth={containerWidth}
+                    onCollapse={trackListOpen ? undefined : () => toggleLaneCollapsed(lane.id)}
                 />
             )
         );

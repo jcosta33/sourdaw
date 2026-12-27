@@ -41,7 +41,10 @@ type DawTabStripProps<TId extends string> = {
     className?: string;
     scrollerClassName?: string;
     tabClassName?: string;
-    /** `browser` makes the tabs 26px tall, as the mockup's browser tabs are; every other strip keeps 25px. */
+    /**
+     * `browser` makes the tabs 26px tall. `panel` is a device panel's row: 36px with its foot line, each tab's
+     * 35px box holding a 26px pressed shape. Every other strip keeps 25px.
+     */
     size?: DawTabStripSize;
     /** Tabs share the strip's width but never shrink below their label; otherwise each keeps its natural width. */
     equalWidth?: boolean;
@@ -49,25 +52,80 @@ type DawTabStripProps<TId extends string> = {
     placement?: DawTabStripPlacement;
 };
 
-type DawTabStripSize = 'regular' | 'browser';
+type DawTabStripSize = 'regular' | 'browser' | 'panel';
 
 type DawTabStripPlacement = 'main' | 'nested';
 
-const tabHeightClassName = (size: DawTabStripSize): string => (size === 'browser' ? 'h-[26px]' : 'h-[25px]');
+const TAB_HEIGHT_CLASS_NAMES: Record<DawTabStripSize, string> = {
+    regular: 'h-[25px]',
+    browser: 'h-[26px]',
+    panel: 'h-[35px]',
+};
+
+// The regular and browser tabs are 25px or 26px tall, but their hit area still reaches 28px or 29px: the
+// invisible `before` fills the 1.5px on each side.
+const COMPACT_TAB_BOX =
+    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring';
+
+const TAB_BOX_CLASS_NAMES: Record<DawTabStripSize, string> = {
+    regular: COMPACT_TAB_BOX,
+    browser: COMPACT_TAB_BOX,
+    // The pressed shape covers the box's sides, so the focus ring is drawn over it, and the box draws none itself.
+    panel: 'relative flex items-center rounded-md text-[12.5px] leading-[1.3] focus-visible:ring-0 focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:rounded-md focus-visible:after:ring-1 focus-visible:after:ring-inset focus-visible:after:ring-ring',
+};
 
 const tabWidthClassName = (equalWidth: boolean): string => (equalWidth ? 'flex-1 min-w-max' : 'shrink-0');
+
+const chosenFaceClassName = (placement: DawTabStripPlacement): string =>
+    placement === 'main' ? 'daw-recess daw-forced-on' : 'bg-choice-fill daw-forced-on';
 
 // The mockup's `.dt`: a main tab's selected one is pressed into the sheet and its label is bright. The others
 // sit flat on the sheet with a dimmer label. A nested tab's selected one lies flat on a quiet fill instead.
 // Neither state changes the tab's size, so the label stays put. Forced colours draw the selected tab's
 // Highlight foot over it.
-const tabStateClassName = (selected: boolean, placement: DawTabStripPlacement): string => {
-    if (placement === 'main') {
-        return selected ? 'daw-recess daw-forced-on text-choice' : 'text-choice-idle hover:text-choice';
+const tabStateClassName = (selected: boolean, size: DawTabStripSize, placement: DawTabStripPlacement): string => {
+    if (!selected) {
+        return placement === 'main'
+            ? 'text-choice-idle hover:text-choice'
+            : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice';
     }
-    return selected
-        ? 'bg-choice-fill daw-forced-on text-choice'
-        : 'text-choice-idle hover:bg-choice-fill-hover hover:text-choice';
+    // A panel tab is taller than its chosen face, which `TabContent` draws.
+    return size === 'panel' ? 'text-choice' : cn(chosenFaceClassName(placement), 'text-choice');
+};
+
+const TabContent = ({
+    size,
+    placement,
+    selected,
+    icon: Icon,
+    label,
+}: {
+    size: DawTabStripSize;
+    placement: DawTabStripPlacement;
+    selected: boolean;
+    icon: DawTabStripItem<string>['icon'];
+    label: string;
+}): ReactElement => {
+    const content = (
+        <>
+            {Icon ? <Icon className="size-3" /> : null}
+            {label}
+        </>
+    );
+    if (size !== 'panel') {
+        return content;
+    }
+    return (
+        <span
+            data-slot="tab-shape"
+            className={cn(
+                'flex h-[26px] items-center gap-1 rounded-md px-[11px]',
+                selected && chosenFaceClassName(placement)
+            )}
+        >
+            {content}
+        </span>
+    );
 };
 
 /** Width of a scroll arrow (the `w-6` button); the scroller is transparent under it. */
@@ -245,20 +303,50 @@ const useTabFocusRecovery = (scrollRef: RefObject<HTMLDivElement | null>, itemKe
 type ScrollEdgeButtonProps = {
     direction: 'left' | 'right';
     visible: boolean;
-    onScroll: () => void;
     scrollRef: RefObject<HTMLDivElement | null>;
+    fadePx: number;
 };
 
-const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdgeButtonProps): ReactElement => {
+/** The tab whose focus replaces a hidden scroll arrow: a fully visible one at the reached end, else the tab stop. */
+const tabToFocusAfterHide = (
+    scroller: HTMLElement,
+    direction: 'left' | 'right',
+    fadePx: number
+): HTMLElement | undefined => {
+    const scrollerBox = scroller.getBoundingClientRect();
+    const tabs = Array.from(scroller.querySelectorAll<HTMLElement>('[role="tab"]'));
+    const inView = tabs.filter((tab) => {
+        const box = tab.getBoundingClientRect();
+        return box.left >= scrollerBox.left + fadePx && box.right <= scrollerBox.right - fadePx;
+    });
+    const tabStop = tabs.find((tab) => tab.getAttribute('tabindex') === '0');
+    if (tabStop !== undefined && inView.includes(tabStop)) {
+        return tabStop;
+    }
+    return (direction === 'left' ? inView[0] : inView[inView.length - 1]) ?? tabStop;
+};
+
+const ScrollEdgeButton = ({ direction, visible, scrollRef, fadePx }: ScrollEdgeButtonProps): ReactElement => {
     const buttonRef = useRef<HTMLButtonElement>(null);
     const Chevron = direction === 'left' ? ChevronLeft : ChevronRight;
+    const scrollStepPx = direction === 'left' ? -SCROLL_STEP_PX : SCROLL_STEP_PX;
 
     useEffect(() => {
         if (visible || document.activeElement !== buttonRef.current) {
             return;
         }
-        scrollRef.current?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
-    }, [scrollRef, visible]);
+        const scroller = scrollRef.current;
+        if (!scroller) {
+            return;
+        }
+        // The affordance hides when the strip reaches this end. Focus goes to a tab that is fully in
+        // view there, so the handoff neither shows an off-screen focus nor scrolls the reached end
+        // back. The programmatic focus still matches :focus-visible and runs the tab's keyboard focus
+        // reveal, so restore this scroll position after the handoff.
+        const scrollLeft = scroller.scrollLeft;
+        tabToFocusAfterHide(scroller, direction, fadePx)?.focus({ preventScroll: true });
+        scroller.scrollLeft = scrollLeft;
+    }, [direction, fadePx, scrollRef, visible]);
 
     return (
         <Button
@@ -268,19 +356,20 @@ const ScrollEdgeButton = ({ direction, visible, onScroll, scrollRef }: ScrollEdg
             type="button"
             className={cn(
                 'absolute inset-y-0 z-10 flex w-6 items-center justify-center bg-surface-base transition-opacity',
-                direction === 'left' ? 'left-0' : 'right-0',
+                // A frame whose edge lies over the strip's right end says by how much.
+                direction === 'left' ? 'left-0' : 'right-[var(--daw-tab-strip-end-inset,0px)]',
                 visible ? 'opacity-100' : 'pointer-events-none opacity-0'
             )}
-            onClick={onScroll}
+            onClick={() => scrollRef.current?.scrollBy({ left: scrollStepPx, behavior: 'smooth' })}
             aria-label={`Scroll tabs ${direction}`}
             tabIndex={visible ? 0 : -1}
         >
-            <Chevron className="size-3 text-muted-foreground" strokeWidth={2.5} aria-hidden="true" />
+            <Chevron className="size-3 text-muted-foreground" aria-hidden="true" />
         </Button>
     );
 };
 
-const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement, fadePx: number): void => {
+const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTMLElement): void => {
     if (event.altKey || event.ctrlKey || event.metaKey) {
         return;
     }
@@ -296,13 +385,97 @@ const moveFocusForKey = (event: KeyboardEvent<HTMLButtonElement>, scroller: HTML
     event.preventDefault();
     // The global shortcut layer would otherwise read Home and End as playhead seeks.
     event.stopPropagation();
-    const nextTab = tabs[nextIndex];
-    nextTab?.focus();
-    // Native focus() does not scroll a tab that sits under the arrow, so the strip reveals it here.
-    if (nextTab) {
-        revealTab(scroller, nextTab, fadePx);
-    }
+    tabs[nextIndex]?.focus();
 };
+
+type TabHandlers = TabFocusHandlers & {
+    handleTabKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+};
+
+const useTabHandlers = (scrollRef: RefObject<HTMLDivElement | null>, itemKey: string, fadePx: number): TabHandlers => {
+    const recovery = useTabFocusRecovery(scrollRef, itemKey);
+
+    // The browser's own scroll on focus can leave a tab under an arrow. A pressed tab stays put: moving it on
+    // press would take it from under the pointer before the click.
+    const revealKeyboardFocus = (tab: HTMLElement): void => {
+        const scroller = scrollRef.current;
+        if (scroller && tab.matches(':focus-visible')) {
+            revealTab(scroller, tab, fadePx);
+        }
+    };
+
+    const handleTabFocus = (event: FocusEvent<HTMLButtonElement>): void => {
+        recovery.handleTabFocus(event);
+        revealKeyboardFocus(event.currentTarget);
+    };
+
+    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
+        const scroller = scrollRef.current;
+        if (!scroller) {
+            return;
+        }
+        moveFocusForKey(event, scroller);
+    };
+
+    return { handleTabFocus, handleTabBlur: recovery.handleTabBlur, handleTabKeyDown };
+};
+
+type DawTabButtonProps = TabHandlers & {
+    item: DawTabStripItem<string>;
+    id: string;
+    panelId: string | undefined;
+    selected: boolean;
+    tabStop: boolean;
+    size: DawTabStripSize;
+    placement: DawTabStripPlacement;
+    equalWidth: boolean;
+    tabClassName: string | undefined;
+    onSelect: () => void;
+};
+
+const DawTabButton = ({
+    item,
+    id,
+    panelId,
+    selected,
+    tabStop,
+    size,
+    placement,
+    equalWidth,
+    tabClassName,
+    onSelect,
+    handleTabFocus,
+    handleTabBlur,
+    handleTabKeyDown,
+}: DawTabButtonProps): ReactElement => (
+    <Button
+        type="button"
+        role="tab"
+        id={id}
+        aria-selected={selected}
+        aria-controls={panelId}
+        tabIndex={tabStop ? 0 : -1}
+        variant="bare"
+        size="bare"
+        className={cn(
+            TAB_BOX_CLASS_NAMES[size],
+            'focus-visible:daw-forced-focus',
+            TAB_HEIGHT_CLASS_NAMES[size],
+            tabWidthClassName(equalWidth),
+            tabClassName,
+            item.className,
+            tabStateClassName(selected, size, placement),
+            selected ? item.activeClassName : undefined
+        )}
+        onClick={onSelect}
+        onFocus={handleTabFocus}
+        onBlur={handleTabBlur}
+        onKeyDown={handleTabKeyDown}
+        {...item.attributes}
+    >
+        <TabContent size={size} placement={placement} selected={selected} icon={item.icon} label={item.label} />
+    </Button>
+);
 
 // WAI-ARIA Tabs pattern with manual activation: arrows, Home and End move focus only, and Enter or
 // Space (the button's own click) selects. Selecting a dock or sidebar tab mounts a heavy panel and
@@ -327,79 +500,50 @@ export const DawTabStrip = <TId extends string>({
     const { canScrollLeft, canScrollRight } = useScrollEdges(scrollRef, itemKey);
     const fadePx = edgeFadePx(size);
     useRevealSelectedTab(scrollRef, activeId, itemKey, fadePx);
-    const { handleTabFocus, handleTabBlur } = useTabFocusRecovery(scrollRef, itemKey);
-
-    const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>): void => {
-        const scroller = scrollRef.current;
-        if (!scroller) {
-            return;
-        }
-        moveFocusForKey(event, scroller, fadePx);
-    };
+    const tabHandlers = useTabHandlers(scrollRef, itemKey, fadePx);
 
     return (
         <div className={cn('min-w-0', className)}>
-            <div className="relative">
+            <div
+                className={cn(
+                    'relative',
+                    size === 'panel' && 'border-b border-shadow-edge shadow-[0_1px_0_var(--color-edge-sheet)]'
+                )}
+            >
                 <div
                     ref={scrollRef}
                     role="tablist"
                     aria-label={label}
                     style={edgeMaskStyle({ canScrollLeft, canScrollRight }, fadePx)}
                     className={cn(
-                        'flex gap-0.5 overflow-x-auto scrollbar-none',
+                        // Important, because main.css styles every scrollbar outside the layers, over any plain utility.
+                        'flex gap-0.5 overflow-x-auto scrollbar-none!',
+                        // A frame with an inner edge of its own says how far in the end tabs stand.
+                        size === 'panel' && 'px-[var(--daw-tab-strip-side-padding,8px)]',
                         scrollPaddingClassName(size),
                         scrollerClassName
                     )}
                 >
-                    {items.map((item) => {
-                        const Icon = item.icon;
-                        const selected = item.id === activeId;
-                        return (
-                            <Button
-                                key={item.id}
-                                type="button"
-                                role="tab"
-                                id={getDawTabId(idPrefix, item.id)}
-                                aria-selected={selected}
-                                aria-controls={panelId}
-                                tabIndex={item.id === tabStopId ? 0 : -1}
-                                variant="bare"
-                                size="bare"
-                                className={cn(
-                                    // The tab is 25px or 26px tall, but its hit area still reaches 28px or 29px: the invisible `before` fills the 1.5px on each side.
-                                    'relative flex items-center gap-1 rounded-md mx-px my-1 px-[11px] before:absolute before:inset-x-0 before:-inset-y-[1.5px] text-[12px] font-normal focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring focus-visible:daw-forced-focus',
-                                    tabHeightClassName(size),
-                                    tabWidthClassName(equalWidth),
-                                    tabClassName,
-                                    item.className,
-                                    tabStateClassName(selected, placement),
-                                    selected ? item.activeClassName : undefined
-                                )}
-                                onClick={() => onChange(item.id)}
-                                onFocus={handleTabFocus}
-                                onBlur={handleTabBlur}
-                                onKeyDown={handleTabKeyDown}
-                                {...item.attributes}
-                            >
-                                {Icon ? <Icon className="size-3" /> : null}
-                                {item.label}
-                            </Button>
-                        );
-                    })}
+                    {items.map((item) => (
+                        <DawTabButton
+                            key={item.id}
+                            {...tabHandlers}
+                            item={item}
+                            id={getDawTabId(idPrefix, item.id)}
+                            panelId={panelId}
+                            selected={item.id === activeId}
+                            tabStop={item.id === tabStopId}
+                            size={size}
+                            placement={placement}
+                            equalWidth={equalWidth}
+                            tabClassName={tabClassName}
+                            onSelect={() => onChange(item.id)}
+                        />
+                    ))}
                 </div>
 
-                <ScrollEdgeButton
-                    direction="left"
-                    visible={canScrollLeft}
-                    onScroll={() => scrollRef.current?.scrollBy({ left: -SCROLL_STEP_PX, behavior: 'smooth' })}
-                    scrollRef={scrollRef}
-                />
-                <ScrollEdgeButton
-                    direction="right"
-                    visible={canScrollRight}
-                    onScroll={() => scrollRef.current?.scrollBy({ left: SCROLL_STEP_PX, behavior: 'smooth' })}
-                    scrollRef={scrollRef}
-                />
+                <ScrollEdgeButton direction="left" visible={canScrollLeft} scrollRef={scrollRef} fadePx={fadePx} />
+                <ScrollEdgeButton direction="right" visible={canScrollRight} scrollRef={scrollRef} fadePx={fadePx} />
             </div>
         </div>
     );

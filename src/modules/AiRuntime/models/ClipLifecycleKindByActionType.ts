@@ -173,6 +173,7 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     importMidiFile: 'none',
     normalizeClip: 'none',
     relinkClipAudioSources: 'none',
+    setClipDenoiseAudio: 'none',
     reverseClip: 'none',
     restoreReversedClip: 'none',
     glueClips: 'glue',

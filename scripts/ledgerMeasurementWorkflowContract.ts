@@ -17,20 +17,6 @@ export { LEDGER_MEASUREMENT_JOB_NAME };
 /** The file `deliver` looks for runs of, so the contract and the admission cannot name different files. */
 export const LEDGER_MEASUREMENT_WORKFLOW_FILE = LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length);
 
-export const LEDGER_MEASUREMENT_STEPS = [
-    'Require the pair branch',
-    'Checkout the measured main',
-    'Require the measured commit on main',
-    'Set up pnpm',
-    'Set up Node',
-    'Merge the head into the measured main',
-    'Install dependencies',
-    'Lint',
-    'Size baseline only shrinks',
-    'Validate the dependency graph',
-    'Ledger consistency specs',
-] as const;
-
 const RUN_NAME = `${LEDGER_MEASUREMENT_RUN_NAME_PREFIX}\${{ inputs.head }}`;
 const CONCURRENCY = { group: 'ledger-measurement-${{ inputs.head }}', 'cancel-in-progress': true };
 
@@ -96,10 +82,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
         kind: 'excluded',
         reason: 'runs boundary scanners and dependency cruises against temporary fixtures without opening a merged-tree ledger',
     },
-    'scripts/__tests__/resourceGuard.spec.ts': {
-        kind: 'excluded',
-        reason: "imports runLint.ts's argument parser only; opens no ledger",
-    },
     'scripts/__tests__/resourceGuardLintRecovery.spec.ts': {
         kind: 'excluded',
         reason: 'writes temporary oxlint config fixtures to test guard lint recovery; opens no repository ledger',
@@ -107,10 +89,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/reportPeakHeap.spec.ts': {
         kind: 'excluded',
         reason: "imports runLint.ts's environment builder only; opens no ledger",
-    },
-    'scripts/__tests__/evidenceClosure.spec.ts': {
-        kind: 'excluded',
-        reason: 'reads synthetic fixture ledgers, not a merged-tree ledger',
     },
     'scripts/prChangedFilePreflight.ts': {
         kind: 'partial',
@@ -123,7 +101,6 @@ export const LEDGER_READERS: Readonly<Record<string, LedgerReader>> = {
     'scripts/__tests__/prValidationScope.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/deliverPullRequest.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/__tests__/healthGatesWorkflow.spec.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
-    'scripts/agent-campaign/evidenceGateContract.ts': { kind: 'excluded', reason: PATHS_AS_DATA },
     'scripts/lintLedgerCrossing.ts': {
         kind: 'excluded',
         reason: "deliver's admission itself: reads ledgers from git objects to find a crossing, not a check a merge can break",

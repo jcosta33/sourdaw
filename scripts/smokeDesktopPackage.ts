@@ -14,6 +14,7 @@ import {
     readFile,
     realpath,
     rm,
+    rmdir,
     stat,
     writeFile,
 } from 'node:fs/promises';
@@ -44,7 +45,12 @@ import {
     type PackagedAppOutput,
     type PackagedLaunchOptions,
 } from './packagedAppSession.ts';
-import { PLUGIN_DESCRIPTOR, verifyNativePluginEditor, verifyNativePluginScan } from './packagedHarnessPlugin.ts';
+import {
+    PLUGIN_DESCRIPTOR,
+    runThenCleanUp,
+    verifyNativePluginEditor,
+    verifyNativePluginScan,
+} from './packagedHarnessPlugin.ts';
 import {
     captureLegalPayload,
     publishSelectedLegalPayload,
@@ -136,23 +142,28 @@ async function verifyMacApp(directory: string, verify: (binary: string, root: st
     await verify(join(contents, 'MacOS', 'Sourdaw'), root);
 }
 
-async function withInstalledPackage(
+function installedPackageDirectory(scratch: string): string {
+    return join(scratch, 'installed');
+}
+
+export async function withInstalledPackage(
     format: Format,
     artifact: string,
     scratch: string,
     verify: (binary: string, root: string) => Promise<void>
 ): Promise<void> {
-    const installed = join(scratch, 'installed');
+    const installed = installedPackageDirectory(scratch);
     const options = { cwd: scratch, stdio: 'inherit' as const, timeout: INSTALL_TIMEOUT_MS };
     switch (format) {
         case 'dmg':
             await mkdir(installed);
             execFileSync('hdiutil', ['attach', '-readonly', '-nobrowse', '-mountpoint', installed, artifact], options);
-            try {
-                await verifyMacApp(installed, verify);
-            } finally {
-                execFileSync('hdiutil', ['detach', installed], options);
-            }
+            await runThenCleanUp(
+                () => verifyMacApp(installed, verify),
+                () => {
+                    execFileSync('hdiutil', ['detach', installed], options);
+                }
+            );
             break;
         case 'zip':
             execFileSync('ditto', ['-x', '-k', artifact, installed], options);
@@ -180,6 +191,32 @@ async function withInstalledPackage(
             await verify(join(scratch, 'squashfs-root', 'AppRun'), join(scratch, 'squashfs-root'));
             break;
     }
+}
+
+export async function withPackageScratch(format: Format, scratch: string, work: () => Promise<void>): Promise<void> {
+    const removeScratch = () => rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
+    if (format !== 'dmg') {
+        try {
+            await work();
+        } finally {
+            await removeScratch();
+        }
+        return;
+    }
+
+    await runThenCleanUp(work, async () => {
+        const installed = installedPackageDirectory(scratch);
+        try {
+            await rmdir(installed);
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) {
+                throw new Error(`Cannot remove DMG mountpoint ${installed}; preserving package scratch ${scratch}`, {
+                    cause: error,
+                });
+            }
+        }
+        await removeScratch();
+    });
 }
 
 export async function withFreshHarnessPlugin<Result>(verify: (pluginPath: string) => Promise<Result>): Promise<Result> {
@@ -518,7 +555,7 @@ async function main(): Promise<void> {
         const name = names[0];
         assert(name !== undefined);
         const scratch = await realpath(await mkdtemp(join(tmpdir(), 'sourdaw-package-')));
-        try {
+        await withPackageScratch(format, scratch, async () => {
             const copy = join(scratch, name);
             await copyFile(join(output, name), copy);
             artifact = { name, sha256: await sha256(copy) };
@@ -552,9 +589,7 @@ async function main(): Promise<void> {
                 status = 'passed';
                 directEvidence = await verifyDirectAppImage(copy, artifact, scratch, diagnostics);
             }
-        } finally {
-            await rm(scratch, { recursive: true, force: true, maxRetries: 3, retryDelay: 250 });
-        }
+        });
         status = 'passed';
         completed = true;
     } finally {
@@ -581,6 +616,7 @@ async function main(): Promise<void> {
     }
     if (exportLegal) {
         assert(legalPayload !== undefined, 'legal payload was not captured');
+        assert(artifact !== undefined, 'package artifact was not captured');
         await publishSelectedLegalPayload(receipts, head, format, target, artifact, legalPayload);
     }
 }

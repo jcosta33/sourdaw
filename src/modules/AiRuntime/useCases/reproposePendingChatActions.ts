@@ -117,9 +117,13 @@ function admitReproposal(
     if (holdsPreparedStemResources(confirmation.actions)) {
         return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
     }
-    const state = metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState);
-    if (state === null || state.authorities.length === 0) {
-        return { status: 'rejected', reason: 'Submit the request again to establish its whole-request intent.' };
+    const rawMetricGoalState = confirmation.approvalSnapshot.metricGoalState;
+    if (
+        typeof rawMetricGoalState === 'string' &&
+        rawMetricGoalState.length > 0 &&
+        metricGoalStateCodec(rawMetricGoalState) === null
+    ) {
+        return { status: 'rejected', reason: 'The persisted metric goal verification record is unreadable.' };
     }
     return null;
 }
@@ -491,8 +495,6 @@ function persistReproposalConfirmation(
         workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
         // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
         batchPosition: confirmation.approvalSnapshot.batchPosition,
-        // The same batch keeps the grounding a refinement inherits; a subset no longer is that batch.
-        groundingBasis: selectsSubset ? undefined : confirmation.approvalSnapshot.groundingBasis,
         protectionFacts: confirmation.approvalSnapshot.protectionFacts,
         executionMode: confirmation.executionMode,
         group: {

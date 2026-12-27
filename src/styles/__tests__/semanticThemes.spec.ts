@@ -58,13 +58,18 @@ const crustPanelSource = readFileSync(
 const proofChamberSource = [
     'src/modules/ProofChamber/presentations/views/ProofChamberPanel.tsx',
     'src/modules/ProofChamber/presentations/components/ReverbSpectrogram.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelSections.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelTailSections.tsx',
+    'src/modules/ProofChamber/presentations/views/ProofChamberPanelParts.tsx',
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
-const tunerSource = readFileSync(
-    resolve(process.cwd(), 'src/modules/Tuner/presentations/views/TunerPanel.tsx'),
-    'utf8'
-);
+const tunerSource = [
+    'src/modules/Tuner/presentations/views/TunerPanel.tsx',
+    'src/modules/Tuner/presentations/views/presentPitch.ts',
+]
+    .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
+    .join('\n');
 const mainStyles = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
 const meteringSource = readFileSync(
     resolve(process.cwd(), 'src/modules/Crust/presentations/components/CrustMeteringStrip.tsx'),
@@ -885,12 +890,12 @@ describe('semantic light theme', () => {
         }
     });
 
-    it('keeps the plain-text Crust channel labels readable on their raised surface', () => {
-        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">([LR])<\/span>/gu), (match) => ({
+    it('keeps the plain-text Crust peak label readable on its raised surface', () => {
+        const labels = Array.from(meteringSource.matchAll(/<span className="([^"]*)">(Peak)<\/span>/gu), (match) => ({
             className: match[1] ?? '',
             label: match[2],
         }));
-        expect(labels.map(({ label }) => label)).toEqual(['L', 'R']);
+        expect(labels.map(({ label }) => label)).toEqual(['Peak']);
 
         for (const { className } of labels) {
             expect(className).toContain('text-muted-foreground');
@@ -1069,10 +1074,17 @@ describe('semantic light theme', () => {
     );
 
     it('keeps every Tuner main-read state readable over its actual inline center glow', () => {
-        const toneBlock = /let toneColor: string;([\s\S]*?)\n\s*let centerGlow/u.exec(tunerSource)?.[1] ?? '';
-        const glowBlock = /let centerGlow: string;([\s\S]*?)\n\s*let displayComponent/u.exec(tunerSource)?.[1] ?? '';
-        const toneClasses = Array.from(toneBlock.matchAll(/toneColor = '([^']+)'/gu), (match) => match[1]);
-        const glowSources = Array.from(glowBlock.matchAll(/centerGlow = '([^']+)'/gu), (match) => match[1]);
+        const inactiveBlock =
+            /if \(!isEligible\(state\)\) \{\s*return \{([\s\S]*?)\n\s*\};/u.exec(tunerSource)?.[1] ?? '';
+        const toneBlock = /function describePitchTone\(cents: number\) \{([\s\S]*?)\n\}/u.exec(tunerSource)?.[1] ?? '';
+        const toneClasses = [
+            /toneColor: '([^']+)'/u.exec(inactiveBlock)?.[1],
+            ...Array.from(toneBlock.matchAll(/toneColor: '([^']+)'/gu), (match) => match[1]),
+        ];
+        const glowSources = [
+            /centerGlow: '([^']+)'/u.exec(inactiveBlock)?.[1],
+            ...Array.from(toneBlock.matchAll(/centerGlow: '([^']+)'/gu), (match) => match[1]),
+        ];
         const stateNames = ['inactive', 'active in-tune', 'active warning', 'active danger'];
         expect(toneClasses).toEqual([
             'text-text-secondary',

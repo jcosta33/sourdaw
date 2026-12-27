@@ -187,6 +187,7 @@ export const legacyLoopAnchorInverseByActionType: {
     importMidiFile: keepAction,
     normalizeClip: keepAction,
     relinkClipAudioSources: keepAction,
+    setClipDenoiseAudio: keepAction,
     reverseClip: keepAction,
     restoreReversedClip: keepAction,
     glueClips: keepAction,

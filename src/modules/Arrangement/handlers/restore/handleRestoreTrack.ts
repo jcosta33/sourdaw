@@ -11,7 +11,9 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
 import { runAllAsyncEffects } from '#/utils/runEffects';
 
+import { hasRepeatedEntityId } from '../../models/ProjectEntityIds';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
+import { trackEntityIds } from '../../models/TrackUsesEntityId';
 import { writeClipSatelliteEntry } from '../../stores/clipSatelliteState';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { type Track } from '../../stores/trackStore';
@@ -27,6 +29,7 @@ import { restoreTrackMatchesState } from '../../useCases/restoreTrackMatchesStat
 import { setTrackState } from '../../useCases/setTrackState';
 import { applySoloLogic } from '../../useCases/toggleTrackState/applySoloLogic';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasAnyProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { forgetDiscardedPluginStates, overlayDiscardedPluginStates } from '../track/discardedPluginStateCarry';
 
 import { isRestoreTrackSessionPayload } from './isRestoreTrackSessionPayload';
@@ -282,6 +285,20 @@ function applyTrackPresencePrefixAction(
         occupiedByTrack.delete(prior.payload.trackId);
         return true;
     }
+    if (prior.type === 'discardCreatedTracks') {
+        for (const trackId of prior.payload.trackIds) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
+    if (prior.type === 'discardImportedStemSet') {
+        for (const trackId of [prior.payload.folderId, ...prior.payload.stemTrackIds]) {
+            presentTrackIds.delete(trackId);
+            occupiedByTrack.delete(trackId);
+        }
+        return true;
+    }
     if (prior.type === 'removeAllTracks') {
         presentTrackIds.clear();
         occupiedByTrack.clear();
@@ -344,6 +361,15 @@ function resolveRestorePrefixState(
     return { presentTrackIds, occupiedClipIds };
 }
 
+// The active alternative's stored clips array is a stale snapshot whose ids
+// are intentionally outside the global namespace, but the preflight still
+// scans that scope by itself and refuses duplicates inside it.
+function activeAlternativeStoredClipsRepeatId(track: Track): boolean {
+    return track.alternatives
+        .filter((alternative) => alternative.id === track.activeAlternativeId)
+        .some((alternative) => hasRepeatedEntityId(alternative.clips.map((clip) => clip.id)));
+}
+
 /**
  * #3814 order sensitivity: a group's inverse batch replays newest-first, so a
  * `restoreTrack` whose `removeTrack` member committed LAST validates first,
@@ -362,6 +388,12 @@ function restoreStateMatches(
     const state = getTrackStoreState();
     const restored = decodeRestoredTrackRows(action.payload);
     if (!state || !restored) {
+        return false;
+    }
+    if (
+        activeAlternativeStoredClipsRepeatId(restored.track) ||
+        hasAnyProjectEntityIdCollision(trackEntityIds(restored.track), context)
+    ) {
         return false;
     }
     if (!context) {
