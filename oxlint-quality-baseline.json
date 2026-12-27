@@ -11341,25 +11341,13 @@
     },
     "src/modules/DawInterchange/useCases/parseProjectXml.ts": {
         "eslint/complexity": {
-            "count": 14
-        },
-        "eslint/max-depth": {
-            "count": 5
+            "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 6
-        },
-        "eslint/max-params": {
-            "count": 7
+            "count": 1
         },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 6
-        },
-        "sourdaw-craft/no-positional-boolean-flags": {
-            "count": 2
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/DawInterchange/useCases/serializeProjectXml.ts": {
