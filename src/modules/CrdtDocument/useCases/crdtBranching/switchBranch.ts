@@ -140,11 +140,10 @@ export async function switchBranch(branchId: string): Promise<void> {
 
     await branchSwitchTransport.read('switchBranch').stop();
 
-    let switched = false;
-    await runInBranchTransitionLock(async () => {
+    const switched = await runInBranchTransitionLock(async () => {
         // This tab's load may still be replacing the documents and the list.
         await whenProjectLoadsSettled();
-        switched = await switchAsPlanned(branchId);
+        return switchAsPlanned(branchId);
     });
     if (switched) {
         await branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.();
@@ -188,7 +187,7 @@ async function switchAsPlanned(branchId: string): Promise<boolean> {
     if (!branchSwitchTransport.read('switchBranch').isIdle()) {
         throw createBranchError('The transport started while switching branches. Stop it and switch again.');
     }
-    let applyRan = false;
+    const transition = { applyRan: false };
     try {
         await runBranchLineageTransition({
             affectedDocIds: [DOC_PREFIX_ROOT, outgoingDocId],
@@ -197,7 +196,7 @@ async function switchAsPlanned(branchId: string): Promise<boolean> {
             stopTransportBeforeRollback: stopTransportBeforeSwitchRollback,
             to: branchId,
             apply: () => {
-                applyRan = true;
+                transition.applyRan = true;
                 const stateWithOutgoingSnapshot = saveActiveBranchSnapshot({ state, liveRoot: liveDoc });
                 automergeRepository.replaceDoc(DOC_PREFIX_ROOT, cloneDoc(branchDoc));
                 // The root slot now holds a different branch's document, so undo
@@ -215,7 +214,7 @@ async function switchAsPlanned(branchId: string): Promise<boolean> {
         return true;
     } catch (error) {
         restoreUndoHistoryForRecoveredBranch(capturedReference, undoSnapshot);
-        if (applyRan) {
+        if (transition.applyRan) {
             void Promise.resolve(branchSwitchTransport.read('switchBranch').reconcileAfterBranchSwitch?.()).catch(
                 (reconcileError) =>
                     logger.warn(
