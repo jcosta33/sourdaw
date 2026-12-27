@@ -53,11 +53,11 @@
  * its window — a reopen racing that teardown must not be refused — and is free
  * for a new window the moment the platform reports the old one closed.
  */
-import { systemTimers, type Timers } from './timers.js';
-
 import { ownersInTeardown } from './pluginGui/ownersInTeardown.js';
 import { DETACH_DEADLINE_MS } from './pluginGui/pluginWindowHost.js';
-import type { OwnerTeardownOptions, OwnerWindow } from './pluginGui/types.js';
+import { systemTimers, type Timers } from './timers.js';
+
+import type { OwnerWindow } from './pluginGui/types.js';
 
 /** Maximum wait for all editor children before an approved owner destroy proceeds. */
 export const OWNER_EDITOR_DETACH_TIMEOUT_MS = DETACH_DEADLINE_MS;
@@ -161,10 +161,20 @@ export const interceptOwnerWindowTeardown = (
 };
 
 export type {
-    CreateEditorWindowRequest, CreateEditorWindowResponse, EditorSize, EditorWindow,
-    EditorWindowAspectRatioRequest, EditorWindowBounds, EditorWindowOptions,
-    EditorWindowResizableRequest, EditorWindowSizeRequest, EditorRunLoopPump,
-    OwnerWindow, PluginWindowHost, PluginWindowHostDeps, PreventableEditorEvent,
+    CreateEditorWindowRequest,
+    CreateEditorWindowResponse,
+    EditorSize,
+    EditorWindow,
+    EditorWindowAspectRatioRequest,
+    EditorWindowBounds,
+    EditorWindowOptions,
+    EditorWindowResizableRequest,
+    EditorWindowSizeRequest,
+    EditorRunLoopPump,
+    OwnerWindow,
+    PluginWindowHost,
+    PluginWindowHostDeps,
+    PreventableEditorEvent,
 } from './pluginGui/types.js';
 export type { PluginWindowHostCallbacks, PluginWindowNative } from './pluginGui/registration.js';
 export { createIntervalRunLoopPump } from './pluginGui/runLoop.js';

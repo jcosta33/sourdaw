@@ -1,5 +1,6 @@
 import { createPluginWindowHost } from './pluginWindowHost.js';
 import { createIntervalRunLoopPump, needsEditorRunLoopPump } from './runLoop.js';
+
 import type { EditorRunLoopPump, EditorSize, PluginWindowHost, PluginWindowHostDeps } from './types.js';
 
 /** The addon's `PluginWindowHostCallbacks`: the shell's window callbacks, by name. */

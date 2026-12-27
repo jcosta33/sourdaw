@@ -210,10 +210,12 @@ fn native_application_data_paths_share_one_directory_identity() {
     }
 
     let verified_cached_model_source = include_str!("../../verified_cached_model.rs");
+    let registry_store_location_source =
+        include_str!("../../../host/plugin_registry_store/location.rs");
     let registry_store_sources = [
         include_str!("../../../host/plugin_registry_store.rs"),
         include_str!("../../../host/plugin_registry_store/io.rs"),
-        include_str!("../../../host/plugin_registry_store/location.rs"),
+        registry_store_location_source,
         include_str!("../../../host/plugin_registry_store/persisted.rs"),
         include_str!("../../../host/plugin_registry_store/rescan.rs"),
         include_str!("../../../host/plugin_registry_store/state.rs"),
@@ -232,9 +234,7 @@ fn native_application_data_paths_share_one_directory_identity() {
         "every native application-data path must join the shared identity"
     );
     assert!(
-        registry_store_sources
-            .iter()
-            .any(|source| source.contains(".join(APP_DIR_NAME)")),
+        registry_store_location_source.contains(".join(APP_DIR_NAME)"),
         "every native application-data path must join the shared identity"
     );
 }
