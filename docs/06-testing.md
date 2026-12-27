@@ -742,8 +742,7 @@ For agent verification, name exact affected test files or a filtered Rust test.
 Shared code alone never justifies widening the run. Never verify in watch mode.
 Start a server only when needed. Use at most two test workers and one for Playwright.
 Wrap tests, Playwright, Cargo tests, builds, WASM generation and measurements with the guard.
-Keep repository-wide checks, coverage and release inventory in CI. Local browser, build
-and measurement diagnostics require an explicit targeted debugging need.
+Local browser, build and measurement diagnostics require an explicit targeted debugging need.
 [Required artifact generation](../.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication)
 is scoped to affected packages.
 
