@@ -51,7 +51,7 @@ describe('areStatedRangesAdmissible', () => {
         expect(judge([marker], stated)).toBe(admissible);
     });
 
-    it('compares nothing for beats grounding already held to the request', () => {
+    it('compares nothing for an ordinary plain-command batch whose commands state its place', () => {
         expect(judge([marker], at(8), true)).toBe(true);
     });
 

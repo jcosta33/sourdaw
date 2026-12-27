@@ -12,7 +12,10 @@ type Ranges = AgentRunScope['targetRanges'];
 type StatedRangeJudgement = {
     actions: readonly AppAction[];
     statedRanges: Ranges;
-    /** Whether grounding held every `range` argument and every ruled beat argument of this batch to the request. */
+    /**
+     * Whether this is an ordinary plain-command batch whose commands state its place, with no
+     * batch-local creation identities.
+     */
     requestTied: boolean;
     context: Pick<ProjectContext, 'tracks'>;
 };
