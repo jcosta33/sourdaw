@@ -19,6 +19,7 @@ export const PresenceOverlayHost = (props: PresenceOverlayHostProps): ReactEleme
         }
 
         let disposed = false;
+        const isDisposed = (): boolean => disposed;
         let loading = false;
         let retryTimer: number | null = null;
         let retryDelayMs = INITIAL_RETRY_DELAY_MS;
@@ -39,11 +40,11 @@ export const PresenceOverlayHost = (props: PresenceOverlayHostProps): ReactEleme
 
             try {
                 const loadedOverlay = await loadPresenceOverlay();
-                if (!disposed) {
+                if (!isDisposed()) {
                     setOverlay(() => loadedOverlay);
                 }
             } catch (error: unknown) {
-                if (disposed) {
+                if (isDisposed()) {
                     return;
                 }
                 logger.warn('[Arrangement] Could not load the presence overlay; retrying later', error);
