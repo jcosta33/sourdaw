@@ -21,8 +21,7 @@ const PHYSICAL_MODEL_STRING_TAIL = {
     feedbackAtZero: 0.99,
     feedbackPerUnit: -0.15,
     maxFeedback: 0.99,
-    frequencyParameterId: 'freq',
-    defaultFrequency: 440,
+    loopSeconds: 4098 / 44100,
 } as const;
 
 describe('estimateRenderTailSeconds', () => {
@@ -178,13 +177,13 @@ describe('estimateRenderTailSeconds', () => {
         expect(result.seconds).toBeCloseTo(4.983, 3);
     });
 
-    it('maps a linear feedback control and reciprocal frequency into a tail', () => {
+    it('maps a linear feedback control over the declared loop into a tail', () => {
         const result = estimateRenderTailSeconds([
             {
                 devices: [
                     {
                         type: 'faust-physical-model-string',
-                        parameterValues: { damping: 0, freq: 20 },
+                        parameterValues: { damping: 0.2 },
                         bypassed: false,
                         tail: PHYSICAL_MODEL_STRING_TAIL,
                     },
@@ -192,8 +191,8 @@ describe('estimateRenderTailSeconds', () => {
             },
         ]);
 
-        // feedback = 0.99 - 0.15 * 0 = 0.99, one loop = 1 / 20 s.
-        expect(result.seconds).toBeCloseTo(34.366, 3);
+        // feedback = 0.99 - 0.15 * 0.2 = 0.96, one loop = 4098 / 44100 s.
+        expect(result.seconds).toBeCloseTo(15.7245, 3);
     });
 
     it('clamps feedback to the declared maximum so a runaway loop stays finite', () => {

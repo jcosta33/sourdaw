@@ -62,9 +62,9 @@ export type DeviceTailDeclaration =
       }
     /**
      * A feedback loop whose coefficient is a linear map of one control and
-     * whose loop time is the reciprocal of a frequency control. The
-     * physical-model string uses it for feedback `0.99 - 0.15 * damping` and
-     * a delay of one period at `freq`.
+     * whose loop time is fixed by the declaration. The physical-model string
+     * maps damping to feedback and uses the longest delay-line loop, because
+     * its note pitch is per-voice runtime state rather than a device value.
      */
     | {
           kind: 'mappedFeedbackLoop';
@@ -73,8 +73,7 @@ export type DeviceTailDeclaration =
           feedbackAtZero: number;
           feedbackPerUnit: number;
           maxFeedback: number;
-          frequencyParameterId: string;
-          defaultFrequency: number;
+          loopSeconds: number;
       }
     /**
      * A feedback loop whose controls live in the device's opaque state chunk

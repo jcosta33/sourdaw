@@ -135,7 +135,7 @@ export const ACID_BASS_303_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
             'Writing gate 0 starts the fixed 0.05 s amplitude release; the accent started at gate 1 decays over decay whether or not gate stays high.',
         ],
         [
-            'Writing gate 1 retriggers both envelopes on every allocated voice, including voices already released, and the amplitude holds at sustain until a later gate 0 write.',
+            'Taking gate from 0 to 1 retriggers both envelopes on every allocated voice whose gate was 0, including voices already released; the amplitude holds at sustain until a later gate 0 write.',
         ],
         noExternalModulation
     ),
@@ -147,7 +147,7 @@ export const MINIMOOG_LEAD_GUIDANCE = instrumentGuidance(
         'Each voice is scaled by 0.8 after its gain stage; up to eight voices sum into the same output and can exceed full scale at high gain and resonance.',
     ],
     [
-        'glide, detune and osc3 set the pitch spread; lfo_rate and lfo_depth modulate pitch and cutoff; cutoff, resonance, env_amount and the ADSR shape the filter.',
+        'detune sets the pitch spread; glide sets the pitch-smoothing time; osc3 sets the third saw level; lfo_rate and lfo_depth modulate pitch and cutoff; cutoff, resonance, env_amount and the ADSR shape the filter.',
     ],
     [
         'At resonance near 25 the ladder self-oscillates, and a dense full-level chord of eight voices can overdrive the output.',
@@ -160,7 +160,7 @@ export const MINIMOOG_LEAD_PARAMETER_GUIDANCE: Readonly<Record<string, DevicePar
         'Slows every pitch change into an exponential portamento; a short note hears only part of the slide.',
         0.02,
         0.2,
-        ['Feeds the smoothed freq that lfo, detune and osc3 act on, so glide sets how fast a new pitch settles.'],
+        ['Feeds the smoothed freq that the LFO and detune act on, so glide sets how fast a new pitch settles.'],
         ['At 0.5 the time constant is long enough that rapid passages never reach their written pitch.'],
         noExternalModulation
     ),

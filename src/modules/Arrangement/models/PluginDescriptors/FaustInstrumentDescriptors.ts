@@ -171,7 +171,7 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             fp('glide', 'faust-minimoog-lead', 'Glide', 0.001, 0.5, 0.08, 's'),
             fp('lfo_rate', 'faust-minimoog-lead', 'LFO Rate', 0.1, 20, 5, 'Hz'),
             fp('lfo_depth', 'faust-minimoog-lead', 'LFO Depth', 0, 1, 0),
-            fp('detune', 'faust-minimoog-lead', 'Osc Detune (¢)', 0, 50, 7),
+            fp('detune', 'faust-minimoog-lead', 'Osc Detune (%)', 0, 50, 7),
             fp('osc3', 'faust-minimoog-lead', 'Osc3 Level', 0, 1, 0.3),
             fp('cutoff', 'faust-minimoog-lead', 'Filter Cutoff', 80, 18000, 1800, 'Hz'),
             fp('resonance', 'faust-minimoog-lead', 'Resonance', 0.707, 25, 4),
@@ -248,6 +248,8 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
         format: 'builtin',
         category: 'instrument',
         hasCustomUI: false,
+        // Note pitch is written per voice, not into parameterValues, so use the longest
+        // loop the delay line can produce at the minimum 44.1 kHz render rate.
         tail: {
             kind: 'mappedFeedbackLoop',
             feedbackParameterId: 'damping',
@@ -255,8 +257,7 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             feedbackAtZero: 0.99,
             feedbackPerUnit: -0.15,
             maxFeedback: 0.99,
-            frequencyParameterId: 'freq',
-            defaultFrequency: 440,
+            loopSeconds: 4098 / 44100,
         },
         parameters: [
             fp('damping', 'faust-physical-model-string', 'Damping', 0, 1, 0.5),

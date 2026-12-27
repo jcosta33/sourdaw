@@ -53,8 +53,7 @@ export type TailDeclarationLike =
           feedbackAtZero: number;
           feedbackPerUnit: number;
           maxFeedback: number;
-          frequencyParameterId: string;
-          defaultFrequency: number;
+          loopSeconds: number;
       }
     | {
           kind: 'stateFeedbackLoop';
@@ -179,15 +178,11 @@ function evaluateMappedFeedbackLoop(
     device: DeviceLike,
     tail: Extract<TailDeclarationLike, { kind: 'mappedFeedbackLoop' }>
 ): number {
-    const frequency = readParameter(device, tail.frequencyParameterId, tail.defaultFrequency);
-    if (frequency <= 0) {
-        return 0;
-    }
     const control = readParameter(device, tail.feedbackParameterId, tail.defaultFeedbackControlValue);
     return feedbackTailSeconds({
         feedback: tail.feedbackAtZero + tail.feedbackPerUnit * control,
         maxFeedback: tail.maxFeedback,
-        loopSeconds: 1 / frequency,
+        loopSeconds: tail.loopSeconds,
     });
 }
 

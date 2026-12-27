@@ -15,7 +15,7 @@ const noExternalModulation = NO_SOURCE_SPECIFIC_MODULATION;
 export const MORPHING_SYNTH_GUIDANCE = instrumentGuidance(
     'Play a single-oscillator voice whose waveform crossfades from sine through triangle and saw to square under an ADSR and note velocity.',
     [
-        'Each voice multiplies the crossed waveform by its ADSR, gain and velocity; up to eight voices sum into the same output.',
+        'Each voice multiplies the crossed waveform by its ADSR and gain; note-on sets gain to velocity/127 and up to eight voices sum into the same output.',
     ],
     [
         'morph selects the waveform, the ADSR stages shape the amplitude, gain carries note velocity and freq and gate are written per voice.',
@@ -249,12 +249,14 @@ export const PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE: Readonly<Record<string, D
     ),
     gate: parameterGuidance(
         'Per-voice excitation trigger',
-        'Starts (1) and releases (0) the 3 ms noise burst; the feedback loop keeps ringing after the burst ends regardless of gate.',
+        'Triggers the 3 ms noise burst on a rising gate; gate 0 does not release an already-started burst, and the feedback loop keeps ringing after the burst ends regardless of gate.',
         0,
         0,
-        ['gate only gates the burst from excitation; damping and body keep the string sounding after it returns to 0.'],
         [
-            'Writing gate 1 retriggers a burst on every allocated voice, adding excitation to strings that are still ringing.',
+            'gate starts the burst from excitation; the burst releases itself, and damping and body keep the string sounding after it ends.',
+        ],
+        [
+            'Taking gate from 0 to 1 retriggers a burst on every allocated voice whose gate was 0, adding excitation to strings that are still ringing.',
         ],
         noExternalModulation
     ),

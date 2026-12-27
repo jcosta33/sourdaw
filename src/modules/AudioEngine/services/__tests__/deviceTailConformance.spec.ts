@@ -94,7 +94,7 @@ function citedParameterIds(tail: NonNullable<ReturnType<typeof getPluginById>>['
         return [tail.parameterId, ...(tail.predelayMsParameterId === undefined ? [] : [tail.predelayMsParameterId])];
     }
     if (tail.kind === 'mappedFeedbackLoop') {
-        return [tail.feedbackParameterId, tail.frequencyParameterId];
+        return [tail.feedbackParameterId];
     }
     if (tail.kind === 'parallel') {
         return tail.tails.flatMap(citedParameterIds);
@@ -214,7 +214,7 @@ const OFF_GRAPH_TAIL_ATTESTATION: Record<string, { file: string; consumes: strin
     },
     'faust-physical-model-string': {
         file: 'src/modules/Synth/useCases/dsp/physical-model-string.dsp',
-        consumes: ['hslider("damping"', 'hslider("freq"'],
+        consumes: 'hslider("damping"',
     },
     // `ampRelease` on the descriptor reaches the engine as snake_case.
     fermenter: { file: 'crates/daw-dsp/src/fermenter/layer.rs', consumes: '"amp_release"' },
@@ -405,13 +405,20 @@ describe('device tail declarations — descriptor/estimator conformance', () => 
         expect(unaccounted).toEqual([]);
     });
 
-    it('pins the additive and physical-string render tails the DSP actually produces', () => {
+    it('pins all five new instrument render tails and their parameterized values', () => {
+        expect(tailForDevice('faust-acid-bass-303')).toBe(0.05);
+        expect(tailForDevice('faust-minimoog-lead')).toBe(0.3);
+        expect(tailForDevice('faust-minimoog-lead', { release: 2 })).toBe(2);
+        expect(tailForDevice('faust-morphing-synth')).toBe(0.5);
+        expect(tailForDevice('faust-morphing-synth', { release: 1.2 })).toBe(1.2);
         expect(tailForDevice('faust-additive-synth')).toBe(0.5);
 
-        // Feedback is 0.99 - 0.15 * damping and one loop takes 1 / freq seconds.
-        // At the defaults that is 0.1767 s; at damping 0 and 20 Hz it is 34.366 s.
-        expect(tailForDevice('faust-physical-model-string')).toBeCloseTo(0.1767, 4);
-        expect(tailForDevice('faust-physical-model-string', { damping: 0, freq: 20 })).toBeCloseTo(34.366, 3);
+        // The physical string uses the longest delay-line loop at the minimum 44.1 kHz
+        // render rate because note pitch is per-voice runtime state, never device.parameterValues.freq.
+        expect(tailForDevice('faust-physical-model-string')).toBeCloseTo(7.2261, 4);
+        expect(tailForDevice('faust-physical-model-string', { freq: 440 })).toBeCloseTo(7.2261, 4);
+        expect(tailForDevice('faust-physical-model-string', { damping: 0.2 })).toBeCloseTo(15.7245, 3);
+        expect(tailForDevice('faust-physical-model-string', { damping: 0 })).toBe(MAX_AUTO_TAIL_SECONDS);
     });
 
     it('propagates the base declaration to every generated synth variant', () => {

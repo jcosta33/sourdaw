@@ -879,7 +879,7 @@ export function registerBuiltinFaustDSP(): void {
             },
             {
                 address: '/Minimoog_Lead/detune',
-                label: 'Osc Detune (¢)',
+                label: 'Osc Detune (%)',
                 min: 0,
                 max: 50,
                 defaultValue: 7,
