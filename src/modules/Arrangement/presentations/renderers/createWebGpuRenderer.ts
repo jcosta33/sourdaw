@@ -293,26 +293,37 @@ function pushTexturedQuad(
     return offset + FLOATS_PER_TEXT_QUAD;
 }
 
+export type WebGpuRendererOptions = {
+    onDeviceLost?: () => void;
+};
+
 // ─── Main factory ─────────────────────────────────────────────────────────────
-export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<TimelineRenderer | null> {
+export async function createWebGpuRenderer(
+    canvas: HTMLCanvasElement,
+    options?: WebGpuRendererOptions
+): Promise<TimelineRenderer | null> {
     if (!navigator.gpu) {
         return null;
     }
 
+    let device: GPUDevice | null = null;
     try {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) {
             return null;
         }
 
-        const device = await adapter.requestDevice();
+        const activeDevice = await adapter.requestDevice();
+        device = activeDevice;
         const gpuContext = canvas.getContext('webgpu');
         if (!gpuContext) {
+            activeDevice.destroy();
+            device = null;
             return null;
         }
 
         const format = navigator.gpu.getPreferredCanvasFormat();
-        gpuContext.configure({ device, format, alphaMode: 'premultiplied' });
+        gpuContext.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });
 
         // ─── Shader & pipeline ────────────────────────────────────────────
         const shaderModule = device.createShaderModule({ code: WGSL_SHADER });
@@ -427,9 +438,31 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
 
         let canvasW = canvas.width;
         let canvasH = canvas.height;
+        let disposed = false;
+        let lost = false;
+
+        void device.lost.then(
+            (info) => {
+                lost = true;
+                if (disposed || info.reason === 'destroyed') {
+                    return;
+                }
+                options?.onDeviceLost?.();
+            },
+            () => {
+                lost = true;
+                if (disposed) {
+                    return;
+                }
+                options?.onDeviceLost?.();
+            }
+        );
 
         // ─── Per-frame render ─────────────────────────────────────────────
         function render(model: TimelineRenderModel): void {
+            if (disposed || lost) {
+                return;
+            }
             const w = canvasW;
             const h = canvasH;
             if (w <= 0 || h <= 0) {
@@ -641,6 +674,9 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
         }
 
         function resize(w: number, h: number): void {
+            if (disposed || lost) {
+                return;
+            }
             const dpr = window.devicePixelRatio || 1;
             const pw = Math.round(w * dpr);
             const ph = Math.round(h * dpr);
@@ -653,18 +689,23 @@ export async function createWebGpuRenderer(canvas: HTMLCanvasElement): Promise<T
             canvas.height = ph;
             canvas.style.width = `${w}px`;
             canvas.style.height = `${h}px`;
-            gpuContext!.configure({ device, format, alphaMode: 'premultiplied' });
+            gpuContext!.configure({ device: activeDevice, format, alphaMode: 'premultiplied' });
         }
 
         function dispose(): void {
+            if (disposed) {
+                return;
+            }
+            disposed = true;
             labelCache.dispose();
             textGpuBuf.destroy();
             gpuBuf.destroy();
-            device.destroy();
+            activeDevice.destroy();
         }
 
         return { backend: 'webgpu', render, resize, dispose };
     } catch {
+        device?.destroy();
         return null;
     }
 }

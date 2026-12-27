@@ -67,4 +67,44 @@ describe('createTimelineRenderer', () => {
 
         expect(result).toBe(canvasStub);
     });
+
+    it('calls createWebGpuRenderer with one argument when onDeviceLost is omitted', async () => {
+        const gpuStub = stubRenderer('webgpu');
+        vi.mocked(getPreferredRendererBackend).mockReturnValue('webgpu');
+        vi.mocked(createWebGpuRenderer).mockResolvedValue(gpuStub);
+
+        const canvas = document.createElement('canvas');
+        await createTimelineRenderer(canvas, {});
+
+        expect(createWebGpuRenderer).toHaveBeenCalledExactlyOnceWith(canvas);
+    });
+
+    it('forwards onDeviceLost to createWebGpuRenderer when provided', async () => {
+        const gpuStub = stubRenderer('webgpu');
+        const onDeviceLost = vi.fn();
+        vi.mocked(getPreferredRendererBackend).mockReturnValue('webgpu');
+        vi.mocked(createWebGpuRenderer).mockResolvedValue(gpuStub);
+
+        const canvas = document.createElement('canvas');
+        const result = await createTimelineRenderer(canvas, { onDeviceLost });
+
+        expect(createWebGpuRenderer).toHaveBeenCalledExactlyOnceWith(canvas, { onDeviceLost });
+        expect(result).toBe(gpuStub);
+    });
+
+    it('skips createWebGpuRenderer when preferredBackend is canvas2d', async () => {
+        const canvasStub = stubRenderer('canvas2d');
+        vi.mocked(getPreferredRendererBackend).mockReturnValue('webgpu');
+        vi.mocked(createCanvasRenderer).mockReturnValue(canvasStub);
+
+        const canvas = document.createElement('canvas');
+        const result = await createTimelineRenderer(canvas, {
+            preferredBackend: 'canvas2d',
+            onDeviceLost: vi.fn(),
+        });
+
+        expect(createWebGpuRenderer).not.toHaveBeenCalled();
+        expect(createCanvasRenderer).toHaveBeenCalledExactlyOnceWith(canvas);
+        expect(result).toBe(canvasStub);
+    });
 });

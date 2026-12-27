@@ -12,8 +12,9 @@ import { createTrack, type Clip, type Track } from '../../../models/Track';
 import { clipSelectionStore } from '../../../stores/clipSelectionStore';
 import { defaultSoloModeState, soloModeStore } from '../../../stores/soloModeStore';
 import { defaultTimelineEditingState, timelineEditingStore } from '../../../stores/timelineEditingStore';
-import { setAutoScroll, setScrollX, setTimelineViewportSize } from '../../../stores/timelineViewStore';
+import { setAutoScroll, setScrollX, setTimelineViewportSize, zoomTimeline } from '../../../stores/timelineViewStore';
 import { toggleInlineAutomation } from '../../../useCases/timelineEditing/toggleInlineAutomation';
+import { useTimelineGestures } from '../../hooks/useTimelineGestures';
 import { useTimelineInteractions } from '../../hooks/useTimelineInteractions';
 import { createTimelineRenderer } from '../../renderers/createTimelineRenderer';
 import { TimelineSurface } from '../TimelineSurface';
@@ -158,6 +159,10 @@ vi.mock('../../../stores/timelineViewStore', () => {
         getTimelineMaxScrollY: vi.fn(() => 0),
         setScrollX: vi.fn(setScrollX),
         setTimelineZoom: vi.fn(setTimelineZoom),
+        zoomTimeline: vi.fn(),
+        scrollTimeline: vi.fn(),
+        setScrollY: vi.fn(),
+        setTimelineViewportHeight: vi.fn(),
     };
 });
 
@@ -1578,5 +1583,228 @@ describe('TimelineSurface — stopped locate scrolls the playhead into view', ()
         });
 
         expect(setScrollX).not.toHaveBeenCalled();
+    });
+});
+
+describe('TimelineSurface — GPU device loss recovery', () => {
+    const defaultRendererImpl = (canvas: HTMLCanvasElement) =>
+        Promise.resolve({
+            backend: 'webgpu' as const,
+            resize: vi.fn((w: number, h: number) => {
+                const dpr = window.devicePixelRatio || 1;
+                canvas.width = w * dpr;
+                canvas.height = h * dpr;
+                canvas.style.width = `${w}px`;
+                canvas.style.height = `${h}px`;
+            }),
+            render: vi.fn(),
+            dispose: vi.fn(),
+        });
+
+    const defaultInteractionsImpl = () => ({
+        handleMouseDown: vi.fn<() => void>(),
+        handleMouseMove: vi.fn<() => void>(),
+        handleMouseUp: vi.fn<() => void>(),
+        handleMouseLeave: vi.fn<() => void>(),
+        handleDoubleClick: vi.fn<() => void>(),
+        handleContextMenu: vi.fn<() => void>(),
+        handlePointerDown: vi.fn<() => void>(),
+        handlePointerMove: vi.fn<() => void>(),
+        handlePointerUp: vi.fn<() => void>(),
+        handlePointerCancel: vi.fn<() => void>(),
+        handleFileDrop: vi.fn<() => void>(),
+        getCursor: vi.fn<() => string>(() => 'default'),
+        setIsDragOver: vi.fn<() => void>(),
+        isDragOver: false,
+        isImporting: false,
+        rubberBand: null,
+        contextMenu: null,
+        setContextMenu: vi.fn<() => void>(),
+    });
+
+    const makeStubRenderer = (backend: 'webgpu' | 'canvas2d' = 'webgpu') => ({
+        backend,
+        resize: vi.fn(),
+        render: vi.fn(),
+        dispose: vi.fn(),
+    });
+
+    beforeEach(() => {
+        vi.clearAllMocks();
+        scheduler.loop = null;
+        zoomHandlers.transportStoreRef.current?.set({ isPlaying: false });
+    });
+
+    afterEach(() => {
+        vi.mocked(createTimelineRenderer).mockImplementation(defaultRendererImpl);
+        vi.mocked(useTimelineInteractions).mockImplementation(defaultInteractionsImpl);
+        vi.restoreAllMocks();
+    });
+
+    it('recovers onto a fresh canvas, restores focus, resizes, repaints, and keeps wheel handling active', async () => {
+        const rectSpy = vi
+            .spyOn(HTMLDivElement.prototype, 'getBoundingClientRect')
+            .mockReturnValue(new DOMRect(0, 0, 640, 240));
+        const renderers: ReturnType<typeof makeStubRenderer>[] = [];
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            const renderer = makeStubRenderer('webgpu');
+            renderers.push(renderer);
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(renderer);
+        });
+        vi.mocked(useTimelineInteractions).mockImplementation(
+            (canvasRef: React.RefObject<HTMLCanvasElement | null>, surfaceVersion?: number) => {
+                useTimelineGestures(canvasRef, surfaceVersion);
+                return defaultInteractionsImpl();
+            }
+        );
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstCanvas).toBeInTheDocument();
+        firstCanvas.focus();
+        expect(document.activeElement).toBe(firstCanvas);
+        expect(callbacks[0]).toBeTypeOf('function');
+
+        act(() => {
+            callbacks[0]!();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        const secondCanvas = container.querySelector('canvas')!;
+        expect(secondCanvas).not.toBe(firstCanvas);
+        expect(renderers[0]!.dispose).toHaveBeenCalledOnce();
+        expect(mockCreate.mock.calls[1]![0]).toBe(secondCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+        expect(renderers[1]!.resize).toHaveBeenCalledWith(640, 240);
+        expect(document.activeElement).toBe(secondCanvas);
+
+        act(() => {
+            scheduler.loop!();
+        });
+        expect(renderers[1]!.render).toHaveBeenCalledOnce();
+
+        act(() => {
+            fireEvent.wheel(secondCanvas, { deltaY: -10, ctrlKey: true, cancelable: true });
+        });
+        expect(zoomTimeline).toHaveBeenCalled();
+        rectSpy.mockRestore();
+    });
+
+    it('disposes the lost renderer and recovers when onDeviceLost fires before creation resolves', async () => {
+        let resolveFirst!: (renderer: ReturnType<typeof makeStubRenderer>) => void;
+        let firstOnDeviceLost: (() => void) | undefined;
+        const firstRenderer = makeStubRenderer('webgpu');
+        const secondRenderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate
+            .mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+                firstOnDeviceLost = options?.onDeviceLost;
+                return new Promise((resolve) => {
+                    resolveFirst = resolve;
+                });
+            })
+            .mockImplementationOnce(() => Promise.resolve(secondRenderer));
+
+        const { container } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        const firstCanvas = container.querySelector('canvas')!;
+        expect(firstOnDeviceLost).toBeTypeOf('function');
+
+        act(() => {
+            firstOnDeviceLost!();
+        });
+        await act(async () => {
+            resolveFirst(firstRenderer);
+            await Promise.resolve();
+            await Promise.resolve();
+        });
+
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(firstRenderer.dispose).toHaveBeenCalledOnce();
+        expect(container.querySelector('canvas')).not.toBe(firstCanvas);
+        expect(mockCreate.mock.calls[1]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+    });
+
+    it('falls back to canvas2d when a second device loss occurs within 10 seconds', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+        expect(mockCreate.mock.calls[1]![1]).not.toHaveProperty('preferredBackend');
+
+        now = 10_999;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toMatchObject({
+            onDeviceLost: expect.any(Function),
+            preferredBackend: 'canvas2d',
+        });
+    });
+
+    it('retries WebGPU when a second device loss occurs at least 10 seconds after the first', async () => {
+        let now = 1_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const callbacks: Array<(() => void) | undefined> = [];
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementation((_canvas, options?: { onDeviceLost?: () => void }) => {
+            callbacks.push(options?.onDeviceLost);
+            return Promise.resolve(makeStubRenderer('webgpu'));
+        });
+
+        renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+
+        act(() => {
+            callbacks[0]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(2));
+
+        now = 11_000;
+        act(() => {
+            callbacks[1]!();
+        });
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(3));
+        expect(mockCreate.mock.calls[2]![1]).toEqual({ onDeviceLost: expect.any(Function) });
+        expect(mockCreate.mock.calls[2]![1]).not.toHaveProperty('preferredBackend');
+    });
+
+    it('disposes cleanly on unmount and ignores a late onDeviceLost', async () => {
+        let capturedOnDeviceLost: (() => void) | undefined;
+        const renderer = makeStubRenderer('webgpu');
+        const mockCreate = vi.mocked(createTimelineRenderer);
+        mockCreate.mockImplementationOnce((_canvas, options?: { onDeviceLost?: () => void }) => {
+            capturedOnDeviceLost = options?.onDeviceLost;
+            return Promise.resolve(renderer);
+        });
+
+        const { unmount } = renderWithTooltip(<TimelineSurface />);
+        await waitFor(() => expect(mockCreate).toHaveBeenCalledTimes(1));
+        expect(capturedOnDeviceLost).toBeTypeOf('function');
+
+        unmount();
+        expect(renderer.dispose).toHaveBeenCalledOnce();
+
+        act(() => {
+            capturedOnDeviceLost!();
+        });
+        expect(mockCreate).toHaveBeenCalledTimes(1);
     });
 });

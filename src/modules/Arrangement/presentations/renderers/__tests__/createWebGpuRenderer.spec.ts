@@ -167,6 +167,13 @@ type WebGpuMockHandles = {
     passLog: PassStep[];
     draw: ReturnType<typeof vi.fn>;
     writeBuffer: ReturnType<typeof vi.fn>;
+    submit: ReturnType<typeof vi.fn>;
+    configure: ReturnType<typeof vi.fn>;
+    getCurrentTexture: ReturnType<typeof vi.fn>;
+    deviceDestroy: ReturnType<typeof vi.fn>;
+    createRenderPipeline: ReturnType<typeof vi.fn>;
+    loseDevice: (info?: GPUDeviceLostInfo) => void;
+    rejectDeviceLost: (error: unknown) => void;
     /** Every `fillText` call made on a rasterised label's 2D context. */
     labelFillText: ReturnType<typeof vi.fn>;
     /** Every `createTexture` descriptor the renderer asked the device for. */
@@ -329,11 +336,13 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         draw,
         end: vi.fn(),
     };
+    const configure = vi.fn();
+    const getCurrentTexture = vi.fn(() => ({
+        createView: vi.fn(() => ({})),
+    }));
     const gpu_context = {
-        configure: vi.fn(),
-        getCurrentTexture: vi.fn(() => ({
-            createView: vi.fn(() => ({})),
-        })),
+        configure,
+        getCurrentTexture,
     };
     const createBuffer = vi.fn(({ size }: { size: number }) => {
         const bufferIndex = bufferSeq++;
@@ -343,14 +352,37 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         }
         return { size, bufferIndex, destroy: vi.fn() };
     });
+    let resolveLost!: (info: GPUDeviceLostInfo) => void;
+    let rejectLost!: (reason?: unknown) => void;
+    const lost = new Promise<GPUDeviceLostInfo>((resolve, reject) => {
+        resolveLost = resolve;
+        rejectLost = reject;
+    });
+    let lostSettled = false;
+    const loseDevice = (info: GPUDeviceLostInfo = { reason: 'unknown', message: 'gpu crash' }): void => {
+        if (!lostSettled) {
+            lostSettled = true;
+            resolveLost(info);
+        }
+    };
+    const rejectDeviceLost = (error: unknown): void => {
+        if (!lostSettled) {
+            lostSettled = true;
+            rejectLost(error);
+        }
+    };
+    const deviceDestroy = vi.fn(() => {
+        loseDevice({ reason: 'destroyed', message: '' });
+    });
     // The renderer makes its rect pipeline first and its text pipeline second.
     let pipelineSeq = 0;
+    const createRenderPipeline = vi.fn(() => ({
+        name: pipelineSeq++ === 0 ? 'rects' : 'text',
+        getBindGroupLayout: vi.fn(() => ({})),
+    }));
     const device = {
         createShaderModule: vi.fn(() => ({})),
-        createRenderPipeline: vi.fn(() => ({
-            name: pipelineSeq++ === 0 ? 'rects' : 'text',
-            getBindGroupLayout: vi.fn(() => ({})),
-        })),
+        createRenderPipeline,
         createBuffer,
         createSampler: vi.fn(() => ({})),
         // Every real `GPUDevice` exposes `limits`, and the label cache reads
@@ -359,6 +391,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
         limits: { maxTextureDimension2D: 8192, maxBufferSize },
         createTexture,
         createBindGroup,
+        lost,
         queue: {
             writeBuffer,
             submit,
@@ -368,7 +401,7 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
             beginRenderPass: vi.fn(() => render_pass),
             finish: vi.fn(() => ({})),
         })),
-        destroy: vi.fn(),
+        destroy: deviceDestroy,
     };
     const adapter = {
         requestDevice: vi.fn().mockResolvedValue(device),
@@ -405,6 +438,13 @@ function install_webgpu_mocks(canvas: HTMLCanvasElement, maxBufferSize = 268_435
     return {
         draw,
         writeBuffer,
+        submit,
+        configure,
+        getCurrentTexture,
+        deviceDestroy,
+        createRenderPipeline,
+        loseDevice,
+        rejectDeviceLost,
         labelFillText,
         createTexture,
         setBindGroup,
@@ -2095,6 +2135,175 @@ describe('createWebGpuRenderer factory failure paths', () => {
         });
         const renderer = await createWebGpuRenderer(canvas);
         expect(renderer).toBeNull();
+        expect(device.destroy).toHaveBeenCalledOnce();
+    });
+
+    it('destroys the acquired device and skips onDeviceLost when pipeline setup throws', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        handles.createRenderPipeline.mockImplementationOnce(() => {
+            throw new Error('pipeline compilation failed');
+        });
+        const onDeviceLost = vi.fn();
+
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+
+        await Promise.resolve();
+        expect(renderer).toBeNull();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(onDeviceLost).not.toHaveBeenCalled();
+    });
+
+    it('calls onDeviceLost once on unexpected device loss and stops touching the device', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.loseDevice({ reason: 'unknown', message: 'gpu crash' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).toHaveBeenCalledOnce();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('ignores destroyed device losses and makes dispose idempotent', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.loseDevice({ reason: 'destroyed', message: '' });
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+
+        renderer.dispose();
+        renderer.dispose();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(handles.createBuffer).toHaveBeenCalledTimes(2);
+        for (const result of handles.createBuffer.mock.results) {
+            expect((result.value as { destroy: ReturnType<typeof vi.fn> }).destroy).toHaveBeenCalledOnce();
+        }
+    });
+
+    it('ignores the destroyed loss fired by dispose itself', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        renderer.dispose();
+        await Promise.resolve();
+        await Promise.resolve();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
+        expect(handles.deviceDestroy).toHaveBeenCalledOnce();
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('calls onDeviceLost once when device.lost rejects unexpectedly and stops touching the device', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        handles.writeBuffer.mockClear();
+        handles.submit.mockClear();
+        handles.configure.mockClear();
+        handles.getCurrentTexture.mockClear();
+
+        handles.rejectDeviceLost(new Error('unexpected lost rejection'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).toHaveBeenCalledOnce();
+
+        renderer.render(create_test_model());
+        renderer.resize(500, 100);
+
+        expect(handles.writeBuffer).not.toHaveBeenCalled();
+        expect(handles.submit).not.toHaveBeenCalled();
+        expect(handles.configure).not.toHaveBeenCalled();
+        expect(handles.getCurrentTexture).not.toHaveBeenCalled();
+    });
+
+    it('suppresses onDeviceLost when device.lost rejects after dispose', async () => {
+        const canvas = document.createElement('canvas');
+        canvas.width = 400;
+        canvas.height = 80;
+        const handles = install_webgpu_mocks(canvas);
+        const onDeviceLost = vi.fn();
+        const renderer = await createWebGpuRenderer(canvas, { onDeviceLost });
+        if (!renderer) {
+            throw new Error('expected WebGPU renderer');
+        }
+        // Keep destroy from settling the lost promise so we can test a post-dispose rejection.
+        handles.deviceDestroy.mockImplementationOnce(() => {});
+
+        renderer.dispose();
+        handles.rejectDeviceLost(new Error('late rejection'));
+        await Promise.resolve();
+        await Promise.resolve();
+
+        expect(onDeviceLost).not.toHaveBeenCalled();
     });
 });
 

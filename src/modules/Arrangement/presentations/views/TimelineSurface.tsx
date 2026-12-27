@@ -1,4 +1,4 @@
-import { type ReactElement, useId, useRef, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
+import { type ReactElement, useId, useRef, useState, useEffect, useLayoutEffect, lazy, Suspense } from 'react';
 
 import { Row, Stack } from '#/components/layout';
 import { useThemeRevision } from '#/components/useThemeRevision';
@@ -38,10 +38,24 @@ import { TimelineEmptyMenu } from './TimelineEmptyMenu';
 import { TimelineVScrollbar } from './TimelineVScrollbar';
 
 const PresenceOverlayLazy = lazy(() =>
-    import('#/modules/Collaboration/presentations/views').then((module) => ({
-        default: module.PresenceOverlay,
-    }))
+    import('#/modules/Collaboration/presentations/views').then((m) => ({ default: m.PresenceOverlay }))
 );
+
+const GPU_LOSS_FALLBACK_WINDOW_MS = 10_000;
+const DIRTY_STORES: readonly { subscribe: (listener: () => void) => () => void }[] = [
+    transportStore,
+    timelineViewStore,
+    trackStore,
+    preferencesStore,
+    clipSelectionStore,
+    markerStore,
+    tempoMapStore,
+    timeSignatureMapStore,
+    takeLaneStore,
+    warpStateStore,
+    timelineEditingStore,
+    soloModeStore,
+];
 
 export const TimelineSurface = (): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -49,6 +63,10 @@ export const TimelineSurface = (): ReactElement => {
     const containerId = useId();
     const rendererRef = useRef<TimelineRenderer | null>(null);
     const markDirtyRef = useRef<(() => void) | null>(null);
+    const lastGpuLossAtRef = useRef<number | null>(null);
+    const preferCanvas2dRef = useRef(false);
+    const refocusCanvasRef = useRef(false);
+    const [canvasGeneration, setCanvasGeneration] = useState(0);
     const themeRevision = useThemeRevision();
     const clipSelection = useStore(clipSelectionStore, defaultClipSelectionState);
     const marqueeSelection = clipSelection.marqueeSelection;
@@ -102,7 +120,7 @@ export const TimelineSurface = (): ReactElement => {
         rubberBand,
         contextMenu,
         setContextMenu,
-    } = useTimelineInteractions(canvasRef);
+    } = useTimelineInteractions(canvasRef, canvasGeneration);
 
     const closeContextMenu = () => setContextMenu(null);
 
@@ -232,11 +250,7 @@ export const TimelineSurface = (): ReactElement => {
             onZoomToSelection(handleZoomToSelection),
             onScrollToPlayhead(handleScrollToPlayhead),
         ];
-        return () => {
-            for (const unsub of unsubs) {
-                unsub();
-            }
-        };
+        return () => unsubs.forEach((unsub) => unsub());
     }, []);
 
     useEffect(() => {
@@ -270,7 +284,15 @@ export const TimelineSurface = (): ReactElement => {
             return undefined;
         }
 
+        if (refocusCanvasRef.current) {
+            refocusCanvasRef.current = false;
+            canvas.focus({ preventScroll: true });
+        }
+
         let disposed = false;
+        let rendererInstance: TimelineRenderer | null = null;
+        let lostBeforeReady = false;
+        let recoveryTriggered = false;
         let dirty = true;
         let lastPlayheadBeat = playheadPositionRef.current;
         let lastFrameWasPlaying = transportStore.value?.isPlaying ?? false;
@@ -281,33 +303,65 @@ export const TimelineSurface = (): ReactElement => {
         };
         markDirtyRef.current = markDirty;
 
-        const unsubTransport = transportStore.subscribe(markDirty);
-        const unsubView = timelineViewStore.subscribe(markDirty);
-        const unsubTracks = trackStore.subscribe(markDirty);
-        const unsubPreferences = preferencesStore.subscribe(markDirty);
-        const unsubWorkspace = clipSelectionStore.subscribe(markDirty);
-        const unsubMarkers = markerStore.subscribe(markDirty);
-        const unsubTempoMap = tempoMapStore.subscribe(markDirty);
-        const unsubTimeSigMap = timeSignatureMapStore.subscribe(markDirty);
-        const unsubTakeLanes = takeLaneStore.subscribe(markDirty);
-        const unsubWarpStates = warpStateStore.subscribe(markDirty);
-        const unsubEditing = timelineEditingStore.subscribe(markDirty);
-        const unsubSoloMode = soloModeStore.subscribe(markDirty);
-        const unsubAutomation = automationStore.subscribe(() => {
-            if (timelineEditingStore.value?.automationVisibility === 'overlay') {
-                markDirty();
+        const unsubs = DIRTY_STORES.map((store) => store.subscribe(markDirty));
+        unsubs.push(
+            automationStore.subscribe(() => {
+                if (timelineEditingStore.value?.automationVisibility === 'overlay') {
+                    markDirty();
+                }
+            })
+        );
+
+        const recoverFromDeviceLoss = () => {
+            if (disposed || recoveryTriggered) {
+                return;
             }
-        });
+            recoveryTriggered = true;
+            if (rendererRef.current === rendererInstance) {
+                rendererRef.current = null;
+            }
+            rendererInstance?.dispose();
+            rendererInstance = null;
+            if (document.activeElement === canvas) {
+                refocusCanvasRef.current = true;
+            }
+            const now = performance.now();
+            if (lastGpuLossAtRef.current !== null && now - lastGpuLossAtRef.current < GPU_LOSS_FALLBACK_WINDOW_MS) {
+                preferCanvas2dRef.current = true;
+            } else {
+                lastGpuLossAtRef.current = now;
+            }
+            setCanvasGeneration((generation) => generation + 1);
+        };
+
+        const onDeviceLost = () => {
+            if (disposed) {
+                return;
+            }
+            if (!rendererInstance) {
+                lostBeforeReady = true;
+                return;
+            }
+            recoverFromDeviceLoss();
+        };
 
         const initRenderer = async () => {
-            const renderer = await createTimelineRenderer(canvas);
+            const opts = preferCanvas2dRef.current
+                ? { onDeviceLost, preferredBackend: 'canvas2d' as const }
+                : { onDeviceLost };
+            const renderer = await createTimelineRenderer(canvas, opts);
 
             if (disposed) {
                 renderer.dispose();
                 return;
             }
 
+            rendererInstance = renderer;
             rendererRef.current = renderer;
+            if (lostBeforeReady) {
+                recoverFromDeviceLoss();
+                return;
+            }
 
             const rect = container.getBoundingClientRect();
             renderer.resize(rect.width, rect.height);
@@ -401,21 +455,9 @@ export const TimelineSurface = (): ReactElement => {
             resizeObserver.disconnect();
             rendererRef.current?.dispose();
             rendererRef.current = null;
-            unsubTransport();
-            unsubView();
-            unsubTracks();
-            unsubPreferences();
-            unsubWorkspace();
-            unsubMarkers();
-            unsubTempoMap();
-            unsubTimeSigMap();
-            unsubTakeLanes();
-            unsubWarpStates();
-            unsubEditing();
-            unsubSoloMode();
-            unsubAutomation();
+            unsubs.forEach((unsub) => unsub());
         };
-    }, []);
+    }, [canvasGeneration]);
 
     // A stopped timeline repaints only when marked dirty, and no store changes with the theme.
     useEffect(() => {
@@ -470,6 +512,7 @@ export const TimelineSurface = (): ReactElement => {
                 </Row>
             ) : null}
             <canvas
+                key={canvasGeneration}
                 ref={canvasRef}
                 // `peer`: while it is pressed, the vertical scrollbar's thumb takes no pointer.
                 className="peer absolute inset-0 touch-none"
