@@ -14,7 +14,9 @@ import {
     setupWorkspace,
     wait_for_workspace_ready,
 } from './e2eUtils';
-import { attach_first_paint_console } from './firstPaintDiagnostics';
+import { attach_first_paint_console, first_paint_boot_progress } from './firstPaintDiagnostics';
+
+import type { FirstPaintBootProgress } from './firstPaintDiagnostics';
 
 const MODIFIER = process.platform === 'darwin' ? 'Meta' : 'Control';
 const OFFLINE_IDLE_WINDOW_MS = 500;
@@ -220,7 +222,7 @@ async function addMidiTrack(page: Page): Promise<void> {
     await page.getByPlaceholder('Type a command...', { exact: true }).fill('Add MIDI Track');
     await page.getByRole('option', { name: 'Add MIDI Track' }).click();
     await expect.poll(() => list.getByRole('row').count()).toBeGreaterThan(before);
-    await list.getByText('MIDI 1', { exact: true }).click();
+    await list.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
 }
 
 async function midiLaneY(page: Page): Promise<number> {
@@ -746,7 +748,11 @@ async function openSavedProjectInFreshPage(
         loseGrant = false,
         observe,
         stage,
-    }: { loseGrant?: boolean; observe?: (page: Page) => Promise<void>; stage?: (name: string) => void } = {}
+    }: {
+        loseGrant?: boolean;
+        observe?: (page: Page) => Promise<void>;
+        stage?: (name: string, bootProgress?: FirstPaintBootProgress) => void;
+    } = {}
 ) {
     const browserContext = page.context();
     const appRootUrl = new URL('/', page.url()).toString();
@@ -782,12 +788,16 @@ async function openSavedProjectInFreshPage(
     const assertOffline = await blockExternalRequests(reopenedPage);
     // Attached before the navigation so a first-paint timeout here — the wait
     // that red in #4781's second case — diagnoses itself from the console.
-    attach_first_paint_console(reopenedPage);
+    const bootTimeline = attach_first_paint_console(reopenedPage);
     stage?.('navigation-start');
     await reopenedPage.goto(appRootUrl);
     stage?.('navigation-complete');
     stage?.('first-paint-start');
-    await wait_for_launch_first_paint(reopenedPage);
+    try {
+        await wait_for_launch_first_paint(reopenedPage);
+    } finally {
+        stage?.('first-paint-boot-progress', first_paint_boot_progress(bootTimeline));
+    }
     stage?.('first-paint-complete');
     const recentProject = reopenedPage.getByRole('button', { name: `Open recent project ${name}` });
     stage?.('recent-visible-start');
@@ -887,8 +897,8 @@ test.describe('Offline project smoke', () => {
 
     test('saves and reopens an edited project', async ({ baseURL }, testInfo) => {
         const started = performance.now();
-        const stage = (name: string) => {
-            const receipt = `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started) })}\n`;
+        const stage = (name: string, bootProgress?: FirstPaintBootProgress) => {
+            const receipt = `SOURDAW_REOPEN_STAGE ${JSON.stringify({ stage: name, elapsedMs: Math.round(performance.now() - started), bootProgress })}\n`;
             try {
                 process.stderr.write(receipt);
             } catch {
@@ -927,6 +937,8 @@ test.describe('Offline project smoke', () => {
                 secondPageOpened = true;
                 await expect(reopened.page.getByTestId('project-name')).toHaveText('Smoke Persistence');
                 stage('resolved-project-verified');
+                await reopened.assertOffline();
+                stage('second-page-offline-verified');
             } finally {
                 if (secondPageOpened) {
                     stage('reopened-page-close-start');
@@ -1267,8 +1279,15 @@ test.describe('Offline project smoke', () => {
                     async ({ encoded, rate, frame }) => {
                         const binary = atob(encoded);
                         const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
-                        const context = new OfflineAudioContext(1, 1, rate);
-                        const decoded = await context.decodeAudioData(bytes.buffer);
+                        // Decode the saved bytes through the import path so the PCM comparison checks
+                        // the buffer that import produces.
+                        const { decodeAudioFileBuffer } = await import('/src/modules/AudioEngine/useCases/index.ts');
+                        const decoded = await decodeAudioFileBuffer(
+                            new File([bytes], 'saved-take.wav', { type: 'audio/wav' })
+                        );
+                        if (decoded.sampleRate !== rate) {
+                            throw new Error(`Decoded saved take at ${decoded.sampleRate} Hz, expected ${rate} Hz`);
+                        }
                         return Array.from(decoded.getChannelData(0).subarray(frame, frame + 8));
                     },
                     { encoded: original.toString('base64'), rate: sampleRate, frame }

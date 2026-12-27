@@ -26,10 +26,8 @@ export function applyVelocityCurve(normalized: number, curve: VelocityCurve): nu
             return 0.3 + normalized * 0.4;
         }
         case 'expand': {
-            if (normalized < 0.5) {
-                return normalized * 0.3;
-            }
-            return 0.7 + (normalized - 0.5) * 1.4;
+            const centered = normalized * 2 - 1;
+            return 0.5 + Math.sign(centered) * Math.sqrt(Math.abs(centered)) * 0.5;
         }
         default: {
             const unknown_curve = String(curve);

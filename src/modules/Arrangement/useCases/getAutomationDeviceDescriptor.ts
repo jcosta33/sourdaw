@@ -1,4 +1,4 @@
-import { externalPluginParameterStore } from '#/modules/PluginHost/stores';
+import { type ExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 
 import { BUILTIN_PLUGINS } from '../models/DeviceParameter';
 import { type DeviceParameter } from '../models/DeviceParameterTypes';
@@ -35,9 +35,12 @@ function getBuiltinAutomationDescriptor(deviceType: string): AutomationDeviceDes
  */
 function getExternalPluginAutomationDescriptor(
     deviceType: string,
-    externalInstanceId: string
+    externalInstanceId: string,
+    externalPluginParameterState?: ExternalPluginParameterState
 ): AutomationDeviceDescriptor | undefined {
-    const snapshot = externalPluginParameterStore.value?.byInstanceId[externalInstanceId];
+    const snapshot = (externalPluginParameterState ?? externalPluginParameterStore.value)?.byInstanceId[
+        externalInstanceId
+    ];
     if (!snapshot?.engineAttached) {
         return undefined;
     }
@@ -76,10 +79,11 @@ function getExternalPluginAutomationDescriptor(
  */
 export function getAutomationDeviceDescriptor(
     deviceType: string,
-    externalInstanceId?: string
+    externalInstanceId?: string,
+    externalPluginParameterState?: ExternalPluginParameterState
 ): AutomationDeviceDescriptor | undefined {
     if (externalInstanceId !== undefined) {
-        return getExternalPluginAutomationDescriptor(deviceType, externalInstanceId);
+        return getExternalPluginAutomationDescriptor(deviceType, externalInstanceId, externalPluginParameterState);
     }
     return getBuiltinAutomationDescriptor(deviceType);
 }

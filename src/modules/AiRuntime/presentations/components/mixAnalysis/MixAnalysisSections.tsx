@@ -172,7 +172,7 @@ export const TrackLevelsList = ({ trackLevels }: TrackLevelsListProps): ReactEle
                                     </DawMicroBadge>
                                 ) : null}
                                 <span
-                                    className={`text-[10px] font-mono ${tl.isClipping ? 'font-bold text-[var(--color-state-danger)]' : 'text-muted-foreground'}`}
+                                    className={`text-[10px] font-mono ${tl.isClipping ? 'underline text-[var(--color-state-danger)]' : 'text-muted-foreground'}`}
                                 >
                                     {tl.peakDb.toFixed(1)} dB
                                 </span>

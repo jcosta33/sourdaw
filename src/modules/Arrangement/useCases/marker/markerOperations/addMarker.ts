@@ -17,7 +17,7 @@ export function addMarker(
     // Optional caller-supplied identity/color let undo restore the exact marker
     // (removeMarker's inverse) instead of a lookalike with a fresh id.
     const marker = { ...base, id: markerId ?? base.id, color: color ?? base.color };
-    // Marker array order is project truth (MarkerLane renders and hit-tests in it),
+    // Marker array order is project truth (flags on one beat stack in it),
     // so removeMarker's inverse restores the original neighbours (see ListRestoreSlot).
     markerStore.set({ ...state, markers: insertAtListRestoreSlot(state.markers, marker, slot) });
     return true;

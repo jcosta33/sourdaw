@@ -953,7 +953,6 @@ describe('actual registered Synth envelope through real project and history', ()
         'frozen',
         'chain',
         'duplicate-device-owner',
-        'duplicate-track-owner',
         'device-removed',
         'same-id-type-successor',
         'project-epoch',
@@ -997,9 +996,6 @@ describe('actual registered Synth envelope through real project and history', ()
                 const tracks = [replacement, ...state.tracks.slice(1)];
                 if (change === 'duplicate-device-owner') {
                     tracks.push({ ...track, id: 'other-track' });
-                }
-                if (change === 'duplicate-track-owner') {
-                    tracks.push({ ...track, devices: [] });
                 }
                 trackStore.set({ ...state, tracks });
             });

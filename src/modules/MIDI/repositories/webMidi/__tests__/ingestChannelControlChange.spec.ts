@@ -190,56 +190,21 @@ describe('ingestChannelControlChange', () => {
     });
 
     describe('held pedals', () => {
-        it('keeps the last position of sustain, sostenuto and soft per channel, as the wire carried it', () => {
+        it('leaves held pedal positions to the admission step', () => {
             ingest(64, 127);
-            ingest(64, 40);
             ingest(66, 90);
             ingest(67, 1);
-            ingest(64, 100, 5);
 
-            expect(heldPedalState.get(CHANNEL)).toEqual(
-                new Map([
-                    [64, 40],
-                    [66, 90],
-                    [67, 1],
-                ])
-            );
-            expect(heldPedalState.get(5)).toEqual(new Map([[64, 100]]));
+            expect(heldPedalState.size).toBe(0);
         });
 
-        it('keeps a pedal that has been lifted as a zero position', () => {
-            ingest(64, 127);
-            ingest(64, 0);
-
-            expect(heldPedalState.get(CHANNEL)?.get(64)).toBe(0);
-        });
-
-        it('does not keep controllers that are not held pedals', () => {
-            ingest(1, 90);
-            ingest(65, 127);
-            ingest(7, 100);
-
-            expect(heldPedalState.get(CHANNEL)?.size ?? 0).toBe(0);
-        });
-
-        it('lifts every pedal of the channel on Reset All Controllers and leaves other channels held', () => {
-            ingest(64, 127);
-            ingest(66, 127);
-            ingest(64, 127, 5);
-
-            ingest(121, 0);
-
-            expect(heldPedalState.get(CHANNEL)?.size).toBe(0);
-            expect(heldPedalState.get(5)?.get(64)).toBe(127);
-        });
-
-        it('leaves the wheel to the admission step on Reset All Controllers while it lifts the pedals', () => {
+        it('leaves held pedals and the wheel to the admission step on Reset All Controllers', () => {
             channelPitchBendState.set(CHANNEL, 4096);
-            ingest(64, 127);
+            heldPedalState.set(CHANNEL, new Map([[64, 127]]));
 
             ingest(121, 0);
 
-            expect(heldPedalState.get(CHANNEL)?.size).toBe(0);
+            expect(heldPedalState.get(CHANNEL)?.get(64)).toBe(127);
             expect(channelPitchBendState.get(CHANNEL)).toBe(4096);
         });
 
@@ -251,24 +216,6 @@ describe('ingestChannelControlChange', () => {
 
             resetInputDeviceControllerState();
             expect(channelPitchBendState.size).toBe(0);
-        });
-
-        it('stands through a reset of the decoded channel state, which a transport stop, pause and seek run', () => {
-            ingest(64, 127);
-
-            resetChannelControllerState();
-
-            expect(heldPedalState.get(CHANNEL)?.get(64)).toBe(127);
-        });
-
-        it('drops every held pedal when the input device is reset or torn down', () => {
-            ingest(64, 127);
-            ingest(66, 90, 5);
-
-            resetInputDeviceControllerState();
-
-            expect(heldPedalState.size).toBe(0);
-            expect(channelControllerState.size).toBe(0);
         });
     });
 

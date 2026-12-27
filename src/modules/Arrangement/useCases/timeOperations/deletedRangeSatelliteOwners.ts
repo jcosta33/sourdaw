@@ -1,9 +1,11 @@
-import { midiFragmentWindowEntry, shiftLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
 import { type Clip } from '../../models/Track';
 import { type TrackState } from '../../repositories/track/getTrackState';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
+import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
+import { selectedRangeRightContentEntry } from '../clipEditing/selectedTimeRangeDeletionInput';
+import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 
 import { rightSurvivorMatches } from './rightSurvivorMatches';
 
@@ -13,16 +15,6 @@ export type SatelliteOwnerTrackContext = {
     afterIdCounts: ReadonlyMap<string, number>;
     range: { startBeat: number; endBeat: number };
 };
-
-function selectedRangeRightContentEntry(clip: Clip, endBeat: number, timelineDelta: number, contentDelta: number) {
-    if (clip.type === 'midi') {
-        return midiFragmentWindowEntry(clip, endBeat, endBeat);
-    }
-    if (clip.audioOffsetSeconds !== undefined) {
-        return { midiOffsetBeats: 0 };
-    }
-    return { midiOffsetBeats: 0, ...shiftLoopOriginEntry(clip, timelineDelta - contentDelta) };
-}
 
 function findSelectedRangeSpanningSurvivorId(input: {
     clip: Clip;
@@ -41,20 +33,27 @@ function findSelectedRangeSpanningSurvivorId(input: {
     }
     const timelineDelta = range.endBeat - clip.startBeat;
     const contentDelta = timelineDelta * consumedStretchFactor(clip);
-    const contentEntry = selectedRangeRightContentEntry(clip, range.endBeat, timelineDelta, contentDelta);
     const survivors = nextTrack.clips.filter(
         (candidate) =>
             !beforeIds.has(candidate.id) &&
             afterIdCounts.get(candidate.id) === 1 &&
-            rightSurvivorMatches(candidate, clip, {
-                ...clip,
-                id: candidate.id,
-                startBeat: range.endBeat,
-                endBeat: clip.endBeat,
-                name: `${clip.name} (R)`,
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
-                ...contentEntry,
-            })
+            rightSurvivorMatches(
+                candidate,
+                clip,
+                stripCutEdgeMicroFades(
+                    {
+                        ...clip,
+                        id: candidate.id,
+                        startBeat: range.endBeat,
+                        endBeat: clip.endBeat,
+                        name: `${clip.name} (R)`,
+                        ...cutEdgeFadeEntry({ start: true, end: false }),
+                        audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
+                        ...selectedRangeRightContentEntry(clip, range.endBeat),
+                    },
+                    { start: true, end: false }
+                )
+            )
     );
     const survivor = survivors[0];
     return survivors.length === 1 && survivor ? survivor.id : null;

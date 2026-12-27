@@ -50,7 +50,7 @@ function hasYeast(track: NonNullable<TrackState>['tracks'][number]) {
 function projectPreparedTracks(trackState: TrackState, recordingClipIds: ReadonlySet<string>) {
     const tracks = trackState?.tracks ?? [];
     return {
-        busIds: tracks.filter((track) => track.kind === 'bus').map((track) => track.id),
+        busIds: tracks.filter((track) => track.kind === 'bus' && !track.disabled).map((track) => track.id),
         tracks: tracks.filter((track) => hasYeast(track) || track.clips.some((clip) => recordingClipIds.has(clip.id))),
     };
 }

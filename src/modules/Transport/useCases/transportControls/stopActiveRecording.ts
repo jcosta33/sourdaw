@@ -3,6 +3,7 @@ import { stopRecording, takeOwnsRecordingRoot } from '#/modules/Arrangement/useC
 import { stopAudioRecording } from '#/modules/AudioEngine/useCases';
 import { waitForOverdubLanding } from '#/modules/MIDI/useCases';
 
+import { getTransportState } from '../../repositories/transport/getTransportState';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
@@ -16,7 +17,9 @@ function clearRecordingStatus(): void {
         clearTimeout(timerId);
         recordingLifecycle.setCountInTimerId(null);
     }
-    updateTransportState({ isRecording: false });
+    if (getTransportState()?.isRecording) {
+        updateTransportState({ isRecording: false });
+    }
 }
 
 function flushActiveAudio(

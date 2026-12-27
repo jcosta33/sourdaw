@@ -67,16 +67,20 @@
  */
 
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
+import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
+import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
+import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { readNativeOfflineHostedRuntime } from './readNativeOfflineHostedRuntime';
+import { requiresOfflineGrinderNeuralHydration } from './requiresOfflineGrinderNeuralHydration';
 import { resolveOutputTarget } from './resolveOutputTarget';
 
 export type OfflineRenderEngineSelection =
@@ -134,6 +138,11 @@ export type SelectOfflineRenderEngineInput = Readonly<{
     modulators?: readonly OfflineRenderGateModulator[];
     adjustmentLayers?: readonly OfflineRenderGateAdjustmentLayer[];
     /**
+     * Full project track list (including disabled tracks), used to detect
+     * `bus -> track` edges targeting a disabled sink track.
+     */
+    projectTracks?: readonly Track[];
+    /**
      * Every track of the project, in project order — the list live's
      * `resolveAffectedTrackIds` slices for a layer with no explicit targets.
      * An implicit layer position must resolve against it, not against the
@@ -147,6 +156,8 @@ export type SelectOfflineRenderEngineInput = Readonly<{
      * them. Absent, read live.
      */
     hostedPluginRuntime?: NativeOfflineHostedRuntime;
+    /** Optional region start beat; when greater than a fading clip's start, gate off native render. */
+    regionStartBeat?: number;
 }>;
 
 /** Why this track's chain cannot render natively, or `null` when every device on it can. */
@@ -167,13 +178,14 @@ function deviceChainGateReason(
         if (hosted !== 'effect' && hosted !== 'instrument' && nativeBuiltinBody(device.type) === null) {
             return `track "${track.name}" carries device "${device.type}", which the native render has no body for`;
         }
-        // A Grinder whose record carries model digest words is running a real
-        // imported .nam capture (#3774). The native body is built from the
-        // numeric record alone and has no vocabulary for a loaded network, so
-        // a native render would sound the derived substitute — the exact
-        // silent substitution #3774 forbids. The Web Audio render loads the
-        // model, so the project degrades to it with this reason.
-        if (device.type === 'grinder' && device.parameterValues.neuralCustomModelDigest0 !== undefined) {
+        // A Grinder whose record carries digest words or a legacy imported
+        // scalar profile is running a real imported .nam capture (#3774). The
+        // native body is built from the numeric record alone and has no
+        // vocabulary for a loaded network, so a native render would sound the
+        // derived substitute — the exact silent substitution #3774 forbids.
+        // The Web Audio render restores the library and loads the model, so
+        // the project degrades to it with this reason.
+        if (requiresOfflineGrinderNeuralHydration(device)) {
             return `track "${track.name}" carries device "${device.type}" running an imported neural model, which the native render cannot load`;
         }
         if (isOfflineInstrumentDevice(device.type)) {
@@ -254,20 +266,65 @@ function frameCountGateReason(frameCount: number): string | null {
  * spreads the source clip), so this raw-clips walk cannot miss a comped take's
  * envelope.
  */
+function audioClipGateReason(
+    track: Track,
+    clip: Track['clips'][number],
+    gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'],
+    regionStartBeat: number | undefined
+): string | null {
+    if (clipHasActiveGainEnvelope(clip.id, gainEnvelopes)) {
+        return `track "${track.name}" plays a clip gain envelope the native render does not apply`;
+    }
+    if (hasPartialFadeEndpoints(clip)) {
+        return `track "${track.name}" plays a clip partial fade the native render does not apply`;
+    }
+    if (
+        regionStartBeat !== undefined &&
+        regionStartBeat > clip.startBeat &&
+        regionStartBeat < clip.endBeat &&
+        (clip.fadeInBeats > 0 || clip.fadeOutBeats > 0)
+    ) {
+        return `track "${track.name}" starts a region render inside a clip fade the native render does not interpolate`;
+    }
+    return null;
+}
+
 function clipGateReason(input: {
     track: Track;
     clip: Track['clips'][number];
     hostedRuntime: NativeOfflineHostedRuntime;
     gainEnvelopes: SelectOfflineRenderEngineInput['gainEnvelopes'];
+    regionStartBeat: number | undefined;
 }): string | null {
-    const { track, clip, hostedRuntime, gainEnvelopes } = input;
+    const { track, clip, hostedRuntime, gainEnvelopes, regionStartBeat } = input;
     if (clip.type === 'midi') {
         return nativeOfflineInstrumentSink(track, hostedRuntime) === null
             ? `track "${track.name}" plays MIDI programme`
             : null;
     }
-    if (clip.type === 'audio' && clipHasActiveGainEnvelope(clip.id, gainEnvelopes)) {
-        return `track "${track.name}" plays a clip gain envelope the native render does not apply`;
+    if (clip.type === 'audio') {
+        return audioClipGateReason(track, clip, gainEnvelopes, regionStartBeat);
+    }
+    return null;
+}
+
+function busTrackOutputGateReason(renderableTracks: readonly Track[], projectTracks: readonly Track[]): string | null {
+    const disabledSinks = collectDisabledOutputSinks(renderableTracks, projectTracks);
+    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
+    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
+    const { routingBusIds, routingTrackIds } = expandRoutingStripIds(busIds, trackIds, disabledSinks);
+    for (const track of renderableTracks) {
+        if (track.kind !== 'bus') {
+            continue;
+        }
+        const target = resolveOutputTarget({
+            outputId: track.outputId,
+            busStripIds: routingBusIds,
+            trackStripIds: routingTrackIds,
+        });
+        if (target.kind === 'track' && target.trackId !== 'master') {
+            return `bus "${track.name}" routes into a track, which the native engine refuses`;
+        }
     }
     return null;
 }
@@ -291,28 +348,19 @@ function contentGateReason(input: SelectOfflineRenderEngineInput): string | null
             if (clip.muted) {
                 continue;
             }
-            const reason = clipGateReason({ track, clip, hostedRuntime, gainEnvelopes: input.gainEnvelopes });
+            const reason = clipGateReason({
+                track,
+                clip,
+                hostedRuntime,
+                gainEnvelopes: input.gainEnvelopes,
+                regionStartBeat: input.regionStartBeat,
+            });
             if (reason !== null) {
                 return reason;
             }
         }
     }
-    const busIds = new Set(renderableTracks.filter((track) => track.kind === 'bus').map((track) => track.id));
-    const trackIds = new Set(renderableTracks.filter((track) => track.kind !== 'bus').map((track) => track.id));
-    for (const track of renderableTracks) {
-        if (track.kind !== 'bus') {
-            continue;
-        }
-        const target = resolveOutputTarget({
-            outputId: track.outputId,
-            busStripIds: busIds,
-            trackStripIds: trackIds,
-        });
-        if (target.kind === 'track' && target.trackId !== 'master') {
-            return `bus "${track.name}" routes into a track, which the native engine refuses`;
-        }
-    }
-    return modulationAndLayerGateReason(input);
+    return busTrackOutputGateReason(renderableTracks, input.projectTracks ?? []) ?? modulationAndLayerGateReason(input);
 }
 
 /**

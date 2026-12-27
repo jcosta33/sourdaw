@@ -33,6 +33,14 @@ type PrepareAutomationTimeOperationInput = {
      */
     removedClipIds?: readonly string[];
     /**
+     * Clip ids whose surviving clip-scoped lanes must keep their existing
+     * point beats instead of being shifted by this operation — used when the
+     * caller splits a straddling clip in the same commit and keeps the source
+     * lane on the left fragment while adding a shifted copy for the right
+     * fragment.
+     */
+    preservedClipIds?: readonly string[];
+    /**
      * Clip ids the caller's own transaction re-keys: the clip survives the edit
      * under a new id. Its clip-scoped lanes move with it — destroying them would
      * lose deterministic automation the user never asked to delete.
@@ -176,7 +184,7 @@ function createOwnerIndex(owners: unknown): ReadonlyMap<string, IndexedAutomatio
     return ownersByTrackId;
 }
 
-function createRemovedClipIdSet(value: unknown): ReadonlySet<string> | null {
+function createClipIdSet(value: unknown): ReadonlySet<string> | null {
     if (value === undefined) {
         return new Set<string>();
     }
@@ -184,14 +192,32 @@ function createRemovedClipIdSet(value: unknown): ReadonlySet<string> | null {
         return null;
     }
 
-    const removedClipIds = new Set<string>();
+    const clipIds = new Set<string>();
     for (const clipId of value) {
         if (typeof clipId !== 'string' || clipId.trim().length === 0) {
             return null;
         }
-        removedClipIds.add(clipId);
+        clipIds.add(clipId);
     }
-    return removedClipIds;
+    return clipIds;
+}
+
+function hasPreservedClipIdConflict(
+    preservedClipIds: ReadonlySet<string>,
+    removedClipIds: ReadonlySet<string>,
+    clipIdMigrations: ReadonlyMap<string, string>
+): boolean {
+    for (const clipId of preservedClipIds) {
+        if (removedClipIds.has(clipId) || clipIdMigrations.has(clipId)) {
+            return true;
+        }
+    }
+    for (const targetClipId of clipIdMigrations.values()) {
+        if (preservedClipIds.has(targetClipId)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 function createClipIdMigrationMap(
@@ -237,6 +263,7 @@ function validateInput(input: unknown): {
     operation: AutomationTimeOperation;
     ownersByTrackId: ReadonlyMap<string, IndexedAutomationOwner>;
     removedClipIds: ReadonlySet<string>;
+    preservedClipIds: ReadonlySet<string>;
     clipIdMigrations: ReadonlyMap<string, string>;
 } | null {
     if (!isPlainObject(input)) {
@@ -253,7 +280,7 @@ function validateInput(input: unknown): {
         return null;
     }
 
-    const removedClipIds = createRemovedClipIdSet(input.removedClipIds);
+    const removedClipIds = createClipIdSet(input.removedClipIds);
     if (!removedClipIds) {
         return null;
     }
@@ -263,10 +290,16 @@ function validateInput(input: unknown): {
         return null;
     }
 
+    const preservedClipIds = createClipIdSet(input.preservedClipIds);
+    if (!preservedClipIds || hasPreservedClipIdConflict(preservedClipIds, removedClipIds, clipIdMigrations)) {
+        return null;
+    }
+
     return {
         operation,
         ownersByTrackId,
         removedClipIds,
+        preservedClipIds,
         clipIdMigrations,
     };
 }
@@ -384,97 +417,122 @@ function prepareLanePoints(lane: AutomationLane, operation: AutomationTimeOperat
     return prepareDeletedPoints(lane.points, operation);
 }
 
-function prepareNextState(
-    preparedState: AutomationStoreState | null,
-    operation: AutomationTimeOperation,
-    ownersByTrackId: ReadonlyMap<string, IndexedAutomationOwner>,
-    removedClipIds: ReadonlySet<string>,
-    clipIdMigrations: ReadonlyMap<string, string>,
-    clipLaneCopies: readonly AutomationLane[]
-): PreparedAutomationState {
-    if (!preparedState) {
+type NextStateContext = {
+    preparedState: AutomationStoreState | null;
+    operation: AutomationTimeOperation;
+    ownersByTrackId: ReadonlyMap<string, IndexedAutomationOwner>;
+    removedClipIds: ReadonlySet<string>;
+    preservedClipIds: ReadonlySet<string>;
+    clipIdMigrations: ReadonlyMap<string, string>;
+    clipLaneCopies: readonly AutomationLane[];
+};
+
+type SurvivingLaneResult =
+    | { status: 'rejected' }
+    | { status: 'removed' }
+    | { status: 'unchanged'; lane: AutomationLane }
+    | { status: 'updated'; lane: AutomationLane };
+
+function resolveClipLaneTarget(
+    clipId: string,
+    owner: IndexedAutomationOwner,
+    context: NextStateContext
+): { status: 'removed' | 'rejected' | 'unchanged' } | { status: 'shift'; targetClipId: string | undefined } {
+    if (context.removedClipIds.has(clipId)) {
+        // The caller's transaction retires this clip id in the same commit.
+        // Shifting the lane's points would leave it orphaned and reject
+        // every later time operation, so the lane goes with the clip.
+        return { status: 'removed' };
+    }
+    if (!owner.clipIds.has(clipId)) {
+        return { status: 'rejected' };
+    }
+    const targetClipId = context.clipIdMigrations.get(clipId);
+    if (!owner.eligible) {
+        // Only a track whose clips the caller rewrites can re-key one.
+        return targetClipId === undefined ? { status: 'unchanged' } : { status: 'rejected' };
+    }
+    if (context.preservedClipIds.has(clipId)) {
+        return { status: 'unchanged' };
+    }
+    return { status: 'shift', targetClipId };
+}
+
+function prepareSurvivingLane(lane: AutomationLane, context: NextStateContext): SurvivingLaneResult {
+    const owner = context.ownersByTrackId.get(lane.trackId);
+    if (!owner) {
+        return { status: 'rejected' };
+    }
+    let targetClipId: string | undefined;
+    if (lane.clipId !== undefined) {
+        const resolved = resolveClipLaneTarget(lane.clipId, owner, context);
+        if (resolved.status !== 'shift') {
+            return resolved.status === 'unchanged' ? { status: 'unchanged', lane } : { status: resolved.status };
+        }
+        targetClipId = resolved.targetClipId;
+    } else if (!owner.eligible) {
+        return { status: 'unchanged', lane };
+    }
+
+    const preparedPoints = prepareLanePoints(lane, context.operation);
+    if (preparedPoints.status === 'invalid') {
+        return { status: 'rejected' };
+    }
+    if (!preparedPoints.hasChanges && targetClipId === undefined) {
+        return { status: 'unchanged', lane };
+    }
+    const nextLane: AutomationLane = {
+        ...lane,
+        points: preparedPoints.points,
+    };
+    if (targetClipId !== undefined) {
+        // Assigned rather than spread so a track-wide lane never gains an
+        // own `clipId` key holding `undefined`.
+        nextLane.clipId = targetClipId;
+    }
+    return { status: 'updated', lane: nextLane };
+}
+
+function prepareNextState(context: NextStateContext): PreparedAutomationState {
+    if (!context.preparedState) {
         return {
             status: 'rejected',
             hasChanges: false,
-            nextState: preparedState,
+            nextState: context.preparedState,
         };
     }
 
     let hasChanges = false;
     const lanes: AutomationLane[] = [];
-    for (const lane of preparedState.lanes) {
-        const owner = ownersByTrackId.get(lane.trackId);
-        if (!owner) {
+    for (const lane of context.preparedState.lanes) {
+        const result = prepareSurvivingLane(lane, context);
+        if (result.status === 'rejected') {
             return {
                 status: 'rejected',
                 hasChanges: false,
-                nextState: preparedState,
+                nextState: context.preparedState,
             };
         }
-        if (lane.clipId !== undefined && removedClipIds.has(lane.clipId)) {
-            // The caller's transaction retires this clip id in the same commit.
-            // Shifting the lane's points would leave it orphaned and reject
-            // every later time operation, so the lane goes with the clip.
+        if (result.status === 'removed') {
             hasChanges = true;
             continue;
         }
-        if (lane.clipId !== undefined && !owner.clipIds.has(lane.clipId)) {
-            return {
-                status: 'rejected',
-                hasChanges: false,
-                nextState: preparedState,
-            };
+        if (result.status === 'updated') {
+            hasChanges = true;
         }
-        const targetClipId = lane.clipId === undefined ? undefined : clipIdMigrations.get(lane.clipId);
-        if (!owner.eligible) {
-            if (targetClipId !== undefined) {
-                // Only a track whose clips the caller rewrites can re-key one.
-                return {
-                    status: 'rejected',
-                    hasChanges: false,
-                    nextState: preparedState,
-                };
-            }
-            lanes.push(lane);
-            continue;
-        }
-
-        const preparedPoints = prepareLanePoints(lane, operation);
-        if (preparedPoints.status === 'invalid') {
-            return {
-                status: 'rejected',
-                hasChanges: false,
-                nextState: preparedState,
-            };
-        }
-        if (!preparedPoints.hasChanges && targetClipId === undefined) {
-            lanes.push(lane);
-            continue;
-        }
-
-        hasChanges = true;
-        const nextLane: AutomationLane = {
-            ...lane,
-            points: preparedPoints.points,
-        };
-        if (targetClipId !== undefined) {
-            // Assigned rather than spread so a track-wide lane never gains an
-            // own `clipId` key holding `undefined`.
-            nextLane.clipId = targetClipId;
-        }
-        lanes.push(nextLane);
+        lanes.push(result.lane);
     }
 
-    if (clipLaneCopies.length > 0) {
+    if (context.clipLaneCopies.length > 0) {
         hasChanges = true;
-        lanes.push(...clipLaneCopies);
+        lanes.push(...context.clipLaneCopies);
     }
 
     if (!hasChanges) {
         return {
             status: 'ready',
             hasChanges: false,
-            nextState: preparedState,
+            nextState: context.preparedState,
         };
     }
 
@@ -482,7 +540,7 @@ function prepareNextState(
         status: 'ready',
         hasChanges: true,
         nextState: {
-            ...preparedState,
+            ...context.preparedState,
             lanes,
         },
     };
@@ -524,14 +582,15 @@ export function prepareAutomationTimeOperation(input: PrepareAutomationTimeOpera
                       hasChanges: false,
                       nextState: preparedState,
                   }
-                : prepareNextState(
+                : prepareNextState({
                       preparedState,
-                      validatedInput.operation,
-                      validatedInput.ownersByTrackId,
-                      validatedInput.removedClipIds,
-                      validatedInput.clipIdMigrations,
-                      clipLaneCopies
-                  );
+                      operation: validatedInput.operation,
+                      ownersByTrackId: validatedInput.ownersByTrackId,
+                      removedClipIds: validatedInput.removedClipIds,
+                      preservedClipIds: validatedInput.preservedClipIds,
+                      clipIdMigrations: validatedInput.clipIdMigrations,
+                      clipLaneCopies,
+                  });
     }
     let inversePlan: AutomationTimeStateRestorePlan | null = null;
     if (

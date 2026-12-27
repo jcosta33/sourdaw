@@ -31,6 +31,9 @@ function plannedHeightsMatch(heights: readonly TrackHeightSnapshot[], context: H
 }
 
 export const handleRestoreTrackHeights = createHandler<'restoreTrackHeights'>({
+    // Conflicts when any named track height diverged. Proven by
+    // the `canReportConflict` registry honesty spec; undo/redo step-over (#2881/#2878) relies on it.
+    canReportConflict: true,
     // Every restore is guarded by the heights it expects, so it may be replayed after divergence.
     canReapplyAfterDivergence: () => true,
     validate: (action, context) => plannedHeightsMatch(action.payload.expected, context),

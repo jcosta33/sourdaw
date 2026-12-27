@@ -1,7 +1,9 @@
 import { type ComponentProps } from 'react';
 
-import { render, fireEvent } from '@testing-library/react';
+import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { DEFAULT_PATCH } from '../../../models/FermenterPatch';
 import { SignalFlowView } from '../SignalFlowView';
@@ -24,28 +26,73 @@ function defaultProps(overrides: Partial<Props> = {}): Props {
     };
 }
 
-// Build a recording 2d context that captures fillText calls so we can assert
-// the computed node labels/subtitles the component derives from the patch.
-function recordingContext(): CanvasRenderingContext2D & {
-    texts: Array<{ text: string; x: number; y: number }>;
-} {
-    const texts: Array<{ text: string; x: number; y: number }> = [];
+// Build a recording 2d context that captures fillText calls and drawing style
+// state so we can assert node labels, subtitles, contrast alpha, and borders.
+type RecordedText = {
+    text: string;
+    x: number;
+    y: number;
+    alpha: number;
+    fillStyle: string;
+};
+
+type RecordedStroke = {
+    alpha: number;
+    strokeStyle: string;
+    lineDash: number[];
+    lineWidth: number;
+    lastPoint: { x: number; y: number } | null;
+};
+
+type RecordingContext = CanvasRenderingContext2D & {
+    texts: RecordedText[];
+    strokes: RecordedStroke[];
+};
+
+function recordingContext(): RecordingContext {
+    const texts: RecordedText[] = [];
+    const strokes: RecordedStroke[] = [];
+    let currentDash: number[] = [];
+    let lastPoint: { x: number; y: number } | null = null;
     const grad = { addColorStop: () => {} };
     const ctx = {
         texts,
+        strokes,
         canvas: {},
         scale: () => {},
         clearRect: () => {},
         fillRect: () => {},
         strokeRect: () => {},
-        fillText: (text: string, x: number, y: number) => texts.push({ text, x, y }),
+        fillText(this: RecordingContext, text: string, x: number, y: number) {
+            texts.push({
+                text,
+                x,
+                y,
+                alpha: this.globalAlpha,
+                fillStyle: typeof this.fillStyle === 'string' ? this.fillStyle : '',
+            });
+        },
         strokeText: () => {},
-        beginPath: () => {},
-        moveTo: () => {},
-        lineTo: () => {},
+        beginPath: () => {
+            lastPoint = null;
+        },
+        moveTo: (x: number, y: number) => {
+            lastPoint = { x, y };
+        },
+        lineTo: (x: number, y: number) => {
+            lastPoint = { x, y };
+        },
         closePath: () => {},
         fill: () => {},
-        stroke: () => {},
+        stroke(this: RecordingContext) {
+            strokes.push({
+                alpha: this.globalAlpha,
+                strokeStyle: typeof this.strokeStyle === 'string' ? this.strokeStyle : '',
+                lineDash: [...currentDash],
+                lineWidth: this.lineWidth,
+                lastPoint,
+            });
+        },
         arc: () => {},
         translate: () => {},
         rotate: () => {},
@@ -57,8 +104,10 @@ function recordingContext(): CanvasRenderingContext2D & {
         ellipse: () => {},
         roundRect: () => {},
         resetTransform: () => {},
-        setLineDash: () => {},
-        getLineDash: () => [],
+        setLineDash: (segments: number[]) => {
+            currentDash = [...segments];
+        },
+        getLineDash: () => [...currentDash],
         createLinearGradient: () => grad,
         measureText: () => ({ width: 0 }),
         fillStyle: '',
@@ -79,9 +128,7 @@ function recordingContext(): CanvasRenderingContext2D & {
         shadowColor: '',
         shadowOffsetX: 0,
         shadowOffsetY: 0,
-    } as unknown as CanvasRenderingContext2D & {
-        texts: Array<{ text: string; x: number; y: number }>;
-    };
+    } as unknown as RecordingContext;
     return ctx;
 }
 
@@ -93,12 +140,22 @@ describe('SignalFlowView', () => {
     });
 
     afterEach(() => {
+        cleanup();
         HTMLCanvasElement.prototype.getContext = originalGetContext;
+        document.documentElement.style.removeProperty('--color-text-primary');
+        document.documentElement.style.removeProperty('--color-text-secondary');
+        document.documentElement.style.removeProperty('--color-control-rail-edge');
+        document.documentElement.classList.remove('light');
+        resetResolvedTokenCache();
     });
 
     function renderWithRecording(props: Props): {
         texts: string[];
+        recordedTexts: RecordedText[];
+        recordedStrokes: RecordedStroke[];
         canvas: HTMLCanvasElement;
+        container: HTMLElement;
+        ctx: RecordingContext;
     } {
         const ctx = recordingContext();
         // @ts-expect-error — jsdom stub covers only the '2d' path; overloaded return type intentionally incomplete (mirrors setupTests.ts)
@@ -111,7 +168,14 @@ describe('SignalFlowView', () => {
         };
         const { container } = render(<SignalFlowView {...props} />);
         const canvas = container.querySelector('canvas')!;
-        return { texts: ctx.texts.map((t) => t.text), canvas };
+        return {
+            texts: ctx.texts.map((t) => t.text),
+            recordedTexts: ctx.texts,
+            recordedStrokes: ctx.strokes,
+            canvas,
+            container,
+            ctx,
+        };
     }
 
     describe('computed node labels and subtitles', () => {
@@ -271,6 +335,153 @@ describe('SignalFlowView', () => {
             // Click far outside any node
             fireEvent.click(canvas, { clientX: 5, clientY: 5 });
             expect(onSelectSection).not.toHaveBeenCalled();
+        });
+
+        it('maps Master and Delay node clicks in the compact 2-row/branch layout to "fx"', () => {
+            const onSelectSection = vi.fn();
+            const { canvas } = renderWithRecording(defaultProps({ onSelectSection }));
+            // Master: row 2 col 4 → x=434..524, y=68..102
+            fireEvent.click(canvas, { clientX: 479, clientY: 85 });
+            expect(onSelectSection).toHaveBeenLastCalledWith('fx');
+            // Delay: row 3 col 0 → x=10..100, y=120..148
+            fireEvent.click(canvas, { clientX: 55, clientY: 134 });
+            expect(onSelectSection).toHaveBeenLastCalledWith('fx');
+            expect(onSelectSection).toHaveBeenCalledTimes(2);
+        });
+    });
+
+    describe('legibility, compact layout, theming, and overflow discoverability', () => {
+        it('draws all node text at full opacity and distinguishes inactive nodes with dashed borders and secondary text token', () => {
+            document.documentElement.style.setProperty('--color-text-primary', 'rgb(240, 238, 234)');
+            document.documentElement.style.setProperty('--color-text-secondary', 'rgb(160, 155, 150)');
+            resetResolvedTokenCache();
+
+            const { recordedTexts, recordedStrokes } = renderWithRecording(
+                defaultProps({
+                    patch: patch({
+                        warpMode: 0,
+                        warpAmount: 0,
+                        voiceDrive: 0,
+                        distMix: 0,
+                        compMix: 0,
+                        reverbMix: 0,
+                        eqLowGain: 0,
+                        eqMidGain: 0,
+                        eqHighGain: 0,
+                        delayMix: 0,
+                        chorusMix: 0,
+                        phaserMix: 0,
+                        stereoWidth: 1,
+                    }),
+                })
+            );
+
+            expect(recordedTexts.length).toBeGreaterThan(0);
+            expect(recordedTexts.every((entry) => entry.alpha === 1)).toBe(true);
+
+            const masterLabel = recordedTexts.find((entry) => entry.text === 'Master');
+            const warpLabel = recordedTexts.find((entry) => entry.text === 'Warp');
+            expect(masterLabel?.fillStyle).toBe('rgb(240, 238, 234)');
+            expect(warpLabel?.fillStyle).toBe('rgb(160, 155, 150)');
+
+            expect(recordedStrokes.some((s) => s.lineDash.length > 0)).toBe(true);
+            expect(recordedStrokes.some((s) => s.lineDash.length === 0)).toBe(true);
+        });
+
+        it('uses --color-text-secondary for active borders and edges and keeps active Warp entry edge on top', () => {
+            document.documentElement.style.setProperty('--color-text-secondary', 'rgb(160, 155, 150)');
+            document.documentElement.style.setProperty('--color-control-rail-edge', 'rgb(95, 90, 85)');
+            resetResolvedTokenCache();
+
+            const { recordedStrokes } = renderWithRecording(defaultProps({ numLayers: 2, activeLayer: 0 }));
+
+            const activeSolidStrokes = recordedStrokes.filter(
+                (s) => s.lineDash.length === 0 && s.strokeStyle === 'rgb(160, 155, 150)'
+            );
+            const inactiveDashedStrokes = recordedStrokes.filter(
+                (s) => s.lineDash.length > 0 && s.strokeStyle === 'rgb(95, 90, 85)'
+            );
+            expect(activeSolidStrokes.length).toBeGreaterThan(0);
+            expect(inactiveDashedStrokes.length).toBeGreaterThan(0);
+
+            // Warp entry tip is exact (colX(1), PAD_Y + NODE_H / 2) = (116, 27)
+            const warpEntryStrokes = recordedStrokes.filter((s) => s.lastPoint?.x === 116 && s.lastPoint.y === 27);
+            expect(warpEntryStrokes.length).toBe(2);
+            const lastWarpEntry = warpEntryStrokes[warpEntryStrokes.length - 1];
+            expect(lastWarpEntry?.lineDash).toEqual([]);
+            expect(lastWarpEntry?.strokeStyle).toBe('rgb(160, 155, 150)');
+        });
+
+        it('fits the full chain inside 540px width and grows height so Layer 4 stays inside canvas bounds', () => {
+            const single = renderWithRecording(defaultProps({ numLayers: 1 }));
+            expect(single.canvas.style.width).toBe('540px');
+            expect(single.canvas.style.height).toBe('158px');
+
+            const four = renderWithRecording(defaultProps({ numLayers: 4 }));
+            expect(four.canvas.style.width).toBe('540px');
+            expect(four.canvas.style.height).toBe('278px');
+
+            const layer4 = four.recordedTexts.find((entry) => entry.text === 'Layer 4');
+            expect(layer4).toBeDefined();
+            expect(layer4!.y).toBeLessThan(278);
+        });
+
+        it('redraws with updated tokens when the root theme class changes', async () => {
+            document.documentElement.style.setProperty('--color-text-primary', 'rgb(230, 230, 230)');
+            resetResolvedTokenCache();
+
+            const { ctx } = renderWithRecording(defaultProps());
+            const initialMaster = ctx.texts.find((entry) => entry.text === 'Master');
+            expect(initialMaster?.fillStyle).toBe('rgb(230, 230, 230)');
+
+            ctx.texts.length = 0;
+            await act(async () => {
+                document.documentElement.style.setProperty('--color-text-primary', 'rgb(20, 20, 24)');
+                document.documentElement.classList.add('light');
+                await Promise.resolve();
+            });
+
+            await vi.waitFor(() => {
+                const updatedMaster = ctx.texts.find((entry) => entry.text === 'Master');
+                expect(updatedMaster?.fillStyle).toBe('rgb(20, 20, 24)');
+            });
+        });
+
+        it('exposes accessible img semantics on the canvas and shows scroll buttons only when overflowing', () => {
+            const { canvas, container } = renderWithRecording(defaultProps());
+            expect(canvas.getAttribute('role')).toBe('img');
+            expect(canvas.getAttribute('aria-label')).toBeTruthy();
+
+            expect(container.querySelector('button[aria-label="Scroll signal flow left"]')).toBeNull();
+            expect(container.querySelector('button[aria-label="Scroll signal flow right"]')).toBeNull();
+
+            const scroller = canvas.parentElement!;
+            const scrollBy = vi.fn();
+            Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: 540 });
+            Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 300 });
+            Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 0, writable: true });
+            scroller.scrollBy = scrollBy;
+
+            fireEvent.scroll(scroller);
+
+            const leftBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Scroll signal flow left"]');
+            const rightBtn = container.querySelector<HTMLButtonElement>(
+                'button[aria-label="Scroll signal flow right"]'
+            );
+            expect(leftBtn).not.toBeNull();
+            expect(rightBtn).not.toBeNull();
+            expect(leftBtn?.disabled).toBe(true);
+            expect(rightBtn?.disabled).toBe(false);
+
+            fireEvent.click(rightBtn!);
+            expect(scrollBy).toHaveBeenCalledWith({ left: 220, behavior: 'smooth' });
+
+            Object.defineProperty(scroller, 'scrollLeft', { configurable: true, value: 220, writable: true });
+            fireEvent.scroll(scroller);
+            expect(leftBtn?.disabled).toBe(false);
+
+            fireEvent.click(leftBtn!);
+            expect(scrollBy).toHaveBeenLastCalledWith({ left: -220, behavior: 'smooth' });
         });
     });
 });

@@ -111,11 +111,52 @@ describe('VoiceKeyEditor', () => {
 });
 
 describe('GridSubdivisionSection', () => {
-    it('marks the currently selected option as the secondary variant', () => {
+    it('marks the currently selected option as pressed', () => {
         render(<GridSubdivisionSection value="1/4" onChange={vi.fn()} />);
 
         // Stored `1/4` (0.25 beats) renders under its note-value label `1/16`.
-        expect(screen.getByRole('button', { name: '1/16' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: '1/16' })).toHaveAttribute('aria-pressed', 'true');
+    });
+
+    it.each([
+        { group: 'Standard', value: 'beat', name: '1/4' },
+        { group: 'Triplet', value: '1/8T', name: '1/32T' },
+        { group: 'Dotted', value: '1/4D', name: '1/16D' },
+        { group: 'Off', value: 'off', name: 'Off' },
+    ] as const)('presses one choice of them all when it is the $group one', ({ value, name }) => {
+        render(<GridSubdivisionSection value={value} onChange={vi.fn()} />);
+
+        const choices = screen.getAllByRole('button');
+        const chosen = screen.getByRole('button', { name, pressed: true });
+        expect(choices.filter((choice) => choice.getAttribute('aria-pressed') === 'true')).toEqual([chosen]);
+        expect(choices.filter((choice) => choice.getAttribute('aria-pressed') === 'false')).toHaveLength(
+            choices.length - 1
+        );
+    });
+
+    it('sets each group of note values into one slot of its own, and Off into another', () => {
+        render(<GridSubdivisionSection value="beat" onChange={vi.fn()} />);
+
+        const slotOf = (name: string) => screen.getByRole('button', { name }).closest('[data-slot="key-slot"]');
+        const slots = [
+            ['1/1', '1/4', '1/128'],
+            ['1/16T', '1/32T', '1/64T'],
+            ['1/16D', '1/32D'],
+        ].map((names) => {
+            const [slot, ...others] = new Set(names.map(slotOf));
+            expect(others).toEqual([]);
+            expect(slot).not.toBeNull();
+            return slot;
+        });
+        expect(new Set(slots).size).toBe(3);
+        expect(slotOf('Off')).not.toBeNull();
+        expect(slots).not.toContain(slotOf('Off'));
+        const choices = screen.getAllByRole('button');
+        expect(choices.at(-1)).toHaveAccessibleName('Off');
+        for (const choice of choices) {
+            expect(choice).toHaveAttribute('data-variant', 'segment');
+            expect(choice).toHaveAttribute('data-size', 'sm');
+        }
     });
 
     it('calls onChange with the clicked option value', () => {
@@ -127,10 +168,10 @@ describe('GridSubdivisionSection', () => {
         expect(onChange).toHaveBeenCalledWith('bar');
     });
 
-    it('renders the Off option from the unlabeled group', () => {
+    it('presses Off when it is the chosen grid snap', () => {
         render(<GridSubdivisionSection value="off" onChange={vi.fn()} />);
 
-        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('data-variant', 'secondary');
+        expect(screen.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true');
     });
 
     it('renders the piano-roll snap token for each shared beats value', () => {

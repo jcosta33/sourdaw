@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import { createMockAudioContext } from '#/helpers/__tests__/audioContext.mock';
 import {
     configureAutomergeStoragePort,
@@ -31,6 +32,7 @@ import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    executeAppAction,
     executeUserAppAction,
     redo,
     resetActionReplayAuthority,
@@ -45,8 +47,6 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore, selectMidiNotesForRecordingPass } from '#/modules/MIDI/stores';
-import { setMidiInputTrack, setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
 import {
     playheadPositionRef,
     playheadClockRef,
@@ -55,21 +55,32 @@ import {
     setGestureClockSource,
     transportStore,
 } from '#/modules/Transport/stores';
-import { stopPlayback } from '#/modules/Transport/useCases';
+import { setPlayback, stopPlayback, waitUntilRecordingClosed } from '#/modules/Transport/useCases';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { processRealtimeMidiInput } from '../../../repositories/webMidi/processRealtimeMidiInput';
+import { recordedControllerTakeState } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { activeNotes } from '../../../repositories/webMidi/state';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
+import { selectMidiNotesForRecordingPass } from '../../../stores/selectMidiNotesForRecordingPass';
+import { getMidiNoteTransformHandlers } from '../../getMidiNoteTransformHandlers';
+import { getWebMidiInputHandlers } from '../../getWebMidiInputHandlers';
+import { waitForOverdubLanding } from '../../recordedControllerTake/waitForOverdubLanding';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
 import { midiMessageHandlerDependencies } from '../midiMessageHandlerDependencies';
 import { recordChannelEvent } from '../recordChannelEvent';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { setMidiInputTrack } from '../setMidiInputTrack';
+import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
+import { webMidiSubscriptionState } from '../webMidiSubscriptionState';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 registerDeviceEnginePorts();
+registerSupportingServicePorts();
 const audioEngine = readAudioEngine();
 
 const TRACK_ID = 'track-recording';
@@ -225,6 +236,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         registerCrdtStorageRuntime();
         clearHandlerRegistry();
         registerHandlerMap(getArrangementHandlers());
+        registerHandlerMap(getWebMidiInputHandlers());
         clearUndoHistory();
         resetActionReplayAuthority();
         setActionHistoryMetadataPort(noActionHistoryMetadataPort);
@@ -248,7 +260,15 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         playheadClockRef.pendingLoopSeam = null;
         setMidiInputTrack(TRACK_ID);
         playheadWrapCountRef.current = 0;
-        transportStore.set({ ...transportStore.value!, isPlaying: false, isRecording: true, playheadPosition: 8 });
+        transportStore.set({
+            ...transportStore.value!,
+            isPlaying: false,
+            isRecording: false,
+            overdubEnabled: false,
+            isLooping: false,
+            playheadPosition: 8,
+        });
+        subscribeToRecordedControllerTake();
         mocks.startPlayback.mockClear();
         mocks.notifyUser.mockClear();
         mocks.audioClock.currentTime = 0;
@@ -257,6 +277,8 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
     });
 
     afterEach(() => {
+        webMidiSubscriptionState.disposeRecordedControllerTakeSubscription?.();
+        webMidiSubscriptionState.disposeRecordedControllerTakeSubscription = null;
         vi.restoreAllMocks();
         Reflect.deleteProperty(audioEngine.context, 'currentTime');
         restorePunchHardware();
@@ -271,6 +293,13 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         takeLaneStore.set({ lanes: [] });
         midiStore.set(structuredClone(defaultMidiStoreState));
+        recordedControllerTakeState.buffers.clear();
+        recordedControllerTakeState.openedClipIds.clear();
+        recordedControllerTakeState.committedClipIds.clear();
+        recordedControllerTakeState.carriedOverClips.clear();
+        recordedControllerTakeState.heldPedalSeeds.clear();
+        recordedControllerTakeState.bendRangeSeeds.clear();
+        recordedControllerTakeState.heldWheelSeeds.clear();
         activeNotes.clear();
         setMidiInputTrack(null);
         setMpeEnabledInternal(false);
@@ -307,7 +336,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 ...transportStore.value!,
                 tempo: 120,
                 isPlaying: true,
-                isRecording: true,
+                isRecording: false,
                 isLooping: true,
                 loopStart: 0,
                 loopEnd: 8,
@@ -323,6 +352,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             if (!clip) {
                 throw new Error('Missing recording clip');
             }
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             // Same planned first-boundary input emitted by stageLoopWrapTakes:
             // clip starts inside [0,8), so pass0 spans source [0,2) and pass1 opens.
             stageRecordingTake({
@@ -343,14 +373,17 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 gainNode,
                 preFaderTap: gainNode,
                 faderNode: gainNode,
+                vcaGainNode: gainNode,
                 postFaderGain: gainNode,
                 carrierGate: gainNode,
+                postFaderSendGate: gainNode,
                 preFaderSendGate: gainNode,
                 panNode: {} as StereoPannerNode,
                 analyserNode: {} as AnalyserNode,
                 meterNode: null,
                 muted: false,
                 nativeCarried: false,
+                directOutputMuted: false,
                 soloGated: false,
                 soloed: false,
                 deviceNodes: [],
@@ -487,7 +520,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 getAudioTimeSeconds: () => mocks.audioClock.currentTime,
                 readNativeCursorBeats: () => beat,
             });
-            transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: 4 });
+            transportStore.set({ ...transportStore.value!, isPlaying: true, isRecording: true, playheadPosition: 4 });
             setMpeEnabledInternal(true);
             const event = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
             mocks.audioClock.currentTime = 0.1;
@@ -544,6 +577,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             ).toEqual([100]);
             expect(midiStore.value?.pitchBendByClipId[clip.id]?.map((row) => row.value)).toEqual([100]);
             expect(committedEntryCount()).toBe(1);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
             await handleWebMidiMessage(event([0x81, 60, 0]));
             expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
             await undo();
@@ -565,6 +599,7 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             if (!clip) {
                 throw new Error('Missing owned MIDI clip');
             }
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             expect(isRecordingMidiInputExcluded(0.5)).toBe(false);
             if (route === 'discard') {
                 const retire = captureRecordingCommitRetirement(clip.id);
@@ -577,16 +612,62 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             await stopPlayback();
             expect(isRecordingMidiInputExcluded(0.5)).toBe(false);
             startRecording(4);
+            transportStore.set({ ...transportStore.value!, isRecording: true });
             expect(isRecordingMidiInputExcluded(2)).toBe(false);
             await stopPlayback();
         }
     );
+
+    it('records a note struck under a held pitch wheel with no bend of its own, through undo and redo', async () => {
+        const descriptors = Object.getOwnPropertyDescriptors(audioEngine.context);
+        Object.defineProperties(audioEngine.context, Object.getOwnPropertyDescriptors(createMockAudioContext()));
+        restorePunchHardware = () => {
+            for (const key of Object.keys(audioEngine.context)) {
+                if (!Object.hasOwn(descriptors, key)) {
+                    Reflect.deleteProperty(audioEngine.context, key);
+                }
+            }
+            Object.defineProperties(audioEngine.context, descriptors);
+        };
+        Object.defineProperty(audioEngine.context, 'currentTime', {
+            configurable: true,
+            get: () => mocks.audioClock.currentTime,
+        });
+        const event = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
+        const [clip] = startRecording(4);
+        if (!clip) {
+            throw new Error('expected a provisional MIDI clip');
+        }
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        await handleWebMidiMessage(event([0xe0, 0x00, 0x60]));
+        mocks.audioClock.currentTime = 0.5;
+        await handleWebMidiMessage(event([0x90, 60, 100]));
+        mocks.audioClock.currentTime = 1;
+        await handleWebMidiMessage(event([0x80, 60, 0]));
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).not.toHaveProperty('pitchBend');
+        expect(notes[0]).not.toHaveProperty('pressure');
+        expect(notes[0]).not.toHaveProperty('slide');
+        expect(midiStore.value?.pitchBendByClipId[clip.id]?.map((row) => row.value)).toEqual([4096]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(getCrdtDoc<{ midi?: typeof midiStore.value }>('root')?.midi?.notesByClipId[clip.id]).toEqual(notes);
+        await undo();
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toStrictEqual(notes);
+        await handleWebMidiMessage(event([0xe0, 0x00, 0x40]));
+    });
 
     it('seals a held MIDI note in the one Stop command before its key-up can arrive', async () => {
         const [provisional] = startRecording(4);
         if (!provisional) {
             throw new Error('expected a provisional MIDI clip');
         }
+        transportStore.set({ ...transportStore.value!, isRecording: true });
         flushAutomergeStorageWrites();
         // The live handler registers this note before awaiting Yeast. The
         // worker may still be held when the musician presses Stop.
@@ -640,14 +721,17 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 gainNode,
                 preFaderTap: gainNode,
                 faderNode: gainNode,
+                vcaGainNode: gainNode,
                 postFaderGain: gainNode,
                 carrierGate: gainNode,
+                postFaderSendGate: gainNode,
                 preFaderSendGate: gainNode,
                 panNode: {} as StereoPannerNode,
                 analyserNode: {} as AnalyserNode,
                 meterNode: null,
                 muted: false,
                 nativeCarried: false,
+                directOutputMuted: false,
                 soloGated: false,
                 soloed: false,
                 deviceNodes: [],
@@ -667,7 +751,12 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
                 get: () => mocks.audioClock.currentTime,
             });
             mocks.audioClock.currentTime = 0.5;
-            transportStore.set({ ...transportStore.value!, isPlaying: true, playheadPosition: beat });
+            transportStore.set({
+                ...transportStore.value!,
+                isPlaying: true,
+                isRecording: true,
+                playheadPosition: beat,
+            });
             playheadPositionRef.current = beat;
             setGestureClockSource({
                 getAudioTimeSeconds: () => mocks.audioClock.currentTime,
@@ -718,4 +807,683 @@ describe('stopActiveRecording commit ordering (issue #4439)', () => {
             }
         }
     );
+
+    type OverdubClipSpec = { id: string; startBeat: number; endBeat: number };
+
+    function prepareExistingClipOverdub(
+        clipSpecs: readonly OverdubClipSpec[] = [{ id: 'existing-overdub-clip', startBeat: 4, endBeat: 8 }]
+    ) {
+        registerHandlerMap(getMidiNoteTransformHandlers());
+        const clips = clipSpecs.map((spec) => ({
+            ...spec,
+            trackId: TRACK_ID,
+            name: 'Existing',
+            type: 'midi' as const,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '',
+            locked: false,
+            muted: false,
+        }));
+        const clip = clips[0]!;
+        trackStore.set({
+            tracks: [
+                {
+                    ...recordingTrack('midi'),
+                    clips,
+                    devices: [{ id: 'yeast-1', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+                },
+            ],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        tempoMapStore.set({ changes: [] });
+        transportStore.set({
+            ...transportStore.value!,
+            tempo: 120,
+            isPlaying: true,
+            isRecording: false,
+            isLooping: false,
+            overdubEnabled: true,
+            playheadPosition: 6,
+        });
+        const gainNode = {} as GainNode;
+        vi.spyOn(audioEngine, 'ensureTrackStrip').mockReturnValue({
+            trackId: TRACK_ID,
+            gainNode,
+            preFaderTap: gainNode,
+            faderNode: gainNode,
+            vcaGainNode: gainNode,
+            postFaderGain: gainNode,
+            carrierGate: gainNode,
+            postFaderSendGate: gainNode,
+            preFaderSendGate: gainNode,
+            panNode: {} as StereoPannerNode,
+            analyserNode: {} as AnalyserNode,
+            meterNode: null,
+            muted: false,
+            nativeCarried: false,
+            directOutputMuted: false,
+            soloGated: false,
+            soloed: false,
+            deviceNodes: [],
+            midiFxNodes: [],
+            meterBuffer: new Float32Array(),
+        });
+        vi.spyOn(audioEngine, 'getTrackStrip').mockReturnValue(undefined);
+        Object.defineProperty(audioEngine.context, 'currentTime', {
+            configurable: true,
+            get: () => mocks.audioClock.currentTime,
+        });
+        const clock = { beat: 6 };
+        setGestureClockSource({
+            getAudioTimeSeconds: () => mocks.audioClock.currentTime,
+            readNativeCursorBeats: () => clock.beat,
+        });
+        mocks.audioClock.currentTime = 0;
+        return { clip, clips, clock };
+    }
+
+    const midiEvent = (bytes: number[]) => ({ data: new Uint8Array(bytes), timeStamp: undefined });
+
+    it('seals a note held through Stop into its enabled existing-clip merge overdub', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        expect(activeRecordingRef.current).toEqual([]);
+        midiStore.set({
+            ...midiStore.value!,
+            notesByClipId: {
+                ...midiStore.value!.notesByClipId,
+                [clip.id]: [{ id: 'peer-note', pitch: 72, startBeat: 0, duration: 1, velocity: 90 }],
+            },
+        });
+        flushAutomergeStorageWrites();
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeNotes.get(createWebMidiNoteKey(1, 60))?.startBeat).toBe(6.5);
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const raw = getCrdtDoc<{ midi?: typeof midiStore.value }>('root')?.midi?.notesByClipId[clip.id] ?? [];
+        const sealed = notes.find((note) => note.id !== 'peer-note');
+        expect(notes).toHaveLength(2);
+        expect(raw).toEqual(notes);
+        expect(sealed).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(sealed?.startBeat).toBeCloseTo(2.5, 9);
+        expect(sealed?.duration).toBeCloseTo(0.5, 9);
+        expect(notes[0]).toMatchObject({ id: 'peer-note', pitch: 72 });
+
+        // A key-up after Stop belongs to no take and adds nothing.
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual([notes[0]]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+    });
+
+    it('seals a held overdub note at its tempo-map end rather than the base tempo', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        tempoMapStore.set({ changes: [{ id: 'tempo-60', beat: 6, tempo: 60, curve: 'instant' }] });
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        clock.beat = 6.75;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 6.75;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.25, 9);
+
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id]).toEqual(notes);
+    });
+
+    it('keeps an existing-clip overdub note released before Stop (control)', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.8;
+        mocks.audioClock.currentTime = 0.65;
+        playheadPositionRef.current = 6.8;
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.3, 9);
+    });
+
+    it('opens an ordinary new recording clip when merge overdub is disabled over an existing clip', async () => {
+        const { clip } = prepareExistingClipOverdub();
+        transportStore.set({ ...transportStore.value!, overdubEnabled: false });
+
+        const started = startRecording(6);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        expect(started).toHaveLength(1);
+        expect(started[0]?.id).not.toBe(clip.id);
+        expect(started[0]?.trackId).toBe(TRACK_ID);
+        expect(activeRecordingRef.current).toEqual([started[0]!.id]);
+        await stopPlayback();
+    });
+
+    it('lands a held overdub note with the pass controller rows as one undo step', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.6;
+        mocks.audioClock.currentTime = 0.55;
+        playheadPositionRef.current = 6.6;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const cc = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(notes.map((note) => note.pitch)).toEqual([60]);
+        expect(cc.map((row) => ({ controller: row.controller, value: row.value }))).toEqual([
+            { controller: 1, value: 100 },
+        ]);
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toHaveLength(1);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toHaveLength(1);
+    });
+
+    it('refuses to seal a held overdub note into a clip incarnation replaced before Stop', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        flushAutomergeStorageWrites();
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        await executeAppAction({ type: 'removeClip', payload: { clipId: clip.id } }, { skipUndo: true });
+        await executeAppAction(
+            {
+                type: 'addClip',
+                payload: {
+                    id: clip.id,
+                    trackId: TRACK_ID,
+                    startBeat: 4,
+                    endBeat: 8,
+                    name: 'Replacement',
+                    type: 'midi',
+                },
+            },
+            { skipUndo: true }
+        );
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+    });
+
+    it('refuses to seal a held overdub note into a replaced project root', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+
+        resetCrdtProjectAuthority('replace the held overdub root');
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Recording stopped — the project switched branches while recording, so it was not kept.',
+            'warning'
+        );
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(0);
+    });
+
+    it('lands a Pause take’s controller rows and sealed held note as one undo step', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.5;
+        playheadPositionRef.current = 6.5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        clock.beat = 6.6;
+        mocks.audioClock.currentTime = 0.55;
+        playheadPositionRef.current = 6.6;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 7;
+        mocks.audioClock.currentTime = 0.75;
+        playheadPositionRef.current = 7;
+        const observed: Array<{ isPlaying: boolean; isRecording: boolean }> = [];
+        const stopObserving = transportStore.subscribe((transport) => {
+            if (transport) {
+                observed.push({ isPlaying: transport.isPlaying, isRecording: transport.isRecording });
+            }
+        });
+        try {
+            setPlayback(false);
+            await waitForOverdubLanding();
+            await waitUntilRecordingClosed();
+            flushAutomergeStorageWrites();
+        } finally {
+            stopObserving();
+        }
+        expect(observed.some((state) => state.isPlaying && !state.isRecording)).toBe(false);
+
+        expect(transportStore.value?.isPlaying).toBe(false);
+        expect(transportStore.value?.isRecording).toBe(false);
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        const cc = midiStore.value?.ccByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(2.5, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.5, 9);
+        expect(cc.map((row) => ({ controller: row.controller, value: row.value }))).toEqual([
+            { controller: 1, value: 100 },
+        ]);
+        expect(cc[0]?.beat).toBeCloseTo(2.6, 9);
+
+        const passEntries = (undoHistoryStore.value?.past ?? []).filter(
+            (entry) => entry.kind === 'action' && entry.action.type === 'appendOverdubControllers'
+        );
+        expect(passEntries).toHaveLength(1);
+        await undo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual([]);
+        await redo();
+        expect(midiStore.value?.notesByClipId[clip.id] ?? []).toEqual(notes);
+        expect(midiStore.value?.ccByClipId[clip.id] ?? []).toEqual(cc);
+    });
+
+    it('files an admitted overdub note into the clip recording placement selects', async () => {
+        const { clips, clock } = prepareExistingClipOverdub([
+            { id: 'clip-a', startBeat: 4, endBeat: 6 },
+            { id: 'clip-b', startBeat: 7, endBeat: 8 },
+        ]);
+        const [clipA, clipB] = clips as [(typeof clips)[number], (typeof clips)[number]];
+        expect(startRecording(5)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        // Audio time follows the beat at 120 BPM: 0.1 beat = 0.05 s.
+        clock.beat = 7.2;
+        mocks.audioClock.currentTime = 0.2;
+        playheadPositionRef.current = 7.2;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeRecordingRef.midiAdmissions[0]?.clipId).toBe(clipB.id);
+        expect(activeRecordingRef.midiAdmissions[0]?.onsetSourceBeat).toBeCloseTo(0.2, 9);
+
+        clock.beat = 7.3;
+        mocks.audioClock.currentTime = 0.25;
+        playheadPositionRef.current = 7.3;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 7.5;
+        mocks.audioClock.currentTime = 0.35;
+        playheadPositionRef.current = 7.5;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const noteClipIds = Object.keys(midiStore.value?.notesByClipId ?? {}).filter(
+            (id) => (midiStore.value?.notesByClipId[id] ?? []).length > 0
+        );
+        const controllerClipIds = Object.keys(midiStore.value?.ccByClipId ?? {}).filter(
+            (id) => (midiStore.value?.ccByClipId[id] ?? []).length > 0
+        );
+        expect(noteClipIds).toEqual([clipB.id]);
+        expect(controllerClipIds).toEqual([clipB.id]);
+        expect(midiStore.value?.notesByClipId[clipA.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clipA.id] ?? []).toEqual([]);
+
+        const notes = midiStore.value?.notesByClipId[clipB.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(0.2, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.3, 9);
+        const cc = midiStore.value?.ccByClipId[clipB.id] ?? [];
+        expect(cc).toHaveLength(1);
+        expect(cc[0]).toMatchObject({ controller: 1, value: 100 });
+        expect(cc[0]?.beat).toBeCloseTo(0.3, 9);
+    });
+
+    it('files a gap overdub note and controller into the nearest clip placement picks', async () => {
+        const { clips, clock } = prepareExistingClipOverdub([
+            { id: 'clip-a', startBeat: 4, endBeat: 6 },
+            { id: 'clip-b', startBeat: 7, endBeat: 8 },
+        ]);
+        const [clipA, clipB] = clips as [(typeof clips)[number], (typeof clips)[number]];
+        // Started inside B, yet 6.2 is nearer A: the admission hint follows the
+        // placement rule (nearest clip), not the slot the take opened on.
+        expect(startRecording(7)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        // Audio time follows the beat at 120 BPM: 0.1 beat = 0.05 s.
+        clock.beat = 6.2;
+        mocks.audioClock.currentTime = 0.2;
+        playheadPositionRef.current = 6.2;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeRecordingRef.midiAdmissions[0]?.clipId).toBe(clipA.id);
+        expect(activeRecordingRef.midiAdmissions[0]?.onsetSourceBeat).toBeCloseTo(2.2, 9);
+
+        clock.beat = 6.3;
+        mocks.audioClock.currentTime = 0.25;
+        playheadPositionRef.current = 6.3;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 6.5;
+        mocks.audioClock.currentTime = 0.35;
+        playheadPositionRef.current = 6.5;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const noteClipIds = Object.keys(midiStore.value?.notesByClipId ?? {}).filter(
+            (id) => (midiStore.value?.notesByClipId[id] ?? []).length > 0
+        );
+        const controllerClipIds = Object.keys(midiStore.value?.ccByClipId ?? {}).filter(
+            (id) => (midiStore.value?.ccByClipId[id] ?? []).length > 0
+        );
+        expect(noteClipIds).toEqual([clipA.id]);
+        expect(controllerClipIds).toEqual([clipA.id]);
+        expect(midiStore.value?.notesByClipId[clipB.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[clipB.id] ?? []).toEqual([]);
+
+        const notes = midiStore.value?.notesByClipId[clipA.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(2.2, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.3, 9);
+        const cc = midiStore.value?.ccByClipId[clipA.id] ?? [];
+        expect(cc).toHaveLength(1);
+        expect(cc[0]?.beat).toBeCloseTo(2.3, 9);
+    });
+
+    it('keeps a latency-rewound onset inside the loop in the clip the loop rescue selects', async () => {
+        const { clips, clock } = prepareExistingClipOverdub([
+            { id: 'loop-clip', startBeat: 4, endBeat: 6 },
+            { id: 'after-loop-clip', startBeat: 9, endBeat: 10 },
+        ]);
+        const [loopClip, afterLoopClip] = clips as [(typeof clips)[number], (typeof clips)[number]];
+        transportStore.set({
+            ...transportStore.value!,
+            isLooping: true,
+            loopStart: 4,
+            loopEnd: 8,
+            playheadPosition: 3.5,
+        });
+        // 0.02 s at 120 BPM is 0.04 beat: the raw 4.02 onset is inside the loop
+        // while its compensated 3.98 falls before loopStart, so the rescue picks
+        // the loop clip nearest the compensated beat. Recording started on the
+        // after-loop clip, the only target the old start-beat capture kept.
+        mocks.getCompensationDelay.mockReturnValue(0.02);
+        expect(startRecording(9)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        // One wrap has been counted: the compensated 3.98 onset is folded to
+        // 7.98 by the capture while the placement reads 3.98 and clamps to 0.
+        playheadWrapCountRef.current = 1;
+        clock.beat = 4.02;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 4.02;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeRecordingRef.midiAdmissions[0]?.clipId).toBe(loopClip.id);
+        expect(activeRecordingRef.midiAdmissions[0]?.onsetSourceBeat).toBeCloseTo(0, 9);
+
+        clock.beat = 4.03;
+        mocks.audioClock.currentTime = 1.005;
+        playheadPositionRef.current = 4.03;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 4.5;
+        mocks.audioClock.currentTime = 1.24;
+        playheadPositionRef.current = 4.5;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const noteClipIds = Object.keys(midiStore.value?.notesByClipId ?? {}).filter(
+            (id) => (midiStore.value?.notesByClipId[id] ?? []).length > 0
+        );
+        const controllerClipIds = Object.keys(midiStore.value?.ccByClipId ?? {}).filter(
+            (id) => (midiStore.value?.ccByClipId[id] ?? []).length > 0
+        );
+        expect(noteClipIds).toEqual([loopClip.id]);
+        expect(controllerClipIds).toEqual([loopClip.id]);
+        expect(midiStore.value?.notesByClipId[afterLoopClip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[afterLoopClip.id] ?? []).toEqual([]);
+        const notes = midiStore.value?.notesByClipId[loopClip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(0, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.48, 9);
+        expect(midiStore.value?.ccByClipId[loopClip.id]?.[0]?.beat).toBeCloseTo(0, 9);
+    });
+
+    it('releases a latency-rewound overdub note at the placement coordinate inside the loop clip', async () => {
+        const { clips, clock } = prepareExistingClipOverdub([
+            { id: 'loop-clip', startBeat: 4, endBeat: 6 },
+            { id: 'after-loop-clip', startBeat: 9, endBeat: 10 },
+        ]);
+        const [loopClip, afterLoopClip] = clips as [(typeof clips)[number], (typeof clips)[number]];
+        transportStore.set({
+            ...transportStore.value!,
+            isLooping: true,
+            loopStart: 4,
+            loopEnd: 8,
+            playheadPosition: 3.5,
+        });
+        mocks.getCompensationDelay.mockReturnValue(0.02);
+        expect(startRecording(9)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+        playheadWrapCountRef.current = 1;
+
+        clock.beat = 4.02;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 4.02;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        const admitted = activeRecordingRef.midiAdmissions[0];
+        expect(admitted?.clipId).toBe(loopClip.id);
+        expect(admitted?.onsetSourceBeat).toBeCloseTo(0, 9);
+
+        admitRecordingMidiExpression({
+            channel: 1,
+            dimension: 'pressure',
+            value: 0.5,
+            audioTime: 1.05,
+            position: { beat: 4.08, passIndex: 1 },
+        });
+        expect(admitted?.expressionChanges?.[0]?.sourceBeat).toBeCloseTo(0.1, 9);
+
+        clock.beat = 4.03;
+        mocks.audioClock.currentTime = 1.005;
+        playheadPositionRef.current = 4.03;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 4.5;
+        mocks.audioClock.currentTime = 1.24;
+        playheadPositionRef.current = 4.5;
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+        expect(admitted?.releaseSourceBeat).toBeCloseTo(0.48, 9);
+        expect(admitted?.releaseAudioTime).toBeCloseTo(1.24, 9);
+
+        clock.beat = 4.8;
+        mocks.audioClock.currentTime = 1.39;
+        playheadPositionRef.current = 4.8;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const noteClipIds = Object.keys(midiStore.value?.notesByClipId ?? {}).filter(
+            (id) => (midiStore.value?.notesByClipId[id] ?? []).length > 0
+        );
+        const controllerClipIds = Object.keys(midiStore.value?.ccByClipId ?? {}).filter(
+            (id) => (midiStore.value?.ccByClipId[id] ?? []).length > 0
+        );
+        expect(noteClipIds).toEqual([loopClip.id]);
+        expect(controllerClipIds).toEqual([loopClip.id]);
+        expect(midiStore.value?.notesByClipId[afterLoopClip.id] ?? []).toEqual([]);
+        expect(midiStore.value?.ccByClipId[afterLoopClip.id] ?? []).toEqual([]);
+        const notes = midiStore.value?.notesByClipId[loopClip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(0, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.48, 9);
+        expect(midiStore.value?.ccByClipId[loopClip.id]?.[0]?.beat).toBeCloseTo(0, 9);
+    });
+
+    it('ends a held latency-rewound overdub note on the placement coordinate at Stop', async () => {
+        const { clip, clock } = prepareExistingClipOverdub([{ id: 'loop-clip', startBeat: 4, endBeat: 8 }]);
+        transportStore.set({
+            ...transportStore.value!,
+            isLooping: true,
+            loopStart: 4,
+            loopEnd: 8,
+            playheadPosition: 3.5,
+        });
+        mocks.getCompensationDelay.mockReturnValue(0.02);
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        playheadWrapCountRef.current = 1;
+        clock.beat = 4.02;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 4.02;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeRecordingRef.midiAdmissions[0]?.onsetSourceBeat).toBeCloseTo(0, 9);
+
+        clock.beat = 4.03;
+        mocks.audioClock.currentTime = 1.005;
+        playheadPositionRef.current = 4.03;
+        await handleWebMidiMessage(midiEvent([0xb1, 1, 100]));
+
+        clock.beat = 4.5;
+        mocks.audioClock.currentTime = 1.24;
+        playheadPositionRef.current = 4.5;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(0, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.48, 9);
+        expect(midiStore.value?.ccByClipId[clip.id]?.[0]?.beat).toBeCloseTo(0, 9);
+    });
+
+    it('places a held overdub note in a loop’s second pass by its placement coordinate at Stop', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 4, loopEnd: 8 });
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        // Audio time follows the beat at 120 BPM: 0.5 beat = 0.25 s.
+        // One wrap has been counted: beat 5 now sits on loop pass 1.
+        playheadWrapCountRef.current = 1;
+        clock.beat = 5;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        expect(activeRecordingRef.midiAdmissions[0]?.onsetSourceBeat).toBeCloseTo(1, 9);
+
+        clock.beat = 5.5;
+        mocks.audioClock.currentTime = 1.25;
+        playheadPositionRef.current = 5.5;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]).toMatchObject({ pitch: 60, velocity: 100 });
+        expect(notes[0]?.startBeat).toBeCloseTo(1, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.5, 9);
+        expect(notes[0]!.startBeat + notes[0]!.duration).toBeLessThanOrEqual(clip.endBeat - clip.startBeat);
+    });
+
+    it('places a released overdub note and its release beat in a loop’s later pass', async () => {
+        const { clip, clock } = prepareExistingClipOverdub();
+        transportStore.set({ ...transportStore.value!, isLooping: true, loopStart: 4, loopEnd: 8 });
+        expect(startRecording(6)).toEqual([]);
+        transportStore.set({ ...transportStore.value!, isRecording: true });
+
+        // Audio time follows the beat at 120 BPM: 0.8 beat = 0.4 s.
+        playheadWrapCountRef.current = 1;
+        clock.beat = 5;
+        mocks.audioClock.currentTime = 1;
+        playheadPositionRef.current = 5;
+        await handleWebMidiMessage(midiEvent([0x91, 60, 100]));
+        const admitted = activeRecordingRef.midiAdmissions[0];
+        expect(admitted?.onsetSourceBeat).toBeCloseTo(1, 9);
+        clock.beat = 5.8;
+        mocks.audioClock.currentTime = 1.4;
+        playheadPositionRef.current = 5.8;
+        await handleWebMidiMessage(midiEvent([0x81, 60, 0]));
+
+        expect(admitted?.releaseSourceBeat).toBeCloseTo(1.8, 9);
+
+        clock.beat = 6;
+        mocks.audioClock.currentTime = 1.5;
+        playheadPositionRef.current = 6;
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        const notes = midiStore.value?.notesByClipId[clip.id] ?? [];
+        expect(notes).toHaveLength(1);
+        expect(notes[0]?.startBeat).toBeCloseTo(1, 9);
+        expect(notes[0]?.duration).toBeCloseTo(0.8, 9);
+    });
 });

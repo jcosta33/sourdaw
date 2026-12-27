@@ -169,6 +169,16 @@ authors' MIT and Apache-2.0 texts but no notice from the interface authors, so t
 interfaces require are reproduced in
 [PLUGIN-INTERFACE-NOTICES.txt](./PLUGIN-INTERFACE-NOTICES.txt).
 
+## Fonts
+
+The app sets its text in [Barlow](https://github.com/jpt/barlow). [Inter](https://github.com/rsms/inter)
+supplies its Greek and Cyrillic. The musical signs U+266D to U+266F come from the system font, not from a
+bundled file. The files come through the `@fontsource` and `@fontsource-variable` packages.
+Copyright 2017 The Barlow Project Authors (https://github.com/jpt/barlow).
+Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter).
+Both are licensed under the SIL Open Font License, Version 1.1. The license text is in
+[DEPENDENCY-LICENSES.txt](./DEPENDENCY-LICENSES.txt).
+
 ## Trademarks
 
 See [TRADEMARKS.md](./TRADEMARKS.md).

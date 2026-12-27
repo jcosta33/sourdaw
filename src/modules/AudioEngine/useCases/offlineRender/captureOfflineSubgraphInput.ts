@@ -58,7 +58,6 @@ export function captureOfflineSubgraphInput({ source, renderTracks }: CaptureOff
         },
         instruments,
         loadedExternalInstanceIds: new Set(runtime.loadedExternalInstanceIds),
-        vcaGroups: structuredClone(source.project.vcaGroups),
         adjustmentLayers: session.adjustmentLayers,
     };
 }

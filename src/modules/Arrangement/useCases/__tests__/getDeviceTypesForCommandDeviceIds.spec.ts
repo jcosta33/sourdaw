@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/stores';
+
 import { trackStore } from '../../stores/trackStore';
 import { createTrack } from '../createTrack';
 import { getDeviceTypesForCommandDeviceIds } from '../getDeviceTypesForCommandDeviceIds';
@@ -7,6 +9,7 @@ import { getDeviceTypesForCommandDeviceIds } from '../getDeviceTypesForCommandDe
 describe('getDeviceTypesForCommandDeviceIds', () => {
     afterEach(() => {
         trackStore.set(null);
+        pluginScanStore.set(defaultPluginScanState);
     });
 
     it('resolves existing devices and the application-owned MIDI default', () => {
@@ -59,6 +62,54 @@ describe('getDeviceTypesForCommandDeviceIds', () => {
                 operation: 'setExternalPluginState',
             })
         ).toEqual({ 'device-external': 'com.vendor.plugin' });
+    });
+
+    it('names a moved plugin by the scanned id its portable id resolves to', () => {
+        const track = createTrack({
+            id: 'track-external',
+            initialAlternativeId: 'alternative-external',
+            kind: 'audio',
+            name: 'External',
+        });
+        track.devices = [
+            {
+                bypassed: false,
+                externalPluginId: 'old-path-id',
+                externalPluginPortableId: 'clap:com.vendor.reverb',
+                id: 'device-external',
+                name: 'Reverb',
+                parameterValues: {},
+                type: 'external-plugin',
+            },
+        ];
+        trackStore.set({ selectedTrackId: null, tracks: [track] });
+        pluginScanStore.set({
+            ...defaultPluginScanState,
+            scannedPlugins: [
+                {
+                    id: 'new-path-id',
+                    name: 'Reverb',
+                    vendor: 'Vendor',
+                    format: 'clap',
+                    category: 'effect',
+                    path: '/plugins/reverb.clap',
+                    version: '1.0',
+                    descriptor_id: 'com.vendor.reverb',
+                    num_inputs: 2,
+                    num_outputs: 2,
+                    num_parameters: 0,
+                    has_custom_ui: false,
+                },
+            ],
+        });
+
+        expect(
+            getDeviceTypesForCommandDeviceIds({
+                argumentsValue: { deviceId: 'device-external' },
+                deviceIds: ['device-external'],
+                operation: 'setDeviceParameter',
+            })
+        ).toEqual({ 'device-external': 'new-path-id' });
     });
 
     it('resolves a restore snapshot operand that is already gone from the track store', () => {
