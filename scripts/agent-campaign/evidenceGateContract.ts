@@ -113,8 +113,8 @@ export const EVIDENCE_SUITE_DATA: Readonly<Record<string, readonly string[]>> = 
  * check pins named fixtures only, and most of these move with ordinary product work.
  */
 export const EVIDENCE_SUITE_CLOSURE_READS: Readonly<Record<string, readonly string[]>> = {
-    // localVoiceCommandBoundary.spec.ts reads the native speech command source.
-    'AC-001': ['crates/sourdaw-native/src/commands/speech.rs'],
+    // localVoiceCommandBoundary.spec.ts reads the complete native speech module family.
+    'AC-001': ['crates/sourdaw-native/src/commands/speech.rs', 'crates/sourdaw-native/src/commands/speech'],
     // webLlmProviderAdapter.spec.ts reads the lockfile and the admission decision records.
     'AC-023': [
         'pnpm-lock.yaml',
