@@ -1502,6 +1502,648 @@ describe('exportStems', () => {
             expect(offlineRenderMocks.connectOfflineSidechainRoutes).not.toHaveBeenCalled();
         });
     });
+
+    describe('bus and send routing in stems (#9020)', () => {
+        type FakeGainNode = {
+            gain: { value: number };
+            connect: ReturnType<typeof vi.fn>;
+            disconnect: ReturnType<typeof vi.fn>;
+        };
+
+        type FakeStemGraph = {
+            ctx: { destination: { id: string } };
+            strips: Map<
+                string,
+                {
+                    inputNode: FakeGainNode;
+                    preFaderTap: FakeGainNode;
+                    faderNode: FakeGainNode;
+                    postFaderGain: FakeGainNode;
+                    panNode: Record<string, unknown>;
+                    outputNode: FakeGainNode;
+                    deviceEntries: unknown[];
+                }
+            >;
+        };
+
+        function makeGain(value = 1): FakeGainNode {
+            return {
+                gain: { value },
+                connect: vi.fn(),
+                disconnect: vi.fn(),
+            };
+        }
+
+        afterEach(() => {
+            vi.unstubAllGlobals();
+        });
+
+        function reachesNode(source: FakeGainNode, target: object, visited = new Set<object>()): boolean {
+            if (visited.has(source)) {
+                return false;
+            }
+            visited.add(source);
+            for (const call of source.connect.mock.calls) {
+                const next = call[0] as FakeGainNode | object | undefined;
+                if (!next) {
+                    continue;
+                }
+                if (next === target) {
+                    return true;
+                }
+                if ('connect' in next && typeof next.connect === 'function') {
+                    if (reachesNode(next as FakeGainNode, target, visited)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        }
+
+        function primeStemRoutingRender() {
+            const contexts: FakeStemGraph[] = [];
+            const contextByObj = new WeakMap<object, FakeStemGraph>();
+
+            vi.stubGlobal(
+                'OfflineAudioContext',
+                vi.fn(function OfflineContext() {
+                    const ctx = {
+                        sampleRate: 48_000,
+                        destination: { id: 'destination' },
+                        createGain: () => makeGain(1),
+                    };
+                    const graph: FakeStemGraph = { ctx, strips: new Map() };
+                    contexts.push(graph);
+                    contextByObj.set(ctx, graph);
+                    return ctx;
+                })
+            );
+
+            offlineRenderMocks.buildDeviceChain.mockResolvedValue([]);
+            offlineRenderMocks.createOfflineTrackStrip.mockImplementation((ctx: object, track: { id: string }) => {
+                const strip = {
+                    inputNode: makeGain(1),
+                    preFaderTap: makeGain(1),
+                    faderNode: makeGain(1),
+                    postFaderGain: makeGain(1),
+                    panNode: {},
+                    outputNode: makeGain(1),
+                    deviceEntries: [],
+                };
+                contextByObj.get(ctx)?.strips.set(track.id, strip);
+                return Promise.resolve(strip);
+            });
+            offlineRenderMocks.renderWithTimeout.mockResolvedValue({ id: 'stem' });
+
+            return contexts;
+        }
+
+        it('feeds a post-fader send into the bus stem at send level without routing the feeder to destination', async () => {
+            const guitar = {
+                id: 'guitar',
+                name: 'Guitar',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [{ busId: 'reverb-bus', level: 0.5, preFader: false }],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const reverbBus = {
+                id: 'reverb-bus',
+                name: 'Reverb',
+                kind: 'bus',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([guitar, reverbBus]));
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const busContext = contexts.find((entry) => entry.strips.has('reverb-bus'));
+            expect(busContext).toBeDefined();
+            const guitarStrip = busContext!.strips.get('guitar');
+            const busStrip = busContext!.strips.get('reverb-bus');
+            expect(guitarStrip).toBeDefined();
+            expect(busStrip).toBeDefined();
+
+            const sendGain = guitarStrip!.outputNode.connect.mock.calls[0]?.[0] as FakeGainNode | undefined;
+            expect(sendGain).toBeDefined();
+            expect(sendGain!.gain.value).toBe(0.5);
+            const sumLeaf = sendGain!.connect.mock.calls[0]?.[0] as FakeGainNode | undefined;
+            expect(sumLeaf).toBeDefined();
+            expect(sumLeaf!.gain.value).toBe(1);
+            expect(sumLeaf!.connect).toHaveBeenCalledWith(busStrip!.inputNode, 0, 0);
+            expect(guitarStrip!.outputNode.connect).not.toHaveBeenCalledWith(
+                busContext!.ctx.destination,
+                expect.anything(),
+                expect.anything()
+            );
+
+            const guitarBusSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map(
+                    (call) =>
+                        call[0] as {
+                            offlineCtx: object;
+                            track: { id: string };
+                            sendAutomationParams?: ReadonlyMap<string, AudioParam>;
+                        }
+                )
+                .find((arg) => arg.offlineCtx === busContext!.ctx && arg.track.id === 'guitar');
+            expect(guitarBusSchedule?.sendAutomationParams?.get('send:reverb-bus')).toBe(sendGain!.gain);
+        });
+
+        it('honors track mute and VCA mute on feeders while keeping pre-fader sends on preFaderTap and muted bus stems exporting with honorMuted=false', async () => {
+            const vca = {
+                id: 'vca-1',
+                name: 'Drum VCA',
+                kind: 'vca',
+                disabled: false,
+                muted: true,
+                gain: 1,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const mutedTrack = {
+                id: 'muted-vox',
+                name: 'Muted Vox',
+                kind: 'audio',
+                disabled: false,
+                muted: true,
+                vcaGroupId: null,
+                outputId: 'hw_out',
+                sends: [{ busId: 'cue-bus', level: 0.75, preFader: true }],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const vcaMutedTrack = {
+                id: 'vca-muted-gtr',
+                name: 'VCA Muted Guitar',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                vcaGroupId: 'vca-1',
+                outputId: 'hw_out',
+                sends: [{ busId: 'cue-bus', level: 0.6, preFader: false }],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const cueBus = {
+                id: 'cue-bus',
+                name: 'Cue Bus',
+                kind: 'bus',
+                disabled: false,
+                muted: true,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(
+                createRenderContext([vca, mutedTrack, vcaMutedTrack, cueBus])
+            );
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const busContext = contexts.find((entry) => entry.strips.has('cue-bus'));
+            expect(busContext).toBeDefined();
+            const busStripCalls = offlineRenderMocks.createOfflineTrackStrip.mock.calls.filter(
+                (call) => call[0] === busContext!.ctx
+            );
+            expect(busStripCalls.find((call) => (call[1] as { id: string }).id === 'cue-bus')).toEqual([
+                busContext!.ctx,
+                cueBus,
+                expect.objectContaining({ honorMuted: false }),
+            ]);
+            expect(busStripCalls.find((call) => (call[1] as { id: string }).id === 'muted-vox')).toEqual([
+                busContext!.ctx,
+                expect.objectContaining({ id: 'muted-vox', muted: true }),
+                expect.objectContaining({ honorMuted: true }),
+            ]);
+            expect(busStripCalls.find((call) => (call[1] as { id: string }).id === 'vca-muted-gtr')).toEqual([
+                busContext!.ctx,
+                expect.objectContaining({ id: 'vca-muted-gtr', muted: true }),
+                expect.objectContaining({ honorMuted: true }),
+            ]);
+
+            const mutedVoxStrip = busContext!.strips.get('muted-vox')!;
+            const cueBusStrip = busContext!.strips.get('cue-bus')!;
+            const preFaderSendGain = mutedVoxStrip.preFaderTap.connect.mock.calls[0]?.[0] as FakeGainNode;
+            expect(preFaderSendGain.gain.value).toBe(0.75);
+            const preFaderLeaf = preFaderSendGain.connect.mock.calls[0]?.[0] as FakeGainNode;
+            expect(preFaderLeaf.connect).toHaveBeenCalledWith(cueBusStrip.inputNode, 0, 0);
+            expect(mutedVoxStrip.outputNode.connect).not.toHaveBeenCalled();
+
+            const mutedVoxSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map(
+                    (call) =>
+                        call[0] as {
+                            offlineCtx: object;
+                            track: { id: string };
+                            trackPreFaderTap?: FakeGainNode;
+                            honorMuted?: boolean;
+                        }
+                )
+                .find((arg) => arg.offlineCtx === busContext!.ctx && arg.track.id === 'muted-vox');
+            expect(mutedVoxSchedule?.trackPreFaderTap).toBe(mutedVoxStrip.preFaderTap);
+            expect(mutedVoxSchedule?.honorMuted).toBe(true);
+        });
+
+        it('wires output-routed submix feeders into the bus stem while still exporting individual track stems', async () => {
+            const trackA = {
+                id: 'track-a',
+                name: 'Track A',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'drums-bus',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const trackB = {
+                id: 'track-b',
+                name: 'Track B',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'drums-bus',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const drumsBus = {
+                id: 'drums-bus',
+                name: 'Drums Bus',
+                kind: 'bus',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([trackA, trackB, drumsBus]));
+            const contexts = primeStemRoutingRender();
+
+            const stems = await exportStems(4);
+
+            expect([...stems.keys()].sort()).toEqual(['drums-bus', 'track-a', 'track-b']);
+            const busContext = contexts.find((entry) => entry.strips.has('drums-bus'));
+            const busStrip = busContext!.strips.get('drums-bus')!;
+            for (const feederId of ['track-a', 'track-b']) {
+                const feederStrip = busContext!.strips.get(feederId)!;
+                expect(reachesNode(feederStrip.outputNode, busStrip.inputNode)).toBe(true);
+                expect(reachesNode(feederStrip.outputNode, busContext!.ctx.destination)).toBe(false);
+            }
+        });
+
+        it('closes bus-to-bus output and send chains into the downstream bus stem', async () => {
+            const trackA = {
+                id: 'track-a',
+                name: 'Track A',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.4, preFader: false }],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const bus1 = {
+                id: 'bus-1',
+                name: 'Bus 1',
+                kind: 'bus',
+                disabled: false,
+                muted: false,
+                outputId: 'bus-2',
+                sends: [{ busId: 'bus-2', level: 0.5, preFader: false }],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const bus2 = {
+                id: 'bus-2',
+                name: 'Bus 2',
+                kind: 'bus',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([trackA, bus1, bus2]));
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const bus2Context = contexts.find((entry) => entry.strips.has('bus-2'));
+            expect([...bus2Context!.strips.keys()].sort()).toEqual(['bus-1', 'bus-2', 'track-a']);
+            const trackAStrip = bus2Context!.strips.get('track-a')!;
+            const bus1Strip = bus2Context!.strips.get('bus-1')!;
+            const bus2Strip = bus2Context!.strips.get('bus-2')!;
+            expect(reachesNode(trackAStrip.outputNode, bus1Strip.inputNode)).toBe(true);
+            expect(reachesNode(bus1Strip.outputNode, bus2Strip.inputNode)).toBe(true);
+        });
+
+        it('applies asymmetric send route delay when rendering a bus stem with latent devices', async () => {
+            const delaysByCtx = new WeakMap<
+                object,
+                Array<{ delayTime: { value: number }; connect: ReturnType<typeof vi.fn> }>
+            >();
+            const contextByObj = new WeakMap<object, FakeStemGraph>();
+            const contexts: FakeStemGraph[] = [];
+            const renderedFrameCounts: number[] = [];
+            class StubAudioBuffer {
+                readonly length: number;
+                readonly sampleRate: number;
+                readonly numberOfChannels: number;
+                private readonly channels: Float32Array[];
+
+                constructor({ length, sampleRate, numberOfChannels = 2 }: AudioBufferOptions) {
+                    this.length = length;
+                    this.sampleRate = sampleRate;
+                    this.numberOfChannels = numberOfChannels;
+                    this.channels = Array.from({ length: numberOfChannels }, () => new Float32Array(length));
+                }
+
+                getChannelData(channel: number) {
+                    return this.channels[channel]!;
+                }
+
+                copyToChannel(source: Float32Array, channel: number) {
+                    this.channels[channel]!.set(source);
+                }
+            }
+            vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+            vi.stubGlobal(
+                'OfflineAudioContext',
+                vi.fn(function OfflineContext(_channels: number, length: number, sampleRate: number) {
+                    renderedFrameCounts.push(length);
+                    const ctxDelays: Array<{ delayTime: { value: number }; connect: ReturnType<typeof vi.fn> }> = [];
+                    const ctx = {
+                        sampleRate,
+                        destination: { id: 'destination' },
+                        createGain: () => makeGain(1),
+                        createDelay: vi.fn(() => {
+                            const node = { delayTime: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() };
+                            ctxDelays.push(node);
+                            return node;
+                        }),
+                    };
+                    delaysByCtx.set(ctx, ctxDelays);
+                    const graph: FakeStemGraph = { ctx, strips: new Map() };
+                    contexts.push(graph);
+                    contextByObj.set(ctx, graph);
+                    return ctx;
+                })
+            );
+            offlineRenderMocks.buildDeviceChain.mockResolvedValue([]);
+            offlineRenderMocks.createOfflineTrackStrip.mockImplementation((ctx: object, track: { id: string }) => {
+                const strip = {
+                    inputNode: makeGain(1),
+                    preFaderTap: makeGain(1),
+                    faderNode: makeGain(1),
+                    postFaderGain: makeGain(1),
+                    panNode: {},
+                    outputNode: makeGain(1),
+                    deviceEntries: [],
+                };
+                contextByObj.get(ctx)?.strips.set(track.id, strip);
+                return Promise.resolve(strip);
+            });
+            offlineRenderMocks.renderWithTimeout.mockImplementation(() =>
+                Promise.resolve(
+                    new StubAudioBuffer({
+                        length: renderedFrameCounts.at(-1)!,
+                        numberOfChannels: 2,
+                        sampleRate: 48_000,
+                    })
+                )
+            );
+
+            const sender = createTrack({
+                id: 'sender',
+                name: 'Sender',
+                kind: 'audio',
+                withoutDefaultDevice: true,
+            });
+            sender.sends = [
+                { busId: 'fast-bus', level: 0.8, preFader: false },
+                { busId: 'slow-bus', level: 0.8, preFader: false },
+            ];
+            const fastBus = createTrack({
+                id: 'fast-bus',
+                name: 'Fast Bus',
+                kind: 'bus',
+                withoutDefaultDevice: true,
+            });
+            const slowBus = createTrack({
+                id: 'slow-bus',
+                name: 'Slow Bus',
+                kind: 'bus',
+                withoutDefaultDevice: true,
+            });
+            slowBus.devices = [
+                {
+                    id: 'slow-comp',
+                    name: 'Slow Comp',
+                    type: 'builtin-compressor',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ];
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext([sender, fastBus, slowBus]));
+            trackStore.set({
+                tracks: [sender, fastBus, slowBus],
+                selectedTrackId: null,
+                ghostClips: [],
+            });
+
+            try {
+                await exportStems({ durationBeats: 4, sampleRate: 48_000 });
+            } finally {
+                trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            }
+
+            const senderContext = contexts.find(
+                (entry) => entry.strips.has('sender') && !entry.strips.has('fast-bus') && !entry.strips.has('slow-bus')
+            )!;
+            const fastBusContext = contexts.find((entry) => entry.strips.has('fast-bus'))!;
+            const slowBusContext = contexts.find((entry) => entry.strips.has('slow-bus'))!;
+            expect(fastBusContext.strips.has('sender')).toBe(true);
+            expect(slowBusContext.strips.has('sender')).toBe(true);
+            // sender stem: sender->hw_out output route delay = 288 frames (6 ms).
+            // fast-bus stem: sender->fast-bus send route delay = 288 frames (6 ms); fast-bus->hw_out has 0 ms route delay.
+            // slow-bus stem: sender->slow-bus send and slow-bus->hw_out both have 0 ms route delay.
+            expect(delaysByCtx.get(senderContext.ctx)?.map((delay) => delay.delayTime.value)).toEqual([
+                expect.closeTo(288 / 48_000, 10),
+            ]);
+            expect(delaysByCtx.get(fastBusContext.ctx)?.map((delay) => delay.delayTime.value)).toEqual([
+                expect.closeTo(288 / 48_000, 10),
+            ]);
+            expect(delaysByCtx.get(slowBusContext.ctx)).toEqual([]);
+        });
+
+        it('wires sidechain keys on both a bus stem and an upstream feeder of that bus', async () => {
+            const comp = (id: string) => ({ id, type: 'builtin-sidechain-compressor', bypassed: false });
+            const busKey = {
+                id: 'bus-key',
+                name: 'Bus Key',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const feederKey = {
+                id: 'feeder-key',
+                name: 'Feeder Key',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const feeder = {
+                id: 'feeder',
+                name: 'Feeder',
+                kind: 'audio',
+                disabled: false,
+                muted: false,
+                outputId: 'fx-bus',
+                sends: [],
+                devices: [comp('comp-feeder')],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const fxBus = {
+                id: 'fx-bus',
+                name: 'FX Bus',
+                kind: 'bus',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [comp('comp-bus')],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            offlineRenderMocks.sidechainStore.value = {
+                routes: [
+                    { sourceTrackId: 'bus-key', targetTrackId: 'fx-bus', targetDeviceId: 'comp-bus' },
+                    { sourceTrackId: 'feeder-key', targetTrackId: 'feeder', targetDeviceId: 'comp-feeder' },
+                ],
+            };
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(
+                createRenderContext([busKey, feederKey, feeder, fxBus])
+            );
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const busContext = contexts.find((entry) => entry.strips.has('fx-bus'));
+            expect([...busContext!.strips.keys()].sort()).toEqual(['bus-key', 'feeder', 'feeder-key', 'fx-bus']);
+            const sidechainCall = offlineRenderMocks.connectOfflineSidechainRoutes.mock.calls
+                .map(
+                    (call) =>
+                        call[0] as {
+                            offlineCtx: object;
+                            routes: Array<{ sourceTrackId: string; targetTrackId: string }>;
+                        }
+                )
+                .find((arg) => arg.offlineCtx === busContext!.ctx);
+            expect(
+                sidechainCall?.routes.map((route) => `${route.sourceTrackId}>${route.targetTrackId}`).toSorted()
+            ).toEqual(['bus-key>fx-bus', 'feeder-key>feeder']);
+        });
+
+        it('pulls in a feeder Toaster parent and wires pad routes when a pad child sends to a bus stem', async () => {
+            const toasterParent = {
+                id: 'toaster-parent',
+                name: 'Drums',
+                kind: 'folder',
+                parentId: null,
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [{ id: 'toaster-1', type: 'toaster', bypassed: false }],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const padChild = {
+                id: 'snare-pad',
+                name: 'Snare',
+                kind: 'midi',
+                parentId: 'toaster-parent',
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [{ busId: 'snare-verb', level: 0.5, preFader: false }],
+                devices: [],
+                clips: [{ id: 'snare-clip' }],
+                freezeState: { status: 'unfrozen' },
+            };
+            const snareVerb = {
+                id: 'snare-verb',
+                name: 'Snare Verb',
+                kind: 'bus',
+                parentId: null,
+                disabled: false,
+                muted: false,
+                outputId: 'hw_out',
+                sends: [],
+                devices: [],
+                clips: [],
+                freezeState: { status: 'unfrozen' },
+            };
+            const allTracks = [toasterParent, padChild, snareVerb];
+            offlineRenderMocks.resolveRenderContext.mockReturnValue(createRenderContext(allTracks));
+            const contexts = primeStemRoutingRender();
+
+            await exportStems(4);
+
+            const busContext = contexts.find((entry) => entry.strips.has('snare-verb'));
+            expect([...busContext!.strips.keys()].sort()).toEqual(['snare-pad', 'snare-verb', 'toaster-parent']);
+            expect(offlineRenderMocks.connectOfflineToasterPadRoutes).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    tracks: allTracks,
+                })
+            );
+            const padSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
+                .map((call) => call[0] as { offlineCtx: object; track: { id: string; clips: unknown[] } })
+                .find((arg) => arg.offlineCtx === busContext!.ctx && arg.track.id === 'snare-pad');
+            expect(padSchedule?.track.clips).toEqual([]);
+        });
+    });
 });
 
 // Option-parsing branches (object form vs number form), validation throws,
