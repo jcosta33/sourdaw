@@ -32,8 +32,9 @@ export function watchPluginGuiClosed(): void {
         // editor open again. Go through the instance's lifecycle queue: the
         // report is an operation on the same editor, so it lands after any open
         // already admitted for it, while a reopen issued later still wins.
-        void serializePluginLifecycle(closed.instance_id, async () => {
+        void serializePluginLifecycle(closed.instance_id, () => {
             recordPluginGuiState(closed.instance_id, { isOpen: false });
+            return Promise.resolve();
         });
     }).catch((error: unknown) => {
         subscription = null;
