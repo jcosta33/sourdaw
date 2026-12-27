@@ -124,6 +124,11 @@ jobs:
               - 'tsconfig*.json'
               - 'eslint-suppressions.json'
               - 'oxlint-quality-baseline.json'
+              - '.oxlintrc.json'
+              - '.oxlint-plugins.json'
+              - '.oxlint-quality.json'
+              - '.oxlint-preflight-*.json'
+              - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
             guard:
               - 'scripts/resourceGuard*.ts'
@@ -184,6 +189,11 @@ jobs:
               - '!tsconfig*.json'
               - '!eslint-suppressions.json'
               - '!oxlint-quality-baseline.json'
+              - '!.oxlintrc.json'
+              - '!.oxlint-plugins.json'
+              - '!.oxlint-quality.json'
+              - '!.oxlint-preflight-*.json'
+              - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       # A retry fired at once lands inside the same upstream outage as the
@@ -257,6 +267,11 @@ jobs:
               - 'tsconfig*.json'
               - 'eslint-suppressions.json'
               - 'oxlint-quality-baseline.json'
+              - '.oxlintrc.json'
+              - '.oxlint-plugins.json'
+              - '.oxlint-quality.json'
+              - '.oxlint-preflight-*.json'
+              - 'evidence/agent-campaign/**'
               - '.dependency-cruiser-known-violations-contract-reexports.json'
             guard:
               - 'scripts/resourceGuard*.ts'
@@ -317,6 +332,11 @@ jobs:
               - '!tsconfig*.json'
               - '!eslint-suppressions.json'
               - '!oxlint-quality-baseline.json'
+              - '!.oxlintrc.json'
+              - '!.oxlint-plugins.json'
+              - '!.oxlint-quality.json'
+              - '!.oxlint-preflight-*.json'
+              - '!evidence/agent-campaign/**'
               - '!.dependency-cruiser-known-violations-contract-reexports.json'
 
       - name: Resolve scope
