@@ -1,3 +1,5 @@
+import { MAX_MIDI_DATA_7BIT } from '#/utils/midiData';
+
 /** How an instrument whose module calibrates key velocity turns a played velocity into its level. */
 type VelocityCalibration = {
     /**
@@ -44,3 +46,12 @@ export const velocityCalibration = {
         return registeredCalibration;
     },
 };
+
+export function calibrateNativeLiveVelocity(deviceId: string, velocity: number): number {
+    const calibrated = velocityCalibration.read('handleWebMidiNoteOn').calibratedVelocity(deviceId, velocity);
+    if (calibrated === null) {
+        return velocity;
+    }
+
+    return Math.round(calibrated * MAX_MIDI_DATA_7BIT);
+}

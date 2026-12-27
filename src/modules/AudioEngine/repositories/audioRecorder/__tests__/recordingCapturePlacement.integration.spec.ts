@@ -65,11 +65,13 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { readRecordingPublication } from '../../../models/RecordingRingProtocol';
+import { WAV_HEADER_BYTES } from '../../../models/RecordingWavLimits';
 import { audioBufferCache, clearRuntimeAudioBufferCache } from '../../../stores/audioBufferCache';
 import { audioRecordingStore } from '../../../stores/audioRecordingStore';
 import { importWorkletProcessor } from '../../../testing/importWorkletProcessor';
 import { nativeLiveGraphSession } from '../../../useCases/livePlayback/nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from '../../../useCases/livePlayback/nativeRecordingCaptureClock';
+import { type startNativeLiveGraphSession } from '../../../useCases/livePlayback/startNativeLiveGraphSession';
 import { scheduleTrackClips } from '../../../useCases/offlineRender/scheduleTrackClips';
 import { startAudioRecording } from '../recording';
 import { activeSessions } from '../recordingSession';
@@ -166,39 +168,57 @@ const audioEngine = {
     }),
     setTransportInfo: vi.fn(),
 } as unknown as AudioEngine;
-vi.mock('#/modules/AudioEngine/useCases', async (original) => {
-    const real = await original<typeof import('#/modules/AudioEngine/useCases')>();
-    return {
-        ...real,
-        getCurrentTime: () => hardware.now,
-        ensureTrackStrip: () => ({ gainNode: {} }),
-        createBufferSource: () => ({
-            connect: vi.fn(),
-            disconnect: vi.fn(),
-            playbackRate: { value: 1 },
-            start: (when: number, sourceSeconds: number, durationSeconds: number) => {
-                hardware.sourceStarts.push({ when, sourceSeconds, durationSeconds });
-            },
-            stop: (when: number) => hardware.sourceStops.push(when),
-        }),
-        resumeEngine: () => Promise.resolve(),
-        nativeLiveGraphSessionOffered: () => true,
-        startNativeLiveGraphSession: async (): Promise<
-            Awaited<ReturnType<typeof real.startNativeLiveGraphSession>>
-        > => {
-            hardware.rollStarts++;
-            await hardware.rollGate;
-            return { outcome: 'started', runtimeRevision: 1, reports: [] };
+vi.mock('../../../useCases/scheduling/getCurrentTime', () => ({
+    getCurrentTime: () => hardware.now,
+}));
+vi.mock('../../../useCases/engineAccess/ensureTrackStrip', () => ({
+    ensureTrackStrip: () => ({ gainNode: {} }),
+}));
+vi.mock('../../../useCases/scheduling/createBufferSource', () => ({
+    createBufferSource: () => ({
+        connect: vi.fn(),
+        disconnect: vi.fn(),
+        playbackRate: { value: 1 },
+        start: (when: number, sourceSeconds: number, durationSeconds: number) => {
+            hardware.sourceStarts.push({ when, sourceSeconds, durationSeconds });
         },
-        getCompensationDelay: () => 0,
-        stopAllScheduled: vi.fn(),
-        refreshSidechainAlignment: vi.fn(),
-        scheduleAdjustmentLayers: vi.fn(),
-        cancelTrackAutomationRamps: vi.fn(),
-        stopNativeLiveGraphSession: () => Promise.resolve(),
-        readNativeEnginePlayheadSeconds: () => null,
-    };
-});
+        stop: (when: number) => hardware.sourceStops.push(when),
+    }),
+}));
+vi.mock('../../../useCases/engineAccess/resumeEngine', () => ({
+    resumeEngine: () => Promise.resolve(),
+}));
+vi.mock('../../../useCases/livePlayback/nativeLiveGraphSessionOffered', () => ({
+    nativeLiveGraphSessionOffered: () => true,
+}));
+vi.mock('../../../useCases/livePlayback/startNativeLiveGraphSession', () => ({
+    startNativeLiveGraphSession: async (): Promise<Awaited<ReturnType<typeof startNativeLiveGraphSession>>> => {
+        hardware.rollStarts++;
+        await hardware.rollGate;
+        return { outcome: 'started', runtimeRevision: 1, reports: [] };
+    },
+}));
+vi.mock('../../../useCases/latencyCompensation/compensation/getCompensationDelay', () => ({
+    getCompensationDelay: () => 0,
+}));
+vi.mock('../../../useCases/scheduling/stopAllScheduled', () => ({
+    stopAllScheduled: vi.fn(),
+}));
+vi.mock('../../../useCases/engineAccess/refreshSidechainAlignment', () => ({
+    refreshSidechainAlignment: vi.fn(),
+}));
+vi.mock('../../../useCases/adjustmentLayer/scheduleAdjustmentLayers', () => ({
+    scheduleAdjustmentLayers: vi.fn(),
+}));
+vi.mock('../../../useCases/trackAudioControls/cancelTrackAutomationRamps', () => ({
+    cancelTrackAutomationRamps: vi.fn(),
+}));
+vi.mock('../../../useCases/livePlayback/stopNativeLiveGraphSession', () => ({
+    stopNativeLiveGraphSession: () => Promise.resolve(),
+}));
+vi.mock('../../../useCases/livePlayback/readNativeEnginePlayheadSeconds', () => ({
+    readNativeEnginePlayheadSeconds: () => null,
+}));
 vi.mock('#/modules/Arrangement/useCases', async (original) => {
     const real = await original<typeof import('#/modules/Arrangement/useCases')>();
     return {
@@ -341,6 +361,7 @@ async function expectReopenedOfflineRecording(clip: Clip, validPcm: Float32Array
         trackPanNode: {} as StereoPannerNode,
         destination: offlineCtx.createGain(),
         durationSeconds: carrier.length / context.sampleRate,
+        regionEndSeconds: carrier.length / context.sampleRate,
         defaultTempo: 120,
         changes: [],
         regionStartBeat: reopenedClip.startBeat,
@@ -528,8 +549,29 @@ describe('real recorder first-frame capture placement', () => {
                     if (data.type === 'stop' && this.sab && this.tempFile) {
                         const captured = publication(this.sab);
                         const pcm = new Float32Array(this.sab, RECORDING_RING_CONTROL_BYTES, captured.sampleCount);
-                        const wav = new ArrayBuffer(44 + pcm.byteLength);
-                        new Float32Array(wav, 44).set(pcm);
+                        const wav = new ArrayBuffer(WAV_HEADER_BYTES + pcm.byteLength);
+                        const headerView = new DataView(wav, 0, WAV_HEADER_BYTES);
+                        const frameBytes = Float32Array.BYTES_PER_ELEMENT;
+                        headerView.setUint32(0, 0x52494646, false); // "RIFF"
+                        headerView.setUint32(4, WAV_HEADER_BYTES - 8 + pcm.byteLength, true);
+                        headerView.setUint32(8, 0x57415645, false); // "WAVE"
+                        headerView.setUint32(12, 0x666d7420, false); // "fmt "
+                        headerView.setUint32(16, 18, true);
+                        headerView.setUint16(20, 3, true); // IEEE float
+                        headerView.setUint16(22, 1, true);
+                        headerView.setUint32(24, context.sampleRate, true);
+                        headerView.setUint32(28, context.sampleRate * frameBytes, true);
+                        headerView.setUint16(32, frameBytes, true);
+                        headerView.setUint16(34, 32, true);
+                        headerView.setUint16(36, 0, true); // cbSize
+                        headerView.setUint32(38, 0x66616374, false); // "fact"
+                        headerView.setUint32(42, 4, true);
+                        headerView.setUint32(46, captured.sampleCount, true);
+                        headerView.setUint32(50, 0x64617461, false); // "data"
+                        headerView.setUint32(54, pcm.byteLength, true);
+                        new Uint8Array(wav, WAV_HEADER_BYTES).set(
+                            new Uint8Array(pcm.buffer, pcm.byteOffset, pcm.byteLength)
+                        );
                         hardware.recordingBackings.set(this.tempFile, wav);
                         this.finalized = {
                             type: 'finalized',
@@ -602,10 +644,11 @@ describe('real recorder first-frame capture placement', () => {
                 return stream;
             });
             hardware.rollGate = Promise.resolve();
-            hardware.now = 50.2;
+            hardware.now = 50.1;
             transportStore.set({ ...transportStore.value!, playheadPosition: 11.8, isLooping: true });
             setPlayback(true);
             await vi.waitFor(() => expect(playheadClockRef.beat).toBe(11.8), { interval: 1 });
+            expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.2, 10);
             toggleRecording();
             await vi.waitFor(() => expect(activeSessions.has(TRACK_ID)).toBe(true), { interval: 1 });
             expect(activeRecordingRef.current).toEqual([]);
@@ -710,7 +753,7 @@ describe('real recorder first-frame capture placement', () => {
             const capturedFrames = emptyFinalLap ? 7200 : 9600;
             const loops = wrapsBeforeInput || wrapsAfterInput;
             if (loops) {
-                hardware.now = 50.2;
+                hardware.now = 50.1;
                 transportStore.set({ ...transportStore.value!, playheadPosition: 11.8, isLooping: true });
                 roll();
                 setPlayback(true);
@@ -734,12 +777,12 @@ describe('real recorder first-frame capture placement', () => {
             expect(audioRecordingStore.value?.isRecording).toBe(false);
             if (route === 'starts playback') {
                 await vi.waitFor(() => expect(hardware.rollStarts).toBe(1), { interval: 1 });
-                hardware.now = 50.2;
+                hardware.now = 50.1;
                 roll();
             } else {
                 expect(hardware.rollStarts).toBe(loops ? 1 : 0);
             }
-            await vi.waitFor(() => expect(playheadClockRef.audioTimeSeconds).toBe(50.2), { interval: 1 });
+            await vi.waitFor(() => expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.2, 10), { interval: 1 });
             expect(playheadClockRef.beat).toBe(loops ? 11.8 : 10);
             processor.process([[new Float32Array(128)]]);
             expect(publication().sampleCount).toBe(0);
@@ -881,8 +924,8 @@ describe('real recorder first-frame capture placement', () => {
                     hardware.sourceStarts = [];
                     setPlayback(true);
                     await vi.waitFor(() => expect(playheadClockRef.beat).toBe(selection.take.startBeat));
-                    const playbackStart = hardware.now;
-                    await schedulerTick(hardware.now);
+                    const playbackStart = hardware.now + 0.1;
+                    await schedulerTick(playbackStart);
                     // The map is flat, so the pass under test runs from the
                     // take start to the loop seam at `tempo`.
                     expect(tempoMapStore.value!.changes).toEqual([]);
@@ -1032,7 +1075,7 @@ describe('real recorder first-frame capture placement', () => {
             if (!backing) {
                 throw new Error('The recording worker stand-in did not finalize the processor PCM');
             }
-            const rawPcm = new Float32Array(backing, 44);
+            const rawPcm = new Float32Array(backing.slice(WAV_HEADER_BYTES));
             const validPcm = new Float32Array(stopFrames).fill(beforeStop);
             if (silentQuantum) {
                 validPcm.fill(0, 128, 256);
@@ -1090,15 +1133,16 @@ describe('real recorder first-frame capture placement', () => {
         await executeAppAction({ type: 'togglePunch' }, { skipUndo: true });
         setPlayback(true);
         await vi.waitFor(() => expect(playheadClockRef.beat).toBe(8), { interval: 1 });
+        expect(playheadClockRef.audioTimeSeconds).toBeCloseTo(50.1, 10);
         for (let step = 1; step <= 20; step++) {
-            await schedulerTick(50 + step / 20);
+            await schedulerTick(50.1 + step / 20);
         }
         await vi.waitFor(() => expect(activeSessions.get(TRACK_ID)?.status).toBe('starting'), { interval: 1 });
         worker.onmessage?.({ data: { type: 'ready' } });
-        const zeroFrame = Math.round(51 * context.sampleRate);
+        const zeroFrame = Math.round(51.1 * context.sampleRate);
         let renderedFrames = 0;
         for (let step = 1; step <= 21; step++) {
-            const tickTime = 51 + step / 20;
+            const tickTime = 51.1 + step / 20;
             const targetFrames = Math.floor((tickTime * context.sampleRate - zeroFrame) / 128) * 128;
             while (renderedFrames < targetFrames) {
                 hardware.now = (zeroFrame + renderedFrames) / context.sampleRate;
@@ -1118,7 +1162,7 @@ describe('real recorder first-frame capture placement', () => {
         expect(retained!.length).toBeGreaterThan(128);
         expect(retained!.getChannelData(0)[0]).toBe(0);
         expect(retained!.getChannelData(0).at(-1)).toBe(retained!.length - 1);
-        const requiredLastFrame = Math.round((51.975 - 51) * context.sampleRate) - 1;
+        const requiredLastFrame = Math.round((52.075 - 51.1) * context.sampleRate) - 1;
         expect(
             retained!.getChannelData(0)[requiredLastFrame],
             `retained ${retained!.length} producer frames; punch out needs frame ${requiredLastFrame}`
@@ -1164,7 +1208,7 @@ describe('real recorder first-frame capture placement', () => {
             () =>
                 expect(playheadClockRef).toEqual({
                     beat: 9.8,
-                    audioTimeSeconds: 50,
+                    audioTimeSeconds: expect.closeTo(50.1, 10),
                     generation: expect.any(Number),
                     pendingLoopSeam: null,
                     hold: null,
@@ -1172,20 +1216,20 @@ describe('real recorder first-frame capture placement', () => {
             { interval: 1 }
         );
 
-        await schedulerTick(50.05);
-        await schedulerTick(50.1);
+        await schedulerTick(50.15);
+        await schedulerTick(50.2);
         expect(activeRecordingRef.current).toHaveLength(1);
         expect(activeSessions.size).toBe(0);
         expect(playheadClockRef.beat).toBeCloseTo(10, 10);
 
         for (const seconds of [
-            50.15, 50.2, 50.25, 50.3, 50.35, 50.4, 50.45, 50.5, 50.55, 50.6, 50.65, 50.7, 50.75, 50.8, 50.85, 50.9,
-            50.95, 51, 51.05, 51.1, 51.15,
+            50.25, 50.3, 50.35, 50.4, 50.45, 50.5, 50.55, 50.6, 50.65, 50.7, 50.75, 50.8, 50.85, 50.9, 50.95, 51, 51.05,
+            51.1, 51.15, 51.2, 51.25,
         ]) {
             await schedulerTick(seconds);
         }
         expect(playheadClockRef.beat).toBeCloseTo(8.1, 10);
-        expect(playheadClockRef.audioTimeSeconds).toBe(51.15);
+        expect(playheadClockRef.audioTimeSeconds).toBe(51.25);
         expect(activeSessions.size).toBe(0);
 
         admitMedia();
@@ -1205,10 +1249,10 @@ describe('real recorder first-frame capture placement', () => {
         processor.process([[]]);
         expect(publication()).toMatchObject({ sampleCount: 0, sampleZeroContextFrame: null });
 
-        await schedulerTick(51.2);
+        await schedulerTick(51.3);
         expect(playheadClockRef.beat).toBeCloseTo(8.2, 10);
-        expect(playheadClockRef.audioTimeSeconds).toBe(51.2);
-        const sampleZeroContextFrame = 2_457_600;
+        expect(playheadClockRef.audioTimeSeconds).toBe(51.3);
+        const sampleZeroContextFrame = 2_462_400;
         vi.stubGlobal('currentFrame', sampleZeroContextFrame);
         processor.process([[Float32Array.from({ length: 128 }, (_value, index) => index)]]);
         expect(publication()).toMatchObject({
@@ -1217,8 +1261,8 @@ describe('real recorder first-frame capture placement', () => {
             sampleZeroContextFrame,
         });
 
-        await schedulerTick(51.25);
-        hardware.now = 51.3;
+        await schedulerTick(51.35);
+        hardware.now = 51.4;
         await stopPlayback();
         const [clip] = trackStore.value!.tracks[0]!.clips;
         expect(clip).toBeDefined();

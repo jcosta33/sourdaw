@@ -57,6 +57,12 @@ vi.mock('../Mixer/ExpandedChannelStrip', () => ({
     ),
 }));
 
+vi.mock('../Mixer/VcaChannelStrip', () => ({
+    VcaChannelStrip: ({ track }: { track: { id: string; name: string } }) => (
+        <div data-testid={`vca-strip-${track.id}`}>{track.name}</div>
+    ),
+}));
+
 vi.mock('../Mixer/MasterChannelStrip', () => ({
     MasterChannelStrip: ({ track, isSelected }: { track?: { id: string }; isSelected?: boolean }) => (
         <div data-testid="master-channel-strip" data-track-id={track?.id} data-selected={String(isSelected)}>
@@ -103,6 +109,18 @@ describe('MixerPanel', () => {
 
         const { saveMixerSnapshot } = await import('#/modules/Arrangement/useCases');
         expect(saveMixerSnapshot).toHaveBeenCalled();
+    });
+
+    it('announces whether the snapshot list is open', () => {
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'true');
+
+        fireEvent.click(recall);
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
     });
 
     // The global shortcut layer gates Delete / Backspace on
@@ -199,6 +217,23 @@ describe('MixerPanel', () => {
 
         expect(deleteMixerSnapshot).toHaveBeenCalledWith('snap-1');
         expect(getMixerSnapshots).toHaveBeenCalledTimes(2);
+    });
+
+    it('closes the snapshot key when the last snapshot is deleted', async () => {
+        const { getMixerSnapshots } = await import('#/modules/Arrangement/useCases');
+        vi.mocked(getMixerSnapshots)
+            .mockReturnValueOnce([{ id: 'snap-1', name: 'Snapshot 1', createdAt: 0, channels: [] }])
+            .mockReturnValueOnce([]);
+
+        render(<MixerPanel />);
+        const recall = screen.getByLabelText('Recall mixer snapshot');
+        fireEvent.click(recall);
+        fireEvent.click(screen.getByLabelText('Delete Snapshot 1'));
+
+        expect(recall).toBeDisabled();
+        expect(recall).toHaveAttribute('aria-expanded', 'false');
+        expect(recall).toHaveAttribute('data-variant', 'ghost');
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
     });
 
     it('should commit a trimmed rename on blur and exit edit mode', async () => {
@@ -342,6 +377,34 @@ describe('MixerPanel', () => {
         render(<MixerPanel />);
 
         expect(screen.getByText('No tracks in the oven yet')).toBeInTheDocument();
+    });
+
+    it('renders VcaChannelStrip for vca tracks and ExpandedChannelStrip for other channel tracks', () => {
+        trackMocks.useTracks.mockReturnValueOnce({
+            tracks: [
+                { id: 'track-1', kind: 'audio', name: 'Audio 1' },
+                { id: 'vca-1', kind: 'vca', name: 'Drums VCA' },
+            ],
+            selectedTrackId: 'vca-1',
+        });
+
+        render(<MixerPanel />);
+
+        expect(screen.getByTestId('channel-strip-track-1')).toBeInTheDocument();
+        expect(screen.getByTestId('vca-strip-vca-1')).toBeInTheDocument();
+        expect(screen.queryByTestId('channel-strip-vca-1')).not.toBeInTheDocument();
+        expect(screen.getByText(/Mixer - 2 channels/i)).toBeInTheDocument();
+    });
+
+    it('dispatches addTrack(vca) when the Add VCA track button is clicked', async () => {
+        render(<MixerPanel />);
+        fireEvent.click(screen.getByTestId('mixer-add-vca'));
+
+        const { executeUserAppAction } = await import('#/modules/Command/useCases');
+        expect(executeUserAppAction).toHaveBeenCalledWith({
+            type: 'addTrack',
+            payload: { kind: 'vca' },
+        });
     });
 
     it('should close the snapshots panel when clicking outside it', () => {

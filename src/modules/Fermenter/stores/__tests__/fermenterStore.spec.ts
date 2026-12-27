@@ -15,7 +15,6 @@ import {
     resetFermenterTelemetry,
     selectFermenterActiveVoiceCount,
 } from '../fermenterTelemetryStore';
-import { fermenterStore as barrelFermenterStore } from '../index';
 
 async function flushPendingFrame(): Promise<void> {
     await new Promise<void>((resolve) => {
@@ -187,9 +186,5 @@ describe('fermenterStore', () => {
         expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'a')).toBeUndefined();
         expect(selectFermenterActiveVoiceCount(fermenterTelemetry.value, 'b')).toBeUndefined();
         expect(selectFermenterActiveVoiceCount(null, 'a')).toBeUndefined();
-    });
-
-    it('should re-export the patch store from the stores barrel', () => {
-        expect(barrelFermenterStore).toBe(fermenterStore);
     });
 });

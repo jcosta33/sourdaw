@@ -5,6 +5,7 @@ import { getFactoryPresets } from '#/modules/Arrangement/useCases';
 
 import { arrangementStore } from '../../../stores/arrangementStore';
 import { applyPreset } from '../demoUtils/applyPreset';
+import { note } from '../demoUtils/note';
 import { syncArrangement } from '../demoUtils/syncArrangement';
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
@@ -185,5 +186,14 @@ describe('syncArrangement', () => {
         }
         expect(arrangement.tracks.tracks).toEqual([]);
         expect(arrangement.tracks.selectedTrackId).toBeNull();
+    });
+});
+
+describe('note', () => {
+    it('omits pitchBend so channel pitch bends own onset bends', () => {
+        const created = note(60, 1, 0.5, 90);
+
+        expect(Object.hasOwn(created, 'pitchBend')).toBe(false);
+        expect(created.pitchBend).toBeUndefined();
     });
 });

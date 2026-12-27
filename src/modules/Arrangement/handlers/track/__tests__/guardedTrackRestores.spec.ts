@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createTrack } from '../../../models/Track';
 import { handleDisableTrack } from '../disableTrack';
 import { handleRestoreMidiOutput } from '../restoreMidiOutput';
 import { handleRestoreTrackDisabled } from '../restoreTrackDisabled';
@@ -37,6 +38,39 @@ vi.mock('../../../useCases/setTrackInput', () => ({
 
 function withTrack(track: TrackFixture): void {
     mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+}
+
+function makeRestoreTrackAction(
+    trackId: string,
+    overrides: { midiOutputTrackId?: string | null; inputId?: string | null }
+) {
+    const track = {
+        ...createTrack({ id: trackId, name: 'Track 1', kind: 'midi' }),
+        ...overrides,
+    };
+    return {
+        type: 'restoreTrack' as const,
+        payload: {
+            trackId,
+            trackSnapshot: track,
+            trackName: track.name,
+            trackKind: track.kind,
+            trackGain: track.gain,
+            trackParentId: track.parentId,
+            trackIndex: 0,
+            wasSelected: false,
+            routingPatches: [],
+            automationLaneSnapshots: [],
+            clipSatellites: [],
+            midiNotesByClipId: {},
+            midiCcByClipId: {},
+            midiPitchBendByClipId: {},
+            takeLaneSnapshots: [],
+            sidechainRouteSnapshots: [],
+            ownedModulatorSnapshots: [],
+            incomingModulationMappingSnapshots: [],
+        },
+    };
 }
 
 /**
@@ -138,8 +172,9 @@ describe('guarded track restores', () => {
             ).toBe('Track "t1" does not exist');
         });
 
-        it('is not itself undoable', () => {
+        it('is not itself undoable and declares canReportConflict', () => {
             expect(handleRestoreTrackDisabled.undoable).toBe(false);
+            expect(handleRestoreTrackDisabled.canReportConflict).toBe(true);
         });
 
         describe('as the compensation of a disableTrack inside an atomic batch', () => {
@@ -244,18 +279,73 @@ describe('guarded track restores', () => {
             expect(mocks.updateTrack).not.toHaveBeenCalled();
         });
 
-        it('reports no-write, and is a noop, when the routing already matches the replacement', () => {
+        it('reports no-write, and is a noop, only when live routing matches both expected and replacement', () => {
             withTrack({ id: 't1', midiOutputTrackId: 't2' });
-            const action = {
+            const noopAction = {
                 type: 'restoreMidiOutput',
                 payload: { trackId: 't1', expected: 't2', replacement: 't2' },
             } as const;
+            const divergedAction = {
+                type: 'restoreMidiOutput',
+                payload: { trackId: 't1', expected: 't3', replacement: 't2' },
+            } as const;
 
-            expect(handleRestoreMidiOutput.execute(action)).toEqual({
+            expect(handleRestoreMidiOutput.execute(noopAction)).toEqual({
                 status: 'no-write',
             });
-            expect(handleRestoreMidiOutput.isNoop?.(action)).toBe(true);
+            expect(handleRestoreMidiOutput.isNoop?.(noopAction)).toBe(true);
+            expect(handleRestoreMidiOutput.isNoop?.(divergedAction)).toBe(false);
             expect(mocks.updateTrack).not.toHaveBeenCalled();
+        });
+
+        it('validates expected MIDI output across sequential batch actions', () => {
+            withTrack({ id: 't1', midiOutputTrackId: 't1-out' });
+            const first = {
+                type: 'setMidiOutput' as const,
+                payload: { trackId: 't1', destinationTrackId: 't2' },
+            };
+            const second = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 't2', replacement: null },
+            };
+
+            expect(handleRestoreMidiOutput.canReapplyAfterDivergence?.(second)).toBe(true);
+            expect(handleRestoreMidiOutput.validate?.(second, { actions: [first, second], actionIndex: 1 })).toBe(true);
+            expect(handleRestoreMidiOutput.validate?.(second, { actions: [second], actionIndex: 0 })).toBe(false);
+        });
+
+        it('does not bleed a pre-removal MIDI output restore across removeTrack and restoreTrack', () => {
+            withTrack({ id: 't1', midiOutputTrackId: 'a' });
+            const preRemoval = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'a', replacement: 'b' },
+            };
+            const remove = {
+                type: 'removeTrack' as const,
+                payload: { trackId: 't1' },
+            };
+            const restore = makeRestoreTrackAction('t1', { midiOutputTrackId: 'c' });
+            const freshExpected = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'c', replacement: 'd' },
+            };
+            const staleExpected = {
+                type: 'restoreMidiOutput' as const,
+                payload: { trackId: 't1', expected: 'b', replacement: 'd' },
+            };
+
+            expect(
+                handleRestoreMidiOutput.validate?.(freshExpected, {
+                    actions: [preRemoval, remove, restore, freshExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(true);
+            expect(
+                handleRestoreMidiOutput.validate?.(staleExpected, {
+                    actions: [preRemoval, remove, restore, staleExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(false);
         });
 
         it('is not itself undoable', () => {
@@ -315,18 +405,73 @@ describe('guarded track restores', () => {
             expect(mocks.setTrackInput).not.toHaveBeenCalled();
         });
 
-        it('reports no-write, and is a noop, when the input already matches the replacement', () => {
+        it('reports no-write, and is a noop, only when live input matches both expected and replacement', () => {
             withTrack({ id: 't1', inputId: 'in-2' });
-            const action = {
+            const noopAction = {
                 type: 'restoreTrackInput',
                 payload: { trackId: 't1', expected: 'in-2', replacement: 'in-2' },
             } as const;
+            const divergedAction = {
+                type: 'restoreTrackInput',
+                payload: { trackId: 't1', expected: 'in-3', replacement: 'in-2' },
+            } as const;
 
-            expect(handleRestoreTrackInput.execute(action)).toEqual({
+            expect(handleRestoreTrackInput.execute(noopAction)).toEqual({
                 status: 'no-write',
             });
-            expect(handleRestoreTrackInput.isNoop?.(action)).toBe(true);
+            expect(handleRestoreTrackInput.isNoop?.(noopAction)).toBe(true);
+            expect(handleRestoreTrackInput.isNoop?.(divergedAction)).toBe(false);
             expect(mocks.setTrackInput).not.toHaveBeenCalled();
+        });
+
+        it('validates expected input across sequential batch actions', () => {
+            withTrack({ id: 't1', inputId: 'in-1' });
+            const first = {
+                type: 'setTrackInput' as const,
+                payload: { trackId: 't1', inputId: 'in-2' },
+            };
+            const second = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-2', replacement: 'in-1' },
+            };
+
+            expect(handleRestoreTrackInput.canReapplyAfterDivergence?.(second)).toBe(true);
+            expect(handleRestoreTrackInput.validate?.(second, { actions: [first, second], actionIndex: 1 })).toBe(true);
+            expect(handleRestoreTrackInput.validate?.(second, { actions: [second], actionIndex: 0 })).toBe(false);
+        });
+
+        it('does not bleed a pre-removal input restore across removeTrack and restoreTrack', () => {
+            withTrack({ id: 't1', inputId: 'in-a' });
+            const preRemoval = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-a', replacement: 'in-b' },
+            };
+            const remove = {
+                type: 'removeTrack' as const,
+                payload: { trackId: 't1' },
+            };
+            const restore = makeRestoreTrackAction('t1', { inputId: 'in-c' });
+            const freshExpected = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-c', replacement: 'in-d' },
+            };
+            const staleExpected = {
+                type: 'restoreTrackInput' as const,
+                payload: { trackId: 't1', expected: 'in-b', replacement: 'in-d' },
+            };
+
+            expect(
+                handleRestoreTrackInput.validate?.(freshExpected, {
+                    actions: [preRemoval, remove, restore, freshExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(true);
+            expect(
+                handleRestoreTrackInput.validate?.(staleExpected, {
+                    actions: [preRemoval, remove, restore, staleExpected],
+                    actionIndex: 3,
+                })
+            ).toBe(false);
         });
 
         it('is not itself undoable', () => {

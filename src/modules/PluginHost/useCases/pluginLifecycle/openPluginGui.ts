@@ -1,3 +1,5 @@
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
 import { openPluginGui as openPluginGuiRepo } from '../../repositories/pluginBridge/openPluginGui';
 
 import { recordPluginGuiState } from './pluginGuiState';
@@ -25,11 +27,12 @@ const ALREADY_OPEN_REFUSAL = 'Plugin GUI is already open';
  * leaving the store claiming closed while the window is on screen.
  *
  * A refusal is recorded rather than thrown, and the host's own reason is kept
- * with it. The caller is a control in the device rack with nowhere to catch, and
- * a control that swallowed the refusal would read as one that does nothing.
- * An already-open refusal is the one failure that leaves the window on screen,
- * so it records as open: recording it as closed would strand the rack's toggle
- * offering an open the host then refuses forever.
+ * with it and shown as a notification. The caller is a control in the device
+ * rack with nowhere to catch, and a control that swallowed the refusal would
+ * read as one that does nothing. An already-open refusal is the one failure that
+ * leaves the window on screen, so it records as open and notifies nothing:
+ * recording it as closed would strand the rack's toggle offering an open the
+ * host then refuses forever.
  */
 export function openPluginGui(instanceId: string): Promise<void> {
     watchPluginGuiClosed();
@@ -45,10 +48,11 @@ export function openPluginGui(instanceId: string): Promise<void> {
             // Every other failure destroyed the window this open had created on
             // the native side before giving up, so "closed" stays truthful for
             // them; only the already-open refusal leaves a window behind.
-            recordPluginGuiState(instanceId, {
-                isOpen: refusal === ALREADY_OPEN_REFUSAL,
-                error: refusal,
-            });
+            const isAlreadyOpen = refusal === ALREADY_OPEN_REFUSAL;
+            recordPluginGuiState(instanceId, { isOpen: isAlreadyOpen, error: refusal });
+            if (!isAlreadyOpen) {
+                notifyUser(refusal, 'error');
+            }
         }
     });
 }

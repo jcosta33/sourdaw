@@ -194,7 +194,7 @@ const LoadingState = ({ name }: { name: string }): ReactElement => {
             {/* Progress shimmer */}
             <div className="w-48 h-1 rounded-full overflow-hidden bg-border/20">
                 <div
-                    className="h-full w-1/3 rounded-full"
+                    className="h-full w-1/3 rounded-full forced-colors:!bg-[Highlight]"
                     style={{
                         background:
                             'linear-gradient(90deg, transparent, var(--color-accent-orange, #d97706), transparent)',
@@ -268,10 +268,8 @@ export const TemplateChooser = ({ open, onClose, initialCategory = 'all' }: Temp
                     <Row gap={3}>
                         <SourdawLogo className="h-7 opacity-80" paused />
                         <div>
-                            <DialogTitle className="text-base">
-                                {isLoading ? 'Warming up...' : 'Start a new project'}
-                            </DialogTitle>
-                            <DialogDescription className="text-[11px]">
+                            <DialogTitle>{isLoading ? 'Warming up...' : 'Start a new project'}</DialogTitle>
+                            <DialogDescription>
                                 {isLoading
                                     ? 'Setting up tracks, instruments, and effects'
                                     : 'Pick a recipe or start from scratch. Every great loaf begins here.'}

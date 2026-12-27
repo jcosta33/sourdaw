@@ -24,7 +24,7 @@ import {
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { trackStore } from '../../../stores/trackStore';
+import { decodeTrackSnapshot, trackStore } from '../../../stores/trackStore';
 import { handleRemoveTrack } from '../handleRemoveTrack';
 
 beforeEach(() => {
@@ -85,7 +85,6 @@ const mocks = vi.hoisted(() => ({
     projectTrackToLiveStrip: vi.fn(),
     wireSidechainRoutes: vi.fn(),
     removeTrackModulationReferences: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     automationStoreValue: { value: null } as any,
     modulationStoreValue: { value: null } as any,
     getAllSidechainRoutes: vi.fn(),
@@ -160,10 +159,6 @@ vi.mock('../../../stores/takeLaneStore', () => ({
     },
 }));
 
-vi.mock('../../../stores/vcaGroupStore', () => ({
-    getVcaGroupsState: mocks.getVcaGroupsState,
-}));
-
 vi.mock('../../../stores/clipSatelliteState', () => ({
     readClipSatelliteEntry: mocks.readClipSatelliteEntry,
 }));
@@ -189,7 +184,6 @@ describe('handleRemoveTrack', () => {
         mocks.midiStoreValue.value = null;
         mocks.takeLaneStoreValue.value = null;
         mocks.getAllSidechainRoutes.mockReturnValue([]);
-        mocks.getVcaGroupsState.mockReturnValue([]);
         mocks.readClipSatelliteEntry.mockImplementation((clipId: string) => ({
             clipId,
             gainEnvelope: null,
@@ -289,6 +283,20 @@ describe('handleRemoveTrack', () => {
             expect(mocks.publishTrackRemoved).not.toHaveBeenCalled();
         });
 
+        it('returns no-write for an absent track when executed without a replay context', async () => {
+            const actual = await vi.importActual<typeof import('../../../useCases/removeTrack')>(
+                '../../../useCases/removeTrack'
+            );
+            injectDependencies(actual.removeTrack, { eventBus: { emit: vi.fn() } });
+            fillAudioEngineToken();
+            mocks.removeTrack.mockImplementation(actual.removeTrack);
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+
+            const result = await handleRemoveTrack.execute({ type: 'removeTrack', payload: { trackId: 't1' } });
+
+            expect(result).toEqual({ status: 'no-write' });
+        });
+
         it('rejects an alternative-content guard mismatch before project or runtime removal', async () => {
             const alternativeClip = ClipDummy.create({ id: 'c-hidden', trackId: 't1' });
             const track = TrackDummy.create({
@@ -333,28 +341,16 @@ describe('handleRemoveTrack', () => {
             expect(mocks.removeTrack).toHaveBeenCalledTimes(1);
         });
 
-        it('rejects either VCA membership guard mismatch before project or runtime removal', async () => {
+        it('rejects a VCA membership guard mismatch before project or runtime removal', async () => {
             const track = TrackDummy.create({ id: 't1', vcaGroupId: 'vca-linked' });
             mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
-            mocks.getVcaGroupsState.mockReturnValue([
-                { id: 'vca-authoritative', name: 'VCA', gain: 1, muted: false, trackIds: ['t1'] },
-            ]);
 
             const trackGuardResult = await handleRemoveTrack.execute({
                 type: 'removeTrack',
                 payload: { trackId: 't1', expectedVcaGroupId: null },
             });
-            const groupGuardResult = await handleRemoveTrack.execute({
-                type: 'removeTrack',
-                payload: {
-                    trackId: 't1',
-                    expectedVcaGroupId: 'vca-linked',
-                    expectedVcaMembershipGroupIds: [],
-                },
-            });
 
             expect(trackGuardResult).toEqual({ status: 'conflict' });
-            expect(groupGuardResult).toEqual({ status: 'conflict' });
             expect(mocks.removeTrack).not.toHaveBeenCalled();
             expect(mocks.removeTrackModulationReferences).not.toHaveBeenCalled();
             expect(mocks.finalizeRuntimeRemoval).not.toHaveBeenCalled();
@@ -700,8 +696,22 @@ describe('handleRemoveTrack', () => {
             expect(payload.sidechainRouteSnapshots).toEqual([removedSidechainRoute]);
             expect(payload.ownedModulatorSnapshots).toEqual([ownedModulator]);
             expect(payload.incomingModulationMappingSnapshots).toEqual([
-                { modulatorId: 'mod-survivor', mapping: incomingMapping },
+                {
+                    modulatorId: 'mod-survivor',
+                    mapping: incomingMapping,
+                    targetOrder: [
+                        { targetTrackId: 't1', targetDeviceId: 'device-1', targetParamId: 'cutoff' },
+                        { targetTrackId: 't3', targetDeviceId: 'device-1', targetParamId: 'gain' },
+                    ],
+                },
             ]);
+            expect(payload.listOrder).toEqual({
+                trackIds: [track.id, routedSurvivor.id],
+                automationLaneIds: [removedAutomationLane.id, unrelatedAutomationLane.id],
+                takeLaneIds: ['take1', 'take2'],
+                sidechainRouteIds: ['sidechain-removed', 'sidechain-unrelated'],
+                modulatorIds: ['mod-owned', 'mod-survivor'],
+            });
         });
 
         it('captures the gain envelope and warp state of every clip on the removed track (regression #2108)', () => {
@@ -772,9 +782,204 @@ describe('handleRemoveTrack', () => {
             // Automation store was null -> empty snapshot.
             expect(payload.automationLaneSnapshots).toEqual([]);
         });
+
+        it('projects prior batch setClipGain, setSend, and routingPatches onto the restoreTrack inverse snapshot', () => {
+            const clip = ClipDummy.create({ id: 'c1', trackId: 't1', gain: 1 });
+            const bus = TrackDummy.create({ id: 'bus-1', name: 'Verb', kind: 'bus', outputId: 'master' });
+            const source = TrackDummy.create({
+                id: 't1',
+                name: 'Vocals',
+                kind: 'audio',
+                clips: [clip],
+                sends: [{ busId: 'bus-1', level: 0.7, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [source, bus], selectedTrackId: null });
+
+            const setClipGainAction = {
+                type: 'setClipGain' as const,
+                payload: { clipId: 'c1', gain: 0.4 },
+            };
+            const removeSource = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+            const sourceDesc = handleRemoveTrack.describe(removeSource, {
+                actions: [setClipGainAction, removeSource],
+                actionIndex: 1,
+            });
+            if (sourceDesc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(decodeTrackSnapshot(sourceDesc.inverseAction.payload.trackSnapshot)?.clips[0]?.gain).toBe(0.4);
+
+            const setSendAction = {
+                type: 'setSend' as const,
+                payload: { trackId: 't1', busId: 'bus-1', level: 0.25 },
+            };
+            const removeBus = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const busDesc = handleRemoveTrack.describe(removeBus, {
+                actions: [setSendAction, removeBus],
+                actionIndex: 1,
+            });
+            if (busDesc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse for bus');
+            }
+            expect(busDesc.inverseAction.payload.routingPatches).toEqual([
+                {
+                    trackId: 't1',
+                    expected: { outputId: 'master', sends: [] },
+                    replacement: {
+                        outputId: 'master',
+                        sends: [{ busId: 'bus-1', level: 0.25, preFader: true }],
+                    },
+                },
+            ]);
+        });
+
+        it('synthesizes a planned restoreTrack inverse when the target track is created earlier in the batch', () => {
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
+            const addBus = { type: 'createBus' as const, payload: { busId: 'bus-new', name: 'New Bus' } };
+            const removeBus = { type: 'removeTrack' as const, payload: { trackId: 'bus-new' } };
+
+            const desc = handleRemoveTrack.describe(removeBus, {
+                actions: [addBus, removeBus],
+                actionIndex: 1,
+            });
+
+            expect(desc.label).toBe('Remove track "New Bus"');
+            expect(desc.inverseAction).toMatchObject({
+                type: 'restoreTrack',
+                payload: {
+                    trackId: 'bus-new',
+                    trackName: 'New Bus',
+                    trackKind: 'bus',
+                },
+            });
+        });
+
+        it('preserves earliest unedited outputId and all removed-bus sends across chained bus removals in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const bus2 = TrackDummy.create({ id: 'bus-2', name: 'Bus 2', kind: 'bus', outputId: 'bus-1' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-2',
+                sends: [
+                    { busId: 'bus-2', level: 0.4, preFader: false },
+                    { busId: 'bus-1', level: 0.6, preFader: true },
+                ],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus2, bus1], selectedTrackId: null });
+
+            const removeBus2 = { type: 'removeTrack' as const, payload: { trackId: 'bus-2' } };
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus2, removeBus1, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'bus-2',
+                sends: [
+                    { busId: 'bus-2', level: 0.4, preFader: false },
+                    { busId: 'bus-1', level: 0.6, preFader: true },
+                ],
+            });
+        });
+
+        it('does not overwrite an intervening routing edit between removeTrack(bus) and removeTrack(dependent) in describe', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus1], selectedTrackId: null });
+
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const setOutput = { type: 'setTrackOutput' as const, payload: { trackId: 't1', outputId: 'hw_out' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus1, setOutput, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'hw_out',
+                sends: [],
+            });
+        });
+
+        it('preserves removed-bus outputId in describe when an intervening setTrackOutput to master is a no-op', () => {
+            mocks.takeLaneStoreValue.value = { lanes: [] };
+            const bus1 = TrackDummy.create({ id: 'bus-1', name: 'Bus 1', kind: 'bus', outputId: 'master' });
+            const t1 = TrackDummy.create({
+                id: 't1',
+                name: 'Track 1',
+                kind: 'audio',
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+            });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [t1, bus1], selectedTrackId: null });
+
+            const removeBus1 = { type: 'removeTrack' as const, payload: { trackId: 'bus-1' } };
+            const noopSetOutput = { type: 'setTrackOutput' as const, payload: { trackId: 't1', outputId: 'master' } };
+            const removeT1 = { type: 'removeTrack' as const, payload: { trackId: 't1' } };
+
+            const desc = handleRemoveTrack.describe(removeT1, {
+                actions: [removeBus1, noopSetOutput, removeT1],
+                actionIndex: 2,
+            });
+            if (desc.inverseAction?.type !== 'restoreTrack') {
+                throw new Error('Expected restoreTrack inverse');
+            }
+            expect(desc.inverseAction.payload.trackSnapshot).toMatchObject({
+                outputId: 'bus-1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: true }],
+            });
+        });
     });
 
     it('is undoable', () => {
         expect(handleRemoveTrack.undoable).toBe(true);
+    });
+
+    it('validates expectedClipIds against planned track state after a prior removeClip in the batch', () => {
+        const clip1 = ClipDummy.create({ id: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 });
+        const clip2 = ClipDummy.create({ id: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 });
+        const track = TrackDummy.create({ id: 't1', name: 'Audio 1', kind: 'audio', clips: [clip1, clip2] });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [track], selectedTrackId: null });
+
+        const removeClip = { type: 'removeClip' as const, payload: { clipId: 'c1', ripple: false } };
+        const removeWithPlannedClips = {
+            type: 'removeTrack' as const,
+            payload: { trackId: 't1', expectedClipIds: ['c2'] },
+        };
+        const removeWithStaleClips = {
+            type: 'removeTrack' as const,
+            payload: { trackId: 't1', expectedClipIds: ['c1', 'c2'] },
+        };
+
+        expect(
+            handleRemoveTrack.validate?.(removeWithPlannedClips, {
+                actions: [removeClip, removeWithPlannedClips],
+                actionIndex: 1,
+            })
+        ).toBe(true);
+        expect(
+            handleRemoveTrack.validate?.(removeWithStaleClips, {
+                actions: [removeClip, removeWithStaleClips],
+                actionIndex: 1,
+            })
+        ).toBe(false);
     });
 });

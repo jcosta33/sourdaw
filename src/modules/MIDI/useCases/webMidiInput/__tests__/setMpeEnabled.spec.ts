@@ -105,7 +105,7 @@ describe('setMpeEnabled', () => {
 
             fn(true);
 
-            expect(recordedRows()).toEqual([{ value: 4096, beat: 2, channel: 0 }]);
+            expect(recordedRows()).toEqual([{ value: 4096, beat: 2, channel: 0, noteStartOnly: true }]);
         });
 
         it('records a centred master where MPE is switched on over another channel’s off-centre wheel', () => {
@@ -115,7 +115,7 @@ describe('setMpeEnabled', () => {
 
             fn(true);
 
-            expect(recordedRows()).toEqual([{ value: 0, beat: 2, channel: 0 }]);
+            expect(recordedRows()).toEqual([{ value: 0, beat: 2, channel: 0, noteStartOnly: true }]);
         });
 
         it('records nothing where MPE is switched on with every wheel centred', () => {
@@ -147,9 +147,9 @@ describe('setMpeEnabled', () => {
             fn(false);
 
             expect(recordedRows()).toEqual([
-                { value: 0, beat: 2, channel: 0 },
-                { value: 4096, beat: 2, channel: 0, channelScoped: true },
-                { value: -1024, beat: 2, channel: 2, channelScoped: true },
+                { value: 0, beat: 2, channel: 0, noteStartOnly: true },
+                { value: 4096, beat: 2, channel: 0, channelScoped: true, noteStartOnly: true },
+                { value: -1024, beat: 2, channel: 2, channelScoped: true, noteStartOnly: true },
             ]);
         });
 

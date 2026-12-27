@@ -13,7 +13,7 @@ import {
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
-import { undo } from '#/modules/Command/useCases';
+import { redo, undo } from '#/modules/Command/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../../stores/yeastStore';
 import { useYeastParamActions, type YeastParamActions } from '../useYeastParamActions';
@@ -201,5 +201,76 @@ describe('useYeastParamActions knob settle coalescing (#2111)', () => {
         await waitFor(() => {
             expect(actions!.displayParams('arp-1', committed)).toBe(committed);
         });
+    });
+
+    it('undoes and redoes same-named knobs on different racks independently', async () => {
+        trackStore.set({
+            tracks: [createYeastTrack('track-hook', DEVICE_ID), createYeastTrack('track-other', OTHER_DEVICE_ID)],
+            selectedTrackId: 'track-hook',
+            ghostClips: [],
+        });
+        setActiveYeastDevice(OTHER_DEVICE_ID);
+        yeastStore.set({
+            processors: [{ id: 'arp-1', type: 'arpeggiator', name: 'Arp', bypassed: false, params: { gate: 0.6 } }],
+            uiLevel: 3,
+        });
+        setActiveYeastDevice(DEVICE_ID);
+        flushAutomergeStorageWrites();
+        render(<Harness onReady={(captured) => (actions = captured)} />);
+
+        act(() => {
+            actions!.applyParam('arp-1', 'gate', 1.0, true);
+        });
+        const clock = vi.spyOn(performance, 'now').mockReturnValue(1000);
+        try {
+            act(() => {
+                actions!.applyParam('arp-1', 'gate', 1.0);
+            });
+        } finally {
+            clock.mockRestore();
+        }
+
+        await flushDispatches(1);
+        await waitFor(() => expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(1.0));
+
+        const nextClock = vi.spyOn(performance, 'now').mockReturnValue(1100);
+        try {
+            act(() => {
+                setActiveYeastDevice(OTHER_DEVICE_ID);
+                actions!.applyParam('arp-1', 'gate', 1.2);
+            });
+        } finally {
+            nextClock.mockRestore();
+        }
+
+        await flushDispatches(2);
+        await waitFor(() => expect(readYeastRack(OTHER_DEVICE_ID).processors[0]?.params?.gate).toBe(1.2));
+
+        flushAutomergeStorageWrites();
+        expect(document.yeast).toMatchObject({
+            racks: {
+                [DEVICE_ID]: { processors: { 'arp-1': { value: { params: { gate: 1.0 } } } } },
+                [OTHER_DEVICE_ID]: { processors: { 'arp-1': { value: { params: { gate: 1.2 } } } } },
+            },
+        });
+
+        setActiveYeastDevice(DEVICE_ID);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(1.0);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors[0]?.params?.gate).toBe(0.6);
+
+        setActiveYeastDevice(OTHER_DEVICE_ID);
+        expect((await undo()).headConsumed).toBe(true);
+        expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(0.8);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors[0]?.params?.gate).toBe(0.6);
+
+        await redo();
+        expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(1.0);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors[0]?.params?.gate).toBe(0.6);
+
+        setActiveYeastDevice(DEVICE_ID);
+        await redo();
+        expect(readYeastRack(DEVICE_ID).processors[0]?.params?.gate).toBe(1.0);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors[0]?.params?.gate).toBe(1.2);
     });
 });

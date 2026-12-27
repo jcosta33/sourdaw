@@ -4,6 +4,7 @@ import { fillUndoReplayPreparationPort, fillUndoRecordingSettlementPort } from '
 import { AppActionConflictError } from '../../errors/AppActionExecutionError';
 import { moveHistoryToStep } from '../moveHistoryToStep';
 import { REDO_NOT_APPLIED } from '../redoResult';
+import { undoRecordingSettlementPort } from '../undoRecordingSettlementPort';
 
 import type { ActionUndoEntry, CallbackUndoEntry } from '../../models/UndoEntry';
 import type { UndoStoreState } from '../../stores/undoStore';
@@ -226,5 +227,39 @@ describe('moveHistoryToStep via the Undo History panel path', () => {
 
         expect(mocks.executeAppAction).toHaveBeenCalledTimes(1);
         expect(mocks.undoStoreValue.value).toEqual({ past: [base, y], future: [z] });
+    });
+
+    it('waits for in-flight recording settlement before evaluating target position (#8337)', async () => {
+        const e0 = undoableEntry('E0');
+        const e1 = undoableEntry('E1');
+        const entered = Promise.withResolvers<void>();
+        const gate = Promise.withResolvers<void>();
+
+        undoRecordingSettlementPort.setProvider(async () => {
+            entered.resolve();
+            await gate.promise;
+        });
+
+        mocks.undoStoreValue.value = { past: [e0], future: [] };
+
+        let settled = false;
+        const movePromise = moveHistoryToStep('E0').then(() => {
+            settled = true;
+            return undefined;
+        });
+        await entered.promise;
+
+        expect(settled).toBe(false);
+        expect(mocks.executeAppAction).not.toHaveBeenCalled();
+
+        mocks.undoStoreValue.value = { past: [e0, e1], future: [] };
+        gate.resolve();
+
+        await movePromise;
+        expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
+            e1.inverseAction,
+            expect.objectContaining({ undoEntryId: e1.id })
+        );
+        expect(mocks.undoStoreValue.value).toEqual({ past: [e0], future: [e1] });
     });
 });

@@ -180,7 +180,7 @@ describe('resource guard --show-output', () => {
             showOutput: cli.showOutput,
             availableMemoryBytes: abundantMemoryBytes,
             storageRoot: join(enforcementAdmissionRoot, 'storage'),
-            storageHost: { fileState: () => 'dead' },
+            storageHost: { sessionState: () => 'dead' },
         });
 
         expect(result.code).toBe(0);

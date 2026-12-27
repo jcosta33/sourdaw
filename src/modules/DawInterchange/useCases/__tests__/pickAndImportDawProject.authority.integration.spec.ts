@@ -4,6 +4,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
+import {
+    installNativePreparationWorker,
+    settleNativePreparationWorkers,
+} from '#/helpers/__tests__/nativePreparationWorker';
+import { extractSha256Hex, hashBytesSha256 } from '#/infra/archive/contentHash';
+import { createCrc32 } from '#/infra/archive/crc32';
+import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
 import { Container } from '#/infra/di/Container';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
@@ -91,10 +98,12 @@ function mockNextBrowserPickedFile(file: File): ReturnType<typeof vi.spyOn> {
     });
 }
 
-function createSourdawProjectFile(title: string, trackName: string): File {
+async function createSourdawProjectFile(title: string, trackName: string): Promise<File> {
+    const projectId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
     const data = {
-        version: 1,
+        version: 2,
         meta: {
+            projectId,
             name: title,
             createdAt: 1_700_000_000_000,
             updatedAt: 1_700_000_000_000,
@@ -109,7 +118,51 @@ function createSourdawProjectFile(title: string, trackName: string): File {
             ],
         },
     };
-    return new File([JSON.stringify(data)], `${title}.sourdaw`, { type: 'application/json' });
+    const encoder = new TextEncoder();
+    const snapshotBytes = encoder.encode(JSON.stringify(data));
+    const snapshotHash = hashBytesSha256(snapshotBytes);
+    const snapshotPath = `snapshot.${extractSha256Hex(snapshotHash)}.json`;
+    const manifestBytes = encoder.encode(
+        JSON.stringify({
+            format: 'sourdaw-portable-v1',
+            version: 1,
+            projectId,
+            snapshot: { path: snapshotPath, contentHash: snapshotHash, byteLength: snapshotBytes.byteLength },
+            assets: [],
+            missingBufferIds: [],
+            originalMedia: [],
+            unavailableOriginals: [],
+        })
+    );
+    const chunks: Uint8Array<ArrayBuffer>[] = [];
+    const writer = createStreamingStoreZipWriter({
+        sink: (chunk) => {
+            chunks.push(chunk);
+        },
+    });
+    const snapshotCrc = createCrc32();
+    snapshotCrc.update(snapshotBytes);
+    await writer.beginEntry({ path: snapshotPath, byteLength: snapshotBytes.byteLength, crc32: snapshotCrc.digest() });
+    await writer.write(snapshotBytes);
+    await writer.endEntry();
+    const manifestCrc = createCrc32();
+    manifestCrc.update(manifestBytes);
+    await writer.beginEntry({
+        path: 'manifest.json',
+        byteLength: manifestBytes.byteLength,
+        crc32: manifestCrc.digest(),
+    });
+    await writer.write(manifestBytes);
+    await writer.endEntry();
+    await writer.finish();
+    const total = chunks.reduce((sum, chunk) => sum + chunk.byteLength, 0);
+    const archive = new Uint8Array(new ArrayBuffer(total));
+    let offset = 0;
+    for (const chunk of chunks) {
+        archive.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    return new File([archive], `${title}.sourdaw`, { type: 'application/octet-stream' });
 }
 
 async function importRuntime() {
@@ -129,6 +182,7 @@ async function importRuntime() {
         transport,
         audio,
         picker,
+        workspace,
     ] = await Promise.all([
         import('#/app/registerProjectLifecycle'),
         import('#/app/registerProjectSlotProjections'),
@@ -145,9 +199,11 @@ async function importRuntime() {
         import('#/modules/Transport/stores'),
         import('#/modules/AudioEngine/useCases'),
         import('../pickAndImportDawProject'),
+        import('#/modules/WorkspaceShell/useCases'),
     ]);
     return {
         picker,
+        workspace,
         project,
         projectStores,
         crdt,
@@ -206,6 +262,12 @@ async function seedBaselineProject(name = 'Open Baseline', editedMasterName = 'B
         payload: { trackId: masterId, name: editedMasterName },
     });
     expect(runtime.commandStores.undoHistoryStore.value?.past).toHaveLength(1);
+}
+
+/** The .sourdaw import saves the open project first, so these cases need the real Save. */
+function registerRealSave(): void {
+    installNativePreparationWorker();
+    runtime.commandStores.registerHandlerMap({ saveProject: runtime.workspace.getWorkspaceHandlers().saveProject });
 }
 
 async function recordSuccessorEdit(name = 'Successor Edit'): Promise<void> {
@@ -289,6 +351,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         if (!setupComplete) {
             return;
         }
+        await settleNativePreparationWorkers();
         for (const stop of stopAutosaves.splice(0)) {
             stop();
         }
@@ -356,11 +419,12 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
     });
 
     it('lets pickAndImportProjectFile (.sourdaw) win during pre-save and refuses stale DAWproject read', async () => {
+        registerRealSave();
         const { file: dawFile, readBuffer } = createDawProjectFile(
             'stale.dawproject',
             dawProjectBytes('Stale DAWproject', 'Stale Lead', true)
         );
-        const sourdawFile = createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
+        const sourdawFile = await createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
         mocks.pickFiles.mockResolvedValueOnce([dawFile]);
         mockNextBrowserPickedFile(sourdawFile);
         const save = Promise.withResolvers<'save-closed-takes'>();
@@ -386,6 +450,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
     });
 
     it('lets pickAndImportProjectFile (.sourdaw) win during delayed File.arrayBuffer() read', async () => {
+        registerRealSave();
         const {
             file: dawFile,
             readBuffer,
@@ -393,7 +458,7 @@ describe('pickAndImportDawProject authority and delayed read intent', () => {
         } = createDawProjectFile('stale.dawproject', dawProjectBytes('Stale DAWproject', 'Stale Lead', true), {
             delayed: true,
         });
-        const sourdawFile = createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
+        const sourdawFile = await createSourdawProjectFile('Opened Sourdaw', 'Sourdaw Track');
         mocks.pickFiles.mockResolvedValueOnce([dawFile]);
         mockNextBrowserPickedFile(sourdawFile);
 

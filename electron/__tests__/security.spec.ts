@@ -61,6 +61,7 @@ vi.mock('electron', () => {
         app: {
             isPackaged: false,
             getAppPath: () => '/app',
+            commandLine: { getSwitchValue: () => 'x11' },
             requestSingleInstanceLock: () => true,
             whenReady: () => Promise.resolve(),
             on: vi.fn(),

@@ -10,14 +10,6 @@ import { defaultTrackState, markerStore } from '#/modules/Arrangement/stores';
 import { createTrack, setArrangementEventBus, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { addAutomationLane } from '#/modules/Automation/useCases';
-import { clearHandlerRegistry, macroStore } from '#/modules/Command/stores';
-import {
-    clearUndoHistory,
-    registerProductionCommandHandlers,
-    resetActionReplayAuthority,
-    setActionHistoryMetadataPort,
-    undo,
-} from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -33,6 +25,13 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { type Macro } from '../../../models/Macro';
+import { clearHandlerRegistry } from '../../../stores/handlerRegistry';
+import { macroStore } from '../../../stores/macroStore';
+import { setActionHistoryMetadataPort } from '../../actionHistoryMetadataPort';
+import { clearUndoHistory } from '../../clearUndoHistory';
+import { registerProductionCommandHandlers } from '../../registerProductionCommandHandlers';
+import { resetActionReplayAuthority } from '../../resetActionReplayAuthority';
+import { undo } from '../../undo';
 import { playMacro } from '../playback';
 
 beforeEach(() => {

@@ -1,14 +1,22 @@
 import { getYeastRuntimeError, getYeastRuntimeStatus } from '../engine/yeastRuntime';
-import { getPinnedYeastDevice, readYeastRack, setActiveYeastDevice, yeastStore } from '../stores/yeastStore';
+import {
+    getPinnedYeastDevice,
+    readYeastRack,
+    setActiveYeastDevice,
+    yeastDeviceIdsInProjectOrder,
+    yeastStore,
+} from '../stores/yeastStore';
 
 /**
  * Publish the engine's runtime status onto the rack that just processed.
  * `rackId` is the device the processing used (threaded from
  * processYeastMidi); omitted, the status lands on the active rack (the
- * control-projection path, which runs against the active rack). A named
- * non-active device is written through a temporary pin — the pin switch
- * flushes the previous device's pending write under its own id first — and
- * the previous pin is restored, so the visible rack never moves.
+ * control-projection path, which runs against the active rack). Unknown or
+ * deleted rack ids are ignored so playback completing after deletion never
+ * pins, flushes, or mutates status. A named non-active live device is written
+ * through a temporary pin — the pin switch flushes the previous device's
+ * pending write under its own id first — and the previous pin is restored in a
+ * `finally` block, so the visible rack never moves.
  */
 export function publishYeastRuntimeStatus(rackId?: string): void {
     const runtimeStatus = getYeastRuntimeStatus();
@@ -16,6 +24,9 @@ export function publishYeastRuntimeStatus(rackId?: string): void {
 
     if (rackId === undefined) {
         writeStatusToActiveRack(runtimeStatus, runtimeError);
+        return;
+    }
+    if (!yeastDeviceIdsInProjectOrder().includes(rackId)) {
         return;
     }
     const pinned = getPinnedYeastDevice();
@@ -28,8 +39,11 @@ export function publishYeastRuntimeStatus(rackId?: string): void {
         return;
     }
     setActiveYeastDevice(rackId);
-    writeStatusToActiveRack(runtimeStatus, runtimeError);
-    setActiveYeastDevice(pinned);
+    try {
+        writeStatusToActiveRack(runtimeStatus, runtimeError);
+    } finally {
+        setActiveYeastDevice(pinned);
+    }
 }
 
 function writeStatusToActiveRack(

@@ -4,7 +4,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import {
     createCrdtDoc,
     registerCrdtStorageRuntime,
@@ -15,6 +14,8 @@ import {
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
+import { takeLaneStore } from '../../../stores/takeLaneStore';
+import { trackStore } from '../../../stores/trackStore';
 import { handleDiscardDrawnClip } from '../handleDiscardDrawnClip';
 
 describe('discardDrawnClip take retirement (direct removeClip route)', () => {

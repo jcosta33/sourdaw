@@ -173,6 +173,8 @@ type UseLaneDragSessionOutput = {
     hasActiveDrag: () => boolean;
     /** Arm a gesture. Takes capture first — see the comment on the implementation. */
     beginDrag: (session: LaneDragSession) => void;
+    /** Abandon the armed gesture while its press is still down, as Escape does. */
+    cancelDrag: () => void;
     dragHandlers: LaneDragHandlers;
 };
 
@@ -290,6 +292,7 @@ export const useLaneDragSession = (): UseLaneDragSessionOutput => {
     return {
         hasActiveDrag,
         beginDrag,
+        cancelDrag: cancelArmedDrag,
         dragHandlers: {
             onPointerMove: handleDragMove,
             onPointerUp: handleDragEnd,

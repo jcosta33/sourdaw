@@ -8,6 +8,7 @@ import { claimCommentBody, type Gh, type TimelineEntry } from '../claimTrackerIs
 import { ORCHESTRATOR_USER_NODE_ID } from '../githubAppIdentity.ts';
 import {
     runMigrateTrackerStatusCli,
+    runTrackerStatusMigration,
     parseLegacyAllowlist,
     type MigrateStatusCliDeps,
 } from '../migrateTrackerStatus.ts';
@@ -134,6 +135,9 @@ class FakeWorld {
 
     private graphql(args: string[]): string {
         const query = args.find((arg) => arg.startsWith('query=')) ?? '';
+        if (query.includes('issues(states:[OPEN],first:')) {
+            return this.resumeMetadata(args);
+        }
         if (query.includes('setIssueStatus')) {
             this.writes.push(args);
             const issueId = args.find((arg) => arg.startsWith('issueId='))?.slice('issueId='.length);
@@ -194,6 +198,44 @@ class FakeWorld {
                         state: found.state,
                         status: statusPayload(found.native),
                         labels: { totalCount: labelNodes.length, nodes: labelNodes },
+                    },
+                },
+            },
+        });
+    }
+
+    private resumeMetadata(args: string[]): string {
+        const first = Number(args.find((arg) => arg.startsWith('first='))?.slice('first='.length));
+        if (!Number.isSafeInteger(first) || first <= 0) {
+            throw new Error(`invalid resume metadata first: ${args.join(' ')}`);
+        }
+        const after = args.find((arg) => arg.startsWith('after='))?.slice('after='.length);
+        const open = this.issues.filter((entry) => entry.state === 'OPEN').sort((a, b) => a.number - b.number);
+        let start = 0;
+        if (after !== undefined) {
+            const index = open.findIndex((entry) => String(entry.number) === after);
+            if (index < 0) {
+                throw new Error(`unknown resume metadata cursor: ${after}`);
+            }
+            start = index + 1;
+        }
+        const page = open.slice(start, start + first);
+        const endCursor = page.length === 0 ? null : String(page[page.length - 1]?.number);
+        return JSON.stringify({
+            data: {
+                repository: {
+                    issues: {
+                        totalCount: open.length,
+                        pageInfo: { hasNextPage: start + first < open.length, endCursor },
+                        nodes: page.map((entry) => ({
+                            number: entry.number,
+                            state: entry.state,
+                            status: statusPayload(entry.native),
+                            labels: {
+                                totalCount: entry.labels.length,
+                                nodes: entry.labels.map((name) => ({ name })),
+                            },
+                        })),
                     },
                 },
             },
@@ -1161,14 +1203,261 @@ describe('issue:migrate-status CLI', () => {
         expect(labelDrift.world.writes).toEqual([]);
     });
 
+    it('resume-apply ordinary applies only the limited structural candidates without a full plan reread', async () => {
+        const world = mixedWorld();
+        const wire = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '2', '--json'], wire.deps)
+        ).resolves.toBe(0);
+        const report = reportOf(wire.output());
+        expect(report).toMatchObject({
+            command: 'issue:migrate-status',
+            mode: 'resume-apply',
+            scope: 'ordinary',
+            limit: 2,
+            openIssues: 11,
+            candidateCount: 3,
+            examined: 2,
+            changed: [],
+            failed: [],
+            stopped: null,
+        });
+        expect(report.applied.map((row: { number: number }) => row.number)).toEqual([1, 2]);
+        expect(world.writes).toHaveLength(3);
+        expect(world.issues.find((entry) => entry.number === 3)?.native).toEqual({
+            kind: 'workflow',
+            name: 'Backlog',
+        });
+        expect(world.issues.find((entry) => entry.number === 3)?.labels).not.toContain('needs-evidence');
+        expect(wire.counts()).toEqual({ bind: 1, lease: 1, authenticate: 1, dispose: 1 });
+        expect(world.calls.some((args) => args[0] === 'issue' && args[1] === 'list')).toBe(false);
+        expect(world.calls.filter((args) => args[0] === 'api' && args[1] === '--paginate')).toHaveLength(8);
+        const stateNumbers = world.calls
+            .filter(
+                (args) =>
+                    args[0] === 'api' &&
+                    args[1] === 'graphql' &&
+                    (args.find((arg) => arg.startsWith('query=')) ?? '').includes('planningStatuses') &&
+                    args.some((arg) => arg.startsWith('number='))
+            )
+            .map((args) => Number(args.find((arg) => arg.startsWith('number='))?.slice('number='.length)));
+        expect(new Set(stateNumbers)).toEqual(new Set([1, 2]));
+
+        const second = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '2', '--json'], second.deps)
+        ).resolves.toBe(0);
+        const secondReport = reportOf(second.output());
+        expect(secondReport).toMatchObject({ candidateCount: 1, examined: 1, changed: [], failed: [], stopped: null });
+        expect(secondReport.applied.map((row: { number: number }) => row.number)).toEqual([3]);
+        expect(world.issues.find((entry) => entry.number === 3)?.labels).toContain('needs-evidence');
+        expect(world.writes).toHaveLength(4);
+
+        const third = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '2', '--json'], third.deps)
+        ).resolves.toBe(0);
+        const thirdReport = reportOf(third.output());
+        expect(thirdReport).toMatchObject({ candidateCount: 0, examined: 0, applied: [], changed: [], failed: [] });
+        expect(world.writes).toHaveLength(4);
+    });
+
+    it('stops on the first rate-limit response and reports the current candidate as unconfirmed', async () => {
+        const world = mixedWorld();
+        let throttled = false;
+        let callsAfterThrottle = 0;
+        const gh: Gh = (args) => {
+            if (throttled) {
+                callsAfterThrottle += 1;
+            }
+            if (
+                !throttled &&
+                args[0] === 'api' &&
+                args[1] === '--paginate' &&
+                (args.find((arg) => arg.includes('/timeline')) ?? '').includes('/issues/2/')
+            ) {
+                throttled = true;
+                throw new Error('gh: API rate limit exceeded for user ID 1. HTTP 403');
+            }
+            return world.gh(args);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '3', '--json'], wire.deps)
+        ).resolves.toBe(1);
+        const report = reportOf(wire.output());
+        expect(report.applied.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.changed).toEqual([]);
+        expect(report.failed).toEqual([]);
+        expect(report.stopped).toMatchObject({ number: 2, phase: 'recheck' });
+        expect(callsAfterThrottle).toBe(0);
+        expect(world.writes).toHaveLength(1);
+        expect(world.issues.find((entry) => entry.number === 2)?.native).toBeNull();
+        expect(world.issues.find((entry) => entry.number === 3)?.labels).not.toContain('needs-evidence');
+    });
+
+    it('treats a throttled write as unconfirmed and resumes without rewriting the row', async () => {
+        const world = mixedWorld();
+        let throttled = false;
+        const gh: Gh = (args) => {
+            if (
+                !throttled &&
+                args[0] === 'api' &&
+                args[1] === 'graphql' &&
+                (args.find((arg) => arg.startsWith('query=')) ?? '').includes('setIssueStatus') &&
+                args.includes('issueId=I_2')
+            ) {
+                world.gh(args);
+                throttled = true;
+                throw new Error('gh: API rate limit exceeded for user ID 1. HTTP 429');
+            }
+            return world.gh(args);
+        };
+        const wire = makeDeps(world, gh);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '3', '--json'], wire.deps)
+        ).resolves.toBe(1);
+        const report = reportOf(wire.output());
+        expect(report.applied.map((row: { number: number }) => row.number)).toEqual([1]);
+        expect(report.failed).toEqual([]);
+        expect(report.stopped).toMatchObject({ number: 2, phase: 'write' });
+        expect(report.stopped.writes).toEqual([
+            { kind: 'set-status', status: 'Backlog' },
+            { kind: 'add-label', label: 'tracking' },
+        ]);
+        expect(world.issues.find((entry) => entry.number === 2)?.native).toEqual({
+            kind: 'workflow',
+            name: 'Backlog',
+        });
+        expect(world.issues.find((entry) => entry.number === 2)?.labels).not.toContain('tracking');
+        expect(world.writes).toHaveLength(2);
+
+        const resume = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '1', '--json'], resume.deps)
+        ).resolves.toBe(0);
+        const resumeReport = reportOf(resume.output());
+        expect(resumeReport.applied).toEqual([
+            {
+                number: 2,
+                class: 'add-label',
+                writes: [{ kind: 'add-label', label: 'tracking' }],
+            },
+        ]);
+        expect(world.issues.find((entry) => entry.number === 2)?.labels).toContain('tracking');
+        expect(
+            world.writes.filter(
+                (args) =>
+                    (args.find((arg) => arg.startsWith('query=')) ?? '').includes('setIssueStatus') &&
+                    args.includes('issueId=I_2')
+            )
+        ).toHaveLength(1);
+    });
+
+    it('resume-apply conflicts requires the explicit option and applies only ready conflict candidates', async () => {
+        const world = new FakeWorld(
+            [
+                issue(1, ['status:ready'], { kind: 'workflow', name: 'Backlog' }),
+                issue(2, ['status:ready'], null),
+                issue(3, ['status:ready'], { kind: 'workflow', name: 'In progress' }),
+                issue(4, ['status:ready', 'status:tracking'], { kind: 'workflow', name: 'Backlog' }),
+                issue(5, ['status:ready'], { kind: 'workflow', name: 'Backlog' }, activeClaimTimeline()),
+            ],
+            [...RETIRED_STATUS_LABELS]
+        );
+        const refused = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(
+                ['--apply', '--resume-apply', 'conflicts', '--limit', '10', '--json'],
+                refused.deps
+            )
+        ).rejects.toThrow(/requires --resolve-ready-conflicts/);
+        expect(world.writes).toEqual([]);
+
+        const wire = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(
+                ['--apply', '--resolve-ready-conflicts', '--resume-apply', 'conflicts', '--limit', '10', '--json'],
+                wire.deps
+            )
+        ).resolves.toBe(0);
+        const report = reportOf(wire.output());
+        expect(report).toMatchObject({ scope: 'conflicts', candidateCount: 2, examined: 2, failed: [], stopped: null });
+        expect(report.applied).toEqual([
+            { number: 1, class: 'conflict-native', writes: [{ kind: 'set-status', status: 'Todo' }] },
+        ]);
+        expect(report.changed).toHaveLength(1);
+        expect(report.changed[0]).toMatchObject({ number: 5, currentClass: 'active-claim' });
+        expect(world.issues.find((entry) => entry.number === 1)?.native).toEqual({ kind: 'workflow', name: 'Todo' });
+        expect(world.issues.find((entry) => entry.number === 2)?.native).toBeNull();
+        expect(world.issues.find((entry) => entry.number === 3)?.native).toEqual({
+            kind: 'workflow',
+            name: 'In progress',
+        });
+        expect(world.writes).toHaveLength(1);
+    });
+
+    it('resume-apply reads every metadata page but reads timelines only for structural candidates', async () => {
+        const entries: WorldIssue[] = [];
+        for (let number = 1; number <= 100; number += 1) {
+            entries.push(issue(number, ['status:tracking', 'tracking'], { kind: 'workflow', name: 'Backlog' }));
+        }
+        entries.push(issue(101, ['status:ready'], null));
+        const world = new FakeWorld(entries, [...RETIRED_STATUS_LABELS, 'tracking', 'needs-evidence']);
+        const wire = makeDeps(world);
+        await expect(
+            runMigrateTrackerStatusCli(['--apply', '--resume-apply', 'ordinary', '--limit', '1', '--json'], wire.deps)
+        ).resolves.toBe(0);
+        const report = reportOf(wire.output());
+        expect(report).toMatchObject({ openIssues: 101, candidateCount: 1, examined: 1 });
+        expect(report.applied.map((row: { number: number }) => row.number)).toEqual([101]);
+        const metadataCalls = world.calls.filter(
+            (args) =>
+                args[0] === 'api' &&
+                args[1] === 'graphql' &&
+                (args.find((arg) => arg.startsWith('query=')) ?? '').includes('issues(states:[OPEN]')
+        );
+        expect(metadataCalls).toHaveLength(2);
+        expect(metadataCalls[1]).toContain('after=100');
+        expect(world.calls.filter((args) => args[0] === 'api' && args[1] === '--paginate')).toHaveLength(4);
+    });
+
+    it('resume-apply refuses missing plain labels before any write and names the missing labels', async () => {
+        for (const missing of ['tracking', 'needs-evidence']) {
+            const world = mixedWorld();
+            world.repoLabels = world.repoLabels.filter((label) => label !== missing);
+            const wire = makeDeps(world);
+            await expect(
+                runMigrateTrackerStatusCli(
+                    ['--apply', '--resume-apply', 'ordinary', '--limit', '3', '--json'],
+                    wire.deps
+                )
+            ).rejects.toThrow(new RegExp(`missing required plain label\\(s\\): ${missing}`));
+            expect(world.writes).toEqual([]);
+            expect(wire.output()).toBe('');
+        }
+        const world = mixedWorld();
+        expect(() =>
+            runTrackerStatusMigration(
+                { apply: false, retireLabels: false, json: false, resumeApply: 'ordinary', limit: 1 },
+                world.gh,
+                () => undefined,
+                () => undefined
+            )
+        ).toThrow(/--resume-apply requires --apply/);
+        expect(world.calls).toEqual([]);
+    });
+
     it('answers help without launcher environment or credentials and parses flags strictly', async () => {
         const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
         try {
             await expect(runMigrateTrackerStatusCli(['--help'])).resolves.toBe(0);
             const lines = log.mock.calls.map((call) => call.join(' ')).join('\n');
             expect(lines).toContain(
-                'issue:migrate-status [--apply] [--resolve-active-claims] [--only <issue>] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--json]'
+                'issue:migrate-status [--apply] [--resolve-active-claims] [--only <issue>] [--resolve-ready-conflicts] [--legacy-allowlist <path>] [--retire-labels] [--resume-apply ordinary|conflicts] [--limit <n>] [--json]'
             );
+            expect(lines).toContain('--resume-apply ordinary|conflicts');
+            expect(lines).toContain('--limit <n>');
         } finally {
             log.mockRestore();
         }
@@ -1237,5 +1526,67 @@ describe('issue:migrate-status CLI', () => {
         ]) {
             expect(() => parseMigrateStatusArgs(['--resolve-active-claims', ...other])).toThrow(/active-claim batch/);
         }
+        expect(parseMigrateStatusArgs(['--apply', '--resume-apply', ' ordinary ', '--limit', ' 25 '])).toEqual({
+            help: false,
+            apply: true,
+            retireLabels: false,
+            json: false,
+            resolveActiveClaims: false,
+            resolveReadyConflicts: false,
+            resumeApply: 'ordinary',
+            limit: 25,
+        });
+        expect(
+            parseMigrateStatusArgs([
+                '--apply',
+                '--resolve-ready-conflicts',
+                '--resume-apply',
+                'conflicts',
+                '--limit',
+                '5',
+                '--json',
+            ])
+        ).toEqual({
+            help: false,
+            apply: true,
+            retireLabels: false,
+            json: true,
+            resolveActiveClaims: false,
+            resolveReadyConflicts: true,
+            resumeApply: 'conflicts',
+            limit: 5,
+        });
+        expect(() => parseMigrateStatusArgs(['--resume-apply', 'ordinary', '--limit', '5'])).toThrow(
+            /--resume-apply requires --apply/
+        );
+        expect(() => parseMigrateStatusArgs(['--apply', '--resume-apply', 'ordinary'])).toThrow(
+            /--resume-apply requires --limit/
+        );
+        expect(() => parseMigrateStatusArgs(['--apply', '--limit', '5'])).toThrow(/--limit requires --resume-apply/);
+        expect(() => parseMigrateStatusArgs(['--apply', '--resume-apply', 'all', '--limit', '5'])).toThrow(
+            /must be ordinary or conflicts/
+        );
+        expect(() => parseMigrateStatusArgs(['--apply', '--resume-apply', 'conflicts', '--limit', '5'])).toThrow(
+            /requires --resolve-ready-conflicts/
+        );
+        expect(() =>
+            parseMigrateStatusArgs([
+                '--apply',
+                '--resolve-ready-conflicts',
+                '--resume-apply',
+                'ordinary',
+                '--limit',
+                '5',
+            ])
+        ).toThrow(/cannot be combined with --resolve-ready-conflicts/);
+        expect(() => parseMigrateStatusArgs(['--apply', '--resume-apply', 'ordinary', '--limit', '0'])).toThrow(
+            /positive integer/
+        );
+        expect(() =>
+            parseMigrateStatusArgs(['--apply', '--resume-apply', 'ordinary', '--limit', '5', '--only', '1'])
+        ).toThrow(/cannot be combined/);
+        expect(() =>
+            parseMigrateStatusArgs(['--apply', '--resume-apply', 'ordinary', '--limit', '5', '--limit', '6'])
+        ).toThrow(/duplicate option: --limit/);
     });
 });

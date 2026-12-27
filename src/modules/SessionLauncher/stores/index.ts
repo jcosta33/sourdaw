@@ -10,5 +10,7 @@
 export { sessionLaunchStore } from './sessionLaunchStore';
 export type { SessionLaunchState } from './sessionLaunchStore';
 
+export { readLoopStationRecordingEngaged } from './readLoopStationRecordingEngaged';
+
 export { loopStationStore } from './loopStationStore';
 export type { LoopSlot, LoopSlotState, LoopLayer, LoopStationState } from './loopStationStore';

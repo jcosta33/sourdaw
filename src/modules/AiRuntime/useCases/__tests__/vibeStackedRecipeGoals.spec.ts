@@ -8,7 +8,6 @@ import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 
 import {
     DRUMS_ID,
-    briefIntake,
     proposeBrief,
     requireOnlyProposedCard,
     resetVibeRunFixture,
@@ -241,7 +240,6 @@ function addGuitar(): void {
 /** Plans the request on the hosted chain, then confirms its brief on the local chain. */
 async function proposeDrums(prompt: string, requestedDescriptors: readonly string[]): Promise<Confirmation> {
     scriptPlanningTurns([
-        briefIntake,
         () => [
             {
                 id: 'brief-compile',
@@ -342,9 +340,10 @@ describe('a vibe batch stacking two recipes on one target', () => {
 
         const view = getAgentApprovalView({ confirmationId: drums.id });
         expect(view?.metricGoals.status).toBe('blocked');
-        expect(view?.metricGoals.reason).toBe(
-            'Actual preview measurements do not satisfy the frozen objective criterion.'
+        expect(view?.metricGoals.reason).toMatch(
+            /^This change cannot be applied because it did not make “Drums” less muddy: low-mid band energy rose from .+ instead of falling\. Nothing in the project was changed\. Ask for a stronger change or a different fix instead\.$/
         );
+        expect(view?.metricGoals.reason).not.toContain('frozen objective criterion');
         expect(view?.canConfirm).toBe(false);
         expect(lowMidCriteria(drums).some((criterion) => criterion.status === 'blocked')).toBe(true);
     });

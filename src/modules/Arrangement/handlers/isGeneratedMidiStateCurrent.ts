@@ -4,9 +4,10 @@ import { serializeMidiStateForClips } from '#/modules/MIDI/useCases';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 import { matchesJsonFingerprint } from '#/utils/jsonSemanticEquality';
-import { valuesEqual } from '#/utils/structuralEquality';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type GeneratedMidiStateGuard } from '../events/arrangementClipSnapshots';
+import { withoutClipViewFields } from '../models/ClipViewFields';
 import { collectTrackClipIds } from '../services/collectTrackClipIds';
 import { serializeClipSatelliteEntries, serializeProjectedClipSatelliteEntries } from '../stores/clipSatelliteState';
 import { getEnvelope } from '../stores/gainEnvelopeStore';
@@ -188,7 +189,15 @@ function matchesGuardedEntity(
     if (entityType === 'track') {
         return matchesCreatedTrackFingerprint(entity, entityJson);
     }
-    return matchesJsonFingerprint(entity, entityJson);
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(entityJson);
+    } catch {
+        return false;
+    }
+    const normalizedEntity = isRecord(entity) ? withoutClipViewFields(entity) : entity;
+    const normalizedParsed = isRecord(parsed) ? withoutClipViewFields(parsed) : parsed;
+    return matchesJsonFingerprint(normalizedEntity, JSON.stringify(normalizedParsed));
 }
 
 /**

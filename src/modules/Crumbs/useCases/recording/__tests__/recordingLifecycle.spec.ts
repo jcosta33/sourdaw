@@ -157,6 +157,108 @@ describe('native recording lifecycle', () => {
         expect(crumbsRecordingStore.value?.[DEVICE]?.phase).toBe('waiting');
     });
 
+    it('does not dispatch an old arm after reconciliation finds a replacement', async () => {
+        const replacement = Promise.withResolvers<CrumbsRecordingSnapshot>();
+        bridge.get.mockReturnValueOnce(replacement.promise);
+        const reconciliation = syncCrumbsRecordingState(DEVICE, 'reconcile');
+        await waitFor(() => expect(bridge.get).toHaveBeenCalledTimes(2));
+        replacement.resolve(snapshot({ instance_incarnation: '2' }));
+        const arming = armCrumbsRecording(DEVICE, 0.1, 0, 60);
+        await reconciliation;
+        await expect(arming).resolves.toBe(false);
+        expect(bridge.arm).not.toHaveBeenCalled();
+        expect(crumbsRecordingStore.value?.[DEVICE]?.phase).toBe('idle');
+        expect(crumbsRecordingStore.value?.[DEVICE]?.snapshot?.instance_incarnation).toBe('2');
+    });
+
+    it('captures the known identity while setup is still finishing', async () => {
+        await syncCrumbsRecordingState(DEVICE, 'detach');
+        const initial = Promise.withResolvers<CrumbsRecordingSnapshot>();
+        bridge.get.mockReturnValueOnce(initial.promise);
+        let arming: Promise<boolean> | undefined;
+        let requested = false;
+        const unsubscribe = crumbsRecordingStore.subscribe((state) => {
+            if (!requested && state?.[DEVICE]?.snapshot?.instance_incarnation === '1') {
+                requested = true;
+                arming = armCrumbsRecording(DEVICE, 0.1, 0, 60);
+            }
+        });
+        try {
+            const attaching = syncCrumbsRecordingState(DEVICE, 'attach');
+            await waitFor(() => expect(bridge.get).toHaveBeenCalledTimes(2));
+            expect(bridge.arm).not.toHaveBeenCalled();
+            initial.resolve(snapshot());
+            await attaching;
+            expect(arming).toBeDefined();
+            await expect(arming).resolves.toBe(true);
+            expect(bridge.arm).toHaveBeenCalledExactlyOnceWith({
+                instanceId: DEVICE,
+                threshold: 0.1,
+                targetPad: 0,
+                maxDurationSecs: 60,
+                expectedIncarnation: '1',
+            });
+        } finally {
+            unsubscribe();
+        }
+    });
+
+    it('refuses an arm before the initial identity arrives and accepts a retry', async () => {
+        await syncCrumbsRecordingState(DEVICE, 'detach');
+        const initial = Promise.withResolvers<CrumbsRecordingSnapshot>();
+        bridge.get.mockReturnValueOnce(initial.promise);
+        const attaching = syncCrumbsRecordingState(DEVICE, 'attach');
+        await waitFor(() => expect(bridge.get).toHaveBeenCalledTimes(2));
+        await expect(armCrumbsRecording(DEVICE, 0.1, 0, 60)).resolves.toBe(false);
+        expect(bridge.arm).not.toHaveBeenCalled();
+        initial.resolve(snapshot());
+        await attaching;
+        await expect(armCrumbsRecording(DEVICE, 0.1, 0, 60)).resolves.toBe(true);
+        expect(bridge.arm).toHaveBeenCalledExactlyOnceWith({
+            instanceId: DEVICE,
+            threshold: 0.1,
+            targetPad: 0,
+            maxDurationSecs: 60,
+            expectedIncarnation: '1',
+        });
+    });
+
+    it('does not dispatch after detachment', async () => {
+        const arming = armCrumbsRecording(DEVICE, 0.1, 0, 60);
+        await syncCrumbsRecordingState(DEVICE, 'detach');
+        await expect(arming).resolves.toBe(false);
+        expect(bridge.arm).not.toHaveBeenCalled();
+    });
+
+    it('does not clear a replacement request when the old arm rejects', async () => {
+        const oldAdmission = Promise.withResolvers<{ take_id: string }>();
+        bridge.arm.mockReturnValueOnce(oldAdmission.promise);
+        const oldArm = armCrumbsRecording(DEVICE, 0.1, 0, 60);
+        await waitFor(() => expect(bridge.arm).toHaveBeenCalledOnce());
+        bridge.get.mockResolvedValue(snapshot({ instance_incarnation: '2' }));
+        await syncCrumbsRecordingState(DEVICE, 'reconcile');
+        const nextAdmission = Promise.withResolvers<{ take_id: string }>();
+        bridge.arm.mockReturnValueOnce(nextAdmission.promise);
+        const nextArm = armCrumbsRecording(DEVICE, 0.1, 0, 60);
+        await waitFor(() => expect(bridge.arm).toHaveBeenCalledTimes(2));
+        expect(bridge.arm.mock.calls[0]).toEqual([
+            { instanceId: DEVICE, threshold: 0.1, targetPad: 0, maxDurationSecs: 60, expectedIncarnation: '1' },
+        ]);
+        expect(bridge.arm.mock.calls[1]).toEqual([
+            { instanceId: DEVICE, threshold: 0.1, targetPad: 0, maxDurationSecs: 60, expectedIncarnation: '2' },
+        ]);
+        oldAdmission.reject(new Error('old refusal'));
+        await expect(oldArm).rejects.toThrow('old refusal');
+        await expect(armCrumbsRecording(DEVICE, 0.1, 0, 60)).resolves.toBe(false);
+        nextAdmission.resolve({ take_id: '8' });
+        await expect(nextArm).resolves.toBe(true);
+        receive(inputSnapshot({ instance_incarnation: '2', take_id: '8' }));
+        expect(crumbsRecordingStore.value?.[DEVICE]?.phase).toBe('waiting');
+        expect(crumbsRecordingStore.value?.[DEVICE]?.snapshot?.take_id).toBe('8');
+        expect(crumbsRecordingStore.value?.[DEVICE]?.failure).toBeNull();
+        expect(bridge.stop).not.toHaveBeenCalled();
+    });
+
     it('cancels late admission by its exact token without touching a replacement instance', async () => {
         const admission = Promise.withResolvers<{ take_id: string }>();
         bridge.arm.mockReturnValueOnce(admission.promise);

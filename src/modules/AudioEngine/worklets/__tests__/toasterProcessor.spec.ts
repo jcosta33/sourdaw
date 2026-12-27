@@ -704,15 +704,15 @@ describe('ToasterProcessor dispatch paths & process guards', () => {
      * so the two runtimes converge here rather than in either caller.
      *
      * Worth pinning explicitly: `filterCutoff` is the only mapped name the live
-     * pad-param use cases actually emit (`ToasterPanel`'s cutoff knob and
-     * `trigger16Level`), so it — not `engineType` — is the entry whose removal
+     * pad-param use case emits for the `ToasterPanel` cutoff knob, so it —
+     * not `engineType` — is the entry whose removal
      * would silently drop a real user edit at `Pad::set_param`'s `_ => {}` arm.
      */
     it('resolves a live pad edit and the offline projection to the same engine param name', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init' });
 
-        // What `setToasterPadParam`/`setPadParamImmediate` put on the wire: the
+        // What `setToasterPadParam` puts on the wire: the
         // `PadState` key, unchanged.
         send(proc, { type: 'padParam', pad: 3, name: 'filterCutoff', value: 8000 });
         // What `projectToasterKitToEngineMessages` posts for the same field.

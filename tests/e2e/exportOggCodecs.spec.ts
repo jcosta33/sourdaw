@@ -100,7 +100,7 @@ async function audibleProject(page: Page, rate: number, channels: number, frames
     await (
         await chooser
     ).setFiles({ name: 'codec-phase-tail.wav', mimeType: 'audio/wav', buffer: sourceWav(rate, channels, frames) });
-    await row.click();
+    await row.click({ position: { x: 8, y: 8 } });
     const dock = page.getByTestId('toggle-bottom-dock');
     if ((await dock.getAttribute('aria-pressed')) !== 'true') {
         await dock.click();
@@ -170,8 +170,8 @@ for (const rate of [44100, 48000, 88200, 96000]) {
             page.on('pageerror', (error) => failures.push(error.message));
             const capture = await installFilePickerCapture(page, info.outputPath('actual-codecs.zip'));
             try {
-                // Whole project has a16-beat minimum. Put non-silent programme beyond
-                // that boundary so the measured final segment is the imported tail.
+                // Whole project ends at the last clip, so the measured final segment is
+                // the end of the imported programme.
                 const frames = rate * 8.5;
                 const dialog = await audibleProject(page, rate, channels, frames);
                 await dialog.getByTestId('export-format-ogg').click();

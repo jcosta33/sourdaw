@@ -143,13 +143,13 @@ describe('parseVersionedCommandEnvelope over ids a handler drew while compiling'
 
     // The rule-based ids keep their exact-once requirement: only handler-minted ids are optional.
     it('still requires the rule id of a command whose id is named by a rule', () => {
-        const createGroup: AppAction = {
-            type: 'createVcaGroup',
-            payload: { name: 'Vocals', trackIds: ['track-1'], vcaGroupId: 'vca-command-1' },
+        const addMarker: AppAction = {
+            type: 'addMarker',
+            payload: { beat: 8, name: 'Chorus', markerId: 'marker-command-1' },
         };
 
-        expect(parseWithAssignedIds(createGroup, [{ argument: 'vcaGroupId', value: 'vca-command-1' }])).toBe('valid');
-        expect(parseWithAssignedIds(createGroup, [])).toBe('invalid');
+        expect(parseWithAssignedIds(addMarker, [{ argument: 'markerId', value: 'marker-command-1' }])).toBe('valid');
+        expect(parseWithAssignedIds(addMarker, [])).toBe('invalid');
     });
 
     // Every duplicateClipAt envelope written before the copy id was recorded carries it in its

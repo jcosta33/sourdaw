@@ -4,9 +4,8 @@
  */
 import { type ReactElement, useRef, useEffect, useState } from 'react';
 
-import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
-import { DawReadoutRow } from '#/components/daw/DawReadoutRow';
-import { Stack } from '#/components/layout';
+import { Row, Stack } from '#/components/layout';
+import { useThemeRevision } from '#/components/useThemeRevision';
 import {
     getAudioSampleRate,
     getMasterStereoAnalysers,
@@ -17,27 +16,108 @@ import {
 import { METER_FLOOR_DB, R128_TARGET_LUFS } from '#/utils/audioLevelLaw';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
+import { sizeScreenCanvas } from '../renderers/screenCanvas';
+import { SCREEN_INSET_PX, SCREEN_LABEL_SIZE_PX, screenColor, screenLabelFont } from '../renderers/screenPalette';
+
+import { ScreenFrame } from './ScreenFrame';
+import { ScreenReadout } from './ScreenReadout';
+
 type LUFSMeterProps = {
     height?: number;
     width?: number;
     target?: number;
+    /** 'below' shows the value alone under the bars; 'beside' puts the bars at full height with "Integrated" beside them. */
+    readout?: 'below' | 'beside';
 };
 
 /** BS.1770-4 momentary block: 400 ms of programme, the granularity the meters change at. */
 const MOMENTARY_BLOCK_SECONDS = 0.4;
 
-export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS }: LUFSMeterProps): ReactElement => {
+/** Loudness at or above this is clipping, whatever the target. */
+const CLIP_LUFS = -3;
+/** Bottom row reserved for the M / S / I bar captions. */
+const LABEL_ROW_PX = 13;
+const GRID_STEP_DB = 6;
+/** Narrowest gap between two scale labels before the label step widens. */
+const MIN_LABEL_GAP_PX = 13;
+/** The scale label's height is its font size. */
+const SCALE_LABEL_HEIGHT_PX = SCREEN_LABEL_SIZE_PX;
+/** Closest two drawn scale-label centres may sit: one label height plus 1px. */
+const SCALE_LABEL_SPACING_PX = SCALE_LABEL_HEIGHT_PX + 1;
+/** Right-hand strip for scale labels, wide enough for "-60". */
+const SCALE_LABEL_GUTTER_PX = 20;
+/** Clear space between the integrated bar and the scale labels, as the level meter leaves. */
+const BAR_SCALE_GAP_PX = 4;
+const BAR_WIDTH_PX = 10;
+const MOMENTARY_BAR_X_PX = 2;
+const SHORT_TERM_BAR_X_PX = 14;
+const INTEGRATED_BAR_X_PX = 26;
+const SEGMENT_PERIOD_PX = 4;
+
+const levelColor = (lufs: number, target: number): string => {
+    if (lufs > CLIP_LUFS) {
+        return screenColor.meterClip();
+    }
+    if (lufs > target) {
+        return screenColor.meterHot();
+    }
+    return screenColor.meterSafe();
+};
+
+/** Every 6 dB while the grid fits labels; widens to 12 then 24 dB when they would collide. */
+const scaleLabelStepDb = (pxPerDb: number): number => {
+    if (GRID_STEP_DB * pxPerDb >= MIN_LABEL_GAP_PX) {
+        return GRID_STEP_DB;
+    }
+    if (2 * GRID_STEP_DB * pxPerDb >= MIN_LABEL_GAP_PX) {
+        return 2 * GRID_STEP_DB;
+    }
+    return 4 * GRID_STEP_DB;
+};
+
+/** Centre Y of a scale label on its grid line, kept inside the plot so the label stays whole. */
+const scaleLabelCentreY = (lufsToY: (lufs: number) => number, db: number, plotHeight: number): number => {
+    const halfLabelHeight = SCALE_LABEL_HEIGHT_PX / 2;
+    const lineCentreY = Math.round(lufsToY(db)) + 0.5;
+    return Math.min(Math.max(lineCentreY, halfLabelHeight), plotHeight - halfLabelHeight);
+};
+
+/** An unlit column behind a bar; the segment gaps cut it into unlit segments. */
+const paintUnlitColumn = (ctx: CanvasRenderingContext2D, barX: number, plotHeight: number): void => {
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = screenColor.grid();
+    ctx.fillRect(barX, 0, BAR_WIDTH_PX, plotHeight);
+};
+
+export const LUFSMeter = ({
+    height = 160,
+    width = 48,
+    target = R128_TARGET_LUFS,
+    readout = 'below',
+}: LUFSMeterProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
+    /** The box the canvas is allocated: it follows the frame, while the canvas pins its own CSS size. */
+    const boxRef = useRef<HTMLDivElement>(null);
     const momentaryRef = useRef<MomentaryLUFS | null>(null);
     const shortTermRef = useRef(new ShortTermLUFS());
     const integratedRef = useRef(new IntegratedLUFS());
     const [momentary, setMomentary] = useState(-70);
     const [shortTerm, setShortTerm] = useState(-70);
     const [integrated, setIntegrated] = useState(-70);
+    const themeRevision = useThemeRevision();
+    /** Short-term bar alpha from `--screen-dim-alpha`: draw() reads this ref, never the token. */
+    const shortTermAlphaRef = useRef(0.75);
+
+    // Declared before the main effect so the first frame has the theme's value. It runs on a
+    // theme switch only, and the main effect must not rerun then: that would reset the readings.
+    useEffect(() => {
+        shortTermAlphaRef.current = Number.parseFloat(resolveToken('--screen-dim-alpha', '0.75'));
+    }, [themeRevision]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
-        if (!canvas) {
+        const box = boxRef.current;
+        if (!canvas || !box) {
             return undefined;
         }
         const ctx = canvas.getContext('2d');
@@ -45,40 +125,26 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             return undefined;
         }
 
-        // The canvas fills the flex space above the readout row, so its
-        // allocated box (not the height prop) is the height to draw at.
-        const initialRect = canvas.getBoundingClientRect();
-        let drawWidth = initialRect.width > 0 ? Math.floor(initialRect.width) : width;
-        let drawHeight = initialRect.height > 0 ? Math.floor(initialRect.height) : height;
+        // The box the canvas is allocated (not the height prop) is the size to draw at.
+        const initialRect = box.getBoundingClientRect();
+        let drawWidth = initialRect.width > 0 ? initialRect.width : width;
+        let drawHeight = initialRect.height > 0 ? initialRect.height : height;
 
-        // HiDPI scaling
-        const sizeCanvas = (): void => {
-            const dpr = window.devicePixelRatio || 1;
-            canvas.width = Math.max(1, Math.round(drawWidth * dpr));
-            canvas.height = Math.max(1, Math.round(drawHeight * dpr));
-            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        };
-        sizeCanvas();
+        sizeScreenCanvas(canvas, ctx, drawWidth, drawHeight);
         const resizeObserver = new ResizeObserver(([entry]) => {
             if (!entry) {
                 return;
             }
-            const nextWidth = Math.max(1, Math.floor(entry.contentRect.width));
-            const nextHeight = Math.max(1, Math.floor(entry.contentRect.height));
+            const nextWidth = Math.max(1, entry.contentRect.width);
+            const nextHeight = Math.max(1, entry.contentRect.height);
             if (nextWidth === drawWidth && nextHeight === drawHeight) {
                 return;
             }
             drawWidth = nextWidth;
             drawHeight = nextHeight;
-            sizeCanvas();
+            sizeScreenCanvas(canvas, ctx, drawWidth, drawHeight);
         });
-        resizeObserver.observe(canvas);
-
-        // Resolve theme tokens once, outside the animation loop
-        const paletteSky = resolveToken('--color-palette-sky', '#5a80a8');
-        const meterClip = resolveToken('--color-meter-clip', '#FF3300');
-        const meterHot = resolveToken('--color-meter-hot', '#CCCC00');
-        const meterSafe = resolveToken('--color-meter-safe', '#00CC44');
+        resizeObserver.observe(box);
 
         let rafId = 0;
         let lastStateUpdate = 0;
@@ -134,6 +200,8 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             return true;
         };
 
+        const labelFont = screenLabelFont();
+
         const draw = (): void => {
             const { left: leftAnalyser, right: rightAnalyser } = getMasterStereoAnalysers();
             if (!tapData || tapData.left.length !== leftAnalyser.fftSize) {
@@ -176,91 +244,107 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             const minLUFS = METER_FLOOR_DB;
             const maxLUFS = 0;
             const range = maxLUFS - minLUFS;
+            const plotHeight = drawHeight - LABEL_ROW_PX;
             const lufsToY = (lufs: number): number =>
-                drawHeight - ((Math.max(minLUFS, Math.min(maxLUFS, lufs)) - minLUFS) / range) * drawHeight;
+                plotHeight - ((Math.max(minLUFS, Math.min(maxLUFS, lufs)) - minLUFS) / range) * plotHeight;
 
-            // Background — deep black
-            ctx.fillStyle = '#050508';
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = screenColor.bed();
             ctx.fillRect(0, 0, drawWidth, drawHeight);
 
-            // Scale marks — subtle dashed lines, dim labels
-            ctx.strokeStyle = 'rgba(255,255,255,0.04)';
-            ctx.lineWidth = 0.5;
-            ctx.setLineDash([2, 4]);
-            ctx.fillStyle = 'rgba(255,255,255,0.18)';
-            ctx.font = '8px monospace';
-            ctx.textAlign = 'right';
-            for (let db = 0; db >= minLUFS; db -= 6) {
-                const y = lufsToY(db);
-                ctx.beginPath();
-                ctx.moveTo(0, y);
-                ctx.lineTo(drawWidth, y);
-                ctx.stroke();
-                ctx.fillText(`${db}`, drawWidth - 2, y - 2);
-            }
-            ctx.setLineDash([]);
+            // Lines and labels stop at the gutter, so no grid or target line crosses a scale label.
+            const integratedRightX = INTEGRATED_BAR_X_PX + BAR_WIDTH_PX;
+            const gutterX = Math.max(integratedRightX + 2, drawWidth - SCREEN_INSET_PX - SCALE_LABEL_GUTTER_PX);
 
-            // Target line — with subtle glow
-            const targetY = lufsToY(target);
-            ctx.strokeStyle = paletteSky;
+            // Grid every 6 dB at half pixels; scale labels only where they fit.
+            const labelStepDb = scaleLabelStepDb(plotHeight / range);
+            ctx.strokeStyle = screenColor.grid();
             ctx.lineWidth = 1;
-            ctx.shadowColor = paletteSky;
-            ctx.shadowBlur = 4;
-            ctx.setLineDash([3, 3]);
-            ctx.beginPath();
-            ctx.moveTo(0, targetY);
-            ctx.lineTo(drawWidth, targetY);
-            ctx.stroke();
             ctx.setLineDash([]);
-            ctx.shadowBlur = 0;
+            for (let db = maxLUFS; db >= minLUFS; db -= GRID_STEP_DB) {
+                const lineY = Math.round(lufsToY(db));
+                ctx.beginPath();
+                ctx.moveTo(0, lineY + 0.5);
+                ctx.lineTo(gutterX, lineY + 0.5);
+                ctx.stroke();
+            }
+
+            // Scale labels centred on their grid lines, kept inside the plot, painted before the bars.
+            ctx.font = labelFont;
+            ctx.fillStyle = screenColor.label();
+            ctx.textAlign = 'right';
+            ctx.textBaseline = 'middle';
+            const labelX = Math.min(drawWidth, integratedRightX + BAR_SCALE_GAP_PX + SCALE_LABEL_GUTTER_PX);
+            // The floor label always shows, so it is placed first and wins over a neighbour above it.
+            const floorCentreY = scaleLabelCentreY(lufsToY, minLUFS, plotHeight);
+            let previousCentreY: number | null = null;
+            for (let db = maxLUFS; db > minLUFS; db -= GRID_STEP_DB) {
+                if (db % labelStepDb !== 0) {
+                    continue;
+                }
+                const centreY = scaleLabelCentreY(lufsToY, db, plotHeight);
+                const clashesWithPrevious =
+                    previousCentreY !== null && centreY - previousCentreY < SCALE_LABEL_SPACING_PX;
+                const clashesWithFloor = floorCentreY - centreY < SCALE_LABEL_SPACING_PX;
+                if (clashesWithPrevious || clashesWithFloor) {
+                    continue;
+                }
+                ctx.fillText(`${db}`, labelX, centreY);
+                previousCentreY = centreY;
+            }
+            ctx.fillText(`${minLUFS}`, labelX, floorCentreY);
 
             // Momentary bar
-            const barW = 10;
+            paintUnlitColumn(ctx, MOMENTARY_BAR_X_PX, plotHeight);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = levelColor(mom, target);
             const momY = lufsToY(mom);
-            ctx.fillStyle = (() => {
-                if (mom > -3) {
-                    return meterClip;
-                }
-                if (mom > target) {
-                    return meterHot;
-                }
-                return meterSafe;
-            })();
-            ctx.fillRect(2, momY, barW, drawHeight - momY);
+            ctx.fillRect(MOMENTARY_BAR_X_PX, momY, BAR_WIDTH_PX, plotHeight - momY);
 
             // Short-term bar
+            paintUnlitColumn(ctx, SHORT_TERM_BAR_X_PX, plotHeight);
+            ctx.globalAlpha = shortTermAlphaRef.current;
+            ctx.fillStyle = levelColor(st, target);
             const stY = lufsToY(st);
-            ctx.fillStyle = (() => {
-                if (st > -3) {
-                    return `${meterClip}99`;
-                }
-                if (st > target) {
-                    return `${meterHot}99`;
-                }
-                return `${meterSafe}99`;
-            })();
-            ctx.fillRect(14, stY, barW, drawHeight - stY);
+            ctx.fillRect(SHORT_TERM_BAR_X_PX, stY, BAR_WIDTH_PX, plotHeight - stY);
 
             // Integrated bar
+            paintUnlitColumn(ctx, INTEGRATED_BAR_X_PX, plotHeight);
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = screenColor.trace();
             const integY = lufsToY(integ);
-            ctx.fillStyle = paletteSky;
-            ctx.fillRect(26, integY, barW, drawHeight - integY);
+            ctx.fillRect(INTEGRATED_BAR_X_PX, integY, BAR_WIDTH_PX, plotHeight - integY);
 
-            // Segmented LED look on all bars
-            ctx.fillStyle = '#050508';
-            for (let sy = 0; sy < drawHeight; sy += 4) {
-                ctx.fillRect(2, sy, barW, 1);
-                ctx.fillRect(14, sy, barW, 1);
-                ctx.fillRect(26, sy, barW, 1);
+            // Segment gaps in the bed colour across all bars
+            ctx.globalAlpha = 1;
+            ctx.fillStyle = screenColor.bed();
+            for (let sy = 0; sy < plotHeight; sy += SEGMENT_PERIOD_PX) {
+                ctx.fillRect(MOMENTARY_BAR_X_PX, sy, BAR_WIDTH_PX, 1);
+                ctx.fillRect(SHORT_TERM_BAR_X_PX, sy, BAR_WIDTH_PX, 1);
+                ctx.fillRect(INTEGRATED_BAR_X_PX, sy, BAR_WIDTH_PX, 1);
             }
 
-            // Labels — dim and refined
-            ctx.fillStyle = 'rgba(255,255,255,0.25)';
-            ctx.font = '7px sans-serif';
+            // Target line after the bars, so it stays visible where a bar passes it
+            const targetY = Math.round(lufsToY(target));
+            ctx.strokeStyle = screenColor.trace();
+            ctx.lineWidth = 1;
+            ctx.setLineDash([3, 3]);
+            ctx.beginPath();
+            ctx.moveTo(0, targetY + 0.5);
+            ctx.lineTo(gutterX, targetY + 0.5);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            // Bar captions in the bottom row
+            ctx.font = labelFont;
+            ctx.fillStyle = screenColor.label();
             ctx.textAlign = 'center';
-            ctx.fillText('M', 7, drawHeight - 2);
-            ctx.fillText('S', 19, drawHeight - 2);
-            ctx.fillText('I', 31, drawHeight - 2);
+            ctx.textBaseline = 'bottom';
+            const captionY = drawHeight - 1;
+            const captionHalfWidth = BAR_WIDTH_PX / 2;
+            ctx.fillText('M', MOMENTARY_BAR_X_PX + captionHalfWidth, captionY);
+            ctx.fillText('S', SHORT_TERM_BAR_X_PX + captionHalfWidth, captionY);
+            ctx.fillText('I', INTEGRATED_BAR_X_PX + captionHalfWidth, captionY);
 
             rafId = requestAnimationFrame(draw);
         };
@@ -270,26 +354,54 @@ export const LUFSMeter = ({ height = 160, width = 48, target = R128_TARGET_LUFS 
             resizeObserver.disconnect();
             cancelAnimationFrame(rafId);
         };
-    }, [height, width, target]);
+    }, [height, width, target, readout]);
+
+    const integratedText = `${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`;
+    const meterCanvas = (
+        <canvas
+            ref={canvasRef}
+            width={width}
+            height={height}
+            className="block max-h-full"
+            style={{ width, height }}
+            aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
+        />
+    );
+
+    if (readout === 'beside') {
+        return (
+            <Stack gap={1} className="h-full w-full">
+                <ScreenFrame className="h-full w-full">
+                    <Row gap={1} className="h-full">
+                        <div ref={boxRef} className="h-full min-h-0 shrink-0">
+                            {meterCanvas}
+                        </div>
+                        <div className="w-44 min-w-0">
+                            <ScreenReadout label="Integrated" value={integratedText} />
+                        </div>
+                    </Row>
+                </ScreenFrame>
+            </Stack>
+        );
+    }
 
     return (
         <Stack align="center" gap={1} className="h-full">
-            <DawMeterFrame overlay="vertical" className="min-h-0 flex-1">
-                <canvas
-                    ref={canvasRef}
-                    width={width}
-                    height={height}
-                    className="block max-h-full"
-                    style={{ width, height }}
-                    aria-label={`LUFS: Momentary ${momentary > -70 ? momentary.toFixed(1) : '-∞'}, Short-term ${shortTerm > -70 ? shortTerm.toFixed(1) : '-∞'}, Integrated ${integrated > -70 ? integrated.toFixed(1) : '-∞'}`}
-                />
-            </DawMeterFrame>
-            <DawReadoutRow
-                className="w-full shrink-0 gap-1"
-                label="I"
-                labelClassName="text-[9px] font-medium uppercase tracking-wider text-muted-foreground/70"
-                value={`${integrated > -70 ? integrated.toFixed(1) : '-∞'} LUFS`}
-            />
+            <ScreenFrame className="h-full">
+                <Stack align="center" gap={1} className="h-full">
+                    <div ref={boxRef} className="min-h-0 flex-1">
+                        {meterCanvas}
+                    </div>
+                    <ScreenReadout
+                        value={
+                            <>
+                                <span className="sr-only">Integrated </span>
+                                {integratedText}
+                            </>
+                        }
+                    />
+                </Stack>
+            </ScreenFrame>
         </Stack>
     );
 };

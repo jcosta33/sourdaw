@@ -17,7 +17,6 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     setDeviceState: mocks.setDeviceState,
     setTrackState: mocks.setTrackState,
 }));
-vi.mock('../../../projectTemplates/templateHelpers/addMarkers', () => ({ addMarkers: vi.fn() }));
 vi.mock('../../../projectTemplates/templateHelpers/addSections', () => ({ addSections: vi.fn() }));
 vi.mock('../../../projectTemplates/templateHelpers/createVca', () => ({ createVca: vi.fn(() => ({})) }));
 vi.mock('../../../projectTemplates/templateHelpers/finalizeTemplate', () => ({

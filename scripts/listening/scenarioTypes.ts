@@ -39,6 +39,10 @@ export type AbsentEvent = (typeof ABSENT_EVENTS)[number];
 export const REPORT_EVENTS = ['clicks', 'discontinuities'] as const;
 export type ReportEvent = (typeof REPORT_EVENTS)[number];
 
+/** The measures a `change` or `step` expectation can follow. */
+export const AUTOMATION_METRICS = ['levelDb', 'centroidOctaves'] as const;
+export type AutomationMetric = (typeof AUTOMATION_METRICS)[number];
+
 export type ScenarioFixture = { kind: 'template'; template: string };
 
 // Optional fields admit `undefined` so parsers can pass an absent value straight through.
@@ -62,7 +66,30 @@ export type ScenarioStep =
  */
 export type SeamWindow = { periodBeats: number; bpm: number; index: number; halfWidthSeconds: number };
 
+/** `[from, to]` in project beats. */
+export type BeatRange = readonly [number, number];
+
+/** Project beats; the fixture's tempo places them. */
+export type BeatSpan = { from: number; to: number };
+
 type ExpectationBase = { id: string; capture: string };
+
+/** A report looks at a loop seam or at a span of project beats, never both. */
+type ReportWindow =
+    | {
+          aroundSeam: SeamWindow;
+          withinBeats?: undefined;
+          /** An export capture that starts at the loop start, searched for hits at the same approximate position. */
+          reference?: string | undefined;
+      }
+    | { withinBeats: BeatSpan; aroundSeam?: undefined; reference?: undefined };
+
+type AutomationBase = ExpectationBase & {
+    metric: AutomationMetric;
+    /** In dB or octaves, signed: later minus earlier. */
+    expected: number;
+    tolerance: number;
+};
 
 export type ScenarioExpectation =
     | (ExpectationBase & {
@@ -79,17 +106,34 @@ export type ScenarioExpectation =
           /** The window around a loop seam, timed from the moment the runner pressed Play. */
           aroundSeam?: SeamWindow | undefined;
       })
-    | (ExpectationBase & {
-          /**
-           * Lists the events in a seam window without deciding pass or fail. Demo fixtures are dense
-           * and differ between passes, and the discontinuity detector has no measured margin on such
-           * material, so their seam discontinuities are reported for a person to cross-check.
-           */
-          kind: 'report';
-          event: ReportEvent;
-          aroundSeam: SeamWindow;
-          /** An export capture that starts at the loop start, searched for hits at the same approximate position. */
-          reference?: string | undefined;
+    | (ExpectationBase &
+          ReportWindow & {
+              /**
+               * Lists the events in a window without deciding pass or fail. Demo fixtures are dense
+               * and differ between passes, and the discontinuity detector has no measured margin on
+               * such material, so their discontinuities are reported for a person to cross-check.
+               */
+              kind: 'report';
+              event: ReportEvent;
+          })
+    // On a rhythm, each `change` window must hold whole repeats of the pattern.
+    | (AutomationBase & { kind: 'change'; before: BeatRange; after: BeatRange })
+    // `step` takes level only and is for steady material: it refuses when the level varies around its two
+    // levels by more than 0.15 of the expected step. That refused the late, wrong-sized and ramped steps swept
+    // on rhythms, but does not prove a signal steady. It also refused some true steps on lowpassed noise and
+    // on a 40 Hz tone.
+    // Still passing at 6 +/- 1 dB with windowBeats 2: a linear ramp over up to about a third of the region
+    // (2 * windowBeats), an S-shaped one over about half, two to four small steps within about a quarter, none
+    // of them necessarily near the event, and a jump up to about 2.5 dB too small or too large that a steady
+    // drift evens out. A shorter region, a wider tolerance or a larger maxOffsetMs lets more through.
+    // Use `change` on demos and rhythms.
+    // For `change` and `step` alike, an offset that switches on or drifts inside a window counts as sound.
+    | (AutomationBase & {
+          kind: 'step';
+          metric: 'levelDb';
+          atBeat: number;
+          windowBeats: number;
+          maxOffsetMs: number;
       })
     | (ExpectationBase & {
           kind: 'null';

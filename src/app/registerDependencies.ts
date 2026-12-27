@@ -33,6 +33,7 @@ export type AppEvents = {
     'panel.showDevice': ShowDevicePanelGenericPayload;
 
     // Dialog triggers
+    'dialog.openAllProjects': VoidPayload;
     'dialog.openExport': VoidPayload;
     'dialog.openPreferences': OpenPreferencesPayload;
 

@@ -69,7 +69,9 @@ function collectClips(audioBufferIds: Set<string>, track: UnknownRecord, path: s
     }
     for (const [index, value] of clips.entries()) {
         const clip = readRecordItem(value, `${path}.clips[${index}]`);
-        collectOptionalAudioReference(audioBufferIds, clip, 'audioBufferId', `${path}.clips[${index}].audioBufferId`);
+        for (const key of ['audioBufferId', 'originalAudioBufferId', 'denoisedAudioBufferId'] as const) {
+            collectOptionalAudioReference(audioBufferIds, clip, key, `${path}.clips[${index}].${key}`);
+        }
     }
 }
 

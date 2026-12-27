@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -16,6 +18,7 @@ import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 import { createProjectId } from '../../models/ProjectData';
 import references from '../../services/__tests__/fixtures/scalaParity.json';
 import { defaultProjectStoreState, projectStore, type ProjectStoreState } from '../../stores/projectStore';
+import { getProjectHandlers } from '../getProjectHandlers';
 import { importSclFile } from '../importSclFile';
 import { runProjectLoadTransaction } from '../projectPersistence/helpers/runProjectLoadTransaction';
 import { setProjectIdentityTransitionDependencies } from '../projectPersistence/projectIdentityTransitionDependencies';
@@ -41,9 +44,12 @@ describe('Scala import dirty bookkeeping with real project storage', () => {
 
     beforeEach(async () => {
         vi.clearAllMocks();
+        fillActionDispatchRegisteredPorts();
         bridgeDescriptor = Object.getOwnPropertyDescriptor(window, 'sourdaw');
         Reflect.deleteProperty(window, 'sourdaw');
         configureAutomergeStoragePort(null);
+        clearHandlerRegistry();
+        registerHandlerMap(getProjectHandlers());
         resetCrdtProjectAuthority('Scala dirty tracking');
         removeCrdtDoc('root');
         createCrdtDoc('root');
@@ -61,6 +67,7 @@ describe('Scala import dirty bookkeeping with real project storage', () => {
 
     afterEach(() => {
         stopDirtyTracking?.();
+        clearHandlerRegistry();
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -217,33 +224,50 @@ describe('Scala import dirty bookkeeping with real project storage', () => {
         }
     });
 
-    it.each(['tuning', 'dirty'] as const)(
-        'suppresses success when a synchronous %s subscriber prepares a replacement',
-        async (publication) => {
-            const transaction = runProjectLoadTransaction();
-            let preparation: Promise<boolean> | undefined;
-            const unsubscribe = projectStore.subscribe((project) => {
-                if (
-                    !preparation &&
-                    project?.tuning.name === reference.name &&
-                    project.dirty === (publication === 'dirty')
-                ) {
-                    preparation = transaction.prepare();
-                }
-            });
-            try {
-                await importSclFile();
-                flushAutomergeStorageWrites();
-
-                expect(preparation).toBeDefined();
-                await expect(preparation).resolves.toBe(true);
-                expect(projectStore.value?.tuning.name).toBe(reference.name);
-                expect(readStoredTuning()).toEqual(projectStore.value?.tuning);
-                expect(projectStore.value?.dirty).toBe(publication === 'dirty');
-                expect(mocks.notifyUser).not.toHaveBeenCalled();
-            } finally {
-                unsubscribe();
+    it('rolls back tuning when a synchronous tuning subscriber prepares a replacement', async () => {
+        const previousTuning = structuredClone(projectStore.value!.tuning);
+        const transaction = runProjectLoadTransaction();
+        let preparation: Promise<boolean> | undefined;
+        const unsubscribe = projectStore.subscribe((project) => {
+            if (!preparation && project?.tuning.name === reference.name && !project.dirty) {
+                preparation = transaction.prepare();
             }
+        });
+        try {
+            await importSclFile();
+            flushAutomergeStorageWrites();
+
+            expect(preparation).toBeDefined();
+            await expect(preparation).resolves.toBe(true);
+            expect(projectStore.value?.tuning).toEqual(previousTuning);
+            expect(readStoredTuning()).toEqual(previousTuning);
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        } finally {
+            unsubscribe();
         }
-    );
+    });
+
+    it('suppresses success when a synchronous dirty subscriber prepares a replacement', async () => {
+        const transaction = runProjectLoadTransaction();
+        let preparation: Promise<boolean> | undefined;
+        const unsubscribe = projectStore.subscribe((project) => {
+            if (!preparation && project?.tuning.name === reference.name && project.dirty) {
+                preparation = transaction.prepare();
+            }
+        });
+        try {
+            await importSclFile();
+            flushAutomergeStorageWrites();
+
+            expect(preparation).toBeDefined();
+            await expect(preparation).resolves.toBe(true);
+            expect(projectStore.value?.tuning.name).toBe(reference.name);
+            expect(readStoredTuning()).toEqual(projectStore.value?.tuning);
+            expect(projectStore.value?.dirty).toBe(true);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        } finally {
+            unsubscribe();
+        }
+    });
 });

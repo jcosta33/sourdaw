@@ -244,9 +244,11 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
         expect(undoStore.value?.past).toHaveLength(0);
         // The bounce track was never created, and cannot be resurrected.
         expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
         await undo();
         await redo();
         expect(trackStore.value?.tracks).toHaveLength(1);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
     });
 
     it('bounceInPlace still files its entry after a clean commit, and that entry undoes and redoes the bounce', async () => {
@@ -274,9 +276,13 @@ describe('standalone bounce undo-entry/commit pairing (issue #2544 repair)', () 
         expect(undoStore.value?.past).toHaveLength(1);
         expect(undoStore.value?.past[0]?.label).toBe('Bounce Track');
         expect(trackStore.value?.tracks).toHaveLength(2);
+        expect(trackStore.value?.tracks[0]?.muted).toBe(false);
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(true);
+        expect(trackStore.value?.tracks[1]?.clips[0]?.muted).toBe(false);
 
         await undo();
         expect(trackStore.value?.tracks).toHaveLength(1);
         expect(trackStore.value?.tracks[0]?.clips[0]?.id).toBe('c1');
+        expect(trackStore.value?.tracks[0]?.clips[0]?.muted).toBe(false);
     });
 });

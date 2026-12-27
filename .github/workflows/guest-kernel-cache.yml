@@ -22,18 +22,32 @@ jobs:
   seed:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Two archive sets, each with the full time of a cold download.
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Refresh signed Ubuntu package metadata
+      # The consumers' exact preparation: what installing the guest tools adds
+      # depends on what is already installed, so any difference misses the cache.
+      - name: Install ALSA development headers
         shell: bash
-        run: sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y --no-install-recommends python3-apt'
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 8m -- bash -c 'apt-get update && apt-get install -y libasound2-dev python3-apt'
 
+      - name: Seed the guest tools archive cache
+        uses: ./.github/actions/guest-kernel-archives
+        with:
+          set: tools
+          seed-cache: 'true'
+
+      # The kernel does not depend on the tools, so their failure must not skip it.
       - name: Seed the generic guest kernel archive cache
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/guest-kernel-archives
         with:
           seed-cache: 'true'

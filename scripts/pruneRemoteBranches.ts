@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import {
     AUTHOR_BOT_NODE_ID,
     REQUIRED_BASE_BRANCH,
+    REQUIRED_REPOSITORY,
     assertRequiredRepository,
     assertTrustedExecutingBlob,
     authenticateRole,
@@ -13,16 +14,14 @@ import {
     spawnCapture,
     type GhSession,
 } from './githubAppIdentity.ts';
-import {
-    LEDGER_MEASUREMENT_WORKFLOW_PATH,
-    ledgerMeasurementRefPair,
-    staleLedgerMeasurementReason,
-} from './lintLedgerCrossing.ts';
+import { LEDGER_MEASUREMENT_WORKFLOW_PATH } from './lintLedgerCrossing.ts';
 import {
     branchHoldsRevision,
     fetchRecordedMeasurementRevisions,
+    isDeletableClass,
     retainMeasurementRevisionHolders,
     type BranchClass,
+    type CompareRetryOptions,
     type RemoteBranch,
 } from './measurementRevisionHolders.ts';
 import {
@@ -35,9 +34,15 @@ import {
     type PullRequestState,
 } from './prContract.ts';
 import {
+    applyStaleLedgerBranches,
+    isLedgerMeasurementBranch,
+    planLedgerMeasurementBranches,
+} from './pruneLedgerMeasurementBranches.ts';
+import {
     deleteRemoteBranch,
     fetchBranchTip,
     fetchRepositoryId,
+    fetchRetainedPullHead,
     listLiveLedgerMeasurementBranches,
     listOpenPullRequestHeads,
     listRemoteBranches,
@@ -48,6 +53,21 @@ import {
     type Gh,
     type PullRequestListing,
 } from './pruneRemoteBranchesGithub.ts';
+import {
+    applyBaseDependentGuard,
+    assessSupersession,
+    createHolderClassResolver,
+    dependentBlockReason,
+    supersededDeletedLine,
+    supersededPlanLine,
+    type SupersededClaim,
+    type SupersessionEvidencePort,
+} from './pruneSupersededBranches.ts';
+import {
+    readPullRequestComments,
+    readPullRequestStateEvents,
+    readReplacementPullRequest,
+} from './supersessionReceipt.ts';
 
 export type { PullRequestState };
 
@@ -62,6 +82,7 @@ export type PruneRemoteBranchesPort = {
     branchHoldsRevision: (branch: RemoteBranch, revision: string) => boolean;
     openPullRequestHeads: () => { heads: string[]; complete: boolean };
     liveLedgerMeasurementBranches: () => string[];
+    supersession: SupersessionEvidencePort;
 };
 
 export type PruneRemoteBranchesArgs = { apply: boolean; limit?: number; help: boolean; branches?: string[] };
@@ -153,8 +174,10 @@ export function classifyRemoteBranch(
 }
 
 /**
- * Only a merge into main proves a branch's work landed: a closed-unmerged pull request leaves its
- * commits nowhere else, and a child merged into its parent's branch has not reached main yet.
+ * A merge into main is what makes a branch spent: a child merged into its parent's branch has not
+ * reached main yet. A closed-unmerged pull request leaves its commits nowhere else, so it never
+ * counts here; one branch of that kind is released only through the separate, receipt-backed
+ * `superseded` route (`assessSupersession`), which `classifyWithSupersession` layers on top.
  */
 function landedTip(branch: RemoteBranch, pullRequest: BranchPullRequest): boolean {
     return (
@@ -203,14 +226,6 @@ function fetchBaseDependentsInBatches(names: string[], port: PruneRemoteBranches
     return result;
 }
 
-function dependentBlockReason(listing: PullRequestListing): string | undefined {
-    if (!listing.complete) {
-        return 'base-dependent pull requests not fully listed';
-    }
-    const dependent = listing.pullRequests.find((pullRequest) => pullRequest.state === PR_STATE.OPEN);
-    return dependent === undefined ? undefined : `open base-dependent pull request #${dependent.number}`;
-}
-
 function requireListing(prMap: Map<string, PullRequestListing>, name: string): PullRequestListing {
     const listing = prMap.get(name);
     if (listing === undefined) {
@@ -219,13 +234,69 @@ function requireListing(prMap: Map<string, PullRequestListing>, name: string): P
     return listing;
 }
 
-function classifyBranches(branches: RemoteBranch[], prMap: Map<string, PullRequestListing>): Map<string, BranchClass> {
+type Classification = { branchClass: BranchClass; claim?: SupersededClaim; unreadableSupersession?: boolean };
+
+/** Only a branch that is otherwise `unmerged` is asked for supersession evidence, which bounds the reads. */
+function classifyWithSupersession(
+    branch: RemoteBranch,
+    listing: PullRequestListing,
+    port: PruneRemoteBranchesPort,
+    log: (message: string) => void
+): Classification {
+    const branchClass = classifyRemoteBranch(branch, listing.pullRequests, listing.complete);
+    if (branchClass !== 'unmerged') {
+        return { branchClass };
+    }
+    const assessment = assessSupersession(branch, listing.pullRequests, port.supersession, log);
+    if (assessment.kind === 'superseded') {
+        return { branchClass: 'superseded', claim: assessment.claim };
+    }
+    if (assessment.kind === 'unreadable') {
+        return { branchClass, unreadableSupersession: true };
+    }
+    return { branchClass };
+}
+
+/** An unselected branch keeps its ordinary class; its evidence is read only if it holds a recorded revision. */
+function classifyForRun(
+    branch: RemoteBranch,
+    listing: PullRequestListing,
+    selected: boolean,
+    port: PruneRemoteBranchesPort,
+    log: (message: string) => void
+): Classification {
+    if (selected) {
+        return classifyWithSupersession(branch, listing, port, log);
+    }
+    return { branchClass: classifyRemoteBranch(branch, listing.pullRequests, listing.complete) };
+}
+
+function classifyBranches(
+    branches: RemoteBranch[],
+    isSelected: (name: string) => boolean,
+    prMap: Map<string, PullRequestListing>,
+    port: PruneRemoteBranchesPort,
+    log: (message: string) => void
+): { classes: Map<string, BranchClass>; claims: Map<string, SupersededClaim>; unreadableSupersession: Set<string> } {
     const classes = new Map<string, BranchClass>();
+    const claims = new Map<string, SupersededClaim>();
+    const unreadableSupersession = new Set<string>();
     for (const branch of branches) {
         const listing = requireListing(prMap, branch.name);
-        classes.set(branch.name, classifyRemoteBranch(branch, listing.pullRequests, listing.complete));
+        const {
+            branchClass,
+            claim,
+            unreadableSupersession: unreadable,
+        } = classifyForRun(branch, listing, isSelected(branch.name), port, log);
+        classes.set(branch.name, branchClass);
+        if (claim !== undefined) {
+            claims.set(branch.name, claim);
+        }
+        if (unreadable) {
+            unreadableSupersession.add(branch.name);
+        }
     }
-    return classes;
+    return { classes, claims, unreadableSupersession };
 }
 
 function countByClass(classes: Map<string, BranchClass>): Record<BranchClass, number> {
@@ -236,6 +307,7 @@ function countByClass(classes: Map<string, BranchClass>): Record<BranchClass, nu
         unpublished: 0,
         moved: 0,
         unmerged: 0,
+        superseded: 0,
         spent: 0,
     };
     for (const value of classes.values()) {
@@ -250,6 +322,18 @@ function matchingPullRequest(branch: RemoteBranch, pullRequests: BranchPullReque
         fail(`spent branch ${branch.name} has no matching pull request`);
     }
     return matching;
+}
+
+function deletedLine(
+    branch: RemoteBranch,
+    pullRequests: BranchPullRequest[],
+    claim: SupersededClaim | undefined
+): string {
+    if (claim !== undefined) {
+        return supersededDeletedLine(branch, claim);
+    }
+    const pr = matchingPullRequest(branch, pullRequests);
+    return `deleted ${branch.name} (${branch.tip.slice(0, 9)}, #${pr.number} ${pr.state})`;
 }
 
 function printNamesUnderHeading(
@@ -282,6 +366,7 @@ function printPlan(
     branches: RemoteBranch[],
     classes: Map<string, BranchClass>,
     prMap: Map<string, PullRequestListing>,
+    claims: Map<string, SupersededClaim>,
     log: (message: string) => void
 ): void {
     const counts = countByClass(classes);
@@ -289,6 +374,10 @@ function printPlan(
         log(`${branchClass}: ${counts[branchClass]}`);
     }
     for (const branch of branches) {
+        const claim = claims.get(branch.name);
+        if (classes.get(branch.name) === 'superseded' && claim !== undefined) {
+            log(supersededPlanLine(branch, claim));
+        }
         if (classes.get(branch.name) === 'spent') {
             const pr = matchingPullRequest(branch, requireListing(prMap, branch.name).pullRequests);
             log(`spent ${branch.name} ${branch.tip.slice(0, 9)} #${pr.number}:${pr.state}`);
@@ -310,14 +399,13 @@ type ApplyOutcome = {
 
 function applyDeletion(
     branch: RemoteBranch,
-    freshPullRequests: BranchPullRequest[],
+    deletedLine: string,
     port: PruneRemoteBranchesPort,
     log: (message: string) => void
 ): DeleteOutcome {
     const outcome = port.deleteBranch(branch);
     if (outcome === 'deleted') {
-        const pr = matchingPullRequest(branch, freshPullRequests);
-        log(`deleted ${branch.name} (${branch.tip.slice(0, 9)}, #${pr.number} ${pr.state})`);
+        log(deletedLine);
     } else if (outcome === 'moved') {
         log(`kept ${branch.name}: moved at delete`);
     } else {
@@ -327,11 +415,12 @@ function applyDeletion(
 }
 
 function recheckDisplayClass(recheckClass: BranchClass, tipMoved: boolean): BranchClass | 'moved' {
-    return recheckClass === 'spent' && tipMoved ? 'moved' : recheckClass;
+    return isDeletableClass(recheckClass) && tipMoved ? 'moved' : recheckClass;
 }
 
 function applySpentBranches(
     spent: RemoteBranch[],
+    claims: Map<string, SupersededClaim>,
     limit: number,
     port: PruneRemoteBranchesPort,
     log: (message: string) => void
@@ -348,14 +437,15 @@ function applySpentBranches(
             continue;
         }
         const freshListing = requireListing(port.pullRequestsFor([branch.name]), branch.name);
-        const freshPullRequests = freshListing.pullRequests;
-        const recheckClass = classifyRemoteBranch(
+        const { branchClass: recheckClass, claim: freshClaim } = classifyWithSupersession(
             { name: branch.name, tip: freshTip },
-            freshPullRequests,
-            freshListing.complete
+            freshListing,
+            port,
+            log
         );
         const tipMoved = freshTip !== branch.tip;
-        if (recheckClass !== 'spent' || tipMoved) {
+        const expectedClass = claims.has(branch.name) ? 'superseded' : 'spent';
+        if (recheckClass !== expectedClass || tipMoved) {
             keptAtRecheck += 1;
             log(`kept ${branch.name}: ${recheckDisplayClass(recheckClass, tipMoved)} at re-check`);
             continue;
@@ -374,7 +464,7 @@ function applySpentBranches(
         }
         let outcome: DeleteOutcome;
         try {
-            outcome = applyDeletion(branch, freshPullRequests, port, log);
+            outcome = applyDeletion(branch, deletedLine(branch, freshListing.pullRequests, freshClaim), port, log);
         } catch (error) {
             const message = error instanceof Error ? error.message : String(error);
             log(`stopped after ${deleted} deletions: ${message}`);
@@ -391,97 +481,6 @@ function applySpentBranches(
     return { deleted, alreadyGone, keptAtRecheck, attempted: toAttempt.length, stopped: false };
 }
 
-function isLedgerMeasurementBranch(branch: RemoteBranch): boolean {
-    return ledgerMeasurementRefPair(`refs/heads/${branch.name}`) !== undefined;
-}
-
-type StaleLedgerBranch = { branch: RemoteBranch; reason: string };
-
-/** The live run branches, or undefined when they cannot be read and every measurement branch stays. */
-function readLiveLedgerBranches(
-    port: PruneRemoteBranchesPort,
-    log: (message: string) => void
-): Set<string> | undefined {
-    try {
-        return new Set(port.liveLedgerMeasurementBranches());
-    } catch (error) {
-        log(`live ledger measurement runs unreadable: ${error instanceof Error ? error.message : String(error)}`);
-        return undefined;
-    }
-}
-
-/**
- * Measurement branches belong to no pull request, so the spent rule never reaches them. One is
- * stale once no run of it is queued or in progress and either its head heads no open pull request
- * or it measured a main that is no longer current; an incomplete read keeps every one of them.
- */
-function planLedgerMeasurementBranches(
-    branches: RemoteBranch[],
-    port: PruneRemoteBranchesPort,
-    log: (message: string) => void
-): StaleLedgerBranch[] {
-    if (branches.length === 0) {
-        return [];
-    }
-    const open = port.openPullRequestHeads();
-    const live = readLiveLedgerBranches(port, log);
-    if (!open.complete || live === undefined) {
-        log(`kept ${branches.length} ledger-measurement branches: open pull requests or live runs not fully listed`);
-        return [];
-    }
-    const facts = { openHeads: new Set(open.heads), main: port.baseBranchTip().tip };
-    const stale: StaleLedgerBranch[] = [];
-    for (const branch of branches) {
-        const pair = ledgerMeasurementRefPair(`refs/heads/${branch.name}`);
-        if (pair === undefined) {
-            continue;
-        }
-        const reason = staleLedgerMeasurementReason(pair, { ...facts, live: live.has(branch.name) });
-        if (reason === undefined) {
-            log(`kept ${branch.name}: ledger measurement still current or running`);
-            continue;
-        }
-        log(`stale ${branch.name}: ${reason}`);
-        stale.push({ branch, reason });
-    }
-    return stale;
-}
-
-/** Deletes stale measurement branches still not running at apply time; only family names are ever deleted. */
-function applyStaleLedgerBranches(
-    stale: StaleLedgerBranch[],
-    limit: number,
-    port: PruneRemoteBranchesPort,
-    log: (message: string) => void
-): boolean {
-    if (stale.length === 0) {
-        return true;
-    }
-    const live = readLiveLedgerBranches(port, log);
-    if (live === undefined) {
-        log('kept every stale ledger-measurement branch: live runs not fully listed at re-check');
-        return true;
-    }
-    for (const { branch } of stale.slice(0, limit)) {
-        if (!isLedgerMeasurementBranch(branch)) {
-            fail(`${branch.name} is not a ledger-measurement branch`);
-        }
-        if (live.has(branch.name)) {
-            log(`kept ${branch.name}: a ledger measurement started at re-check`);
-            continue;
-        }
-        try {
-            const outcome = port.deleteBranch(branch);
-            const detail = outcome === 'deleted' ? 'deleted as a stale ledger measurement' : outcome;
-            log(`${branch.name}: ${detail}`);
-        } catch (error) {
-            log(`stopped ledger-measurement deletions: ${error instanceof Error ? error.message : String(error)}`);
-            return false;
-        }
-    }
-    return true;
-}
-
 export function pruneRemoteBranches(
     args: PruneRemoteBranchesArgs,
     port: PruneRemoteBranchesPort,
@@ -494,11 +493,9 @@ export function pruneRemoteBranches(
             fail(`unknown remote branch: ${name}`);
         }
     }
+    const isSelected = (name: string): boolean => selectedNames === undefined || selectedNames.has(name);
     const staleLedger = planLedgerMeasurementBranches(
-        listed.filter(
-            (branch) =>
-                isLedgerMeasurementBranch(branch) && (selectedNames === undefined || selectedNames.has(branch.name))
-        ),
+        listed.filter((branch) => isLedgerMeasurementBranch(branch) && isSelected(branch.name)),
         port,
         log
     );
@@ -507,29 +504,27 @@ export function pruneRemoteBranches(
         branches.map((branch) => branch.name),
         port
     );
-    const classes = classifyBranches(branches, prMap);
+    const { classes, claims, unreadableSupersession } = classifyBranches(branches, isSelected, prMap, port, log);
     const dependents = fetchBaseDependentsInBatches(
         branches.map((branch) => branch.name),
         port
     );
-    for (const branch of branches) {
-        if (classes.get(branch.name) !== 'spent') {
-            continue;
-        }
-        const reason = dependentBlockReason(requireListing(dependents, branch.name));
-        if (reason !== undefined) {
-            classes.set(branch.name, 'open');
-            log(`kept ${branch.name}: ${reason}`);
-        }
-    }
-    retainMeasurementRevisionHolders(branches, classes, port, log);
-    const selectedBranches = branches.filter((branch) => selectedNames === undefined || selectedNames.has(branch.name));
-    const selectedClasses = new Map(
-        Array.from(classes).filter(([name]) => selectedNames === undefined || selectedNames.has(name))
-    );
-    printPlan(selectedBranches, selectedClasses, prMap, log);
+    const survivalClasses = applyBaseDependentGuard(branches, classes, dependents, log);
+    const selectedBranches = branches.filter((branch) => isSelected(branch.name));
+    const holderClass = createHolderClassResolver({
+        survivalClasses,
+        unreadableSupersession,
+        isSelected,
+        prMap,
+        dependents,
+        evidence: port.supersession,
+        log,
+    });
+    retainMeasurementRevisionHolders(branches, selectedBranches, classes, holderClass, port, log);
+    const selectedClasses = new Map(Array.from(classes).filter(([name]) => isSelected(name)));
+    printPlan(selectedBranches, selectedClasses, prMap, claims, log);
     const spent = selectedBranches
-        .filter((branch) => classes.get(branch.name) === 'spent')
+        .filter((branch) => isDeletableClass(classes.get(branch.name)))
         .sort((left, right) => left.name.localeCompare(right.name));
     if (!args.apply) {
         log(`dry run: ${spent.length} branches would be deleted; pass --apply to delete`);
@@ -538,7 +533,7 @@ export function pruneRemoteBranches(
         }
         return 0;
     }
-    const result = applySpentBranches(spent, args.limit ?? Infinity, port, log);
+    const result = applySpentBranches(spent, claims, args.limit ?? Infinity, port, log);
     if (result.stopped) {
         return 1;
     }
@@ -552,11 +547,12 @@ export function pruneRemoteBranches(
     return 0;
 }
 
-export function shellPort(session: GhSession, cwd: string = process.cwd()): PruneRemoteBranchesPort {
-    const primaryRoot = resolvePrimaryRoot(
-        (command, args, directory) => spawnCapture(command, args, { cwd: directory }),
-        cwd
-    );
+export function shellPort(
+    session: GhSession,
+    cwd = process.cwd(),
+    compareRetry?: CompareRetryOptions
+): PruneRemoteBranchesPort {
+    const primaryRoot = resolvePrimaryRoot((cmd, args, dir) => spawnCapture(cmd, args, { cwd: dir }), cwd);
     const gh: Gh = (args) => spawnCapture('gh', args, { cwd: primaryRoot, env: session.env });
     let repositoryId: string | undefined;
     return {
@@ -576,10 +572,16 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prun
             }
             return base;
         },
-        branchHoldsRevision: (branch, revision) => branchHoldsRevision(branch, revision, gh),
+        branchHoldsRevision: (branch, revision) => branchHoldsRevision(branch, revision, gh, compareRetry),
         openPullRequestHeads: () => listOpenPullRequestHeads(gh),
         liveLedgerMeasurementBranches: () =>
             listLiveLedgerMeasurementBranches(gh, LEDGER_MEASUREMENT_WORKFLOW_PATH.slice('.github/workflows/'.length)),
+        supersession: {
+            comments: (number) => readPullRequestComments(gh, REQUIRED_REPOSITORY, number),
+            stateEvents: (number) => readPullRequestStateEvents(gh, REQUIRED_REPOSITORY, number),
+            replacement: (number) => readReplacementPullRequest(gh, REQUIRED_REPOSITORY, number),
+            retainedPullHead: (number) => fetchRetainedPullHead(number, gh),
+        },
     };
 }
 

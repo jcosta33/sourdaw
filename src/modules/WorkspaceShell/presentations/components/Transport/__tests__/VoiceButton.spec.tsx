@@ -123,6 +123,12 @@ describe('VoiceButton', () => {
         expect(screen.getByTestId('voice-setup-progress')).toHaveTextContent('42%');
     });
 
+    it('draws the setup progress on the readout surface while the model downloads', () => {
+        renderVoiceButton({ isAvailable: false, setupStatus: { state: 'downloading', progress: 0.42 } });
+
+        expect(screen.getByTestId('voice-setup-progress')).toHaveClass('daw-readout-well');
+    });
+
     it('shows the failure message and a retry affordance after a failed download', async () => {
         const onEnableVoice = vi.fn();
         renderVoiceButton({

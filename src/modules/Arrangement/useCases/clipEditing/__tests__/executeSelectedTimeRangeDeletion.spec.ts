@@ -349,7 +349,7 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(midiStore.value).toBe(originalMidiState);
     });
 
-    it('passes a complete ordered ownership snapshot, including dormant owners, to MIDI', () => {
+    it('passes a complete ordered ownership snapshot, including canonical vca owners, to MIDI', () => {
         const targetClip = createClip({
             id: 'drop',
             trackId: 'target',
@@ -363,17 +363,8 @@ describe('executeSelectedTimeRangeDeletion', () => {
             startBeat: 8,
             endBeat: 10,
         });
-        const dormantClip = createClip({
-            id: 'dormant-clip',
-            trackId: 'dormant',
-            startBeat: 12,
-            endBeat: 14,
-        });
-        setArrangement([
-            createTrack('target', [targetClip]),
-            createTrack('other', [otherClip]),
-            createDormantTrack('dormant', [dormantClip]),
-        ]);
+        const vcaTrack = TrackDummy.create({ id: 'vca-owner', kind: 'vca', gain: 1, outputId: '', clips: [] });
+        setArrangement([createTrack('target', [targetClip]), createTrack('other', [otherClip]), vcaTrack]);
         const prepareMidi = vi.fn(() => noChangePreparation());
         installMidiPreparation(prepareMidi);
 
@@ -404,9 +395,9 @@ describe('executeSelectedTimeRangeDeletion', () => {
                     clips: [{ clipId: 'other-clip', startBeat: 8, endBeat: 10 }],
                 },
                 {
-                    trackId: 'dormant',
+                    trackId: 'vca-owner',
                     eligible: false,
-                    clips: [{ clipId: 'dormant-clip', startBeat: 12, endBeat: 14 }],
+                    clips: [],
                 },
             ],
         });
@@ -1807,4 +1798,49 @@ describe('executeSelectedTimeRangeDeletion', () => {
             },
         ]);
     });
+
+    it.each(['audio', 'midi'] as const)(
+        'leaves no fade on a cut %s clip edge and keeps the outer fades through undo and replay redo',
+        (type) => {
+            const faded = (id: string, startBeat: number, endBeat: number) =>
+                ClipDummy.create({
+                    id,
+                    trackId: id,
+                    startBeat,
+                    endBeat,
+                    type,
+                    fadeInBeats: 1.5,
+                    fadeOutBeats: 2.5,
+                });
+            const originals = [faded('span', 0, 32), faded('tail', 4, 16), faded('head', 16, 28)];
+            const originalState = setArrangement(originals.map((clip) => createTrack(clip.id, [clip])));
+            const placedFades = () =>
+                trackStore.value?.tracks.map((track) =>
+                    track.clips.map(({ startBeat, endBeat, fadeInBeats, fadeOutBeats }) => ({
+                        startBeat,
+                        endBeat,
+                        fadeInBeats,
+                        fadeOutBeats,
+                    }))
+                );
+            const cutFades = [
+                [
+                    { startBeat: 0, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 },
+                    { startBeat: 20, endBeat: 32, fadeInBeats: 0, fadeOutBeats: 2.5 },
+                ],
+                [{ startBeat: 4, endBeat: 12, fadeInBeats: 1.5, fadeOutBeats: 0 }],
+                [{ startBeat: 20, endBeat: 28, fadeInBeats: 0, fadeOutBeats: 2.5 }],
+            ];
+            const operation = { startBeat: 12, endBeat: 20, trackIds: ['span', 'tail', 'head'] };
+
+            const first = requireApplied(executeSelectedTimeRangeDeletion(operation));
+            expect(placedFades()).toEqual(cutFades);
+
+            expect(first.undo()).toBe(true);
+            expect(trackStore.value).toBe(originalState);
+
+            requireApplied(executeSelectedTimeRangeDeletion({ ...operation, replayPlan: first.replayPlan }));
+            expect(placedFades()).toEqual(cutFades);
+        }
+    );
 });

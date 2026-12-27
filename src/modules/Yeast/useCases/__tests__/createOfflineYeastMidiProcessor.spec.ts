@@ -8,6 +8,7 @@ import {
 import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
+import { defaultStep, withArpPatternParams } from '../../models/ArpPattern';
 import { setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 import { captureOfflineYeastProjections } from '../captureOfflineYeastProjections';
 import { createOfflineYeastMidiProcessor } from '../createOfflineYeastMidiProcessor';
@@ -55,6 +56,57 @@ describe('createOfflineYeastMidiProcessor', () => {
         yeastStore.set({ uiLevel: 1, processors: [] });
         setActiveYeastDevice(null);
         trackStore.set(defaultTrackState);
+    });
+
+    it('renders the short On Note phrase at its source frames in the offline route', () => {
+        const process = createOfflineYeastMidiProcessor({
+            resolvePpqPosition: ppqOf,
+            resolveMusicalPosition: musicalPosition,
+            projectionsByTrack: {
+                'track-a': [
+                    {
+                        id: 'arp',
+                        type: 'arpeggiator',
+                        bypassed: false,
+                        params: { gate: 0.52, swing: 0.07, rate_denom: 8 },
+                    },
+                ],
+            },
+        });
+        const events = [];
+        for (let i = 0; i < 16; i++) {
+            const at = 24_300 + i * 6000;
+            const note = [58, 61, 65, 70][i % 4];
+            if (note === undefined) {
+                throw new Error('missing fixture pitch');
+            }
+            events.push({
+                timeSamples: at,
+                timePpq: at / 24000,
+                trackId: 'track-a',
+                noteInstanceId: `source-${i}`,
+                kind: { type: 'noteOn' as const, channel: 0, note, velocity: 100 },
+            });
+            events.push({
+                timeSamples: at + 6000,
+                timePpq: (at + 6000) / 24000,
+                trackId: 'track-a',
+                noteInstanceId: `source-${i}`,
+                kind: { type: 'noteOff' as const, channel: 0, note },
+            });
+        }
+        const output = process({
+            trackId: 'track-a',
+            sampleRate: 48_000,
+            blockStartSamples: 24_000,
+            blockEndSamples: 126_000,
+            events,
+        });
+        const ons = output.filter((event) => event.kind.type === 'noteOn');
+        const offs = output.filter((event) => event.kind.type === 'noteOff');
+        expect(ons.map((event) => event.timeSamples)).toEqual(Array.from({ length: 16 }, (_, i) => 24_300 + i * 6000));
+        expect(offs.map((event) => event.timeSamples)).toEqual(ons.map((event) => event.timeSamples + 6240));
+        expect(offs.map((event) => event.noteInstanceId)).toEqual(ons.map((event) => event.noteInstanceId));
     });
 
     it('captures the track rack before the first processing call can observe a replacement', () => {
@@ -486,5 +538,158 @@ describe('createOfflineYeastMidiProcessor', () => {
             flushAutomergeStorageWrites();
             configureAutomergeStoragePort(null);
         }
+    });
+
+    describe('held-chord arpeggiator downbeat alignment (#8868)', () => {
+        const SAMPLE_RATE = 44_100;
+        const BPM = 126;
+        const SAMPLES_PER_BEAT = 21_000;
+        const CHORD_DURATION_SAMPLES = SAMPLES_PER_BEAT * 3;
+        const LOOP_LENGTH_SAMPLES = SAMPLES_PER_BEAT * 16;
+        const CHORD_UNSORTED = [64, 57, 50, 60, 53] as const;
+        const CHORD_ASCENDING = [50, 53, 57, 60, 64] as const;
+
+        const ppqAt126 = ({ samples, sampleRate }: { samples: number; sampleRate: number }) =>
+            samples / ((sampleRate * 60) / BPM);
+        const musicalAt126 = (ppqPosition: number) => ({
+            bpm: BPM,
+            barIndex: Math.floor(ppqPosition / 4),
+            beatInBar: ppqPosition % 4,
+            timeSigNum: 4,
+            timeSigDen: 4,
+            loopEnabled: false,
+            loopStartPpq: 0,
+            loopEndPpq: 0,
+        });
+
+        function isNoteOn<Event extends { kind: { type: string } }>(
+            event: Event
+        ): event is Event & { kind: Extract<Event['kind'], { type: 'noteOn' }> } {
+            return event.kind.type === 'noteOn';
+        }
+
+        function chordInputEvents() {
+            return CHORD_UNSORTED.flatMap((note, index) => [
+                {
+                    timeSamples: 0,
+                    timePpq: 0,
+                    trackId: 'track-a',
+                    noteInstanceId: `source-${index}`,
+                    kind: { type: 'noteOn' as const, channel: 0, note, velocity: 100 },
+                },
+                {
+                    timeSamples: CHORD_DURATION_SAMPLES,
+                    timePpq: 3,
+                    trackId: 'track-a',
+                    noteInstanceId: `source-${index}`,
+                    kind: { type: 'noteOff' as const, channel: 0, note },
+                },
+            ]);
+        }
+
+        it('pins Up 1/8 downbeat to sample 0 with no duplicate chord attacks', () => {
+            const process = createOfflineYeastMidiProcessor({
+                resolvePpqPosition: ppqAt126,
+                resolveMusicalPosition: musicalAt126,
+                projectionsByTrack: {
+                    'track-a': [
+                        {
+                            id: 'arp-up',
+                            type: 'arpeggiator',
+                            bypassed: false,
+                            params: { mode: 0, rate_denom: 8, rate_type: 0, gate: 0.8, swing: 0, restart_mode: 1 },
+                        },
+                    ],
+                },
+            });
+
+            const output = process({
+                trackId: 'track-a',
+                sampleRate: SAMPLE_RATE,
+                blockStartSamples: 0,
+                blockEndSamples: LOOP_LENGTH_SAMPLES,
+                events: chordInputEvents(),
+            });
+            const ons = output.filter(isNoteOn);
+
+            expect(ons.filter((event) => event.timeSamples === 0)).toHaveLength(1);
+            expect(ons.map((event) => event.timeSamples)).toEqual([0, 10_500, 21_000, 31_500, 42_000, 52_500]);
+            expect(ons.map((event) => event.kind.note)).toEqual([...CHORD_ASCENDING, 50]);
+        });
+
+        it('pins Pattern 1/16 downbeat to sample 0 with no duplicate chord attacks', () => {
+            const process = createOfflineYeastMidiProcessor({
+                resolvePpqPosition: ppqAt126,
+                resolveMusicalPosition: musicalAt126,
+                projectionsByTrack: {
+                    'track-a': [
+                        {
+                            id: 'arp-pattern',
+                            type: 'arpeggiator',
+                            bypassed: false,
+                            params: withArpPatternParams(
+                                { mode: 7, rate_denom: 16, rate_type: 0, gate: 0.8, swing: 0, restart_mode: 1 },
+                                [{ ...defaultStep(), active: true }]
+                            ),
+                        },
+                    ],
+                },
+            });
+
+            const output = process({
+                trackId: 'track-a',
+                sampleRate: SAMPLE_RATE,
+                blockStartSamples: 0,
+                blockEndSamples: LOOP_LENGTH_SAMPLES,
+                events: chordInputEvents(),
+            });
+            const ons = output.filter(isNoteOn);
+
+            expect(ons.filter((event) => event.timeSamples === 0)).toHaveLength(1);
+            expect(ons.map((event) => event.timeSamples)).toEqual(Array.from({ length: 12 }, (_, i) => i * 5_250));
+            expect(ons.map((event) => event.kind.note)).toEqual(
+                Array.from({ length: 12 }, (_, i) => CHORD_ASCENDING[i % CHORD_ASCENDING.length])
+            );
+        });
+
+        it('offsets Pattern 1/16 downbeat by only the downstream Humanizer mean (30 ms)', () => {
+            const process = createOfflineYeastMidiProcessor({
+                resolvePpqPosition: ppqAt126,
+                resolveMusicalPosition: musicalAt126,
+                projectionsByTrack: {
+                    'track-a': [
+                        {
+                            id: 'arp-pattern',
+                            type: 'arpeggiator',
+                            bypassed: false,
+                            params: withArpPatternParams(
+                                { mode: 7, rate_denom: 16, rate_type: 0, gate: 0.8, swing: 0, restart_mode: 1 },
+                                [{ ...defaultStep(), active: true }]
+                            ),
+                        },
+                        {
+                            id: 'humanizer',
+                            type: 'humanizer',
+                            bypassed: false,
+                            params: { timing_mean_ms: 30, timing_sigma_ms: 0, vel_sigma: 0 },
+                        },
+                    ],
+                },
+            });
+
+            const output = process({
+                trackId: 'track-a',
+                sampleRate: SAMPLE_RATE,
+                blockStartSamples: 0,
+                blockEndSamples: LOOP_LENGTH_SAMPLES,
+                events: chordInputEvents(),
+            });
+            const ons = output.filter(isNoteOn);
+
+            expect(ons[0]?.timeSamples).toBe(1_323);
+            expect(ons[0]?.kind.note).toBe(50);
+            expect(ons[1]?.timeSamples).toBe(6_573);
+            expect(ons[1]?.kind.note).toBe(53);
+        });
     });
 });

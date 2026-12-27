@@ -110,7 +110,7 @@ describe('getExecutableAppActionGroundingRules', () => {
             },
             clipParentTrackReference,
         ]);
-        expect(getExecutableAppActionGroundingRules('assignToVca')?.mutationIdentityRules).toEqual([
+        expect(getExecutableAppActionGroundingRules('setTrackVca')?.mutationIdentityRules).toEqual([
             { arguments: [{ argument: 'trackId' }], resourceFamily: 'track' },
         ]);
         expect(getExecutableAppActionGroundingRules('addDevice')).toMatchObject({
@@ -189,20 +189,6 @@ describe('getExecutableAppActionGroundingRules', () => {
         const result = getExecutableAppActionGroundingRules(actionWithoutValueRules);
 
         expect(result?.valueRules).toEqual([]);
-    });
-
-    it('includes directionalIntent when the descriptor defines it', () => {
-        const result = getExecutableAppActionGroundingRules('bypassDevice');
-
-        expect(result).not.toBeNull();
-        expect(result?.directionalIntent).toBeDefined();
-    });
-
-    it('omits directionalIntent (undefined) when the descriptor does not define it', () => {
-        const result = getExecutableAppActionGroundingRules('addTrack');
-
-        expect(result).not.toBeNull();
-        expect(result?.directionalIntent).toBeUndefined();
     });
 
     it('returns a deep clone (structuredClone), not the descriptor itself', () => {

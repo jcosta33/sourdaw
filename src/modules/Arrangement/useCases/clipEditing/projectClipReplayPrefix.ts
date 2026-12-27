@@ -13,8 +13,16 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { capturedTimeline } from './capturedTimeline';
 import { projectClipAction } from './projectClipAction';
+import { resolveTrackIdsThroughActions } from './resolveTrackIdsThroughActions';
 import { type ShiftedOwnerState } from './ShiftedOwnerState';
 import { tracksWithProjectedClips } from './tracksWithProjectedClips';
+
+function resolveTrackIds(tracks: readonly Track[] | null, fallback: readonly string[]): readonly string[] {
+    if (tracks) {
+        return tracks.map((track) => track.id);
+    }
+    return fallback;
+}
 
 /** Exactly the geometry and automation clip removal and `undoRippleDelete` write, in group order.
  * Restored lanes matter even when that earlier removal did not ripple: a later
@@ -29,7 +37,7 @@ export function projectClipReplayPrefix(
     }
 ): ShiftedOwnerState | null {
     const tracks = initial?.tracks ?? getTrackStoreState()?.tracks ?? [];
-    const trackIds = tracks.map((track) => track.id);
+    let trackIds: readonly string[] = tracks.map((track) => track.id);
     const clock = structuredClone(
         initial?.clock ?? {
             tempo: transportStore.value?.tempo ?? DEFAULT_TEMPO_BPM,
@@ -50,11 +58,16 @@ export function projectClipReplayPrefix(
         timeline: capturedTimeline(clock),
     };
     for (const action of priorActions) {
-        const next = projectClipAction(state, action, trackIds);
+        const currentTrackIds = resolveTrackIds(state.tracks, trackIds);
+        const next = projectClipAction(state, action, currentTrackIds);
         if (!next) {
             return null;
         }
         state = next;
+        trackIds = resolveTrackIdsThroughActions(
+            currentTrackIds.map((id) => ({ id })),
+            [action]
+        );
     }
     return { ...state, tracks: tracksWithProjectedClips(state) };
 }

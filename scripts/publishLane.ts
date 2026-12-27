@@ -22,6 +22,7 @@ import {
     isAuthorBotNodeId,
     githubAuthorizationGitEnv,
     originMainBlob,
+    parseGraphqlResponse,
     parseJson,
     removalLockPid,
     resolvePrimaryRoot,
@@ -33,6 +34,7 @@ import {
 } from './githubAppIdentity.ts';
 import { type GitRunner, withIsolatedGitTransport, withIsolatedReadGitTransport } from './isolatedGitTransport.ts';
 import {
+    additionalNotesFromBody,
     assertConventionalSubject,
     assertIssueNumber,
     assertTitleCarriesNoClosingReference,
@@ -72,6 +74,15 @@ import {
     assertAdoptionParent,
 } from './prContract.ts';
 import {
+    branchPullRequestsArgs,
+    executePullRequestReadyTransition,
+    markPullRequestReadyArgs,
+    parseBranchPullRequests,
+    parseMarkedPullRequestReady,
+    type BranchPullRequestReadiness,
+    type MarkedPullRequestReady,
+} from './pullRequestReadiness.ts';
+import {
     changedReviewPaths,
     formatReviewDiffSummary,
     summarizeReviewDiff,
@@ -88,7 +99,7 @@ import {
     stackPublicationBase,
     writeLaneStack,
 } from './stackedLanes.ts';
-import { assertObservableTestInstructions, testInstructionsWithoutScreenshots } from './testInstructions.ts';
+import { assertValidTestInstructions } from './testInstructionValidation.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
 
 export { canonicalPath, containsPath };
@@ -116,7 +127,7 @@ export type StackPublicationContext = {
 };
 
 export const PUBLISH_LANE_USAGE =
-    'usage: pnpm lane:publish <issue-number | --lane <absolute-path>> [--relates] [--title <conventional-subject>] [--summary <text>] [--test <instructions>] [--model <model>] [--milestone <title>] [--project <title>] [--label <name>]\n       pnpm lane:publish --adopt-pr <pr> --expected-head <full-sha> --model <model> (local custody only; no App mint, source push or PR write)';
+    'usage: pnpm lane:publish <issue-number | --lane <absolute-path>> [--relates] [--title <conventional-subject>] [--summary <text>] [--test <instructions>] [--model <model>] [--milestone <title>] [--project <title>] [--label <name>]\n       pnpm lane:publish <issue-number | --lane <absolute-path>> --ready\n       pnpm lane:publish --adopt-pr <pr> --expected-head <full-sha> --model <model> (local custody only; no App mint, source push or PR write)';
 
 /**
  * The source trees whose changes a user runs in the app: a lane touching any of them is product
@@ -129,7 +140,7 @@ export const PRODUCT_SCOPE_PREFIXES = ['src/modules/', 'src/components/', 'elect
  * The `--test` contract the usage line has no room to state, printed under it by `--help`. Usage
  * stays one line because refusals embed it verbatim; the rule rides beside it.
  */
-export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) it must give only user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
+export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) write user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
 
 /**
  * The same authoring-model rule `lane:open` enforces, mirrored here rather than imported: the
@@ -654,6 +665,8 @@ export type PublishLanePort = {
     isAncestor: (ancestorSha: string, descendantSha: string, lane: string) => boolean;
     push: (lane: string, branch: string, headSha: string) => void;
     existingOpenPullRequest: (branch: string) => ExistingPullRequest | undefined;
+    readBranchPullRequests?: (branch: string) => BranchPullRequestReadiness[];
+    markPullRequestReady?: (pullRequestId: string, number: number) => MarkedPullRequestReady;
     adoptionRecord?: (branch: string) => LaneAdoption | undefined;
     adoptionIntent?: (branch: string) => LaneAdoptionIntent | undefined;
     saveAdoptionIntent?: (branch: string, intent: LaneAdoptionIntent) => void;
@@ -699,6 +712,7 @@ export function parsePublishLaneArgs(args: string[]): {
     projects?: string[];
     labels?: string[];
     help: boolean;
+    ready?: boolean;
     adoptPr?: number;
     expectedHead?: string;
 } {
@@ -720,10 +734,18 @@ export function parsePublishLaneArgs(args: string[]): {
     let title: string | undefined;
     let model: string | undefined;
     let milestone: string | undefined;
+    let ready = false;
     const projects: string[] = [];
     const labels: string[] = [];
     for (let index = 0; index < args.length; index += 1) {
         const arg = args[index];
+        if (arg === '--ready') {
+            if (ready) {
+                fail(PUBLISH_LANE_USAGE);
+            }
+            ready = true;
+            continue;
+        }
         if (arg === '--relates') {
             if (relationship !== undefined) {
                 fail(PUBLISH_LANE_USAGE);
@@ -815,9 +837,20 @@ export function parsePublishLaneArgs(args: string[]): {
         }
         issue = assertIssueNumber(arg, PUBLISH_LANE_USAGE);
     }
-    const projectFlags: { projects?: string[] } = {};
+    if (
+        ready &&
+        ([relationship, title, summary, testInstructions, model, milestone].some((value) => value !== undefined) ||
+            projects.length > 0 ||
+            labels.length > 0)
+    ) {
+        fail('--ready cannot be combined with body, title, or metadata flags');
+    }
+    const projectFlags: { projects?: string[]; ready?: boolean } = {};
     if (projects.length > 0) {
         projectFlags.projects = [...new Set(projects)];
+    }
+    if (ready) {
+        projectFlags.ready = true;
     }
     return {
         ...(issue === undefined ? {} : { issue }),
@@ -1270,16 +1303,12 @@ function reportPullRequestMergeability(
     }
 }
 
-export function publishLane(
+function resolveAuthorizedLane(
     issue: number | undefined,
     port: PublishLanePort,
-    relationship?: IssueRelationship,
-    testInstructions?: string,
-    summary?: string,
     authorization?: AuthorizedResolvedLane,
-    metadataFlags?: PublishMetadataFlags,
-    title?: string
-): number {
+    validateLane?: (lane: ResolvedLane) => void
+): { worktrees: PublishWorktree[]; lane: ResolvedLane; headSha: string; baseSha: string } {
     const worktrees = port.worktrees();
     const lane = resolveAuthorLane(
         issue,
@@ -1288,12 +1317,7 @@ export function publishLane(
         realpathSync,
         (branch) => port.existingOpenPullRequest(branch) !== undefined
     );
-    if (title !== undefined) {
-        if (lane.legacy) {
-            fail('--title requires a conforming lane; pre-convention pull requests remain push-only');
-        }
-        assertConventionalSubject(title, 'pull-request title');
-    }
+    validateLane?.(lane);
     if (
         authorization !== undefined &&
         (canonicalPath(lane.path, realpathSync) !== canonicalPath(authorization.lanePath, realpathSync) ||
@@ -1312,6 +1336,48 @@ export function publishLane(
     if (currentBaseSha !== baseSha) {
         fail('origin/main changed after its permission-scoped token was minted');
     }
+    return { worktrees, lane, headSha, baseSha };
+}
+
+export function readyLanePullRequest(
+    issue: number | undefined,
+    port: PublishLanePort,
+    authorization?: AuthorizedResolvedLane
+): number {
+    if (port.readBranchPullRequests === undefined || port.markPullRequestReady === undefined) {
+        fail('ready transition requires branch pull-request read and ready-mutation ports');
+    }
+    const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization);
+    const laneName = readCustomLaneId(worktrees[0]?.path ?? lane.path, lane.path) ?? basename(lane.path);
+    return executePullRequestReadyTransition({
+        lane,
+        headSha,
+        baseSha,
+        laneName,
+        port,
+        dirtyFailureMessage: DIRTY_LANE_FAILURE,
+        objectStoreRewritesMessage: objectStoreRewritesRefusal,
+    });
+}
+
+export function publishLane(
+    issue: number | undefined,
+    port: PublishLanePort,
+    relationship?: IssueRelationship,
+    testInstructions?: string,
+    summary?: string,
+    authorization?: AuthorizedResolvedLane,
+    metadataFlags?: PublishMetadataFlags,
+    title?: string
+): number {
+    const { worktrees, lane, headSha, baseSha } = resolveAuthorizedLane(issue, port, authorization, (resolved) => {
+        if (title !== undefined) {
+            if (resolved.legacy) {
+                fail('--title requires a conforming lane; pre-convention pull requests remain push-only');
+            }
+            assertConventionalSubject(title, 'pull-request title');
+        }
+    });
     const adopted = prepareAdoptedPublication(lane, headSha, port);
     const laneIssue = issue ?? laneIssueNumber(lane.branch);
     // Name the resolved selection before anything mutates, so an incorrect target remains visible
@@ -1410,24 +1476,10 @@ export function publishLane(
     if (rewrites.graftsFile !== undefined || rewrites.replaceRefs > 0) {
         fail(objectStoreRewritesRefusal(lane.branch, rewrites));
     }
-    // Gated on the flag, never the resolved value: a body preserved verbatim from an existing pull
-    // request (--test omitted) is not re-judged, so in-flight pull requests keep their semantics,
-    // while every fresh create and explicit rewrite teaches an observable step when the change is
-    // product scope. The classification read follows the object-store verification, so no rewrite
-    // can split what it reads from what the push packs, and it still lands before any remote write,
-    // so a refusal leaves nothing pushed. A legacy lane is exempt outright, before the classifier
-    // ever sees `testInstructions`: `pullRequestWrite` already writes no body for it (see its
-    // legacy contract above), so there is no body this gate could be protecting, and a legacy
-    // `--test` is free text the operator chose for some unrelated purpose. Judging it anyway would
-    // refuse a push-only publish over text it discards, and would hand the classifier's regex work
-    // an unbounded value nothing has capped — this check must short-circuit on `lane.legacy` before
-    // reading `testInstructions` at all, not merely skip acting on the result.
+    // Validate structural `--test` constraints (byte limit and screenshot attachment URLs) before
+    // any remote write. A legacy lane writes no body, so it skips this check outright.
     if (!lane.legacy && testInstructions !== undefined) {
-        const writtenSteps = testInstructionsWithoutScreenshots(testInstructions);
-        const changedPaths = port.changedPaths(lane.path, comparisonHead, headSha);
-        if (isProductScopeChange(changedPaths)) {
-            assertObservableTestInstructions(writtenSteps);
-        }
+        assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
     if (port.baseSha() !== baseSha) {
@@ -1875,10 +1927,10 @@ function warnOnBranchTypeMismatch(
  * and none of those rules can fire. A legacy lane carrying only merges above `origin/main` therefore
  * still publishes, because pushing is the whole of what publishing it means.
  *
- * The product-scope how-to-test gate in `publishLane` is exempted the same way but not by this
- * function: `testInstructions` reaches that gate directly, never through the `write` this function
- * returns, so returning `undefined` here does not by itself protect it. That gate carries its own
- * `lane.legacy` check for exactly this reason.
+ * Structural `--test` validation in `publishLane` is exempted the same way but not by this
+ * function: `testInstructions` reaches that check directly, never through the `write` this function
+ * returns, so returning `undefined` here does not by itself protect it. That check carries its own
+ * `lane.legacy` guard for exactly this reason.
  */
 function pullRequestWrite(
     issue: number | undefined,
@@ -1908,8 +1960,12 @@ function pullRequestWrite(
         fail('--relates requires an issue lane or issue number');
     }
     const existing = port.existingOpenPullRequest(lane.branch);
-    if (existing !== undefined && typeof existing.body !== 'string') {
-        fail('existing pull-request body is unreadable');
+    let existingBody: string | undefined;
+    if (existing !== undefined) {
+        if (typeof existing.body !== 'string') {
+            fail('existing pull-request body is unreadable');
+        }
+        existingBody = existing.body;
     }
     const existingTitle = existing?.title;
     if (existing !== undefined && typeof existingTitle !== 'string') {
@@ -1924,30 +1980,24 @@ function pullRequestWrite(
     // An explicit --relates needs nothing recovered from the existing body, so a body with no line
     // naming the lane issue (an umbrella-carried extra, say) does not block it. Without the flag
     // an existing body's relationship carries forward, and a new pull request defaults to closes.
-    const existingRelationship =
-        existing === undefined || relationship !== undefined
-            ? undefined
-            : issueRelationshipFromBody(existing.body as string, laneIssue, REQUIRED_REPOSITORY);
+    let existingRelationship: IssueRelationship | undefined;
+    if (existingBody !== undefined && relationship === undefined) {
+        existingRelationship = issueRelationshipFromBody(existingBody, laneIssue, REQUIRED_REPOSITORY);
+    }
     const resolvedRelationship = relationship ?? existingRelationship ?? 'closes';
-    if (existing === undefined && testInstructions === undefined) {
+    let resolvedTestInstructions = testInstructions;
+    let resolvedSummary = summary;
+    let resolvedAdditionalNotes: string | undefined;
+    if (existingBody !== undefined) {
+        resolvedTestInstructions ??= howToTestFromBody(existingBody);
+        resolvedSummary ??= whatFromBody(existingBody);
+        resolvedAdditionalNotes = additionalNotesFromBody(existingBody, laneIssue, REQUIRED_REPOSITORY);
+    }
+    if (resolvedTestInstructions === undefined) {
         fail('opening a pull request requires --test <instructions>');
     }
-    if (existing === undefined && summary === undefined) {
-        fail('opening a pull request requires --summary <text>');
-    }
-    let resolvedTestInstructions = testInstructions;
-    if (resolvedTestInstructions === undefined) {
-        if (existing === undefined || typeof existing.body !== 'string') {
-            fail('existing pull-request body is unreadable');
-        }
-        resolvedTestInstructions = howToTestFromBody(existing.body);
-    }
-    let resolvedSummary = summary;
     if (resolvedSummary === undefined) {
-        if (existing === undefined || typeof existing.body !== 'string') {
-            fail('existing pull-request body is unreadable');
-        }
-        resolvedSummary = whatFromBody(existing.body);
+        fail('opening a pull request requires --summary <text>');
     }
     const pullRequestTitle = title ?? (typeof existingTitle === 'string' ? existingTitle : laneSubject);
     return {
@@ -1959,7 +2009,8 @@ function pullRequestWrite(
             pullRequestTitle,
             resolvedSummary,
             resolvedTestInstructions,
-            resolvedRelationship
+            resolvedRelationship,
+            resolvedAdditionalNotes
         ),
         existing,
     };
@@ -2261,6 +2312,22 @@ export function shellPort(
             );
             return matchingOpenPullRequest(rows, branch);
         },
+        readBranchPullRequests: (branch) =>
+            parseBranchPullRequests(
+                parseJson<unknown>(
+                    gh(branchPullRequestsArgs(REQUIRED_REPOSITORY, branch)),
+                    'branch pull-request query'
+                ),
+                REQUIRED_REPOSITORY,
+                branch
+            ),
+        markPullRequestReady: (pullRequestId, number) =>
+            parseMarkedPullRequestReady(
+                parseGraphqlResponse<unknown>(
+                    gh(markPullRequestReadyArgs(pullRequestId)),
+                    `mark pull request #${number} ready`
+                )
+            ),
         adoptionRecord: (branch) => {
             const record = readLaneAdoptionRecord(primaryRoot, branch);
             if (record !== undefined) {
@@ -2944,6 +3011,17 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
         if (!isAuthorBotNodeId(auth.minted.actorNodeId)) {
             fail(`minted actor ${auth.minted.actorNodeId} is not ${AUTHOR_BOT_NODE_ID}`);
         }
+        const port = shellPort(
+            auth.session,
+            selectionPath,
+            primaryRoot,
+            { git: runtime.gitPath, gh: runtime.ghPath },
+            operator
+        );
+        if (parsed.ready) {
+            readyLanePullRequest(parsed.issue, port, { ...auth.authorization, legacy: authenticationLane.legacy });
+            return 0;
+        }
         const metadataFlags: PublishMetadataFlags = {
             ...(parsed.model === undefined ? {} : { model: parsed.model }),
             ...(parsed.milestone === undefined ? {} : { milestone: parsed.milestone }),
@@ -2954,7 +3032,7 @@ export async function runPublishLaneCli(args: string[]): Promise<number> {
         }
         publishLane(
             parsed.issue,
-            shellPort(auth.session, selectionPath, primaryRoot, { git: runtime.gitPath, gh: runtime.ghPath }, operator),
+            port,
             parsed.relationship,
             parsed.testInstructions,
             parsed.summary,

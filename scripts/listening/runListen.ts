@@ -5,9 +5,11 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { analyzeSignal, type ListenReport } from './analyze';
+import { measureAutomation } from './automationMetrics';
 import {
     checkExpectations,
     noApplicableMessage,
+    nonFiniteReferenceResult,
     nonFiniteResult,
     statusLabel,
     verdictExitCode,
@@ -16,6 +18,7 @@ import {
 import { measureClicks, measureDiscontinuities } from './clickMetrics';
 import { compareSignals, type Comparison, type SignalData } from './compareSignals';
 import { parseListenArgs, UsageError, type ListenArgs } from './listenArgs';
+import { measureNonFinite } from './nonFiniteMetrics';
 import { isPathInside, resolveRealPath } from './outputDirectory';
 import { analyzePeriodic, type PeriodicResult } from './periodic';
 import { readWav } from './readWav';
@@ -137,6 +140,7 @@ function evaluate(
     return checkExpectations(scenario, args.capture, report, {
         referenceCaptureId: args.referenceCapture ?? undefined,
         periodic: periodicResults(scenario, args.capture, wav),
+        automation: measureAutomation(wav, scenario, args.capture),
         playStartSeconds: context.playStartSeconds,
         nonNativeEngine: context.nonNativeEngine,
         referenceEvents: context.referenceEvents,
@@ -202,12 +206,15 @@ export function analyzeCaptureFile(args: ListenArgs, context: CaptureContext = {
         report.comparison = { ...comparison, referencePath: args.reference };
         images.set('difference-spectrogram.png', renderDifferencePng(capture, reference, comparison));
     }
-    const broken = nonFiniteResult(report);
+    const referenceNonFinite =
+        reference === null ? null : measureNonFinite(reference.channels, reference.length, reference.sampleRate);
+    const broken = [
+        nonFiniteResult(report),
+        referenceNonFinite === null ? null : nonFiniteReferenceResult(referenceNonFinite),
+    ];
     const referenceEvents = referenceEventsFor(scenario, args.capture, reference);
     const results = evaluate(args, scenario, report, capture, { ...context, referenceEvents });
-    if (broken !== null) {
-        results.push(broken);
-    }
+    results.push(...broken.filter((result) => result !== null));
     writeOutputs(out, report, results, images);
     return {
         report,

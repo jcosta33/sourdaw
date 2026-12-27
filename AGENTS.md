@@ -103,8 +103,9 @@ after a stop. Other lanes may validate concurrently only when admitted.
 ## Checks
 
 Run exact affected tests and format owned changes. Never guess broader scope for shared
-code. PR CI owns broad suites, lint, all TypeScript checks, builds, boundaries, barrel mocks
-and release inventory. Inspect those results, including boundaries on cross-module changes.
+code. Nightly owns the complete unit suite and coverage; PR CI owns lint, all TypeScript checks,
+builds, boundaries, barrel mocks and release inventory. Inspect those results, including
+boundaries on cross-module changes.
 Follow the [local checks](docs/06-testing.md#9-running-tests) and
 [generation rules](.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 Never hide failures with unsafe casts, suppressions, weakened tests or baseline edits.
@@ -131,8 +132,9 @@ Every changed head requires fresh CI and review.
 
 After ten `REQUEST_CHANGES` rounds, explain why and ask whether to continue or consolidate
 and supersede after replacement merges. The warning is advisory. Repair and confirmation
-remain available. For defects reaching `main`, identify what verification missed and add
-the regression lesson to each relevant domain guide.
+remain available. For defects reaching `main`, identify what verification missed and prevent recurrence with an
+executable test, boundary check or lint rule; update a skill only when a general rule is
+missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 
@@ -164,6 +166,14 @@ The tracker is public. Record durable decisions in `.agents/decisions/` and its 
 The native issue status is the workflow state: Todo is validated and claimable, In progress is
 claimed, In review is GitHub-advanced, and Backlog is not ready. The `status:*` labels are retired.
 Tracker-facing vocabulary is "epic", not "campaign".
+
+A session board is a user-level GitHub Project one orchestrator session uses as a view of its work.
+Membership defines session scope, not workflow truth or a claim. A session board may hold
+project-only drafts, issue-backed items and optional PR items; issues are backlog for future work,
+not mandatory task cards. Native Issue.status stays canonical through issue-status sync; a draft's
+Project Status is its only state. Run `pnpm session-board` from the protected primary for the board
+lifecycle; `issue:claim`, `issue:release` and `issue:handback` apply only to real issues.
+See [session boards](.agents/skills/delivery-orchestration/references/session-boards.md).
 
 ### Docs
 

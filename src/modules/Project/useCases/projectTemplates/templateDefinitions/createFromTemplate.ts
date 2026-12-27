@@ -10,6 +10,7 @@ import { ensureTrackStrips, stopPlayback } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
 import { setAutoSaveHandle } from '../../projectPersistence/helpers/autoSaveHandle';
+import { forgetPreviousProjectFolder } from '../../projectPersistence/helpers/forgetPreviousProjectFolder';
 import { markOutgoingProjectDirtyAfterAbort } from '../../projectPersistence/helpers/markOutgoingProjectDirtyAfterAbort';
 import { markProjectDurabilityPending } from '../../projectPersistence/helpers/markProjectDurabilityPending';
 import {
@@ -95,10 +96,33 @@ function restoreRetainedProjectOnAbort(transaction: ProjectLoadTransaction): voi
     }
 }
 
+/** A build can throw after its action committed, and that template is still the project the user keeps. */
+function didTemplateCommit(templateCommitted: boolean, error: unknown): boolean {
+    return templateCommitted || isAppActionCommittedError(error);
+}
+
+/**
+ * A superseded creation leaves the startup folder to the newer transition. That one owns it only if
+ * it commits; if it fails, the old folder stays bound, which #9060's startup rule covers.
+ */
+async function forgetFolderOfReplacedProject(
+    transaction: ProjectLoadTransaction,
+    templateCommitted: boolean
+): Promise<void> {
+    if (!templateCommitted || !transaction.isCurrent()) {
+        return;
+    }
+    await forgetPreviousProjectFolder(
+        projectStore.value?.projectId,
+        'New project opened, but this browser could not update its startup folder.'
+    );
+}
+
 async function executeTemplateBuildAndPersist(
     templateId: string,
     transaction: ProjectLoadTransaction,
-    replaced: ReplacedProject
+    replaced: ReplacedProject,
+    onTemplateCommitted: () => void
 ): Promise<boolean> {
     // Point of no return: the template owns the document now, so the
     // previous project's latched pedals can no longer be replayed. Above
@@ -124,6 +148,7 @@ async function executeTemplateBuildAndPersist(
         logger.info(`[createFromTemplate] superseded during the template action for "${templateId}"`);
         return false;
     }
+    onTemplateCommitted();
     // The template's project writes — tracks, selection, metadata — are now
     // committed by the action above. Publish workspace-ready ONLY now, never
     // during the async build (initProject deliberately leaves `initialized`
@@ -195,6 +220,7 @@ export async function createFromTemplate(
     let graphWasReset = false;
     let persistenceStopped = false;
     let authorityReplaced = false;
+    let templateCommitted = false;
     let replaced: ReplacedProject | null = null;
     let releaseRuntimeTransition: (() => void) | null = null;
     // A caller's withdrawal starts no transaction, so it never supersedes this
@@ -245,8 +271,12 @@ export async function createFromTemplate(
             return false;
         }
         replaced = reset;
-        const completed = await executeTemplateBuildAndPersist(templateId, transaction, replaced);
+        const completed = await executeTemplateBuildAndPersist(templateId, transaction, replaced, () => {
+            templateCommitted = true;
+        });
         releaseRuntimeTransition();
+        // After persistence, where New Project does it.
+        await forgetFolderOfReplacedProject(transaction, templateCommitted);
         return completed;
     } catch (error) {
         // Past the authority switch there is nothing to restore: the previous
@@ -269,6 +299,7 @@ export async function createFromTemplate(
         // commit is the project the user keeps, so its branch list has to
         // become durable and autosave has to protect it from here.
         await finalizeTemplatePersistence(templateId, replaced);
+        await forgetFolderOfReplacedProject(transaction, didTemplateCommit(templateCommitted, error));
         if (isAppActionCommittedError(error)) {
             logger.warn(`[createFromTemplate] Template "${templateId}" committed with recovery errors:`, error);
             return true;

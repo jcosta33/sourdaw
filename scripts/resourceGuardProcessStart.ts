@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+
 import type { ProcessRow, ProcessTreeHost, ProcessTreeState } from './resourceGuardProcessTree.ts';
 
 type StoredStartComparison = 'match' | 'mismatch' | 'unavailable';
@@ -107,19 +109,16 @@ function compareStoredStartResult(
     }
     const storedInstant = parseIsoInstantMicros(storedStartedAt);
     if (storedInstant !== undefined) {
-        if (currentStartedAt === undefined) {
-            return { state: 'unavailable' };
-        }
-        const currentInstant = parseIsoInstantMicros(currentStartedAt);
-        if (currentInstant === undefined) {
-            return { state: 'unavailable' };
-        }
-        if (storedInstant === currentInstant) {
+        const currentInstant = currentStartedAt === undefined ? undefined : parseIsoInstantMicros(currentStartedAt);
+        if (currentInstant !== undefined && currentInstant === storedInstant) {
             return { state: 'match' };
         }
         const inheritedStartedAt = host.processStartedAtInherited?.(pid);
         if (inheritedStartedAt === storedStartedAt) {
             return { state: 'match', inheritedStartedAt };
+        }
+        if (currentInstant === undefined) {
+            return { state: 'unavailable', inheritedStartedAt };
         }
         return { state: 'mismatch', inheritedStartedAt };
     }
@@ -254,4 +253,87 @@ export function rootTreeSignalAuthorized(
     }
     const rowComparison = compareStoredStartResult(host, pid, rootStoredStart, rootRowStartedAt);
     return rowComparison.state === 'match';
+}
+
+export function windowsProcessStartedAtArguments(pid: number): string[] {
+    return [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `$process = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"; if ($null -ne $process -and $null -ne $process.CreationDate) { $process.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture) }`,
+    ];
+}
+
+export function legacyWindowsProcessStartedAt(pid: number): string | undefined {
+    const result = spawnSync(
+        'powershell.exe',
+        [
+            '-NoProfile',
+            '-NonInteractive',
+            '-Command',
+            `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`,
+        ],
+        { encoding: 'utf8' }
+    );
+    return result.status === 0 ? result.stdout.trim() || undefined : undefined;
+}
+
+// The census row carries its CreationDate as an explicit-offset instant from
+// the same Get-CimInstance observation as its parent edge. A row without one
+// cannot bind authority through that edge.
+export function parseWindowsProcessCensus(stdout: string): ProcessRow[] | undefined {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(stdout) as unknown;
+    } catch {
+        return undefined;
+    }
+    const entries = Array.isArray(parsed) ? parsed : [parsed];
+    const rows: ProcessRow[] = [];
+    for (const entry of entries) {
+        const candidate = typeof entry === 'object' && entry !== null ? (entry as Record<string, unknown>) : undefined;
+        if (candidate === undefined) {
+            return undefined;
+        }
+        if (candidate.ProcessId === 0) {
+            continue;
+        }
+        const { ProcessId, ParentProcessId, WorkingSetSize, StartedAt } = candidate;
+        if (
+            typeof ProcessId !== 'number' ||
+            !Number.isSafeInteger(ProcessId) ||
+            ProcessId <= 0 ||
+            typeof ParentProcessId !== 'number' ||
+            !Number.isSafeInteger(ParentProcessId) ||
+            ParentProcessId < 0 ||
+            typeof WorkingSetSize !== 'number' ||
+            !Number.isSafeInteger(WorkingSetSize) ||
+            WorkingSetSize < 0 ||
+            typeof StartedAt !== 'string' ||
+            parseIsoInstantMicros(StartedAt) === undefined
+        ) {
+            return undefined;
+        }
+        rows.push({
+            pid: ProcessId,
+            parentPid: ParentProcessId,
+            processGroupId: ProcessId,
+            rssBytes: WorkingSetSize,
+            startedAt: StartedAt,
+            sessionOwned: false,
+            command: '',
+        });
+    }
+    return rows;
+}
+
+export function windowsProcessCensusArguments(): string[] {
+    const startedAt =
+        "@{Name='StartedAt';Expression={$_.CreationDate.ToUniversalTime().ToString('O',[System.Globalization.CultureInfo]::InvariantCulture)}}";
+    return [
+        '-NoProfile',
+        '-NonInteractive',
+        '-Command',
+        `Get-CimInstance Win32_Process -Filter "ProcessId <> 0" | Select-Object ProcessId,ParentProcessId,WorkingSetSize,${startedAt} | ConvertTo-Json -Compress`,
+    ];
 }

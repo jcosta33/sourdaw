@@ -17,5 +17,10 @@ export function bufferRecordedMidiPitchBend({ clipId, row }: BufferRecordedMidiP
         return;
     }
     captureRegisteredStateAtFirstRow({ buffer });
-    buffer.pitchBend.push(createMidiPitchBend(row.value, row.beat, row.channel, row.channelScoped === true));
+    buffer.pitchBend.push(
+        createMidiPitchBend(row.value, row.beat, row.channel, {
+            channelScoped: row.channelScoped === true,
+            noteStartOnly: row.noteStartOnly === true,
+        })
+    );
 }
