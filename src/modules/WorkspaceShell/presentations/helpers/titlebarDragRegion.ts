@@ -19,6 +19,8 @@ export const TITLEBAR_DRAG_REGION_SELECTOR =
  * What takes its clicks back from that region: the controls the platform
  * already knows are interactive, plus popup surfaces named by ARIA role. The
  * row hosts menus, listboxes and dialogs rendered inline whose rows and labels
- * are plain divs, and naming the surface covers everything inside it.
+ * are plain divs, and naming the surface covers everything inside it. A group of
+ * keys that can all turn unavailable takes its clicks back as one, marked
+ * `data-titlebar-no-drag`: a press on an unavailable key reaches the group.
  */
-export const TITLEBAR_NO_DRAG_SELECTOR = `${TITLEBAR_DRAG_REGION_SELECTOR} :is(a, button, input, label, select, textarea, [role='button'], [role='dialog'], [role='listbox'], [role='menu'], [tabindex])`;
+export const TITLEBAR_NO_DRAG_SELECTOR = `${TITLEBAR_DRAG_REGION_SELECTOR} :is(a, button, input, label, select, textarea, [role='button'], [role='dialog'], [role='listbox'], [role='menu'], [tabindex], [data-titlebar-no-drag])`;
