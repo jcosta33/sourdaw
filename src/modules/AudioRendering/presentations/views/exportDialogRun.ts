@@ -324,13 +324,14 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
     }
     const endBeat = run.startBeat + run.durationBeats;
     const clipName = `Render ${new Date(run.ts).toLocaleTimeString()}`;
-    const result = renderToClip({
+    const result = await renderToClip({
         targetTrackId: run.input.draft.renderTargetTrackId,
         startBeat: run.startBeat,
         endBeat,
         tailSeconds: run.tail,
         buffer,
         name: clipName,
+        shouldCommit: () => !endedCancelled(run),
     });
     if (!result) {
         throw new Error('Render to clip: failed to place clip on target track.');
