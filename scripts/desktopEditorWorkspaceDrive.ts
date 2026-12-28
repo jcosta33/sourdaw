@@ -307,10 +307,13 @@ async function transport(
 ): Promise<void> {
     await minimumSize(dialog, row);
     await pointerDrag(exactButton(dialog, 'Move Fermenter panel'), 3000, 3000);
+    // The tempo value field lives in the popover the BPM readout opens and closes.
+    await page.getByTestId('transport-tempo').click();
     assert.equal(
         Number(await page.getByRole('spinbutton', { name: 'Tempo BPM', exact: true }).getAttribute('aria-valuenow')),
         120
     );
+    await page.getByTestId('transport-tempo').click();
     const tracks = page.getByRole('grid', { name: 'Track list', exact: true });
     const selected = tracks.locator('[data-track-id][aria-selected="true"]');
     const trackId = await selected.getAttribute('data-track-id');

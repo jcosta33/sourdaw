@@ -1,7 +1,7 @@
 import { type Page } from '@playwright/test';
 
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -24,9 +24,10 @@ test.describe('Status bar', () => {
     });
 
     test('undo history opens empty and the status-bar toggle dismisses it', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
+        const toggle = page.getByRole('button', { name: /Toggle undo history panel$/ });
         const close = page.getByRole('button', { name: 'Close undo history', exact: true });
 
+        await open_audio_status(page);
         await expect(toggle).toHaveText('0 undos');
         await expect(close).toHaveCount(0);
 
@@ -34,23 +35,28 @@ test.describe('Status bar', () => {
         await expect(close).toBeVisible();
         await expect(page.getByText('No history yet', { exact: true })).toBeVisible();
 
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toHaveCount(0);
         await expect(page.getByText('No history yet', { exact: true })).toHaveCount(0);
     });
 
     test('adding a MIDI track shows Last action and lists it in undo history', async ({ page }) => {
-        const status = page.getByRole('contentinfo', { name: 'Application status' });
-        const toggle = page.getByRole('button', { name: 'Toggle undo history panel', exact: true });
+        const toggle = page.getByRole('button', { name: /Toggle undo history panel$/ });
         const lastAction = 'Add midi track "MIDI 1"';
 
+        const emptyCard = await open_audio_status(page);
         await expect(toggle).toHaveText('0 undos');
-        await expect(status.getByText(/^Last: /)).toHaveCount(0);
+        await expect(emptyCard.getByText(/^Last: /)).toHaveCount(0);
 
+        // The command palette shortcut is pressed from the workspace, not from inside the card.
+        await page.keyboard.press('Escape');
+        await expect(emptyCard).toHaveCount(0);
         await addMidiTrack(page);
 
+        const card = await open_audio_status(page);
         await expect(toggle).toHaveText('1 undo');
-        await expect(status.getByText(`Last: ${lastAction}`, { exact: true })).toBeVisible();
+        await expect(card.getByText(`Last: ${lastAction}`, { exact: true })).toBeVisible();
 
         await toggle.click();
         await expect(page.getByRole('button', { name: 'Close undo history', exact: true })).toBeVisible();
@@ -59,7 +65,7 @@ test.describe('Status bar', () => {
     });
 
     test('collaboration panel opens from the status bar and the toggle dismisses it', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle collaboration panel', exact: true });
+        const toggle = page.getByRole('button', { name: 'Just you here. Toggle collaboration panel', exact: true });
         const panel = page.getByRole('dialog', { name: 'Collaborate', exact: true });
 
         await expect(panel).toHaveCount(0);
