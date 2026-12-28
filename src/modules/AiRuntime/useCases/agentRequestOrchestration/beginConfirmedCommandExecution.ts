@@ -1,6 +1,10 @@
 import { isYeastProcessorActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
-import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import {
+    isYeastCommandScalarValue,
+    readYeastCommandGrounding,
+    readYeastDeviceControls,
+} from '#/modules/Project/useCases';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { describeAgentRunHardLimit } from '../../models/AgentResourceLimits';
@@ -209,7 +213,7 @@ function readMatchingYeastPair(
     if (!isRecord(payload) || !isRecord(approvedPayload) || !isRecord(argumentsValue)) {
         return null;
     }
-    const deviceId = payload.deviceId;
+    const deviceId: unknown = payload.deviceId;
     if (
         !matchesYeastId(deviceId, approvedPayload.deviceId, argumentsValue.deviceId) ||
         !matchesYeastId(payload.processorId, approvedPayload.processorId, argumentsValue.processorId)
@@ -308,6 +312,23 @@ function includesYeastAction(
     );
 }
 
+function isHumanizerScalarPairEffective(pair: YeastPair): boolean {
+    if (pair.action.type !== 'setYeastProcessorParam') {
+        return true;
+    }
+    const { processorId, paramId, value } = pair.action.payload;
+    const rack = readYeastCommandGrounding(pair.deviceId);
+    const matches = rack?.processors.filter((item) => item.snapshot.id === processorId) ?? [];
+    if (matches.length !== 1 || !matches[0]) {
+        return false;
+    }
+    const snapshot = matches[0].snapshot;
+    if (snapshot.type !== 'humanizer') {
+        return true;
+    }
+    return isYeastCommandScalarValue(snapshot.type, paramId, value, snapshot.params);
+}
+
 function readYeastPairFailure(
     action: ConfirmedAction | undefined,
     approvedAction: ConfirmedAction | undefined,
@@ -333,6 +354,9 @@ function readYeastPairFailure(
     const owner = readYeastDeviceControls(pair.deviceId);
     if (!owner || owner.trackFrozen) {
         return 'The approved Yeast rack is unavailable or frozen.';
+    }
+    if (!isHumanizerScalarPairEffective(pair)) {
+        return 'The approved Yeast scalar cannot take effect in the saved rack.';
     }
     return null;
 }

@@ -51,6 +51,25 @@ describe('Humanizer', () => {
         expect(first).toEqual(second);
     });
 
+    it('applies a manual sigma saved after the preset', () => {
+        const other = new Humanizer('test-human');
+        human.replaceParams({ preset: 1, timing_sigma_ms: 7 });
+        other.replaceParams({ timing_sigma_ms: 7, vel_sigma: 10 });
+        const input: MidiEvent[] = [
+            {
+                timeSamples: 1000,
+                trackId: 'track',
+                noteInstanceId: 'same',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ];
+        const first: MidiEvent[] = [];
+        const second: MidiEvent[] = [];
+        human.processMidi(input, first, transport);
+        other.processMidi(input, second, transport);
+        expect(first).toEqual(second);
+    });
+
     it('offsets note timing and velocity', () => {
         human.setParam('timing_sigma_ms', 10);
         human.setParam('vel_sigma', 10);

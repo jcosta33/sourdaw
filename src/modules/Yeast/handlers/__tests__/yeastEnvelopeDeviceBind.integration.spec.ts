@@ -560,6 +560,87 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         expect(readYeastRack(DEVICE_B)).toEqual(old);
     });
 
+    it('preserves exact Humanizer scalar absence through guarded preset-first Undo and Redo', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction(addProcessorAction({ deviceId, type: 'humanizer', name: 'Humanizer' }));
+        }
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'preset', value: 1 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastRack(DEVICE_A));
+        const beforeB = structuredClone(readYeastRack(DEVICE_B));
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'timing_sigma_ms',
+                        value: 7,
+                        expectedValuePresent: false,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'humanizer-safe', groupLabel: 'Humanizer' }
+        );
+        expect(result.status).toBe('committed');
+        const afterB = structuredClone(readYeastRack(DEVICE_B));
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+        await undo();
+        expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+        await redo();
+        expect(readYeastRack(DEVICE_B)).toEqual(afterB);
+        expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+    });
+
+    it('refuses a guarded Humanizer edit shadowed by a saved or preceding preset', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B, type: 'humanizer', name: 'Humanizer' }));
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'timing_sigma_ms', value: 5 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const before = structuredClone(readYeastRack(DEVICE_B));
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'preset',
+                        value: 1,
+                        expectedValuePresent: false,
+                    },
+                },
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'timing_sigma_ms',
+                        value: 7,
+                        expectedValuePresent: true,
+                        expectedValue: 5,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'humanizer-shadow', groupLabel: 'Humanizer' }
+        );
+        expect(result.status).not.toBe('committed');
+        expect(readYeastRack(DEVICE_B)).toEqual(before);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+    });
+
     it('refuses stale presence and value even when the requested scalar equals the live value', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);

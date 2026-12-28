@@ -562,7 +562,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     async function seedRealYeastPair(
-        processorType: 'arpeggiator' | 'chord' | 'transposer' = 'arpeggiator'
+        processorType: 'arpeggiator' | 'chord' | 'transposer' | 'humanizer' = 'arpeggiator'
     ): Promise<void> {
         registerSupportingServicePorts();
         registerHandlerMap(getYeastHandlers());
@@ -1407,14 +1407,46 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it.each([
-        { processorType: 'transposer', paramId: 'semitones', value: 1.25, expectedStatus: 'rejected' },
-        { processorType: 'transposer', paramId: 'semitones', value: 1, expectedStatus: 'grounded' },
-        { processorType: 'chord', paramId: 'strum_ms', value: 1.25, expectedStatus: 'grounded' },
+        {
+            processorType: 'transposer',
+            paramId: 'semitones',
+            value: 1.25,
+            expectedStatus: 'rejected',
+            presetFirst: false,
+        },
+        { processorType: 'transposer', paramId: 'semitones', value: 1, expectedStatus: 'grounded', presetFirst: false },
+        { processorType: 'chord', paramId: 'strum_ms', value: 1.25, expectedStatus: 'grounded', presetFirst: false },
+        {
+            processorType: 'humanizer',
+            paramId: 'timing_sigma_ms',
+            value: 7,
+            expectedStatus: 'rejected',
+            presetFirst: false,
+        },
+        {
+            processorType: 'humanizer',
+            paramId: 'timing_sigma_ms',
+            value: 7,
+            expectedStatus: 'grounded',
+            presetFirst: true,
+        },
     ] as const)(
         'checks structured scalar admission for $processorType.$paramId',
-        async ({ processorType, paramId, value, expectedStatus }) => {
+        async ({ processorType, paramId, value, expectedStatus, presetFirst }) => {
             projectStore.set(structuredClone(defaultProjectStoreState));
             await seedRealYeastPair(processorType);
+            if (processorType === 'humanizer') {
+                if (!presetFirst) {
+                    await executeAppAction({
+                        type: 'setYeastProcessorParam',
+                        payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 5 },
+                    });
+                }
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+                });
+            }
             flushAutomergeStorageWrites();
             clearUndoHistory();
             const context = getProjectContext();
@@ -1490,6 +1522,52 @@ describe('confirming stored proposals with retired runtime actions', () => {
             expect(savedValue).toBe(expectedStatus === 'grounded' ? value : undefined);
         }
     );
+
+    it('refuses a stored shadowed Humanizer scalar before reservations or writes', async () => {
+        await seedRealYeastPair('humanizer');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 5 },
+        });
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const action = {
+            type: 'setYeastProcessorParam',
+            payload: {
+                deviceId: 'device-b',
+                processorId: 'same-id',
+                paramId: 'timing_sigma_ms',
+                value: 7,
+                expectedValuePresent: true,
+                expectedValue: 5,
+            },
+        } as const;
+        setupCompiledProposal({ id: 'humanizer-stored-shadow', declaredActions: [action], compileWithOwner: true });
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        try {
+            const result = await confirmPendingChatActions({ confirmationId: 'humanizer-stored-shadow' });
+            expect(result).toEqual({
+                status: 'failed',
+                reason: 'The approved Yeast scalar cannot take effect in the saved rack.',
+            });
+            expect(reserve).not.toHaveBeenCalled();
+            expect(claim).not.toHaveBeenCalled();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
+        }
+    });
 
     it('refuses one structured Yeast item resolving the same processor ID in two racks', async () => {
         projectStore.set(structuredClone(defaultProjectStoreState));

@@ -1,5 +1,10 @@
-import { isProcessorScalarValue } from '../models/ProcessorScalarControls';
+import { isProcessorScalarValue, isProcessorScalarWriteEffective } from '../models/ProcessorScalarControls';
 
-export function isYeastScalarControlValue(type: string, id: string, value: number): boolean {
-    return isProcessorScalarValue(type, id, value);
+export function isYeastScalarControlValue(
+    type: string,
+    id: string,
+    value: number,
+    params?: Readonly<Record<string, number>>
+): boolean {
+    return isProcessorScalarValue(type, id, value) && isProcessorScalarWriteEffective(type, id, params);
 }

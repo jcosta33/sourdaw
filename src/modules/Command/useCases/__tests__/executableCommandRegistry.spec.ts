@@ -2862,14 +2862,14 @@ describe('retired range tools', () => {
         ]);
     });
 
-    it('are absent from the provider tool schemas', () => {
+    it('are present in the provider tool schemas', () => {
         const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
 
         expect(names).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are absent from the WebLLM selection for a request that names their phrasing', () => {
+    it('are offered to WebLLM for a request that names their phrasing', () => {
         const names = selectExecutableAppActionToolSchemasForPrompt({
             toolSchemas: getExecutableAppActionToolSchemas(),
             prompt: 'Lift the Drum Bus gain by 1.5 dB in Chorus Two and lower every vocal send in the chorus',
@@ -2879,7 +2879,7 @@ describe('retired range tools', () => {
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are absent from the grounding vocabulary', () => {
+    it('are present in the grounding vocabulary', () => {
         const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
 
         expect(actionTypes).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));

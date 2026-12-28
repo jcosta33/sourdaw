@@ -3,7 +3,7 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { isProcessorScalarValue } from '../models/ProcessorScalarControls';
+import { isProcessorScalarValue, isProcessorScalarWriteEffective } from '../models/ProcessorScalarControls';
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import {
@@ -136,22 +136,30 @@ function hasGuardedScalarIdentity(payload: ParamAction['payload']): boolean {
     );
 }
 
-function admitsGuardedScalar(
-    action: ParamAction,
-    processor: YeastProcessorInfo,
-    currentValue: number | undefined
-): boolean {
-    const { paramId, value, expectedValue, expectedValuePresent, deleteParameter } = action.payload;
-    if (expectedValuePresent === undefined && deleteParameter === undefined) {
-        return true;
-    }
-    if (!hasGuardedScalarIdentity(action.payload) || expectedValuePresent === undefined) {
+function hasValidPresenceGuard(payload: ParamAction['payload']): boolean {
+    const { expectedValuePresent, expectedValue, deleteParameter } = payload;
+    if (!hasGuardedScalarIdentity(payload) || expectedValuePresent === undefined) {
         return false;
     }
     if (expectedValuePresent !== (expectedValue !== undefined)) {
         return false;
     }
-    if (deleteParameter && (!expectedValuePresent || expectedValue === undefined)) {
+    return !deleteParameter || (expectedValuePresent && expectedValue !== undefined);
+}
+
+function admitsGuardedScalar(
+    action: ParamAction,
+    processor: YeastProcessorInfo,
+    currentValue: number | undefined
+): boolean {
+    const { paramId, value, expectedValuePresent, deleteParameter } = action.payload;
+    if (expectedValuePresent === undefined && deleteParameter === undefined) {
+        return true;
+    }
+    if (!hasValidPresenceGuard(action.payload)) {
+        return false;
+    }
+    if (!deleteParameter && !isProcessorScalarWriteEffective(processor.type, paramId, processor.params)) {
         return false;
     }
     if (!isProcessorScalarValue(processor.type, paramId, value)) {

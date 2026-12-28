@@ -214,3 +214,32 @@ export function isProcessorScalarValue(type: string, id: string, value: number):
     }
     return value >= control.min && value <= control.max;
 }
+
+/** Whether the saved insertion order lets a Humanizer write reach its worker value. */
+export function isProcessorScalarWriteEffective(
+    type: string,
+    id: string,
+    params: Readonly<Record<string, number>> = {}
+): boolean {
+    if (type !== 'humanizer') {
+        return true;
+    }
+    const controls = ['timing_sigma_ms', 'timing_mean_ms', 'vel_sigma'];
+    const keys = Object.keys(params);
+    const presetIndex = keys.indexOf('preset');
+    if (id === 'preset') {
+        if (presetIndex < 0) {
+            return true;
+        }
+        return !keys.slice(presetIndex + 1).some((key) => controls.includes(key));
+    }
+    if (!controls.includes(id) || presetIndex < 0) {
+        return true;
+    }
+    const preset = params.preset;
+    if (preset === undefined || !Number.isFinite(preset) || Math.round(preset) < 0 || Math.round(preset) > 4) {
+        return true;
+    }
+    const controlIndex = keys.indexOf(id);
+    return controlIndex < 0 || controlIndex > presetIndex;
+}

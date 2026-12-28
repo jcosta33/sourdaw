@@ -1,9 +1,3 @@
-import {
-    type isYeastCommandScalarValue,
-    type parseYeastCommandArpPattern,
-    type readYeastCommandGrounding,
-    type readYeastDeviceControls,
-} from '#/modules/Project/useCases';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 
 import { type ProjectContext } from '../../models/ProjectContext';
@@ -39,6 +33,15 @@ export const deviceActionNames = [
 
 export type DeviceCallName = (typeof deviceActionNames)[number];
 
+type YeastSnapshot = Extract<RuntimeAction, { type: 'removeYeastProcessor' }>['payload']['expectedProcessor'];
+type YeastSteps = Extract<RuntimeAction, { type: 'setYeastArpPattern' }>['payload']['steps'];
+type YeastGrounding = {
+    deviceId: string;
+    trackId: string;
+    trackFrozen: boolean;
+    processors: readonly { snapshot: YeastSnapshot; arpSteps: YeastSteps | null }[];
+};
+
 type DeviceStrategyInput = {
     call: ToolCallResult;
     context: ProjectContext;
@@ -52,13 +55,19 @@ type DeviceStrategyInput = {
             type: Extract<RuntimeAction, { type: 'addYeastProcessor' }>['payload']['type'];
             name: string;
         }[];
-        processors: readonly ({ id: string; bypassed: boolean } & Partial<
-            Pick<NonNullable<ReturnType<typeof readYeastDeviceControls>>['processors'][number], 'type' | 'parameters'>
-        >)[];
-        grounding?: NonNullable<ReturnType<typeof readYeastCommandGrounding>>;
+        processors: readonly ({ id: string; bypassed: boolean } & Partial<{
+            type: YeastSnapshot['type'];
+            parameters: readonly { id: string; value: number; valuePresent: boolean }[];
+        }>)[];
+        grounding?: YeastGrounding;
     }[];
-    parseYeastArpPattern?: typeof parseYeastCommandArpPattern;
-    isYeastScalarValue?: typeof isYeastCommandScalarValue;
+    parseYeastArpPattern?: (value: unknown) => YeastSteps | null;
+    isYeastScalarValue?: (
+        type: string,
+        id: string,
+        value: number,
+        params?: Readonly<Record<string, number>>
+    ) => boolean;
     mintYeastProcessorId?: () => string;
 };
 
@@ -134,25 +143,72 @@ function isYeastScalarArguments(args: Record<string, unknown>): args is YeastSca
     );
 }
 
+function isMatchingHumanizerPreimage(
+    type: YeastSnapshot['type'] | undefined,
+    matches: readonly { snapshot: YeastSnapshot }[]
+): boolean {
+    if (type !== 'humanizer') {
+        return true;
+    }
+    return matches.length === 1 && matches[0]?.snapshot.type === type;
+}
+
+function validScalarValues(input: {
+    type: YeastSnapshot['type'];
+    args: YeastScalarArguments;
+    control: { value: number; valuePresent: boolean };
+    saved: YeastSnapshot | undefined;
+    validate: NonNullable<DeviceStrategyInput['isYeastScalarValue']>;
+}): boolean {
+    const { type, args, control, saved, validate } = input;
+    if (!validate(type, args.paramId, args.value, saved?.params)) {
+        return false;
+    }
+    return !control.valuePresent || validate(type, args.paramId, control.value);
+}
+
+function readUniqueScalar(rack: NonNullable<DeviceStrategyInput['yeastRacks']>[number], args: YeastScalarArguments) {
+    const matches = rack.processors.filter((processor) => processor.id === args.processorId);
+    const processor = matches[0];
+    const controls = processor?.parameters?.filter((control) => control.id === args.paramId) ?? [];
+    const control = controls[0];
+    if (matches.length !== 1 || !processor?.type || controls.length !== 1 || !control) {
+        return null;
+    }
+    return { processor, type: processor.type, control };
+}
+
+function isDeviceParameterArguments(
+    args: Record<string, unknown>
+): args is Record<string, unknown> & { deviceId: string; paramId: string; value: number } {
+    return (
+        hasExactKeys(args, ['deviceId', 'paramId', 'value']) &&
+        typeof args.deviceId === 'string' &&
+        typeof args.paramId === 'string' &&
+        isFiniteNumber(args.value)
+    );
+}
+
 function readValidScalarControl(
     rack: NonNullable<DeviceStrategyInput['yeastRacks']>[number],
     args: YeastScalarArguments,
     isYeastScalarValue: NonNullable<DeviceStrategyInput['isYeastScalarValue']>
 ) {
-    const matches = rack.processors.filter((processor) => processor.id === args.processorId);
-    const processor = matches[0];
-    const controls = processor?.parameters?.filter((control) => control.id === args.paramId) ?? [];
-    const control = controls[0];
-    if (
-        matches.length !== 1 ||
-        !processor?.type ||
-        controls.length !== 1 ||
-        !control ||
-        !isYeastScalarValue(processor.type, args.paramId, args.value) ||
-        (control.valuePresent && !isYeastScalarValue(processor.type, args.paramId, control.value))
-    ) {
+    const resolved = readUniqueScalar(rack, args);
+    if (!resolved) {
         return null;
     }
+    const { processor, type, control } = resolved;
+    const grounding = readMatchingGrounding(rack);
+    const groundedProcessors = grounding?.processors.filter((item) => item.snapshot.id === args.processorId) ?? [];
+    const saved = groundedProcessors[0]?.snapshot;
+    if (!isMatchingHumanizerPreimage(type, groundedProcessors)) {
+        return null;
+    }
+    if (!validScalarValues({ type, args, control, saved, validate: isYeastScalarValue })) {
+        return null;
+    }
+
     return { processor, control };
 }
 
@@ -223,12 +279,7 @@ const deviceStrategyDefinitions = [
         name: 'setDeviceParameter',
         transform: ({ call, context, index }) => {
             const args = call.arguments;
-            if (
-                !hasExactKeys(args, ['deviceId', 'paramId', 'value']) ||
-                typeof args.deviceId !== 'string' ||
-                typeof args.paramId !== 'string' ||
-                !isFiniteNumber(args.value)
-            ) {
+            if (!isDeviceParameterArguments(args)) {
                 return rejection(index, call.name, 'Expected an available device parameter and finite value');
             }
             const target = findDeviceTarget(context, args.deviceId);
@@ -243,12 +294,14 @@ const deviceStrategyDefinitions = [
                     `Device ${target.device.type} declares no parameter "${args.paramId}"; its parameters are: ${declaredIds.join(', ') || 'none'}`
                 );
             }
-            if (
-                !target ||
-                target.track.frozen === true ||
-                !parameter ||
-                !isValidParameterValue(parameter, args.value)
-            ) {
+            if (!target || !parameter) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected a descriptor-backed parameter value within project bounds'
+                );
+            }
+            if (target.track.frozen === true || !isValidParameterValue(parameter, args.value)) {
                 return rejection(
                     index,
                     call.name,

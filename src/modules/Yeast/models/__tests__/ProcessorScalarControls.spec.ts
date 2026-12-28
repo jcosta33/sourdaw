@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { isProcessorScalarValue } from '../ProcessorScalarControls';
+import { isProcessorScalarValue, isProcessorScalarWriteEffective } from '../ProcessorScalarControls';
 
 describe('worker scalar domains', () => {
     it.each([
@@ -31,6 +31,21 @@ describe('worker scalar domains', () => {
     ])('rejects a fractional worker-rounded value for %s.%s', (type, id) => {
         expect(isProcessorScalarValue(type, id, 1.25)).toBe(false);
         expect(isProcessorScalarValue(type, id, 1)).toBe(true);
+    });
+
+    it('respects the saved ordering of Humanizer presets and scalar overrides', () => {
+        expect(isProcessorScalarWriteEffective('humanizer', 'timing_sigma_ms', { timing_sigma_ms: 5, preset: 1 })).toBe(
+            false
+        );
+        expect(isProcessorScalarWriteEffective('humanizer', 'timing_sigma_ms', { preset: 1 })).toBe(true);
+        expect(isProcessorScalarWriteEffective('humanizer', 'timing_sigma_ms', { preset: 1, timing_sigma_ms: 5 })).toBe(
+            true
+        );
+        expect(isProcessorScalarWriteEffective('humanizer', 'preset', { preset: 1, timing_sigma_ms: 5 })).toBe(false);
+        expect(isProcessorScalarWriteEffective('humanizer', 'preset', { timing_sigma_ms: 5, preset: 1 })).toBe(true);
+        expect(
+            isProcessorScalarWriteEffective('humanizer', 'timing_sigma_ms', { timing_sigma_ms: 5, preset: 99 })
+        ).toBe(true);
     });
 
     it('keeps continuously applied values legal regardless of panel gesture step', () => {

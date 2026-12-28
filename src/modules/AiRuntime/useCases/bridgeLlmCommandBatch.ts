@@ -321,7 +321,9 @@ function readGroundedYeastRacks(groundedCalls: readonly ToolCallResult[]) {
         }
         const needsGrounding = groundedCalls.some(
             (call) =>
-                (call.name === 'removeYeastProcessor' || call.name === 'setYeastArpPattern') &&
+                (call.name === 'removeYeastProcessor' ||
+                    call.name === 'setYeastArpPattern' ||
+                    call.name === 'setYeastProcessorParam') &&
                 call.arguments.deviceId === deviceId
         );
         let grounding;

@@ -6,7 +6,7 @@ type Rack = { deviceId: string; processors: readonly { snapshot: Snapshot; arpSt
 type Provider = {
     read(deviceId: string): Rack | null;
     parsePattern(value: unknown): Steps | null;
-    validateScalar(type: string, id: string, value: number): boolean;
+    validateScalar(type: string, id: string, value: number, params?: Readonly<Record<string, number>>): boolean;
 };
 let provider: Provider | null = null;
 
@@ -29,7 +29,7 @@ export const yeastGroundingPort = {
     parsePattern(value: unknown): Steps | null {
         return registered().parsePattern(value);
     },
-    validateScalar(type: string, id: string, value: number): boolean {
-        return registered().validateScalar(type, id, value);
+    validateScalar(type: string, id: string, value: number, params?: Readonly<Record<string, number>>): boolean {
+        return registered().validateScalar(type, id, value, params);
     },
 };
