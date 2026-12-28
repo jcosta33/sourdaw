@@ -7,7 +7,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { dbToGain, METER_FLOOR_DB } from '#/utils/audioLevelLaw';
 
 import { type MasterDisplaySource, type MasterSpectrum } from './masterDisplaySource';
-import { createMasterDisplayStand } from './masterDisplayStand';
+import { createMasterDisplayStand, type MasterDisplayStand } from './masterDisplayStand';
 import { createMasterMixGate } from './masterMixGate';
 import { createMasterSpectrumRun } from './masterSpectrumRun';
 
@@ -45,6 +45,14 @@ function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
         logger.error(new Error('Master spectrum read failed', { cause: error }));
         return null;
     }
+}
+
+function redrawDisplay(stand: MasterDisplayStand, isHidden: boolean): void {
+    if (isHidden) {
+        stand.markStale();
+        return;
+    }
+    stand.redraw();
 }
 
 export function createMasterDisplayFrames(effects: MasterDisplayEffects): MasterDisplayFrames {
@@ -136,12 +144,6 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             }
             drawSpectrum(frameTime, isSounding);
         },
-        redraw: (isHidden = false) => {
-            if (isHidden) {
-                stand.markStale();
-                return;
-            }
-            stand.redraw();
-        },
+        redraw: (isHidden = false) => redrawDisplay(stand, isHidden),
     };
 }

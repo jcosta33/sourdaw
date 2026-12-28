@@ -11,7 +11,8 @@ class FakeWindow {
     readonly isVisible = (): boolean => this.visible;
 
     on(event: 'show' | 'hide' | 'minimize' | 'restore', listener: () => void): this {
-        this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
+        const listeners = this.listeners.get(event) ?? [];
+        this.listeners.set(event, [...listeners, listener]);
         return this;
     }
 

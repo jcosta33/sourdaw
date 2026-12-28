@@ -22,24 +22,26 @@ export function observeDesktopWindowVisibility(): () => void {
     const controls = desktopWindowControls();
     let active = true;
     let sawTransition = false;
-    const report = (hidden: boolean): void => {
+    function report(hidden: boolean): void {
         if (active) {
             setDesktopWindowHidden(hidden);
         }
-    };
-    const reportTransition = (hidden: boolean): void => {
+    }
+    function reportTransition(hidden: boolean): void {
         sawTransition = true;
         report(hidden);
-    };
+    }
     const unlisten = controls.listenHidden(reportTransition);
     void controls.isHidden().then(
         (hidden) => {
             if (!sawTransition) {
                 report(hidden);
             }
+            return undefined;
         },
         (error: unknown) => {
             logger.warn('Could not read whether the desktop window is hidden:', error);
+            return undefined;
         }
     );
 

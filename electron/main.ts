@@ -104,9 +104,9 @@ import { systemTimers } from './timers.js';
 import { createUtilityScanSupervisor } from './utilityScanSupervisor.js';
 import { registerVoiceDictation } from './voiceDictation.js';
 import { getWindowChromeOptions } from './windowChrome.js';
-import { reportWindowVisibility } from './windowVisibility.js';
 import { createWindowCloseCoordinator } from './windowCloseCoordinator.js';
 import { askToSaveBeforeClose } from './windowCloseDialog.js';
+import { reportWindowVisibility } from './windowVisibility.js';
 
 import type { ScanSupervisor } from './scan.js';
 import type { BrowserWindowConstructorOptions, WebContents } from 'electron';
