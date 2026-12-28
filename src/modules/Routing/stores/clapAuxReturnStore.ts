@@ -300,6 +300,9 @@ function readSlotBusOwners(
 
 export function readClapAuxReturnBusOwnership(document: RouteDocument, expected: ClapAuxReturn): string[] | null {
     const conflicts = getConflicts(document, 'clapAuxReturn');
+    if (conflicts && !Object.values(conflicts).some((slot) => isRecord(slot) && isRecord(slot.routesByBusId))) {
+        return null;
+    }
     const slots = conflicts ? Object.entries(conflicts) : [[null, document.clapAuxReturn] as const];
     const storage = { backend: getBackend(document), heads: getHeads(document) };
     const owners: string[] = [];

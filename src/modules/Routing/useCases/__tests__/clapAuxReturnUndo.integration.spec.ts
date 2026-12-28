@@ -268,6 +268,27 @@ describe('CLAP auxiliary return history', () => {
         expect(receipt.saved).toHaveBeenCalledOnce();
     });
 
+    it('refuses rolling removal of concurrent legacy slots without erasing either owner', () => {
+        const shared = currentRouteDocument();
+        const first = change(clone(shared, { actor: firstActor }), (draft) => {
+            draft.clapAuxReturn = { route };
+        });
+        const other = change(clone(shared, { actor: secondActor }), (draft) => {
+            draft.clapAuxReturn = { route: second };
+        });
+        hydratePeer(merge(first, other));
+        const before = currentRouteDocument();
+        const alternatives = getConflicts(before, 'clapAuxReturn');
+        expect(Object.values(alternatives ?? {})).toHaveLength(2);
+        expect(readPersistedClapAuxReturn()).toEqual([route, second]);
+        const { remove } = stubRollingRemoval();
+
+        expect(prepareRollingProjectRemoval()).toEqual({ reason: expect.any(String) });
+        expect(remove).not.toHaveBeenCalled();
+        expect(currentRouteDocument()).toBe(before);
+        expect(getConflicts(currentRouteDocument(), 'clapAuxReturn')).toEqual(alternatives);
+    });
+
     it('requires Stop if removal would promote a suppressed saved Bus', async () => {
         const shared = currentRouteDocument();
         const competing = { ...second, portId: route.portId };
