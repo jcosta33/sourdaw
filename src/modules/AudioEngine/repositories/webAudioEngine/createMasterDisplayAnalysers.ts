@@ -6,13 +6,13 @@ import { createNativeMasterPcmRing, type NativeMasterPcmRing } from '../engineTr
 import { createSpectrumAnalyser } from './createSpectrumAnalyser';
 
 type MasterDisplayEngine = Readonly<{
-    context: AudioContext;
+    context: BaseAudioContext;
     masterAnalyser: AudioNode;
     isAudioAvailable: () => boolean;
 }>;
 
 export type MasterDisplayAnalysers = Readonly<{
-    context: AudioContext;
+    context: BaseAudioContext;
     mono: AnalyserNode;
     spectrum: AnalyserNode;
     left: AnalyserNode;
@@ -24,7 +24,7 @@ export type MasterDisplayAnalysers = Readonly<{
 const MASTER_ANALYSER_FFT_SIZE = 256;
 const MASTER_ANALYSER_SMOOTHING = 0.8;
 
-function createTimeDomainAnalyser(context: AudioContext): AnalyserNode {
+function createTimeDomainAnalyser(context: BaseAudioContext): AnalyserNode {
     const analyser = context.createAnalyser();
     analyser.fftSize = MASTER_ANALYSER_FFT_SIZE;
     analyser.smoothingTimeConstant = MASTER_ANALYSER_SMOOTHING;

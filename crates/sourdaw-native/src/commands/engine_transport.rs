@@ -659,7 +659,8 @@ pub async fn engine_master_pcm_chunk(
         return Ok(Vec::new());
     }
 
-    let cap = usize::from(max_frames.clamp(1, MAX_MASTER_PCM_FRAMES));
+    let cap = usize::try_from(max_frames.clamp(1, MAX_MASTER_PCM_FRAMES))
+        .map_err(|error| format!("Invalid master PCM max_frames: {error}"))?;
     let mut left = vec![0.0f32; cap];
     let mut right = vec![0.0f32; cap];
 
