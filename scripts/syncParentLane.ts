@@ -14,7 +14,6 @@ import {
 } from './laneStackForkMarkers.ts';
 import { fail, PR_STATE } from './prContract.ts';
 import { isAncestorCommit, parsePublishWorktrees, resolveAuthorLane, trustedPublishRuntime } from './publishLane.ts';
-import { bindSyncParentLauncher } from './syncParentLauncherBinding.ts';
 import { runSharedConfigWrite, sharedConfigWriteEnv } from './sharedGitConfig.ts';
 import {
     assertStackAcyclic,
@@ -53,6 +52,7 @@ import {
     parseRecoverFailureArg,
     type SyncFailurePortHooks,
 } from './syncParentFailureManifest.ts';
+import { bindSyncParentLauncher } from './syncParentLauncherBinding.ts';
 
 export { checkedNativeParentCompletion, nativeParentInspectionInvocation } from './laneStackForkMarkers.ts';
 export { parseHistoricalStackObservation } from './stackedLanes.ts';

@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 
 import { assertTrustedExecutingBlob, githubAuthorizationGitEnv, originMainBlob } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
+
 import type { TrustedPublishRuntime } from './publishLane.ts';
 
 export type SyncParentLauncherBindingIo = {
