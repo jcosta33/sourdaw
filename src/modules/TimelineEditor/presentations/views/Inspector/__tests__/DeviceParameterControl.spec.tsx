@@ -837,10 +837,22 @@ describe('DeviceParameterControl', () => {
         expect(screen.getByText('0.500')).toHaveClass('text-value');
     });
 
-    it('should call addAutomationLane when automation button is clicked without active lane', () => {
+    it('should dispatch addAutomationLane action when automation button is clicked without active lane', () => {
         render(<DeviceParameterControl param={mockParam} device={mockDevice} trackId="track-1" />);
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                    laneId: expect.stringMatching(/^auto-/),
+                },
+            },
+            expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+        );
     });
 
     it('should batch a missing built-in base value when automating from the parameter header', () => {
@@ -919,7 +931,18 @@ describe('DeviceParameterControl', () => {
         fireEvent.click(screen.getByLabelText(/Automate Gain/i));
 
         expect(mockRemoveAutomationLane).not.toHaveBeenCalled();
-        expect(mockAddAutomationLane).toHaveBeenCalledWith('track-1', 'device-1:gain', 'Gain');
+        expect(mockAddAutomationLane).not.toHaveBeenCalled();
+        expect(mockExecuteUserAppAction).toHaveBeenCalledExactlyOnceWith(
+            {
+                type: 'addAutomationLane',
+                payload: expect.objectContaining({
+                    trackId: 'track-1',
+                    parameterId: 'device-1:gain',
+                    parameterName: 'Gain',
+                }),
+            },
+            expect.anything()
+        );
     });
 
     it('creates Inspector menu automation with the stable id of a legacy-named built-in', async () => {

@@ -14,13 +14,17 @@ export type AiTaskStatus = 'idle' | 'processing' | 'success' | 'error';
  * carries the committed clip's identity — that is the only handle the result
  * card needs to audition or re-select the material. `clipId`/`trackId` are
  * optional because tasks created before the identity existed record only the
- * counts, and their cards must not render actions they cannot honour.
+ * counts, and their cards must not render actions they cannot honour. Built-in
+ * fallback runs record the chosen pattern so history can tell them apart from
+ * model output; model runs leave both fields unset.
  */
 export type AiMidiGenerationTaskData = {
     noteCount: number;
     warning?: string;
     clipId?: string;
     trackId?: string;
+    fallbackPatternId?: string;
+    fallbackPatternName?: string;
 };
 
 export type AiTaskResult = {

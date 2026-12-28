@@ -7,7 +7,6 @@ import {
     RefreshCw,
     Loader2,
     AlertCircle,
-    CheckCircle2,
     Info,
     Plug,
     Monitor,
@@ -40,6 +39,34 @@ const PluginPathsHeading = (): ReactElement => (
         </DawEyebrowLabel>
     </div>
 );
+
+function PluginScanSummary({ state }: { state: typeof defaultPluginScanState }): ReactElement {
+    const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
+    return (
+        <>
+            <Stack gap={1}>
+                <DawReadoutRow
+                    label={state.scanComplete === false ? 'Plugins Found (partial)' : 'Plugins Found'}
+                    value={state.scannedPlugins.length}
+                    className="gap-2"
+                />
+                <DawReadoutRow
+                    label="Last Scan"
+                    value={lastScanLabel}
+                    className="gap-2"
+                    valueClassName="truncate text-right"
+                />
+            </Stack>
+
+            {state.scanComplete === false && !state.isScanning ? (
+                <Row align="start" gap={1} className="text-[10px] text-muted-foreground">
+                    <Info className="size-3 shrink-0 mt-px" aria-hidden="true" />
+                    <span>The scan did not reach every plugin. Select Scan Now to try again.</span>
+                </Row>
+            ) : null}
+        </>
+    );
+}
 
 export const PluginScanSettings = (): ReactElement | null => {
     const state = useStore(pluginScanStore, defaultPluginScanState);
@@ -119,8 +146,6 @@ export const PluginScanSettings = (): ReactElement | null => {
     const handleRetryQuarantined = () => {
         void startPluginScan({ retryQuarantined: true });
     };
-
-    const lastScanLabel = state.lastScanTime ? new Date(state.lastScanTime).toLocaleString() : 'Never';
 
     return (
         <Stack as="section" gap={1.5}>
@@ -234,15 +259,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                     <div className="flex-1" />
                 </Row>
 
-                <Stack gap={1}>
-                    <DawReadoutRow label="Plugins Found" value={state.scannedPlugins.length} className="gap-2" />
-                    <DawReadoutRow
-                        label="Last Scan"
-                        value={lastScanLabel}
-                        className="gap-2"
-                        valueClassName="truncate text-right"
-                    />
-                </Stack>
+                <PluginScanSummary state={state} />
 
                 {state.errors.length > 0 ? (
                     <Stack gap={1} className="rounded-md border border-edge-sheet bg-destructive/5 p-2">
@@ -307,13 +324,6 @@ export const PluginScanSettings = (): ReactElement | null => {
                             </span>
                         ))}
                     </Stack>
-                ) : null}
-
-                {state.scannedPlugins.length > 0 && state.errors.length === 0 && !state.isScanning ? (
-                    <DawMicroBadge tone="success" className="w-fit">
-                        <CheckCircle2 className="size-3" aria-hidden="true" />
-                        <span>All plugins scanned successfully</span>
-                    </DawMicroBadge>
                 ) : null}
 
                 {/*
