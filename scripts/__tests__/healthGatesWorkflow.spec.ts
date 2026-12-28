@@ -3540,7 +3540,13 @@ print('fixture passed')
                 );
             }
 
-            for (const name of ['Set up pnpm', 'Set up Node', 'Install dependencies', 'Lint']) {
+            const downstreamTimeouts = new Map<string, number>([
+                ['Set up pnpm', 5],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ]);
+            for (const [name, expectedTimeout] of downstreamTimeouts) {
                 const index = steps.findIndex((step) => step.name === name);
                 if (index < 0) {
                     throw new Error(`validation.yml lint must define ${name}`);
@@ -3549,9 +3555,17 @@ print('fixture passed')
                     throw new Error(`validation.yml lint ${name} must run after Report checkout observation`);
                 }
                 const downstream = steps[index];
-                if (downstream !== undefined && downstream.if !== undefined) {
+                if (downstream === undefined) {
+                    throw new Error(`validation.yml lint must define ${name}`);
+                }
+                if (downstream.if !== undefined) {
                     throw new Error(
                         `validation.yml lint ${name} must keep the default success() condition after the retry`
+                    );
+                }
+                if (downstream['timeout-minutes'] !== expectedTimeout) {
+                    throw new Error(
+                        `validation.yml lint ${name} must keep timeout-minutes: ${String(expectedTimeout)}`
                     );
                 }
             }
@@ -3869,17 +3883,49 @@ print('fixture passed')
                 );
             }
 
-            const changedStepSum = mutateLintSteps((steps) => {
+            const changedLintCap = mutateLintSteps((steps) => {
                 lintStepNamed(steps, 'Lint')['timeout-minutes'] = 21;
             });
-            expect(() => assertLintValidationCheckoutBounds(changedStepSum)).toThrow(
+            expect(() => assertLintValidationCheckoutBounds(changedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const widenedLintCap = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 30;
+            });
+            expect(() => assertLintValidationCheckoutBounds(widenedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const addedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 1 });
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedStepTimeout)).toThrow(
                 'must be 1 + 10 + 10 + 1 + 5 + 3 + 5 + 20 = 55'
             );
 
-            const oversizedStepSum = mutateLintSteps((steps) => {
-                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 30;
+            const addedOversizedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 10 });
             });
-            expect(() => assertLintValidationCheckoutBounds(oversizedStepSum)).toThrow('exceeds the job timeout');
+            expect(() => assertLintValidationCheckoutBounds(addedOversizedStepTimeout)).toThrow(
+                'exceeds the job timeout'
+            );
+        });
+
+        it('rejects a changed timeout cap on each downstream Lint budget step', () => {
+            for (const [name, timeout] of new Map<string, number>([
+                ['Set up pnpm', 5],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ])) {
+                const changed = mutateLintSteps((steps) => {
+                    lintStepNamed(steps, name)['timeout-minutes'] = timeout - 1;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changed), name).toThrow(
+                    `validation.yml lint ${name} must keep timeout-minutes: ${String(timeout)}`
+                );
+            }
         });
     });
 });
