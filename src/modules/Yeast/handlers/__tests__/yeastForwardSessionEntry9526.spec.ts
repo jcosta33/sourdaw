@@ -359,7 +359,7 @@ describe('reorderYeastProcessor validateSessionEntry (#9526)', () => {
         const redo = described.redoAction;
         const wrongOrder: ReorderAction = {
             type: 'reorderYeastProcessor',
-            payload: { ...inverse.payload, expectedOrder: ['flt-1', 'arp-1'] },
+            payload: { ...inverse.payload, expectedOrder: ['arp-1', 'flt-1'] },
         };
         const wrongIndex: ReorderAction = { type: 'reorderYeastProcessor', payload: { ...redo.payload, toIndex: 1 } };
         const crossId: ReorderAction = {
@@ -467,7 +467,7 @@ describe('setYeastProcessorBypass validateSessionEntry (#9526)', () => {
         const redo = described.redoAction;
         const wrongExp: BypassAction = {
             type: 'setYeastProcessorBypass',
-            payload: { ...inverse.payload, expectedBypassed: false },
+            payload: { ...inverse.payload, expectedBypassed: true },
         };
         const wrongRedoVal: BypassAction = {
             type: 'setYeastProcessorBypass',
