@@ -150,9 +150,10 @@ function makeGraph(sampleRate = 48_000) {
         },
         createConstantSource: () => {
             const targets: number[][] = [];
+            const offset = Object.assign(makeParam(), { setTargetAtTime: (...args: number[]) => targets.push(args) });
             const node = {
                 ...makeNode(),
-                offset: { ...makeParam(), setTargetAtTime: (...args: number[]) => targets.push(args) },
+                offset,
                 targets,
                 start: () => {},
                 stop: () => {},
@@ -177,7 +178,7 @@ function makeGraph(sampleRate = 48_000) {
             return node;
         },
     } as unknown as AudioContext;
-    const strip = { gainNode: { connect: () => {} }, deviceNodes: [] };
+    const strip = { gainNode: ctx.createGain(), deviceNodes: [] };
     return { ctx, filters, oscillators, bufferSources, panners, constants, strip };
 }
 

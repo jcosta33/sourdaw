@@ -13,6 +13,7 @@ import {
     type RealtimeMidiEvent,
     type RealtimeMidiInput,
 } from '../../../repositories/webMidi/realtimeMidiProcessorState';
+import { type bufferRecordedMidiCC } from '../../recordedControllerTake/bufferRecordedMidiCC';
 
 const mpe_enabled = vi.hoisted(() => ({ value: false }));
 const get_track_strip = vi.hoisted(() => vi.fn());
@@ -1626,7 +1627,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     const PITCH = 60;
 
     let recorded: RecordedNote[];
-    let recordedCC: Parameters<HandleWebMidiNoteOffDependencies['bufferRecordedMidiCC']>[0][];
+    let recordedCC: Parameters<typeof bufferRecordedMidiCC>[0][];
     let noteOff: (channel: number, note: number, velocity?: number, timeStamp?: { audioTime: number }) => Promise<void>;
     let pitchBend: (channel: number, lsb: number, msb: number, timeStamp?: { audioTime: number }) => void;
     let controlChange: (channel: number, cc: number, value: number, timeStamp?: { audioTime: number }) => void;
@@ -1656,7 +1657,9 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
             appendRecordedMidiNote: ({ note }: { note: RecordedNote }) => {
                 recorded.push(note);
             },
-            bufferRecordedMidiCC: (input) => recordedCC.push(input),
+            bufferRecordedMidiCC: (input: Parameters<typeof bufferRecordedMidiCC>[0]) => {
+                recordedCC.push(input);
+            },
             getMidiLearnState: () => null,
             applyMidiMappings: () => {},
             getSynthParamsForTrack: () => ({ detune: 0, release: 0.3 }),
