@@ -1,6 +1,6 @@
 import { type FocusEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 
 type ChordRowFocusInput = {
     /** The element that holds the row: its controls and its lane. */

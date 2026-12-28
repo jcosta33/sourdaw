@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 
 import { AlertCircle } from 'lucide-react';
 
-import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../hooks/useTracks';

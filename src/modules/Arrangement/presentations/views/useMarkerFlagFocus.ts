@@ -1,7 +1,7 @@
 import { type RefObject } from 'react';
 
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
-import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
 
 import { type Marker } from '../../models/Marker';
 import { setScrollX } from '../../stores/timelineViewStore';

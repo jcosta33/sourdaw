@@ -5,12 +5,12 @@
 
 import { type ReactElement, type RefObject, useEffect, useRef } from 'react';
 
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { useStore } from '#/infra/store/useStore';
 import { useStoreSelector } from '#/infra/store/useStoreSelector';
 import { automationStore } from '#/modules/Automation/stores';
 import { preferencesStore } from '#/modules/Preferences/stores';
 import { keepFocusOnPress } from '#/utils/UI/keepFocusOnPress';
-import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
 
 import { timelineEditingStore } from '../../stores/timelineEditingStore';
 import { getTimelineTrackHeightScale } from '../../stores/timelineTrackHeightPreference';

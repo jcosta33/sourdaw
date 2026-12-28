@@ -1,7 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, type RefObject, useState } from 'react';
 
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { focusWithoutTabStop } from '#/utils/UI/focusWithoutTabStop';
-import { useItemFocusRecovery } from '#/utils/UI/useItemFocusRecovery';
 
 import { type ArrangementSection } from '../../models/Marker';
 import { isTimelineSpanInView } from '../../useCases/isTimelineSpanInView';

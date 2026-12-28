@@ -1,8 +1,7 @@
 import { type ReactElement, type SyntheticEvent, useEffect, useRef, useState } from 'react';
 
 import { DawCompactInput } from '#/components/daw/DawCompactInput';
-
-import { isFocusStillOn } from '#/utils/UI/useItemFocusRecovery';
+import { isFocusStillOn } from '#/components/useItemFocusRecovery';
 
 type RulerMarkerNameFieldProps = {
     name: string;
