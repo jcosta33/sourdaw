@@ -462,6 +462,17 @@ const computeEqDrag = (
     return { band, freq, gain };
 };
 
+function beginGestureToken(
+    onGestureStart: (() => number) | undefined,
+    isGestureCurrent: ((token: number) => boolean) | undefined
+): number | undefined {
+    const token = onGestureStart?.() ?? 0;
+    if (token < 0 || (isGestureCurrent && !isGestureCurrent(token))) {
+        return undefined;
+    }
+    return token;
+}
+
 export const EQCurve = ({
     lowGain,
     lowFreq,
@@ -566,8 +577,8 @@ export const EQCurve = ({
         if (!band) {
             return;
         }
-        const token = onGestureStart?.() ?? 0;
-        if (token < 0 || (isGestureCurrent && !isGestureCurrent(token))) {
+        const token = beginGestureToken(onGestureStart, isGestureCurrent);
+        if (token === undefined) {
             return;
         }
         gestureRef.current = {

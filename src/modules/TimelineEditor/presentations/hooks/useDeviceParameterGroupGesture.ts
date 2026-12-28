@@ -21,11 +21,11 @@ import { executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
 import { createDeviceAutomationTargetId } from '#/utils/automationDeviceTarget';
-import { notifyUser } from '#/utils/Notification/notifyUser';
 import { type AppAction } from '#/utils/handlerContract';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type DeviceParameterView as DeviceParameter } from '../../models/PluginDescriptorViewTypes';
-import { type Device } from '../../models/TrackViewTypes';
+import { type Device, type Track } from '../../models/TrackViewTypes';
 
 type GroupGestureParameter = {
     paramId: string;
@@ -58,25 +58,50 @@ function previewKeyFor(trackId: string, deviceId: string, paramId: string): stri
     return JSON.stringify([captureProjectRootIdentity(), trackId, deviceId, paramId]);
 }
 
+function uniqueDeviceOwner(tracks: readonly Track[], deviceId: string): Track | undefined {
+    const owners = tracks.filter((track) => track.devices.some((candidate) => candidate.id === deviceId));
+    return owners.length === 1 ? owners[0] : undefined;
+}
+
+function ownsGestureDeviceLayout(tracks: readonly Track[], owner: Track, gesture: ParameterGroupGesture): boolean {
+    if (owner.id !== gesture.trackId) {
+        return false;
+    }
+    if (tracks.filter((track) => track.id === owner.id).length !== 1) {
+        return false;
+    }
+    if (owner.devices.length !== gesture.deviceIds.length) {
+        return false;
+    }
+    return owner.devices.every((candidate, index) => candidate.id === gesture.deviceIds[index]);
+}
+
+function uniqueGestureDevice(owner: Track, deviceId: string): Device | undefined {
+    const matches = owner.devices.filter((candidate) => candidate.id === deviceId);
+    return matches.length === 1 ? matches[0] : undefined;
+}
+
+function hasUnchangedStartingValues(device: Device, gesture: ParameterGroupGesture): boolean {
+    return gesture.parameters.every((entry) => {
+        const valuePresent = Object.hasOwn(device.parameterValues, entry.paramId);
+        if (valuePresent !== entry.valuePresent) {
+            return false;
+        }
+        return !entry.valuePresent || device.parameterValues[entry.paramId] === entry.value;
+    });
+}
+
 /** The device as the gesture started with it, while the gesture is still its owner. */
 function readGestureDevice(gesture: ParameterGroupGesture, requireStartingValue: boolean) {
     if (!gesture.authority.isCurrent() || captureProjectRootIdentity() !== gesture.rootIdentity) {
         return undefined;
     }
     const tracks = trackStore.value?.tracks ?? [];
-    const owners = tracks.filter((track) => track.devices.some((candidate) => candidate.id === gesture.deviceId));
-    const owner = owners.length === 1 ? owners[0] : undefined;
-    if (
-        !owner ||
-        owner.id !== gesture.trackId ||
-        tracks.filter((track) => track.id === owner.id).length !== 1 ||
-        owner.devices.length !== gesture.deviceIds.length ||
-        owner.devices.some((candidate, index) => candidate.id !== gesture.deviceIds[index])
-    ) {
+    const owner = uniqueDeviceOwner(tracks, gesture.deviceId);
+    if (!owner || !ownsGestureDeviceLayout(tracks, owner, gesture)) {
         return undefined;
     }
-    const matches = owner.devices.filter((candidate) => candidate.id === gesture.deviceId);
-    const device = matches.length === 1 ? matches[0] : undefined;
+    const device = uniqueGestureDevice(owner, gesture.deviceId);
     if (!device || device.type !== gesture.deviceType) {
         return undefined;
     }
@@ -84,14 +109,8 @@ function readGestureDevice(gesture: ParameterGroupGesture, requireStartingValue:
         if (owner.frozen !== gesture.frozen) {
             return undefined;
         }
-        for (const entry of gesture.parameters) {
-            const valuePresent = Object.hasOwn(device.parameterValues, entry.paramId);
-            if (
-                valuePresent !== entry.valuePresent ||
-                (entry.valuePresent && device.parameterValues[entry.paramId] !== entry.value)
-            ) {
-                return undefined;
-            }
+        if (!hasUnchangedStartingValues(device, gesture)) {
+            return undefined;
         }
     }
     return device;
@@ -447,21 +466,21 @@ export function useDeviceParameterGroupGesture({
             };
         },
         () =>
-            JSON.stringify(
-                params.map((param) => {
+            params
+                .map((param) => {
                     const preview = readDeviceParameterPreview(previewKeyFor(trackId, device.id, param.id));
-                    return preview?.isCurrent() ? preview.value : null;
+                    return preview?.isCurrent() ? String(preview.value) : '';
                 })
-            )
+                .join(',')
     );
-    const previewValues = JSON.parse(previewSnapshot) as ReadonlyArray<number | null>;
+    const previewValues = previewSnapshot.split(',');
     const previews: Record<string, number> = {};
-    params.forEach((param, index) => {
+    for (const [index, param] of params.entries()) {
         const previewValue = previewValues[index];
-        if (previewValue !== null && previewValue !== undefined) {
-            previews[param.id] = previewValue;
+        if (previewValue !== undefined && previewValue !== '') {
+            previews[param.id] = Number(previewValue);
         }
-    });
+    }
     const context: GroupGestureContext = {
         device,
         trackId,
