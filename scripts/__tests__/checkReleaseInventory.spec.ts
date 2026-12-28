@@ -3693,6 +3693,30 @@ describe('release inventory', () => {
             knead.dutyCycle.amortisedFloorMs = 0.02;
             write(alteredDutyFloor);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const forgedDutyMean = valid();
+            const forgedKnead = member(forgedDutyMean, 'knead');
+            if (forgedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(forgedKnead.dutyCycle, {
+                tickCostMs: 1,
+                idleCostMs: 1,
+                amortisedMeanMs: 0,
+                tickFloorMs: 0,
+                idleFloorMs: 0,
+                amortisedFloorMs: 0,
+            });
+            Object.assign(forgedDutyMean.referenceProject, { audioUpperBoundMs: 0, audioWorstQuantumUpperMs: 0 });
+            write(forgedDutyMean);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty mean');
+            const invalidModeFloor = valid();
+            const floorKnead = member(invalidModeFloor, 'knead');
+            if (floorKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            floorKnead.dutyCycle.tickFloorMs = floorKnead.dutyCycle.tickCostMs + 1;
+            write(invalidModeFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {

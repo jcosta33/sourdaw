@@ -78,6 +78,32 @@ function nonnegative(value: unknown, label: string): number {
     return number;
 }
 
+function validateDutyMean(
+    row: RecordValue,
+    id: string,
+    period: number,
+    tick: number,
+    idle: number,
+    mean: number
+): void {
+    const count = finite(row.sampleCount, `${id} sample count`);
+    if (!Number.isSafeInteger(count) || count < 1 || count * Number.EPSILON >= 0.5) {
+        throw new Error(`Whole-engine reference row ${id} has invalid population`);
+    }
+    const tickCount = Math.max(1, Math.round(count / period));
+    const idleCount = count - tickCount;
+    if (idleCount === 0 && idle !== 0) {
+        throw new Error(`Whole-engine reference row ${id} has invalid idle cost`);
+    }
+    const expected = (tick * tickCount + idle * idleCount) / count;
+    // Both sorted and partitioned means use naive summation over at most count values.
+    const gamma = (count * Number.EPSILON) / (1 - count * Number.EPSILON);
+    const tolerance = (2 * gamma + 4 * Number.EPSILON) * Math.max(tick, idle);
+    if (Math.abs(mean - expected) > tolerance) {
+        throw new Error(`Whole-engine reference row ${id} has invalid duty mean`);
+    }
+}
+
 function rowCost(row: RecordValue, id: string): Cost {
     const stats = record(row.stats, `${id} statistics`);
     const median = nonnegative(stats.median, `${id} median`);
@@ -105,9 +131,15 @@ function rowCost(row: RecordValue, id: string): Cost {
     const upper = nonnegative(duty.amortisedMeanMs, `${id} amortised cost`);
     const tick = nonnegative(duty.tickCostMs, `${id} tick cost`);
     const idle = nonnegative(duty.idleCostMs, `${id} idle cost`);
-    if (dutyFloor !== idleFloor + (tickFloor - idleFloor) / recipe.periodQuanta || dutyFloor > upper) {
+    if (
+        tickFloor > tick ||
+        idleFloor > idle ||
+        dutyFloor !== idleFloor + (tickFloor - idleFloor) / recipe.periodQuanta ||
+        dutyFloor > upper
+    ) {
         throw new Error(`Whole-engine reference row ${id} has invalid duty floor`);
     }
+    validateDutyMean(row, id, recipe.periodQuanta, tick, idle, upper);
     return { median, floor: dutyFloor, upper, spike: tick - idle, measurable, spread };
 }
 
