@@ -9,7 +9,7 @@ import {
 } from '../claimTrackerIssue.ts';
 import { assertTrustedExecutingBlob } from '../githubAppIdentity.ts';
 import { bindPublishLauncher, type PublishLauncherBindingIo } from '../publishLane.ts';
-import { bindSyncParentLauncher, type SyncParentLauncherBindingIo } from '../syncParentLane.ts';
+import { bindSyncParentLauncher, type SyncParentLauncherBindingIo } from '../syncParentLauncherBinding.ts';
 
 const runtime = {
     primaryRoot: '/protected/primary',
