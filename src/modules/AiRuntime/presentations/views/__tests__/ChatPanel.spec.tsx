@@ -8,6 +8,8 @@ import {
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
 
+import * as crdtUseCases from '#/modules/CrdtDocument/useCases';
+
 import { type ChatMessage } from '../../../models/Chat';
 import { MISSING_EXACT_CHECKPOINT_RECOVERY_REASON } from '../../../models/GetPendingEffectRecoveryPolicy';
 import { digestCommandBatchContent } from '../../../useCases/digestCommandBatchContent';
@@ -605,6 +607,87 @@ describe('ChatPanel', () => {
 
         fireEvent.click(screen.getByRole('button', { name: 'Cancel pending actions' }));
         expect(cancelPendingChatActions).toHaveBeenCalledWith({ confirmationId: 'confirm-1' });
+    });
+
+    it('refreshes the pending approval after CRDT changes without a card-store update', () => {
+        const docId = 'chat-approval-revision-test';
+        crdtUseCases.createCrdtDoc(docId);
+        usePendingChatState({
+            messages: [
+                {
+                    id: 'revision-card',
+                    role: 'assistant',
+                    content: 'Proposed',
+                    timestamp: 1,
+                    isCommandAction: true,
+                    pendingActionConfirmationId: 'revision-confirmation',
+                    pendingActionConfirmationStatus: 'proposed',
+                },
+            ],
+            isGenerating: false,
+            chatMode: 'prompt',
+            enableReasoning: false,
+        });
+        let canConfirm = true;
+        metricApprovalMock.mockImplementation(() => ({
+            canConfirm,
+            metricGoals: { status: 'not-required', reason: null, criteria: [] },
+            rePreview: { available: !canConfirm },
+            skip: { available: false },
+        }));
+        const rendered = render(<ChatPanel />);
+        expect(screen.getByRole('button', { name: 'Confirm pending actions' })).toBeEnabled();
+        const cardState = pendingActionConfirmationStore.value;
+        act(() => {
+            crdtUseCases.mutateCrdtDoc({
+                id: docId,
+                changeFn: (doc: { saved?: boolean }) => {
+                    doc.saved = true;
+                },
+            });
+        });
+        expect(screen.getByRole('button', { name: 'Confirm pending actions' })).toBeEnabled();
+        expect(pendingActionConfirmationStore.value).toBe(cardState);
+        canConfirm = false;
+        act(() => {
+            crdtUseCases.mutateCrdtDoc({
+                id: docId,
+                changeFn: (doc: { edited?: boolean }) => {
+                    doc.edited = true;
+                },
+            });
+        });
+        expect(screen.getByRole('button', { name: 'Confirm pending actions' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Re-preview pending actions' })).toBeEnabled();
+        expect(pendingActionConfirmationStore.value).toBe(cardState);
+        rendered.unmount();
+        crdtUseCases.removeCrdtDoc(docId);
+    });
+
+    it('does not subscribe to revisions for historical or non-proposal messages', () => {
+        const subscribe = vi.spyOn(crdtUseCases, 'subscribeToCrdtChanges');
+        usePendingChatState({
+            messages: [
+                {
+                    id: 'historical-card',
+                    role: 'assistant',
+                    content: 'Done',
+                    timestamp: 1,
+                    isCommandAction: true,
+                    pendingActionConfirmationId: 'old-confirmation',
+                    pendingActionConfirmationStatus: 'executed',
+                },
+                { id: 'plain-card', role: 'assistant', content: 'Hello', timestamp: 2 },
+            ],
+            isGenerating: false,
+            chatMode: 'prompt',
+            enableReasoning: false,
+        });
+        const rendered = render(<ChatPanel />);
+        expect(screen.queryByRole('button', { name: 'Confirm pending actions' })).not.toBeInTheDocument();
+        expect(subscribe).not.toHaveBeenCalled();
+        rendered.unmount();
+        subscribe.mockRestore();
     });
 
     describe('measured comparison on a proposal card', () => {
