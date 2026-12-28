@@ -109,8 +109,8 @@ export function readCheckoutDiff(
         checkout,
         firstParent,
         diff: git(root, ['diff', '--name-status', '-z', '--find-renames', ...revisions, '--']),
-        // Mode and type changes still leave `--name-status` at M and are visible only in the
-        // summary. The planner accepts regular create-mode lines for added records and
+        // Mode changes still leave `--name-status` at M; type changes report T; both are visible
+        // in the summary. The planner accepts regular create-mode lines for added records and
         // delete/rename/copy lines represented by change records; any unrepresented line forces full.
         diffSummary: normalizeDiffSummary(
             git(root, ['diff', '--summary', '--no-ext-diff', '--find-renames', ...revisions, '--'])
