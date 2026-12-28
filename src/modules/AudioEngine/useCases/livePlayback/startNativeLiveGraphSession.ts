@@ -97,6 +97,8 @@ import { type NativeGraphTransport } from '../../repositories/nativeGraph/native
 import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nativeTimelineMaterialLeases';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
+import { getTrackStrip } from '../engineAccess/getTrackStrip';
+
 import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
@@ -306,6 +308,84 @@ function notifySilentHostedPlugins(input: {
     notifyUser(message, 'warning');
 }
 
+function notifyPartialHostedBusProcessing(input: {
+    commands: readonly AudioGraphCommand[];
+    stripTracks: readonly Track[];
+    attachedInstanceIds: ReadonlySet<string>;
+    programme: LiveGraphProgramme;
+}): void {
+    const routes = input.commands.filter(
+        (command) => command.kind === 'set-track-output' && command.target.kind === 'bus'
+    );
+    const carried = nativeLiveGraphSession.carriedStripIds;
+    const lines: string[] = [];
+    for (const bus of input.commands) {
+        if (bus.kind !== 'create-bus-strip') continue;
+        const busTrack = input.stripTracks.find((track) => track.id === bus.busId);
+        if (!busTrack || !getTrackStrip(bus.busId)) continue;
+        const chain = nativeLiveGraphSession.nativeChainByStripId.get(bus.busId);
+        if (!chain) continue;
+        const plugins = bus.devices.filter(
+            (device) =>
+                isHostedPluginDevice(device) &&
+                !device.bypassed &&
+                device.externalInstanceId !== undefined &&
+                input.attachedInstanceIds.has(device.externalInstanceId) &&
+                chain.includes(device.id)
+        );
+        if (plugins.length === 0) continue;
+        const feeders = routes.filter((route) => route.target.kind === 'bus' && route.target.busId === bus.busId);
+        const hasNativeFeed = feeders.some((route) => {
+            if (!carried.has(route.trackId)) return false;
+            const track = input.commands.find(
+                (command) => command.kind === 'create-track-strip' && command.trackId === route.trackId
+            );
+            return (
+                track?.kind === 'create-track-strip' &&
+                !track.state.muted &&
+                !track.state.soloGated &&
+                track.state.gain > 0 &&
+                track.state.vcaMultiplier > 0 &&
+                input.programme.playbacksByStripId
+                    .get(route.trackId)
+                    ?.some((playback) => playback.durationSeconds > 0 && playback.gain > 0) === true
+            );
+        });
+        if (!hasNativeFeed) continue;
+        for (const route of feeders) {
+            if (carried.has(route.trackId)) continue;
+            const source = input.stripTracks.find((track) => track.id === route.trackId);
+            const strip = getTrackStrip(route.trackId);
+            if (
+                !source ||
+                !strip ||
+                strip.outputId !== bus.busId ||
+                strip.muted ||
+                strip.soloGated ||
+                strip.directOutputMuted ||
+                strip.nativeCarried
+            )
+                continue;
+            if (
+                !input.programme.playbacksByStripId
+                    .get(route.trackId)
+                    ?.some((playback) => playback.durationSeconds > 0 && playback.gain > 0)
+            )
+                continue;
+            for (const plugin of plugins) {
+                lines.push(
+                    `Web source "${source.name}" reaches "${busTrack.name}" without processing by "${plugin.name}".`
+                );
+            }
+        }
+    }
+    if (lines.length === 0) return;
+    const message = lines.join('\n');
+    if (nativeLiveGraphSession.lastPartialHostedBusNotice === message) return;
+    nativeLiveGraphSession.lastPartialHostedBusNotice = message;
+    notifyUser(message, 'warning');
+}
+
 /**
  * Record which strips this batch carries, and say which plugins that silences.
  *
@@ -323,6 +403,7 @@ function claimCarriersOf(input: {
     inputMonitoredTrackIds: ReadonlySet<string>;
 }): void {
     claimCarriedStrips(carriedStripIds(input.commands), input.commands);
+    notifyPartialHostedBusProcessing(input);
     notifySilentHostedPlugins({
         stripTracks: input.stripTracks,
         carriers: projectStripCarriers({
