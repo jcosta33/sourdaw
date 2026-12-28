@@ -177,11 +177,17 @@ class ProjectSnapshotSupersededError extends Error {
     }
 }
 
-function ensureSaveAudioBuffersDurable(
+type SaveAudioDurabilityResult = Awaited<ReturnType<typeof ensureCachedAudioBuffersDurable>>;
+
+async function ensureSaveAudioBuffersDurable(
     ids: readonly string[],
     scope?: Parameters<typeof ensureCachedAudioBuffersDurable>[1]
-) {
-    return ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+): Promise<SaveAudioDurabilityResult> {
+    const result = await ensureCachedAudioBuffersDurable(ids, scope, { preferWorkerRead: true });
+    if (result.status === 'superseded') {
+        throw new ProjectSnapshotSupersededError();
+    }
+    return result;
 }
 
 let latestSave: Promise<boolean> | undefined;

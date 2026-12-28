@@ -88,11 +88,11 @@ Apache-2.0 GraphModel Roll operation.
 
 See [TensorFlow.js-NOTICE.txt](./TensorFlow.js-NOTICE.txt),
 [Magenta.js-NOTICE.txt](./Magenta.js-NOTICE.txt), [Apache-2.0.txt](./Apache-2.0.txt), and
-[seedrandom-MIT.txt](./seedrandom-MIT.txt). These runtime notices do not grant or characterize the
-separately downloaded DDSP checkpoint artifacts. The checkpoint license remains unverified.
-Sourdaw does not bundle or redistribute those artifacts; the user's browser downloads the exact
-pinned bytes directly from Magenta only after an explicit download action and verifies them before
-publication or use.
+[seedrandom-MIT.txt](./seedrandom-MIT.txt). These runtime notices do not grant or characterize DDSP
+checkpoint weights. The checkpoint license remains unverified. Sourdaw
+does not bundle or redistribute those weights. DDSP checkpoint downloads are withheld from release
+behind the closed `MODEL_RELEASE_ADMISSION.ddsp` product gate: the app offers no checkpoint download.
+Offering downloads again requires a new admission decision backed by a verified checkpoint weight license.
 
 ## WebLLM SDK notices
 

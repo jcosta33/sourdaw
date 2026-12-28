@@ -200,6 +200,43 @@ describe('executeAppActionBatch', () => {
         productionBriefAdmissionPort.setGuard(() => ({ allowsCurrent: () => true }));
     });
 
+    it('passes each member its runtime authority to execution and abort preparation', async () => {
+        configureAutomergeStoragePort({
+            getDoc: () => ({}),
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => changeFn({}),
+        });
+        const authorities = ['one', 'two'].map((deviceId) => ({
+            trackId: 'track',
+            deviceId,
+            paramId: 'gain',
+            owner: Symbol(deviceId),
+            isCurrent: () => true,
+        }));
+        const execute = vi.fn((_action: SetEditingToolAction, _context?: HandlerValidationContext) => undefined);
+        const prepareAbort = vi.fn((_action: SetEditingToolAction, _context?: HandlerValidationContext) => () => {});
+        const handler = createHandler<SetEditingToolAction>({ execute });
+        handler.prepareAbort = prepareAbort;
+        registerHandlerMap({ setEditingTool: handler });
+        const resolve = vi.fn((action: AppAction) =>
+            action.type === 'setEditingTool' && action.payload.tool === 'select' ? authorities[0] : authorities[1]
+        );
+
+        const actions: AppAction[] = [
+            { type: 'setEditingTool', payload: { tool: 'select' } },
+            { type: 'setEditingTool', payload: { tool: 'marquee' } },
+        ];
+        await executeAppActionBatch(actions, { deviceParameterRuntimeAuthority: resolve });
+
+        expect(resolve).toHaveBeenCalledTimes(2);
+        for (const [index, authority] of authorities.entries()) {
+            expect(prepareAbort.mock.calls[index]?.[1]).toMatchObject({ actions, actionIndex: index });
+            expect(prepareAbort.mock.calls[index]?.[1]?.deviceParameterRuntimeAuthority).toBe(authority);
+            expect(execute.mock.calls[index]?.[1]?.deviceParameterRuntimeAuthority).toBe(authority);
+        }
+    });
+
     it('commits every action as one project document mutation', async () => {
         const document: Record<string, unknown> = {
             editingTool: { tool: 'select' },

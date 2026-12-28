@@ -17,7 +17,12 @@ import { AppActionBatchApprovalError, AppActionBatchCancelledError, createExecut
 import { type BatchDescribedActions } from './describedActions';
 import { recoverAttemptedBatchEffects } from './recovery';
 
-import type { AppAction, ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
+import type {
+    AppAction,
+    ExecuteOptions,
+    HandlerExecutionResult,
+    HandlerValidationContext,
+} from '#/utils/handlerContract';
 import type { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
 import type {
     AutomergeStorageTransactionScope,
@@ -57,9 +62,10 @@ async function executePreparedActionHandler(input: {
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
     replayContext: ReturnType<typeof recordedHistoryExecutionContext>;
+    deviceParameterRuntimeAuthority: HandlerValidationContext['deviceParameterRuntimeAuthority'];
 }): Promise<HandlerExecutionResult | void> {
-    return input.scope(() =>
-        input.prepared.handler.execute(input.prepared.action, {
+    return input.scope(() => {
+        const context = {
             ...input.replayContext,
             actions: input.preparedActions.map((candidate) => candidate.action),
             actionIndex: input.actionIndex,
@@ -68,8 +74,15 @@ async function executePreparedActionHandler(input: {
             signal: input.options?.signal,
             onDeferredEffectAttempt: input.options?.onDeferredEffectAttempt,
             workOwner: input.options?.workOwner,
-        })
-    );
+        };
+        if (input.deviceParameterRuntimeAuthority) {
+            return input.prepared.handler.execute(input.prepared.action, {
+                ...context,
+                deviceParameterRuntimeAuthority: input.deviceParameterRuntimeAuthority,
+            });
+        }
+        return input.prepared.handler.execute(input.prepared.action, context);
+    });
 }
 
 function applyPreparedHandlerResult(input: {
@@ -95,6 +108,24 @@ function applyPreparedHandlerResult(input: {
     prepared.postCommitEffect = result.postCommitEffect ?? null;
 }
 
+function prepareBatchAbort(
+    prepared: PreparedBatchAction,
+    authority: HandlerValidationContext['deviceParameterRuntimeAuthority'],
+    preparedActions: readonly PreparedBatchAction[],
+    actionIndex: number
+) {
+    if (authority) {
+        return (
+            prepared.handler.prepareAbort?.(prepared.action, {
+                actions: preparedActions.map((candidate) => candidate.action),
+                actionIndex,
+                deviceParameterRuntimeAuthority: authority,
+            }) ?? null
+        );
+    }
+    return prepared.handler.prepareAbort?.(prepared.action) ?? null;
+}
+
 async function executePreparedBatch(input: {
     preparedActions: readonly PreparedBatchAction[];
     describedActions: BatchDescribedActions;
@@ -113,7 +144,13 @@ async function executePreparedBatch(input: {
                 continue;
             }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
-            prepared.afterAbort = prepared.handler.prepareAbort?.(prepared.action) ?? null;
+            const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
+            prepared.afterAbort = prepareBatchAbort(
+                prepared,
+                deviceParameterRuntimeAuthority,
+                input.preparedActions,
+                actionIndex
+            );
             input.attemptedActions.push(prepared);
             input.describedActions.markAttempted(prepared.describedAction);
             const result = await executePreparedActionHandler({
@@ -124,6 +161,7 @@ async function executePreparedBatch(input: {
                 options: input.options,
                 undoEntryIds: input.undoEntryIds,
                 replayContext,
+                deviceParameterRuntimeAuthority,
             });
             applyPreparedHandlerResult({ prepared, result, attemptedActions: input.attemptedActions });
             executedActions.push(prepared);

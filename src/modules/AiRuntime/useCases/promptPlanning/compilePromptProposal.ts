@@ -175,7 +175,13 @@ function compileOrdinaryCommandList(
             return call;
         }
         const argumentsWithoutReferences = Object.fromEntries(
-            Object.entries(call.arguments).filter(([key]) => key !== 'compiledCallIds' && key !== 'refines')
+            Object.entries(call.arguments).filter(
+                ([key]) =>
+                    key !== 'compiledCallIds' &&
+                    key !== 'refines' &&
+                    key !== 'removePendingCreations' &&
+                    key !== 'requiresConfirmation'
+            )
         );
         return { ...call, arguments: argumentsWithoutReferences };
     });
