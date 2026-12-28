@@ -1,5 +1,5 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
 
 import {
     CC_ALL_NOTES_OFF,
@@ -19,6 +19,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { isRegisteredParameterController } from '../../services/registeredParameterState';
 import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveRegisteredStateRows';
 
+import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
 import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
 import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
@@ -252,21 +253,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                         noteData.slide = value;
                         // Reach the instrument voice through the one expression
                         // surface the scheduled path also uses (audit MD-2).
-                        applyNoteExpression({
-                            trackId: noteData.instrumentTrackId,
-                            note: noteData.note,
-                            channel: noteData.channel,
-                            expression: {
-                                pitchBend: noteData.pitchBend,
-                                pressure: noteData.pressure,
-                                slide: noteData.slide,
-                            },
-                            // Expression now shares the note events' serial
-                            // tail (audit MD-3), so it can be voiced a turn or
-                            // more after it arrived. Addressing its own arrival
-                            // frame keeps it landing where it was performed.
-                            sampleFrame: resolveInputDispatchFrame({ eventTime }),
-                        });
+                        applyHeldNoteExpression(noteData, resolveInputDispatchFrame({ eventTime }));
                     }
                 }
                 return;
