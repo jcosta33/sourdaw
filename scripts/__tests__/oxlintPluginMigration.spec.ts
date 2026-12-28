@@ -449,6 +449,16 @@ describe('production Oxlint public-plugin migration', () => {
         expect(readFileSync('eslint-suppressions.json')).toEqual(budget);
     }, 180_000);
 
+    it('reports canonical import order on the Oxlint-only JavaScript route', () => {
+        const input =
+            "import { join } from 'node:path';\nimport {readFileSync} from 'node:fs';\n\nexport {join,readFileSync};\n";
+        const rejected = runProductionLint(input, 'scripts/example.js');
+        expect(rejected.status, rejected.output).toBe(1);
+        expect(rejected.output).toContain('import-x-js(order)');
+        expect(rejected.output).toContain('lint: oxlint-plugins failed');
+        expect(rejected.output).not.toContain('lint: eslint started');
+    }, 180_000);
+
     it('runs stock Prettier through the public plugin API with identical formatting and stable second fixes', () => {
         withStockLintAlternatives('export const value={count:1}', (probe) => {
             const rejected = probe.oxlint({ subject: 'format', fix: false });
@@ -730,6 +740,21 @@ describe('production Oxlint public-plugin migration', () => {
         (rule, invalid) => {
             const filename = 'scripts/example.ts';
             const rejected = runProductionLint(invalid, filename);
+            expect(rejected.status, rejected.output).toBe(1);
+            expect(rejected.output).toContain(`eslint(${rule})`);
+            expect(rejected.output).toContain('lint: oxlint-plugins failed');
+            expect(rejected.output).not.toContain('lint: eslint started');
+        },
+        180_000
+    );
+
+    it.each([
+        ['preserve-caught-error', "try { JSON.parse('bad'); } catch (error) { throw new Error(String(error)); }\n"],
+        ['no-useless-computed-key', "export const value = { ['key']: 1 };\n"],
+    ])(
+        'fails the actual production Oxlint-only JavaScript route on %s',
+        (rule, invalid) => {
+            const rejected = runProductionLint(invalid, 'scripts/example.js');
             expect(rejected.status, rejected.output).toBe(1);
             expect(rejected.output).toContain(`eslint(${rule})`);
             expect(rejected.output).toContain('lint: oxlint-plugins failed');
@@ -1029,7 +1054,31 @@ describe('production Oxlint public-plugin migration', () => {
         180_000
     );
 
-    it.each(['scripts/example.mjs', 'scripts/example.cjs', 'src/app/example.mts', 'src/app/example.cts'])(
+    it('keeps Prettier diagnostics and fixes on the ESLint-covered tooling .mjs target', async () => {
+        const root = createLintWorkspace();
+        try {
+            const input = 'export const value=1';
+            const expected = 'export const value = 1;\n';
+            const filePath = join(root, 'scripts/lint/sourdaw.mjs');
+            const [rejected] = await new ESLint({ cwd: root }).lintText(input, { filePath });
+            expect(rejected?.messages).toEqual(
+                expect.arrayContaining([expect.objectContaining({ ruleId: 'prettier/prettier' })])
+            );
+            const [fixed] = await new ESLint({ cwd: root, fix: true }).lintText(input, { filePath });
+            expect(fixed?.output).toBe(expected);
+            expect(fixed?.messages).toEqual([]);
+        } finally {
+            rmSync(root, { recursive: true, force: true });
+        }
+    }, 120_000);
+
+    it.each([
+        'scripts/example.js',
+        'scripts/example.mjs',
+        'scripts/example.cjs',
+        'src/app/example.mts',
+        'src/app/example.cts',
+    ])(
         'leaves Prettier diagnostics and fixes off non-ESLint target %s',
         (filename) => {
             const input = filename.endsWith('.cjs') ? 'module.exports={value:1}' : 'export const value=1';
