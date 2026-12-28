@@ -97,7 +97,207 @@ function sameWitness(a: Witness, b: Witness): boolean {
     );
 }
 
-export function beginMappedDeviceParameterGesture(deviceId: string, paramId: string, runtimeOwner?: symbol) {
+function projectWitnessFromReceipt(
+    expected: Witness,
+    paramId: string,
+    nextByParamId: ReadonlyMap<string, Witness>,
+    starting: Witness
+): Witness | undefined {
+    const source = nextByParamId.get(paramId);
+    const linked = expected.linked.map((previous) => {
+        const next = nextByParamId.get(previous.paramId);
+        if (!next) return previous;
+        return {
+            paramId: previous.paramId,
+            present: next.present,
+            value: next.value,
+            playingValue: next.playingValue,
+        };
+    });
+    const used = [source, ...expected.linked.map(({ paramId: id }) => nextByParamId.get(id))];
+    if (used.some((witness) => witness && (!sameTarget(starting, witness) || witness.frozen !== starting.frozen)))
+        return undefined;
+    return {
+        ...expected,
+        present: source?.present ?? expected.present,
+        value: source ? source.value : expected.value,
+        playingValue: source ? source.playingValue : expected.playingValue,
+        linked,
+    };
+}
+
+function readMatchingPlannedDevice(starting: Witness, paramId: string, actions: readonly AppAction[]) {
+    const planned = getPlannedDevicePatchState({
+        deviceId: starting.deviceId,
+        trackId: starting.trackId,
+        parameterIds: [paramId],
+        context: { actions, actionIndex: actions.length },
+    });
+    if (
+        !planned ||
+        planned.deviceType !== starting.deviceType ||
+        planned.frozen !== (starting.frozen ?? false) ||
+        planned.deviceIds.length !== starting.deviceIds.length ||
+        planned.deviceIds.some((id, index) => id !== starting.deviceIds[index])
+    )
+        return undefined;
+    return planned;
+}
+
+function createParameterAction(starting: Witness, paramId: string, value: number, previous: number | null | undefined) {
+    const present = previous !== null && previous !== undefined;
+    const action: Extract<AppAction, { type: 'setDeviceParameter' }> = {
+        type: 'setDeviceParameter',
+        payload: {
+            deviceId: starting.deviceId,
+            paramId,
+            value,
+            automationRecordingPolicy: 'suppressed',
+            expectedTrackId: starting.trackId,
+            expectedDeviceType: starting.deviceType,
+            expectedDeviceIds: starting.deviceIds,
+            expectedTrackFrozen: starting.frozen,
+            expectedValuePresent: present,
+            expectedValue: present ? previous : undefined,
+        },
+    };
+    return action;
+}
+
+function planMappedParameterWrite({
+    starting,
+    paramId,
+    value,
+    expected,
+    earlierActions,
+}: {
+    starting: Witness;
+    paramId: string;
+    value: number;
+    expected: Witness;
+    earlierActions: readonly AppAction[];
+}) {
+    const planned = readMatchingPlannedDevice(starting, paramId, earlierActions);
+    if (!planned) return { kind: 'unavailable' } as const;
+    const previous = planned.state.parameterValues[paramId];
+    const present = previous !== null && previous !== undefined;
+    const defaultValue = findDeviceParameterDefault({ deviceType: starting.deviceType, paramId });
+    if (
+        (present && previous === value) ||
+        (!present &&
+            value === defaultValue &&
+            Object.keys(linkedDeviceParameterValues(starting.deviceType, paramId, value)).length > 0) ||
+        (earlierActions.length === 0 && value === expected.playingValue)
+    ) {
+        return { kind: 'no-write' } as const;
+    }
+    return { kind: 'action', action: createParameterAction(starting, paramId, value, previous) } as const;
+}
+
+type RuntimeAuthority = ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority>;
+type Preview = ReturnType<typeof beginDeviceParameterPreview>;
+
+type MappedPreviewState = { preview?: Preview; value?: number; closed: boolean; recordingReleased: boolean };
+
+function sampleMappedDeviceParameter(
+    rawValue: number,
+    {
+        starting,
+        paramId,
+        previewKey,
+        runtime,
+        recording,
+        canUse,
+        state,
+    }: {
+        starting: Witness;
+        paramId: string;
+        previewKey: string;
+        runtime: RuntimeAuthority;
+        recording: ReturnType<typeof captureTouchAutomationRecordingAuthority>;
+        canUse: () => boolean;
+        state: MappedPreviewState;
+    }
+): number | undefined {
+    if (!Number.isFinite(rawValue) || !canUse()) return undefined;
+    const accepted = clampDeviceParameterValue({ deviceType: starting.deviceType, paramId, value: rawValue });
+    if (!state.preview) {
+        state.preview = beginDeviceParameterPreview(previewKey, runtime.owner, canUse);
+    }
+    state.value = accepted;
+    if (
+        !setDeviceParameter(starting.deviceId, paramId, accepted, {
+            transient: true,
+            runtimeOwner: runtime.owner,
+            automationRecordingOwner: recording.owner,
+        })
+    )
+        return undefined;
+    state.preview.update(accepted);
+    return accepted;
+}
+
+type RestoreInput = {
+    starting: Witness;
+    paramId: string;
+    current: Witness | undefined;
+    value: number | undefined;
+    preview: Preview | undefined;
+    runtime: RuntimeAuthority;
+    linkedRuntime: { paramId: string; authority: RuntimeAuthority }[];
+};
+
+function restoreLinkedDevicePreviews({
+    starting,
+    linkedRuntime,
+    runtime,
+}: Pick<RestoreInput, 'starting' | 'linkedRuntime' | 'runtime'>) {
+    for (const linked of linkedRuntime) {
+        const linkedCurrent = readWitness(starting.deviceId, linked.paramId);
+        if (linked.authority.isCurrent() && linked.authority.canCommit() && linkedCurrent?.playingValue !== undefined) {
+            updateDeviceParam(
+                starting.trackId,
+                starting.deviceId,
+                linked.paramId,
+                linkedCurrent.playingValue,
+                runtime.owner
+            );
+        }
+    }
+}
+
+function restoreOwnedDevicePreview({
+    starting,
+    paramId,
+    current,
+    value,
+    preview,
+    runtime,
+    linkedRuntime,
+}: RestoreInput) {
+    if (
+        value !== undefined &&
+        preview?.owns() &&
+        runtime.isCurrent() &&
+        runtime.canCommit() &&
+        current &&
+        sameTarget(starting, current) &&
+        current.playingValue !== undefined &&
+        current.playingValue !== value
+    ) {
+        if (linkedRuntime.every(({ authority }) => authority.isCurrent() && authority.canCommit())) {
+            setDeviceParameter(starting.deviceId, paramId, current.playingValue, {
+                transient: true,
+                automationRecordingPolicy: 'suppressed',
+                runtimeOwner: runtime.owner,
+            });
+        } else {
+            restoreLinkedDevicePreviews({ starting, runtime, linkedRuntime });
+        }
+    }
+}
+
+function captureMappedGestureContext(deviceId: string, paramId: string, runtimeOwner?: symbol) {
     const starting = readWitness(deviceId, paramId);
     if (!starting || starting.frozen || starting.playingValue === undefined || !Number.isFinite(starting.playingValue))
         return undefined;
@@ -125,19 +325,102 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
         const current = readCurrent();
         return current !== undefined && sameWitness(expected, current);
     };
+    const previewKey = JSON.stringify([root, starting.trackId, deviceId, paramId]);
+    return {
+        starting,
+        deviceId,
+        paramId,
+        runtime,
+        linkedRuntime,
+        recording,
+        projectCurrent,
+        readCurrent,
+        matches,
+        previewKey,
+    };
+}
+
+function finishMappedParameterGesture(
+    context: NonNullable<ReturnType<typeof captureMappedGestureContext>>,
+    state: MappedPreviewState,
+    releaseTouch: () => void
+) {
+    if (state.closed) return;
+    state.closed = true;
+    try {
+        releaseTouch();
+        const current = context.readCurrent();
+        restoreOwnedDevicePreview({
+            starting: context.starting,
+            paramId: context.paramId,
+            current,
+            value: state.value,
+            preview: state.preview,
+            runtime: context.runtime,
+            linkedRuntime: context.linkedRuntime,
+        });
+    } finally {
+        state.preview?.release();
+        context.runtime.release();
+        for (const linked of context.linkedRuntime) linked.authority.release();
+    }
+}
+
+type MappedGestureContext = NonNullable<ReturnType<typeof captureMappedGestureContext>>;
+
+function ownsMappedRuntime(context: MappedGestureContext, state: MappedPreviewState, affectedParamId: string) {
+    const authority =
+        affectedParamId === context.paramId
+            ? context.runtime
+            : context.linkedRuntime.find((linked) => linked.paramId === affectedParamId)?.authority;
+    return (
+        !state.closed &&
+        context.projectCurrent() &&
+        state.preview?.owns() === true &&
+        authority?.isCurrent() === true &&
+        authority.canCommit()
+    );
+}
+
+function readMappedPlannedValue(starting: Witness, affectedParamId: string, actions: readonly AppAction[]) {
+    const planned = readMatchingPlannedDevice(starting, affectedParamId, actions);
+    if (!planned) return undefined;
+    const next = planned.state.parameterValues[affectedParamId];
+    if (next === undefined) return undefined;
+    return { present: next !== null, value: next === null ? undefined : next };
+}
+
+function createMappedCommitAuthority(context: MappedGestureContext) {
+    return {
+        trackId: context.starting.trackId,
+        deviceId: context.deviceId,
+        paramId: context.paramId,
+        owner: context.runtime.owner,
+        isCurrent: () =>
+            context.projectCurrent() &&
+            context.runtime.canCommit() &&
+            context.linkedRuntime.every(({ authority }) => authority.canCommit()),
+    };
+}
+
+export function beginMappedDeviceParameterGesture(deviceId: string, paramId: string, runtimeOwner?: symbol) {
+    const context = captureMappedGestureContext(deviceId, paramId, runtimeOwner);
+    if (!context) return undefined;
+    const { starting, runtime, linkedRuntime, recording, projectCurrent, readCurrent, matches, previewKey } = context;
     let expected = starting;
-    let recordingReleased = false;
-    let preview: ReturnType<typeof beginDeviceParameterPreview> | undefined;
-    let value: number | undefined;
-    let closed = false;
+    const state: MappedPreviewState = { closed: false, recordingReleased: false };
+    const releaseTouch = () => {
+        if (state.recordingReleased) return;
+        state.recordingReleased = true;
+        if (projectCurrent()) recording.release();
+        else recording.discard();
+    };
     const canUse = () =>
-        !closed &&
+        !state.closed &&
         projectCurrent() &&
         runtime.canCommit() &&
-        (preview === undefined || preview.owns()) &&
+        (state.preview === undefined || state.preview.owns()) &&
         matches(expected);
-    const previewKey = JSON.stringify([root, starting.trackId, deviceId, paramId]);
-
     return {
         target: { trackId: starting.trackId, deviceId, paramId },
         affectedParamIds: [paramId, ...linkedRuntime.map((linked) => linked.paramId)],
@@ -145,207 +428,55 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
             projectCurrent() ? readWitness(deviceId, affectedParamId) : undefined,
         startingWitness: starting,
         expectedWitness: () => expected,
-        isProjectCurrent: () => !closed && projectCurrent(),
+        isProjectCurrent: () => !state.closed && projectCurrent(),
         ownsRuntime(affectedParamId = paramId) {
-            const authority =
-                affectedParamId === paramId
-                    ? runtime
-                    : linkedRuntime.find((linked) => linked.paramId === affectedParamId)?.authority;
-            return (
-                !closed &&
-                projectCurrent() &&
-                preview?.owns() === true &&
-                authority?.isCurrent() === true &&
-                authority.canCommit()
-            );
+            return ownsMappedRuntime(context, state, affectedParamId);
         },
         rebaseWithReceipt(nextByParamId: ReadonlyMap<string, Witness>) {
-            if (closed || !projectCurrent()) return false;
-            const source = nextByParamId.get(paramId);
-            const linked = expected.linked.map((previous) => {
-                const next = nextByParamId.get(previous.paramId);
-                if (!next) return previous;
-                return {
-                    paramId: previous.paramId,
-                    present: next.present,
-                    value: next.value,
-                    playingValue: next.playingValue,
-                };
-            });
-            const used = [source, ...expected.linked.map(({ paramId: id }) => nextByParamId.get(id))];
-            if (
-                used.some(
-                    (witness) => witness && (!sameTarget(starting, witness) || witness.frozen !== starting.frozen)
-                )
-            )
-                return false;
-            const projected: Witness = {
-                ...expected,
-                present: source?.present ?? expected.present,
-                value: source ? source.value : expected.value,
-                playingValue: source ? source.playingValue : expected.playingValue,
-                linked,
-            };
+            if (state.closed || !projectCurrent()) return false;
+            const projected = projectWitnessFromReceipt(expected, paramId, nextByParamId, starting);
+            if (!projected) return false;
             if (!matches(projected)) return false;
             expected = projected;
             return true;
         },
-        releaseTouch() {
-            if (recordingReleased) return;
-            recordingReleased = true;
-            if (projectCurrent()) recording.release();
-            else recording.discard();
-        },
+        releaseTouch,
         readWitness: readCurrent,
         plannedValue(actions: readonly AppAction[], affectedParamId = paramId) {
-            const planned = getPlannedDevicePatchState({
-                deviceId,
-                trackId: starting.trackId,
-                parameterIds: [affectedParamId],
-                context: { actions, actionIndex: actions.length },
-            });
-            if (
-                !planned ||
-                planned.deviceType !== starting.deviceType ||
-                planned.frozen !== (starting.frozen ?? false) ||
-                planned.deviceIds.length !== starting.deviceIds.length ||
-                planned.deviceIds.some((id, index) => id !== starting.deviceIds[index])
-            )
-                return undefined;
-            const next = planned.state.parameterValues[affectedParamId];
-            if (next === undefined) return undefined;
-            return { present: next !== null, value: next === null ? undefined : next };
+            return readMappedPlannedValue(starting, affectedParamId, actions);
         },
         matches,
-        shouldExecute: () => !closed && projectCurrent(),
+        shouldExecute: () => !state.closed && projectCurrent(),
         sample(rawValue: number): number | undefined {
-            if (!Number.isFinite(rawValue) || !canUse()) return undefined;
-            const accepted = clampDeviceParameterValue({ deviceType: starting.deviceType, paramId, value: rawValue });
-            if (!preview) {
-                preview = beginDeviceParameterPreview(previewKey, runtime.owner, canUse);
-            }
-            value = accepted;
-            if (
-                !setDeviceParameter(deviceId, paramId, accepted, {
-                    transient: true,
-                    runtimeOwner: runtime.owner,
-                    automationRecordingOwner: recording.owner,
-                })
-            )
-                return undefined;
-            preview.update(accepted);
-            return accepted;
+            return sampleMappedDeviceParameter(rawValue, {
+                starting,
+                paramId,
+                previewKey,
+                runtime,
+                recording,
+                canUse,
+                state,
+            });
         },
         plan(earlierActions: readonly AppAction[]) {
-            if (value === undefined || closed || !projectCurrent() || !matches(expected))
+            if (state.value === undefined || state.closed || !projectCurrent() || !matches(expected))
                 return { kind: 'unavailable' } as const;
-            const planned = getPlannedDevicePatchState({
-                deviceId,
-                trackId: starting.trackId,
-                parameterIds: [paramId],
-                context: { actions: earlierActions, actionIndex: earlierActions.length },
+            const planned = planMappedParameterWrite({
+                starting,
+                paramId,
+                value: state.value,
+                expected,
+                earlierActions,
             });
-            if (
-                !planned ||
-                planned.deviceType !== starting.deviceType ||
-                planned.frozen !== (starting.frozen ?? false) ||
-                planned.deviceIds.length !== starting.deviceIds.length ||
-                planned.deviceIds.some((id, index) => id !== starting.deviceIds[index])
-            ) {
-                return { kind: 'unavailable' } as const;
-            }
-            const previous = planned.state.parameterValues[paramId];
-            const present = previous !== null && previous !== undefined;
-            const defaultValue = findDeviceParameterDefault({ deviceType: starting.deviceType, paramId });
-            if (
-                (present && previous === value) ||
-                (!present &&
-                    value === defaultValue &&
-                    Object.keys(linkedDeviceParameterValues(starting.deviceType, paramId, value)).length > 0) ||
-                (earlierActions.length === 0 && value === expected.playingValue)
-            ) {
-                return { kind: 'no-write' } as const;
-            }
-            const action: Extract<AppAction, { type: 'setDeviceParameter' }> = {
-                type: 'setDeviceParameter',
-                payload: {
-                    deviceId,
-                    paramId,
-                    value,
-                    automationRecordingPolicy: 'suppressed',
-                    expectedTrackId: starting.trackId,
-                    expectedDeviceType: starting.deviceType,
-                    expectedDeviceIds: starting.deviceIds,
-                    expectedTrackFrozen: starting.frozen,
-                    expectedValuePresent: present,
-                    expectedValue: present ? previous : undefined,
-                },
-            };
+            if (planned.kind !== 'action') return planned;
             return {
                 kind: 'action',
-                action,
-                deviceParameterRuntimeAuthority: {
-                    trackId: starting.trackId,
-                    deviceId,
-                    paramId,
-                    owner: runtime.owner,
-                    isCurrent: () =>
-                        projectCurrent() &&
-                        runtime.canCommit() &&
-                        linkedRuntime.every(({ authority }) => authority.canCommit()),
-                },
+                action: planned.action,
+                deviceParameterRuntimeAuthority: createMappedCommitAuthority(context),
             } as const;
         },
         finish() {
-            if (closed) return;
-            closed = true;
-            try {
-                if (!recordingReleased) {
-                    recordingReleased = true;
-                    if (projectCurrent()) recording.release();
-                    else recording.discard();
-                }
-                const current = readCurrent();
-                if (
-                    value !== undefined &&
-                    preview?.owns() &&
-                    runtime.isCurrent() &&
-                    runtime.canCommit() &&
-                    current &&
-                    sameTarget(starting, current) &&
-                    current.playingValue !== undefined &&
-                    current.playingValue !== value
-                ) {
-                    if (linkedRuntime.every(({ authority }) => authority.isCurrent() && authority.canCommit())) {
-                        setDeviceParameter(deviceId, paramId, current.playingValue, {
-                            transient: true,
-                            automationRecordingPolicy: 'suppressed',
-                            runtimeOwner: runtime.owner,
-                        });
-                    } else {
-                        for (const linked of linkedRuntime) {
-                            const linkedCurrent = readWitness(deviceId, linked.paramId);
-                            if (
-                                linked.authority.isCurrent() &&
-                                linked.authority.canCommit() &&
-                                linkedCurrent?.playingValue !== undefined
-                            ) {
-                                updateDeviceParam(
-                                    starting.trackId,
-                                    deviceId,
-                                    linked.paramId,
-                                    linkedCurrent.playingValue,
-                                    runtime.owner
-                                );
-                            }
-                        }
-                    }
-                }
-            } finally {
-                preview?.release();
-                runtime.release();
-                for (const linked of linkedRuntime) linked.authority.release();
-            }
+            finishMappedParameterGesture(context, state, releaseTouch);
         },
     };
 }
