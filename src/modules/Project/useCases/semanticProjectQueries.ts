@@ -101,6 +101,25 @@ function resetRetentionForProject(snapshot: SemanticProjectIndexSnapshot): void 
     retainedDocumentIdentityEpoch = snapshot.revision.documentIdentityEpoch;
 }
 
+function readScopedYeastCursorProjection(input: SemanticProjectQueryInput, revisionToken: string, warnings: string[]) {
+    let scopedItems = null;
+    if (input.type === 'object' && input.filters?.kind === 'yeast-processor') {
+        scopedItems = readYeastProcessorQueryItems(input.filters, warnings);
+        if (scopedItems.length === 0 && input.filters.stableId) {
+            scopedItems = readYeastProcessorQueryItemById(input.filters, warnings);
+        }
+    }
+    let cursorRevision = input.type === 'musical-content' ? input.expectedRevision : revisionToken;
+    if (cursorRevision === undefined) {
+        throw new Error('Musical content revision is unavailable');
+    }
+    if (scopedItems !== null) {
+        const publicRows = scopedItems.map((item) => semanticProjectQueryBounding.boundQueryItem(item, []));
+        cursorRevision = JSON.stringify([cursorRevision, publicRows]);
+    }
+    return { scopedItems, cursorRevision };
+}
+
 export function querySemanticProject(input: SemanticProjectQueryInput): SemanticProjectQueryReceipt {
     assertSemanticProjectQueryInput(input);
     if (input.type === 'musical-content') {
@@ -109,21 +128,7 @@ export function querySemanticProject(input: SemanticProjectQueryInput): Semantic
     const snapshot = semanticProjectIndex.read();
     resetRetentionForProject(snapshot);
     const warnings: string[] = [];
-    let scopedItems = null;
-    if (input.type === 'object' && input.filters?.kind === 'yeast-processor') {
-        scopedItems = readYeastProcessorQueryItems(input.filters, warnings);
-        if (scopedItems.length === 0 && input.filters.stableId) {
-            scopedItems = readYeastProcessorQueryItemById(input.filters, warnings);
-        }
-    }
-    let cursorRevision = input.type === 'musical-content' ? input.expectedRevision : snapshot.revisionToken;
-    if (cursorRevision === undefined) {
-        throw new Error('Musical content revision is unavailable');
-    }
-    if (scopedItems !== null) {
-        const publicRows = scopedItems.map((item) => semanticProjectQueryBounding.boundQueryItem(item, []));
-        cursorRevision = JSON.stringify([cursorRevision, publicRows]);
-    }
+    const { scopedItems, cursorRevision } = readScopedYeastCursorProjection(input, snapshot.revisionToken, warnings);
     const page = semanticProjectQueryPaging.getPage(input, cursorRevision);
     let items = scopedItems ?? selectItems(input, snapshot, warnings, retainedSnapshots);
     if (scopedItems === null && input.type === 'object' && items.length === 0 && input.filters?.stableId) {
