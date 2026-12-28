@@ -1,7 +1,7 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
+import { clampDeviceParameterValue, derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
 
-import { DEFAULT_PATCH, type GlutenPatch } from '../../models/GlutenPatch';
+import { clampOversampling, DEFAULT_PATCH, type GlutenPatch } from '../../models/GlutenPatch';
 
 import { DETECTION_INDEX, encodeGlutenValue, STEREO_MODE_INDEX, STYLE_INDEX, TOPOLOGY_INDEX } from './helpers';
 
@@ -43,6 +43,22 @@ function panelValueAt(key: keyof GlutenPatch, encoded: number): GlutenPatch[keyo
     return indexMap === undefined ? fallback : (nameAtEncodedIndex(indexMap, encoded) ?? fallback);
 }
 
+function normalizedEncodedValue(key: keyof GlutenPatch, value: number): number {
+    const fallback = DEFAULT_PATCH[key];
+    if (typeof fallback === 'number') {
+        const truncated = key === 'thrust' || key === 'recovery' || key === 'vcaType' ? Math.trunc(value) : value;
+        const clamped = clampDeviceParameterValue({ deviceType: 'gluten', paramId: key, value: truncated });
+        return key === 'oversampling' ? clampOversampling(clamped) : clamped;
+    }
+    if (typeof fallback === 'boolean' || key === 'detection') {
+        return value > 0.5 ? 1 : 0;
+    }
+    if (indexMapFor(key) !== undefined) {
+        return Math.min(255, Math.max(0, Math.trunc(value)));
+    }
+    return value;
+}
+
 /** What the project rests on for a parameter: its saved value, what a saved parameter derives, or its default. */
 export function restingGlutenValue(deviceId: string, key: keyof GlutenPatch): RestingGlutenValue | undefined {
     const device = (trackStore.value?.tracks ?? [])
@@ -55,10 +71,11 @@ export function restingGlutenValue(deviceId: string, key: keyof GlutenPatch): Re
     const saved = device.parameterValues[key];
     const derived =
         saved === undefined ? derivedDeviceParameterValue(device.type, key, device.parameterValues) : undefined;
-    const encoded = saved ?? derived ?? encodeGlutenValue(key, DEFAULT_PATCH[key]) ?? undefined;
-    if (encoded === undefined) {
+    const raw = saved ?? derived ?? encodeGlutenValue(key, DEFAULT_PATCH[key]) ?? undefined;
+    if (raw === undefined) {
         return undefined;
     }
 
+    const encoded = normalizedEncodedValue(key, raw);
     return { encoded, panel: panelValueAt(key, encoded) };
 }

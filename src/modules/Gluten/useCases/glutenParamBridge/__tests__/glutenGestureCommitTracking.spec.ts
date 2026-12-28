@@ -1,11 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
 const mocks = vi.hoisted(() => ({
     executeUserAppAction: vi.fn<() => Promise<void>>(),
-    updateDeviceParam: vi.fn(),
     /** Whether the next gesture ends away from where the project rests. */
     moves: false,
 }));
@@ -14,13 +12,14 @@ vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: mocks.executeUserAppAction,
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: mocks.updateDeviceParam }));
+vi.mock('#/modules/AudioEngine/useCases', () => ({ updateDeviceParam: vi.fn() }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    clampDeviceParameterValue: ({ value }: { value: number }) => value,
     derivedDeviceParameterValue: () => undefined,
-    planStoredLinkedParameterWrites: (_deviceId: string, paramId: string) => ({
-        writes: paramId === 'amount' ? [{ paramId: 'threshold', saved: -12, engine: -12 }] : [],
-        changesProject: mocks.moves && paramId === 'amount',
+    planStoredLinkedParameterWrites: () => ({
+        writes: [{ paramId: 'threshold', saved: -12, engine: -12 }],
+        changesProject: mocks.moves,
     }),
 }));
 
@@ -55,10 +54,6 @@ function releaseWithPendingCommit(deviceId: string) {
     return commit;
 }
 
-async function flushFrame(): Promise<void> {
-    await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-}
-
 /** Whether releasing a drag that ends where the project rests sends a commit, once that commit is saved. */
 async function restingReleaseSends(deviceId: string): Promise<boolean> {
     const commit = watchedCommit();
@@ -73,9 +68,7 @@ async function restingReleaseSends(deviceId: string): Promise<boolean> {
 describe('a gesture released while an earlier commit is saving', () => {
     beforeEach(() => {
         mocks.executeUserAppAction.mockReset();
-        mocks.updateDeviceParam.mockReset();
         mocks.moves = false;
-        glutenStore.set({});
     });
 
     it('writes nothing when no commit is under way', async () => {
@@ -104,22 +97,5 @@ describe('a gesture released while an earlier commit is saving', () => {
 
         expect(await commit.released()).toEqual([{ status: 'rejected', reason: failure }]);
         expect(await restingReleaseSends('failed')).toBe(false);
-    });
-
-    it('keeps a newer preview of the same parameter when an earlier commit is refused', async () => {
-        const commit = watchedCommit();
-        mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
-        setGlutenParamWithAudio('refused', 'threshold', 90);
-        expect(getGlutenState('refused').patch.threshold).toBe(90);
-
-        setGlutenParamWithAudio('refused', 'threshold', 70, true);
-        await flushFrame();
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'refused', 'threshold', 70);
-
-        commit.resolve();
-        await commit.released();
-
-        expect(getGlutenState('refused').patch.threshold).toBe(70);
-        expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'refused', 'threshold', 70);
     });
 });

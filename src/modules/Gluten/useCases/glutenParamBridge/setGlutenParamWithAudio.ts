@@ -56,7 +56,7 @@ type SettledParameterMove = {
 };
 
 /** Put back what the project still holds where a commit left a parameter on the value it previewed. */
-function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[]): void {
+function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[], committed: boolean): void {
     const target = bridgeDeps.resolveEligibleDeviceWriteTarget(deviceId);
     if (target.status !== 'eligible') {
         return;
@@ -67,7 +67,18 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
             continue;
         }
         const resting = restingGlutenValue(deviceId, move.paramId);
-        if (resting === undefined || Object.is(resting.encoded, move.value)) {
+        if (resting === undefined) {
+            continue;
+        }
+        if (Object.is(resting.encoded, move.value)) {
+            if (!committed) {
+                // The project already rests here, so the refused commit wrote no engine value.
+                previewParam(parameterKey(deviceId, move.paramId), {
+                    deviceId,
+                    key: move.paramId,
+                    value: resting.encoded,
+                });
+            }
             continue;
         }
         setGlutenParam(deviceId, move.paramId, resting.panel);
@@ -184,16 +195,24 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
             return { paramId: movedParamId, value: engine, sequence: latestMoveOf(deviceId, movedParamId) };
         }),
     ];
-    const commit = bridgeDeps.executeUserAppAction({
-        type: 'setDeviceParameter',
-        payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
-    });
+    const receipt = { committed: false };
+    const commit = bridgeDeps.executeUserAppAction(
+        {
+            type: 'setDeviceParameter',
+            payload: { deviceId: target.deviceId, paramId: key, value: encodedValue },
+        },
+        {
+            onCommitted: () => {
+                receipt.committed = true;
+            },
+        }
+    );
     for (const move of moves) {
         holdParameterMove(deviceId, move.paramId);
     }
     function settleMove(): void {
         try {
-            restoreSettledMove(deviceId, moves);
+            restoreSettledMove(deviceId, moves, receipt.committed);
         } finally {
             for (const move of moves) {
                 releaseParameterMove(deviceId, move.paramId);

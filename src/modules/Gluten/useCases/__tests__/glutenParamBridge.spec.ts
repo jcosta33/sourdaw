@@ -17,7 +17,10 @@ const {
         mockSetGlutenParam: vi.fn(),
         mockResolveDeviceTarget: vi.fn(),
         mockTrackStoreValue,
-        mockExecuteAppAction: vi.fn(() => Promise.resolve()),
+        mockExecuteAppAction: vi.fn((_action: unknown, options?: { onCommitted?: () => void }) => {
+            options?.onCommitted?.();
+            return Promise.resolve();
+        }),
     };
 });
 
@@ -31,6 +34,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 // Which other parameters follow a write is Arrangement's rule; none of these cases has one.
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    clampDeviceParameterValue: ({ value }: { value: number }) => value,
     derivedDeviceParameterValue: () => undefined,
     planStoredLinkedParameterWrites: () => ({ writes: [], changesProject: false }),
 }));
@@ -82,10 +86,13 @@ describe('glutenParamBridge', () => {
 
         setGlutenParamWithAudio('d1', 'threshold', -12);
 
-        expect(mockExecuteAppAction).toHaveBeenCalledWith({
-            type: 'setDeviceParameter',
-            payload: { deviceId: 'd1', paramId: 'threshold', value: -12 },
-        });
+        expect(mockExecuteAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'd1', paramId: 'threshold', value: -12 },
+            },
+            { onCommitted: expect.any(Function) }
+        );
         // `setDeviceParameter` owns the engine write and the project-truth write
         // on the commit path; going round it would be the write with no history.
         expect(mockPersistDeviceParam).not.toHaveBeenCalled();
@@ -121,10 +128,13 @@ describe('glutenParamBridge', () => {
 
         setGlutenParamWithAudio('d1', 'threshold', DEFAULT_PATCH.threshold);
 
-        expect(mockExecuteAppAction).toHaveBeenCalledWith({
-            type: 'setDeviceParameter',
-            payload: { deviceId: 'd1', paramId: 'threshold', value: DEFAULT_PATCH.threshold },
-        });
+        expect(mockExecuteAppAction).toHaveBeenCalledWith(
+            {
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'd1', paramId: 'threshold', value: DEFAULT_PATCH.threshold },
+            },
+            { onCommitted: expect.any(Function) }
+        );
         expect(mockUpdateDeviceParam).not.toHaveBeenCalled();
     });
 
