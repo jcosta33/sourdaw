@@ -4,6 +4,8 @@ import { getEnvelope } from '../../stores/gainEnvelopeStore';
 import { toggleClipGainEnvelope } from '../../useCases/clipGainEnvelope/toggleClipGainEnvelope';
 import { isMidiClip } from '../isMidiClip';
 
+import { isToggleClipGainEnvelopeSessionEntry } from './isToggleClipGainEnvelopeSessionEntry';
+
 export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelope'>({
     execute: (action) => {
         if (isMidiClip(action.payload.clipId)) {
@@ -41,5 +43,6 @@ export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelop
             },
         };
     },
+    validateSessionEntry: isToggleClipGainEnvelopeSessionEntry,
     undoable: true,
 });
