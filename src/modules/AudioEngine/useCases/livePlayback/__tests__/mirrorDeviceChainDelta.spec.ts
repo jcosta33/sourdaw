@@ -201,7 +201,7 @@ describe('mirrorDeviceChainDelta', () => {
                 const before = track([]);
                 const gluten = device('gluten', {
                     type: 'gluten',
-                    parameterValues: { amount: 25, threshold: -20, ratio: 3 },
+                    parameterValues: { amount: 50, threshold: -18, ratio: 4 },
                 });
                 const after = track([gluten]);
                 const previousProject = trackStore.value;
@@ -209,16 +209,26 @@ describe('mirrorDeviceChainDelta', () => {
                 nativeLiveGraphSession.carriedStripIds = new Set([after.id]);
                 nativeLiveGraphSession.nativeChainByStripId = new Map([[after.id, []]]);
                 trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
-                const entered = Promise.withResolvers<void>();
+                const entered = Promise.withResolvers<AudioGraphCommandBatch>();
                 const reply = Promise.withResolvers<AudioGraphApplyResult>();
-                apply.mockImplementationOnce(() => {
-                    entered.resolve();
+                apply.mockImplementationOnce((batch) => {
+                    entered.resolve(batch);
                     return reply.promise;
                 });
                 const web = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
                 const insert = mirrorDeviceChainDelta({ before, after });
                 try {
-                    await entered.promise;
+                    expect((await entered.promise).commands).toEqual([
+                        expect.objectContaining({
+                            kind: 'insert-device',
+                            trackId: after.id,
+                            index: 0,
+                            device: expect.objectContaining({
+                                id: gluten.id,
+                                parameterValues: expect.objectContaining({ amount: 50, threshold: -18, ratio: 4 }),
+                            }),
+                        }),
+                    ]);
                     updateDeviceParameters(after.id, gluten.id, [
                         ['amount', 25],
                         ['threshold', -20],
