@@ -2600,8 +2600,8 @@ const sourdawPlugin = {
             },
         },
 
-        // AGENTS.md L149: Never use namespace imports (`import * as X`). Zod is exempted because
-        // `import * as z from 'zod'` is the standard documented pattern (docs/02-forms.md).
+        // Zod's docs use the namespace import `import * as z from 'zod'`, so the rule exempts
+        // `zod` and `zod/*` imports.
         'no-namespace-import': {
             meta: {
                 type: 'problem',
