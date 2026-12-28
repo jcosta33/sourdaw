@@ -36,25 +36,31 @@ impl ClapWrapper {
         Arc::clone(&self.parameter_events)
     }
 
-    /// Answer a `clap_host_params.request_flush` by calling `params.flush()`.
-    /// **Control path only.**
-    ///
-    /// CLAP splits `flush` by thread on the processing state: while the plugin
-    /// is being handed blocks it is `[audio-thread]`, and the plugin's output
-    /// comes back through `process()` anyway — so a request that arrives while
-    /// processing is answered by doing nothing here and letting the next block
-    /// carry it. Only the `!processing` case is this thread's to make.
-    ///
-    /// The flag is taken first and unconditionally: an ask answered by the audio
-    /// path is answered, and leaving the flag set would flush again the moment
-    /// the plugin stopped.
+    /// An inactive instance's pending flush must run on the host main thread.
+    pub fn has_inactive_parameter_flush(&self) -> bool {
+        !self.activated && self.host_state.has_parameters_flush()
+    }
+
+    /// Answer a flush for an active instance under the exclusive control seam.
     pub fn flush_parameters_off_audio_thread(&mut self) -> bool {
-        if !self.host_state.take_parameters_flush() {
+        if !self.activated || !self.host_state.take_parameters_flush() {
             return false;
         }
         if self.processing.is_processing() {
             return false;
         }
+        self.flush_parameter_events()
+    }
+
+    /// Answer an inactive instance's request on the host main thread.
+    pub fn flush_inactive_parameters_on_main_thread(&mut self) -> bool {
+        if self.activated || !self.host_state.take_parameters_flush() {
+            return false;
+        }
+        self.flush_parameter_events()
+    }
+
+    fn flush_parameter_events(&mut self) -> bool {
         if self.params_ext.is_null() || self.plugin.is_null() {
             return false;
         }
@@ -69,7 +75,7 @@ impl ClapWrapper {
         let mut noting = NotingHeldReports::new(captured, self.held_host_writes.waiting());
         let out_events = noting.list();
         // SAFETY: the extension's `flush`, matched as `Some`, on the live instance while
-        // it is not processing (checked above), which CLAP makes a main-thread call; both
+        // it is exclusively accessed on the appropriate host thread; both
         // event lists outlive the call.
         unsafe { flush(self.plugin, &EMPTY_INPUT_EVENTS, &out_events) };
         // A value the plugin states here is newer than any held for it.
