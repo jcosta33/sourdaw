@@ -8,6 +8,7 @@ import {
     moveGrinderPedalInChain,
     recallGrinderSnapshot,
     replaceGrinderPatchLocally,
+    replaceGrinderProjectParameters,
     setGrinderMicParam,
     setGrinderParam,
     setGrinderPedalParam,
@@ -92,6 +93,35 @@ describe('grinderStore', () => {
 
         expect(state.patch.prePedals.map((pedal) => pedal.type)).toEqual(['distortion', 'overdrive']);
         expect(state.basePatch.prePedals.map((pedal) => pedal.type)).toEqual(['distortion', 'overdrive']);
+    });
+
+    it('adopts the project chain order for the snapshot base while keeping its other values', () => {
+        loadGrinderPatch(device_id, {
+            ...DEFAULT_PATCH,
+            gain: 3,
+            prePedals: [
+                { id: 'od1', type: 'overdrive', enabled: true, params: { drive: 2, tone: 2, level: 2 } },
+                {
+                    id: 'comp1',
+                    type: 'compressor',
+                    enabled: true,
+                    params: { threshold: -20, ratio: 2, attack: 10, release: 100 },
+                },
+            ],
+        });
+
+        replaceGrinderProjectParameters(device_id, {
+            preCompressorOrder: 0,
+            preCompressorEnabled: 1,
+            preOverdriveOrder: 1,
+            preOverdriveEnabled: 1,
+        });
+
+        const state = getGrinderState(device_id);
+        expect(state.patch.prePedals.map((pedal) => pedal.type)).toEqual(['compressor', 'overdrive']);
+        expect(state.basePatch.prePedals.map((pedal) => pedal.type)).toEqual(['compressor', 'overdrive']);
+        expect(state.basePatch.gain).toBe(3);
+        expect(state.basePatch.prePedals.find((pedal) => pedal.type === 'overdrive')?.params.drive).toBe(2);
     });
 
     it('should recall snapshots from the stable base patch instead of accumulating prior snapshot state', () => {
