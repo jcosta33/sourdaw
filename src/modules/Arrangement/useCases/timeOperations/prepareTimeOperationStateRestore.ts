@@ -324,7 +324,7 @@ function collectGlobalDeletedSatelliteOwners(
     nextTrack: Track,
     context: DeletedSatelliteOwnerContext
 ): void {
-    const { beforeIds, afterIds, afterIdCounts, range, duration, owners } = context;
+    const { afterIds, range, owners } = context;
     const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
     for (const clip of getHeldClips(track)) {
         if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
