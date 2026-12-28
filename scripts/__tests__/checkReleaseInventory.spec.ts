@@ -795,10 +795,27 @@ function writeDdspModelContractFixture(root: string, manifest: string): void {
     for (const [path, value] of [
         [manifestPath, manifest],
         ['electron/protocol.ts', 'protocol'],
-        ['public/legal/THIRD-PARTY-NOTICES.md', 'notice'],
+        [
+            'public/legal/THIRD-PARTY-NOTICES.md',
+            'checkpoint license remains unverified; does not bundle or redistribute; DDSP checkpoint downloads are withheld from release',
+        ],
+        [
+            'vercel.json',
+            JSON.stringify({
+                headers: [{ key: 'Content-Security-Policy', value: "default-src 'self'; connect-src 'self'" }],
+            }),
+        ],
         [DDSP_ADMISSION_DECISION_PATH, 'superseded DDSP admission ADR'],
         [DDSP_WITHHOLD_DECISION_PATH, `Withheld \`DdspArtifactManifest\` SHA-256: \`${sha256(manifest)}\``],
-        ...ddspModelEnforcementPaths.map((path) => [path, `baseline:${path}`] as const),
+        ...ddspModelEnforcementPaths.map(
+            (path) =>
+                [
+                    path,
+                    path === 'src/infra/release/modelReleaseAdmission.ts'
+                        ? 'export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: false });'
+                        : `baseline:${path}`,
+                ] as const
+        ),
     ] as const) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
         writeFileSync(join(root, path), value);
@@ -2563,6 +2580,8 @@ describe('release inventory', () => {
 
         expect(contract.retention).toBe('defer-behind-admission');
         expect(contract.paths).toEqual(DDSP_MODEL_PATHS);
+        expect(contract.paths).toContain('vercel.json');
+        expect(contract.digests?.some((digest) => digest.endsWith(':vercel.json'))).toBe(true);
         expect(contract.paths).not.toContain('scripts/checkReleaseInventory.ts');
         expect(contract.paths).toEqual(
             expect.arrayContaining([
@@ -2603,6 +2622,7 @@ describe('release inventory', () => {
         DDSP_WITHHOLD_DECISION_PATH,
         DDSP_ADMISSION_DECISION_PATH,
         'electron/protocol.ts',
+        'vercel.json',
         'public/legal/THIRD-PARTY-NOTICES.md',
     ])('rejects DDSP release-inventory provenance drift in %s', (changedPath) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-model-admission-'));
@@ -2614,7 +2634,12 @@ describe('release inventory', () => {
             const admitted = ddspModelsReleaseInventoryContract(root);
             expect(() => assertDdspModelsReleaseInventory(root, admitted)).not.toThrow();
 
-            writeFileSync(join(root, changedPath), `changed:${changedPath}`);
+            writeFileSync(
+                join(root, changedPath),
+                changedPath === 'public/legal/THIRD-PARTY-NOTICES.md'
+                    ? `${readFileSync(join(root, changedPath), 'utf8')}\nchanged:${changedPath}`
+                    : `changed:${changedPath}`
+            );
             expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
                 changedPath === DDSP_WITHHOLD_DECISION_PATH
                     ? 'ADR 0077 does not withhold the current DDSP artifact manifest'
@@ -2663,7 +2688,12 @@ describe('release inventory', () => {
 
         try {
             const admitted = ddspModelsReleaseInventoryContract(root);
-            writeFileSync(join(root, changedPath), `changed enforcement:${changedPath}`);
+            writeFileSync(
+                join(root, changedPath),
+                changedPath === 'src/infra/release/modelReleaseAdmission.ts'
+                    ? `export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: false }); // changed enforcement:${changedPath}`
+                    : `changed enforcement:${changedPath}`
+            );
 
             expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
                 'DDSP models release inventory digests does not match provenance'
@@ -2697,6 +2727,45 @@ describe('release inventory', () => {
             removeTemporaryDirectory(root);
         }
     });
+
+    it.each([
+        [
+            'src/infra/release/modelReleaseAdmission.ts',
+            'export const MODEL_RELEASE_ADMISSION = Object.freeze({ ddsp: true });',
+            /admission must remain false/u,
+        ],
+        [
+            'electron/protocol.ts',
+            'const csp = "connect-src \'self\' https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/";',
+            /electron\/protocol\.ts/u,
+        ],
+        [
+            'vercel.json',
+            JSON.stringify({
+                csp: "connect-src 'self' https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/",
+            }),
+            /vercel\.json/u,
+        ],
+        [
+            'public/legal/THIRD-PARTY-NOTICES.md',
+            "checkpoint license remains unverified; the user's browser downloads the exact pinned bytes directly from Magenta",
+            /THIRD-PARTY-NOTICES\.md/u,
+        ],
+    ])(
+        'rejects a regenerated DDSP contract when the live withheld state breaks in %s',
+        (changedPath, replacement, expectedError) => {
+            const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-live-withhold-'));
+            writeDdspModelContractFixture(root, 'withheld manifest');
+
+            try {
+                writeFileSync(join(root, changedPath), replacement);
+                expect(() => ddspModelsReleaseInventoryContract(root)).toThrow(expectedError);
+                expect(() => assertDdspModelsReleaseInventory(root, undefined)).toThrow(expectedError);
+            } finally {
+                removeTemporaryDirectory(root);
+            }
+        }
+    );
 
     it('keeps the public DDSP notice truthful about withheld downloads and the unverified checkpoint license', () => {
         const notice = readFileSync(join(repositoryRoot, 'public/legal/THIRD-PARTY-NOTICES.md'), 'utf8');

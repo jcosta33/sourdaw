@@ -171,6 +171,7 @@ export const DDSP_ADMISSION_DECISION_PATH = '.agents/decisions/0035-admit-direct
 export const DDSP_WITHHOLD_DECISION_PATH =
     '.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md';
 const DDSP_ARTIFACT_MANIFEST_PATH = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
+const DDSP_ADMISSION_SOURCE_PATH = 'src/infra/release/modelReleaseAdmission.ts';
 const DDSP_MODEL_ENFORCEMENT_PATHS = [
     'src/modules/BrowserAi/repositories/modelDownloadManager.ts',
     'src/modules/BrowserAi/useCases/downloadDdspInstrument.ts',
@@ -186,7 +187,7 @@ const DDSP_MODEL_ENFORCEMENT_PATHS = [
     'src/modules/BrowserAi/workers/modelStorage/locks.ts',
     'src/modules/BrowserAi/workers/modelStorage/reads.ts',
     'src/modules/BrowserAi/workers/modelStorage/writes.ts',
-    'src/infra/release/modelReleaseAdmission.ts',
+    DDSP_ADMISSION_SOURCE_PATH,
     'src/modules/BrowserAi/models/DdspInstrumentCatalog.ts',
     'src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx',
     'src/modules/BrowserAi/repositories/removeDdspInstrumentGenerations.ts',
@@ -201,6 +202,7 @@ export const DDSP_MODEL_PATHS = [
     DDSP_ADMISSION_DECISION_PATH,
     DDSP_WITHHOLD_DECISION_PATH,
     'electron/protocol.ts',
+    'vercel.json',
     'public/legal/THIRD-PARTY-NOTICES.md',
     'src/modules/BrowserAi/models/DdspArtifactManifest.ts',
     ...DDSP_MODEL_ENFORCEMENT_PATHS,
@@ -2554,6 +2556,38 @@ export function ddspModelsReleaseInventoryContract(root: string): Partial<Releas
     if (withheldManifest === undefined || withheldManifest !== currentManifest) {
         throw new Error('ADR 0077 does not withhold the current DDSP artifact manifest');
     }
+    const admissionSource = readFileSync(resolve(root, DDSP_ADMISSION_SOURCE_PATH), 'utf8');
+    if (!/\bddsp:\s*false\b/u.test(admissionSource) || /\bddsp:\s*true\b/u.test(admissionSource)) {
+        throw new Error('DDSP release admission must remain false while checkpoint weights lack a verified license');
+    }
+    const protocolSource = readFileSync(resolve(root, 'electron/protocol.ts'), 'utf8');
+    // Check code literals rather than prose comments: protocol.ts explains why GCS is absent in JSDoc.
+    const referencesCheckpointHost = (source: string): boolean =>
+        source.includes('storage.googleapis.com') || source.includes('magentadata');
+    if (
+        stringLiterals(protocolSource).some(
+            (literal) => literal.includes('storage.googleapis.com') || literal.includes('magentadata')
+        )
+    ) {
+        throw new Error(
+            'electron/protocol.ts must not reference Magenta or Google Cloud Storage checkpoint origins while DDSP is withheld'
+        );
+    }
+    if (referencesCheckpointHost(readFileSync(resolve(root, 'vercel.json'), 'utf8'))) {
+        throw new Error(
+            'vercel.json must not reference Magenta or Google Cloud Storage checkpoint origins while DDSP is withheld'
+        );
+    }
+    const notice = readFileSync(resolve(root, 'public/legal/THIRD-PARTY-NOTICES.md'), 'utf8');
+    if (
+        !notice.includes('checkpoint license remains unverified') ||
+        !notice.includes('DDSP checkpoint downloads are withheld from release') ||
+        notice.includes("the user's browser downloads the exact pinned bytes directly from Magenta")
+    ) {
+        throw new Error(
+            'public/legal/THIRD-PARTY-NOTICES.md must state that DDSP downloads are withheld and checkpoint license unverified'
+        );
+    }
     const artifacts = Object.values(DDSP_ARTIFACTS).flat();
 
     return {
@@ -2572,6 +2606,7 @@ export function ddspModelsReleaseInventoryContract(root: string): Partial<Releas
             `sha256:${fileSha256(resolve(root, DDSP_ADMISSION_DECISION_PATH))}:${DDSP_ADMISSION_DECISION_PATH}`,
             `sha256:${fileSha256(resolve(root, DDSP_WITHHOLD_DECISION_PATH))}:${DDSP_WITHHOLD_DECISION_PATH}`,
             `sha256:${fileSha256(resolve(root, 'electron/protocol.ts'))}:electron/protocol.ts`,
+            `sha256:${fileSha256(resolve(root, 'vercel.json'))}:vercel.json`,
             `sha256:${currentManifest}:${DDSP_ARTIFACT_MANIFEST_PATH}`,
             `sha256:${fileSha256(resolve(root, 'public/legal/THIRD-PARTY-NOTICES.md'))}:public/legal/THIRD-PARTY-NOTICES.md`,
             ...DDSP_MODEL_ENFORCEMENT_PATHS.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),

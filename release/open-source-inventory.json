@@ -794,6 +794,7 @@
                 ".agents/decisions/0035-admit-direct-magenta-ddsp-checkpoint-downloads.md",
                 ".agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md",
                 "electron/protocol.ts",
+                "vercel.json",
                 "public/legal/THIRD-PARTY-NOTICES.md",
                 "src/modules/BrowserAi/models/DdspArtifactManifest.ts",
                 "src/modules/BrowserAi/repositories/modelDownloadManager.ts",
@@ -832,8 +833,9 @@
             ],
             "digests": [
                 "sha256:fe07e455eac9d4466f7bf6d988fbfe3b95c2c054eadc361c9868b64ecbae3e0b:.agents/decisions/0035-admit-direct-magenta-ddsp-checkpoint-downloads.md",
-                "sha256:d639181825ee304f9dc56b8af75acb57fe8c4ec556bc33929f41577d8d53823a:.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md",
+                "sha256:ec25b17fc93206734d733645554b4c98c0d0420be49d468479a82ac3e84f41a5:.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md",
                 "sha256:2fc160c66b037ad729dfb6924f6dfdb855f7ceea419da38b7e3fd57711690b9f:electron/protocol.ts",
+                "sha256:6a7b205c37f9cce4ce4592d5a8ba686ea861ab0b031f9d7589332b9f48121757:vercel.json",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
                 "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:c05c0f10685919a7045fa160a6df7fbea08c7d71af7b5110ebbabdb09084c8c0:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
