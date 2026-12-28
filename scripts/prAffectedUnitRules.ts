@@ -111,8 +111,13 @@ export type AffectedUnitChangeClassification = {
 type DiffSummaryRepresentation = {
     addedPaths: ReadonlySet<string>;
     deletedPaths: ReadonlySet<string>;
-    hasRename: boolean;
-    hasCopy: boolean;
+    renamePaths: ReadonlySet<string>;
+    copyPaths: ReadonlySet<string>;
+};
+
+type SummaryPathPair = {
+    oldPath: string;
+    newPath: string;
 };
 
 type ChangeClassification =
@@ -141,12 +146,87 @@ function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string
     return paths;
 }
 
-function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepresentation): boolean {
+function diffSummaryRepresentation(changes: readonly ChangedRecord[]): DiffSummaryRepresentation {
+    return {
+        addedPaths: new Set(changes.filter((change) => change.status === 'A').map((change) => change.path)),
+        deletedPaths: new Set(changes.filter((change) => change.status === 'D').map((change) => change.path)),
+        renamePaths: new Set(changes.filter((change) => change.status.startsWith('R')).map((change) => change.path)),
+        copyPaths: new Set(changes.filter((change) => change.status.startsWith('C')).map((change) => change.path)),
+    };
+}
+
+function bracePathPair(body: string): SummaryPathPair | undefined {
+    const open = body.indexOf('{');
+    const close = body.indexOf('}');
+    if (open < 0 || close < 0 || open !== body.lastIndexOf('{') || close !== body.lastIndexOf('}') || close < open) {
+        return undefined;
+    }
+
+    const parts = body.slice(open + 1, close).split(' => ');
+    if (parts.length !== 2) {
+        return undefined;
+    }
+    const oldPart = parts[0] ?? '';
+    const newPart = parts[1] ?? '';
+    if (oldPart === '' || newPart === '') {
+        return undefined;
+    }
+
+    const prefix = body.slice(0, open);
+    const suffix = body.slice(close + 1);
+    return { oldPath: `${prefix}${oldPart}${suffix}`, newPath: `${prefix}${newPart}${suffix}` };
+}
+
+function splitPathPair(body: string): SummaryPathPair | undefined {
+    if (body.includes('"')) {
+        return undefined;
+    }
+    if (body.includes('{') || body.includes('}')) {
+        return bracePathPair(body);
+    }
+
+    const parts = body.split(' => ');
+    if (parts.length !== 2) {
+        return undefined;
+    }
+    const oldPath = parts[0] ?? '';
+    const newPath = parts[1] ?? '';
+    if (oldPath === '' || newPath === '') {
+        return undefined;
+    }
+    return { oldPath, newPath };
+}
+
+function summaryPathPair(line: string): SummaryPathPair | undefined {
+    const summary = /^(?:rename|copy) (.+) \(\d+%\)$/u.exec(line);
+    if (summary === null) {
+        return undefined;
+    }
+    return splitPathPair(summary[1] ?? '');
+}
+
+function isPathPairRepresented(pair: SummaryPathPair, representedPaths: ReadonlySet<string>): boolean {
+    return representedPaths.has(pair.oldPath) && representedPaths.has(pair.newPath);
+}
+
+function renameOrCopyRepresentedPaths(
+    line: string,
+    representation: DiffSummaryRepresentation
+): ReadonlySet<string> | undefined {
     if (line.startsWith('rename ')) {
-        return representation.hasRename;
+        return representation.renamePaths;
     }
     if (line.startsWith('copy ')) {
-        return representation.hasCopy;
+        return representation.copyPaths;
+    }
+    return undefined;
+}
+
+function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepresentation): boolean {
+    const renameOrCopyPaths = renameOrCopyRepresentedPaths(line, representation);
+    if (renameOrCopyPaths !== undefined) {
+        const pair = summaryPathPair(line);
+        return pair !== undefined && isPathPairRepresented(pair, renameOrCopyPaths);
     }
 
     const createPath = regularCreateModePath(line);
@@ -248,12 +328,7 @@ export function classifyAffectedUnitChanges(
     const canonicalChanges = canonicalChangedRecords(changes);
     const summaryLines = normalizeDiffSummary(diffSummary.join('\n'));
     const regularCreateModePaths = regularCreateModePathsFrom(summaryLines);
-    const representedByChanges: DiffSummaryRepresentation = {
-        addedPaths: new Set(canonicalChanges.filter((change) => change.status === 'A').map((change) => change.path)),
-        deletedPaths: new Set(canonicalChanges.filter((change) => change.status === 'D').map((change) => change.path)),
-        hasRename: canonicalChanges.some((change) => change.status.startsWith('R')),
-        hasCopy: canonicalChanges.some((change) => change.status.startsWith('C')),
-    };
+    const representedByChanges = diffSummaryRepresentation(canonicalChanges);
 
     for (const change of canonicalChanges) {
         const classification = classifyGuardedChange(change, configDependencySet);

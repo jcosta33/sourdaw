@@ -577,6 +577,108 @@ describe('affected unit plan classification', () => {
         ]);
     });
 
+    it('does not duplicate a brace-form rename summary when its expanded paths are represented', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R083'), change(newPath, 'R083')],
+            ['rename src/modules/Sample/models/{old.ts => new.ts} (83%)']
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R083' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R083' },
+        ]);
+    });
+
+    it('keeps an extra unmatched rename summary when R records represent only another rename', () => {
+        const oldPath = 'src/modules/Sample/models/old.ts';
+        const newPath = 'src/modules/Sample/models/new.ts';
+        const matchingSummary = `rename ${oldPath} => ${newPath} (100%)`;
+        const unmatchedSummary =
+            'rename src/modules/Sample/models/extra-old.ts => src/modules/Sample/models/extra-new.ts (91%)';
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [matchingSummary, unmatchedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: unmatchedSummary },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+    });
+
+    it('keeps an extra unmatched copy summary when C records represent only another copy', () => {
+        const source = 'src/modules/Sample/models/copy-source.ts';
+        const copy = 'src/modules/Sample/models/copy-target.ts';
+        const matchingSummary = `copy ${source} => ${copy} (100%)`;
+        const unmatchedSummary =
+            'copy src/modules/Sample/models/extra-source.ts => src/modules/Sample/models/extra-target.ts (75%)';
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [matchingSummary, unmatchedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: unmatchedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it.each<[string, ChangedRecord[], string]>([
+        [
+            'rename without a percentage',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/old.ts => src/modules/Sample/models/new.ts',
+        ],
+        [
+            'rename with multiple arrows',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/old.ts => src/modules/Sample/models/new.ts => src/modules/Sample/models/other.ts (100%)',
+        ],
+        [
+            'rename with quoted paths',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename "src/modules/Sample/models/old.ts" => "src/modules/Sample/models/new.ts" (100%)',
+        ],
+        [
+            'rename with an unclosed brace',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/{old.ts => new.ts (100%)',
+        ],
+        [
+            'brace rename with multiple arrows',
+            [change('src/modules/Sample/models/old.ts', 'R100'), change('src/modules/Sample/models/new.ts', 'R100')],
+            'rename src/modules/Sample/models/{old.ts => new.ts => other.ts} (100%)',
+        ],
+        [
+            'copy without a percentage',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy src/modules/Sample/models/copy-source.ts => src/modules/Sample/models/copy-target.ts',
+        ],
+        [
+            'copy with multiple arrows',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy src/modules/Sample/models/copy-source.ts => src/modules/Sample/models/copy-target.ts => src/modules/Sample/models/copy-other.ts (100%)',
+        ],
+        [
+            'copy with quoted paths',
+            [
+                change('src/modules/Sample/models/copy-source.ts', 'C100'),
+                change('src/modules/Sample/models/copy-target.ts', 'C100'),
+            ],
+            'copy "src/modules/Sample/models/copy-source.ts" => "src/modules/Sample/models/copy-target.ts" (100%)',
+        ],
+    ])('keeps an unparseable %s summary as a fallback beside matching records', (_label, changes, summary) => {
+        const classification = classifyAffectedUnitChanges(changes, [summary]);
+        expect(classification.fullReasons).toContainEqual({ code: 'diff-summary-change', detail: summary });
+    });
+
     it.each<[string, ChangedRecord[]]>([
         ['create mode 100644 src/modules/Sample/models/other-added.ts', [change(SOURCE, 'A')]],
         [
