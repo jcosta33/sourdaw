@@ -3723,9 +3723,6 @@
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
             "count": 3
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
@@ -8095,9 +8092,6 @@
     "src/modules/AudioEngine/worklets/kneadProcessor.ts": {
         "eslint/complexity": {
             "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12540,11 +12534,6 @@
             "count": 2
         }
     },
-    "src/modules/MIDI/useCases/webMidiInput/handleWebMidiPitchBend.ts": {
-        "eslint/max-lines-per-function": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/webMidiInput/initWebMidi.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -13454,9 +13443,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/saveProject.snapshotContinuation.integration.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
         }
