@@ -110,18 +110,18 @@ function writeKitChunk(
         }
         const transition = projectTransitionEpoch.captureEditAuthority();
         const deviceValidation = proof?.validation;
-        const topologyValidation =
-            deviceValidation && topology
-                ? {
-                      ...deviceValidation,
-                      beforeMutation: (document: Readonly<Record<string, unknown>>) =>
-                          deviceValidation.beforeMutation?.(document) ??
-                          (topology(document) ? null : 'Toaster pad topology changed'),
-                      validateDocument: (document: Readonly<Record<string, unknown>>) =>
-                          deviceValidation.validateDocument?.(document) ??
-                          (topology(document) ? null : 'Toaster pad topology changed'),
-                  }
-                : deviceValidation;
+        let topologyValidation = deviceValidation;
+        if (deviceValidation && topology) {
+            topologyValidation = {
+                ...deviceValidation,
+                beforeMutation: (document: Readonly<Record<string, unknown>>) =>
+                    deviceValidation.beforeMutation?.(document) ??
+                    (topology(document) ? null : 'Toaster pad topology changed'),
+                validateDocument: (document: Readonly<Record<string, unknown>>) =>
+                    deviceValidation.validateDocument?.(document) ??
+                    (topology(document) ? null : 'Toaster pad topology changed'),
+            };
+        }
         const validation = topologyValidation && {
             ...topologyValidation,
             beforeMutation: (document: Readonly<Record<string, unknown>>): string | null => {

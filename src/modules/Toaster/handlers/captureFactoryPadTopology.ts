@@ -62,6 +62,67 @@ function everyCandidateIsRequired(required: readonly PadRename[], candidates: re
     return candidates.every((candidate) => requiredKeys.has(renameKey(candidate)));
 }
 
+function readPadRenameContext(action: ToasterFactoryKitAction, context: HandlerValidationContext) {
+    const before = readPadNames(action.payload.before);
+    const after = readPadNames(action.payload.after);
+    if (!before || !after) {
+        return { before, after, candidates: [] };
+    }
+    return { before, after, candidates: candidatePadRenames(context, before, after) };
+}
+
+function completePadNames(before: string[] | null, after: string[] | null) {
+    if (!before || !after) {
+        return null;
+    }
+    if (before.length !== TOASTER_PAD_COUNT || after.length !== TOASTER_PAD_COUNT) {
+        return null;
+    }
+    return { before, after };
+}
+
+function requiredPadRenames(
+    children: readonly { id: string; name: string }[],
+    before: readonly string[],
+    after: readonly string[]
+): PadRename[] {
+    const required: PadRename[] = [];
+    for (const [index, child] of children.entries()) {
+        const beforeName = before[index];
+        const afterName = after[index];
+        if (beforeName === child.name && afterName !== child.name && afterName !== undefined) {
+            required.push({ trackId: child.id, expectedName: child.name, name: afterName });
+        }
+    }
+    return required;
+}
+
+function matchesWithoutRenames(
+    topology: NonNullable<ReturnType<typeof capturePadTopology>>,
+    candidates: readonly PadRename[]
+) {
+    if (candidates.length > 0) {
+        return null;
+    }
+    return topology.matches;
+}
+
+function isUndoReplay(context: HandlerValidationContext): boolean {
+    return context.replaysRecordedHistory === true && context.recordedRedo === undefined;
+}
+
+function renamesMatch(required: readonly PadRename[], candidates: readonly PadRename[], undo: boolean): boolean {
+    // Only an undo group with recorded candidates may omit required entries: an inverse kit action can
+    // require restoring a pad whose preserved custom label already equals the target kit name, and the
+    // forward batch recorded no rename for that child. With no candidates, an incomplete selection may
+    // have gained a required-named pad when its cohort later completed, so keep exact set equality.
+    const allowMissingRequired = undo && candidates.length > 0;
+    if (allowMissingRequired) {
+        return everyCandidateIsRequired(required, candidates);
+    }
+    return sameRenameSet(required, candidates);
+}
+
 export function captureFactoryPadTopology(action: ToasterFactoryKitAction, context?: HandlerValidationContext) {
     if (!context) {
         return undefined;
@@ -73,30 +134,15 @@ export function captureFactoryPadTopology(action: ToasterFactoryKitAction, conte
     if (topology === null) {
         return null;
     }
-    const before = readPadNames(action.payload.before);
-    const after = readPadNames(action.payload.after);
-    const candidates = before && after ? candidatePadRenames(context, before, after) : [];
+    const { before, after, candidates } = readPadRenameContext(action, context);
     if (topology.status === 'unmanaged') {
-        return candidates.length === 0 ? topology.matches : null;
+        return matchesWithoutRenames(topology, candidates);
     }
-    if (!before || !after || before.length !== TOASTER_PAD_COUNT || after.length !== TOASTER_PAD_COUNT) {
-        return candidates.length === 0 ? topology.matches : null;
+    const names = completePadNames(before, after);
+    if (!names) {
+        return matchesWithoutRenames(topology, candidates);
     }
-    const required: PadRename[] = [];
-    for (const [index, child] of topology.children.entries()) {
-        const beforeName = before[index];
-        const afterName = after[index];
-        if (beforeName === child.name && afterName !== child.name && afterName !== undefined) {
-            required.push({ trackId: child.id, expectedName: child.name, name: afterName });
-        }
-    }
-    // Only an undo group with recorded candidates may omit required entries: an inverse kit action can
-    // require restoring a pad whose preserved custom label already equals the target kit name, and the
-    // forward batch recorded no rename for that child. With no candidates, an incomplete selection may
-    // have gained a required-named pad when its cohort later completed, so keep exact set equality.
-    const undo = context.replaysRecordedHistory === true && context.recordedRedo === undefined;
-    const allowMissingRequired = undo && candidates.length > 0;
-    return (allowMissingRequired ? everyCandidateIsRequired(required, candidates) : sameRenameSet(required, candidates))
-        ? topology.matches
-        : null;
+    const required = requiredPadRenames(topology.children, names.before, names.after);
+    const undo = isUndoReplay(context);
+    return renamesMatch(required, candidates, undo) ? topology.matches : null;
 }

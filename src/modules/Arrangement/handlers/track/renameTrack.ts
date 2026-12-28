@@ -1,5 +1,5 @@
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { renameTrack } from '../../useCases/renameTrack';
@@ -9,7 +9,8 @@ import { captureTrackNameGuard } from './guardTrackName';
 import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
 
 type RenameAction = Extract<AppAction, { type: 'renameTrack' }>;
-const admissions = new WeakMap<RenameAction, NonNullable<ReturnType<typeof captureTrackNameGuard>>>();
+type TrackNameGuard = NonNullable<ReturnType<typeof captureTrackNameGuard>>;
+const admissions = new WeakMap<RenameAction, TrackNameGuard>();
 
 function admit(action: RenameAction): boolean {
     admissions.delete(action);
@@ -19,6 +20,33 @@ function admit(action: RenameAction): boolean {
     }
     admissions.set(action, guard);
     return true;
+}
+
+function isPreviewContext(context: HandlerValidationContext | undefined): boolean {
+    return context?.executionMode === 'isolated-preview';
+}
+
+function readAdmittedGuard(
+    action: RenameAction,
+    context: HandlerValidationContext | undefined,
+    preview: boolean
+): TrackNameGuard | undefined {
+    if (preview || !context || context.actions.length === 1) {
+        return undefined;
+    }
+    return admissions.get(action);
+}
+
+function readCurrentTrackName(trackId: string): string | undefined {
+    return getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.name;
+}
+
+function expectedNameMatches(action: RenameAction, currentName: string | undefined): boolean {
+    return action.payload.expectedName === undefined || currentName === action.payload.expectedName;
+}
+
+function needsPublishGuard(action: RenameAction, preview: boolean, guard: TrackNameGuard | undefined): boolean {
+    return action.payload.expectedName !== undefined && !preview && !guard;
 }
 
 const isRenameTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator({
@@ -47,14 +75,14 @@ export const handleRenameTrack = createHandler<'renameTrack'>({
     },
     validateSessionEntry: isRenameTrackSessionEntry,
     execute: (action, context) => {
-        const preview = context?.executionMode === 'isolated-preview';
-        let guard = preview || !context || context.actions.length === 1 ? undefined : admissions.get(action);
+        const preview = isPreviewContext(context);
+        let guard = readAdmittedGuard(action, context, preview);
         admissions.delete(action);
-        const currentName = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.name;
-        if (action.payload.expectedName !== undefined && currentName !== action.payload.expectedName) {
+        const currentName = readCurrentTrackName(action.payload.trackId);
+        if (!expectedNameMatches(action, currentName)) {
             return { status: 'conflict' };
         }
-        if (action.payload.expectedName !== undefined && !preview && !guard) {
+        if (needsPublishGuard(action, preview, guard)) {
             guard = captureTrackNameGuard(action.payload.trackId) ?? undefined;
             if (!guard) {
                 return { status: 'conflict' };

@@ -40,7 +40,7 @@ describe('captureTrackNameGuard project-transition authority', () => {
     afterEach(() => {
         transition?.abandon();
         transition = null;
-        trackStore.set({ ...defaultTrackState });
+        trackStore.set(defaultTrackState);
         removeCrdtDoc('root');
     });
 

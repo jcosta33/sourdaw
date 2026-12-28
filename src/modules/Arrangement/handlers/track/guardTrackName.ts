@@ -25,6 +25,20 @@ function readTrack(
     return matches[0];
 }
 
+function readGuardedTrackName(trackId: string, document: Readonly<Record<string, unknown>>) {
+    const rawTrack = readTrack(document, trackId);
+    const rawName = rawTrack?.name ?? null;
+    const projectedName = getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.name ?? null;
+    if (rawTrack === undefined || rawName !== projectedName) {
+        return null;
+    }
+    const identity = rawTrack ? getObjectId(rawTrack) : null;
+    if (rawTrack && typeof identity !== 'string') {
+        return null;
+    }
+    return { rawName, identity };
+}
+
 export function captureTrackNameGuard(trackId: string): HandlerCommitValidation | null {
     return runOutsideAutomergeStoragePublisherScope(() => {
         const editAuthority = projectTransitionEpoch.captureEditAuthority({ allowIdle: true });
@@ -35,14 +49,8 @@ export function captureTrackNameGuard(trackId: string): HandlerCommitValidation 
         if (!document) {
             return null;
         }
-        const rawTrack = readTrack(document, trackId);
-        const rawName = rawTrack?.name ?? null;
-        const projectedName = getTrackStoreState()?.tracks.find((track) => track.id === trackId)?.name ?? null;
-        if (rawTrack === undefined || rawName !== projectedName) {
-            return null;
-        }
-        const identity = rawTrack ? getObjectId(rawTrack) : null;
-        if (rawTrack && typeof identity !== 'string') {
+        const subject = readGuardedTrackName(trackId, document);
+        if (!subject) {
             return null;
         }
         const identityAtAdmission = captureProjectIdentity();
@@ -53,8 +61,8 @@ export function captureTrackNameGuard(trackId: string): HandlerCommitValidation 
                 editAuthority.isCurrent() &&
                 captureProjectIdentity() === identityAtAdmission &&
                 track !== undefined &&
-                (track?.name ?? null) === rawName &&
-                (track ? getObjectId(track) : null) === identity
+                (track?.name ?? null) === subject.rawName &&
+                (track ? getObjectId(track) : null) === subject.identity
             );
         };
         return {

@@ -1,4 +1,4 @@
-import { getObjectId } from '@automerge/automerge';
+import { getObjectId, toJS } from '@automerge/automerge';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
@@ -58,6 +58,18 @@ import { createDefaultToasterDeviceState } from '../createDefaultToasterDeviceSt
 import { getToasterPresetKit } from '../getToasterPresetKit';
 import { selectToasterFactoryKit } from '../selectToasterFactoryKit';
 
+function snapshotRoot(): { tracks: TrackStoreState } {
+    const document = getCrdtDoc<{ tracks: TrackStoreState }>('root');
+    if (!document) {
+        throw new Error('Missing root document');
+    }
+    return toJS(document);
+}
+
+function snapshotTracks(): TrackStoreState['tracks'] {
+    return snapshotRoot().tracks.tracks;
+}
+
 const race = vi.hoisted((): { beforeBatch: (() => void) | null; beforeCommit: (() => void) | null } => ({
     beforeBatch: null,
     beforeCommit: null,
@@ -73,18 +85,17 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
             const [actions, options] = args;
             const beforeCommit = race.beforeCommit;
             race.beforeCommit = null;
-            return original.executeAppActionBatch(
-                actions,
-                beforeCommit
-                    ? {
-                          ...options,
-                          onProjectCommitPrepared: (result) => {
-                              options?.onProjectCommitPrepared?.(result);
-                              runOutsideAutomergeStoragePublisherScope(beforeCommit);
-                          },
-                      }
-                    : options
-            );
+            let batchOptions: Parameters<typeof original.executeAppActionBatch>[1] = options;
+            if (beforeCommit) {
+                batchOptions = {
+                    ...options,
+                    onProjectCommitPrepared: (result) => {
+                        options?.onProjectCommitPrepared?.(result);
+                        runOutsideAutomergeStoragePublisherScope(beforeCommit);
+                    },
+                };
+            }
+            return original.executeAppActionBatch(actions, batchOptions);
         },
     };
 });
@@ -267,13 +278,15 @@ describe('factory kit pad track names', () => {
         await selectToasterFactoryKit('toaster', '909-punchy');
         const result = trackStore.value?.tracks.slice(1) ?? [];
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        const expectedHistoryPastLength =
+            scenario === 'incomplete'
+                ? 1
+                : 1 + source.pads.filter((pad, index) => index !== 5 && pad.name !== target.pads[index]?.name).length;
         expect.soft(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
         expect
             .soft(raw?.slice(1).map((track) => [track.id, track.outputId]))
             .toEqual(children.map((track) => [track.id, 'drums']));
-        if (scenario === 'incomplete') {
-            expect.soft(undoHistoryStore.value?.past.length).toBe(1);
-        }
+        expect.soft(undoHistoryStore.value?.past.length).toBe(expectedHistoryPastLength);
         expect(result[5]?.name).toBe(scenario === 'custom' ? 'My rim' : 'Rim');
         expect(result[14]?.name).toBe(scenario === 'custom' ? target.pads[14]?.name : source.pads[14]?.name);
     });
@@ -555,8 +568,8 @@ describe('factory kit pad track names', () => {
                 type: 'renameTrack',
                 payload: { trackId: 'solo', expectedName: 'A', name: 'B' },
             });
-        } catch (caught) {
-            error = caught;
+        } catch (error_) {
+            error = error_;
         }
         expect(isAppActionConflictError(error)).toBe(true);
         expect(readRawName()).toBe('Collaborator Name');
@@ -596,8 +609,8 @@ describe('factory kit pad track names', () => {
                 type: 'renameTrack',
                 payload: { trackId: 'solo-mismatch', expectedName: 'Lead', name: 'Old Name' },
             });
-        } catch (caught) {
-            error = caught;
+        } catch (error_) {
+            error = error_;
         }
         expect(isAppActionConflictError(error)).toBe(true);
         const rawAfter = readRawTrack();
@@ -790,7 +803,11 @@ describe('factory kit pad track names', () => {
     });
     it('refuses a stale raw cohort before selecting a kit', async () => {
         const { source, children } = seed808();
-        const detached = JSON.parse(JSON.stringify(children[5]));
+        const sourceChild = children[5];
+        if (!sourceChild) {
+            throw new Error('Missing child');
+        }
+        const detached = structuredClone(sourceChild);
         mutateCrdtDoc<{ tracks: TrackStoreState }>({
             id: 'root',
             changeFn: (document) => {
@@ -800,7 +817,7 @@ describe('factory kit pad track names', () => {
             },
         });
         const before = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const projectedOrder = trackStore.value?.tracks.map((track) => track.id);
         expect(before?.map((track) => track.id)).not.toEqual(projectedOrder);
         const peer = before?.find((track) => track.id === children[5]?.id);
@@ -825,7 +842,10 @@ describe('factory kit pad track names', () => {
             throw new Error('Missing child');
         }
         const oldId = getObjectId(before);
-        const detached = JSON.parse(JSON.stringify(before));
+        const detached = snapshotTracks().find((track) => track.id === id);
+        if (!detached) {
+            throw new Error('Missing child');
+        }
         const projectedOrder = trackStore.value?.tracks.map((track) => track.id);
         const selection = selectToasterFactoryKit('toaster', '909-punchy');
         mutateCrdtDoc<{ tracks: TrackStoreState }>({
@@ -844,7 +864,7 @@ describe('factory kit pad track names', () => {
         expect(peerId).not.toBe(oldId);
         expect(trackStore.value?.tracks.map((track) => track.id)).toEqual(projectedOrder);
         expect(trackStore.value?.tracks.find((track) => track.id === id)?.gain).not.toBe(0.31);
-        const expected = JSON.parse(JSON.stringify(getCrdtDoc('root')));
+        const expected = snapshotRoot();
         await selection;
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
         expect.soft(raw).toEqual(expected.tracks.tracks);
@@ -932,7 +952,7 @@ describe('factory kit pad track names', () => {
             [...children, peer].map((track) => [track.id, track.name, 'midi', 'drums'])
         );
         expect(before[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         await selectToasterFactoryKit('toaster', '909-punchy');
         const raw = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
         const afterPeer = raw?.find((track) => track.id === peer.id);
@@ -1049,7 +1069,7 @@ describe('factory kit pad track names', () => {
         trackStore.set({ ...state, tracks: [...state.tracks, peer] });
         flushAutomergeStorageWrites();
         const before = getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const beforePeer = before?.find((track) => track.id === peer.id);
         if (!beforePeer) {
             throw new Error('Missing peer');
@@ -1173,7 +1193,7 @@ describe('factory kit pad track names', () => {
             throw new Error('Missing raw tracks');
         }
         expect(before).toEqual(trackStore.value?.tracks);
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const identities = before.map((track) => getObjectId(track));
         const managed = before.filter((track) => track.parentId === 'drums');
         expect(managed).toHaveLength(16);
@@ -1267,7 +1287,7 @@ describe('factory kit pad track names', () => {
         });
         expect(before[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
         const identities = before.map((track) => getObjectId(track));
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const historyBefore = {
             past: undoHistoryStore.value?.past.length ?? 0,
             future: undoHistoryStore.value?.future.length ?? 0,
@@ -1333,7 +1353,7 @@ describe('factory kit pad track names', () => {
         expect(managed[swapped[1]]?.name).toBe(target.pads[swapped[0]]?.name);
         expect(before[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
         const identities = before.map((track) => getObjectId(track));
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const historyBefore = {
             past: undoHistoryStore.value?.past.length ?? 0,
             future: undoHistoryStore.value?.future.length ?? 0,
@@ -1371,11 +1391,12 @@ describe('factory kit pad track names', () => {
         trackStore.set({
             ...state,
             tracks: [
-                ...state.tracks.map((track) =>
-                    renamedIds.includes(track.id)
-                        ? { ...track, parentId: foreign.id, outputId: foreign.id, gain: 0.31 }
-                        : track
-                ),
+                ...state.tracks.map((track) => {
+                    if (renamedIds.includes(track.id)) {
+                        return { ...track, parentId: foreign.id, outputId: foreign.id, gain: 0.31 };
+                    }
+                    return track;
+                }),
                 foreign,
             ],
         });
@@ -1391,7 +1412,7 @@ describe('factory kit pad track names', () => {
             renamedIds.map(() => [foreign.id, foreign.id, 0.31])
         );
         const identities = moved.map((track) => getObjectId(track));
-        const expected = JSON.parse(JSON.stringify(before));
+        const expected = snapshotTracks();
         const history = undoHistoryStore.value?.past.length;
         expect(history).toBeGreaterThan(0);
         await undo();
@@ -1465,7 +1486,7 @@ describe('factory kit pad track names', () => {
     });
 
     it('changes the kit without rewriting non-generated pad tracks', async () => {
-        const { source, children } = seed808('non-generated');
+        const { children } = seed808('non-generated');
         const target = getToasterPresetKit('909-punchy');
         if (!target) {
             throw new Error('Missing kit');
@@ -1481,7 +1502,7 @@ describe('factory kit pad track names', () => {
         expect(managedBefore.map((track) => [track.id, track.name, track.outputId])).toEqual(
             children.map((track) => [track.id, track.name, 'drums'])
         );
-        const childrenSnapshot = JSON.parse(JSON.stringify(managedBefore));
+        const childrenSnapshot = snapshotTracks().filter((track) => track.parentId === 'drums');
         const childIdentities = managedBefore.map((track) => getObjectId(track));
         await selectToasterFactoryKit('toaster', '909-punchy');
         const raw = read();
@@ -1489,7 +1510,11 @@ describe('factory kit pad track names', () => {
         const managedAfter = raw?.filter((track) => track.parentId === 'drums') ?? [];
         expect(managedAfter).toEqual(childrenSnapshot);
         expect(managedAfter.map((track) => getObjectId(track))).toEqual(childIdentities);
-        const historyEntries = [...(undoHistoryStore.value?.past ?? []), ...(undoHistoryStore.value?.future ?? [])];
+        const historyEntries = Array.from(undoHistoryStore.value?.past ?? []);
+        const futureEntries = undoHistoryStore.value?.future;
+        if (futureEntries !== undefined) {
+            historyEntries.push(...futureEntries);
+        }
         expect(historyEntries.length).toBeGreaterThan(0);
         for (const entry of historyEntries) {
             expect(entry.label).not.toContain('Rename track');
@@ -1523,14 +1548,19 @@ describe('factory kit pad track names', () => {
             expect(managedBefore).toHaveLength(16);
             expect(managedBefore.every((track) => isToasterPadTrackId(track.id))).toBe(true);
             const exceptional = managedBefore[5];
-            if (scenario === 'wrong-kind') {
-                expect(exceptional?.kind).toBe('audio');
-                expect(managedBefore.filter((track) => track.kind !== 'midi')).toHaveLength(1);
-            } else {
-                expect(exceptional?.outputId).toBe('master');
-                expect(managedBefore.filter((track) => track.outputId !== 'drums')).toHaveLength(1);
-            }
-            const childrenSnapshot = JSON.parse(JSON.stringify(managedBefore));
+            const expectedExceptional =
+                scenario === 'wrong-kind'
+                    ? { kind: 'audio', outputId: 'drums', nonMidiCount: 1, nonDrumCount: 0 }
+                    : { kind: 'midi', outputId: 'master', nonMidiCount: 0, nonDrumCount: 1 };
+            expect(exceptional?.kind).toBe(expectedExceptional.kind);
+            expect(managedBefore.filter((track) => track.kind !== 'midi')).toHaveLength(
+                expectedExceptional.nonMidiCount
+            );
+            expect(exceptional?.outputId).toBe(expectedExceptional.outputId);
+            expect(managedBefore.filter((track) => track.outputId !== 'drums')).toHaveLength(
+                expectedExceptional.nonDrumCount
+            );
+            const childrenSnapshot = snapshotTracks().filter((track) => track.parentId === 'drums');
             const childIdentities = managedBefore.map((track) => getObjectId(track));
 
             await selectToasterFactoryKit('toaster', '909-punchy');
@@ -1542,7 +1572,11 @@ describe('factory kit pad track names', () => {
             expect(managedAfter.map((track) => [track.id, track.name, track.kind, track.outputId])).toEqual(
                 children.map((track) => [track.id, track.name, track.kind, track.outputId])
             );
-            const historyEntries = [...(undoHistoryStore.value?.past ?? []), ...(undoHistoryStore.value?.future ?? [])];
+            const historyEntries = Array.from(undoHistoryStore.value?.past ?? []);
+            const futureEntries = undoHistoryStore.value?.future;
+            if (futureEntries !== undefined) {
+                historyEntries.push(...futureEntries);
+            }
             expect(historyEntries.length).toBeGreaterThan(0);
             for (const entry of historyEntries) {
                 if (entry.kind !== 'action') {
