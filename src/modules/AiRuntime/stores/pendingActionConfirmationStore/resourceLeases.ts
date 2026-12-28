@@ -82,7 +82,7 @@ export function retainRejectedPendingActionResource(lease: PendingActionResource
 
 export function retryDetachedPendingActionResourceCleanups(): void {
     for (const entry of detachedPendingActionResourceCleanups.values()) {
-        if (entry.releaseInFlight) {
+        if (entry.releaseInFlight || [...deferredStemCleanups.values()].includes(entry)) {
             continue;
         }
         entry.automaticAttempts = 0;
@@ -133,12 +133,16 @@ export function registerPendingActionResourceLease(
     });
 }
 
-export function movePendingActionResourceLease(input: {
+const deferredStemCleanups = new Map<string, DetachedPendingActionResourceCleanupEntry>();
+
+export function replacePendingStemResourceLease(input: {
     sourceId: string;
     destinationId: string;
     expectedBytes: number;
     expectedActions: ExecutableRuntimeAction[];
-}): boolean {
+    retainedActions: ExecutableRuntimeAction[];
+    partitionRequired: boolean;
+}): { rollback: () => void; commit: () => void } | null {
     const entry = pendingActionResourceLeases.get(input.sourceId);
     if (
         !entry ||
@@ -148,13 +152,58 @@ export function movePendingActionResourceLease(input: {
         entry.retainInFlight !== null ||
         entry.lease.bytes !== input.expectedBytes ||
         JSON.stringify(entry.boundActions) !== JSON.stringify(input.expectedActions) ||
-        pendingActionResourceLeases.has(input.destinationId)
+        pendingActionResourceLeases.has(input.destinationId) ||
+        deferredStemCleanups.has(input.destinationId)
     ) {
-        return false;
+        return null;
     }
+    let kept: PendingActionResourceLease | null = entry.lease;
+    let excluded: PendingActionResourceLease | null = null;
+    if (input.partitionRequired) {
+        const partition = entry.lease.partitionPreparedStems?.(input.retainedActions);
+        if (
+            !partition ||
+            !partition.excluded ||
+            (partition.kept?.bytes ?? 0) + partition.excluded.bytes !== entry.lease.bytes
+        ) {
+            return null;
+        }
+        kept = partition.kept;
+        excluded = partition.excluded;
+    }
+    const retainedEntry =
+        kept === null ? null : { ...entry, lease: kept, boundActions: structuredClone(input.retainedActions) };
+    const cleanup = excluded === null ? null : { lease: excluded, releaseInFlight: null, automaticAttempts: 0 };
     pendingActionResourceLeases.delete(input.sourceId);
-    pendingActionResourceLeases.set(input.destinationId, entry);
-    return true;
+    if (retainedEntry) {
+        pendingActionResourceLeases.set(input.destinationId, retainedEntry);
+    }
+    if (cleanup) {
+        detachedPendingActionResourceCleanups.set(cleanup.lease, cleanup);
+        deferredStemCleanups.set(input.destinationId, cleanup);
+    }
+    return {
+        commit: () => {
+            if (!cleanup) {
+                return;
+            }
+            queueMicrotask(() => {
+                if (deferredStemCleanups.get(input.destinationId) !== cleanup) {
+                    return;
+                }
+                deferredStemCleanups.delete(input.destinationId);
+                void releaseDetachedPendingActionResource(cleanup);
+            });
+        },
+        rollback: () => {
+            pendingActionResourceLeases.delete(input.destinationId);
+            pendingActionResourceLeases.set(input.sourceId, entry);
+            if (cleanup) {
+                detachedPendingActionResourceCleanups.delete(cleanup.lease);
+                deferredStemCleanups.delete(input.destinationId);
+            }
+        },
+    };
 }
 
 export function releaseAllPendingActionResourceLeases(): void {

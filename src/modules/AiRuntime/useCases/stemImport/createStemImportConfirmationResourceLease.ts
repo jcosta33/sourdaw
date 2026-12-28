@@ -3,6 +3,7 @@ import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { getVersionedCommandBatchCommitProof } from '#/modules/Command/useCases';
 
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
+import type { PendingActionResourceLease } from '../../stores/pendingActionConfirmationStore/types';
 
 import { preparedStemImportCleanup } from './discardPreparedStemImportResources';
 import { preparedStemImportResources } from './registerPreparedStemImportResources';
@@ -72,7 +73,7 @@ function createDurablePromotionLease(
     stems: readonly StemImportActionStem[],
     recoveryId: string | undefined,
     runId: string | undefined
-) {
+): DurablePromotionLease {
     let released = false;
     let releaseInFlight: Promise<void> | null = null;
     const bindings = recoveryId ? getDurablePromotionBindings(stems) : [];
@@ -129,6 +130,28 @@ function createDurablePromotionLease(
     }
     return {
         bytes: stems.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
+        partitionPreparedStems: (actions) => {
+            const selected = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
+            const remaining = [...stems];
+            for (const stem of selected) {
+                const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(stem));
+                if (index < 0) {
+                    return null;
+                }
+                remaining.splice(index, 1);
+            }
+            if (remaining.length === 0) {
+                return null;
+            }
+            const excluded: PendingActionResourceLease = {
+                bytes: remaining.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
+                release: preparedStemImportCleanup.createRetryableDiscard(remaining),
+            };
+            return {
+                kept: selected.length === 0 ? null : createDurablePromotionLease(selected, recoveryId, undefined),
+                excluded,
+            };
+        },
         prepareForCommit,
         commit,
         release: async () => {
@@ -150,6 +173,7 @@ function createDurablePromotionLease(
 
 type DurablePromotionLease = {
     bytes: number;
+    partitionPreparedStems: NonNullable<PendingActionResourceLease['partitionPreparedStems']>;
     prepareForCommit:
         ((commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]) => Promise<void>) | undefined;
     commit: (() => Promise<void>) | undefined;

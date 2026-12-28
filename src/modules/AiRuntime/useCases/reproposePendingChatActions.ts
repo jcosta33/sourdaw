@@ -62,8 +62,6 @@ const SUPERSEDED_MESSAGE = 'This proposal was replaced by a re-preview against t
 const RE_PREVIEW_SUPERSESSION = { reason: SUPERSEDED_REASON, content: SUPERSEDED_MESSAGE };
 const ALREADY_REPLACED_REASON = 'A newer proposal already replaced this one.';
 const MISSING_RUN_REASON = 'The run this proposal belongs to is no longer recorded.';
-const PREPARED_STEM_RESOURCES_REASON =
-    'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.';
 
 const TERMINAL_RUN_PHASES = new Set<AgentRunPhase>(['completed', 'failed', 'cancelled', 'partially-completed']);
 
@@ -382,14 +380,13 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
         return parsedOriginal;
     }
     const originalCommandIds = parsedOriginal.envelope.commands.map((command) => command.commandId);
-    const selectsSubset = selectsPartialBatch(input, originalCommandIds);
-    if (input.selectedIntentGroupIds !== undefined && holdsPreparedStemResources(confirmation.actions)) {
-        return { status: 'rejected' as const, reason: PREPARED_STEM_RESOURCES_REASON };
-    }
+    const compileSelection =
+        selectsPartialBatch(input, originalCommandIds) ||
+        (input.selectedIntentGroupIds !== undefined && holdsPreparedStemResources(confirmation.actions));
 
     let workingBatch: WorkingBatch = commandBatch;
     let includedOriginalCommandIds: readonly string[] = originalCommandIds;
-    if (selectsSubset) {
+    if (compileSelection) {
         const selected = compileSelectedSubset(
             confirmation,
             parsedOriginal.envelope,
@@ -401,6 +398,9 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
         workingBatch = selected.workingBatch;
         includedOriginalCommandIds = selected.includedOriginalCommandIds;
     }
+    const selectsSubset = holdsPreparedStemResources(confirmation.actions)
+        ? includedOriginalCommandIds.length !== originalCommandIds.length
+        : selectsPartialBatch(input, originalCommandIds);
 
     const rebound = rebindToCurrentProject(workingBatch, confirmation.approvalSnapshot.metricGoalState);
     if (rebound.status !== 'rebound') {

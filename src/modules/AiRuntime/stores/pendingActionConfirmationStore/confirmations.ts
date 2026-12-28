@@ -4,7 +4,7 @@ import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/Agent
 import { hasExactAgentCommandBatchAuthority } from '../../validators/hasExactAgentCommandBatchAuthority';
 
 import {
-    movePendingActionResourceLease,
+    replacePendingStemResourceLease,
     pendingActionResourceLeaseFits,
     registerPendingActionResourceLease,
     releaseAllPendingActionResourceLeases,
@@ -245,10 +245,19 @@ export function replacePreparedStemConfirmation(
         input.resourceLease !== undefined ||
         state.confirmations.some((candidate) => candidate.id === input.id) ||
         JSON.stringify(original.approvalSnapshot) !== JSON.stringify(input.expectedOriginal.approvalSnapshot) ||
-        JSON.stringify(original.actions) !== JSON.stringify(original.approvalSnapshot.actions) ||
-        JSON.stringify(input.actions) !== JSON.stringify(original.actions)
+        JSON.stringify(original.actions) !== JSON.stringify(original.approvalSnapshot.actions)
     ) {
         return null;
+    }
+    let nextOriginalIndex = 0;
+    for (const action of input.actions) {
+        const position = original.actions.findIndex(
+            (candidate, index) => index >= nextOriginalIndex && JSON.stringify(candidate) === JSON.stringify(action)
+        );
+        if (position < 0) {
+            return null;
+        }
+        nextOriginalIndex = position + 1;
     }
     const bytes = preparedStemBytes(original.actions);
     if (bytes === null) {
@@ -270,27 +279,30 @@ export function replacePreparedStemConfirmation(
     ];
     const confirmations = combined.slice(-MAX_CONFIRMATIONS);
     const retainedIds = new Set(confirmations.map((candidate) => candidate.id));
-    if (
-        !movePendingActionResourceLease({
-            sourceId: original.id,
-            destinationId: replacement.id,
-            expectedBytes: bytes,
-            expectedActions: original.actions,
-        })
-    ) {
+    const originalStemCount = original.actions.flatMap((action) =>
+        action.type === 'importStemSet' ? action.payload.stems : []
+    ).length;
+    const retainedStemCount = input.actions.flatMap((action) =>
+        action.type === 'importStemSet' ? action.payload.stems : []
+    ).length;
+    const transfer = replacePendingStemResourceLease({
+        sourceId: original.id,
+        destinationId: replacement.id,
+        expectedBytes: bytes,
+        expectedActions: original.actions,
+        retainedActions: input.actions,
+        partitionRequired: retainedStemCount !== originalStemCount,
+    });
+    if (!transfer) {
         return null;
     }
     try {
         pendingActionConfirmationStore.set({ confirmations });
     } catch (error) {
-        movePendingActionResourceLease({
-            sourceId: replacement.id,
-            destinationId: original.id,
-            expectedBytes: bytes,
-            expectedActions: original.actions,
-        });
+        transfer.rollback();
         throw error;
     }
+    transfer.commit();
     for (const evicted of combined) {
         if (!retainedIds.has(evicted.id)) {
             void releasePendingActionResourceLease(evicted.id).catch(reportResourceReleaseFailure);

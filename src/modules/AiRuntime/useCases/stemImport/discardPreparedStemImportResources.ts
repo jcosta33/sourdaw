@@ -24,9 +24,10 @@ function getPrimaryFailureMessage(error: unknown): string {
 
 async function discardPreparedStemImportResources(
     stems: readonly PreparedStemResource[],
-    promotionRecoveryId?: string
+    promotionRecoveryId?: string,
+    releasedBuffers?: Set<string>
 ): Promise<void> {
-    const cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId);
+    const cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers);
     if (!cleanup) {
         return;
     }
@@ -63,10 +64,15 @@ function getRequiredAssetTransfer(bindings: readonly { leaseId: string }[], lega
 
 async function prepareDiscardPreparedStemImportResources(
     stems: readonly PreparedStemResource[],
-    promotionRecoveryId?: string
+    promotionRecoveryId?: string,
+    releasedBuffers?: Set<string>
 ) {
     for (const stem of stems) {
+        if (releasedBuffers?.has(stem.audioBufferId)) {
+            continue;
+        }
         releasePreviewAudioBuffer(stem.audioBufferId);
+        releasedBuffers?.add(stem.audioBufferId);
     }
     const { bindings, legacyLeaseIds } = partitionPreparedStemLeases(stems);
     if (bindings.length === 0 && legacyLeaseIds.length === 0) {
@@ -122,7 +128,13 @@ async function discardPreparedStemImportResourcesBestEffort(
     }
 }
 
+function createRetryableDiscard(stems: readonly PreparedStemResource[]): () => Promise<void> {
+    const releasedBuffers = new Set<string>();
+    return () => discardPreparedStemImportResources(stems, undefined, releasedBuffers);
+}
+
 export const preparedStemImportCleanup = {
+    createRetryableDiscard,
     discard: discardPreparedStemImportResources,
     discardBestEffort: discardPreparedStemImportResourcesBestEffort,
 } as const;

@@ -14,10 +14,12 @@ import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/use
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    captureCommandTargetFingerprints,
     commandBatchPreflightPort,
     commandProjectRevisionPort,
     configureCommandBatchIdempotency,
     executeAppAction,
+    parseVersionedCommandBatchEnvelope,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -37,6 +39,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+import type { AppAction } from '#/utils/handlerContract';
 
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { agentRunStore } from '../../stores/agentRunStore';
@@ -46,10 +49,15 @@ import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
     pendingActionConfirmationStore,
+    proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
+import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
+import { compileAgentActionExecution } from '../compileAgentActionExecution';
+import { getProjectContext } from '../getProjectContext';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage } from '../sendChatMessage';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
@@ -687,7 +695,7 @@ describe('stem import and starting mix workflow', () => {
             markReverted: () => ({ status: 'unavailable' as const }),
             clear: () => undefined,
         });
-        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds }) => ({
+        commandBatchPreflightPort.setProvider(({ assetReferences, targetIds, projectDocument }) => ({
             audioGraphValid: true,
             availableAssetHashes: assetReferences.flatMap((reference) =>
                 reference.assetHash ? [reference.assetHash] : []
@@ -698,11 +706,10 @@ describe('stem import and starting mix workflow', () => {
             lockedRanges: [],
             projectId: captureProjectIdentity(),
             projectInvariantsValid: true,
-            targetFingerprints: Object.fromEntries(
-                targetIds
-                    .filter((targetId) => JSON.stringify(trackStore.value).includes(targetId))
-                    .map((targetId) => [targetId, targetId])
-            ),
+            targetFingerprints: captureCommandTargetFingerprints({
+                document: projectDocument ?? getCrdtDoc('root'),
+                targetIds,
+            }),
         }));
         clearAiHistory();
         clearPendingActionConfirmations();
@@ -743,6 +750,256 @@ describe('stem import and starting mix workflow', () => {
     it('routes the separate literal role-coefficient import control to the capability before opening the picker', async () => {
         await sendChatMessage(IMPORT_CONTROL_PARAPHRASE);
         expect(confirmationId()).not.toBe('');
+    });
+
+    it('re-previews an explicitly selected whole import without preparing stems again', async () => {
+        await sendChatMessage(IMPORT_CONTROL_PROMPT);
+        const original = getPendingActionConfirmation(confirmationId());
+        const batch = original?.approvalSnapshot.commandBatch;
+        if (!original || !batch) throw new Error('Expected the original stem confirmation');
+        const parsed = parseVersionedCommandBatchEnvelope(batch.serialized, batch.authority);
+        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        const selectedIntentGroupIds = parsed.envelope.commands.map((command) => command.commandId);
+        const result = await reproposePendingChatActions({ confirmationId: original.id, selectedIntentGroupIds });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
+        expect(mocks.completeDurableCleanupRecovery).not.toHaveBeenCalled();
+    });
+
+    async function proposeTwoIndependentImports(includeCompanion = false) {
+        await sendChatMessage(IMPORT_CONTROL_PROMPT);
+        const seed = getPendingActionConfirmation(confirmationId());
+        const seedAction = seed?.actions[0];
+        if (!seed || seedAction?.type !== 'importStemSet' || !seedAction.payload.stems[0]) {
+            throw new Error('Expected a prepared import');
+        }
+        await cancelPendingChatActions({ confirmationId: seed.id });
+        vi.clearAllMocks();
+        const actions = ['kept', 'excluded'].map((suffix) => {
+            const stem = seedAction.payload.stems[0]!;
+            return {
+                ...seedAction,
+                payload: {
+                    ...seedAction.payload,
+                    selectionId: `selection-${suffix}`,
+                    folderId: `folder-${suffix}`,
+                    groupName: `Imported ${suffix}`,
+                    stems: [
+                        {
+                            ...stem,
+                            stemId: `stem-${suffix}`,
+                            audioBufferId: `buffer-${suffix}`,
+                            assetLeaseId: `lease-${suffix}`,
+                            assetHash: `hash-${suffix}`,
+                            trackId: `track-${suffix}`,
+                            clipId: `clip-${suffix}`,
+                        },
+                    ],
+                },
+            };
+        });
+        const runId = `partial-stem-${crypto.randomUUID()}`;
+        const revision = captureProjectRevision();
+        const group = { groupId: 'partial-stem-fixture-batch', groupLabel: 'Two imports' };
+        const plannedActions: AppAction[] = includeCompanion
+            ? [
+                  ...actions,
+                  {
+                      type: 'setAutomationMode',
+                      payload: { trackId: 'track-guide', mode: 'touch', expectedMode: 'read' },
+                  },
+              ]
+            : actions;
+        const actionLabels = plannedActions.map((action) => action.type);
+        agentRunLifecycle.create({ runId, request: 'Import two sets', mode: 'apply', createdRevision: revision });
+        agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
+        const compiled = compileAgentActionExecution({
+            actions: plannedActions,
+            actionLabels,
+            group,
+            intent: 'Import two sets',
+            projectRevision: revision,
+            runId,
+            context: getProjectContext(),
+            requiresConfirmation: true,
+        });
+        if (!compiled.agentApproval) throw new Error('Expected approval');
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        agentRunLifecycle.recordBatch({
+            runId,
+            batch: {
+                batchId: parsed.envelope.batchId,
+                commandIds: parsed.envelope.commands.map((command) => command.commandId),
+                status: 'waiting-for-approval',
+                receiptIdentity: null,
+            },
+        });
+        const id = persistPromptActionConfirmation({
+            runId,
+            prompt: 'Import two sets',
+            assistantMessageId: 'partial-stem-message',
+            actions: plannedActions,
+            actionLabels,
+            commandEnvelopes: compiled.commandEnvelopes,
+            commandBatch: compiled.commandBatch,
+            agentApproval: compiled.agentApproval,
+            affectedIds: [],
+            protectedUnchanged: [],
+            executionMode: 'atomic',
+            group,
+            projectRevision: revision,
+            parsedCommandBatch: parsed,
+            content: 'Import two sets',
+        });
+        if (!id) throw new Error('Expected the two-import proposal');
+        return { id, actions, commandIds: parsed.envelope.commands.map((command) => command.commandId) };
+    }
+
+    it('partitions two real command groups and confirms the retained original promotion', async () => {
+        const { id, actions, commandIds } = await proposeTwoIndependentImports();
+        const totalBytes = actions
+            .flatMap((action) => action.payload.stems)
+            .reduce((sum, stem) => sum + stem.sourceBytes + stem.decodedBytes, 0);
+        const revisionBeforeRepreview = captureProjectRevision();
+        const sentinelRelease = vi.fn();
+        expect(
+            proposePendingActionConfirmation({
+                id: 'partial-capacity',
+                prompt: 'capacity',
+                assistantMessageId: 'capacity',
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+                resourceLease: { bytes: 2 * 1024 * 1024 * 1024 - totalBytes, release: sentinelRelease },
+            })
+        ).not.toBeNull();
+        let finishCleanup: ((value: { status: 'completed' }) => void) | undefined;
+        mocks.completeDurableCleanupRecovery.mockResolvedValueOnce({ status: 'failed', reason: 'fixture transient' });
+        mocks.completeDurableCleanupRecovery.mockImplementationOnce(
+            () =>
+                new Promise((resolve) => {
+                    finishCleanup = resolve;
+                })
+        );
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        expect(getPendingActionConfirmation(result.confirmationId)?.actions).toEqual([actions[0]]);
+        expect(getPendingActionConfirmation(id)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: result.confirmationId,
+        });
+        await vi.waitFor(() => expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledTimes(2));
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+        expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]', [
+            { leaseId: 'lease-excluded', expectedHash: 'hash-excluded' },
+        ]);
+        const overflowRelease = vi.fn();
+        expect(
+            proposePendingActionConfirmation({
+                id: 'overflow',
+                prompt: 'overflow',
+                assistantMessageId: 'overflow',
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+                resourceLease: { bytes: 1, release: overflowRelease },
+            })
+        ).toBeNull();
+        expect(overflowRelease).toHaveBeenCalledOnce();
+        expect(sentinelRelease).not.toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(revisionBeforeRepreview);
+        finishCleanup?.({ status: 'completed' });
+        await vi.waitFor(() => expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledTimes(2));
+        await expect(cancelPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(mocks.prepareDurablePromotionRecovery).toHaveBeenCalledWith(
+            `stem-promotion:${id}`,
+            [{ leaseId: 'lease-kept', expectedHash: 'hash-kept' }],
+            expect.anything()
+        );
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+    });
+
+    it('cancels only retained stems after a partial replacement', async () => {
+        const { id, commandIds } = await proposeTwoIndependentImports();
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        await vi.waitFor(() =>
+            expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
+        );
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
+        expect(mocks.transitionDurablePromotionRecoveryToCleanup).toHaveBeenCalledExactlyOnceWith(
+            `stem-promotion:${id}`,
+            [{ leaseId: 'lease-kept', expectedHash: 'hash-kept' }]
+        );
+        expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+            'buffer-excluded',
+            'buffer-kept',
+        ]);
+        await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'cancelled',
+        });
+        expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledTimes(2);
+    });
+
+    it('re-previews an independent companion and cleans every excluded import', async () => {
+        const { id, commandIds } = await proposeTwoIndependentImports(true);
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[2]!],
+        });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        expect(getPendingActionConfirmation(result.confirmationId)?.actions.map((action) => action.type)).toEqual([
+            'setAutomationMode',
+        ]);
+        await vi.waitFor(() =>
+            expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith(
+                'stem-cleanup:["lease-excluded","lease-kept"]'
+            )
+        );
+        expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+            'buffer-excluded',
+            'buffer-kept',
+        ]);
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-guide')?.automationMode).toBe('read');
+        await expect(confirmPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-guide')?.automationMode).toBe('touch');
+    });
+
+    it('refuses an unknown same-count group selection without releasing resources', async () => {
+        const { id } = await proposeTwoIndependentImports();
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: ['unknown-a', 'unknown-b'],
+        });
+        expect(result).toEqual({ status: 'rejected', reason: 'Unknown intent group: unknown-a' });
+        expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.prepareDurableCleanupRecovery).not.toHaveBeenCalled();
     });
 
     it('imports, aligns, classifies, groups, applies explicit role coefficients, receipts, and replays the selected stems', async () => {

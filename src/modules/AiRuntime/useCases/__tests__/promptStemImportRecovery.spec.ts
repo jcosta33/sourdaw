@@ -624,25 +624,6 @@ describe('prompt stem import recovery', () => {
         expect(sentinelRelease).not.toHaveBeenCalled();
     });
 
-    it('refuses explicit group selection for prepared stems without moving or releasing resources', async () => {
-        const { submission } = await submitPreparedStemImport();
-        const result = await reproposePendingChatActions({
-            confirmationId: submission.confirmationId,
-            selectedIntentGroupIds: ['unrelated-id'],
-        });
-        expect(result).toEqual({
-            status: 'rejected',
-            reason: 'This proposal holds prepared stem resources. Cancel it and ask again to re-prepare them.',
-        });
-        expect(getPendingActionConfirmation(submission.confirmationId)).toMatchObject({
-            status: 'proposed',
-            supersededBy: null,
-        });
-        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
-        expect(mocks.transitionDurablePromotionRecoveryToCleanup).not.toHaveBeenCalled();
-        expect(getCrdtDoc<Record<string, unknown>>('owned')).not.toHaveProperty('stemImport');
-    });
-
     it('keeps the replacement reachable when run bookkeeping fails after handover', async () => {
         const { submission } = await submitPreparedStemImport();
         mutateCrdtDoc<Record<string, unknown>>({
