@@ -812,7 +812,11 @@ fn claim_output_range(clock: &[f64], onset: usize) -> std::ops::Range<usize> {
     let start = clock
         .iter()
         .position(|&position| position >= onset as f64)
-        .expect("the source clock must reach the claim onset");
+        .unwrap_or(clock.len());
+    assert!(
+        start < clock.len(),
+        "the source clock must reach the claim onset"
+    );
     assert_eq!(
         clock[start], onset as f64,
         "this fixture must cross the onset at a whole source frame"
@@ -889,7 +893,7 @@ fn assert_claim_window_energy(
         let ratio = actual / expected;
         ratios.push((start, ratio));
         assert!(
-            ratio >= 0.5 && ratio <= 1.5,
+            (0.5..=1.5).contains(&ratio),
             "WSOLA {label} claim window {start}..{end} RMS ratio {ratio:.3} outside 0.5..1.5 (actual {actual:.6}, expected {expected:.6})"
         );
         start += WINDOW;
