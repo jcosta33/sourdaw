@@ -120,8 +120,8 @@ function ownsCurrentRead(
 ): boolean {
     return (
         state.epoch === epoch &&
-        state.observedFeedEpoch === feedEpoch &&
-        state.observedRearmEpoch === rearmEpoch &&
+        nativeEnginePlayheadFeed.epoch === feedEpoch &&
+        nativeEnginePlayheadFeed.rearmEpoch === rearmEpoch &&
         state.running &&
         state.composite === composite
     );
@@ -137,8 +137,8 @@ function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
         return;
     }
     const epoch = state.epoch;
-    const feedEpoch = state.observedFeedEpoch;
-    const rearmEpoch = state.observedRearmEpoch;
+    const feedEpoch = nativeEnginePlayheadFeed.epoch;
+    const rearmEpoch = nativeEnginePlayheadFeed.rearmEpoch;
     state.readInFlight = true;
     void readEngineMasterPcm(MAX_POLL_FRAMES, left, right)
         .then((chunk) => {

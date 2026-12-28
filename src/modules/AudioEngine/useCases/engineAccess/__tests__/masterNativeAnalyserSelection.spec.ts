@@ -357,6 +357,59 @@ describe('master native analysis selection and pump', () => {
         expect(mocks.animationUnregister).not.toHaveBeenCalled();
     });
 
+    it('drops a read issued before a rearmEpoch bump when it settles before any flush tick runs', async () => {
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.running = true;
+        mocks.playheadFeed.rearmEpoch = 20;
+
+        const stale = Promise.withResolvers<EngineMasterPcmResult>();
+        let returnedRead: Promise<EngineMasterPcmResult> = Promise.resolve({ frames: 0, sampleRate: 48_000 });
+        mocks.readPcm
+            .mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) => {
+                returnedRead = stale.promise.then((chunk) => {
+                    writePcmResult(left, right, chunk.frames, chunk.sampleRate, 0.875);
+                    return chunk;
+                });
+                return returnedRead;
+            })
+            .mockImplementation((_maxFrames: number, left: Float32Array, right: Float32Array) =>
+                Promise.resolve(writePcmResult(left, right, 4, 48_000, 0.25))
+            );
+        const getters = await loadGetters();
+
+        expect(getters.getMasterAnalyser()).toBe(composite.mono);
+        const tick = lastTick();
+        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length === 1);
+
+        const header = leftRingHeader(composite.ring);
+        const genBeforeBump = Atomics.load(header, 1);
+        expect(Atomics.load(header, 0)).toBe(0);
+
+        // Live discontinuity counter advances with NO pump tick in between, so the
+        // pump's observedRearmEpoch has not been synced yet when the read settles.
+        mocks.playheadFeed.rearmEpoch = 21;
+        stale.resolve({ frames: 6, sampleRate: 48_000 });
+        await returnedRead;
+        await Promise.resolve();
+
+        expect(Atomics.load(header, 1)).toBe(genBeforeBump);
+        expect(Atomics.load(header, 0)).toBe(0);
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+        expect(mocks.animationUnregister).not.toHaveBeenCalled();
+
+        // The next tick still performs the deferred flush and Rust drain, then fresh PCM flows.
+        await driveTicksUntil(tick, () => Atomics.load(header, 0) === 4);
+        expect(Array.from(new Float32Array(composite.ring.sab, LEFT_BYTE_OFFSET, 4))).toEqual([
+            0.25, 0.3125, 0.375, 0.4375,
+        ]);
+        expect(mocks.resetPcm).toHaveBeenCalledTimes(2);
+        expect(mocks.animationUnregister).not.toHaveBeenCalled();
+    });
+
     it('falls back to Web Audio analysers when composite creation fails and recovers on a later poll after a rejection', async () => {
         const engine = makeEngineFixture();
         mocks.readAudioEngine.mockReturnValue(engine);
