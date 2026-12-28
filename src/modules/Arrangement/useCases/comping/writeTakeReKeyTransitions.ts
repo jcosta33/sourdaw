@@ -8,39 +8,10 @@ import { getTrackStoreState } from '../getTrackStoreState';
 
 import { reconcileTransitionBaseGaps } from './reconcileTakeReKeySources';
 import { reconcileTransitionRegions } from './reconcileTransitionRegions';
-import { splitRootTakeId } from './splitRootTakeId';
+import { resolveRestoredTakeSelected } from './resolveRestoredTakeSelected';
 import { type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
 export type TakeReKeyWriteDirection = 'apply' | 'restore';
-
-function resolveRestoredTakeSelected(input: {
-    target: Take;
-    reconciled: readonly Take[];
-    live: readonly Take[];
-    toById: ReadonlyMap<string, Take>;
-    fromIds: ReadonlySet<string>;
-    removedClipCandidates: ReadonlySet<string>;
-    requireLiveClipIds: () => ReadonlySet<string>;
-    hasSelectedTake: boolean;
-}): boolean {
-    const rootId = splitRootTakeId(input.target.id);
-    const isEligibleSibling = (candidate: Take): boolean =>
-        candidate.id !== input.target.id &&
-        splitRootTakeId(candidate.id) === rootId &&
-        (input.toById.has(candidate.id) || input.fromIds.has(candidate.id)) &&
-        (!input.removedClipCandidates.has(candidate.clipId) || input.requireLiveClipIds().has(candidate.clipId));
-    const isSelectedEligibleSibling = (candidate: Take): boolean => candidate.selected && isEligibleSibling(candidate);
-    if (input.reconciled.some(isSelectedEligibleSibling) || input.live.some(isSelectedEligibleSibling)) {
-        return true;
-    }
-    // A live unselected sibling is the peer's current choice for this split
-    // root, so a restored fragment keeps it; only when no live sibling remains
-    // may the captured target's own selection be restored (at most one group).
-    if (input.live.some(isEligibleSibling)) {
-        return false;
-    }
-    return input.target.selected && !input.hasSelectedTake;
-}
 
 function isModifiedByTransition(take: Take, other: Take): boolean {
     return (
@@ -120,11 +91,11 @@ function reconcileTransitionTakes(
     let liveClipIds: ReadonlySet<string> | null = null;
     const targetClipIds = new Set(toTakes.map((take) => take.clipId));
     const removedClipCandidates = new Set(fromTakes.map((take) => take.clipId).filter((id) => !targetClipIds.has(id)));
+    function isCandidateAvailable(candidate: Take): boolean {
+        return !removedClipCandidates.has(candidate.clipId) || requireLiveClipIds().has(candidate.clipId);
+    }
     let hasSelectedTake = live.some(
-        (take) =>
-            take.selected &&
-            (toById.has(take.id) || !fromIds.has(take.id)) &&
-            (!removedClipCandidates.has(take.clipId) || requireLiveClipIds().has(take.clipId))
+        (take) => take.selected && (toById.has(take.id) || !fromIds.has(take.id)) && isCandidateAvailable(take)
     );
 
     const reconciled: Take[] = [];
@@ -149,9 +120,8 @@ function reconcileTransitionTakes(
                     live,
                     toById,
                     fromIds,
-                    removedClipCandidates,
-                    requireLiveClipIds,
                     hasSelectedTake,
+                    isCandidateAvailable,
                 });
                 hasSelectedTake = hasSelectedTake || restored.selected;
                 reconciled.push(restored);
