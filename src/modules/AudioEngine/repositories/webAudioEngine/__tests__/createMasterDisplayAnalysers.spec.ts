@@ -29,7 +29,7 @@ function stubAudioWorkletConstructor(): {
     const instances: AudioWorkletInstance[] = [];
     const names: string[] = [];
     const options: Array<AudioWorkletNodeOptions | undefined> = [];
-    const Stub = vi.fn((_context: BaseAudioContext, name: string, opts?: AudioWorkletNodeOptions) => {
+    const Stub = vi.fn(function (_context: BaseAudioContext, name: string, opts?: AudioWorkletNodeOptions) {
         const node = createMockAudioNode('audio-worklet');
         instances.push(node);
         names.push(name);
@@ -165,7 +165,7 @@ describe('createMasterDisplayAnalysers', () => {
         vi.stubGlobal('AudioWorkletNode', undefined);
         expect(createMasterDisplayAnalysers(makeEngine().engine)).toBeNull();
 
-        const throwing = vi.fn(() => {
+        const throwing = vi.fn(function () {
             throw new Error('NotSupportedError: module not registered');
         });
         vi.stubGlobal('AudioWorkletNode', throwing);

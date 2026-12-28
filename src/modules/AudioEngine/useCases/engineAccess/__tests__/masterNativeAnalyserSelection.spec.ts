@@ -195,7 +195,19 @@ describe('master native analysis selection and pump', () => {
 
         const first = Promise.withResolvers<EngineMasterPcmResult>();
         const second = Promise.withResolvers<EngineMasterPcmResult>();
-        mocks.readPcm.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+        mocks.readPcm
+            .mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
+                first.promise.then((chunk) => {
+                    writePcmResult(left, right, chunk.frames, chunk.sampleRate, 0.9);
+                    return chunk;
+                })
+            )
+            .mockImplementationOnce((_maxFrames: number, left: Float32Array, right: Float32Array) =>
+                second.promise.then((chunk) => {
+                    writePcmResult(left, right, chunk.frames, chunk.sampleRate, 0.5);
+                    return chunk;
+                })
+            );
         const getters = await loadGetters();
 
         getters.getMasterAnalyser();
@@ -218,9 +230,9 @@ describe('master native analysis selection and pump', () => {
         expect(mocks.readPcm).toHaveBeenCalledTimes(2);
 
         // Stale poll #1 resolves with 12 frames of seed 0.9 — must never touch the ring.
-        first.resolve(writePcmResult(new Float32Array(64), new Float32Array(64), 12, 48_000, 0.9));
+        first.resolve({ frames: 12, sampleRate: 48_000 });
         // Current poll #2 resolves with 5 frames of seed 0.5.
-        second.resolve(writePcmResult(new Float32Array(64), new Float32Array(64), 5, 48_000, 0.5));
+        second.resolve({ frames: 5, sampleRate: 48_000 });
 
         const header = leftRingHeader(composite.ring);
         await vi.waitFor(() => expect(Atomics.load(header, 0)).toBe(5));
