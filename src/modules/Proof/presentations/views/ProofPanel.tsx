@@ -1195,7 +1195,10 @@ const MiniMeter = ({
                     ['R', 'right', peakR],
                 ] as const
             ).map(([channel, side, peak]) => {
-                const value = clampDb(peak);
+                const finitePeak = Number.isFinite(peak) ? peak : -100;
+                const value = clampDb(finitePeak);
+                const level = finitePeak <= -100 ? '−∞' : String(Math.round(finitePeak));
+                const fill = ((Math.max(-60, Math.min(0, finitePeak)) + 60) / 60) * 100;
                 return (
                     <Row key={side} align="center" className="gap-1 text-xs">
                         <span className="text-muted-foreground">{channel}</span>
@@ -1210,10 +1213,12 @@ const MiniMeter = ({
                         >
                             <div
                                 className="h-full rounded-sm bg-[var(--color-accent-mint)] transition-all duration-75"
-                                style={{ width: `${((value + 60) / 60) * 100}%` }}
+                                style={{ width: `${fill}%` }}
                             />
                         </div>
-                        <span className="w-12 text-right font-mono tabular-nums text-foreground">{value} dB</span>
+                        <span className="w-12 shrink-0 text-right font-mono tabular-nums text-foreground">
+                            {level} dB
+                        </span>
                     </Row>
                 );
             })}
