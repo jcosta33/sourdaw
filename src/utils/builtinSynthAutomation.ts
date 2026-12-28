@@ -286,8 +286,12 @@ function createCurrentLaneReader({
         beat: number,
         eligibleLaneIds: ReadonlySet<string>
     ): BuiltinSynthAutomationReading | null => {
+        const lanes = lanesByParameter.get(parameterId);
+        if (!lanes || eligibleLaneIds.size === 0) {
+            return null;
+        }
         const { covering, trackValue } = collectLaneStandings({
-            lanes: lanesByParameter.get(parameterId) ?? [],
+            lanes,
             clips,
             beat,
             held: undefined,

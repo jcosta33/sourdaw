@@ -126,7 +126,7 @@ function createSynthVoiceReader({
             // before that beat. Reading half a sample later counts a point on the note's own beat.
             read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
         }
-        let reading = { value: params[param] };
+        let reading: ReturnType<BuiltinSynthAutomation['readAtBeat']> | undefined;
         if (laneParams.has(param)) {
             reading = projection.readAtBeat(param, read.beat, lastRead.get(param));
         } else if (lateLanes?.params.has(param)) {
@@ -141,6 +141,7 @@ function createSynthVoiceReader({
                 }
             }
         }
+        reading ??= { value: params[param] };
         lastRead.set(param, reading);
         return projection.modulatedValueAtBeat(param, read.beat, reading.value);
     };
