@@ -526,4 +526,18 @@ describe('writeTakeReKeyTransitions', () => {
             { ...fixture.rightTake, selected: true },
         ]);
     });
+
+    it('promotes the modified live split parent when only its live right sibling is selected', () => {
+        const fixture = splitFixture('clip-1', 'track-1');
+        fixture.leftTake.selected = false;
+        fixture.rightTake.selected = true;
+        mocks.takeLaneStoreValue.value = {
+            lanes: [{ ...fixture.lane, takes: [fixture.leftTake, fixture.rightTake] }],
+        };
+        mocks.trackState.value = { tracks: [trackHolding('track-1', ['clip-1', 'clip-1-right'])] };
+
+        restoreTakeReKeyTransitions([splitTransition(fixture)]);
+
+        expect(liveLane().takes).toEqual([{ ...fixture.take, selected: true }]);
+    });
 });

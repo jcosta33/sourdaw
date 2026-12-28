@@ -747,4 +747,36 @@ describe('resolveClipsWithComping', () => {
             ['unrelated', 0, 8],
         ]);
     });
+
+    it('clamps an implicit selected take to a partially moved source clip so an unrelated clip in the vacated span still plays', () => {
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane-1',
+                    trackId: 't1',
+                    takes: [
+                        {
+                            id: 'moved-take',
+                            clipId: 'moved',
+                            name: 'Moved take',
+                            startBeat: 0,
+                            endBeat: 8,
+                            selected: true,
+                        },
+                    ],
+                    activeCompRegions: [],
+                },
+            ],
+        };
+        const moved = testClip({ id: 'moved', type: 'audio', startBeat: 4, endBeat: 12, audioBufferId: 'b1' });
+        const unrelated = testClip({ id: 'unrelated', type: 'audio', startBeat: 0, endBeat: 4, audioBufferId: 'b2' });
+
+        const out = resolveClipsWithComping('t1', [moved, unrelated]);
+
+        expect(out.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['unrelated', 0, 4],
+            ['moved', 4, 8],
+            ['moved', 8, 12],
+        ]);
+    });
 });

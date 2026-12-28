@@ -403,4 +403,67 @@ describe('tempoAudioSourceCoverage', () => {
         expect(requirements).not.toBeNull();
         expect(requirements?.gaps).toEqual([]);
     });
+
+    it('clamps an implicit selected take to its partially moved clip and requires base capture for the vacated unrelated clip', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'moved',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 4,
+                                endBeat: 12,
+                                audioBufferId: 'moved-bursts',
+                            },
+                            {
+                                id: 'unrelated',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 4,
+                                audioBufferId: 'unrelated-bursts',
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'moved-selected',
+                                clipId: 'moved',
+                                name: 'Moved selection',
+                                startBeat: 0,
+                                endBeat: 8,
+                                selected: true,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+
+        expect(requirements).not.toBeNull();
+        expect(
+            requirements?.gaps
+                .map(({ clipId, startBeat, endBeat }) => ({ clipId, startBeat, endBeat }))
+                .sort((left, right) => left.startBeat - right.startBeat)
+        ).toEqual([
+            { clipId: 'unrelated', startBeat: 0, endBeat: 4 },
+            { clipId: 'moved', startBeat: 8, endBeat: 12 },
+        ]);
+    });
 });
