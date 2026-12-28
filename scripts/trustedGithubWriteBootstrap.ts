@@ -233,6 +233,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/deliverLedgerMeasurement.ts',
         'scripts/deliverLedgerMeasurementShell.ts',
         'scripts/deliverStaleBaseSpecs.ts',
+        'scripts/prUnitTestDurations.ts',
         'scripts/canonicalRecord.ts',
         'scripts/cleanupLaneBookkeeping.ts',
         'scripts/cleanupLanes.ts',
