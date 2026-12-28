@@ -30,7 +30,11 @@ type FittedThread = {
 type FittedThreadContext = {
     section: string;
     evidence: ThreadContextEvidence;
-    /** Whether the section carries measured figures, which a hosted request must declare as `measurement`. */
+    /**
+     * Whether the section can carry measured figures, which a hosted request must declare as
+     * `measurement`. An included earlier answer may quote figures the application measured, and
+     * answer prose is never parsed to decide that, so every included answer declares it too.
+     */
     carriesMeasurement: boolean;
 };
 
@@ -234,6 +238,6 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
     return {
         section,
         evidence: describeFit(thread, fitted, byteLength(section)),
-        carriesMeasurement: fitted.measuredDeltas.length > 0,
+        carriesMeasurement: fitted.measuredDeltas.length > 0 || fitted.answers.some((answer) => answer !== undefined),
     };
 }

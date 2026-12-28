@@ -485,7 +485,7 @@ describe('thread context for the planner', () => {
                 expect(text).toContain(question);
                 expect(text).toContain('integrated loudness');
             }
-            expect(built.hostedThreadCarriesMeasurement).toBe(false);
+            expect(built.hostedThreadCarriesMeasurement).toBe(true);
             for (const profile of [undefined, 'readonly-answer'] as const) {
                 const prompt = buildPlanningSystemPrompt(profile);
                 expect(prompt).toContain('Earlier answers are historical');
@@ -1619,6 +1619,7 @@ describe('thread context for the planner', () => {
 
             expect(local.evidence.bytes).toBeLessThanOrEqual(THREAD_CONTEXT_MAX_BYTES.local);
             expect(section.requests).toEqual([{ trust: 'untrusted_user_string', value: text, truncated: false }]);
+            expect(local.carriesMeasurement).toBe(false);
         });
 
         it('sizes the local section under a smaller cap than the hosted one, each within its own', () => {
@@ -1916,7 +1917,7 @@ describe('thread context for the planner', () => {
                     },
                 ]);
             }
-            expect(call?.[9]).not.toHaveProperty('messageDataCategories');
+            expect(call?.[9]?.messageDataCategories).toEqual(['measurement']);
             const run = readAgentRunState().runs.find((candidate) => candidate.request === 'and the bass?');
             expect(run?.contextEvidence?.included.thread?.hosted).toMatchObject({ requestCount: 1 });
             expect(JSON.stringify(run?.contextEvidence)).not.toContain('How loud is the bass');
