@@ -86,17 +86,26 @@ function serializeThreadAnswer(answer: string) {
     };
 }
 
+function serializeThreadRequest(request: string, answer: string | undefined) {
+    const entry: {
+        trust: 'untrusted_user_string';
+        value: string;
+        truncated: boolean;
+        answer?: ReturnType<typeof serializeThreadAnswer>;
+    } = {
+        trust: 'untrusted_user_string',
+        value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
+        truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
+    };
+    if (answer !== undefined) {
+        entry.answer = serializeThreadAnswer(answer);
+    }
+    return entry;
+}
+
 function serializeSection(thread: ThreadContext, fitted: FittedThread): string {
     const value = {
-        requests: fitted.requests.map((request, index) => {
-            const answer = fitted.answers[index];
-            return {
-                trust: 'untrusted_user_string' as const,
-                value: request.slice(0, MAX_THREAD_REQUEST_LENGTH),
-                truncated: request.length > MAX_THREAD_REQUEST_LENGTH,
-                ...(answer === undefined ? {} : { answer: serializeThreadAnswer(answer) }),
-            };
-        }),
+        requests: fitted.requests.map((request, index) => serializeThreadRequest(request, fitted.answers[index])),
         omittedRequestCount: thread.requests.length - fitted.requests.length,
         pendingProposal: serializePendingProposal(thread.pendingProposal, fitted),
         lastCommit: serializeLastCommit(thread.lastCommit, fitted),
@@ -133,6 +142,38 @@ function describeFit(thread: ThreadContext, fitted: FittedThread, bytes: number)
         omittedMeasuredDeltaCount: (thread.lastCommit?.measuredDeltas.length ?? 0) - fitted.measuredDeltas.length,
         bytes,
     };
+}
+
+function addThreadRequest(
+    thread: ThreadContext,
+    index: number,
+    fitted: FittedThread,
+    includeAnswer: boolean
+): FittedThread {
+    const request = thread.requests[index];
+    if (request === undefined) {
+        throw new Error('Thread request index is out of range.');
+    }
+    return {
+        ...fitted,
+        requests: [request, ...fitted.requests],
+        answers: [includeAnswer ? thread.answers?.[index] : undefined, ...fitted.answers],
+    };
+}
+
+function tryAddThreadRequest(
+    thread: ThreadContext,
+    index: number,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): 'full' | 'question-only' | 'none' {
+    if (tryAdd(addThreadRequest(thread, index, fitted, true))) {
+        return 'full';
+    }
+    if (thread.answers?.[index] === undefined) {
+        return 'none';
+    }
+    return tryAdd(addThreadRequest(thread, index, fitted, false)) ? 'question-only' : 'none';
 }
 
 /**
@@ -199,22 +240,9 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
             }
         }
     };
-    const addRequest = (index: number, includeAnswer: boolean): FittedThread => ({
-        ...fitted,
-        requests: [thread.requests[index]!, ...fitted.requests],
-        answers: [includeAnswer ? thread.answers?.[index] : undefined, ...fitted.answers],
-    });
-    const tryAddRequest = (index: number): 'full' | 'question-only' | 'none' => {
-        if (tryAdd(addRequest(index, true))) {
-            return 'full';
-        }
-        if (thread.answers?.[index] === undefined) {
-            return 'none';
-        }
-        return tryAdd(addRequest(index, false)) ? 'question-only' : 'none';
-    };
     const newestRequestIndex = thread.requests.length - 1;
-    const newestAdded = newestRequestIndex < 0 ? 'full' : tryAddRequest(newestRequestIndex);
+    const newestAdded =
+        newestRequestIndex < 0 ? 'full' : tryAddThreadRequest(thread, newestRequestIndex, fitted, tryAdd);
     const requestsFit = newestAdded !== 'none';
     for (const command of thread.pendingProposal?.commands ?? []) {
         tryAddCommand(command, (entry) => ({ ...fitted, pendingCommands: [...fitted.pendingCommands, entry] }));
@@ -229,7 +257,7 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
     tryAddCancelled();
     if (requestsFit && newestAdded === 'full') {
         for (let index = newestRequestIndex - 1; index >= 0; index--) {
-            if (tryAddRequest(index) !== 'full') {
+            if (tryAddThreadRequest(thread, index, fitted, tryAdd) !== 'full') {
                 break;
             }
         }

@@ -1569,33 +1569,28 @@ describe('thread context for the planner', () => {
                 lastCommit: null,
             };
             const local = fitThreadContext(thread, 'local');
-            const section = JSON.parse(local.section.slice('thread_context:\n'.length)) as {
-                requests: Array<{
-                    value: string;
-                    truncated: boolean;
-                    answer?: { trust: string; value: string; truncated: boolean };
-                }>;
-                omittedRequestCount: number;
-            };
+            const section = readSection(`\n\n${local.section}\n\n`);
             const kept = section.requests;
+            if (!Array.isArray(kept)) {
+                throw new TypeError('Expected fitted requests.');
+            }
 
             expect(local.evidence.bytes).toBeLessThanOrEqual(THREAD_CONTEXT_MAX_BYTES.local);
             expect(kept.length).toBeGreaterThan(0);
             expect(kept.length).toBeLessThan(turnCount);
             const firstKept = turnCount - kept.length;
-            expect(kept.map((entry) => entry.value)).toEqual(
-                Array.from({ length: kept.length }, (_, index) =>
-                    question(firstKept + index).slice(0, MAX_THREAD_REQUEST_LENGTH)
-                )
-            );
-            for (const [offset, entry] of kept.entries()) {
-                expect(entry.truncated).toBe(true);
-                expect(entry.answer).toEqual({
-                    trust: 'untrusted_provider_output',
-                    value: answer(firstKept + offset).slice(0, MAX_THREAD_REQUEST_LENGTH),
+            expect(kept).toEqual(
+                Array.from({ length: kept.length }, (_, index) => ({
+                    trust: 'untrusted_user_string',
+                    value: question(firstKept + index).slice(0, MAX_THREAD_REQUEST_LENGTH),
                     truncated: true,
-                });
-            }
+                    answer: {
+                        trust: 'untrusted_provider_output',
+                        value: answer(firstKept + index).slice(0, MAX_THREAD_REQUEST_LENGTH),
+                        truncated: true,
+                    },
+                }))
+            );
             expect(local.evidence).toMatchObject({
                 requestCount: kept.length,
                 omittedRequestCount: turnCount - kept.length,
@@ -1613,9 +1608,7 @@ describe('thread context for the planner', () => {
                 lastCommit: null,
             };
             const local = fitThreadContext(thread, 'local');
-            const section = JSON.parse(local.section.slice('thread_context:\n'.length)) as {
-                requests: Array<{ value: string; answer?: unknown }>;
-            };
+            const section = readSection(`\n\n${local.section}\n\n`);
 
             expect(local.evidence.bytes).toBeLessThanOrEqual(THREAD_CONTEXT_MAX_BYTES.local);
             expect(section.requests).toEqual([{ trust: 'untrusted_user_string', value: text, truncated: false }]);
