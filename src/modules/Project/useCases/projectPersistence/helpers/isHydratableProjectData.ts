@@ -1,10 +1,5 @@
 import { isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
-import {
-    isChordTrackState,
-    isFrozenMidiTakeSource,
-    isGrooveTemplateState,
-    isValidMidiNoteExpression,
-} from '#/modules/MIDI/stores';
+import { isFrozenMidiTakeSource, isGrooveTemplateState, isValidMidiNoteExpression } from '#/modules/MIDI/stores';
 import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
 import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
@@ -37,6 +32,8 @@ import {
     type ProjectYeastFlatState,
     type ProjectYeastState,
 } from '../../../models/ProjectData';
+
+import { isCanonicalChordTrackState } from './isCanonicalChordTrackState';
 
 export type HydratableProjectTrack = Pick<ProjectTrack, 'id' | 'name' | 'kind' | 'clips'> &
     Partial<Omit<ProjectTrack, 'id' | 'name' | 'kind' | 'clips' | 'alternatives'>> & {
@@ -934,21 +931,6 @@ function isAudioBuffers(
                         !hasForeignEncodedFreezeProjectId(bufferId, projectId)))
         )
     );
-}
-
-function isCanonicalChordTrackState(value: unknown): boolean {
-    if (!isChordTrackState(value)) {
-        return false;
-    }
-
-    let previousBeat = Number.NEGATIVE_INFINITY;
-    for (const event of value.events) {
-        if (event.beat < previousBeat) {
-            return false;
-        }
-        previousBeat = event.beat;
-    }
-    return true;
 }
 
 function hasValidProjectRouting(
