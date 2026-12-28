@@ -103,6 +103,7 @@ function runRustResetStep(): void {
             if (state.epoch === epoch && state.running) {
                 state.pendingRustReset = false;
             }
+            return;
         })
         .catch((error: unknown) => {
             logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
@@ -142,12 +143,14 @@ function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
     state.readInFlight = true;
     void readEngineMasterPcm(MAX_POLL_FRAMES, left, right)
         .then((chunk) => {
-            if (!ownsCurrentRead(epoch, feedEpoch, rearmEpoch, composite)) {
-                return;
-            }
-            if (chunk.frames > 0 && isNativeMasterFeedActive()) {
+            if (
+                ownsCurrentRead(epoch, feedEpoch, rearmEpoch, composite) &&
+                chunk.frames > 0 &&
+                isNativeMasterFeedActive()
+            ) {
                 composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
             }
+            return;
         })
         .catch((error: unknown) => {
             logger.warn('[AudioEngine] native master PCM poll failed:', error);

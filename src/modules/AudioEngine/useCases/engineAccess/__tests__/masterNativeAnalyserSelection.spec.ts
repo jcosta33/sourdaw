@@ -144,9 +144,7 @@ describe('master native analysis selection and pump', () => {
         mocks.readPcm.mockResolvedValue({ frames: 0, sampleRate: 48_000 });
         mocks.resetPcm.mockImplementation(() => {
             mocks.order.push('reset');
-            return Promise.resolve().then(() => {
-                mocks.order.push('reset-done');
-            });
+            return Promise.resolve().then(() => mocks.order.push('reset-done'));
         });
     });
 
@@ -212,7 +210,7 @@ describe('master native analysis selection and pump', () => {
         expect(mocks.resetPcm).toHaveBeenCalledTimes(1);
         expect(mocks.readPcm).not.toHaveBeenCalled();
 
-        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length >= 1);
+        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length > 0);
         const header = leftRingHeader(composite.ring);
         await vi.waitFor(() => expect(Atomics.load(header, 0)).toBe(4));
 
@@ -253,7 +251,7 @@ describe('master native analysis selection and pump', () => {
 
         getters.getMasterAnalyser();
         const tick = lastTick();
-        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length >= 1);
+        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length > 0);
         tick();
         tick();
         tick();
@@ -339,6 +337,7 @@ describe('master native analysis selection and pump', () => {
         let staleSettled = false;
         void outerPromise.then(() => {
             staleSettled = true;
+            return;
         });
         pDeferred.resolve({ frames: 12, sampleRate: 48_000 });
         await vi.waitFor(() => expect(staleSettled).toBe(true));
@@ -483,7 +482,7 @@ describe('master native analysis selection and pump', () => {
         const getters = await loadGetters();
         getters.getMasterAnalyser();
         const tick = lastTick();
-        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length >= 1);
+        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length > 0);
 
         mocks.liveSession.audibleCarrier = false;
         tick();
@@ -519,7 +518,7 @@ describe('master native analysis selection and pump', () => {
 
         expect(getters.getMasterAnalyser()).toBe(composite.mono);
         const tick = lastTick();
-        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length >= 1);
+        await driveTicksUntil(tick, () => mocks.readPcm.mock.calls.length > 0);
         const header = leftRingHeader(composite.ring);
         await vi.waitFor(() => expect(Atomics.load(header, 0)).toBe(4));
 
