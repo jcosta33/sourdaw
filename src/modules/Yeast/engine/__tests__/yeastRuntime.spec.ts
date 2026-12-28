@@ -127,6 +127,13 @@ const projectionB: YeastProcessorProjection = [
     { id: 'filter-1', type: 'filter', bypassed: true, params: { min_note: 48 } },
 ];
 
+function releaseEventKind(zeroVelocity: boolean): MidiEvent['kind'] {
+    if (zeroVelocity) {
+        return { type: 'noteOn', channel: 0, note: 55, velocity: 0 };
+    }
+    return { type: 'noteOff', channel: 0, note: 55 };
+}
+
 function makeRuntimeBlockInput(context: BaseAudioContext): RuntimeBlockInput {
     return {
         context,
@@ -572,9 +579,7 @@ describe('yeastRuntime', () => {
                     timeSamples: 5399,
                     trackId: 'track-a',
                     noteInstanceId: 'old',
-                    kind: zeroVelocity
-                        ? { type: 'noteOn', channel: 0, note: 55, velocity: 0 }
-                        : { type: 'noteOff', channel: 0, note: 55 },
+                    kind: releaseEventKind(zeroVelocity),
                 },
                 {
                     timeSamples: 5400,

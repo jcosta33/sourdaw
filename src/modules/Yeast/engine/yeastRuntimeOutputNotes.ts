@@ -223,6 +223,18 @@ type StaleReleaseCollection = {
     consumed: Map<string, number>;
 };
 
+function staleReleaseCount(state: StaleReleaseCollection, key: string): number | undefined {
+    const active = state.session.activeOutputNotes.get(key);
+    if (!active || active.generation !== state.generation) {
+        return undefined;
+    }
+    const count = state.consumed.get(key) ?? 0;
+    if (count >= resolveActiveOutputVoiceCount(active.voiceCount)) {
+        return undefined;
+    }
+    return count;
+}
+
 function collectStaleRelease(state: StaleReleaseCollection, event: MidiEvent): void {
     if (event.kind.type !== 'noteOn' && event.kind.type !== 'noteOff') {
         return;
@@ -232,13 +244,8 @@ function collectStaleRelease(state: StaleReleaseCollection, event: MidiEvent): v
     if (event.kind.type === 'noteOn' && event.kind.velocity > 0) {
         return;
     }
-    const active = state.session.activeOutputNotes.get(key);
-    const count = state.consumed.get(key) ?? 0;
-    if (
-        !active ||
-        active.generation !== state.generation ||
-        count >= resolveActiveOutputVoiceCount(active.voiceCount)
-    ) {
+    const count = staleReleaseCount(state, key);
+    if (count === undefined) {
         return;
     }
     const off: YeastNotesOffPayload['noteOffs'][number] = { channel: event.kind.channel, note: event.kind.note };
