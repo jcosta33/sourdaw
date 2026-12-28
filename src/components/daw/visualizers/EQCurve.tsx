@@ -524,6 +524,9 @@ export const EQCurve = ({
 
     const endDrag = (commit: boolean, pointerId?: number): void => {
         const gesture = gestureRef.current;
+        if (gesture && pointerId !== undefined && gesture.pointerId !== pointerId) {
+            return;
+        }
         const hadDrag = activeDragRef.current !== null;
         activeDragRef.current = null;
         gestureRef.current = null;
@@ -550,7 +553,7 @@ export const EQCurve = ({
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
         const canvas = canvasRef.current;
-        if (!onParamChange || !canvas) {
+        if (!onParamChange || !canvas || activeDragRef.current !== null) {
             return;
         }
         const bands: BandState[] = [
@@ -588,6 +591,9 @@ export const EQCurve = ({
             return;
         }
         const gesture = gestureRef.current;
+        if (gesture && gesture.pointerId !== event.pointerId) {
+            return;
+        }
         if (gesture?.isCurrent && !gesture.isCurrent(gesture.token)) {
             endDrag(false);
             return;
@@ -611,9 +617,9 @@ export const EQCurve = ({
             onPointerMove={handlePointerMove}
             onPointerUp={(event) => endDrag(true, event.pointerId)}
             onPointerCancel={(event) => endDrag(false, event.pointerId)}
-            onLostPointerCapture={() => {
+            onLostPointerCapture={(event) => {
                 if (activeDragRef.current !== null) {
-                    endDrag(false);
+                    endDrag(false, event.pointerId);
                 }
             }}
         />

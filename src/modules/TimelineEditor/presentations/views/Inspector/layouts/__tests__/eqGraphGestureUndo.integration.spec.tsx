@@ -34,8 +34,11 @@ import {
     compactProject,
     createCrdtDoc,
     getCrdtDoc,
+    hasCrdtDoc,
+    loadCrdtProject,
     markActionHistoryEntryReverted,
     persistCrdtProject,
+    projectCrdtToStores,
     recordActionHistoryEntry,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -290,7 +293,7 @@ describe('actual registered EQ graph gesture through real project and history', 
     });
 
     it('undoes one EQ graph gesture as a single step after Save, then its preceding slider edit, and redoes both', async () => {
-        render(<Layout />);
+        const view = render(<Layout />);
 
         fireEvent.keyDown(screen.getByRole('slider', { name: 'Mid Gain' }), { key: 'End' });
         await waitFor(() => {
@@ -323,7 +326,35 @@ describe('actual registered EQ graph gesture through real project and history', 
         expect(dragEntries[0]?.groupLabel).toBe('Change EQ band');
         expect(depth()).toBe(3);
 
+        await waitFor(() => expect(sessionStorage.getItem(SESSION_KEY)).toContain(MID_FREQ));
         await persistCrdtProject();
+        const witness = captureDurableDocumentWitness();
+        const serialized = sessionStorage.getItem(SESSION_KEY);
+        expect(serialized).not.toBeNull();
+        const persisted: unknown = JSON.parse(serialized ?? 'null');
+        expect(persisted).toMatchObject({ witness });
+
+        view.unmount();
+        removeCrdtDoc('root');
+        expect(hasCrdtDoc('root')).toBe(false);
+        createCrdtDoc('root');
+        await expect(loadCrdtProject()).resolves.toBe(true);
+        act(() => projectCrdtToStores({ resetProjections: true }));
+        expect(captureDurableDocumentWitness()).toBe(witness);
+        expect(rawValues()[MID_GAIN]).toBe(DRAG_GAIN);
+        expect(rawValues()[MID_FREQ]).toBe(DRAG_FREQ);
+        expect(values()[MID_GAIN]).toBe(DRAG_GAIN);
+        expect(values()[MID_FREQ]).toBe(DRAG_FREQ);
+        clearHandlerRegistry();
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
+        expect(depth()).toBe(3);
+        const restoredEntries = undoHistoryStore.value?.past.slice(-2) ?? [];
+        expect(restoredEntries[0]?.groupId).toBeTruthy();
+        expect(restoredEntries[0]?.groupId).toBe(restoredEntries[1]?.groupId);
+        expect(restoredEntries[0]?.groupLabel).toBe('Change EQ band');
+        render(<Layout />);
+
         await act(() => undo());
         expect(rawValues()[MID_GAIN]).toBe(SLIDER_GAIN);
         expect(rawValues()[MID_FREQ]).toBe(1000);

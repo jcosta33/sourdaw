@@ -364,6 +364,48 @@ describe('EQCurve', () => {
         expect(onParamChange).toHaveBeenCalledTimes(2);
     });
 
+    it('keeps the active band drag owned by the pointer that started it', () => {
+        const onParamChange = vi.fn();
+        const onGestureStart = vi.fn(() => 7);
+        const onGestureCommit = vi.fn();
+        const onGestureCancel = vi.fn();
+        render(
+            <EQCurve
+                {...baseEqProps}
+                onParamChange={onParamChange}
+                onGestureStart={onGestureStart}
+                onGestureCommit={onGestureCommit}
+                onGestureCancel={onGestureCancel}
+            />
+        );
+        const canvas = screen.getByRole('img', { name: 'EQ frequency response — drag band dots to adjust' });
+        if (!(canvas instanceof HTMLCanvasElement)) {
+            throw new TypeError('Expected EQCurve canvas');
+        }
+        installPointerCaptureMock(canvas);
+
+        fireEvent.pointerDown(canvas, { clientX: 113, clientY: 40, pointerId: 1 });
+        fireEvent.pointerDown(canvas, { clientX: 100, clientY: 20, pointerId: 2 });
+        expect(onGestureStart).toHaveBeenCalledTimes(1);
+
+        fireEvent.pointerMove(canvas, { clientX: 60, clientY: 30, pointerId: 2 });
+        fireEvent.pointerUp(canvas, { pointerId: 2 });
+        fireEvent.pointerCancel(canvas, { pointerId: 2 });
+        fireEvent.lostPointerCapture(canvas, { pointerId: 2 });
+        expect(onParamChange).not.toHaveBeenCalled();
+        expect(onGestureCommit).not.toHaveBeenCalled();
+        expect(onGestureCancel).not.toHaveBeenCalled();
+
+        fireEvent.pointerMove(canvas, { clientX: 100, clientY: 20, pointerId: 1 });
+        expect(onParamChange.mock.calls).toEqual([
+            ['eq-mid-freq', 632],
+            ['eq-mid-gain', 12],
+        ]);
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+        expect(onGestureCommit).toHaveBeenCalledTimes(1);
+        expect(onGestureCancel).not.toHaveBeenCalled();
+    });
+
     it.each(['pointerCancel', 'lostPointerCapture'] as const)(
         'cancels the gesture when %s ends the drag',
         (eventType) => {

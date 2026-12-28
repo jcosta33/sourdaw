@@ -345,6 +345,22 @@ function settleGesture(context: GroupGestureContext): void {
             gesture.authority.isCurrent() &&
             captureProjectRootIdentity() === gesture.rootIdentity &&
             changes.every(({ entry }) => entry.preview?.owns() === true),
+        deviceParameterRuntimeAuthority: (action) => {
+            if (action.type !== 'setDeviceParameter' || action.payload.deviceId !== gesture.deviceId) {
+                return undefined;
+            }
+            const entry = gesture.parameters.find((candidate) => candidate.paramId === action.payload.paramId);
+            if (!entry) {
+                return undefined;
+            }
+            return {
+                trackId: gesture.trackId,
+                deviceId: gesture.deviceId,
+                paramId: entry.paramId,
+                owner: entry.runtimeAuthority.owner,
+                isCurrent: entry.runtimeAuthority.canCommit,
+            };
+        },
         onCommitted: () => {
             gesture.committed = true;
         },

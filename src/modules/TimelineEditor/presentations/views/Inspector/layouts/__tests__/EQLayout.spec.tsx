@@ -156,7 +156,8 @@ describe('EQLayout', () => {
 
     it('feeds EQCurve the gesture previews over the device values', () => {
         mockGroupGesture.previews = { 'eq-mid-gain': -7, 'eq-mid-freq': 640 };
-        render(<Layout device={makeDevice()} trackId="track-1" parameters={PARAM_IDS.map(makeParam)} />);
+        const device = makeDevice({ parameterValues: { 'eq-mid-gain': 3, 'eq-mid-freq': 2000 } });
+        render(<Layout device={device} trackId="track-1" parameters={PARAM_IDS.map(makeParam)} />);
 
         expect(mockEQCurve).toHaveBeenCalledWith(expect.objectContaining({ midGain: -7, midFreq: 640 }));
     });
