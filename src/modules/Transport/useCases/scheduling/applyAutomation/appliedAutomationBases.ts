@@ -1,3 +1,5 @@
+import { automationState } from './automationState';
+
 export const reassertedModulationLeaves = new Map<string, Set<string>>();
 
 /**
@@ -35,6 +37,7 @@ export const appliedAutomationBases = new Map<string, Map<string, number>>();
 /** Empty every per-device map in place, keeping the maps themselves allocated. */
 export function clearAppliedAutomationBases(): void {
     reassertedModulationLeaves.clear();
+    automationState.deliveredLanes.clear();
     for (const byParameter of appliedAutomationBases.values()) {
         byParameter.clear();
     }

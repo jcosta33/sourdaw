@@ -88,6 +88,7 @@ function matchesPreviousDriver(
         lane.trackId === trackId &&
         lane.parameterId === previous.parameterId &&
         lane.clipId === previous.clipId &&
+        lane.linkedLaneId === previous.linkedLaneId &&
         lane.enabled !== false &&
         (lane.points.length > 0 || Boolean(lane.linkedLaneId))
     );
