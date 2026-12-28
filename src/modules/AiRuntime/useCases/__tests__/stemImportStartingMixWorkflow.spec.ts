@@ -1171,7 +1171,15 @@ describe('stem import and starting mix workflow', () => {
         const oldPlan = agentRunLifecycle.get(runId)?.plan;
         const durableBefore = readPersistedAgentRunText();
         const revisionBefore = captureProjectRevision();
-        if (!oldPlan?.metricGoalState || !original) throw new Error('Expected a bound source');
+        if (!oldPlan?.metricGoalState || !original?.approvalSnapshot.commandBatch)
+            throw new Error('Expected a bound source');
+        const originalBatch = parseVersionedCommandBatchEnvelope(
+            original.approvalSnapshot.commandBatch.serialized,
+            original.approvalSnapshot.commandBatch.authority
+        );
+        if (originalBatch.status !== 'valid') throw new Error(originalBatch.reason);
+        expect(originalBatch.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
+        expect(commandIds).toHaveLength(2);
         const setItem = Storage.prototype.setItem;
         let denied = false;
         const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
@@ -1216,12 +1224,79 @@ describe('stem import and starting mix workflow', () => {
         expect(successor?.approvalSnapshot.metricGoalState).not.toBe(oldPlan.metricGoalState);
         expect(livePlan?.metricGoalState).toBe(successor?.approvalSnapshot.metricGoalState);
         expect(durablePlan).toEqual(livePlan);
+        const replacementBatch = successor?.approvalSnapshot.commandBatch;
+        if (!replacementBatch) throw new Error('Expected replacement batch');
+        const parsedReplacement = parseVersionedCommandBatchEnvelope(
+            replacementBatch.serialized,
+            replacementBatch.authority
+        );
+        if (parsedReplacement.status !== 'valid') throw new Error(parsedReplacement.reason);
+        const refreshedIds = parsedReplacement.envelope.commands.map((command) => command.commandId);
+        expect(refreshedIds).toHaveLength(1);
+        expect(commandIds).not.toContain(refreshedIds[0]);
+        expect(parsedReplacement.envelope.idempotencyKey).not.toBe(originalBatch.envelope.idempotencyKey);
+        expect(livePlan).toMatchObject({
+            commandIds: refreshedIds,
+            serializedBatchIdentity: parsedReplacement.envelope.idempotencyKey,
+        });
+        const durableRun = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((run) => run.runId === runId);
+        expect(durableRun?.plan).toMatchObject({
+            commandIds: refreshedIds,
+            serializedBatchIdentity: parsedReplacement.envelope.idempotencyKey,
+        });
+        expect(durableRun?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ batchId: originalBatch.envelope.batchId, status: 'cancelled', commandIds }),
+                expect.objectContaining({
+                    batchId: parsedReplacement.envelope.batchId,
+                    status: 'waiting-for-approval',
+                    commandIds: refreshedIds,
+                }),
+            ])
+        );
         expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalledWith('buffer-kept');
         expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
         expect(captureProjectRevision()).toBe(revisionBefore);
         await expect(confirmPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
             status: 'executed',
         });
+    });
+
+    it('keeps bound plan identity for an unchanged whole stem re-preview', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const source = getPendingActionConfirmation(id);
+        const sourceBatch = source?.approvalSnapshot.commandBatch;
+        if (!sourceBatch) throw new Error('Expected source batch');
+        const parsedSource = parseVersionedCommandBatchEnvelope(sourceBatch.serialized, sourceBatch.authority);
+        if (parsedSource.status !== 'valid') throw new Error(parsedSource.reason);
+        const revisionBefore = captureProjectRevision();
+        const result = await reproposePendingChatActions({ confirmationId: id });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        const successor = getPendingActionConfirmation(result.confirmationId);
+        const successorBatch = successor?.approvalSnapshot.commandBatch;
+        if (!successorBatch) throw new Error('Expected replacement batch');
+        const parsed = parseVersionedCommandBatchEnvelope(successorBatch.serialized, successorBatch.authority);
+        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        expect(parsed.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
+        expect(parsed.envelope.idempotencyKey).toBe(parsedSource.envelope.idempotencyKey);
+        const run = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((candidate) => candidate.runId === runId);
+        expect(run?.plan).toMatchObject({ commandIds, serializedBatchIdentity: parsed.envelope.idempotencyKey });
+        expect(run?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({
+                    batchId: parsed.envelope.batchId,
+                    status: 'waiting-for-approval',
+                    commandIds,
+                }),
+            ])
+        );
+        expect(captureProjectRevision()).toBe(revisionBefore);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
     });
 
     it('re-previews and cancels despite refused cleanup of an obsolete run part', async () => {

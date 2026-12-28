@@ -181,17 +181,20 @@ function buildConfirmationMetricGoalPlan(
         proofPreviews: state?.proofs.map((proof) => proof.preview) ?? [],
     };
     const claim = deriveCardClaim(evidence, input.measuredPreview !== undefined && measuredPreview === undefined);
+    const commandIds = input.parsedCommandBatch.envelope.commands.map((command) => command.commandId);
+    const serializedBatchIdentity = input.parsedCommandBatch.envelope.idempotencyKey;
     return {
         runId: input.runId,
         summary: run.plan.summary,
-        commandIds: input.parsedCommandBatch.envelope.commands.map((command) => command.commandId),
-        serializedBatchIdentity: input.parsedCommandBatch.envelope.idempotencyKey,
+        commandIds,
+        serializedBatchIdentity,
         revision: input.projectRevision,
         scope: run.scope,
         grants: run.grants,
         budgets: run.budgets,
         plan: {
             ...run.plan,
+            ...(input.preparedStemReplacement ? { commandIds, serializedBatchIdentity } : {}),
             metricGoalState,
             revision: input.projectRevision,
             applicationToolReceipts: [...priorReceipts, ...previewReceipts],
