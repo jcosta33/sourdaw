@@ -98,15 +98,25 @@ export type YeastAppAction =
            * optimistic-locks the parameter's current value: `undefined` asserts nothing
            * (fresh user intent over any current state), a number expects itself, so a
            * peer edit to this same parameter between snapshot and admission conflicts
-           * instead of being silently overwritten. Self-inverse — the inverse writes
-           * the expected value back under the same guard. Per-key only: a peer edit to
+           * instead of being silently overwritten. `expectedValuePresent` also guards
+           * saved-key presence; the guarded inverse can restore absence exactly.
+           * The inverse writes the prior state back under the same guard. Per-key only: a peer edit to
            * a DIFFERENT processor or parameter never blocks this undo (#2111).
            * The groove processor's `amount` parameter is deliberately NOT routed here —
            * it is owned by `assignGrooveTemplate` (already undoable); writing it through
            * this action too would record the same gesture twice.
            */
           type: 'setYeastProcessorParam';
-          payload: { processorId: string; paramId: string; value: number; expectedValue?: number; deviceId?: string };
+          payload: {
+              processorId: string;
+              paramId: string;
+              value: number;
+              expectedValue?: number;
+              expectedValuePresent?: boolean;
+              /** Internal guarded inverse: restore the saved parameter to absence. */
+              deleteParameter?: boolean;
+              deviceId?: string;
+          };
       }
     | {
           /**

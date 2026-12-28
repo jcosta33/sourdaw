@@ -295,6 +295,8 @@ const hasUnprojectedAudioSourceWriteByActionType: {
     restoreClipLoopLength: clipWriteOverlapsAudioClip,
     createGrooveTemplate: noUnprojectedWrite,
     renameGrooveTemplate: noUnprojectedWrite,
+    editMixerSnapshot: noUnprojectedWrite,
+    applyMixerSnapshot: noUnprojectedWrite,
     restoreGrooveTemplateName: noUnprojectedWrite,
     deleteGrooveTemplate: noUnprojectedWrite,
     restoreDeletedGrooveTemplate: noUnprojectedWrite,

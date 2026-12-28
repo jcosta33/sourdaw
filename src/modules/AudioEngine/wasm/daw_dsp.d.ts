@@ -747,7 +747,7 @@ export class LevainInstance {
      * these up by (interval, dynamic, transition type) when a note-on
      * overlaps a held note closely enough to classify as legato.
      */
-    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number): void;
+    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number, mic?: number | null): void;
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
      *
@@ -1352,7 +1352,7 @@ export interface InitOutput {
     readonly levaininstance_abort_sample_bank: (a: number) => number;
     readonly levaininstance_active_voices: (a: number) => number;
     readonly levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;

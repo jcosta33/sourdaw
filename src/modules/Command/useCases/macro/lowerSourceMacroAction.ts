@@ -353,6 +353,8 @@ const lowerByActionType: {
     restoreClipLoopLength: cloneForReplay,
     createGrooveTemplate: cloneForReplay,
     renameGrooveTemplate: cloneForReplay,
+    editMixerSnapshot: cloneForReplay,
+    applyMixerSnapshot: cloneForReplay,
     restoreGrooveTemplateName: cloneForReplay,
     deleteGrooveTemplate: cloneForReplay,
     restoreDeletedGrooveTemplate: cloneForReplay,
