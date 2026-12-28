@@ -1635,7 +1635,7 @@ function ControlDeck({
 
     if (section === 'neural') {
         return (
-            <Stack gap={3}>
+            <Stack gap={3} shrink={false}>
                 <Row align="start" wrap gap={3}>
                     <Stack grow gap={3} className="grinder-window min-w-0 max-w-full basis-[420px] px-3 py-3">
                         <div className="text-dense uppercase tracking-[0.24em] text-[var(--color-accent-lavender)]">
