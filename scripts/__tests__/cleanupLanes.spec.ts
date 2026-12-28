@@ -161,7 +161,8 @@ function installLock(root: string, owner: unknown): string {
 
 // Cases that run cleanup repeatedly against the real git fixture pass an explicit 30 s ceiling because
 // their cost scales with host load (one measured 7.4 s on a loaded machine). Other cases keep the 5 s default.
-describe('automatic lane cleanup', () => {
+// These suites run real Git fixtures and can exceed the 5-second default on a loaded shared host.
+describe('automatic lane cleanup', { timeout: 30_000 }, () => {
     it('preserves raw bytes and original receipt fingerprints, and distinguishes absent files', () => {
         const f = fixture();
         try {
@@ -1341,7 +1342,7 @@ describe('automatic lane cleanup', () => {
     });
 });
 
-describe('absent registered lane folder', () => {
+describe('absent registered lane folder', { timeout: 30_000 }, () => {
     it('retires an absent merged author-locked lane, keeps its branch, and clears its guard receipt', () => {
         const f = fixture();
         try {
@@ -3249,7 +3250,7 @@ describe('Darwin cohort lane activity proof', () => {
     );
 });
 
-describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
+describe('failed removal ownership retry in cleanupLanes (#5706)', { timeout: 30_000 }, () => {
     it('retries an exact owned remainder after native removal dropped registration', () => {
         const f = fixture();
         try {
@@ -3322,7 +3323,7 @@ describe('failed removal ownership retry in cleanupLanes (#5706)', () => {
     );
 });
 
-describe('detached review-probe failed-removal retry in cleanupLanes (#5186)', () => {
+describe('detached review-probe failed-removal retry in cleanupLanes (#5186)', { timeout: 30_000 }, () => {
     function setupReviewProbe(f: ReturnType<typeof fixture>, locked: boolean) {
         const probe = join(f.root, '.agents/review-worktrees/5091-probe');
         mkdirSync(join(probe, '..'), { recursive: true });
