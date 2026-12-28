@@ -20,13 +20,11 @@ import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore'
 import { agentRunStore, readAgentRunState } from '../../stores/agentRunStore';
 import { llmStatusStore } from '../../stores/llmStatusStore';
 import { getAgentPlanProposalIdentity } from '../../transformers/normalizeAgentPlanProposal';
-import { bridgeGroundedLlmToolCalls } from '../agentReference/bridgeGroundedLlmToolCalls';
-import { preparedStemImportCleanup } from '../agentReference/discardPreparedStemImportResources';
-import { materializeBatchLocalActionIdentities } from '../agentReference/materializeBatchLocalActionIdentities';
-import { preparedStemImportResources } from '../agentReference/registerPreparedStemImportResources';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { recoverInterruptedAgentRuns } from '../agentRunRecovery';
 import { agentRunWorkLease } from '../agentRunWorkLease';
+import { materializeBatchLocalActionIdentities } from '../batchBindings/materializeBatchLocalActionIdentities';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { agentRunCancellation } from '../cancelAgentRun';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { agentRunControls } from '../getAgentRunControlProjection';
@@ -34,6 +32,8 @@ import { materializeActionStateGuards } from '../materializeActionStateGuards';
 import { getPlanningProviderSchemaContract } from '../planningProviderSchema';
 import { type planPromptActions } from '../planPromptActions';
 import { sendChatMessage } from '../sendChatMessage';
+import { preparedStemImportCleanup } from '../stemImport/discardPreparedStemImportResources';
+import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
 
 registerDeviceEnginePorts();
 
@@ -379,12 +379,11 @@ function createCommandGraphForwardingFixture() {
     if (compiled.status !== 'accepted' || compiled.compilerEvidence === undefined) {
         throw new Error(compiled.status === 'rejected' ? compiled.reason : 'Expected compiler evidence');
     }
-    const bridged = bridgeGroundedLlmToolCalls({
+    const bridged = bridgeLlmCommandBatch({
         calls: compiled.compilerEvidence.commands,
         compilerEvidence: compiled.compilerEvidence,
         context: commandGraphContext,
         projectRevision: 'revision-fixture',
-        prompt,
     });
     if (bridged.rejections.length > 0 || bridged.actionCommandGraph === undefined) {
         throw new Error(bridged.rejections[0]?.reason ?? 'Expected a compiler-produced action command graph');
@@ -1506,6 +1505,48 @@ describe('sendChatMessage retained-provider selection', () => {
             loggerError.mockRestore();
         }
     });
+
+    it.each(['apply', 'explain'] as const)(
+        'hides provider-planning internals from %s chat rejection content while keeping error verbatim',
+        async (mode) => {
+            if (mode === 'explain') {
+                mocks.getLlmEngine.mockReturnValue(createSuccessfulWebLlmEngine('unused'));
+            }
+            const rejectionReason =
+                'Provider planning rejected: Provider mixed the creative interpretation with other tool calls in one turn.';
+            const result: {
+                actions: [];
+                rawText: string;
+                requiresConfirmation: false;
+                rejectionReason: string;
+                planningOutcome?: { kind: 'denied'; reason: string };
+            } = {
+                actions: [],
+                rawText: 'Make the bass warmer',
+                requiresConfirmation: false,
+                rejectionReason,
+            };
+            if (mode === 'explain') {
+                result.planningOutcome = { kind: 'denied', reason: rejectionReason };
+            }
+            mocks.planPromptActions.mockResolvedValue({
+                context: {},
+                result,
+                projectRevision: 'revision-fixture',
+            });
+
+            await expect(sendChatMessage('Make the bass warmer', { mode })).resolves.toBeUndefined();
+
+            expect(mocks.appendChatMessage).toHaveBeenLastCalledWith(
+                expect.objectContaining({
+                    role: 'assistant',
+                    content:
+                        'Command not executed: The assistant could not complete this request. Try rephrasing or submitting it again.',
+                    error: rejectionReason,
+                })
+            );
+        }
+    );
 
     it('forwards same-run live prepared-stem readiness into application planning', async () => {
         configurePromptPlanning(createStemImportAction('buffer-ready'), 'ready');

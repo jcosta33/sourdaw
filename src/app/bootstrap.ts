@@ -15,12 +15,14 @@ import {
     recoverRetainedSectionRenderEffects,
     setVoiceToggleEventBus,
 } from '#/modules/AiRuntime/useCases';
-import { persistDeviceParam, resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
+import { resolveEligibleDeviceWriteTarget } from '#/modules/Arrangement/stores';
 import {
     clampDeviceParameterValue,
     getAllTracks,
     getAutomationParameterRange,
+    getDeviceParameterRange,
     getPluginById,
+    getAutomationParameterUnavailableReason,
     persistDevicePatch,
     quantiseDeviceParameterValue,
     cleanupUnusedFreezeFiles,
@@ -30,6 +32,7 @@ import {
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
+    hostedPluginProjectIdentity,
     setClipAudioAssetStager,
     setTimeOperationDependencies,
     setVcaRuntimeProjectionDependencies,
@@ -57,10 +60,10 @@ import {
 } from '#/modules/Automation/useCases';
 import { initBacteriaModAssignmentsPersistence, initBacteriaSubscribers } from '#/modules/Bacteria/useCases';
 import { initBrowserAi, initRaveModels } from '#/modules/BrowserAi/useCases';
+import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
 import {
     canExecuteCommandBatch,
     canMutateBranchMetadata,
-    configureCollaborationAssetOwner,
     configureDurableAssetCommitProof,
     getAssetTransfer,
     leaveSession,
@@ -93,9 +96,11 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
+import { initElasticEditorSelectionFollow } from '#/modules/ElasticAudio/useCases';
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
-import { configureLevainZoneTableBuilder } from '#/modules/Levain/useCases';
+import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
+import { configureLevainZoneTableBuilder } from '#/modules/Levain/ports';
 import {
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
@@ -105,10 +110,12 @@ import {
     setWebMidiRuntimeEventBus,
 } from '#/modules/MIDI/useCases';
 import { registerReleasedStripReportSink } from '#/modules/PluginHost/useCases';
+import { getSettledProjectId } from '#/modules/Project/stores';
 import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
     initGrooveTemplateDirtyTracking,
+    initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
     setProjectIdentityTransitionDependencies,
@@ -129,6 +136,7 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
@@ -152,6 +160,7 @@ import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProje
 import { registerCommandPorts } from './registerCommandPorts';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
+import { registerDeviceStatePorts } from './registerDeviceStatePorts';
 import { registerGlobalErrorHandlers } from './registerGlobalErrorHandlers';
 import { registerKernelPorts } from './registerKernelPorts';
 import { registerLiveMidiInputPorts } from './registerLiveMidiInputPorts';
@@ -171,6 +180,7 @@ function registerCorePorts(): void {
     registerCrdtStorageRuntime();
     registerProjectSlotProjections();
     registerProjectLifecycle();
+    hostedPluginProjectIdentity.setProvider(getSettledProjectId);
     registerDeviceEnginePorts();
     registerSupportingServicePorts();
     registerKernelPorts();
@@ -212,6 +222,7 @@ function recoverInterruptedAgentWork(): void {
 
 function wireModuleEventBuses(): void {
     setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain });
+    registerDeviceStatePorts();
     setToasterGrooveAssignmentExecutor({ execute: executeUserAppAction });
     setArrangementEventBus(eventBus);
     setWorkspaceEventBus(eventBus);
@@ -239,7 +250,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 
@@ -322,11 +338,41 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     });
 }
 
+function resolveDeviceParameterRangeForMidiLearn(input: {
+    deviceId: string;
+    paramId: string;
+    trackId?: string;
+}): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const range = getDeviceParameterRange(input);
+    if (!range) {
+        return null;
+    }
+    return { min: range.min, max: range.max, scaleMode: range.scaling };
+}
+
+function resolveFermenterParameterRangeForMidiLearn(
+    paramId: string
+): { min: number; max: number; scaleMode: 'linear' | 'log' } | null {
+    const paramDef = getPluginById('fermenter')?.parameters.find((param) => param.id === paramId);
+    if (
+        !paramDef ||
+        !Number.isFinite(paramDef.minValue) ||
+        !Number.isFinite(paramDef.maxValue) ||
+        paramDef.maxValue <= paramDef.minValue
+    ) {
+        return null;
+    }
+    return {
+        min: paramDef.minValue,
+        max: paramDef.maxValue,
+        scaleMode: paramDef.scaling === 'log' ? 'log' : 'linear',
+    };
+}
+
 function configureDeviceControlDependencies(): void {
     setFermenterDependencies({
         clampDeviceParameterValue,
         getAllTracks,
-        persistDeviceParam,
         persistDevicePatch,
         resolveEligibleDeviceWriteTarget,
         updateDeviceParam,
@@ -339,7 +385,7 @@ function configureDeviceControlDependencies(): void {
         });
     });
 
-    setAutomationParameterRangeResolver(getAutomationParameterRange);
+    setAutomationParameterRangeResolver(getAutomationParameterRange, getAutomationParameterUnavailableReason);
 
     setAutomationRecordingDependencies({
         getAudioContext,
@@ -374,6 +420,8 @@ function configureDeviceControlDependencies(): void {
         getTransportIsPlaying: () => getTransportState()?.isPlaying ?? false,
         getTransportPlayheadPosition: () => getTransportState()?.playheadPosition ?? 0,
         getAllTracks,
+        resolveDeviceParameterRange: resolveDeviceParameterRangeForMidiLearn,
+        resolveFermenterParameterRange: resolveFermenterParameterRangeForMidiLearn,
     });
 }
 
@@ -398,6 +446,7 @@ function startDeviceStateSubscribers(): void {
     // appearance already carries the routing table read back from the document:
     // `modAssignments` is a routing table, not a number `parameterValues` can hold.
     initBacteriaModAssignmentsPersistence();
+    initGrinderSubscribers({ eventBus, logger });
     composeGrandBoule({ eventBus, logger });
     // Beside the load subscriber it mirrors: a peer's device-state commit, an undo,
     // or a bulk load rewrites the document without re-running any app action, so the
@@ -439,11 +488,13 @@ function startProjectObservers(): void {
     });
     initStalenessDetection();
     initTimelineViewReconciliation();
+    initElasticEditorSelectionFollow();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
     initProjectDirtyTracking();
+    initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.

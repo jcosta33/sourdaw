@@ -106,6 +106,13 @@ describe('HammondB3Layout', () => {
         expect(mockSetDeviceParameter).toHaveBeenCalledWith('device-9', 'drawbar_16', 2); // 8 - 6
     });
 
+    // The vertical slider is never shorter than h-44, so a shorter box would let it run over the labels.
+    it('gives each drawbar a box as tall as the shortest vertical slider', () => {
+        render(<Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />);
+
+        expect(screen.getAllByTestId('slider')[0]?.parentElement).toHaveClass('h-44');
+    });
+
     it('renders a Controls section only when non-drawbar params are present', () => {
         const { unmount } = render(
             <Layout device={makeDevice()} trackId="track-1" parameters={DRAWBAR_IDS.map(makeParam)} />

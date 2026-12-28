@@ -2,14 +2,19 @@ import { clone } from '@automerge/automerge';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { TooltipProvider } from '#/components/ui/tooltip';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { useStore } from '#/infra/store/useStore';
-import { type Track, trackStore, vcaGroupStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, setVcaRuntimeProjectionDependencies } from '#/modules/Arrangement/useCases';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
+import {
+    getArrangementHandlers,
+    setArrangementEventBus,
+    setVcaRuntimeProjectionDependencies,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import * as command from '#/modules/Command/useCases';
@@ -38,6 +43,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { TrackVcaSection } from '../TrackVcaSection';
 
 beforeEach(() => {
+    fillAudioEngineToken();
     fillCommandRegisteredPorts();
     fillCrdtDocumentRegisteredPorts();
 });
@@ -46,19 +52,21 @@ beforeEach(() => {
 // Only the engine boundary is controlled: Vitest has no live audio graph.
 const engine = vi.hoisted(() => ({
     setTrackGain: vi.fn<(trackId: string, gain: number) => void>(),
+    setTrackVcaMultiplier: vi.fn<(trackId: string, multiplier: number) => void>(),
     scheduleTrackGain: vi.fn<(trackId: string, gain: number, time: number) => void>(),
 }));
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     setTrackGain: engine.setTrackGain,
+    setTrackMute: vi.fn(),
+    setTrackVcaMultiplier: engine.setTrackVcaMultiplier,
     scheduleTrackGain: engine.scheduleTrackGain,
     getCurrentTime: () => 10,
     getCompensationDelay: () => 0.25,
 }));
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
-type Groups = NonNullable<typeof vcaGroupStore.value>;
-type RawDocument = { tracks: { tracks: Track[] }; vcaGroups: Groups };
+type RawDocument = { tracks: { tracks: Track[] } };
 type Gesture = 'create' | 'assign' | 'none';
 const noMetadata = {
     record: () => [],
@@ -66,7 +74,7 @@ const noMetadata = {
     clear: () => undefined,
 };
 
-function testTrack(id: string, name: string): Track {
+function testTrack(id: string, name: string, overrides: Partial<Track> = {}): Track {
     return {
         id,
         name,
@@ -100,6 +108,7 @@ function testTrack(id: string, name: string): Track {
         midiOutputTrackId: null,
         followChordTrack: false,
         midiFx: [],
+        ...overrides,
     };
 }
 
@@ -108,11 +117,11 @@ function rawState() {
     if (!doc) {
         throw new Error('Expected real root document');
     }
-    return structuredClone({ tracks: doc.tracks.tracks, groups: doc.vcaGroups.groups });
+    return structuredClone({ tracks: doc.tracks.tracks });
 }
 
 function projectedState() {
-    return structuredClone({ tracks: trackStore.value?.tracks, groups: vcaGroupStore.value?.groups });
+    return structuredClone({ tracks: trackStore.value?.tracks });
 }
 
 function Inspector() {
@@ -130,10 +139,10 @@ function Inspector() {
 
 function gesture(kind: Gesture): void {
     if (kind === 'create') {
-        fireEvent.click(screen.getByRole('button', { name: 'Create VCA group' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Create VCA track' }));
         return;
     }
-    fireEvent.change(screen.getByRole('combobox', { name: 'VCA group' }), {
+    fireEvent.change(screen.getByRole('combobox', { name: 'VCA track' }), {
         target: { value: kind === 'assign' ? 'destination' : '' },
     });
 }
@@ -166,24 +175,21 @@ function seedSubjectAutomation(automated: boolean): void {
     settlePendingProjectWritesAndCaptureRevision();
 }
 
-function subjectWrites(automated: boolean): number[] {
-    const calls = automated ? engine.scheduleTrackGain.mock.calls : engine.setTrackGain.mock.calls;
-    return calls.filter(([id]) => id === 'subject').map(([, gain]) => gain);
+function subjectWrites(): number[] {
+    return engine.setTrackVcaMultiplier.mock.calls.filter(([id]) => id === 'subject').map(([, mult]) => mult);
 }
 
-function expectRuntime(automated: boolean, multiplier: number): void {
-    expect(subjectWrites(automated)).toHaveLength(1);
-    expect(subjectWrites(automated)[0]).toBeCloseTo((automated ? 0.6 : 0.8) * multiplier);
-    const otherCalls = automated ? engine.setTrackGain.mock.calls : engine.scheduleTrackGain.mock.calls;
-    expect(otherCalls.filter(([id]) => id === 'subject')).toEqual([]);
-    expect(engine.scheduleTrackGain.mock.calls.every(([, , time]) => time === 10.25)).toBe(true);
-    expect(
-        [...engine.setTrackGain.mock.calls, ...engine.scheduleTrackGain.mock.calls].some(([id]) => id === 'unrelated')
-    ).toBe(false);
+function expectRuntime(multiplier: number): void {
+    expect(subjectWrites()).toHaveLength(1);
+    expect(subjectWrites()[0]).toBeCloseTo(multiplier);
+    expect(engine.setTrackGain.mock.calls.filter(([id]) => id === 'subject')).toEqual([]);
+    expect(engine.scheduleTrackGain.mock.calls.filter(([id]) => id === 'subject')).toEqual([]);
+    expect(engine.setTrackVcaMultiplier.mock.calls.some(([id]) => id === 'unrelated')).toBe(false);
 }
 
 function clearRuntime(): void {
     engine.setTrackGain.mockClear();
+    engine.setTrackVcaMultiplier.mockClear();
     engine.scheduleTrackGain.mockClear();
 }
 
@@ -197,7 +203,6 @@ async function holdRootSnapshot(replaceRoot: boolean) {
         release = resolve;
     });
     const transaction = transactSnapshot(async (snapshotTransaction) => {
-        // Dirtying the root through its public mutation boundary fences outside writers.
         mutateCrdtDoc({ id: 'root', changeFn: () => {}, snapshotTransaction });
         markStarted();
         await held;
@@ -219,7 +224,7 @@ async function holdRootSnapshot(replaceRoot: boolean) {
     return { release, transaction };
 }
 
-describe('Inspector VCA gestures through production Command and committed gain', () => {
+describe('Inspector canonical VCA gestures through production Command and committed gain', () => {
     beforeEach(async () => {
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
@@ -229,6 +234,7 @@ describe('Inspector VCA gestures through production Command and committed gain',
         registerCrdtStorageRuntime();
         registerProjectSlotProjections();
         clearHandlerRegistry();
+        setArrangementEventBus({ emit: vi.fn(() => Promise.resolve()) });
         registerHandlerMap(getArrangementHandlers());
         command.clearUndoHistory();
         command.resetActionReplayAuthority();
@@ -245,43 +251,19 @@ describe('Inspector VCA gestures through production Command and committed gain',
         const transition = runProjectLoadTransaction();
         expect(await transition.prepare()).toBe(true);
         expect(transition.activate()).toBe(true);
-        const tracks = [
-            testTrack('subject', 'Subject'),
-            testTrack('static-peer', 'Static peer'),
-            testTrack('automated-peer', 'Automated peer'),
-            testTrack('unrelated', 'Unrelated'),
-        ].map((track, index) => {
-            let vcaGroupId = 'destination';
-            if (index === 0) {
-                vcaGroupId = 'old';
-            } else if (index === 3) {
-                vcaGroupId = 'untouched';
-            }
-            return {
-                ...track,
-                gain: index === 0 ? 0.8 : 0.4,
-                muted: index === 0,
-                vcaGroupId,
-            };
-        });
+        const tracks: Track[] = [
+            testTrack('subject', 'Subject', { gain: 0.8, muted: true, vcaGroupId: 'old' }),
+            testTrack('static-peer', 'Static peer', { gain: 0.4, vcaGroupId: 'destination' }),
+            testTrack('automated-peer', 'Automated peer', { gain: 0.4, vcaGroupId: 'destination' }),
+            testTrack('unrelated', 'Unrelated', { gain: 0.4, vcaGroupId: 'untouched' }),
+            testTrack('old', 'Old', { kind: 'vca', gain: 0.5, outputId: '' }),
+            testTrack('destination', 'Destination', { kind: 'vca', gain: 0.25, outputId: '' }),
+            testTrack('untouched', 'Untouched', { kind: 'vca', gain: 0.75, outputId: '' }),
+        ];
         trackStore.set({ tracks, selectedTrackId: 'subject', ghostClips: [] });
-        vcaGroupStore.set({
-            groups: [
-                { id: 'old', name: 'Old', gain: 0.5, muted: false, trackIds: ['subject'] },
-                {
-                    id: 'destination',
-                    name: 'Destination',
-                    gain: 0.25,
-                    muted: false,
-                    trackIds: ['static-peer', 'automated-peer'],
-                },
-                { id: 'untouched', name: 'Untouched', gain: 0.75, muted: false, trackIds: ['unrelated'] },
-            ],
-        });
         seedSubjectAutomation(false);
         playheadPositionRef.current = 2;
         setVcaRuntimeProjectionDependencies({ reconcileVcaRuntimeGain });
-        // These observations happen at the actual engine caller, after the real commit hook.
         engine.setTrackGain.mockImplementation(() => expect(rawState()).toEqual(projectedState()));
         engine.scheduleTrackGain.mockImplementation(() => expect(rawState()).toEqual(projectedState()));
     });
@@ -296,7 +278,6 @@ describe('Inspector VCA gestures through production Command and committed gain',
         clearHandlerRegistry();
         agentProjectRepairStateStore.set(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
-        vcaGroupStore.set({ groups: [] });
         automationStore.set({ lanes: [] });
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
@@ -311,72 +292,55 @@ describe('Inspector VCA gestures through production Command and committed gain',
         { kind: 'assign', automated: true },
         { kind: 'none', automated: true },
     ] satisfies Array<{ kind: Gesture; automated: boolean }>)(
-        '$kind commits one history entry and gain, automated=$automated, then restores with Undo/Redo',
+        '$kind commits canonical VCA state and gain, automated=$automated, then restores with Undo/Redo',
         async ({ kind, automated }) => {
             seedSubjectAutomation(automated);
             const before = rawState();
             expect(before).toEqual(projectedState());
             render(<Inspector />);
             gesture(kind);
+            const expectedHistoryEntries = kind === 'create' ? 2 : 1;
             await waitFor(() =>
-                expect({ history: undoStore.value?.past.length, gains: subjectWrites(automated).length }).toEqual({
-                    history: 1,
+                expect({ history: undoStore.value?.past.length, gains: subjectWrites().length }).toEqual({
+                    history: expectedHistoryEntries,
                     gains: 1,
                 })
             );
-            expect(actionHistoryStore.value?.entries).toHaveLength(1);
+            expect(actionHistoryStore.value?.entries).toHaveLength(expectedHistoryEntries);
             const after = rawState();
             expect(after).toEqual(projectedState());
-            let groupId: string | null | undefined = null;
+            let vcaTrackId: string | null | undefined = null;
             if (kind === 'create') {
-                groupId = after.groups.find((group) => group.name === 'VCA 4')?.id;
+                const createdVca = after.tracks.find(
+                    (candidate) => candidate.kind === 'vca' && candidate.name === 'VCA 4'
+                );
+                expect(createdVca).toBeDefined();
+                vcaTrackId = createdVca?.id;
             } else if (kind === 'assign') {
-                groupId = 'destination';
+                vcaTrackId = 'destination';
             }
-            expect(groupId).not.toBeUndefined();
-            expect(after.tracks).toEqual(
-                before.tracks.map((track) => (track.id === 'subject' ? { ...track, vcaGroupId: groupId } : track))
-            );
-            const expectedGroups = before.groups.map((group) => {
-                const expectedGroup = { ...group, trackIds: group.trackIds.filter((id) => id !== 'subject') };
-                if (group.id === 'destination' && kind === 'assign') {
-                    expectedGroup.trackIds = [...group.trackIds, 'subject'];
-                }
-                return expectedGroup;
-            });
-            if (kind === 'create') {
-                if (groupId === undefined || groupId === null) {
-                    throw new Error('Expected created VCA group identity');
-                }
-                expectedGroups.push({ id: groupId, name: 'VCA 4', gain: 1, muted: false, trackIds: ['subject'] });
-            }
-            expect(after.groups).toEqual(expectedGroups);
-            expect(screen.getByRole('combobox', { name: 'VCA group' })).toHaveValue(groupId ?? '');
-            expectRuntime(automated, kind === 'assign' ? 0.25 : 1);
-            if (kind === 'assign') {
-                expect(engine.setTrackGain.mock.calls.filter(([id]) => id === 'static-peer')).toEqual([
-                    ['static-peer', 0.1],
-                ]);
-                const peerWrites = engine.scheduleTrackGain.mock.calls.filter(([id]) => id === 'automated-peer');
-                expect(peerWrites).toHaveLength(1);
-                expect(peerWrites[0]?.[1]).toBeCloseTo(0.15);
-            }
+            expect(vcaTrackId).not.toBeUndefined();
+            expect(after.tracks.find((candidate) => candidate.id === 'subject')?.vcaGroupId).toBe(vcaTrackId);
+            expect(screen.getByRole('combobox', { name: 'VCA track' })).toHaveValue(vcaTrackId ?? '');
+            expectRuntime(kind === 'assign' ? 0.25 : 1);
             clearRuntime();
+
             await act(() => command.undo());
             expect(rawState()).toEqual(before);
             expect(projectedState()).toEqual(before);
             expect(undoStore.value?.past).toHaveLength(0);
-            expect(undoStore.value?.future).toHaveLength(1);
-            expect(screen.getByRole('combobox', { name: 'VCA group' })).toHaveValue('old');
-            expectRuntime(automated, 0.5);
+            expect(undoStore.value?.future).toHaveLength(expectedHistoryEntries);
+            expect(screen.getByRole('combobox', { name: 'VCA track' })).toHaveValue('old');
+            expectRuntime(0.5);
             clearRuntime();
+
             await act(() => command.redo());
             expect(rawState()).toEqual(after);
             expect(projectedState()).toEqual(after);
-            expect(undoStore.value?.past).toHaveLength(1);
+            expect(undoStore.value?.past).toHaveLength(expectedHistoryEntries);
             expect(undoStore.value?.future).toHaveLength(0);
-            expect(screen.getByRole('combobox', { name: 'VCA group' })).toHaveValue(groupId ?? '');
-            expectRuntime(automated, kind === 'assign' ? 0.25 : 1);
+            expect(screen.getByRole('combobox', { name: 'VCA track' })).toHaveValue(vcaTrackId ?? '');
+            expectRuntime(kind === 'assign' ? 0.25 : 1);
         }
     );
 
@@ -386,7 +350,10 @@ describe('Inspector VCA gestures through production Command and committed gain',
             render(<Inspector />);
             const identity = captureProjectIdentity();
             const { release, transaction } = await holdRootSnapshot(true);
-            const dispatch = vi.spyOn(command, 'executeUserAppAction');
+            const dispatch = vi.spyOn(
+                command,
+                kind === 'create' ? 'executeUserAppActionBatch' : 'executeUserAppAction'
+            );
             gesture(kind);
             expect(dispatch).toHaveBeenCalledOnce();
             await act(async () => {
@@ -397,9 +364,7 @@ describe('Inspector VCA gestures through production Command and committed gain',
             expect(captureProjectIdentity()).not.toBe(identity);
             expect(projectedState()).toEqual(rawState());
             expect(rawState().tracks.find((track) => track.id === 'subject')?.vcaGroupId).toBe('old');
-            expect(rawState().groups.find((group) => group.id === 'old')?.trackIds).toContain('subject');
-            expect(rawState().groups.find((group) => group.id === 'destination')?.trackIds).not.toContain('subject');
-            expect(rawState().groups).toHaveLength(3);
+            expect(rawState().tracks.filter((track) => track.kind === 'vca')).toHaveLength(3);
             expect(undoStore.value?.past).toEqual([]);
             expect(actionHistoryStore.value?.entries).toEqual([]);
             expect(engine.setTrackGain).not.toHaveBeenCalled();
@@ -413,7 +378,10 @@ describe('Inspector VCA gestures through production Command and committed gain',
             render(<Inspector />);
             const identity = captureProjectIdentity();
             const { release, transaction } = await holdRootSnapshot(false);
-            const dispatch = vi.spyOn(command, 'executeUserAppAction');
+            const dispatch = vi.spyOn(
+                command,
+                kind === 'create' ? 'executeUserAppActionBatch' : 'executeUserAppAction'
+            );
             gesture(kind);
             expect(dispatch).toHaveBeenCalledOnce();
             await act(async () => {
@@ -421,11 +389,12 @@ describe('Inspector VCA gestures through production Command and committed gain',
                 await transaction;
                 await dispatch.mock.results[0]?.value;
             });
+            const expectedHistoryEntries = kind === 'create' ? 2 : 1;
             expect(captureProjectIdentity()).toBe(identity);
             expect(projectedState()).toEqual(rawState());
-            expect(undoStore.value?.past).toHaveLength(1);
-            expect(actionHistoryStore.value?.entries).toHaveLength(1);
-            expect(subjectWrites(false)).toHaveLength(1);
+            expect(undoStore.value?.past).toHaveLength(expectedHistoryEntries);
+            expect(actionHistoryStore.value?.entries).toHaveLength(expectedHistoryEntries);
+            expect(subjectWrites()).toHaveLength(1);
         }
     );
 
@@ -452,8 +421,7 @@ describe('Inspector VCA gestures through production Command and committed gain',
         async (membership) => {
             if (membership === 'unassigned') {
                 const tracks = trackStore.value;
-                const vca = vcaGroupStore.value;
-                if (!tracks || !vca) {
+                if (!tracks) {
                     throw new Error('Expected seeded stores');
                 }
                 trackStore.set({
@@ -462,20 +430,13 @@ describe('Inspector VCA gestures through production Command and committed gain',
                         track.id === 'subject' ? { ...track, vcaGroupId: null } : track
                     ),
                 });
-                vcaGroupStore.set({
-                    groups: vca.groups.map((group) => ({
-                        ...group,
-                        trackIds: group.trackIds.filter((id) => id !== 'subject'),
-                    })),
-                });
                 settlePendingProjectWritesAndCaptureRevision();
             }
             render(<Inspector />);
             const before = structuredClone(getCrdtDoc('root'));
-            // Observe the real entry promise so a no-write command has a completion witness.
             const dispatch = vi.spyOn(command, 'executeUserAppAction');
             await act(async () => {
-                fireEvent.change(screen.getByRole('combobox', { name: 'VCA group' }), {
+                fireEvent.change(screen.getByRole('combobox', { name: 'VCA track' }), {
                     target: { value: membership === 'assigned' ? 'old' : '' },
                 });
                 expect(dispatch).toHaveBeenCalledOnce();

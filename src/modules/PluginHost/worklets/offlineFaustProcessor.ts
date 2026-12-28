@@ -7,6 +7,10 @@ import {
     type OfflineFaustNote,
     type RegisterOfflineFaust,
 } from '#/infra/audioWorklet/offlineFaustMessages';
+import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audioWorklet/workletFrameClock';
+
+// Faust's worklet runs 128-frame blocks.
+const FAUST_BLOCK_FRAMES = 128;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -18,8 +22,7 @@ function isOfflineNote(note: unknown): note is OfflineFaustNote {
         (note.type === 'keyOn' || note.type === 'keyOff') &&
         typeof note.frame === 'number' &&
         Number.isSafeInteger(note.frame) &&
-        // Faust's worklet runs 128-frame blocks.
-        note.frame % 128 === 0 &&
+        note.frame % FAUST_BLOCK_FRAMES === 0 &&
         Number.isFinite(note.channel) &&
         Number.isFinite(note.pitch) &&
         Number.isFinite(note.velocity)
@@ -91,6 +94,7 @@ async function prepareOfflineFaust(data: Record<string, unknown>): Promise<void>
         private notes: readonly OfflineFaustNote[] | null = null;
         private nextNote = 0;
         private started = false;
+        private readonly clock = createWorkletFrameClock();
 
         constructor(...args: unknown[]) {
             super(args[0] as AudioWorkletNodeOptions);
@@ -120,9 +124,10 @@ async function prepareOfflineFaust(data: Record<string, unknown>): Promise<void>
             parameters: Record<string, Float32Array>
         ): boolean {
             this.started = true;
+            const blockStart = advanceWorkletFrameClock(this.clock, currentFrame, FAUST_BLOCK_FRAMES);
             const notes = this.notes;
-            for (let note = notes?.[this.nextNote]; note && note.frame <= currentFrame; note = notes?.[this.nextNote]) {
-                if (note.frame < currentFrame) {
+            for (let note = notes?.[this.nextNote]; note && note.frame <= blockStart; note = notes?.[this.nextNote]) {
+                if (note.frame < blockStart) {
                     throw new Error('Faust offline processor missed a note quantum');
                 }
                 this[note.type](note.channel, note.pitch, note.velocity);

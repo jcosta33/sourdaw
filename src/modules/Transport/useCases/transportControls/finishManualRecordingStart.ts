@@ -1,5 +1,7 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { type startRecording } from '#/modules/Arrangement/useCases';
+import { isDesktopRuntime } from '#/utils/desktopBridge';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTransportState } from '../../repositories/transport/getTransportState';
 import { updateTransportState } from '../../repositories/transport/updateTransportState';
@@ -52,6 +54,9 @@ export async function finishManualRecordingStart(input: {
             }
             bindManualRecordingOwners(clips, owners);
             updateTransportState({ isRecording: true });
+            if (!isDesktopRuntime() && owners.some(({ track }) => clips.some((clip) => clip.trackId === track.id))) {
+                notifyUser('Browser recording in Arrangement captures one input channel per audio track.', 'info');
+            }
             return true;
         });
     } catch (error) {

@@ -7,7 +7,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -24,6 +24,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { bacteriaStore, getBacteriaState } from '../../../stores/bacteriaStore';
+import { bacteriaParameterPersistencePort } from '../../../useCases/bacteriaParameterPersistencePort';
 import { BacteriaPanel } from '../BacteriaPanel';
 
 beforeEach(() => {
@@ -129,6 +130,7 @@ async function openShape(): Promise<void> {
 
 describe('Bacteria Breakdown Depth retirement', () => {
     beforeEach(() => {
+        bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
         configureAutomergeStoragePort(null);
         resetCrdtProjectAuthority('legacy Bacteria depth retirement');
         removeCrdtDoc('root');
@@ -221,6 +223,7 @@ describe('Bacteria Breakdown Depth retirement', () => {
         expect(drive).toHaveAttribute('aria-valuenow', '28');
         fireEvent.keyDown(drive, { key: 'ArrowUp' });
         await waitFor(() => expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.drive).toBe(29));
+        await waitFor(() => expect(rawParameterValues().band0_drive).toBe(29));
         expect(getBacteriaState(DEVICE_ID).patch.bands[0]?.distortionMode).toBe('breakdown');
         expectLegacyValues(rawParameterValues());
     });

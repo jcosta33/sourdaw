@@ -43,7 +43,7 @@ function pointsMatch(
 export function clipAutomationMoveStateMatches(
     clipId: string,
     expected: readonly ClipAutomationLaneActionSnapshot[],
-    projectedLanes?: readonly ClipAutomationLaneSnapshot[]
+    projectedLanes?: readonly Pick<ClipAutomationLaneSnapshot, 'clipId' | 'id' | 'trackId' | 'points'>[]
 ): boolean {
     const laneSource = projectedLanes ?? automationStore.value?.lanes ?? [];
     const current = laneSource

@@ -6,7 +6,7 @@ import { handleRemoveTimeSignatureChange } from '../handlers/transport/handleRem
 import { handleRestoreLoopRegion } from '../handlers/transport/handleRestoreLoopRegion';
 import { handleRestoreMasterGain } from '../handlers/transport/handleRestoreMasterGain';
 import { handleRestorePunchRegion } from '../handlers/transport/handleRestorePunchRegion';
-import { handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
+import { createRestoreTempoEditHandler, handleRestoreTempoEdit } from '../handlers/transport/handleRestoreTempoEdit';
 import {
     createRestoreTempoMapEditHandler,
     handleRestoreTempoMapEdit,
@@ -81,7 +81,7 @@ export function getTransportHandlers(isCaptureActive?: () => boolean): Transport
     }
     return {
         setTempo: isCaptureActive ? createSetTempoHandler(isCaptureActive) : handleSetTempo,
-        restoreTempoEdit: handleRestoreTempoEdit,
+        restoreTempoEdit: isCaptureActive ? createRestoreTempoEditHandler(isCaptureActive) : handleRestoreTempoEdit,
         editTempoMap: isCaptureActive ? createEditTempoMapHandler(isCaptureActive) : handleEditTempoMap,
         restoreTempoMapEdit,
         togglePlayback: handleTogglePlayback,

@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
+
 import {
     createOverdubPages,
     openOverdubPages,
@@ -9,7 +11,6 @@ import {
     overdubPageSlot,
     overdubPosition,
 } from '../../models/LoopStationOverdubPages';
-import { RECORDING_RING_CONTROL_BYTES, RECORDING_RING_CONTROL_INTS } from '../../models/RecordingRingProtocol';
 import { createOverdubPageWriter } from '../../workers/loopStationOverdubPageWriter';
 
 import type { OverdubPreviewInit, OverdubPreviewReply } from '../../models/LoopStationOverdubPages';
@@ -73,6 +74,15 @@ function wet(frames: number): Float32Array {
     return pcm;
 }
 
+function rampedWet(frames: number): Float32Array {
+    const pcm = new Float32Array(frames * 2);
+    for (let frame = 0; frame < frames; frame++) {
+        pcm[frame * 2] = frame / frames;
+        pcm[frame * 2 + 1] = -frame / frames;
+    }
+    return pcm;
+}
+
 async function startPreviewOnRecordingRing(channelCount: 1 | 2 = 2) {
     vi.useFakeTimers();
     const worker = {
@@ -93,14 +103,16 @@ async function startPreviewOnRecordingRing(channelCount: 1 | 2 = 2) {
         RECORDING_RING_CONTROL_BYTES + frames * channelCount * Float32Array.BYTES_PER_ELEMENT
     );
     const preview = arrange({ period, origin, sab, channelCount });
-    preview.render(firstDue - quantum, quantum);
+    // Two quanta ahead, so a case can still render the quantum before the first due frame.
+    const renderReadyFrame = firstDue - 2 * quantum;
+    preview.render(renderReadyFrame, quantum);
     if (!worker.onmessage) {
         throw new Error('The real overdub worker did not register its handler');
     }
     worker.onmessage({ data: preview.init, isTrusted: true, source: null });
     expect(worker.postMessage).toHaveBeenCalledExactlyOnceWith({
         type: 'ready',
-        renderFrame: firstDue - quantum,
+        renderFrame: renderReadyFrame,
         frameBudget: 960,
         reserve: 576,
     });
@@ -268,6 +280,30 @@ describe('Loop Station live PCM worklet', () => {
         expect(mixed.left).toEqual([expect.closeTo(0.4, 6), expect.closeTo(0.1, 6)]);
         expect(mixed.right).toEqual([expect.closeTo(0.2, 6), expect.closeTo(0.15, 6)]);
         expect(stillMixed).toEqual(mixed);
+        expect(Atomics.load(control, overdubControl.missed)).toBe(0);
+    });
+
+    it('renders the next pages when currentFrame repeats the previous quantum', () => {
+        const { writer, render, control, init } = arrange();
+        const quantum = OVERDUB_PAGE_FRAMES;
+        writer.consume(rampedWet(PERIOD * 2), ORIGIN + COMPENSATION);
+        const first = render(ORIGIN + PERIOD, quantum);
+        const repeated = render(ORIGIN + PERIOD, quantum);
+
+        const reference = new (previewConstructor())({ processorOptions: init.pages });
+        const renderReference = (frame: number) => {
+            vi.stubGlobal('currentFrame', frame);
+            const left = new Float32Array(quantum);
+            const right = new Float32Array(quantum);
+            reference.process([], [[left, right]]);
+            return { left: Array.from(left), right: Array.from(right) };
+        };
+        expect(renderReference(ORIGIN + PERIOD)).toEqual(first);
+        const next = renderReference(ORIGIN + PERIOD + quantum);
+
+        expect(repeated).toEqual(next);
+        expect(repeated).not.toEqual(first);
+        expect(Atomics.load(control, overdubControl.correctedQuanta)).toBe(1);
         expect(Atomics.load(control, overdubControl.missed)).toBe(0);
     });
 

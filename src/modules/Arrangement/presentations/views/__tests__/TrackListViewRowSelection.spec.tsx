@@ -1,6 +1,6 @@
 import { type ReactNode } from 'react';
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '#/components/ui/tooltip';
@@ -28,10 +28,6 @@ vi.mock('../../hooks/useTrackMuteToggle', () => ({
     useTrackMuteToggle: () => vi.fn(() => Promise.resolve()),
 }));
 
-vi.mock('../MiniMasterSpectrum', () => ({
-    MiniMasterSpectrum: () => null,
-}));
-
 vi.mock('../TrackContextMenu', () => ({
     TrackContextMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
 }));
@@ -40,7 +36,6 @@ vi.mock('../TrackHeader/InlineTrackName', () => ({
     InlineTrackName: ({ track }: { track: Track }) => <span>{track.name}</span>,
 }));
 vi.mock('../TrackHeader/ResizeHandle', () => ({ ResizeHandle: () => null }));
-vi.mock('../TrackHeader/InputSelector', () => ({ InputSelector: () => null }));
 vi.mock('../TrackHeader/TrackLevelIndicator', () => ({ TrackLevelIndicator: () => null }));
 vi.mock('../TrackHeader/LevainLoadingSpinner', () => ({ LevainLoadingSpinner: () => null }));
 
@@ -112,6 +107,18 @@ describe('TrackListView row selection through the track header', () => {
         vi.clearAllMocks();
     });
 
+    it('exposes exactly one outer selectable row per rendered track header', () => {
+        renderList([audioTrack, folderTrack]);
+
+        const rows = within(screen.getByRole('grid', { name: 'Track list' })).getAllByRole('row');
+        expect(rows).toHaveLength(3);
+        expect(rows.map((row) => row.getAttribute('data-track-id'))).toEqual(['selected', 'audio1', 'folder1']);
+        expect(rows.map((row) => row.getAttribute('aria-selected'))).toEqual(['true', 'false', 'false']);
+        for (const row of rows) {
+            expect(within(row).queryByRole('row')).not.toBeInTheDocument();
+        }
+    });
+
     it.each([
         ['audio', audioTrack],
         ['folder', folderTrack],
@@ -127,7 +134,7 @@ describe('TrackListView row selection through the track header', () => {
         ['Mute Audio One'],
         ['Solo Audio One'],
     ])('keeps the selection when the "%s" header control is clicked', (label) => {
-        renderList([audioTrack]);
+        renderList([{ ...audioTrack, showVariationLanes: true }]);
         fireEvent.click(screen.getByRole('button', { name: label }));
         expect(selectTrack).not.toHaveBeenCalled();
 

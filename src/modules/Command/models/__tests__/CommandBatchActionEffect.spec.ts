@@ -22,7 +22,6 @@ const expectedByFlag = {
         'arpeggiate',
         'extractGroove',
         'createDrumPreviewBranches',
-        'createVcaGroup',
         'addDevice',
         'addYeastProcessor',
         'addSend',

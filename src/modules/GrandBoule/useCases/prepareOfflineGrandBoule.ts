@@ -19,8 +19,9 @@ import { captureOfflineGrandBoule } from './captureOfflineGrandBoule';
  * `dispatch` forwards a `param` message's name straight to `set_param` when
  * it is not one of the camelCase keys `PARAM_MAP` translates, which neither
  * calibration name nor any preset parameter is, so these reach the same
- * `set_param` arms the morph params do. The temperament travels as the
- * dedicated `temperament` message instead, the form the live node posts and
+ * `set_param` arms the morph params do. Session Stretch and Bite are captured
+ * from a live store only; project-only and absent stores retain DSP defaults.
+ * Temperament travels as the dedicated message the live node posts and
  * `dispatch` handles in its own arm.
  */
 export function prepareOfflineGrandBoule({
@@ -34,7 +35,8 @@ export function prepareOfflineGrandBoule({
     port: MessagePort;
     captured?: ReturnType<typeof captureOfflineGrandBoule>;
 }): void {
-    const { morph, calibration, voicing } = captured ?? captureOfflineGrandBoule({ deviceId, deviceState });
+    const { morph, calibration, voicing, sessionVoicing } =
+        captured ?? captureOfflineGrandBoule({ deviceId, deviceState });
     for (const parameter of projectGrandBouleMorphState(morph)) {
         port.postMessage({ type: 'param', ...parameter });
     }
@@ -43,6 +45,10 @@ export function prepareOfflineGrandBoule({
     port.postMessage({ type: 'param', name: 'tone_tilt', value: voicing.parameters.toneTilt });
     port.postMessage({ type: 'param', name: 'stereo_width', value: voicing.parameters.stereoWidth });
     port.postMessage({ type: 'param', name: 'velocity_curve', value: voicing.parameters.velocityCurve });
+    if (sessionVoicing !== null) {
+        port.postMessage({ type: 'param', name: 'stretch_amount', value: sessionVoicing.stretchAmount });
+        port.postMessage({ type: 'param', name: 'attack_bite', value: sessionVoicing.attackBite });
+    }
     if (calibration === null) {
         return;
     }

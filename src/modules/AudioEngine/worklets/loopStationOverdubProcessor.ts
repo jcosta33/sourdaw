@@ -1,3 +1,5 @@
+import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audioWorklet/workletFrameClock';
+
 import {
     openOverdubPages,
     OVERDUB_PAGE_FRAMES,
@@ -12,6 +14,7 @@ import {
 import type { OverdubPageOptions } from '../models/LoopStationOverdubPages';
 
 type OutputSpan = {
+    blockStart: number;
     left: Float32Array;
     right: Float32Array;
     from: number;
@@ -55,12 +58,14 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
     private readonly views: ReturnType<typeof openOverdubPages>;
     private readonly span: OutputSpan;
     private firstDue: number | undefined;
+    private readonly clock = createWorkletFrameClock();
 
     constructor(...args: unknown[]) {
         super();
         this.pages = readOverdubPageOptions(args[0]);
         this.views = openOverdubPages(this.pages);
         this.span = {
+            blockStart: 0,
             left: new Float32Array(0),
             right: new Float32Array(0),
             from: 0,
@@ -81,8 +86,9 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
         if (!left || !right) {
             return true;
         }
+        const blockStart = this.advanceClock(left.length);
         if (Atomics.load(control, overdubControl.quantum) === 0) {
-            positions[overdubPosition.renderReady] = currentFrame;
+            positions[overdubPosition.renderReady] = blockStart;
             Atomics.store(control, overdubControl.quantum, left.length);
         }
         if (Atomics.load(control, overdubControl.started) === 0) {
@@ -90,7 +96,7 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
         }
         if (this.firstDue === undefined) {
             const firstDue = positions[overdubPosition.firstDue] ?? Infinity;
-            if (firstDue < currentFrame) {
+            if (firstDue < blockStart) {
                 // This deadline elapsed before the worker made the first page visible to the renderer.
                 if (firstDue < this.finishFrame() + this.pages.period) {
                     this.recordMiss(firstDue);
@@ -99,18 +105,29 @@ class LoopStationOverdubProcessor extends AudioWorkletProcessor {
             }
             this.firstDue = firstDue;
         }
+        span.blockStart = blockStart;
         this.render(span, left, right, this.firstDue);
         return true;
     }
 
+    private advanceClock(quantumFrames: number): number {
+        const clock = this.clock;
+        const blockStart = advanceWorkletFrameClock(clock, currentFrame, quantumFrames);
+        if (clock.corrected) {
+            Atomics.store(this.views.control, overdubControl.correctedQuanta, clock.correctedQuanta);
+        }
+        return blockStart;
+    }
+
     private render(span: OutputSpan, left: Float32Array, right: Float32Array, firstDue: number): void {
+        const { blockStart } = span;
         const { origin, period } = this.pages;
         const finish = this.finishFrame();
         span.left = left;
         span.right = right;
         span.partialCycle = this.partialCycle(finish);
-        for (let index = Math.max(0, firstDue - currentFrame); index < left.length;) {
-            const frame = currentFrame + index;
+        for (let index = Math.max(0, firstDue - blockStart); index < left.length;) {
+            const frame = blockStart + index;
             const relative = frame - origin;
             const cycle = Math.floor(relative / period);
             const phase = overdubPositivePhase(relative, period);

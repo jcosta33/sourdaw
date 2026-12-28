@@ -25,7 +25,9 @@ export const ELECTRIC_PIANO_GUIDANCE = instrumentGuidance(
     [
         'brightness and note velocity set the FM index of both partials; body_decay and bell_decay set how long each partial rings while a key is held.',
     ],
-    ['Up to eight voices sum into one output, so dense high-velocity chords can exceed full scale.']
+    [
+        'Each voice FM sum is scaled to 0.45 before summing; up to eight voices sum into one output, so a dense full-velocity chord can still exceed full scale.',
+    ]
 );
 
 export const ELECTRIC_PIANO_PARAMETER_GUIDANCE: Readonly<Record<string, DeviceParameterGuidance>> = {

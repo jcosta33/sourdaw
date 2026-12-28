@@ -563,6 +563,55 @@ describe('createFermenterNode message surface & lifecycle', () => {
         expect(postMessage).not.toHaveBeenCalled();
     });
 
+    it('delivers an already settled sleeping voice count after telemetry registration', async () => {
+        const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
+        vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const result = await makeNode();
+        const init = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (init === undefined) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const floats = new Float32Array(init.sab, init.byteOffset);
+        const seq = new Int32Array(init.sab, init.byteOffset);
+        floats[FERMENTER_IDX.lifecycle] = 3;
+        floats[3] = 1; // A measured zero encoded distinctly from the untouched slot.
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, 2);
+        const callback = vi.fn();
+        result.onTelemetry(callback);
+        const poll = requestAnimationFrameMock.mock.calls.at(-1)?.[0];
+        expect(poll).toBeTypeOf('function');
+        poll?.(16);
+        expect(callback).toHaveBeenCalledWith(expect.objectContaining({ activeVoices: 0 }));
+        result.destroy();
+    });
+
+    it('skips an unwritten slot and reads a settled generation after counter wrap', async () => {
+        const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
+        vi.stubGlobal('requestAnimationFrame', requestAnimationFrameMock);
+        vi.stubGlobal('cancelAnimationFrame', vi.fn());
+        const result = await makeNode();
+        const init = (postMessage.mock.calls as unknown[][]).map(([message]) => message).find(isInitSabMessage);
+        if (!init) {
+            throw new Error('Expected Fermenter telemetry initialization');
+        }
+        const floats = new Float32Array(init.sab, init.byteOffset);
+        const seq = new Int32Array(init.sab, init.byteOffset);
+        const callback = vi.fn();
+        result.onTelemetry(callback);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](16);
+        expect(callback).not.toHaveBeenCalled();
+        floats[3] = 3;
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, -2);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](32);
+        expect(callback).toHaveBeenLastCalledWith(expect.objectContaining({ activeVoices: 2 }));
+        floats[3] = 1;
+        Atomics.store(seq, TELEMETRY_SEQ_IDX, 0);
+        requestAnimationFrameMock.mock.calls.at(-1)?.[0](48);
+        expect(callback).toHaveBeenLastCalledWith(expect.objectContaining({ activeVoices: 0 }));
+        result.destroy();
+    });
+
     it('exits an already-queued telemetry poll without reading or rescheduling after destroy or fault', async () => {
         const requestAnimationFrameMock = vi.fn((_cb: FrameRequestCallback) => 91);
         const cancelAnimationFrameMock = vi.fn();
@@ -636,6 +685,7 @@ describe('createFermenterNode message surface & lifecycle', () => {
         result.onTelemetry(onTelemetryData);
         requestAnimationFrameMock.mockClear();
 
+        new Float32Array(initMessage.sab, initMessage.byteOffset)[3] = 1;
         Atomics.store(seqView, TELEMETRY_SEQ_IDX, 2);
         scheduledPoll.current?.(16);
 
@@ -888,5 +938,141 @@ describe('createFermenterNode message surface & lifecycle', () => {
         await expect(createFermenterNode(ctx, undefined, undefined, signal)).rejects.toBe(boundaryAbort);
         expect(throwIfAborted).toHaveBeenCalledTimes(1);
         expect(allocation).not.toHaveBeenCalled();
+    });
+});
+
+describe('Fermenter offline note admission', () => {
+    class FakePort extends EventTarget {
+        postMessage = vi.fn();
+        close = vi.fn();
+        start = vi.fn();
+        onmessage: ((event: MessageEvent) => void) | null = null;
+
+        receive(type: string): void {
+            const event = new MessageEvent('message', { data: { type } });
+            this.onmessage?.(event);
+            this.dispatchEvent(event);
+        }
+    }
+
+    class FakeWorkletNode extends EventTarget {
+        port = new FakePort();
+        disconnect = vi.fn();
+        onprocessorerror: (() => void) | null = null;
+    }
+
+    beforeEach(async () => {
+        const real = await vi.importActual<typeof import('#/infra/audioWorklet/workletInitShared')>(
+            '#/infra/audioWorklet/workletInitShared'
+        );
+        createReadyHandshakeMock.mockImplementation(real.createReadyHandshake);
+        vi.stubGlobal('AudioWorkletNode', FakeWorkletNode);
+        class FakeOfflineContext {}
+        vi.stubGlobal('OfflineAudioContext', FakeOfflineContext);
+    });
+
+    afterEach(() => {
+        vi.unstubAllGlobals();
+        vi.clearAllMocks();
+    });
+
+    it('seals ordered notes and waits for the distinct admission receipt', async () => {
+        const context = new OfflineAudioContext(2, 48_000, 48_000);
+        const node = await createFermenterNode(context);
+        const port = node.workletNode.port as unknown as FakePort;
+        port.receive('ready');
+        await node.ready;
+        port.postMessage.mockClear();
+        node.noteOff(60, 512, 2);
+        node.noteOn(60, 200, 0, 2);
+        node.noteExpression(60, 2, 1, 0.5, 0, 0);
+        expect(port.postMessage).not.toHaveBeenCalled();
+        const admit = node.admitOfflineNotes;
+        if (!admit) {
+            throw new Error('Missing offline admission');
+        }
+        const pending = admit(new AbortController().signal);
+        const settled = vi.fn();
+        void pending.then(settled, settled);
+        expect(port.postMessage).toHaveBeenCalledExactlyOnceWith({
+            type: 'admit-offline-fermenter-notes',
+            notes: [
+                { type: 'noteOn', note: 60, velocity: 127, sampleFrame: 0, channel: 2 },
+                {
+                    type: 'noteExpression',
+                    note: 60,
+                    channel: 2,
+                    bendSemitones: 1,
+                    pressure: 0.5,
+                    slide: 0,
+                    sampleFrame: 0,
+                },
+                { type: 'noteOff', note: 60, sampleFrame: 512, channel: 2 },
+            ],
+        });
+        port.receive('ready');
+        const channel = new MessageChannel();
+        await new Promise<void>((resolve) => {
+            channel.port1.onmessage = () => {
+                channel.port1.close();
+                channel.port2.close();
+                resolve();
+            };
+            channel.port2.postMessage(null);
+        });
+        expect(settled).not.toHaveBeenCalled();
+        await expect(admit(new AbortController().signal)).rejects.toThrow('plan is closed');
+        expect(() => node.noteOff(60, 768)).toThrow('plan is closed');
+        port.receive('offline-fermenter-notes-admitted');
+        await expect(pending).resolves.toBeUndefined();
+        node.destroy();
+    });
+
+    it('drops captured notes when all notes are released before admission', async () => {
+        const node = await createFermenterNode(new OfflineAudioContext(2, 48_000, 48_000));
+        const port = node.workletNode.port as unknown as FakePort;
+        port.receive('ready');
+        await node.ready;
+        node.noteOn(60, 100, 0);
+        node.allNotesOff();
+        node.noteOn(64, 100, 128);
+        const admit = node.admitOfflineNotes;
+        if (!admit) {
+            throw new Error('Missing offline admission');
+        }
+        const pending = admit(new AbortController().signal);
+        expect(port.postMessage).toHaveBeenLastCalledWith({
+            type: 'admit-offline-fermenter-notes',
+            notes: [{ type: 'noteOn', note: 64, velocity: 100, sampleFrame: 128, channel: undefined }],
+        });
+        port.receive('offline-fermenter-notes-admitted');
+        await pending;
+        node.destroy();
+    });
+
+    it.each(['abort', 'destroy', 'fault'] as const)('rejects pending admission on %s', async (cause) => {
+        const node = await createFermenterNode(new OfflineAudioContext(2, 48_000, 48_000));
+        const port = node.workletNode.port as unknown as FakePort;
+        port.receive('ready');
+        await node.ready;
+        const admit = node.admitOfflineNotes;
+        if (!admit) {
+            throw new Error('Missing offline admission');
+        }
+        const controller = new AbortController();
+        const pending = admit(controller.signal);
+        const rejection = expect(pending).rejects.toThrow();
+        if (cause === 'abort') {
+            controller.abort(new Error('cancelled'));
+        } else if (cause === 'destroy') {
+            node.destroy();
+        } else {
+            port.receive('error');
+        }
+        await rejection;
+        node.destroy();
+        expect(() => node.noteOn(60, 100, 0)).not.toThrow();
+        expect(() => node.noteOff(60, 128)).not.toThrow();
+        expect(() => node.noteExpression(60, 0, 1, 0.5, 0, 0)).not.toThrow();
     });
 });

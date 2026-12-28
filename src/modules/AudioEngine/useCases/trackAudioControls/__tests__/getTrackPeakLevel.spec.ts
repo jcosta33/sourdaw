@@ -1,21 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: { getTrackPeakLevel: vi.fn() },
-}));
+const audioEngine = vi.hoisted(() => ({ getTrackPeakLevel: vi.fn() }));
 vi.mock('../../livePlayback/readNativeEngineStripPeak', () => ({
     readNativeEngineStripPeak: vi.fn(),
 }));
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { readNativeEngineStripPeak } from '../../livePlayback/readNativeEngineStripPeak';
 import { getTrackPeakLevel } from '../getTrackPeakLevel';
 
 describe('getTrackPeakLevel', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.mocked(audioEngine.getTrackPeakLevel).mockReset();
         vi.mocked(readNativeEngineStripPeak).mockReset();
     });

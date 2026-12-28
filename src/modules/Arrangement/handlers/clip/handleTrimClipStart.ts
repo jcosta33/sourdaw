@@ -118,7 +118,10 @@ function writtenAnchor(payload: TrimClipStartAction['payload']): number | null |
 }
 
 function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
-    let capturesMidi = alpha.payload.midiOffsetBeats !== undefined || alpha.payload.midiRowCoordinates !== undefined;
+    let capturesMidi =
+        Object.hasOwn(alpha.payload, 'audioOffsetBeats') ||
+        Object.hasOwn(alpha.payload, 'midiOffsetBeats') ||
+        alpha.payload.midiRowCoordinates !== undefined;
     if (!capturesMidi) {
         try {
             const clip = getTrackStoreState()
@@ -135,17 +138,19 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
                 alpha.payload.clipId,
                 alpha.payload.newStartBeat,
                 writtenAnchor(alpha.payload),
+                alpha.payload.audioOffsetBeats,
                 alpha.payload.midiOffsetBeats
             )
         );
     }
-    const coordinates: NonNullable<Parameters<typeof trimClipStart>[4]> = {
+    const coordinates: NonNullable<Parameters<typeof trimClipStart>[5]> = {
         restore: alpha.payload.midiRowCoordinates,
     };
     const didWrite = trimClipStart(
         alpha.payload.clipId,
         alpha.payload.newStartBeat,
         writtenAnchor(alpha.payload),
+        alpha.payload.audioOffsetBeats,
         alpha.payload.midiOffsetBeats,
         coordinates
     );
@@ -167,7 +172,8 @@ function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: strin
         clipId: string;
         newStartBeat: number;
         loopOriginBeat: number | null;
-        midiOffsetBeats?: number;
+        audioOffsetBeats?: number | null;
+        midiOffsetBeats?: number | null;
         expectedStartBeat: number;
         expectedMidiOffsetBeats?: number;
         expectedLoopOriginBeat?: number | null;
@@ -192,14 +198,10 @@ function describeScalarTrim(alpha: TrimClipStartAction, clip: Clip, label: strin
     if (clip.type !== 'midi') {
         return { label, inverseAction, redoAction };
     }
-    // The inverse also records the pre-action stored offset
-    // (#5512): the replay must restore the figures the trim's wrap
-    // displaced, not re-derive them against a duration the trim
-    // moved. Keyed like the slip's `rowLiftBeats` — the replay
-    // keys the verbatim restoration on the key's presence — and
-    // midi-only, the only type whose trim re-bases offset and rows
-    // through the wrap law.
-    inversePayload.midiOffsetBeats = clip.midiOffsetBeats ?? 0;
+    // Capture both optional own keys exactly. Null is distinct from zero: undo
+    // removes keys the forward trim minted instead of leaving explicit zeros.
+    inversePayload.audioOffsetBeats = clip.audioOffsetBeats ?? null;
+    inversePayload.midiOffsetBeats = clip.midiOffsetBeats ?? null;
     inversePayload.expectedMidiOffsetBeats = trimmedMidiOffset(clip, alpha.payload);
     redoAction.payload.expectedMidiOffsetBeats = clip.midiOffsetBeats ?? 0;
     // Each leg also guards the loop anchor it writes over, and the redo writes the exact anchor the forward
@@ -339,6 +341,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
                 clip.type === 'audio' &&
                 !historicRedo &&
                 !Object.hasOwn(alpha.payload, 'loopOriginBeat') &&
+                !Object.hasOwn(alpha.payload, 'audioOffsetBeats') &&
                 !Object.hasOwn(alpha.payload, 'midiOffsetBeats')
             ) {
                 return describeAudioTrim(alpha, clip, label);

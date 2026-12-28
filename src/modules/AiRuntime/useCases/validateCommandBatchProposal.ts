@@ -4,6 +4,7 @@ import { SEMANTIC_COMMAND_LIST_MAX_ITEMS } from '../models/SemanticCommandList';
 import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { normalizeAgentPlanProposal } from '../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult } from '../transformers/toolCallParser';
+import { readToolPerceptualConstraintReading } from '../validators/readToolPerceptualConstraintReading';
 
 import { getAgentToolCatalogEntries } from './getAgentToolCatalogEntries';
 
@@ -24,6 +25,7 @@ const COMMAND_BATCH_PROPOSAL_KEYS: ReadonlySet<string> = new Set([
     'plan',
     'compiledCallIds',
     'refines',
+    'constraints',
 ]);
 
 function validReferences(
@@ -58,11 +60,7 @@ function validCommand(command: unknown, allowedKeys: readonly string[]): command
     );
 }
 
-function validateCommands(
-    commands: unknown[],
-    hasPrimitiveCommands: boolean,
-    disclosedCommandSchemas: ReadonlyMap<string, string>
-): string | null {
+function validateCommands(commands: unknown[], hasPrimitiveCommands: boolean): string | null {
     const allowedKeys = ['name', 'arguments'];
     if (!hasPrimitiveCommands) {
         allowedKeys.push('id', 'selector', 'repeat', 'dependsOn');
@@ -71,17 +69,13 @@ function validateCommands(
         if (!validCommand(command, allowedKeys)) {
             return STRICT_CATALOG_REFUSAL;
         }
-        const disclosedSchema = disclosedCommandSchemas.get(command.name);
-        if (disclosedSchema === undefined) {
-            return 'Provider command proposal referenced an undiscovered catalog command.';
-        }
         try {
             const currentEntry = getAgentToolCatalogEntries({
                 category: 'command',
                 names: [command.name],
             }).items[0];
-            if (currentEntry === undefined || JSON.stringify(currentEntry) !== disclosedSchema) {
-                return 'Provider command proposal referenced a stale catalog command schema.';
+            if (currentEntry === undefined) {
+                return 'Provider command proposal referenced an unavailable catalog command.';
             }
         } catch {
             return 'Provider command proposal referenced an unavailable catalog command.';
@@ -116,7 +110,6 @@ function readProposalCommands(
 
 export function validateCommandBatchProposal(
     call: ToolCallResult,
-    disclosedCommandSchemas: ReadonlyMap<string, string>,
     retainedCompilations: ReadonlyMap<string, RetainedCompilation>
 ): string | null {
     const references = call.arguments.compiledCallIds;
@@ -127,7 +120,8 @@ export function validateCommandBatchProposal(
         references?.reduce((count, callId) => count + (retainedCompilations.get(callId)?.commands.length ?? 0), 0) ?? 0;
     if (
         Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
-        !validRefinement(call.arguments.refines)
+        !validRefinement(call.arguments.refines) ||
+        readToolPerceptualConstraintReading(call.arguments.constraints) === null
     ) {
         return STRICT_CATALOG_REFUSAL;
     }
@@ -145,5 +139,5 @@ export function validateCommandBatchProposal(
     ) {
         return 'Provider command proposal exceeds the command budget.';
     }
-    return validateCommands(commands, hasPrimitiveCommands, disclosedCommandSchemas);
+    return validateCommands(commands, hasPrimitiveCommands);
 }

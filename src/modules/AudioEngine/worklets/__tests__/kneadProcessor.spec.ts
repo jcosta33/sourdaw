@@ -41,6 +41,7 @@ vi.stubGlobal('registerProcessor', (name: string, proc: new (...args: unknown[])
     registry.set(name, proc);
 });
 vi.stubGlobal('sampleRate', 48000);
+vi.stubGlobal('currentFrame', 0);
 
 // --- WASM module mock ------------------------------------------------------
 // Captures every shift handed to the WASM instance so the test can assert the
@@ -729,6 +730,12 @@ describe('KneadProcessor message handling & process guards', () => {
             (m) => typeof m === 'object' && m !== null && 'type' in m && (m as { type: string }).type === 'error'
         );
         expect(errors).toHaveLength(1);
+        expect(errors[0]).toEqual({
+            type: 'error',
+            message: 'Audio processor failed',
+            code: 'process-failed',
+            frame: 0,
+        });
         // Passthrough copied the input into the (4-frame) output (Float32).
         expect(Array.from(output[0]!)).toEqual([0.5, 0.6, 0.7, 0.8].map((v) => new Float32Array([v])[0]));
         expect(proc._faulted).toBe(true);

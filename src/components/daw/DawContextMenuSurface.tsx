@@ -25,6 +25,31 @@ type DawContextMenuSurfaceProps = ComponentPropsWithRef<'div'> & {
     style?: CSSProperties;
 };
 
+type MenuPositionInput = {
+    x: number;
+    y: number;
+    xClampOffset: number;
+    yClampOffset: number;
+    anchorY: 'down' | 'up' | 'auto';
+};
+
+// Keeps the menu inside the viewport: it opens below the pointer unless there is not room, and then flips above it.
+const menuPositionStyle = ({ x, y, xClampOffset, yClampOffset, anchorY }: MenuPositionInput): CSSProperties => {
+    const farEdgeInset = 8;
+    const availableAbove = Math.max(0, y - farEdgeInset);
+    const availableBelow = Math.max(0, window.innerHeight - y - farEdgeInset);
+    const useBottomAnchor = anchorY === 'up' || (availableBelow < yClampOffset && availableAbove > availableBelow);
+    const verticalPosition = useBottomAnchor
+        ? Math.max(farEdgeInset, window.innerHeight - y)
+        : Math.max(farEdgeInset, y);
+    return {
+        left: Math.min(x, window.innerWidth - xClampOffset),
+        maxHeight: `calc(100vh - ${String(verticalPosition + farEdgeInset)}px)`,
+        overflowY: 'auto',
+        ...(useBottomAnchor ? { bottom: verticalPosition } : { top: verticalPosition }),
+    };
+};
+
 export const DawContextMenuSurface = ({
     x,
     y,
@@ -79,19 +104,7 @@ export const DawContextMenuSurface = ({
         }
     };
 
-    const farEdgeInset = 8;
-    const availableAbove = Math.max(0, y - farEdgeInset);
-    const availableBelow = Math.max(0, window.innerHeight - y - farEdgeInset);
-    const useBottomAnchor = anchorY === 'up' || (availableBelow < yClampOffset && availableAbove > availableBelow);
-    const verticalPosition = useBottomAnchor
-        ? Math.max(farEdgeInset, window.innerHeight - y)
-        : Math.max(farEdgeInset, y);
-    const positionStyle: CSSProperties = {
-        left: Math.min(x, window.innerWidth - xClampOffset),
-        maxHeight: `calc(100vh - ${String(verticalPosition + farEdgeInset)}px)`,
-        overflowY: 'auto',
-        ...(useBottomAnchor ? { bottom: verticalPosition } : { top: verticalPosition }),
-    };
+    const positionStyle = menuPositionStyle({ x, y, xClampOffset, yClampOffset, anchorY });
 
     const surface = (
         <>
@@ -107,7 +120,10 @@ export const DawContextMenuSurface = ({
                 ref={setSurfaceRef}
                 tabIndex={-1}
                 onBlur={handleSurfaceBlur}
-                className={cn('daw-floating-surface fixed z-50 rounded-md py-1', className)}
+                className={cn(
+                    'daw-floating-surface fixed z-50 rounded-lg py-1 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-ring',
+                    className
+                )}
                 style={{ ...positionStyle, ...style }}
                 {...props}
             >

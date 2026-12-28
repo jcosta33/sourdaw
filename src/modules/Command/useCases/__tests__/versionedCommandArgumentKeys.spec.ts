@@ -38,6 +38,14 @@ describe('versioned linked pattern replay arguments', () => {
             expect(validateVersionedCommandArguments('relinkClipAudioSources', { targets: [invalid] })).toBe(false);
         }
     });
+    it('admits a pitch-commit inverse for a clip with or without a source file', () => {
+        const payload = { clipId: 'clip', audioBufferId: 'source' };
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 'source.wav' })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: null })).toBe(true);
+        expect(validateVersionedCommandArguments('restoreClipFileId', { ...payload, fileId: 4 })).toBe(false);
+        expect(validateVersionedCommandArguments('restoreClipFileId', payload)).toBe(false);
+    });
+
     it('admits captured scratch pad section ids and rejects a non-array capture', () => {
         expect(validateVersionedCommandArguments('captureScratchPad', { sectionIds: ['pad-one', 'pad-two'] })).toBe(
             true
@@ -399,5 +407,87 @@ describe('versioned Loop Station Record arguments', () => {
         expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: 50 })).toBe(true);
         expect(validateVersionedCommandArguments('toggleLoopRecord', { ...oldPayload, feedback: '50' })).toBe(false);
         expect(validateVersionedCommandArguments('toggleLoopRecord', { feedback: 50 })).toBe(false);
+    });
+
+    it.each(['undo', 'redo'])('admits the %s history direction', (direction) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', { slotId: 'loop-1', direction })).toBe(true);
+    });
+
+    it.each([
+        { slotId: 'loop-1', direction: 'undo', feedback: 50 },
+        { slotId: 'loop-1', direction: 'redo', feedback: 0 },
+        { slotId: 'loop-1', direction: 'reset' },
+        { slotId: 'loop-1', direction: 1 },
+        { slotId: 1, direction: 'undo' },
+        { slotId: null, direction: 'redo' },
+        { direction: 'undo' },
+    ])('rejects malformed or mixed history arguments %j', (payload) => {
+        expect(validateVersionedCommandArguments('toggleLoopRecord', payload)).toBe(false);
+    });
+});
+
+describe('versioned scratch pad and marker section snapshots', () => {
+    const padSection = {
+        id: 'pad-1',
+        startBeat: 0,
+        endBeat: 8,
+        name: 'Verse',
+        color: '#111111',
+        order: 0,
+    };
+    const markerSection = {
+        id: 'section-1',
+        startBeat: 0,
+        endBeat: 8,
+        name: 'Intro',
+        color: '#222222',
+    };
+
+    it('accepts full ScratchPadSection and ArrangementSection snapshots and minimal id-only snapshots', () => {
+        expect(
+            validateVersionedCommandArguments('restoreScratchPadState', {
+                expectedSections: [padSection],
+                replacementSections: [{ id: 'pad-1' }],
+                expectedMarkerSections: [markerSection],
+                replacementMarkerSections: [{ id: 'section-1' }],
+            })
+        ).toBe(true);
+        expect(
+            validateVersionedCommandArguments('commitScratchPad', {
+                expectedSections: [padSection],
+                expectedMarkerSections: [markerSection],
+            })
+        ).toBe(true);
+        expect(
+            validateVersionedCommandArguments('renameScratchPadSection', {
+                sectionId: padSection.id,
+                name: 'Hook',
+                expectedSections: [padSection],
+            })
+        ).toBe(true);
+    });
+
+    it('rejects unknown extra keys on section snapshots', () => {
+        expect(
+            validateVersionedCommandArguments('restoreScratchPadState', {
+                expectedSections: [{ ...padSection, extra: true }],
+                replacementSections: [],
+                expectedMarkerSections: [],
+                replacementMarkerSections: [],
+            })
+        ).toBe(false);
+        expect(
+            validateVersionedCommandArguments('commitScratchPad', {
+                expectedSections: [padSection],
+                expectedMarkerSections: [{ ...markerSection, extra: true }],
+            })
+        ).toBe(false);
+        expect(
+            validateVersionedCommandArguments('renameScratchPadSection', {
+                sectionId: padSection.id,
+                name: 'Hook',
+                expectedSections: [{ ...padSection, extra: true }],
+            })
+        ).toBe(false);
     });
 });

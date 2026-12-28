@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { CHORD_START_TOLERANCE_BEATS } from '#/utils/trackMidiFx/trackMidiFxDevice';
+
 import { SAME_BEAT_TOLERANCE } from '../../../models/SameBeatTolerance';
 import { getGrooveProjection } from '../getGrooveProjection';
 
@@ -32,6 +34,10 @@ function projectPass(notes: Note[], iterationStartBeat: number): Note[] {
 function sum(values: number[]): number {
     return values.reduce((total, value) => total + value, 0);
 }
+
+it('keeps MIDI FX chord-start tolerance equal to the MIDI same-beat tolerance', () => {
+    expect(CHORD_START_TOLERANCE_BEATS).toBe(SAME_BEAT_TOLERANCE);
+});
 
 describe('projectClipMidiEvents float residue at the loop end', () => {
     it('strikes a third-of-a-beat kick that ends on the loop end once per pass, with no wrapped tail', () => {

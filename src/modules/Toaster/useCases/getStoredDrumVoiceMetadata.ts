@@ -6,13 +6,18 @@ type Metadata = { status: 'unknown' } | { status: 'known'; voices: Array<{ pitch
 
 const FAMILIES: Record<DrumEngineType, Family | null> = {
     'kick-808': 'kick',
+    'fm-kick': 'kick',
     'kick-909': 'kick',
     'kick-analog': 'kick',
     'snare-808': 'snare',
     'snare-analog': 'snare',
+    brush: 'snare',
+    'cross-stick': 'snare',
     'hihat-closed': 'hi-hat',
     'hihat-open': 'hi-hat',
     'hihat-909': 'hi-hat',
+    'hihat-fm-closed': 'hi-hat',
+    'hihat-fm-open': 'hi-hat',
     'tom-808-low': 'tom',
     'tom-808-mid': 'tom',
     'tom-808-high': 'tom',
@@ -24,6 +29,8 @@ const FAMILIES: Record<DrumEngineType, Family | null> = {
     clave: 'percussion',
     rimshot: 'percussion',
     maracas: 'percussion',
+    'conga-808-low': 'percussion',
+    'conga-808-high': 'percussion',
     shaker: 'percussion',
     'perc-generic': 'percussion',
     // This resonator engine covers several drum families; its id declares no single voice.

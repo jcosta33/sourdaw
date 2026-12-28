@@ -64,8 +64,8 @@ const mocks = vi.hoisted(() => {
                 ),
             };
         }),
-        persistLibraryRoots: vi.fn(async () => {}),
-        persistSamples: vi.fn(async () => {}),
+        persistLibraryRoots: vi.fn(async () => true),
+        persistSamples: vi.fn(async () => true),
         buildFolderTree: vi.fn(),
     };
 });
@@ -173,6 +173,114 @@ describe('seedFactoryLibrary', () => {
         expect(mocks.persistLibraryRoots).toHaveBeenCalledTimes(1);
         expect(mocks.persistSamples).toHaveBeenCalledTimes(1);
         expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).not.toBeNull();
+    });
+
+    it('writes a decimal marker only after both persistence calls complete', async () => {
+        let releaseRoots: (value: boolean) => void = () => {};
+        let releaseSamples: (value: boolean) => void = () => {};
+        mocks.persistLibraryRoots.mockImplementationOnce(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    releaseRoots = resolve;
+                })
+        );
+        mocks.persistSamples.mockImplementationOnce(
+            () =>
+                new Promise<boolean>((resolve) => {
+                    releaseSamples = resolve;
+                })
+        );
+        const pending = seedFactoryLibrary(ctx);
+        await vi.waitFor(() => expect(mocks.persistLibraryRoots).toHaveBeenCalledTimes(1));
+        expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
+        expect(mocks.persistSamples).not.toHaveBeenCalled();
+        releaseRoots(true);
+        await vi.waitFor(() => expect(mocks.persistSamples).toHaveBeenCalledTimes(1));
+        expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
+        releaseSamples(true);
+        await pending;
+        expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toMatch(/^\d+$/);
+    });
+
+    it.each([
+        ['roots', 0],
+        ['samples', 1],
+    ])('leaves the marker absent when %s persistence reports failure', async (failure, sampleCalls) => {
+        if (failure === 'roots') {
+            mocks.persistLibraryRoots.mockResolvedValueOnce(false);
+        } else {
+            mocks.persistSamples.mockResolvedValueOnce(false);
+        }
+        await seedFactoryLibrary(ctx);
+        expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
+        expect(mocks.persistSamples).toHaveBeenCalledTimes(sampleCalls);
+    });
+
+    it.each([
+        ['roots', 0],
+        ['samples', 1],
+    ])('leaves the marker absent when disconnected during %s persistence', async (stage, sampleCalls) => {
+        const disconnect = async () => {
+            mocks.libraryStoreValue.value = { roots: [], samples: [] };
+            return true;
+        };
+        if (stage === 'roots') {
+            mocks.persistLibraryRoots.mockImplementationOnce(disconnect);
+        } else {
+            mocks.persistSamples.mockImplementationOnce(disconnect);
+        }
+        await seedFactoryLibrary(ctx);
+        expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
+        expect(mocks.persistSamples).toHaveBeenCalledTimes(sampleCalls);
+    });
+
+    it('treats an empty legacy marker as present and reads external changes afresh', async () => {
+        localStorage.setItem(FACTORY_SEED_FLAG_KEY, '');
+        await seedFactoryLibrary(ctx);
+        expect(renderFactorySamples).not.toHaveBeenCalled();
+        expect(mocks.addLibraryRoot).not.toHaveBeenCalled();
+        localStorage.removeItem(FACTORY_SEED_FLAG_KEY);
+        await seedFactoryLibrary(ctx);
+        expect(renderFactorySamples).toHaveBeenCalledTimes(1);
+    });
+
+    it('seeds without a marker when localStorage is unavailable', async () => {
+        vi.stubGlobal('localStorage', undefined);
+        try {
+            await seedFactoryLibrary(ctx);
+            expect(renderFactorySamples).toHaveBeenCalledTimes(1);
+            expect(mocks.persistSamples).toHaveBeenCalledTimes(1);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it('propagates denied marker reads before seeding', async () => {
+        const denied = new DOMException('denied', 'SecurityError');
+        const read = vi.spyOn(Storage.prototype, 'getItem').mockImplementationOnce(() => {
+            throw denied;
+        });
+        try {
+            await expect(seedFactoryLibrary(ctx)).rejects.toBe(denied);
+            expect(renderFactorySamples).not.toHaveBeenCalled();
+        } finally {
+            read.mockRestore();
+        }
+    });
+
+    it('propagates denied marker writes after both persistence calls', async () => {
+        const denied = new DOMException('denied', 'SecurityError');
+        const write = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => {
+            throw denied;
+        });
+        try {
+            await expect(seedFactoryLibrary(ctx)).rejects.toBe(denied);
+            expect(mocks.persistLibraryRoots).toHaveBeenCalledTimes(1);
+            expect(mocks.persistSamples).toHaveBeenCalledTimes(1);
+            expect(localStorage.getItem(FACTORY_SEED_FLAG_KEY)).toBeNull();
+        } finally {
+            write.mockRestore();
+        }
     });
 
     it('caches each rendered buffer under the id its SampleRecord carries', async () => {

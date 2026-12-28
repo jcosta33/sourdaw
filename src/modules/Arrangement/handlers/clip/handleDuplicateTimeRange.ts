@@ -5,8 +5,9 @@ import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementC
 import { duplicateTimeRange } from '../../useCases/timeOperations/duplicateTimeRange';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
-import { findBeatRangeRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { findBeatRangeRefusal } from './findTimeOperationRefusal';
 import { isDuplicateTimeRangeSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -45,9 +46,13 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type DuplicateTimeRangeAction = Extract<AppAction, { type: 'duplicateTimeRange' }>;
 
+function declareWriteTargets(action: DuplicateTimeRangeAction): WriteTargets {
+    return { movesClipsEndingAfterBeat: action.payload.startBeat };
+}
+
 function findRefusal(action: DuplicateTimeRangeAction): string | null {
     const { startBeat, endBeat } = action.payload;
-    return findBeatRangeRefusal(startBeat, endBeat) ?? findTimeOperationProtectionRefusal({ fromBeat: startBeat });
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findWriteProtectionRefusal(declareWriteTargets(action));
 }
 
 export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
@@ -55,6 +60,9 @@ export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
     batchExecution: 'singleton',
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    // A range the operation rejects writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
     validateSessionEntry: isDuplicateTimeRangeSessionEntry,
     execute: (action) => {
         const result = duplicateTimeRange(action.payload.startBeat, action.payload.endBeat);

@@ -1,0 +1,56 @@
+{
+    "schema": "sourdaw.listening-scenario/v1",
+    "id": "amber-crumb-transport",
+    "description": "Amber Crumb: export the whole song, then play the first 30 s live through BlackHole (loop off) and require the live path to stay free of dropouts and to null against the export after gain matching. There is no seam in this run, so discontinuities are not checked: the detector also fires on musical attacks and is used only around seams. Thresholds are first-pilot bounds, not acceptance truth.",
+    "fixture": { "kind": "template", "template": "demo-amber-crumb" },
+    "steps": [
+        { "kind": "loopOff" },
+        { "kind": "capture", "id": "mix", "capture": { "kind": "export", "range": "song" } },
+        { "kind": "capture", "id": "live", "capture": { "kind": "loopback", "seconds": 30, "fromBar": 1 } }
+    ],
+    "expectations": [
+        { "kind": "absent", "id": "mix-no-clipping", "capture": "mix", "event": "clipping" },
+        { "kind": "absent", "id": "mix-no-silence-gaps", "capture": "mix", "event": "silenceGaps" },
+        { "kind": "threshold", "id": "mix-true-peak", "capture": "mix", "metric": "truePeakDbtp", "max": 0 },
+        {
+            "kind": "threshold",
+            "id": "mix-integrated-loudness",
+            "capture": "mix",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        { "kind": "absent", "id": "live-no-dropouts", "capture": "live", "event": "silenceGaps" },
+        {
+            "kind": "threshold",
+            "id": "live-integrated-loudness",
+            "capture": "live",
+            "metric": "integratedLufs",
+            "min": -30,
+            "max": -8
+        },
+        {
+            "kind": "threshold",
+            "id": "live-starts-promptly",
+            "capture": "live",
+            "metric": "silenceGaps.leadingSilenceSeconds",
+            "max": 2
+        },
+        {
+            "kind": "threshold",
+            "id": "live-plays-to-end",
+            "capture": "live",
+            "metric": "silenceGaps.trailingSilenceSeconds",
+            "max": 0.25
+        },
+        {
+            "kind": "null",
+            "id": "live-matches-mix",
+            "capture": "live",
+            "reference": "mix",
+            "gainMatched": true,
+            "maxResidualDb": -20,
+            "alignMaxMs": 2000
+        }
+    ]
+}

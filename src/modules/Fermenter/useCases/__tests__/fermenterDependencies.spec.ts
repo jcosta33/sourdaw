@@ -7,7 +7,6 @@ import type { FermenterDependencies } from '../fermenterDependencies';
 function makeDeps(overrides?: Partial<FermenterDependencies>): FermenterDependencies {
     return {
         clampDeviceParameterValue: () => 0,
-        persistDeviceParam: () => undefined,
         updateDeviceParam: () => undefined,
         getAllTracks: () => [],
         resolveEligibleDeviceWriteTarget: () => ({ status: 'missing' }),
@@ -44,11 +43,9 @@ describe('fermenterDependenciesHolder', () => {
 
     it('the stored deps can be called through the holder', () => {
         const clampFn = (input: { deviceType: string; paramId: string; value: number }) => input.value * 2;
-        const persistFn = (_a: string, _b: string, _c: number) => undefined;
         setFermenterDependencies(
             makeDeps({
                 clampDeviceParameterValue: clampFn,
-                persistDeviceParam: persistFn,
             })
         );
 

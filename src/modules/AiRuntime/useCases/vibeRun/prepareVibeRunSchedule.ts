@@ -5,7 +5,6 @@ import { type ApplicationToolReceipt } from '../../models/ApplicationOwnedTool';
 import { type PerceptualConstraintReading } from '../../models/PerceptualConstraint';
 import { type ProjectContext, type ProjectContextProductionBrief } from '../../models/ProjectContext';
 import { type ScheduledVibeRunBatch, type VibeRunVerificationRange } from '../../models/VibeRunPlan';
-import { readExplicitProtections } from '../agentReference/readExplicitProtections';
 import { planMetricMeasurementRequests } from '../planMetricMeasurementRequests';
 import { readArrangementRange } from '../readArrangementRange';
 import { type CatalogBriefMixIntent } from '../readBriefMixIntent';
@@ -14,7 +13,6 @@ import { readVibeRunCandidates } from './readVibeRunCandidates';
 import { readVibeRunInitialGoals } from './readVibeRunInitialGoals';
 import { readVibeRunWholeFit } from './readVibeRunWholeFit';
 import { toScheduledVibeRunBatch } from './toScheduledVibeRunBatch';
-import { withBriefRoleContext } from './withBriefRoleContext';
 
 type Catalog = ReturnType<typeof getMixRecipeCatalog>;
 
@@ -26,6 +24,7 @@ export type PrepareVibeRunInput = {
     mixIntent: CatalogBriefMixIntent;
     runId: string;
     priorReceipts: readonly ApplicationToolReceipt[];
+    protectedTrackIds?: readonly string[];
 };
 
 /** The preparation stage's input: the caller's request with the constraint reading it was bound to. */
@@ -78,20 +77,10 @@ export function prepareVibeRunSchedule(input: PrepareVibeRunStageInput): Prepare
             ],
         };
     }
-    // The protection reads the roles the run plans by, so a family it keeps holds every track the brief places in it.
-    const protections = readExplicitProtections(input.prompt, withBriefRoleContext(input.context, input.brief));
-    if (protections.unresolved.length > 0) {
-        return {
-            status: 'unscheduled',
-            lines: [
-                `No batches were scheduled after the brief: unresolved original-request protection: ${protections.unresolved.join(', ')}.`,
-            ],
-        };
-    }
     const candidate = readVibeRunCandidates(
         { context: input.context, brief: input.brief, descriptors: input.mixIntent.requestedDescriptors },
         catalog,
-        protections.protectedTrackIds
+        input.protectedTrackIds ?? []
     );
     if (candidate.plan.batches.length === 0) {
         return { status: 'none' };

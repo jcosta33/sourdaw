@@ -1,7 +1,11 @@
-import { type ReactElement, useRef, useEffect } from 'react';
+import { type ReactElement, useRef, useEffect, useState } from 'react';
 
 import { DawMeterFrame } from '#/components/daw/DawMeterFrame';
-import { getMasterAnalyser, getTrackAnalyser, getAudioSampleRate } from '#/modules/AudioEngine/useCases';
+import {
+    getMasterSpectrumAnalyser,
+    getTrackSpectrumAnalyser,
+    getAudioSampleRate,
+} from '#/modules/AudioEngine/useCases';
 
 import { createWebGpuSpectrumRenderer, type SpectrumRenderer } from '../renderers/createWebGpuSpectrumRenderer';
 
@@ -20,6 +24,7 @@ export const WebGpuSpectrumAnalyzer = ({
 }: WebGpuSpectrumAnalyzerProps): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const rendererRef = useRef<SpectrumRenderer | null>(null);
+    const [canvasGeneration, setCanvasGeneration] = useState(0);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -28,12 +33,21 @@ export const WebGpuSpectrumAnalyzer = ({
         }
 
         let disposed = false;
-        const analyser = trackId ? (getTrackAnalyser(trackId) ?? getMasterAnalyser()) : getMasterAnalyser();
+        let analyser = getMasterSpectrumAnalyser();
+        if (trackId) {
+            analyser = getTrackSpectrumAnalyser(trackId) ?? analyser;
+        }
         const numBins = analyser.frequencyBinCount;
         const sampleRate = getAudioSampleRate();
 
         async function init() {
-            const renderer = await createWebGpuSpectrumRenderer(canvas!, numBins, sampleRate);
+            const renderer = await createWebGpuSpectrumRenderer(canvas!, numBins, sampleRate, {
+                onDeviceLost: () => {
+                    if (!disposed) {
+                        setCanvasGeneration((generation) => generation + 1);
+                    }
+                },
+            });
             if (disposed) {
                 renderer?.dispose();
                 return;
@@ -61,12 +75,19 @@ export const WebGpuSpectrumAnalyzer = ({
             disposed = true;
             cancelAnimationFrame(rafId);
             rendererRef.current?.dispose();
+            rendererRef.current = null;
         };
-    }, [trackId, width, height, showHeatmap]);
+    }, [trackId, width, height, showHeatmap, canvasGeneration]);
 
     return (
         <DawMeterFrame>
-            <canvas ref={canvasRef} className="block" aria-label="WebGPU Spectrum analyzer" role="img" />
+            <canvas
+                key={canvasGeneration}
+                ref={canvasRef}
+                className="block"
+                aria-label="WebGPU Spectrum analyzer"
+                role="img"
+            />
         </DawMeterFrame>
     );
 };

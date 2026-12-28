@@ -6,8 +6,10 @@ const mocks = vi.hoisted(() => ({
     moveClip: vi.fn(),
     getTrackStoreState: vi.fn(),
     setTrackState: vi.fn(),
+    shiftClipAutomation: vi.fn<(clipId: string, delta: number) => void>(),
 }));
 
+vi.mock('#/modules/Automation/useCases', () => ({ shiftClipAutomation: mocks.shiftClipAutomation }));
 vi.mock('../../../useCases/clip/moveClip', () => ({ moveClip: mocks.moveClip }));
 vi.mock('../../../useCases/getTrackStoreState', () => ({ getTrackStoreState: mocks.getTrackStoreState }));
 vi.mock('../../../useCases/setTrackState', () => ({ setTrackState: mocks.setTrackState }));
@@ -76,6 +78,9 @@ describe('handleRestoreClipMoves', () => {
                 { id: 't2', clips: [{ id: 'c8', startBeat: 0, endBeat: 2 }] },
             ],
         });
+        expect(mocks.shiftClipAutomation).toHaveBeenCalledTimes(2);
+        expect(mocks.shiftClipAutomation).toHaveBeenCalledWith('c9', -3);
+        expect(mocks.shiftClipAutomation).toHaveBeenCalledWith('c8', -1);
     });
 
     it('restores a shifted neighbor loop anchor by the same delta as the rectangle (#4988)', () => {
@@ -147,5 +152,54 @@ describe('handleRestoreClipMoves', () => {
         expect(desc.label).toBe('Restore clip moves');
         expect(desc.inverseAction).toBeUndefined();
         expect(handleRestoreClipMoves.undoable).toBe(false);
+    });
+
+    it('returns an unchanged neighbor by reference and skips automation shift when start and end match', () => {
+        const unchanged = { id: 'c9', startBeat: 4, endBeat: 8 };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [unchanged] }],
+        });
+
+        void handleRestoreClipMoves.execute(restoreAction([], [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }]));
+
+        const writtenClips = mocks.setTrackState.mock.calls[0]?.[0].tracks[0]?.clips;
+        expect(writtenClips?.[0]).toBe(unchanged);
+        expect(mocks.shiftClipAutomation).not.toHaveBeenCalled();
+    });
+
+    it('restores origEndBeat without shifting automation when startBeat matches but endBeat differs', () => {
+        const stretched = { id: 'c9', startBeat: 4, endBeat: 10 };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [stretched] }],
+        });
+
+        void handleRestoreClipMoves.execute(restoreAction([], [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }]));
+
+        const writtenClips = mocks.setTrackState.mock.calls[0]?.[0].tracks[0]?.clips;
+        expect(writtenClips?.[0]).toEqual({ id: 'c9', startBeat: 4, endBeat: 8 });
+        expect(mocks.shiftClipAutomation).not.toHaveBeenCalled();
+    });
+
+    it('does not let neighborShifts clobber a clip already restored by movedClips', () => {
+        const alreadyRestored = { id: 'c1', startBeat: 0, endBeat: 4 };
+        const neighbor = { id: 'c2', startBeat: 8, endBeat: 12 };
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [alreadyRestored, neighbor] }],
+        });
+
+        void handleRestoreClipMoves.execute(
+            restoreAction(
+                [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                [
+                    { clipId: 'c1', origStartBeat: 6, origEndBeat: 10 },
+                    { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
+                ]
+            )
+        );
+
+        const writtenClips = mocks.setTrackState.mock.calls[0]?.[0].tracks[0]?.clips;
+        expect(writtenClips?.[0]).toBe(alreadyRestored);
+        expect(writtenClips?.[1]).toEqual({ id: 'c2', startBeat: 4, endBeat: 8 });
+        expect(mocks.shiftClipAutomation).toHaveBeenCalledExactlyOnceWith('c2', -4);
     });
 });

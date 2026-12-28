@@ -7,8 +7,13 @@ import { type Clip } from '../../models/Track';
  * offset moves by `contentDelta`. A canonical clock keeps its own repeat grid
  * (pass origin against anchor), so its anchor stays.
  */
-export function crossfadeClipBLoopOriginEntry(clipB: Clip, clipBDelta: number, contentDelta: number) {
-    if (clipB.audioOffsetSeconds !== undefined) {
+export function crossfadeClipBLoopOriginEntry(
+    clipB: Clip,
+    clipBDelta: number,
+    contentDelta: number,
+    carriesSourceClock: boolean
+) {
+    if (carriesSourceClock) {
         return {};
     }
     return shiftLoopOriginEntry(clipB, clipBDelta - contentDelta);

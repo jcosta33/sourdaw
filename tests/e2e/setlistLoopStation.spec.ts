@@ -14,19 +14,20 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
         });
 
         test('Can arm and disarm the loop station with state change', async ({ page }) => {
-            const arm = page.getByRole('button', { name: /Arm loop station/i });
-            await expect(arm).toBeVisible();
+            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
-            await expect(page.getByRole('button', { name: /Disarm loop station/i })).toBeVisible({ timeout: 5000 });
+            await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });
 
-            await page.getByRole('button', { name: /Disarm loop station/i }).click();
-            await expect(page.getByRole('button', { name: /Arm loop station/i })).toBeVisible({ timeout: 5000 });
+            await arm.click();
+            await expect(arm).toHaveAttribute('aria-pressed', 'false', { timeout: 5000 });
         });
 
         test('Arming a project with no launchable track shows the empty state and no slots grid', async ({ page }) => {
-            const arm = page.getByRole('button', { name: /Arm loop station/i });
+            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
-            await expect(page.getByRole('button', { name: /Disarm loop station/i })).toBeVisible({ timeout: 5000 });
+            await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });
 
             await expect(page.getByText('No tracks to loop')).toBeVisible();
             await expect(page.getByRole('grid', { name: 'Loop slots' })).toHaveCount(0);
@@ -34,9 +35,10 @@ test.describe('Bottom Dock — Setlist & Loop Station', () => {
 
         test('Arming reveals the loop slots grid with a Create-row control', async ({ page }) => {
             await add_midi_track(page);
-            const arm = page.getByRole('button', { name: /Arm loop station/i });
+            const arm = page.getByRole('button', { name: 'Arm loop station', exact: true });
+            await expect(arm).toHaveAttribute('aria-pressed', 'false');
             await arm.click();
-            await expect(page.getByRole('button', { name: /Disarm loop station/i })).toBeVisible({ timeout: 5000 });
+            await expect(arm).toHaveAttribute('aria-pressed', 'true', { timeout: 5000 });
 
             // The slots grid renders once armed.
             const grid = page.getByRole('grid', { name: 'Loop slots' });

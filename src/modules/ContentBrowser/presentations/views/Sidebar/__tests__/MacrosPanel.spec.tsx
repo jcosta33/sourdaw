@@ -59,6 +59,14 @@ describe('MacrosPanel', () => {
         });
     });
 
+    it('shows the hover keys while keyboard focus is on one of them', () => {
+        render(<MacrosPanel />);
+
+        const keys = screen.getByRole('button', { name: 'Delete macro Macro One' }).parentElement;
+
+        expect(keys).toHaveClass('group-hover:opacity-100', 'focus-within:opacity-100');
+    });
+
     it('deletes a macro through the user dispatch wrapper', () => {
         render(<MacrosPanel />);
 

@@ -9,11 +9,11 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import {
-    audioEngine,
     configureAudioDeviceRuntimeSink,
     configureRuntimeGraphProjectRevisionValidator,
     configureRuntimeGraphTopologyValidator,
     initEngineDeviceCollaborators,
+    readAudioEngine,
 } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, executeAppActionBatch, redo, undo } from '#/modules/Command/useCases';
@@ -77,8 +77,11 @@ function importedTrack() {
     return track;
 }
 
+let audioEngine: ReturnType<typeof readAudioEngine>;
+
 beforeEach(async () => {
     fillAudioEngineToken();
+    audioEngine = readAudioEngine();
     fillActionDispatchRegisteredPorts();
     vi.clearAllMocks();
     configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());

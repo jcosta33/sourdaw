@@ -231,8 +231,65 @@ syncBuiltinESMExports();
         git('add', 'public/legal/license.txt');
         git('commit', '-m', 'fixture');
         const head = git('rev-parse', 'HEAD');
+        const marker = join(root, 'git-config-paths');
+        const preload = join(root, 'git-preload.mjs');
+        writeFileSync(
+            preload,
+            `
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { appendFileSync, statSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { syncBuiltinESMExports } from 'node:module';
+const original = childProcess.execFileSync;
+childProcess.execFileSync = (command, args, options) => {
+    if (command === 'git') {
+        const config = options.env.GIT_CONFIG_GLOBAL;
+        const file = statSync(config);
+        assert(file.isFile() && file.size === 0, 'Git global config must be a real empty file');
+        if (process.platform !== 'win32') assert.equal(statSync(dirname(config)).mode & 0o077, 0, 'Git config directory must be private');
+        assert.equal(options.env.GIT_CONFIG_NOSYSTEM, '1');
+        assert.equal(options.env.GIT_ATTR_NOSYSTEM, '1');
+        assert.equal(options.env.GIT_NO_LAZY_FETCH, '1');
+        assert.equal(args[0], '--no-replace-objects');
+        appendFileSync(process.env.CONFIG_MARKER, config + '\\n');
+    }
+    return original(command, args, options);
+};
+syncBuiltinESMExports();
+`
+        );
+        const module = pathToFileURL(resolve('scripts/packagedLegalPayload.ts')).href;
+        const run = (revision = head) =>
+            spawnSync(
+                process.execPath,
+                [
+                    '--import',
+                    pathToFileURL(preload).href,
+                    '--input-type=module',
+                    '-e',
+                    `import { verifySourceLegal } from ${JSON.stringify(module)}; await verifySourceLegal(${JSON.stringify(revision)}, ${JSON.stringify(root)});`,
+                ],
+                { env: { ...process.env, CONFIG_MARKER: marker }, encoding: 'utf8' }
+            );
+        const verified = run();
+        expect(verified.status, verified.stderr).toBe(0);
+        const paths = readFileSync(marker, 'utf8').trim().split('\n');
+        expect(paths.length).toBeGreaterThan(2);
+        expect(new Set(paths).size).toBe(1);
+        expect(existsSync(paths[0]!)).toBe(false);
+        const wrongHead = run('a'.repeat(40));
+        expect(wrongHead.status).not.toBe(0);
+        expect(wrongHead.stderr).toContain('checkout differs from requested head');
+        const wrongHeadPaths = readFileSync(marker, 'utf8').trim().split('\n');
+        expect(existsSync(wrongHeadPaths.at(-1)!)).toBe(false);
         expect(await verifySourceLegal(head, root)).toEqual([{ path: 'license.txt', sha256: digest('committed') }]);
         writeFileSync(join(root, 'public/legal/license.txt'), 'dirty');
+        const dirty = run();
+        expect(dirty.status).not.toBe(0);
+        expect(dirty.stderr).toContain('source legal bytes differ');
+        const dirtyPaths = readFileSync(marker, 'utf8').trim().split('\n');
+        expect(existsSync(dirtyPaths.at(-1)!)).toBe(false);
         await expect(verifySourceLegal(head, root)).rejects.toThrow('source legal bytes differ');
     });
     it('does not overwrite an existing payload', async () => {

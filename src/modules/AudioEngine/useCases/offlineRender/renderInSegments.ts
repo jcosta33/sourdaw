@@ -1,14 +1,14 @@
 import { createExportError } from '../../errors/ExportError';
-import { prepareOfflineFaustNotes } from '../../repositories/offlineScheduler/prepareOfflineFaustNotes';
+import { prepareOfflineWorkletPlans } from '../../repositories/offlineScheduler/prepareOfflineWorkletPlans';
 
 import {
     NO_PROGRESS_POLL_MS,
     NO_PROGRESS_REFERENCE_SAMPLE_RATE,
     NO_PROGRESS_TIMEOUT_MS,
-    RENDER_QUANTUM_FRAMES,
     RENDER_SEGMENT_SECONDS,
 } from './constants';
 import { isCancelRequested } from './isCancelRequested';
+import { planCheckpointSeconds } from './planCheckpointSeconds';
 import { renderWithTimeout } from './renderWithTimeout';
 
 /**
@@ -50,40 +50,6 @@ type RenderInSegmentsInput = {
 function createOfflineRuntimeFailureError(error: unknown): Error {
     const detail = error instanceof Error ? error.message : String(error);
     return createExportError(`Offline device processor failed: ${detail}`, error);
-}
-
-/**
- * Places checkpoints on the render-quantum grid, strictly inside the render.
- *
- * `suspend()` only accepts times that land on a 128-frame boundary and that the
- * render has not already passed, so both ends are excluded and every candidate
- * is snapped to the nearest quantum.
- */
-function planCheckpointSeconds({
-    durationSeconds,
-    segmentSeconds,
-    sampleRate,
-}: {
-    durationSeconds: number;
-    segmentSeconds: number;
-    sampleRate: number;
-}): number[] {
-    if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || segmentSeconds <= 0 || sampleRate <= 0) {
-        return [];
-    }
-
-    const totalFrames = Math.floor(durationSeconds * sampleRate);
-    const rawSegmentFrames = Math.round(segmentSeconds * sampleRate);
-    const segmentFrames = Math.max(
-        RENDER_QUANTUM_FRAMES,
-        Math.round(rawSegmentFrames / RENDER_QUANTUM_FRAMES) * RENDER_QUANTUM_FRAMES
-    );
-
-    const checkpoints: number[] = [];
-    for (let frame = segmentFrames; frame < totalFrames; frame += segmentFrames) {
-        checkpoints.push(frame / sampleRate);
-    }
-    return checkpoints;
 }
 
 /**
@@ -152,12 +118,12 @@ function closeAbandonedContext(offlineCtx: MaybeClosableOfflineContext): void {
  */
 export function renderInSegments(input: RenderInSegmentsInput): Promise<AudioBuffer> {
     const { offlineCtx, cancelSource = EXPORT_CANCEL_SOURCE } = input;
-    const prepared = prepareOfflineFaustNotes(offlineCtx, cancelSource);
+    const prepared = prepareOfflineWorkletPlans(offlineCtx, cancelSource);
     if (!prepared) {
         return renderPreparedContext(input);
     }
     if (prepared === 'already-claimed') {
-        return Promise.reject(createExportError('Faust offline context was already claimed for rendering'));
+        return Promise.reject(createExportError('Offline worklet context was already claimed for rendering'));
     }
     return prepared.then(
         () => renderPreparedContext(input),

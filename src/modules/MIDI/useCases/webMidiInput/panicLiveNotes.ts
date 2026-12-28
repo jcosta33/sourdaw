@@ -1,6 +1,10 @@
 import { inject } from '#/infra/di/inject';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { audioEngine, resolveStoredControllerHosting, sendNativeLiveMidiControl } from '#/modules/AudioEngine/useCases';
+import {
+    AudioEngineToken,
+    resolveStoredControllerHosting,
+    sendNativeLiveMidiControl,
+} from '#/modules/AudioEngine/useCases';
 
 import { CC_ALL_SOUND_OFF, CC_RESET_ALL_CONTROLLERS } from '../../models/MidiControllerState';
 import { releaseAllActiveNotes } from '../../repositories/webMidi/releaseAllActiveNotes';
@@ -8,6 +12,7 @@ import { sendPanicToMidiOutputs } from '../../repositories/webMidi/sendPanicToMi
 
 import { releaseNativeLiveNote } from './releaseNativeLiveNote';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { type TrackStripEngine } from './TrackStripEngine';
 
 /**
  * The channel-mode messages carry a defined zero value, and a panic addresses
@@ -38,7 +43,7 @@ type PanicLiveNotesInput = {
  * user-facing panic and by an incoming All Sound Off / All Notes Off from the
  * controller itself, which had no effect at all before.
  */
-export const panicLiveNotes = inject({ audioEngine })(
+export const panicLiveNotes = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function panicLiveNotes({ notifyOutputs = true }: PanicLiveNotesInput = {}): void {
             releaseAllActiveNotes({
@@ -52,8 +57,6 @@ export const panicLiveNotes = inject({ audioEngine })(
             }
         }
 );
-
-type PanicEngine = Pick<typeof audioEngine, 'getTrackStrip'>;
 
 /**
  * Silence every Grand Boule the app holds a body for, on both carriers, and
@@ -69,7 +72,7 @@ type PanicEngine = Pick<typeof audioEngine, 'getTrackStrip'>;
  * Every track rather than the selected one: a panic is addressed at the
  * instrument, not at whatever the user happens to have selected.
  */
-function silenceGrandBouleBodies(engine: PanicEngine): void {
+function silenceGrandBouleBodies(engine: TrackStripEngine): void {
     for (const track of trackStore.value?.tracks ?? []) {
         for (const device of track.devices) {
             if (resolveStoredControllerHosting(device.type)?.moves !== 'pedal-positions') {
@@ -96,7 +99,7 @@ function silenceGrandBouleBodies(engine: PanicEngine): void {
  * strip order, so a strip hosting two pianos would silence the first one twice
  * and the second never.
  */
-function silenceWebAudioGrandBoule(engine: PanicEngine, trackId: string, deviceId: string): void {
+function silenceWebAudioGrandBoule(engine: TrackStripEngine, trackId: string, deviceId: string): void {
     const strip = engine.getTrackStrip(trackId);
     const controls = resolveDeviceNode(strip, { deviceId })?.grandBouleControls;
     if (!controls?.ready) {

@@ -8,15 +8,13 @@ const engineMocks = vi.hoisted(() => ({
     context: { sampleRate: 48000 },
 }));
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        ensureBusStrip: engineMocks.ensureBusStrip,
-        ensureTrackStrip: engineMocks.ensureTrackStrip,
-        setBusGain: engineMocks.setBusGain,
-        resetGraph: engineMocks.resetGraph,
-        context: engineMocks.context,
-    },
-}));
+const audioEngine = {
+    ensureBusStrip: engineMocks.ensureBusStrip,
+    ensureTrackStrip: engineMocks.ensureTrackStrip,
+    setBusGain: engineMocks.setBusGain,
+    resetGraph: engineMocks.resetGraph,
+    context: engineMocks.context,
+};
 
 vi.mock('../latencyCompensation/compensation/externalLatencyRegistry', () => ({
     clearAllReportedLatency: vi.fn(),
@@ -32,7 +30,7 @@ import { setBusGain } from '../engineAccess/setBusGain';
 
 describe('engine access functions', () => {
     beforeEach(() => {
-        fillAudioEngineToken();
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

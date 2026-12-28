@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { TrackDummy } from '../../__tests__/TrackDummy';
 import { deriveEffectiveAudibility, hasActiveSolo } from '../effectiveAudibility';
 
-const audible = (tracks: Parameters<typeof deriveEffectiveAudibility>[0]['tracks'], soloMode: 'sip' | 'afl' | 'pfl') =>
+const audible = (tracks: Parameters<typeof deriveEffectiveAudibility>[0]['tracks'], soloMode: 'sip' | 'pfl') =>
     deriveEffectiveAudibility({
         tracks,
         soloMode,
@@ -100,6 +100,21 @@ describe('deriveEffectiveAudibility', () => {
         expect(result.audibleByTrackId.has('ghost-solo')).toBe(false);
     });
 
+    it('marks disabled tracks inaudible even when unmuted, soloed, or solo-safe', () => {
+        const tracks = [
+            TrackDummy.create({ id: 'disabled-unmuted', disabled: true, muted: false }),
+            TrackDummy.create({ id: 'disabled-safe', disabled: true, soloSafe: true }),
+            TrackDummy.create({ id: 'disabled-soloed', disabled: true, soloed: true }),
+            TrackDummy.create({ id: 'other-solo', soloed: true }),
+        ];
+
+        const map = audible(tracks, 'sip');
+
+        expect(map.get('disabled-unmuted')).toBe(false);
+        expect(map.get('disabled-safe')).toBe(false);
+        expect(map.get('disabled-soloed')).toBe(false);
+    });
+
     it('excludes the master track from the audibility map', () => {
         const tracks = [TrackDummy.create({ id: 'master', kind: 'master' }), TrackDummy.create({ id: 'a' })];
 
@@ -122,5 +137,11 @@ describe('hasActiveSolo', () => {
         const tracks = [TrackDummy.create({ id: 'master', kind: 'master', soloed: true })];
 
         expect(hasActiveSolo({ tracks, stripTrackIds: new Set(['master']) })).toBe(false);
+    });
+
+    it('ignores a soloed disabled track', () => {
+        const tracks = [TrackDummy.create({ id: 'disabled', disabled: true, soloed: true })];
+
+        expect(hasActiveSolo({ tracks, stripTrackIds: new Set(['disabled']) })).toBe(false);
     });
 });

@@ -14,12 +14,12 @@ vi.mock('../../../repositories/webMidi/lifecycle/resetMidiState', () => ({
 // The use case reads `audioEngine` through `inject`; the barrel factory only
 // supplies the token the injected fake replaces.
 vi.mock('#/modules/AudioEngine/useCases', () => ({
-    audioEngine: {},
+    AudioEngineToken: {},
     sendNativeLiveMidiControl: vi.fn(async () => true),
     sendNativeLiveMidiNote: send_native_live_midi_note,
 }));
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
 type ResetEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: { currentTime: number } };
 
 const getTrackStrip = vi.fn();

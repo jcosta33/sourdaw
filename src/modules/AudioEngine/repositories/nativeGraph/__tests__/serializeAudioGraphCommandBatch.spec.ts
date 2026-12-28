@@ -454,6 +454,90 @@ describe('serializeAudioGraphCommandBatch', () => {
     });
 
     /**
+     * A live channel message and a chased one are the same payload under two
+     * kinds the engine routes differently: the live one lands at the block
+     * head and is the player's, the chased one is stored material a stop owes a
+     * lift. The kind is the whole of that difference, so it is pinned per kind,
+     * with the message nested exactly as `graph.rs` reads it.
+     */
+    it.each(['send-midi-channel', 'chase-midi-channel'] as const)(
+        'flattens a %s batch onto the graph.rs spelling, keeping the kind and the whole message',
+        (kind) => {
+            const wire = serializeAudioGraphCommandBatch({
+                schemaVersion: 1,
+                commands: [
+                    {
+                        kind,
+                        target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                        channel: 5,
+                        message: { kind: 'control-change', controller: 64, value: 127 },
+                    },
+                ],
+            });
+
+            const sent = wire.commands[0];
+            expect(sent).toEqual({
+                kind,
+                trackId: 'track-1',
+                deviceId: 'dev-plugin',
+                channel: 5,
+                message: { kind: 'control-change', controller: 64, value: 127 },
+            });
+            expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+        }
+    );
+
+    /**
+     * A live channel message reaches `graph.rs` under its own kind, which
+     * routes it to the engine's live path at the block head, with the message
+     * nested exactly as `graph.rs` reads it.
+     */
+    it('flattens a send-midi-channel batch onto the graph.rs spelling, keeping the kind and the whole message', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'send-midi-channel',
+                    target: { trackId: 'track-1', deviceId: 'dev-plugin' },
+                    channel: 5,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        });
+
+        const sent = wire.commands[0];
+        expect(sent).toEqual({
+            kind: 'send-midi-channel',
+            trackId: 'track-1',
+            deviceId: 'dev-plugin',
+            channel: 5,
+            message: { kind: 'control-change', controller: 64, value: 127 },
+        });
+        expect(Object.keys(sent ?? {})).toEqual(['kind', 'trackId', 'deviceId', 'channel', 'message']);
+    });
+
+    it('sends a release-live-holds batch with only the fields it names, so an absent one means all', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                { kind: 'release-live-holds' },
+                { kind: 'release-live-holds', channel: 3 },
+                { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+                { kind: 'release-live-holds', holds: ['soft'] },
+            ],
+        });
+
+        expect(wire.commands).toEqual([
+            { kind: 'release-live-holds' },
+            { kind: 'release-live-holds', channel: 3 },
+            { kind: 'release-live-holds', channel: 0, holds: ['sustain', 'wheel'] },
+            { kind: 'release-live-holds', holds: ['soft'] },
+        ]);
+        expect(Object.keys(wire.commands[0] ?? {})).toEqual(['kind']);
+        expect(Object.keys(wire.commands[2] ?? {})).toEqual(['kind', 'channel', 'holds']);
+    });
+
+    /**
      * The same flattening for a live controller, and the field the wire cannot
      * get wrong: the position travels as the raw 7-bit byte, because the
      * engine's Grand Boule body divides a damper position by full scale
@@ -1102,5 +1186,47 @@ describe('native NAM protocol migration', () => {
             ],
         });
         expect(serializeAudioGraphCommandBatch({ schemaVersion: 1, commands: [] }).schemaVersion).toBe(1);
+    });
+
+    it('serializes set-transport-maps with an explicit loop region or null', () => {
+        const wire = serializeAudioGraphCommandBatch({
+            schemaVersion: 1,
+            commands: [
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                        timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                        loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                    },
+                },
+                {
+                    kind: 'set-transport-maps',
+                    maps: {
+                        tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                        timeSignature: [],
+                        loopRegion: null,
+                    },
+                },
+            ],
+        });
+        expect(wire.commands).toEqual([
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 90 }],
+                    timeSignature: [],
+                    loopRegion: null,
+                },
+            },
+        ]);
     });
 });

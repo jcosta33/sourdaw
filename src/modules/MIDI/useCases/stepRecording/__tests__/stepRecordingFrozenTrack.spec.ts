@@ -5,6 +5,7 @@ import { clearUndoHistory } from '#/modules/Command/useCases';
 
 import { midiStore } from '../../../stores/midiStore';
 import { stepRecordStore } from '../../../stores/stepRecordStore';
+import { setPianoRollGridSnap } from '../../setPianoRollGridSnap';
 import { stepRecordNoteOn } from '../stepRecordNoteOn';
 import { toggleStepRecording } from '../toggleStepRecording';
 import { toggleStepRecordingForClip } from '../toggleStepRecordingForClip';
@@ -111,7 +112,8 @@ describe('step recording on a frozen track', () => {
 
     describe('stepRecordNoteOn', () => {
         const activate = (): void => {
-            stepRecordStore.set(makeStepRecordState({ active: true, clipId: 'clip-a', currentBeat: 4, stepSize: 0.5 }));
+            setPianoRollGridSnap(0.5);
+            stepRecordStore.set(makeStepRecordState({ active: true, clipId: 'clip-a', currentBeat: 4 }));
         };
 
         it('writes no note and no undo entry, and warns once, when the clip track froze after step input began', () => {

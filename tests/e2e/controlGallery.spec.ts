@@ -1,7 +1,12 @@
 import { EXPECTED_GALLERY_TOKENS } from '../../src/components/daw/__tests__/controlGalleryExpectedTokens';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, launch_new_project, setupWorkspace } from './e2eUtils';
+import {
+    LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS,
+    launch_new_project,
+    setupWorkspace,
+    wait_for_workspace_ready,
+} from './e2eUtils';
 
 test('development control gallery shows source tokens and interactive shared controls', async ({ page }, testInfo) => {
     await setupWorkspace(page);
@@ -11,6 +16,9 @@ test('development control gallery shows source tokens and interactive shared con
     expect(await page.locator('script[type="module"][src^="/src/"]').count()).toBeGreaterThan(0);
     // The direct navigation starts a new application boot, including cold dev-server transforms.
     await expect(galleryHeading).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
+
+    await wait_for_workspace_ready(page);
+    await expect(page.getByRole('status', { name: 'Loading project' })).toHaveCount(0, { timeout: 30_000 });
 
     const tokens = page.getByRole('list', { name: 'Design tokens' }).locator('[data-token-name]');
     await expect(tokens).toHaveCount(EXPECTED_GALLERY_TOKENS.length);
@@ -60,4 +68,33 @@ test('development control gallery shows source tokens and interactive shared con
         body: await page.screenshot({ fullPage: true }),
         contentType: 'image/png',
     });
+});
+
+test('checkbox toggles with Space and the radio group moves with the arrow keys', async ({ page }) => {
+    await setupWorkspace(page);
+    await launch_new_project(page);
+    await page.goto('/dev/control-gallery');
+    const boxes = page.getByRole('region', { name: 'Checkbox and radio' });
+    await expect(boxes).toBeVisible({ timeout: LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS });
+
+    await wait_for_workspace_ready(page);
+    await expect(page.getByRole('status', { name: 'Loading project' })).toHaveCount(0, { timeout: 30_000 });
+
+    const checkbox = boxes.getByRole('checkbox', { name: 'Unchecked checkbox', exact: true });
+    await checkbox.focus();
+    await expect(checkbox).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(checkbox).toBeChecked();
+    await page.keyboard.press('Space');
+    await expect(checkbox).not.toBeChecked();
+
+    const first = boxes.getByRole('radio', { name: 'Unchecked radio', exact: true });
+    const second = boxes.getByRole('radio', { name: 'Checked radio', exact: true });
+    await second.focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(first).toBeFocused();
+    await expect(first).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(second).toBeFocused();
+    await expect(second).toBeChecked();
 });

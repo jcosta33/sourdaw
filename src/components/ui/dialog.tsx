@@ -138,8 +138,15 @@ function useFocusReturn({
 
 const DIALOG_SIZE_CLASS_NAMES = {
     default: '',
+    lg: 'sm:max-w-[640px]',
     workspace:
-        'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden bg-surface-raised p-0 sm:max-w-[calc(100vw-4rem)]',
+        'h-[680px] max-h-[calc(100dvh-4rem)] w-[920px] max-w-[calc(100vw-4rem)] gap-0 overflow-hidden p-0 sm:max-w-[calc(100vw-4rem)]',
+} as const;
+
+const DIALOG_FRAME_CLASS_NAMES = {
+    sheet: 'daw-floating-surface [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    flush: 'daw-floating-surface p-0 gap-0 overflow-hidden [--sheet-shadow:var(--shadow-sheet-dialog)]',
+    none: 'p-0 border-none bg-transparent bg-none shadow-none',
 } as const;
 
 export function DialogContent({
@@ -148,6 +155,7 @@ export function DialogContent({
     overlayClassName,
     showCloseButton = true,
     size = 'default',
+    frame = 'sheet',
     onCloseAutoFocus,
     ...props
 }: ComponentProps<typeof DialogPrimitive.Content> & {
@@ -155,6 +163,8 @@ export function DialogContent({
     overlayClassName?: string;
     showCloseButton?: boolean;
     size?: keyof typeof DIALOG_SIZE_CLASS_NAMES;
+    /** `sheet` draws the card; `flush` drops its padding for a body that fills it; `none` leaves the card to the caller. */
+    frame?: keyof typeof DIALOG_FRAME_CLASS_NAMES;
 }) {
     const focusReturn = useFocusReturn({ onCloseAutoFocus });
 
@@ -165,8 +175,11 @@ export function DialogContent({
                 data-slot="dialog-content"
                 {...focusReturn}
                 className={cn(
-                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-md border border-black/40 border-t-[var(--color-light-edge)] bg-surface-dialog p-6 shadow-elevation-modal duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+                    // `duration-200` times the open and close animations. Without `transition-none` it also eases the
+                    // card's size, which holds its header above a window that has just shrunk.
+                    'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-lg p-6 transition-none duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
                     DIALOG_SIZE_CLASS_NAMES[size],
+                    DIALOG_FRAME_CLASS_NAMES[frame],
                     className
                 )}
                 {...props}
@@ -175,7 +188,7 @@ export function DialogContent({
                 {showCloseButton ? (
                     <DialogPrimitive.Close
                         data-slot="dialog-close"
-                        className="absolute top-4 right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-2 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                        className="absolute top-[22px] right-4 rounded-xs opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:ring-1 focus:ring-ring focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
                     >
                         <XIcon />
                         <span className="sr-only">Close</span>
@@ -213,7 +226,7 @@ export function DialogFooter({
             {children}
             {showCloseButton ? (
                 <DialogPrimitive.Close asChild>
-                    <Button variant="outline">Close</Button>
+                    <Button variant="default">Close</Button>
                 </DialogPrimitive.Close>
             ) : null}
         </div>

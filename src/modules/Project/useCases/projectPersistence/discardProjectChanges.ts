@@ -1,4 +1,8 @@
-import { captureProjectIdentity, compactProject } from '#/modules/CrdtDocument/useCases';
+import {
+    captureProjectRootIdentity,
+    compactProject,
+    getBranchesLostOnReplacement,
+} from '#/modules/CrdtDocument/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { readNamedProjectJson } from '../../repositories/project/readNamedProjectJson';
@@ -10,11 +14,23 @@ import { captureProjectTransitionAuthority } from './captureProjectTransitionAut
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { runProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { newProject } from './newProject';
+import { confirmBranchLoss } from './saveProject/confirmBranchLoss';
 
 const notifyDiscardFailure = (message: string): false => {
     notifyUser(message, 'error');
     return false;
 };
+
+async function restoreSavedProject(
+    snapshotKey: string,
+    options: Parameters<typeof loadRecentProject>[1]
+): Promise<boolean> {
+    const restored = (await loadRecentProject(snapshotKey, options)) === 'committed';
+    if (restored && projectStore.value?.dirty === false) {
+        return true;
+    }
+    return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+}
 
 /** Restore the active project's last explicit save, without persisting its current edits. */
 export async function discardProjectChanges(): Promise<boolean> {
@@ -33,21 +49,32 @@ export async function discardProjectChanges(): Promise<boolean> {
     // and activates after the checks below. A transaction allocated only for the
     // saved-copy load would let such a transition lose to the discard.
     const transaction = runProjectLoadTransaction();
-    const projectIdentity = captureProjectIdentity();
+    const projectRootIdentity = captureProjectRootIdentity();
     // Identity, not revision: Don't Save already discards every edit, and the
     // native close request is only honoured while the document is unchanged from
     // the dialog. The discard's own writes (the stop's transport halt, the
     // replacement's `loading` publication, a closing take's commit) move the
     // revision and the store object, and must never refuse it; only another
-    // project, which moves the document identity, does.
+    // project, which installs another root document, does. The root document's
+    // identity, unlike the document-set epoch, also ignores the discard's own
+    // prepare: leaving a collaboration session removes the branch document
+    // without replacing the open project.
     const stillOwnsProject = (): boolean =>
-        projectStore.value?.createdAt === project.createdAt && captureProjectIdentity() === projectIdentity;
+        projectStore.value?.createdAt === project.createdAt && captureProjectRootIdentity() === projectRootIdentity;
     // Checked only before this discard's load transaction prepares. Its
     // prepare() claims the newest epoch, so the captured one reads as superseded
     // by the discard itself; from then on the transaction's own supersession is
     // what detects a newer transition.
     const stillOwnsDiscard = (): boolean =>
         stillOwnsProject() && (!transitionWasCurrent || transitionAuthority.isCurrent());
+    // Checked before asking, so a close with nothing to lose starts its read in
+    // the same turn. Cancel here is the user's answer, not a failure to report.
+    if (
+        getBranchesLostOnReplacement().lost.length > 0 &&
+        (await confirmBranchLoss({ shouldContinue: stillOwnsDiscard, discardsUnsavedWork: true })) === 'stay'
+    ) {
+        return false;
+    }
     let snapshot: string | null;
     try {
         snapshot = await readNamedProjectJson(snapshotKey);
@@ -64,17 +91,12 @@ export async function discardProjectChanges(): Promise<boolean> {
     }
 
     if (snapshot !== null) {
-        const restored =
-            (await loadRecentProject(snapshotKey, {
-                outgoingProject: 'discard',
-                requireDurable: true,
-                shouldProceed: stillOwnsProject,
-                transaction,
-            })) === 'committed';
-        if (restored && projectStore.value?.dirty === false) {
-            return true;
-        }
-        return notifyDiscardFailure('Could not restore the last saved project state. Your changes were not discarded.');
+        return restoreSavedProject(snapshotKey, {
+            outgoingProject: 'discard',
+            requireDurable: true,
+            shouldProceed: stillOwnsProject,
+            transaction,
+        });
     }
 
     if (hasRecentEntry) {

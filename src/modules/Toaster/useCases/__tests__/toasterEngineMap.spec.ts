@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { TOASTER_ENGINE_MAP } from '../toasterEngineMap';
+import { getToasterEngineId, TOASTER_ENGINE_MAP } from '../toasterEngineMap';
 
 import type { DrumEngineType } from '../../models/ToasterKit';
 
@@ -10,12 +10,12 @@ describe('TOASTER_ENGINE_MAP', () => {
         const allEngines = Object.keys(TOASTER_ENGINE_MAP) as DrumEngineType[];
         expect(allEngines.length).toBeGreaterThanOrEqual(25);
 
-        // Every value is a non-negative integer within the 0–28 range the
-        // comment documents (0-12 generic, 13-28 circuit-faithful).
+        // The default map includes generic and circuit IDs. Named modal IDs are separate.
         for (const engine of allEngines) {
             const index = TOASTER_ENGINE_MAP[engine];
             expect(index).toBeGreaterThanOrEqual(0);
-            expect(index).toBeLessThanOrEqual(28);
+            expect(index).toBeLessThanOrEqual(36);
+            expect(index < 29 || index > 31).toBe(true);
             expect(Number.isInteger(index)).toBe(true);
         }
     });
@@ -25,9 +25,21 @@ describe('TOASTER_ENGINE_MAP', () => {
         expect(TOASTER_ENGINE_MAP['kick-909']).toBe(14);
     });
 
+    it('maps FM Kick to wire ID 36 for both legacy and named modal kits', () => {
+        expect(getToasterEngineId('fm-kick', undefined)).toBe(36);
+        expect(getToasterEngineId('fm-kick', 'named')).toBe(36);
+    });
+
     it('maps CR-78 engines to indices 27-28', () => {
         expect(TOASTER_ENGINE_MAP['cr78-drum']).toBe(27);
         expect(TOASTER_ENGINE_MAP['cr78-metallic']).toBe(28);
+    });
+
+    it('keeps acoustic articulations distinct from the legacy shaker and rimshot', () => {
+        expect(TOASTER_ENGINE_MAP.shaker).toBe(11);
+        expect(TOASTER_ENGINE_MAP.rimshot).toBe(25);
+        expect(TOASTER_ENGINE_MAP.brush).toBe(34);
+        expect(TOASTER_ENGINE_MAP['cross-stick']).toBe(35);
     });
 
     it('maps generic analog voices to indices 0-6', () => {
@@ -49,10 +61,22 @@ describe('TOASTER_ENGINE_MAP', () => {
         expect(new Set([low, mid, high]).size).toBe(3);
     });
 
-    it('maps modal engines to index 7 (shared modal synthesis voice)', () => {
-        for (const engine of ['modal-tabla', 'modal-bongo', 'modal-woodblock', 'modal-metal'] as DrumEngineType[]) {
-            expect(TOASTER_ENGINE_MAP[engine]).toBe(7);
-        }
+    it.each([
+        ['modal-tabla', 7],
+        ['modal-bongo', 29],
+        ['modal-woodblock', 30],
+        ['modal-metal', 31],
+    ] as const)('selects %s only for kits with named modal voicing', (engine, namedId) => {
+        expect(getToasterEngineId(engine, 'named')).toBe(namedId);
+        expect(getToasterEngineId(engine, undefined)).toBe(7);
+    });
+
+    it.each([
+        ['conga-808-low', 32],
+        ['conga-808-high', 33],
+    ] as const)('maps %s independently of the kit modal setting', (engine, id) => {
+        expect(getToasterEngineId(engine, 'named')).toBe(id);
+        expect(getToasterEngineId(engine, undefined)).toBe(id);
     });
 
     it('maps hihat-closed and hihat-open to the same 808 hihat index (16)', () => {

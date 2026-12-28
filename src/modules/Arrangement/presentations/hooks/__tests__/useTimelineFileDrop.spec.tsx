@@ -127,6 +127,7 @@ vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -142,6 +143,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     commitRedoInverseCapture: vi.fn(),
     isAppActionCommittedError: vi.fn(() => false),
     REDO_NOT_APPLIED: Symbol('REDO_NOT_APPLIED'),
+    UNDO_CONFLICT: Symbol('UNDO_CONFLICT'),
 }));
 
 // #4618 — every drop write lands as a registered action inside a batch; the
@@ -663,7 +665,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -716,7 +719,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -1412,7 +1416,10 @@ describe('useTimelineFileDrop', () => {
 
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('gone-lease');
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('gone-buffer');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'gone-buffer',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.trackStoreValue.value.tracks[0]?.clips).toEqual([{ id: 'successor-clip' }]);
     });
 
@@ -1475,7 +1482,8 @@ describe('useTimelineFileDrop', () => {
         await waitFor(() => {
             expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
                 mockFile,
-                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+                expect.objectContaining({ shouldContinue: expect.any(Function) })
             );
             expect(batchPayload('addClip')).toEqual(expect.objectContaining({ audioBufferId: 'buf-flac' }));
         });
@@ -1588,10 +1596,43 @@ describe('useTimelineFileDrop', () => {
         expect(mocks.getAssetTransfer).toHaveBeenCalledTimes(1);
         expect(transfer.releaseStagedAsset).toHaveBeenCalledWith('lease-stale');
         expect(transfer.promoteStagedAsset).not.toHaveBeenCalled();
-        expect(mocks.discardDecodedAudioFile).toHaveBeenCalledWith('audio-stale');
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-stale',
+            expect.objectContaining({ duration: 1 })
+        );
         expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
         expect(projectEpoch.latest()?.isCurrent()).toBe(false);
         expect(projectEpoch.currentAuthority().isCurrent()).toBe(true);
+    });
+
+    it('cancels an ordinary audio import when the project changes while decoding', async () => {
+        const file = new File(['audio'], 'superseded.wav', { type: 'audio/wav' });
+        const transfer = {
+            stageLocalAsset: vi.fn(),
+            releaseStagedAsset: vi.fn(),
+            promoteStagedAsset: vi.fn(),
+        };
+        mocks.getAssetTransfer.mockReturnValue(transfer);
+        mocks.decodeAudioFile.mockImplementationOnce(async () => {
+            projectEpoch.advance();
+            return decodedAudio('audio-superseded-during-decode', 1);
+        });
+        const { result } = renderHook(() => useTimelineFileDrop({ getCanvasCoords, getBeatFromX }));
+
+        await act(async () => {
+            await result.current.handleFileDrop({
+                preventDefault: vi.fn(),
+                dataTransfer: { getData: () => '', files: [file] },
+            } as any);
+        });
+
+        expect(mocks.discardDecodedAudioFileIfCurrent).toHaveBeenCalledWith(
+            'audio-superseded-during-decode',
+            expect.objectContaining({ duration: 1 })
+        );
+        expect(transfer.stageLocalAsset).not.toHaveBeenCalled();
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     function prepareRawLibraryDrop() {
@@ -1765,13 +1806,31 @@ describe('useTimelineFileDrop', () => {
 
     it('persists the real no-session manager raw SHA from the actual drop into reopened local IDB', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
         const library = await vi.importActual<typeof import('#/modules/SampleLibrary/useCases')>(
             '#/modules/SampleLibrary/useCases'
         );
         const collaboration = await vi.importActual<typeof import('#/modules/Collaboration/useCases')>(
             '#/modules/Collaboration/useCases'
         );
-        collaboration.configureCollaborationAssetOwner({
+        const collaborationPorts = await vi.importActual<typeof import('#/modules/Collaboration/ports')>(
+            '#/modules/Collaboration/ports'
+        );
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
         const transfer = collaboration.getAssetTransfer();

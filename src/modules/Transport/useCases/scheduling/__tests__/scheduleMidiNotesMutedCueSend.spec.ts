@@ -31,6 +31,7 @@ const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduled
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
+        findActiveVcaTrack: vi.fn(),
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         addWarpMarker: actual.addWarpMarker,
         markerStore: actual.markerStore,
@@ -47,7 +48,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         getGainEnvelopeSeries: actual.getGainEnvelopeSeries,
         getStoredWarpState: actual.getStoredWarpState,
         getTrackEligibility: actual.getTrackEligibility,
-        getVcaGroupsState: actual.getVcaGroupsState,
         getWarpState: actual.getWarpState,
         setWarpState: actual.setWarpState,
         shouldCreateLiveTrackStrip: actual.shouldCreateLiveTrackStrip,
@@ -85,6 +85,11 @@ vi.mock('../../../stores/timeSignatureMapStore', () => ({
     timeSignatureMapStore: { value: { changes: [] } },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     resolveClipsWithComping: vi.fn((_trackId: string, clips: Clip[]) =>
         clips.map((clip) => ({
             ...clip,
@@ -98,6 +103,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,
@@ -254,6 +260,42 @@ describe('scheduleMidiNotes — muted MIDI track with a pre-fader send', () => {
     it('still skips a muted MIDI track with no pre-fader send', async () => {
         const synth = midiTrack({ muted: true, clips: [midiClip()], sends: [] });
         (trackStore as { value: unknown }).value = { tracks: [synth] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+    });
+
+    it('skips a disabled MIDI track even when its pre-fader send targets an enabled bus', async () => {
+        const synth = midiTrack({
+            disabled: true,
+            muted: false,
+            clips: [midiClip()],
+            sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
+        });
+        const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: false, clips: [] });
+        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
+        (midiStore as { value: unknown }).value = {
+            notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
+        };
+
+        await scheduleMidiNotes(0, 4, 0, new Set<string>(), [], defaultTransportState, 120);
+
+        expect(scheduleNote).not.toHaveBeenCalled();
+    });
+
+    it('skips a muted non-disabled MIDI track whose pre-fader send targets only a disabled bus', async () => {
+        const synth = midiTrack({
+            disabled: false,
+            muted: true,
+            clips: [midiClip()],
+            sends: [{ id: 'send-1', busId: 'bus-verb', level: 1, preFader: true }],
+        });
+        const bus = midiTrack({ id: 'bus-verb', kind: 'bus', disabled: true, clips: [] });
+        (trackStore as { value: unknown }).value = { tracks: [synth, bus] };
         (midiStore as { value: unknown }).value = {
             notesByClipId: { 'clip-1': [{ id: 'n1', pitch: 60, startBeat: 1, duration: 0.5, velocity: 100 }] },
         };

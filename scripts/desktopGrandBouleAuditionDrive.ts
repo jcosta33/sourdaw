@@ -22,6 +22,7 @@ import {
     readGrandBouleNativeTiming,
     readRestartClock,
 } from './desktopGrandBouleNativeTiming.ts';
+import { observePlayheadAdvance } from './desktopGrandBoulePlayheadWait.ts';
 import { observeGrandBouleReceiverIntegrity } from './desktopGrandBouleReceiverIntegrity.ts';
 import { STEP_TIMEOUT_MS, step } from './packagedAppSession.ts';
 
@@ -167,7 +168,7 @@ function auditionErrorClass(error: unknown): AuditionOperationFailure['error'] {
 
 function createAuditionTrace(observations: AuditionObservations) {
     let trial: AuditionOperationFailure['trial'] = null;
-    let current: Omit<AuditionOperationFailure, 'error' | 'restartClock'> | null = null;
+    let current: Omit<AuditionOperationFailure, 'error' | 'restartClock' | 'playheadWait'> | null = null;
     return {
         trial(kind: AuditionOperationFailure['trial']): void {
             trial = kind;
@@ -182,13 +183,20 @@ function createAuditionTrace(observations: AuditionObservations) {
                 signal: signal && Number.isFinite(signal.measured) && Number.isFinite(signal.threshold) ? signal : null,
             };
         },
-        recordFirst(error: unknown, restartClock?: AuditionOperationFailure['restartClock']): void {
+        recordFirst(
+            error: unknown,
+            restartClock?: AuditionOperationFailure['restartClock'],
+            playheadWait?: AuditionOperationFailure['playheadWait']
+        ): void {
             if (current === null || observations.operationFailure !== null) {
                 return;
             }
             const failure: AuditionOperationFailure = { ...current, error: auditionErrorClass(error) };
             if (restartClock !== undefined) {
                 failure.restartClock = restartClock;
+            }
+            if (current.operation === 'advance-playhead' && playheadWait !== undefined) {
+                failure.playheadWait = playheadWait;
             }
             observations.operationFailure = failure;
         },
@@ -469,16 +477,18 @@ async function observeTrials(
                     try {
                         trace.mark('play');
                         await playback.getByRole('button', { name: 'Play', exact: true }).click();
+                        let advance: ReturnType<typeof observePlayheadAdvance> | undefined;
                         try {
                             trace.mark('acknowledge-play');
                             await playback
                                 .getByRole('button', { name: 'Pause', exact: true })
                                 .waitFor({ state: 'visible' });
                             trace.mark('advance-playhead');
-                            await until(async () => ((await beat()) ?? -1) > 0.25);
+                            advance = observePlayheadAdvance(page.getByTestId('transport-playhead'));
+                            await until(advance.read);
                         } catch (error) {
                             stopTiming();
-                            trace.recordFirst(error, await readRestartClock(page));
+                            trace.recordFirst(error, await readRestartClock(page), advance?.evidence);
                             throw error;
                         }
                         trace.mark('read-scheduled-a3');

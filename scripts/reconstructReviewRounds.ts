@@ -30,8 +30,8 @@ import {
 } from './githubAppIdentity.ts';
 import { fail } from './prContract.ts';
 import { reviewBundlePath } from './reviewBundleLocator.ts';
-import { parseReviewDossier } from './reviewDossier.ts';
 import { acceptedFindings, publishedFindings, publishedReviewId } from './reviewDossierViews.ts';
+import { parseNativeReviewDossier } from './reviewGeneralDossier.ts';
 import {
     assertReviewRepairRecord,
     parseReviewRepairReplyForRole,
@@ -326,7 +326,7 @@ export function shadowCompareDossier(
     dossierValue: unknown
 ): ShadowComparison {
     const mismatches: string[] = [];
-    const dossier = parseReviewDossier(dossierValue);
+    const dossier = parseNativeReviewDossier(dossierValue);
     if (dossier.pr !== reconstruction.pr) {
         mismatches.push(`dossier pr ${dossier.pr} is not the reconstructed pull request ${reconstruction.pr}`);
     }

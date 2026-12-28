@@ -1,4 +1,4 @@
-import { ONBOARDING_COMPLETED_KEY } from './onboardingStorageKey';
+import { writeOnboardingCompleted } from '../repositories/writeOnboardingCompleted';
 
 /**
  * Persist the "this profile has seen the tour" flag.
@@ -8,8 +8,5 @@ import { ONBOARDING_COMPLETED_KEY } from './onboardingStorageKey';
  * termination path that only clears the store re-runs the tour on every launch.
  */
 export const markOnboardingCompleted = (): void => {
-    if (typeof window === 'undefined' || !window.localStorage) {
-        return;
-    }
-    window.localStorage.setItem(ONBOARDING_COMPLETED_KEY, '1');
+    writeOnboardingCompleted();
 };

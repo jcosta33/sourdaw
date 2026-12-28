@@ -147,7 +147,7 @@ vi.mock('#/modules/Command/useCases', () => ({
 }));
 
 vi.mock('#/modules/SampleLibrary/useCases', () => ({
-    restoreLibrary: vi.fn().mockResolvedValue(undefined),
+    restoreLibrary: vi.fn().mockResolvedValue('restored'),
     seedFactoryLibrary: vi.fn().mockResolvedValue(undefined),
 }));
 

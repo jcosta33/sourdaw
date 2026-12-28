@@ -67,6 +67,7 @@ function admit(action: GrandBouleAppAction): boolean {
 }
 
 export const handleSetGrandBouleDeviceState = createHandler<'setGrandBouleDeviceState'>({
+    canReportConflict: true,
     validate: (action) => validCapture(action.payload) && sourceMatches(action) && admit(action),
     execute: (action) => {
         const admission = admissions.get(action);

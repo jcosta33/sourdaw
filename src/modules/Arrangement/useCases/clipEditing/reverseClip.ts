@@ -1,6 +1,7 @@
 import { cacheAudioBuffer, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { clearClipPitchAnalysis } from '#/modules/Knead/useCases';
 import { readTempoAtBeat } from '#/modules/Transport/stores';
+import { type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { restampLoopOriginEntry } from '#/utils/clipLoopOrigin';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -9,8 +10,45 @@ import { updateClip } from '../../repositories/track/updateClip';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
 import { liveTempoTimeline } from '../liveTempoTimeline';
 
+import { findReversedBufferIdRefusal } from './findReversedBufferIdRefusal';
 import { reversedClipAudioOffsetBeats } from './reversedClipAudioOffsetBeats';
 import { reversedClipAudioSource } from './reversedClipAudioSource';
+import { reversedClipConsumedLengthBeats } from './reversedClipConsumedLengthBeats';
+
+function swapPartialFadeEndpoints(source: PartialClipFadeEndpoints, target: PartialClipFadeEndpoints): void {
+    delete target.fadeInStartGain;
+    delete target.fadeInEndGain;
+    delete target.fadeOutStartGain;
+    delete target.fadeOutEndGain;
+    if (source.fadeOutEndGain !== undefined) {
+        target.fadeInStartGain = source.fadeOutEndGain;
+    }
+    if (source.fadeOutStartGain !== undefined) {
+        target.fadeInEndGain = source.fadeOutStartGain;
+    }
+    if (source.fadeInEndGain !== undefined) {
+        target.fadeOutStartGain = source.fadeInEndGain;
+    }
+    if (source.fadeInStartGain !== undefined) {
+        target.fadeOutEndGain = source.fadeInStartGain;
+    }
+}
+
+function createReversedAudioBuffer(buffer: AudioBuffer): AudioBuffer {
+    const reversed = new AudioBuffer({
+        numberOfChannels: buffer.numberOfChannels,
+        length: buffer.length,
+        sampleRate: buffer.sampleRate,
+    });
+    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
+        const source = buffer.getChannelData(channel);
+        const destination = reversed.getChannelData(channel);
+        for (let index = 0; index < source.length; index++) {
+            destination[index] = source[source.length - 1 - index]!;
+        }
+    }
+    return reversed;
+}
 
 /**
  * `reversedBufferId` is resolved by the command layer before dispatch rather than minted
@@ -33,6 +71,9 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
     if (!clip || clip.type !== 'audio' || !clip.audioBufferId) {
         return false;
     }
+    if (findReversedBufferIdRefusal(reversedBufferId, state) !== null) {
+        return false;
+    }
 
     const buffer = getCachedAudioBuffer({ bufferId: clip.audioBufferId });
     if (!buffer) {
@@ -51,15 +92,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         return false;
     }
 
-    const context = new OfflineAudioContext(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    const reversed = context.createBuffer(buffer.numberOfChannels, buffer.length, buffer.sampleRate);
-    for (let channel = 0; channel < buffer.numberOfChannels; channel++) {
-        const source = buffer.getChannelData(channel);
-        const destination = reversed.getChannelData(channel);
-        for (let index = 0; index < source.length; index++) {
-            destination[index] = source[source.length - 1 - index]!;
-        }
-    }
+    const reversed = createReversedAudioBuffer(buffer);
 
     const newId = reversedBufferId ?? `reversed-${clip.audioBufferId}-${Date.now()}`;
     const clipTempo = readTempoAtBeat({ beat: clip.startBeat });
@@ -67,7 +100,7 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
         cacheAudioBuffer({ buffer: reversed, bufferId: newId });
         const remappedAudioOffsetBeats = reversedClipAudioOffsetBeats({
             audioOffsetBeats: candidate.audioOffsetBeats ?? 0,
-            clipLengthBeats: candidate.endBeat - candidate.startBeat,
+            clipLengthBeats: reversedClipConsumedLengthBeats(candidate, clipTempo, liveTempoTimeline.secondsAtBeat),
             bufferLength: buffer.length,
             sampleRate: buffer.sampleRate,
             tempo: clipTempo,
@@ -118,6 +151,15 @@ export function reverseClip(clipId: string, reversedBufferId?: string): boolean 
             ...restampLoopOriginEntry(candidate, candidate.startBeat),
             ...audioSource,
         };
+        delete reversedClip.skipMicroFadeIn;
+        delete reversedClip.skipMicroFadeOut;
+        if (candidate.skipMicroFadeOut) {
+            reversedClip.skipMicroFadeIn = true;
+        }
+        if (candidate.skipMicroFadeIn) {
+            reversedClip.skipMicroFadeOut = true;
+        }
+        swapPartialFadeEndpoints(candidate, reversedClip);
         if (remappedAudioOffsetBeats === undefined) {
             return reversedClip;
         }

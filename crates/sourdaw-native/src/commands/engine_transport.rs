@@ -514,7 +514,7 @@ fn loop_region(
 
 /// Why a maps write could not be turned into engine maps.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum TransportMapsRefusal {
+pub(crate) enum TransportMapsRefusal {
     Value(ValueRefusal),
     UnusableTempo(TransportMapError),
     UnusableTimeSignature(TransportMapError),
@@ -545,7 +545,7 @@ impl From<ValueRefusal> for TransportMapsRefusal {
 /// Split out of the command so the mapping — the part that can silently swap a
 /// numerator for a denominator, or derive a frame against the wrong rate — is
 /// testable without a live device.
-fn transport_maps_commands(
+pub(crate) fn transport_maps_commands(
     payload: &TransportMapsPayload,
     sample_rate: f32,
 ) -> Result<(Vec<GraphCommand>, TransportMapsApplied), TransportMapsRefusal> {
