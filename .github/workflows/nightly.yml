@@ -642,6 +642,7 @@ jobs:
           VITEST_MAX_WORKERS: 2
         run: >-
           pnpm run test:run
+          electron/__tests__/nativeEventArity.spec.ts
           src/modules/AudioEngine/useCases/livePlayback/__tests__/projectLiveGraphProgrammeParity.spec.ts
           src/modules/AudioEngine/useCases/offlineRender/__tests__/renderOfflineNativeParity.spec.ts
           src/modules/AudioEngine/useCases/offlineRender/__tests__/liveOfflineNullTest.spec.ts
