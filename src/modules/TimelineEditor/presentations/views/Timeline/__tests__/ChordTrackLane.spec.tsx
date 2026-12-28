@@ -1534,7 +1534,8 @@ describe('ChordTrackLane', () => {
 
         fireEvent.pointerDown(block, { pointerType: 'mouse', button: 0, buttons: 1, clientX: 64, pointerId: 7 });
         fireEvent.pointerMove(block, { pointerType: 'mouse', buttons: 1, clientX: 96, pointerId: 7 });
-        fireEvent.mouseDown(block, { button: 2, buttons: 3, clientX: 96 });
+        expect(fireEvent.mouseDown(block, { button: 2, buttons: 3, clientX: 96 })).toBe(false);
+        fireEvent.keyDown(window, { key: 'Shift' });
         fireEvent.pointerUp(block, { pointerType: 'mouse', button: 2, buttons: 0, clientX: 96, pointerId: 7 });
         fireEvent.contextMenu(block, { button: 2, clientX: 96 });
 

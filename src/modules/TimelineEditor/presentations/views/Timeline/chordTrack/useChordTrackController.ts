@@ -149,11 +149,9 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         };
         window.addEventListener('blur', clearPendingMenu);
         window.addEventListener('pointerdown', clearPendingMenu, true);
-        window.addEventListener('keydown', clearPendingMenu, true);
         return () => {
             window.removeEventListener('blur', clearPendingMenu);
             window.removeEventListener('pointerdown', clearPendingMenu, true);
-            window.removeEventListener('keydown', clearPendingMenu, true);
         };
     }, []);
 
@@ -445,7 +443,6 @@ const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent
     ) {
         context.suppressDragMenuRef.current = true;
         context.dragSession.cancelDrag();
-        return;
     }
     const { target } = event;
     if (!(target instanceof Element) || isInChordMenu(context, target)) {
