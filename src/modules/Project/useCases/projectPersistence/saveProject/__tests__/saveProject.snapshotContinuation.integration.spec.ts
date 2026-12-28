@@ -650,6 +650,38 @@ describe('saveProject snapshot continuation', () => {
     }, CASE_TIMEOUT_MS);
 
     it(
+        'keeps the saved revision when the clean flag is published',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const indexedDb = installMultiDatabaseIndexedDb();
+                const opened = await openProjectWithCachedStereoClip(scope);
+                const { captureProjectRevision, getCrdtDoc } = await import('#/modules/CrdtDocument/useCases');
+                const { flushAutomergeStorageWrites } = await import('#/infra/store/storage/createAutomergeStorage');
+
+                expect(await opened.project.saveProject()).toBe(true);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                const saved = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    opened.project.getProjectSnapshotKey(CREATED_AT)
+                );
+                expect(typeof saved).toBe('string');
+                if (typeof saved !== 'string') throw new TypeError('expected a saved project snapshot');
+                expect((JSON.parse(saved) as ProjectData).meta.name).toBe('Continuation');
+                const revision = captureProjectRevision();
+                const meta = structuredClone(getCrdtDoc('root')?.projectMeta);
+                flushAutomergeStorageWrites();
+                expect(getCrdtDoc('root')?.projectMeta).toEqual(meta);
+                expect(captureProjectRevision()).toBe(revision);
+                opened.project.renameProject('Later edit');
+                flushAutomergeStorageWrites();
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(captureProjectRevision()).not.toBe(revision);
+            }),
+        CASE_TIMEOUT_MS
+    );
+
+    it(
         'saves when an autosave starts while the requested save waits in its preflight (#5984)',
         () =>
             runIsolatedCase(async (scope) => {

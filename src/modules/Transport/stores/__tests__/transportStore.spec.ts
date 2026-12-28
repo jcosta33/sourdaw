@@ -6,6 +6,7 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { defaultTransportState, transportStore, type TransportState } from '../transportStore';
+import { runWithTempoWriteIntent } from '../tempoWriteIntent';
 
 type TestDoc = {
     [key: string]: unknown;
@@ -94,6 +95,25 @@ describe('transportStore', () => {
 
     it('should have the default transport state', () => {
         expect(transportStore.value).toEqual(defaultTransportState);
+    });
+
+    it('does not bypass a pending tempo intent on a stop-shaped update', () => {
+        transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            runWithTempoWriteIntent(
+                { tempoChangeId: null, expectedBpm: defaultTransportState.tempo, bpm: defaultTransportState.tempo },
+                () => transportStore.set({ ...defaultTransportState, playheadPosition: 0 })
+            );
+        });
+        expect(() => transaction.commit()).toThrow('Tempo edit conflicts with current source or base tempo');
+    });
+
+    it('persists a tempo edit combined with parking the playhead', async () => {
+        transportStore.set({ ...defaultTransportState, playheadPosition: 4 });
+        await flush_pending_frame();
+        transportStore.set({ ...defaultTransportState, tempo: 137, playheadPosition: 0 });
+        await flush_pending_frame();
+        expect(fake_doc.transport).toMatchObject({ tempo: 137 });
     });
 
     it('preserves current runtime transport fields when its durable commit is projected', () => {
