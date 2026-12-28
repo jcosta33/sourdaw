@@ -985,6 +985,48 @@ describe('what a measured comparison can still play', () => {
         vi.unstubAllGlobals();
     });
 
+    it('refuses a malformed persisted audition without throwing', async () => {
+        const input = await proposeAuditionedDrums();
+        const confirmation = getPendingActionConfirmation(input.confirmationId);
+        const goals = metricGoalStateCodec(confirmation?.approvalSnapshot.metricGoalState);
+        if (confirmation === null || goals === null) {
+            throw new Error('Missing bound proof.');
+        }
+        const malformed = {
+            ...goals,
+            proofs: goals.proofs.map((proof) => ({
+                ...proof,
+                preview: {
+                    ...proof.preview,
+                    targets: proof.preview.targets.map((target) => ({ ...target, audition: {} })),
+                },
+            })),
+        };
+        pendingActionConfirmationStore.update((state) => {
+            if (!state) {
+                return state;
+            }
+            return {
+                ...state,
+                confirmations: state.confirmations.map((entry) =>
+                    entry.id === confirmation.id
+                        ? {
+                              ...entry,
+                              approvalSnapshot: {
+                                  ...entry.approvalSnapshot,
+                                  metricGoalState: JSON.stringify(malformed),
+                              },
+                          }
+                        : entry
+                ),
+            };
+        });
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Measure the exact current proposal before auditioning it.',
+        });
+    });
+
     it('shares the store among as many targets as one planner preview can hold', async () => {
         const retain = vi.spyOn(audioRenderingUseCases, 'retainAgentAuditionPair');
 

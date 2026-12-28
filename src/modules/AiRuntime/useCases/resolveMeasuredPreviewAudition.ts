@@ -401,7 +401,13 @@ function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContex
             return false;
         }
         const audition = proof.preview.targets.find((target) => target.targetId === context.targetId)?.audition;
-        return audition !== undefined && hasAuditionLoudness(audition);
+        return (
+            isProofRecord(audition) &&
+            hasAuditionLoudness({
+                baselineIntegratedLoudness: audition.baselineIntegratedLoudness,
+                previewIntegratedLoudness: audition.previewIntegratedLoudness,
+            })
+        );
     });
     if (matchable) {
         return 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.';
@@ -409,17 +415,23 @@ function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContex
     const relevant = proofs.filter((proof) => proof.preview.batchContentHash === context.hash);
     for (const proof of relevant) {
         const audition = proof.preview.targets.find((target) => target.targetId === context.targetId)?.audition;
-        if (audition === undefined) {
+        if (!isProofRecord(audition)) {
             continue;
         }
         const values = [audition.baselineIntegratedLoudness, audition.previewIntegratedLoudness];
-        if (values.some((value) => value.status === 'unavailable' && value.reason === 'too-short')) {
+        if (
+            values.some(
+                (value) => isProofRecord(value) && value.status === 'unavailable' && value.reason === 'too-short'
+            )
+        ) {
             return TOO_SHORT;
         }
         if (
             values.some(
                 (value) =>
-                    value.status === 'unavailable' && (value.reason === 'silent' || value.reason === 'below-gate')
+                    isProofRecord(value) &&
+                    value.status === 'unavailable' &&
+                    (value.reason === 'silent' || value.reason === 'below-gate')
             )
         ) {
             return NOTHING_TO_COMPARE;
