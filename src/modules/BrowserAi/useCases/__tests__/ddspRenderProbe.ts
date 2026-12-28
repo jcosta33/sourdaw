@@ -20,6 +20,10 @@ const generation = {
 };
 const DURATION_SECONDS = 0.503;
 
+function isDdspReleaseAdmitted(): boolean {
+    return MODEL_RELEASE_ADMISSION.ddsp;
+}
+
 type DdspRenderProof = {
     admissionWithheld: boolean;
     backend: string;
@@ -34,7 +38,7 @@ type DdspRenderProbe = {
 };
 
 async function prepare(): Promise<{ artifactCount: number; ready: boolean }> {
-    if (!MODEL_RELEASE_ADMISSION.ddsp) {
+    if (!isDdspReleaseAdmitted()) {
         throw new Error('DDSP model artifacts are not admitted in this release');
     }
     await withDdspInstrumentLock(instrument.id, 'exclusive', async () => {
