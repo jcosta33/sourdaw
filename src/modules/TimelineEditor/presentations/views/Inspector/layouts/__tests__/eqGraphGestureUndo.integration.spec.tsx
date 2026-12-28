@@ -376,6 +376,7 @@ describe('actual registered EQ graph gesture through real project and history', 
         registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }), {
             deferSessionRestore: true,
         });
+        expect(depth()).toBe(0);
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         expect(depth()).toBe(3);
         const restoredEntries = undoHistoryStore.value?.past.slice(-2) ?? [];
