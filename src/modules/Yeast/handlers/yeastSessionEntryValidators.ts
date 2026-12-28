@@ -78,21 +78,11 @@ function isFreshAddEntry(action: AddAction, inverseAction: AppAction | null, red
     if (inverseAction?.type !== 'removeYeastProcessor' || redoAction.type !== 'addYeastProcessor') {
         return false;
     }
-    const expectedCreated: YeastProcessorSnapshot = {
-        id: action.payload.processorId,
-        type: action.payload.type,
-        name: action.payload.name,
-        bypassed: false,
-        params: createInitialYeastProcessorParams(action.payload.type),
-    };
     const inverse = inverseAction.payload;
     const redo = redoAction.payload;
     return (
-        inverse.processorId === action.payload.processorId &&
         inverse.deviceId === redo.deviceId &&
-        isSameProcessorSnapshot(inverse.expectedProcessor, expectedCreated) &&
-        Number.isSafeInteger(inverse.expectedIndex) &&
-        inverse.expectedIndex >= 0 &&
+        matchesCreatedRemove(action, inverseAction) &&
         redo.processorId === action.payload.processorId &&
         redo.type === action.payload.type &&
         redo.name === action.payload.name &&

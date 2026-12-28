@@ -140,6 +140,20 @@ function removeAction(overrides: Partial<RemoveAction['payload']> = {}): RemoveA
     return { type: 'removeYeastProcessor', payload: { ...base, ...overrides } };
 }
 
+function freshAddEntryWithParams(params: Record<string, number>): HandlerSessionActionEntry {
+    const action = addAction();
+    const { inverseAction, redoAction } = handleAddYeastProcessor.describe(action);
+    if (inverseAction?.type !== 'removeYeastProcessor' || redoAction?.type !== 'addYeastProcessor') {
+        throw new Error('Expected fresh add legs');
+    }
+    const expectedProcessor = { ...inverseAction.payload.expectedProcessor, params };
+    const inverse: RemoveAction = {
+        type: 'removeYeastProcessor',
+        payload: { ...inverseAction.payload, expectedProcessor },
+    };
+    return makeEntry(action, inverse, redoAction);
+}
+
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.projectDeviceIds.value = [DEVICE_ID];
@@ -241,6 +255,17 @@ describe('addYeastProcessor validateSessionEntry (#9526)', () => {
             makeEntry(action, wrongTypeLeg, redo),
         ];
         expect(verdicts(handleAddYeastProcessor.validateSessionEntry, entries)).toEqual([false, false, false, false]);
+    });
+
+    it('accepts a fresh-add describe round trip with legacy empty params on the inverse', () => {
+        const entry = freshAddEntryWithParams({});
+        expect(runValidator(handleAddYeastProcessor.validateSessionEntry, entry)).toBe(true);
+    });
+
+    it('rejects fresh-add inverse params carrying non-default values', () => {
+        const validator = handleAddYeastProcessor.validateSessionEntry;
+        expect(runValidator(validator, freshAddEntryWithParams({ gate: 0.123 }))).toBe(false);
+        expect(runValidator(validator, freshAddEntryWithParams({ bogusParam: 1 }))).toBe(false);
     });
 
     it('rejects restore-branch forgeries with wrong expected fields or extra redo', () => {
