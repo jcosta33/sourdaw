@@ -80,10 +80,13 @@ describe('ChordTimelinePicker', () => {
 
         fireEvent.click(screen.getAllByRole('button', { name: 'Cm' })[0]!);
 
-        expect(executeAppAction).toHaveBeenCalledWith({
-            type: 'addChordEvent',
-            payload: { beat: 0, root: 0, quality: 'minor', duration: 4 },
-        });
+        expect(executeAppAction).toHaveBeenCalledWith(
+            {
+                type: 'addChordEvent',
+                payload: { beat: 0, root: 0, quality: 'minor', duration: 4 },
+            },
+            { onCommitted: expect.any(Function) }
+        );
         await waitFor(() => expect(screen.queryByRole('menu')).not.toBeInTheDocument());
         expect(opener).toHaveFocus();
     });
@@ -172,10 +175,13 @@ describe('ChordTimelinePicker', () => {
         expect(within(picker).getByRole('button', { name: 'Bb' })).toBeInTheDocument();
 
         fireEvent.click(within(picker).getByRole('button', { name: 'Ab' }));
-        expect(executeAppAction).toHaveBeenCalledWith({
-            type: 'addChordEvent',
-            payload: { beat: 0, root: 8, quality: 'major', duration: 4 },
-        });
+        expect(executeAppAction).toHaveBeenCalledWith(
+            {
+                type: 'addChordEvent',
+                payload: { beat: 0, root: 8, quality: 'major', duration: 4 },
+            },
+            { onCommitted: expect.any(Function) }
+        );
     });
 
     it('updates chord labels in place and preserves button focus when the project key changes', () => {

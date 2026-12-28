@@ -1,0 +1,146 @@
+import { EXISTING_RUNNER_EXCLUDED_UNIT_SPECS, type AffectedUnitEngineVersions } from './prAffectedUnitGraph.ts';
+import { manifestDigest } from './prManifestDigest.ts';
+
+import type { ChangedRecord } from './prValidationScopeCheckout.ts';
+
+export const PLAN_FILE_NAME = 'pr-affected-unit-scope.json';
+export const SCOPE_MANIFEST_FILE_NAME = 'pr-validation-scope.json';
+
+export type AffectedUnitOutcome = 'affected' | 'full' | 'not-applicable' | 'error';
+
+export type AffectedUnitReasonCode =
+    | 'change-status-not-modified'
+    | 'diff-summary-change'
+    | 'global-config-input'
+    | 'test-runner-input'
+    | 'selector-self-change'
+    | 'workflow-self-change'
+    | 'existing-runner-excluded'
+    | 'changed-spec-not-collected'
+    | 'no-covering-spec'
+    | 'no-selected-specs'
+    | 'budget-spec-count'
+    | 'budget-estimated-cost'
+    | 'outside-v1-scope'
+    | 'changed-spec-selected'
+    | 'graph-affected'
+    | 'scope-manifest-unreadable'
+    | 'scope-manifest-invalid'
+    | 'scope-manifest-version'
+    | 'scope-manifest-digest-mismatch'
+    | 'scope-manifest-unsafe-path'
+    | 'scope-manifest-invalid-status'
+    | 'scope-base-mismatch'
+    | 'scope-head-mismatch'
+    | 'scope-checkout-mismatch'
+    | 'scope-environment-missing'
+    | 'scope-git-unavailable'
+    | 'graph-open-failed'
+    | 'graph-selection-failed'
+    | 'internal-error';
+
+export type AffectedUnitReason = {
+    code: AffectedUnitReasonCode;
+    path?: string;
+    detail?: string;
+};
+
+export type AffectedUnitPlanIdentity = { base: string; head: string; checkout: string };
+
+export type AffectedUnitPlanContent = {
+    version: 1;
+    outcome: AffectedUnitOutcome;
+    reasons: AffectedUnitReason[];
+    base: string;
+    head: string;
+    checkout: string;
+    selectedSpecs: string[];
+    selectedCount: number;
+    totalUnitSpecs: number | null;
+    skippedCount: number | null;
+    engines: AffectedUnitEngineVersions;
+    scopeExclusions: readonly { path: string; reason: string }[];
+    limitations: readonly string[];
+};
+
+export type AffectedUnitPlanManifest = AffectedUnitPlanContent & { digest: string };
+
+export type AffectedUnitPlanSource = AffectedUnitPlanIdentity & {
+    changes: readonly ChangedRecord[];
+    diffSummary: readonly string[];
+};
+
+export const MAX_SELECTED_UNIT_SPECS = 400;
+export const MAX_SELECTED_UNIT_ESTIMATED_MS = 10 * 60 * 1000;
+export const BASE_UNIT_SPEC_COST_MS = 1_800;
+
+export const AFFECTED_UNIT_SCOPE_EXCLUSIONS: readonly { path: string; reason: string }[] =
+    EXISTING_RUNNER_EXCLUDED_UNIT_SPECS.map((path) => ({
+        path,
+        reason: 'already run by the static Device write boundary census job; excluded from the v1 selectable population',
+    }));
+
+export const AFFECTED_UNIT_V1_LIMITATIONS: readonly string[] = [
+    'Wide-input handling is deferred: v1 adds only runtime module-graph dependents, not specs that read changed inputs through filesystem, subprocess or non-literal dynamic imports.',
+    'Type-only import edges are erased by Vite and are covered by test typechecking, not by this selection.',
+    'v1 selects only unit specs under src/**; scripts/**, electron/** and tests/e2e/** are outside this plan.',
+];
+
+export function compareText(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    return left > right ? 1 : 0;
+}
+
+function compareReasons(left: AffectedUnitReason, right: AffectedUnitReason): number {
+    return (
+        compareText(left.path ?? '', right.path ?? '') ||
+        compareText(left.code, right.code) ||
+        compareText(left.detail ?? '', right.detail ?? '')
+    );
+}
+
+/** Deterministic, de-duplicated reason order for both manifests. */
+export function sortAffectedUnitReasons(reasons: readonly AffectedUnitReason[]): AffectedUnitReason[] {
+    const seen = new Set<string>();
+    const unique: AffectedUnitReason[] = [];
+    for (const reason of reasons) {
+        const key = JSON.stringify([reason.code, reason.path ?? '', reason.detail ?? '']);
+        if (!seen.has(key)) {
+            seen.add(key);
+            unique.push(reason);
+        }
+    }
+    return unique.sort(compareReasons);
+}
+
+export function makePlanContent(
+    outcome: AffectedUnitOutcome,
+    reasons: readonly AffectedUnitReason[],
+    selectedSpecs: readonly string[],
+    identity: AffectedUnitPlanIdentity,
+    totalUnitSpecs: number | null,
+    engines: AffectedUnitEngineVersions
+): AffectedUnitPlanContent {
+    const selected = outcome === 'affected' ? [...new Set(selectedSpecs)].sort(compareText) : [];
+    return {
+        version: 1,
+        outcome,
+        reasons: sortAffectedUnitReasons(reasons),
+        base: identity.base,
+        head: identity.head,
+        checkout: identity.checkout,
+        selectedSpecs: selected,
+        selectedCount: selected.length,
+        totalUnitSpecs,
+        skippedCount: totalUnitSpecs === null ? null : totalUnitSpecs - selected.length,
+        engines,
+        scopeExclusions: AFFECTED_UNIT_SCOPE_EXCLUSIONS,
+        limitations: AFFECTED_UNIT_V1_LIMITATIONS,
+    };
+}
+
+export function sealAffectedUnitPlan(content: AffectedUnitPlanContent): AffectedUnitPlanManifest {
+    return { ...content, digest: manifestDigest(content) };
+}

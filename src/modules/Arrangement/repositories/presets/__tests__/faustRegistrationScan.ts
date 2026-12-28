@@ -39,6 +39,7 @@ export type RegisteredFaustParam = {
     min: number;
     max: number;
     defaultValue: number;
+    label?: string;
     type?: string;
     scaling?: 'log' | 'linear';
 };
@@ -98,8 +99,21 @@ export function scanRealFaustDeviceParams(): Map<string, Map<string, RegisteredF
                 if (id === undefined || min === undefined || max === undefined || defaultValue === undefined) {
                     throw new Error(`Unparseable registerFaustDSP entry for ${deviceId}: ${text}`);
                 }
+                const label = text.match(/label:\s*'([^']*)'/)?.[1];
                 const type = text.match(/type:\s*'([^']+)'/)?.[1];
-                params.set(id, { min, max, defaultValue, ...(type === undefined ? {} : { type }), ...scalingOf(text) });
+                const param: RegisteredFaustParam = {
+                    min,
+                    max,
+                    defaultValue,
+                    ...scalingOf(text),
+                };
+                if (label !== undefined) {
+                    param.label = label;
+                }
+                if (type !== undefined) {
+                    param.type = type;
+                }
+                params.set(id, param);
             }
             paramsByDevice.set(deviceId, params);
         }

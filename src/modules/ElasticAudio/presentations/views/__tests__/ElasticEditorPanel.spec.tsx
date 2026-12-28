@@ -238,6 +238,7 @@ vi.mock('../../../stores/elasticAudio', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/stores', () => ({
+    readNativeClapAuxReturnRecordingRefusal: vi.fn(() => null),
     engineRtDiagnosticsStore: { value: null, subscribe: () => () => {} },
     nativeEngineRearmStore: { value: null, subscribe: () => () => {} },
     audioBufferCache: {

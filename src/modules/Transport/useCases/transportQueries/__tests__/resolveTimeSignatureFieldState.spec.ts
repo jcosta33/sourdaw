@@ -45,7 +45,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 editTarget: 'base' as const,
                 isMidBarEvent: false,
                 differsFromBase: false,
-                hasBeatZeroOverride: true,
+                hasBeatZeroOverride: false,
             },
         },
         {
@@ -60,7 +60,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 editTarget: 'event' as const,
                 isMidBarEvent: false,
                 differsFromBase: true,
-                hasBeatZeroOverride: true,
+                hasBeatZeroOverride: false,
             },
         },
         {
@@ -75,7 +75,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 editTarget: 'event' as const,
                 isMidBarEvent: false,
                 differsFromBase: true,
-                hasBeatZeroOverride: true,
+                hasBeatZeroOverride: false,
             },
         },
         {
@@ -90,7 +90,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 editTarget: 'event' as const,
                 isMidBarEvent: false,
                 differsFromBase: false,
-                hasBeatZeroOverride: true,
+                hasBeatZeroOverride: false,
             },
         },
     ])('resolves Nebula Drift meter $label', ({ beat, expected }) => {
@@ -123,6 +123,24 @@ describe('resolveTimeSignatureFieldState', () => {
             differsFromBase: true,
             hasBeatZeroOverride: true,
         });
+    });
+
+    it('flags only a beat-0 event whose meter differs from the project base', () => {
+        const equal = resolveTimeSignatureFieldState({
+            changes: [{ id: 'ts-0', beat: 0, numerator: 4, denominator: 4 }],
+            beat: 8,
+            defaultNumerator: 4,
+            defaultDenominator: 4,
+        });
+        expect(equal.hasBeatZeroOverride).toBe(false);
+
+        const differing = resolveTimeSignatureFieldState({
+            changes: [{ id: 'ts-0', beat: 0, numerator: 3, denominator: 4 }],
+            beat: 8,
+            defaultNumerator: 4,
+            defaultDenominator: 4,
+        });
+        expect(differing.hasBeatZeroOverride).toBe(true);
     });
 
     it('targets a mid-project event even when its meter matches the project base', () => {
@@ -166,7 +184,7 @@ describe('resolveTimeSignatureFieldState', () => {
             editTarget: 'event',
             isMidBarEvent: true,
             differsFromBase: true,
-            hasBeatZeroOverride: true,
+            hasBeatZeroOverride: false,
         });
     });
 
@@ -189,7 +207,7 @@ describe('resolveTimeSignatureFieldState', () => {
                 editTarget: 'base',
                 isMidBarEvent: false,
                 differsFromBase: false,
-                hasBeatZeroOverride: true,
+                hasBeatZeroOverride: false,
             });
         }
     );
