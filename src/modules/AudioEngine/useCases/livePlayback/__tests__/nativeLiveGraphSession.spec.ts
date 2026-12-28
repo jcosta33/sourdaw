@@ -32,7 +32,7 @@ import {
 import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
 import { toggleRecording } from '#/modules/Transport/useCases';
 
-import { type AudioEngine } from '../../../models/AudioEngineState';
+import { type AudioEngine, type TrackChannelStrip } from '../../../models/AudioEngineState';
 import {
     type AudioGraphBackend,
     type AudioGraphCommand,
@@ -367,19 +367,11 @@ vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: (message: string, level: string) => mocks.notifyUser(message, level),
 }));
-const webStrip = vi.hoisted(() =>
-    vi.fn<
-        (id: string) =>
-            | {
-                  outputId: string;
-                  muted: boolean;
-                  soloGated: boolean;
-                  directOutputMuted: boolean;
-                  nativeCarried: boolean;
-              }
-            | undefined
-    >()
-);
+type NoticeWebStrip = Pick<
+    TrackChannelStrip,
+    'outputId' | 'muted' | 'soloGated' | 'directOutputMuted' | 'nativeCarried'
+>;
+const webStrip = vi.hoisted(() => vi.fn<(id: string) => NoticeWebStrip | undefined>());
 vi.mock('../../engineAccess/getTrackStrip', () => ({ getTrackStrip: webStrip }));
 
 // The write door's Web Audio twin is the other module's concern; what this
@@ -6093,13 +6085,16 @@ describe('hosted bus contributions at session start', () => {
             busMuted?: boolean;
             sourceZero?: boolean;
             busZero?: boolean;
+            sourceVcaZero?: boolean;
         } = {}
     ): Promise<void> {
         attachReportedInstancesInStore();
         webStrip.mockImplementation((id) => {
-            if (id !== 'audio-1' && id !== 'bus-1') return undefined;
+            if (id !== 'audio-1' && id !== 'bus-1') {
+                return undefined;
+            }
             return {
-                outputId: 'bus-1',
+                outputId: id === 'bus-1' ? 'hw_out' : 'bus-1',
                 muted: id === 'bus-1' ? (options.busMuted ?? false) : (options.muted ?? false),
                 soloGated: false,
                 directOutputMuted: options.directOutputMuted ?? false,
@@ -6120,7 +6115,9 @@ describe('hosted bus contributions at session start', () => {
         const webDevices: Device[] = webOnly
             ? [{ id: 'flanger', name: 'Flanger', type: 'builtin-flanger', bypassed: false, parameterValues: {} }]
             : [];
-        if (options.separateSilentPlugin) webDevices.push(externalPluginDevice('unattached-track'));
+        if (options.separateSilentPlugin) {
+            webDevices.push(externalPluginDevice('unattached-track'));
+        }
         trackStore.set({
             tracks: [
                 createTrack({
@@ -6128,9 +6125,11 @@ describe('hosted bus contributions at session start', () => {
                     name: 'Web source',
                     outputId: 'bus-1',
                     devices: webDevices,
+                    vcaGroupId: options.sourceVcaZero ? 'vca-1' : null,
                     gain: options.sourceZero ? 0 : 0.8,
                 }),
                 createTrack({ id: 'audio-2', name: 'Native source', outputId: 'bus-1' }),
+                ...(options.sourceVcaZero ? [createTrack({ id: 'vca-1', kind: 'vca', gain: 0 })] : []),
                 createTrack({
                     id: 'bus-1',
                     name: options.busName ?? 'Hosted Return',
@@ -6195,7 +6194,7 @@ describe('hosted bus contributions at session start', () => {
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
-    it('warns when a Web source cannot reach the attached hosted bus', async () => {
+    it('warns when a Web source misses hosted bus processing', async () => {
         await startWithBusFeeders(true);
 
         expectInstalledBusRoutes();
@@ -6207,7 +6206,7 @@ describe('hosted bus contributions at session start', () => {
         );
         expect(mocks.carriedClaims.at(-1)?.ids).toEqual(['audio-2']);
         expect(mocks.notifyUser.mock.calls).toContainEqual([
-            expect.stringMatching(/(?=[\s\S]*Hosted Return)(?=[\s\S]*device-i1)(?=[\s\S]*Web source)(?=[\s\S]*[Ww]eb)/),
+            '"Web source" plays through Web Audio and misses "device-i1" on "Hosted Return".',
             'warning',
         ]);
     });
@@ -6224,6 +6223,18 @@ describe('hosted bus contributions at session start', () => {
         expect(messages.filter((message) => message.includes('Plugins silent until'))).toHaveLength(1);
         expect(messages.filter((message) => message.includes('plays through Web Audio'))).toHaveLength(2);
         expect(messages.at(-1)).toContain('Changed Return');
+    });
+
+    it('suppresses the warning when the source VCA is zero despite a unity native strip multiplier', async () => {
+        await startWithBusFeeders(true, { sourceVcaZero: true });
+        expect(topologyBatches().at(-1)?.commands).toContainEqual(
+            expect.objectContaining({
+                kind: 'create-track-strip',
+                trackId: 'audio-1',
+                state: expect.objectContaining({ vcaId: 'vca-1', vcaMultiplier: 1 }),
+            })
+        );
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it.each([

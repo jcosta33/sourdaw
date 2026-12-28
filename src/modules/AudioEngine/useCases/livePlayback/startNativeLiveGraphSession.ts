@@ -325,6 +325,7 @@ function notifyPartialHostedBusProcessing(input: {
     stripTracks: readonly Track[];
     attachedInstanceIds: ReadonlySet<string>;
     programme: LiveGraphProgramme;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }): void {
     const routes = input.commands.filter(
         (command) => command.kind === 'set-track-output' && command.target.kind === 'bus'
@@ -332,7 +333,11 @@ function notifyPartialHostedBusProcessing(input: {
     const carried = nativeLiveGraphSession.carriedStripIds;
     const lines: string[] = [];
     for (const bus of input.commands) {
-        if (bus.kind !== 'create-bus-strip' || !openMixerState(bus.state)) {
+        if (
+            bus.kind !== 'create-bus-strip' ||
+            !openMixerState(bus.state) ||
+            (input.vcaMultiplierByTrackId.get(bus.busId) ?? 1) <= 0
+        ) {
             continue;
         }
         const chain = nativeLiveGraphSession.nativeChainByStripId.get(bus.busId);
@@ -358,6 +363,7 @@ function notifyPartialHostedBusProcessing(input: {
             return (
                 track?.kind === 'create-track-strip' &&
                 openMixerState(track.state) &&
+                (input.vcaMultiplierByTrackId.get(route.trackId) ?? 1) > 0 &&
                 hasScheduledMaterial(input.programme, route.trackId)
             );
         });
@@ -387,7 +393,12 @@ function notifyPartialHostedBusProcessing(input: {
             const projected = input.commands.find(
                 (command) => command.kind === 'create-track-strip' && command.trackId === route.trackId
             );
-            if (!source || projected?.kind !== 'create-track-strip' || !openMixerState(projected.state)) {
+            if (
+                !source ||
+                projected?.kind !== 'create-track-strip' ||
+                !openMixerState(projected.state) ||
+                (input.vcaMultiplierByTrackId.get(route.trackId) ?? 1) <= 0
+            ) {
                 continue;
             }
             const strip = getTrackStrip(route.trackId);
@@ -434,6 +445,7 @@ function claimCarriersOf(input: {
     attachedInstanceIds: ReadonlySet<string>;
     programme: LiveGraphProgramme;
     inputMonitoredTrackIds: ReadonlySet<string>;
+    vcaMultiplierByTrackId: ReadonlyMap<string, number>;
 }): void {
     claimCarriedStrips(carriedStripIds(input.commands), input.commands);
     notifyPartialHostedBusProcessing(input);
