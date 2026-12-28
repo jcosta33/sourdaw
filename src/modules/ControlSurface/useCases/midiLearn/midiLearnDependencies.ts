@@ -25,7 +25,7 @@ export type MidiLearnDependencies = {
      */
     setTrackGainArrangement: (trackId: string, gain: number) => void;
     setTrackPanArrangement: (trackId: string, pan: number) => void;
-    setDeviceParameter: (deviceId: string, paramId: string, value: number) => void;
+    setDeviceParameter: (deviceId: string, paramId: string, value: number, channel: number, cc: number) => void;
     setFermenterMappedParam: (input: { deviceId: string; paramId: string; value: number }) => void;
     /** The first Fermenter in a track's device list, the device `setFermenterMappedParam` targets. */
     findFermenterDevice: (devices: Track['devices']) => Track['devices'][number] | undefined;

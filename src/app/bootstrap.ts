@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    setDeviceParameter,
+    beginMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -83,7 +83,7 @@ import {
     syncActionReplayMetadata,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
+import { createMappedDeviceParameterCoordinator, setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
     captureProjectRootIdentity,
     initBranchState,
@@ -410,10 +410,12 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter,
+        setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
+            mappedDeviceParameter(channel, cc, deviceId, paramId, value),
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,

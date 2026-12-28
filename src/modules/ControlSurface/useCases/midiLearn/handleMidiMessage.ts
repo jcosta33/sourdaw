@@ -49,7 +49,7 @@ export function handleMidiMessage(channel: number, cc: number, value: number, no
             }
             case 'deviceParam': {
                 if (mapping.deviceId && mapping.paramId) {
-                    deps.setDeviceParameter(mapping.deviceId, mapping.paramId, scaled);
+                    deps.setDeviceParameter(mapping.deviceId, mapping.paramId, scaled, channel, cc);
                 }
                 break;
             }

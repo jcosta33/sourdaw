@@ -273,6 +273,9 @@ const {
     setTrackGainMock,
     setTrackPanMock,
     setMidiLearnDependenciesMock,
+    beginMappedDeviceParameterGestureMock,
+    createMappedDeviceParameterCoordinatorMock,
+    mappedDeviceParameterMock,
     registerCrdtStorageRuntimeMock,
     registerProjectSlotProjectionsMock,
     registerProjectLifecycleMock,
@@ -424,6 +427,9 @@ const {
         initInputMonitoringProjectAccessMock: vi.fn(),
         initLevainDeviceStateProjectAccessMock: vi.fn(),
         setMidiLearnDependenciesMock: vi.fn(),
+        beginMappedDeviceParameterGestureMock: vi.fn(),
+        mappedDeviceParameterMock: vi.fn(),
+        createMappedDeviceParameterCoordinatorMock: vi.fn(),
         registerCrdtStorageRuntimeMock: vi.fn<() => void>(),
         registerProjectSlotProjectionsMock: vi.fn<() => void>(),
         registerProjectLifecycleMock: vi.fn<() => void>(),
@@ -536,7 +542,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
     setTrackGain: setTrackGainMock,
     setTrackPan: setTrackPanMock,
-    setDeviceParameter: noop,
+    beginMappedDeviceParameterGesture: beginMappedDeviceParameterGestureMock,
     getArrangementHandlers: sentinelHandlers('Arrangement'),
     initStalenessDetection: noop,
     initTimelineViewReconciliation: initTimelineViewReconciliationMock,
@@ -682,6 +688,7 @@ vi.mock('#/modules/CvGate/useCases', () => ({
 
 vi.mock('#/modules/ControlSurface/useCases', () => ({
     getControlSurfaceHandlers: sentinelHandlers('ControlSurface'),
+    createMappedDeviceParameterCoordinator: createMappedDeviceParameterCoordinatorMock,
     setMidiLearnDependencies: setMidiLearnDependenciesMock,
 }));
 
@@ -1065,6 +1072,7 @@ const fillCallsBeforeEntry = {
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock.mock.calls.length,
 };
 
+createMappedDeviceParameterCoordinatorMock.mockReturnValue(mappedDeviceParameterMock);
 bootstrapApplication();
 
 const raveModelBootCalls = [...initRaveModelsMock.mock.calls];
@@ -1619,6 +1627,17 @@ describe('bootstrap', () => {
                 setTrackPanArrangement: setTrackPanMock,
             })
         );
+    });
+
+    it('wires learned device messages through the mapped gesture coordinator', () => {
+        expect(createMappedDeviceParameterCoordinatorMock).toHaveBeenCalledExactlyOnceWith(
+            beginMappedDeviceParameterGestureMock
+        );
+        const dependencies = setMidiLearnDependenciesMock.mock.calls[0]?.[0] as {
+            setDeviceParameter: (deviceId: string, paramId: string, value: number, channel: number, cc: number) => void;
+        };
+        dependencies.setDeviceParameter('device', 'cutoff', 42, 3, 74);
+        expect(mappedDeviceParameterMock).toHaveBeenCalledExactlyOnceWith(3, 74, 'device', 'cutoff', 42);
     });
 
     describe('offline instrument setup dispatch', () => {

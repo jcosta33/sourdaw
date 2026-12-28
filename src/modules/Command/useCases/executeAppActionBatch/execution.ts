@@ -16,7 +16,12 @@ import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchApprovalError, AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
 import { recoverAttemptedBatchEffects } from './recovery';
 
-import type { AppAction, ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
+import type {
+    AppAction,
+    ExecuteOptions,
+    HandlerExecutionResult,
+    HandlerValidationContext,
+} from '#/utils/handlerContract';
 import type { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
 import type {
     AutomergeStorageTransactionScope,
@@ -56,10 +61,14 @@ async function executePreparedActionHandler(input: {
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
     replayContext: ReturnType<typeof recordedHistoryExecutionContext>;
+    deviceParameterRuntimeAuthority: HandlerValidationContext['deviceParameterRuntimeAuthority'];
 }): Promise<HandlerExecutionResult | void> {
     return input.scope(() =>
         input.prepared.handler.execute(input.prepared.action, {
             ...input.replayContext,
+            ...(input.deviceParameterRuntimeAuthority
+                ? { deviceParameterRuntimeAuthority: input.deviceParameterRuntimeAuthority }
+                : {}),
             actions: input.preparedActions.map((candidate) => candidate.action),
             actionIndex: input.actionIndex,
             undoEntryId: input.undoEntryIds?.[input.actionIndex] ?? input.prepared.envelope.commandId,
@@ -111,7 +120,10 @@ async function executePreparedBatch(input: {
                 continue;
             }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
-            prepared.afterAbort = prepared.handler.prepareAbort?.(prepared.action) ?? null;
+            const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
+            prepared.afterAbort = deviceParameterRuntimeAuthority
+                ? (prepared.handler.prepareAbort?.(prepared.action, { deviceParameterRuntimeAuthority }) ?? null)
+                : (prepared.handler.prepareAbort?.(prepared.action) ?? null);
             input.attemptedActions.push(prepared);
             const result = await executePreparedActionHandler({
                 prepared,
@@ -121,6 +133,7 @@ async function executePreparedBatch(input: {
                 options: input.options,
                 undoEntryIds: input.undoEntryIds,
                 replayContext,
+                deviceParameterRuntimeAuthority,
             });
             applyPreparedHandlerResult({ prepared, result, attemptedActions: input.attemptedActions });
             executedActions.push(prepared);

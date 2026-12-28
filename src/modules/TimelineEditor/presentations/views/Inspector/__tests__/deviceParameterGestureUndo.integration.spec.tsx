@@ -9,8 +9,13 @@ import {
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { useStore } from '#/infra/store/useStore';
-import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers, getPluginById, setDeviceParameter } from '#/modules/Arrangement/useCases';
+import { type Device, type Track, readDeviceParameterPreview, trackStore } from '#/modules/Arrangement/stores';
+import {
+    beginMappedDeviceParameterGesture,
+    getArrangementHandlers,
+    getPluginById,
+    setDeviceParameter,
+} from '#/modules/Arrangement/useCases';
 import {
     getAudioContext,
     initEngineDeviceCollaborators,
@@ -30,7 +35,13 @@ import {
     setActionHistoryMetadataPort,
     undo,
 } from '#/modules/Command/useCases';
-import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { midiLearnStore } from '#/modules/ControlSurface/stores';
+import {
+    createMappedDeviceParameterCoordinator,
+    handleMidiMessage,
+    setMidiLearnDependencies,
+} from '#/modules/ControlSurface/useCases';
+import { agentProjectRepairStateStore, captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -296,6 +307,40 @@ async function expectCommitted(
         expect(depth()).toBe(historyDepth);
     });
 }
+function installMidiDetuneMapping(): void {
+    const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
+    setMidiLearnDependencies({
+        setTrackGainArrangement: () => {},
+        setTrackPanArrangement: () => {},
+        setDeviceParameter: (deviceId, paramId, value, channel, cc) => sample(channel, cc, deviceId, paramId, value),
+        setFermenterMappedParam: () => {},
+        findFermenterDevice: () => undefined,
+        recordAutomationValue: () => {},
+        getTransportIsPlaying: () => false,
+        getTransportPlayheadPosition: () => 0,
+        getAllTracks: () => [],
+        resolveDeviceParameterRange: () => null,
+        resolveFermenterParameterRange: () => null,
+    });
+    midiLearnStore.set({
+        mappingsSchemaVersion: 1,
+        isLearning: false,
+        learningTarget: null,
+        mappings: [
+            {
+                id: 'detune-mapping',
+                channel: 0,
+                cc: 74,
+                targetType: 'deviceParam',
+                deviceId: synth.id,
+                paramId: 'detune',
+                minValue: 0,
+                maxValue: 100,
+            },
+        ],
+    });
+}
+
 function sliderTrack(): HTMLElement {
     const root = screen.getByRole('slider', { name: 'Threshold' }).closest('[data-slot="slider"]');
     if (!(root instanceof HTMLElement)) {
@@ -376,6 +421,250 @@ describe('Inspector continuous parameter gestures through real history', () => {
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
         vi.restoreAllMocks();
+    });
+
+    it('keeps a later MIDI burst responsive while the earlier project commit waits', async () => {
+        const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
+        setMidiLearnDependencies({
+            setTrackGainArrangement: () => {},
+            setTrackPanArrangement: () => {},
+            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
+                sample(channel, cc, deviceId, paramId, value),
+            setFermenterMappedParam: () => {},
+            findFermenterDevice: () => undefined,
+            recordAutomationValue: () => {},
+            getTransportIsPlaying: () => false,
+            getTransportPlayheadPosition: () => 0,
+            getAllTracks: () => [],
+            resolveDeviceParameterRange: () => null,
+            resolveFermenterParameterRange: () => null,
+        });
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            isLearning: false,
+            learningTarget: null,
+            mappings: [
+                {
+                    id: 'm1',
+                    channel: 0,
+                    cc: 74,
+                    targetType: 'deviceParam',
+                    deviceId: synth.id,
+                    paramId: 'detune',
+                    minValue: 0,
+                    maxValue: 100,
+                    scaleMode: 'linear',
+                },
+            ],
+        });
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        try {
+            await entered.promise;
+            handleMidiMessage(0, 74, 32, 0.25);
+            await new Promise<void>((resolve) => setTimeout(resolve, 300));
+            expect(rawValues()?.detune).toBe(5);
+            handleMidiMessage(0, 74, 83, 0.65);
+            expect(writes()).toEqual([25, 65]);
+            release.resolve();
+            await snapshot;
+            await expectCommitted('detune', 25, 1);
+            expect(writes()).toEqual([25, 65]);
+            await expectCommitted('detune', 65, 2);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(25);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(5);
+        } finally {
+            release.resolve();
+            await snapshot;
+            midiLearnStore.set(null);
+        }
+    });
+
+    it('groups linked Gluten Amount and Threshold on one controller and restores both on undo', async () => {
+        placeGluten({ amount: 50, threshold: -18, ratio: 4 });
+        const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
+        setMidiLearnDependencies({
+            setTrackGainArrangement: () => {},
+            setTrackPanArrangement: () => {},
+            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
+                sample(channel, cc, deviceId, paramId, value),
+            setFermenterMappedParam: () => {},
+            findFermenterDevice: () => undefined,
+            recordAutomationValue: () => {},
+            getTransportIsPlaying: () => false,
+            getTransportPlayheadPosition: () => 0,
+            getAllTracks: () => [],
+            resolveDeviceParameterRange: () => null,
+            resolveFermenterParameterRange: () => null,
+        });
+        midiLearnStore.set({
+            mappingsSchemaVersion: 1,
+            isLearning: false,
+            learningTarget: null,
+            mappings: [
+                {
+                    id: 'amount',
+                    channel: 0,
+                    cc: 20,
+                    targetType: 'deviceParam',
+                    deviceId: GLUTEN_ID,
+                    paramId: 'amount',
+                    minValue: 0,
+                    maxValue: 100,
+                },
+                {
+                    id: 'threshold',
+                    channel: 0,
+                    cc: 20,
+                    targetType: 'deviceParam',
+                    deviceId: GLUTEN_ID,
+                    paramId: 'threshold',
+                    minValue: -60,
+                    maxValue: 0,
+                },
+            ],
+        });
+        try {
+            handleMidiMessage(0, 20, 64, 0.5);
+            handleMidiMessage(0, 20, 127);
+            await waitFor(() => {
+                expect(values(GLUTEN_ID)).toEqual({ amount: 100, threshold: 0, ratio: 8 });
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 100, threshold: 0, ratio: 8 });
+            });
+            const thresholdWrites = engineWrites.filter(
+                (write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold'
+            );
+            expect(thresholdWrites.at(-1)?.value).toBe(0);
+            await act(() => undo());
+            expect(values(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+            expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+            await act(() => redo());
+            expect(values(GLUTEN_ID)).toEqual({ amount: 100, threshold: 0, ratio: 8 });
+            expect(rawValues(GLUTEN_ID)).toEqual({ amount: 100, threshold: 0, ratio: 8 });
+        } finally {
+            midiLearnStore.set(null);
+        }
+    });
+
+    it('discards a live MIDI gesture after a same-id project replacement', async () => {
+        installMidiDetuneMapping();
+        const previewKey = JSON.stringify([captureProjectRootIdentity(), 'track-1', synth.id, 'detune']);
+        try {
+            handleMidiMessage(0, 74, 32, 0.25);
+            expect(readDeviceParameterPreview(previewKey)?.value).toBe(25);
+            expect(rawValues()?.detune).toBe(5);
+            await activateProject();
+            engineWrites.length = 0;
+            await waitFor(() => expect(readDeviceParameterPreview(previewKey)).toBeUndefined());
+            expect(values().detune).toBe(5);
+            expect(rawValues()?.detune).toBe(5);
+            expect(depth()).toBe(0);
+            expect(writes()).toEqual([]);
+        } finally {
+            midiLearnStore.set(null);
+        }
+    });
+
+    it('accepts a matching MIDI control in the replacement project before the old idle timer', async () => {
+        installMidiDetuneMapping();
+        const mapping = midiLearnStore.value;
+        if (!mapping) throw new Error('Missing MIDI mapping');
+        vi.useFakeTimers();
+        try {
+            handleMidiMessage(0, 74, 32, 0.25);
+            expect(writes()).toEqual([25]);
+            expect(rawValues()?.detune).toBe(5);
+            await activateProject();
+            midiLearnStore.set(mapping);
+            expect(midiLearnStore.value?.mappings).toEqual(mapping.mappings);
+            engineWrites.length = 0;
+            handleMidiMessage(0, 74, 83, 0.65);
+            expect(writes()).toEqual([65]);
+            await vi.advanceTimersByTimeAsync(250);
+            vi.useRealTimers();
+            await expectCommitted('detune', 65, 1);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(5);
+            expect(depth()).toBe(0);
+        } finally {
+            vi.useRealTimers();
+            midiLearnStore.set(null);
+        }
+    });
+
+    it('accepts a replacement-project MIDI control while an old sealed gesture waits', async () => {
+        installMidiDetuneMapping();
+        const mapping = midiLearnStore.value;
+        if (!mapping) throw new Error('Missing MIDI mapping');
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        vi.useFakeTimers();
+        try {
+            await entered.promise;
+            handleMidiMessage(0, 74, 32, 0.25);
+            expect(writes()).toEqual([25]);
+            await vi.advanceTimersByTimeAsync(250);
+            await activateProject();
+            midiLearnStore.set(mapping);
+            engineWrites.length = 0;
+            handleMidiMessage(0, 74, 83, 0.65);
+            expect(writes()).toEqual([65]);
+            await vi.advanceTimersByTimeAsync(250);
+            release.resolve();
+            await snapshot;
+            vi.useRealTimers();
+            await expectCommitted('detune', 65, 1);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(5);
+            expect(depth()).toBe(0);
+        } finally {
+            release.resolve();
+            await snapshot;
+            vi.useRealTimers();
+            midiLearnStore.set(null);
+        }
+    });
+
+    it('records MIDI physical samples once without an idle or replay sample', async () => {
+        let beat = 1;
+        const recording = vi.spyOn(automationUseCases, 'recordAutomationValue');
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => beat });
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: [{ ...testTrack([structuredClone(synth)]), automationMode: 'write' }],
+        });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        settlePendingProjectWritesAndCaptureRevision();
+        installMidiDetuneMapping();
+        try {
+            handleMidiMessage(0, 74, 32, 0.25);
+            beat = 2;
+            handleMidiMessage(0, 74, 83, 0.65);
+            const samples = [
+                ['track-1', 'synth-1:detune', 25, 1, expect.any(Symbol)],
+                ['track-1', 'synth-1:detune', 65, 2, expect.any(Symbol)],
+            ];
+            expect(recording.mock.calls).toEqual(samples);
+            await expectCommitted('detune', 65, 1);
+            expect(recording.mock.calls).toEqual(samples);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(5);
+            await act(() => redo());
+            expect(rawValues()?.detune).toBe(65);
+            expect(recording.mock.calls).toEqual(samples);
+        } finally {
+            midiLearnStore.set(null);
+        }
     });
 
     it('previews every real Synth pointer sample without truth writes, then commits one undo entry', async () => {
