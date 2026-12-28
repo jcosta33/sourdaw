@@ -139,6 +139,7 @@ export function decodedBankToNativeSampleBank(bank: DecodedBank) {
         transitionType: transition.transitionType,
         dynamic: transition.dynamic,
         crossfadeOutMs: transition.crossfadeOutMs,
+        ...(transition.micId !== undefined ? { micId: transition.micId } : {}),
     }));
 
     return {
