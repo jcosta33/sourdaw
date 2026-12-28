@@ -1,6 +1,8 @@
 # PluginHost module — Agent Guidelines
 
-Third-party plugin hosting runtime: manages native plugin discovery (VST3, CLAP, AU), desktop IPC bridge, and Faust dynamic DSP JIT compiler.
+Third-party plugin hosting runtime: manages native plugin discovery (VST® 3, CLAP, AU), desktop IPC bridge, and Faust dynamic DSP JIT compiler.
+
+VST is a registered trademark of Steinberg Media Technologies GmbH.
 
 ## Domain Ownership
 
