@@ -17,6 +17,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     clearUndoHistory,
     executeAppAction,
+    pushUndoEntry,
     redo,
     registerProductionCommandHandlers,
     undo,
@@ -194,5 +195,60 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
 
         expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
         expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+    });
+
+    it('keeps the rack while a callback entry can restore the removed device, then prunes it after the callback is discarded', async () => {
+        const before = trackStore.value;
+        if (!before) {
+            throw new Error('Expected a hydrated track store');
+        }
+        const tracksBefore = before.tracks;
+        const tracksAfter = before.tracks.map((track) => (track.id === TRACK_ID ? { ...track, devices: [] } : track));
+        trackStore.set({ ...before, tracks: tracksAfter });
+        pushUndoEntry(
+            'Bounce Track',
+            () => {
+                const current = trackStore.value;
+                if (current) {
+                    trackStore.set({ ...current, tracks: tracksBefore });
+                }
+            },
+            () => {
+                const current = trackStore.value;
+                if (current) {
+                    trackStore.set({ ...current, tracks: tracksAfter });
+                }
+            }
+        );
+        await Promise.resolve();
+        flushAutomergeStorageWrites();
+
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks.flatMap((track) => track.devices.map((device) => device.id))).toContain(
+            DEVICE_ID
+        );
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await redo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks.flatMap((track) => track.devices)).toEqual([]);
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        clearUndoHistory();
+        await vi.waitFor(() => {
+            flushAutomergeStorageWrites();
+            expect(storedRackDeviceIds(document)).not.toContain(DEVICE_ID);
+        });
+
+        expect(readYeastRack(DEVICE_ID).processors).toEqual([]);
+        expect(hasGrooveAssignment()).toBe(false);
     });
 });

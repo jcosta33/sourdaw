@@ -7,6 +7,7 @@ type HistoryEntry = UndoHistoryStoreState['past'][number];
 
 const mocks = vi.hoisted(() => ({
     projectDeviceIds: [] as string[],
+    storedRackDeviceIds: [] as string[],
     arrangements: [] as Array<{
         id: string;
         tracks: { tracks: Array<{ devices: Array<{ id: string; type: string }> }> };
@@ -33,6 +34,7 @@ vi.mock('#/modules/Project/stores', () => ({
 }));
 vi.mock('../../stores/yeastStore', () => ({
     yeastDeviceIdsInProjectOrder: () => mocks.projectDeviceIds,
+    readAllYeastRackEntries: () => mocks.storedRackDeviceIds.map((deviceId) => ({ deviceId })),
 }));
 
 const { collectYeastDeviceIds } = await import('../collectYeastDeviceIds');
@@ -61,6 +63,7 @@ function restoreDeviceAction(deviceId: string, deviceType: string): AppAction {
 describe('readReachableYeastDeviceIds', () => {
     beforeEach(() => {
         mocks.projectDeviceIds = [];
+        mocks.storedRackDeviceIds = [];
         mocks.arrangements = [];
         mocks.history = { past: [], future: [] };
     });
@@ -135,12 +138,15 @@ describe('readReachableYeastDeviceIds', () => {
         expect(collectYeastDeviceIds([encoded, other]).sort()).toEqual(['codec-yeast']);
     });
 
-    it('ignores callback entries, whose closures cannot be read', () => {
+    it('keeps every stored rack reachable while a callback entry remains in undo or redo history', () => {
+        mocks.projectDeviceIds = ['live-yeast'];
+        mocks.storedRackDeviceIds = ['live-yeast', 'callback-restorable-yeast'];
         mocks.history = {
-            past: [
+            past: [],
+            future: [
                 {
-                    id: 'callback',
-                    label: 'callback',
+                    id: 'bounce',
+                    label: 'Bounce Track',
                     timestamp: 0,
                     source: 'manual',
                     kind: 'callback',
@@ -148,9 +154,12 @@ describe('readReachableYeastDeviceIds', () => {
                     redo: () => undefined,
                 },
             ],
-            future: [],
         };
 
-        expect(readReachableYeastDeviceIds().size).toBe(0);
+        expect([...readReachableYeastDeviceIds()].sort()).toEqual(['callback-restorable-yeast', 'live-yeast']);
+
+        mocks.history = { past: [], future: [] };
+
+        expect([...readReachableYeastDeviceIds()].sort()).toEqual(['live-yeast']);
     });
 });

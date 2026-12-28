@@ -1,7 +1,7 @@
 import { undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
 import { arrangementStore } from '#/modules/Project/stores';
 
-import { yeastDeviceIdsInProjectOrder } from '../stores/yeastStore';
+import { readAllYeastRackEntries, yeastDeviceIdsInProjectOrder } from '../stores/yeastStore';
 
 import { collectYeastDeviceIds, YEAST_DEVICE_TYPE } from './collectYeastDeviceIds';
 
@@ -44,13 +44,16 @@ function addTrackDeviceIds(tracks: readonly TrackLike[], ids: Set<string>): void
     }
 }
 
-function addHistoryDeviceIds(history: UndoHistoryStoreState | undefined, ids: Set<string>): void {
+/** Adds devices named by action entries and reports whether any callback entry remains to inspect. */
+function addHistoryDeviceIds(history: UndoHistoryStoreState | undefined, ids: Set<string>): boolean {
     if (!history) {
-        return;
+        return false;
     }
+    let hasCallbackEntry = false;
     for (const stack of [history.past, history.future]) {
         for (const entry of stack) {
             if (entry.kind !== 'action') {
+                hasCallbackEntry = true;
                 continue;
             }
             for (const deviceId of readActionEntryDeviceIds(entry)) {
@@ -58,6 +61,7 @@ function addHistoryDeviceIds(history: UndoHistoryStoreState | undefined, ids: Se
             }
         }
     }
+    return hasCallbackEntry;
 }
 
 /**
@@ -76,6 +80,12 @@ function addHistoryDeviceIds(history: UndoHistoryStoreState | undefined, ids: Se
  * the arrangement is switched away or the project is saved, so between those its tracks may still
  * name a device the musician already removed from the live project. The live tracks are that
  * arrangement's truth.
+ *
+ * A callback entry closes over what it restores and cannot be inspected, so while any callback
+ * entry remains in the stacks every currently stored rack is kept reachable. Bounce In Place is
+ * the production case: it empties a track's devices and files a history callback whose undo
+ * restores the captured tracks. Once a history change leaves no callback entry, the next sweep
+ * retires racks those callbacks could have restored.
  */
 export function readReachableYeastDeviceIds(): ReadonlySet<string> {
     const ids = new Set<string>();
@@ -91,6 +101,11 @@ export function readReachableYeastDeviceIds(): ReadonlySet<string> {
             addTrackDeviceIds(arrangement.tracks.tracks, ids);
         }
     }
-    addHistoryDeviceIds(undoHistoryStore.value, ids);
+    const hasCallbackEntry = addHistoryDeviceIds(undoHistoryStore.value, ids);
+    if (hasCallbackEntry) {
+        for (const entry of readAllYeastRackEntries()) {
+            ids.add(entry.deviceId);
+        }
+    }
     return ids;
 }
