@@ -40,6 +40,18 @@ function selectionMatchesTarget(
     return sameSelectedTakeIds(takeLaneSelection.selectedTakeIds(selection.lane), action.payload.selectedTakeIds);
 }
 
+function hasValidReplayTakeSets(
+    action: SelectTakeAction['payload'],
+    inverse: SelectTakeAction['payload'],
+    redo: SelectTakeAction['payload']
+): boolean {
+    return (
+        takeLaneSelection.hasValidReplayTakeSet(action) &&
+        takeLaneSelection.hasValidReplayTakeSet(inverse) &&
+        takeLaneSelection.hasValidReplayTakeSet(redo)
+    );
+}
+
 function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (
         !isSelectTakeAction(entry.action) ||
@@ -54,11 +66,7 @@ function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (action.takeId === null || inverse.expectedLaneId === undefined || redo.expectedLaneId === undefined) {
         return false;
     }
-    if (
-        !takeLaneSelection.hasValidReplayTakeSet(action) ||
-        !takeLaneSelection.hasValidReplayTakeSet(inverse) ||
-        !takeLaneSelection.hasValidReplayTakeSet(redo)
-    ) {
+    if (!hasValidReplayTakeSets(action, inverse, redo)) {
         return false;
     }
     const forwardIds = takeLaneSelection.targetSelectedTakeIds(action);
