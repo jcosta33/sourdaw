@@ -2,10 +2,12 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
+import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
+import { transportTimelineActionNames } from '../../transformers/llmActionStrategies/transportTimelineStrategy';
 import { PAYLOAD_VALIDATORS } from '../validateActionPayload';
 import { validateActions } from '../validateActions';
 
@@ -2179,5 +2181,19 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(admitsDrawClip({ ...valid, ripple: true })).toBe(false);
             expect(admitsDrawClip({ ...valid, extra: true })).toBe(false);
         });
+    });
+});
+
+describe('transport timeline payload validator ownership', () => {
+    it('publishes exactly the Transport strategy actions from the Transport owner', () => {
+        expect(Object.keys(transportTimelinePayloadValidators).sort()).toEqual(
+            [...transportTimelineActionNames].sort()
+        );
+
+        for (const actionType of transportTimelineActionNames) {
+            const validator = transportTimelinePayloadValidators[actionType];
+            expect(validator).toBeTypeOf('function');
+            expect(validator).toBe(PAYLOAD_VALIDATORS[actionType]);
+        }
     });
 });

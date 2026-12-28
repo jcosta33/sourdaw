@@ -6,6 +6,7 @@ import { duplicateTimeRange } from '../../useCases/timeOperations/duplicateTimeR
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
 import { findBeatRangeRefusal } from './findTimeOperationRefusal';
+import { isMaterializedTimeOperationPayload, materializeTimeOperationReplayPlan } from './timeOperationReplayPlan';
 import { isDuplicateTimeRangeSessionEntry } from './validateClipEditSessionEntries';
 import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
@@ -64,8 +65,18 @@ export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
     // A range the operation rejects writes nothing, so it returns silently before protection is judged.
     isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
     validateSessionEntry: isDuplicateTimeRangeSessionEntry,
+    materializeCommandArgumentsAt: 'admission',
+    materializeCommandArguments: materializeTimeOperationReplayPlan,
+    validateMaterializedCommandArguments: (payload) =>
+        isMaterializedTimeOperationPayload('duplicateTimeRange', payload),
     execute: (action) => {
-        const result = duplicateTimeRange(action.payload.startBeat, action.payload.endBeat);
+        const { startBeat, endBeat, replayPlan } = action.payload;
+        let result: ReturnType<typeof duplicateTimeRange>;
+        if (replayPlan === undefined) {
+            result = duplicateTimeRange(startBeat, endBeat);
+        } else {
+            result = duplicateTimeRange(startBeat, endBeat, replayPlan);
+        }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a

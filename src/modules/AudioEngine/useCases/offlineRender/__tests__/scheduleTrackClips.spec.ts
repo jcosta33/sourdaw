@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
-import { type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
+import { type ClipKneadState, type TakeLaneStoreState, type Track } from '#/modules/Arrangement/stores';
 import { modulationStore } from '#/modules/Automation/stores';
 import { setModulationDependencies } from '#/modules/Automation/useCases';
 import { type MidiStoreState } from '#/modules/MIDI/stores';
@@ -417,6 +417,11 @@ type RunScheduleInput = {
     scheduleFrame?: ScheduleCall;
     /** Stands in for the stored-controller projection: the clip's moves are whatever this returns. */
     projectControllers?: Parameters<typeof scheduleTrackClips>[0]['projections']['projectClipControllers'];
+    /** A Knead strip entry to deliver in the same track chain. */
+    kneadEntry?: DeviceNodeEntry;
+    /** Pitch edits stored on the scheduled clip. */
+    kneadState?: ClipKneadState;
+    warmupDelaySeconds?: number;
 };
 
 async function runSchedule({
@@ -447,6 +452,9 @@ async function runSchedule({
     regionEndSeconds = 60,
     scheduleFrame,
     projectControllers,
+    kneadEntry,
+    kneadState,
+    warmupDelaySeconds,
 }: RunScheduleInput = {}): Promise<PendingWorkletEvent[]> {
     const offlineCtx = makeOfflineCtx();
     const track = makeMidiTrack();
@@ -500,6 +508,9 @@ async function runSchedule({
     if (removeClips) {
         track.clips = [];
     }
+    if (kneadState) {
+        track.clips[0]!.kneadState = kneadState;
+    }
     if (loopLengthBeats !== undefined) {
         track.clips[0]!.loopEnabled = true;
         track.clips[0]!.loopLength = loopLengthBeats;
@@ -524,6 +535,9 @@ async function runSchedule({
         entry.deviceType = 'toaster';
     }
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>([[track.id, useLegacyScheduler ? [] : [entry]]]);
+    if (kneadEntry) {
+        deviceEntriesByTrack.get(track.id)!.push(kneadEntry);
+    }
     const pendingWorkletEvents: PendingWorkletEvent[] = [];
 
     const inputNode = {} as GainNode;
@@ -569,6 +583,7 @@ async function runSchedule({
         regionStartBeat,
         abortSignal,
         scheduleFrame,
+        warmupDelaySeconds,
     });
 
     return pendingWorkletEvents;
@@ -4994,5 +5009,76 @@ describe('scheduleTrackClips — built-in voice creation is deferred to just ahe
 
             expect(startsOf(voice(), at.start)).toEqual([0.2, 5, 30]);
         });
+    });
+});
+
+describe('scheduleTrackClips — Knead pitch edits reach the offline device', () => {
+    class FakeAudioWorkletNode {
+        readonly port = { postMessage: vi.fn() };
+    }
+
+    it('posts the clip edits and the scheduler-adjusted song clock to every Knead strip', async () => {
+        const previousWorkletNode = globalThis.AudioWorkletNode;
+        vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
+        const kneadNode = new FakeAudioWorkletNode();
+        const kneadEntry: DeviceNodeEntry = {
+            deviceId: 'knead-1',
+            deviceType: 'knead',
+            contributesAudio: true,
+            node: {
+                inputNode: kneadNode as unknown as AudioNode,
+                outputNode: {} as AudioNode,
+                nodes: [],
+            },
+            strategy: {} as DeviceNodeEntry['strategy'],
+        };
+        const kneadState: ClipKneadState = {
+            blobs: [
+                {
+                    id: 'blob-1',
+                    startTime: 0.5,
+                    endTime: 1.5,
+                    pitchCenterCents: 6600,
+                    originalPitchCenterCents: 6000,
+                    pitchCurveCents: [6000, 6600],
+                    voicedConfidence: 0.95,
+                },
+            ],
+            retuneSpeedMs: 25,
+            humanizePercent: 0,
+            formantPreserve: true,
+        };
+
+        try {
+            await runSchedule({
+                regionStartBeat: 2,
+                warmupDelaySeconds: 0.25,
+                kneadEntry,
+                kneadState,
+            });
+        } finally {
+            vi.stubGlobal('AudioWorkletNode', previousWorkletNode);
+        }
+
+        // Beat 2 at 120 BPM is 1 s of song time; the dynamics warm-up the
+        // clip schedule adds is the same 0.25 s the offline clock removes.
+        expect(kneadNode.port.postMessage.mock.calls).toEqual([
+            [
+                {
+                    type: 'update-state',
+                    clips: {
+                        'clip-1': {
+                            ...kneadState,
+                            startBeat: 0,
+                            endBeat: 4,
+                            startSeconds: 0,
+                            startSongSeconds: 0,
+                            endSongSeconds: 2,
+                        },
+                    },
+                },
+            ],
+            [{ type: 'offline-clock', offsetSeconds: 0.75 }],
+        ]);
     });
 });

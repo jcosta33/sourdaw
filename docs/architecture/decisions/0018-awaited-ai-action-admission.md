@@ -1,6 +1,8 @@
-# ADR 0018: Awaited AI action admission
+# Architecture ADR 0018: Awaited AI action admission
 
 **Status:** Accepted
+
+> Amendment 2026-12-28: The runtime's fire-and-forget action vocabulary was later reduced to four types: `exportProject`, `saveProject`, `newProject`, and `leaveCollabSession`. `importAudioFile` and `importMidiFile` are no longer runtime actions; the prompt parser's exact-phrase recognizer denies them. The six-type Context and Decision below record the original decision.
 
 ## Context
 

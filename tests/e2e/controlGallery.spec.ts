@@ -24,7 +24,7 @@ test('development control gallery shows source tokens and interactive shared con
     await expect(tokens).toHaveCount(EXPECTED_GALLERY_TOKENS.length);
 
     for (const category of ['Knob', 'Fader', 'Toggle', 'LED', 'Meter', 'Display']) {
-        await expect(page.getByRole('region', { name: category })).toBeVisible();
+        await expect(page.getByRole('region', { name: category, exact: true })).toBeVisible();
     }
 
     const toggle = page.getByRole('button', { name: 'Gallery bypass' });
