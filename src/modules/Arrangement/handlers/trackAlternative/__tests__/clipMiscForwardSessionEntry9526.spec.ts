@@ -231,10 +231,6 @@ describe('toggleClipGainEnvelope validateSessionEntry (#9526)', () => {
             expect(validate(entry)).toBe(false);
         }
     });
-
-    function mainForeignForward(): AppAction {
-        return { type: 'setAutomationLaneEnabled', payload: { laneId: 'lane-x', enabled: true } };
-    }
 });
 
 function createCompAction(overrides: Partial<PayloadOf<'createCompGroup'>> = {}): ActionOf<'createCompGroup'> {
