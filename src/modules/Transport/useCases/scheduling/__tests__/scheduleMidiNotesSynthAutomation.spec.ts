@@ -515,7 +515,11 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
             clipId: releaseOnly ? 'release-clip' : undefined,
             points: [{ beat: 0, value: 1000, curve: 'linear', tension: 0 }],
         });
-        setLanes(...(existing || releaseOnly ? [cutoffLane] : []));
+        if (existing || releaseOnly) {
+            setLanes(cutoffLane);
+        } else {
+            setLanes();
+        }
         setModulationDependencies({
             updateDeviceParam: () => {},
             getPluginParamRange: () => ({ min: 20, max: 20_000, defaultValue: 5000, automatable: true }),
