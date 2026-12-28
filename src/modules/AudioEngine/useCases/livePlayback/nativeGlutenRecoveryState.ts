@@ -1,7 +1,7 @@
-import type { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-
 import { type AudioGraphBackend, type AudioGraphDeviceParameterTarget } from '../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
+
+import type { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 export type Recovery = {
     leaf: AudioGraphDeviceParameterTarget;

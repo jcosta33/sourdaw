@@ -1,11 +1,12 @@
-import type { automationStore } from '#/modules/Automation/stores';
 import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import { automationCurveCoversNoSpan } from '#/utils/automationCurveCoversNoSpan';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 import { resolveLinkedLane } from '#/utils/automationLaneLink';
 
-import type { automationState } from './automationState';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
+
+import type { automationStore } from '#/modules/Automation/stores';
+import type { automationState } from './automationState';
 
 type SchedulerAutomationLane = NonNullable<typeof automationStore.value>['lanes'][number];
 
