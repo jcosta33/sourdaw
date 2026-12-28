@@ -3,6 +3,7 @@ import { createHandler } from '#/utils/createHandler';
 import { setMetronomeEnabled } from '../../useCases/transportControls/setMetronomeEnabled';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
+import { isSetMetronomeEnabledSessionEntry } from './isTransportSettingSessionEntry';
 import { projectMetronomeEnabledThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
 
 export const handleSetMetronomeEnabled = createHandler<'setMetronomeEnabled'>({
@@ -60,4 +61,5 @@ export const handleSetMetronomeEnabled = createHandler<'setMetronomeEnabled'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isSetMetronomeEnabledSessionEntry,
 });
