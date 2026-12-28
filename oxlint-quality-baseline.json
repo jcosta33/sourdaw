@@ -8789,11 +8789,6 @@
             "count": 1
         }
     },
-    "src/modules/Automation/useCases/modulation/offlineModulatorSchedule.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Automation/useCases/modulation/removeModulator.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

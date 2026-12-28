@@ -112,6 +112,11 @@ function wireStemToasterPadRoutes({
     }
 }
 
+function captureStemModulators(optsOrBeats: OfflineRenderOptions | number) {
+    const supplied = typeof optsOrBeats === 'object' ? optsOrBeats.modulators : undefined;
+    return structuredClone(supplied ?? modulationStore.value?.modulators ?? []);
+}
+
 export const exportStems: ExportStemsFn = async function exportStems(
     optsOrBeats: OfflineRenderOptions | number,
     maybeSampleRate?: number
@@ -139,11 +144,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             throw createExportError(`Invalid export duration: ${durationBeats} beats.`);
         }
 
-        const modulators = structuredClone(
-            (typeof optsOrBeats === 'object' ? optsOrBeats.modulators : undefined) ??
-                modulationStore.value?.modulators ??
-                []
-        );
+        const modulators = captureStemModulators(optsOrBeats);
         const { renderContext, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext({
             durationBeats,
             startBeat,

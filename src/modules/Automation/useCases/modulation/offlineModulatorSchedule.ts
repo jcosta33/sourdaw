@@ -91,7 +91,14 @@ export function buildOfflineModulatorPlans(input: {
     if (modulators.length === 0) {
         return [];
     }
-    const trackById = new Map(input.tracks.map((track) => [track.id, track]));
+    return projectOfflineModulatorPlans(input.tracks, modulators);
+}
+
+function projectOfflineModulatorPlans(
+    tracks: readonly PlanTargetTrack[],
+    modulators: readonly Modulator[]
+): OfflineModulatorParamPlan[] {
+    const trackById = new Map(tracks.map((track) => [track.id, track]));
     const plans: OfflineModulatorParamPlan[] = [];
 
     for (const modulator of modulators) {

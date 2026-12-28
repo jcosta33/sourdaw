@@ -230,6 +230,18 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
+function projectTrackModulators({
+    track,
+    allTracks,
+    captured,
+    modulators,
+}: Pick<ScheduleTrackClipsInput, 'track' | 'allTracks' | 'captured' | 'modulators'>) {
+    return buildOfflineModulatorPlans({
+        tracks: allTracks ?? [track],
+        modulators: captured?.modulators ?? modulators,
+    }).filter((plan) => plan.targetTrackId === track.id);
+}
+
 export async function scheduleTrackClips({
     captured,
     modulators,
@@ -374,10 +386,7 @@ export async function scheduleTrackClips({
     const trackReadsAutomation = track.automationMode !== 'off';
     let modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans> = [];
     if (includeAutomation) {
-        modulatorPlans = buildOfflineModulatorPlans({
-            tracks: allTracks ?? [track],
-            modulators: captured?.modulators ?? modulators,
-        }).filter((plan) => plan.targetTrackId === track.id);
+        modulatorPlans = projectTrackModulators({ track, allTracks, captured, modulators });
         // The modulator rack's mappings resolved once against the project's
         // tracks; this pass carries only the ones aimed at this track. Live
         // evaluates the same rack per tick (`applyModulationToEngine`) on top
