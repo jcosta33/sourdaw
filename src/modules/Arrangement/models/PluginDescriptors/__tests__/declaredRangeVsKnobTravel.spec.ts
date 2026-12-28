@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import * as ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -650,13 +651,57 @@ function readTranslationSwitch(source: string): Map<string, string> {
 }
 
 function readProofCeilingDispatch(text: string): string | null {
-    const branch = /if\s*\(edit\.key\s*===\s*'limCeiling'\)\s*\{/.exec(text);
-    if (!branch) {
+    const source = ts.createSourceFile('ProofPanel.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+    let handler: ts.ArrowFunction | undefined;
+    function findHandler(node: ts.Node): void {
+        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'handlePatchChange') {
+            if (node.initializer && ts.isArrowFunction(node.initializer)) {
+                handler = node.initializer;
+            }
+        }
+        ts.forEachChild(node, findHandler);
+    }
+    findHandler(source);
+    if (!handler || !ts.isBlock(handler.body)) {
         return null;
     }
-    const body = readBraced(text, branch.index + branch[0].length - 1);
-    const dispatch = /\b(\w+)\.change\s*\(deviceId,\s*edit\.value,/.exec(body);
-    return dispatch && !/\b(?:if|else|return)\b/.test(body) ? dispatch[1]! : null;
+    const settlement = handler.body.statements.find(
+        (statement) =>
+            ts.isExpressionStatement(statement) &&
+            ts.isCallExpression(statement.expression) &&
+            ts.isIdentifier(statement.expression.expression) &&
+            statement.expression.expression.text === 'afterCeilingSettlement'
+    );
+    if (!settlement || !ts.isExpressionStatement(settlement) || !ts.isCallExpression(settlement.expression)) {
+        return null;
+    }
+    const callback = settlement.expression.arguments[0];
+    if (!callback || !ts.isArrowFunction(callback) || !ts.isBlock(callback.body)) {
+        return null;
+    }
+    const branch = callback.body.statements.find(
+        (statement) =>
+            ts.isIfStatement(statement) && statement.expression.getText(source) === "edit.key === 'limCeiling'"
+    );
+    if (!branch || !ts.isIfStatement(branch) || !ts.isBlock(branch.thenStatement)) {
+        return null;
+    }
+    for (const statement of branch.thenStatement.statements) {
+        if (!ts.isExpressionStatement(statement) || !ts.isCallExpression(statement.expression)) {
+            continue;
+        }
+        const call = statement.expression;
+        if (
+            ts.isPropertyAccessExpression(call.expression) &&
+            ts.isIdentifier(call.expression.expression) &&
+            call.expression.name.text === 'change' &&
+            call.arguments[0]?.getText(source) === 'deviceId' &&
+            call.arguments[1]?.getText(source) === 'edit.value'
+        ) {
+            return call.expression.expression.text;
+        }
+    }
+    return null;
 }
 
 /** Follow the panel's ceiling dispatch to its owning action. */
@@ -693,14 +738,37 @@ function readProofCeilingTranslation(panel: string): { key: string; parameterId:
     return parameterId === null ? null : { key: 'limCeiling', parameterId };
 }
 
-it('rejects a ceiling dispatch guarded by the lookahead key', () => {
-    const panel = stripComments(
-        readFileSync(join(REPO_ROOT, 'src/modules/Proof/presentations/views/ProofPanel.tsx'), 'utf8')
-    );
-    const changed = panel.replace(
-        'proofLimiterCeiling.change(',
-        "if (edit.key === 'limLookahead') proofLimiterCeiling.change("
-    );
+const proofPanelText = () =>
+    stripComments(readFileSync(join(REPO_ROOT, 'src/modules/Proof/presentations/views/ProofPanel.tsx'), 'utf8'));
+
+it('reads the actual ceiling dispatch', () => {
+    expect(readProofCeilingDispatch(proofPanelText())).toBe('proofLimiterCeiling');
+});
+
+it.each([
+    [
+        'inner guard',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', "if (edit.key === 'limLookahead') proofLimiterCeiling.change("),
+    ],
+    [
+        'outer guard',
+        (text: string) =>
+            text
+                .replace(
+                    "if (edit.key === 'limCeiling') {",
+                    "if (edit.key === 'limLookahead') { if (edit.key === 'limCeiling') {"
+                )
+                .replace("} else if (edit.key === 'limLookahead')", "} } else if (edit.key === 'limLookahead')"),
+    ],
+    [
+        'disconnected helper',
+        (text: string) =>
+            text.replace('proofLimiterCeiling.change(', 'const disconnected = () => proofLimiterCeiling.change('),
+    ],
+])('rejects a ceiling dispatch behind a %s', (_name, mutate) => {
+    const panel = proofPanelText();
+    const changed = mutate(panel);
     expect(changed).not.toBe(panel);
     expect(readProofCeilingDispatch(changed)).toBeNull();
 });
