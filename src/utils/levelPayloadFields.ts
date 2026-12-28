@@ -6,9 +6,8 @@ import {
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
     type LevelLaw,
-} from '#/utils/audioLevelLaw';
-
-import { type RuntimeActionType } from '../models/RuntimeAction';
+} from './audioLevelLaw';
+import { isInRange, isOptionalOwn } from './payloadValidationPrimitives';
 
 export type LevelPayloadFields = {
     linearKey: string;
@@ -17,6 +16,9 @@ export type LevelPayloadFields = {
     absoluteKey: string;
     law: LevelLaw;
 };
+
+export type LevelPayloadActionType =
+    'setTrackGain' | 'setMasterGain' | 'setClipGain' | 'setMetronomeVolume' | 'setSend' | 'addSend';
 
 /**
  * The level fields of every action whose payload is range-checked against a level law. The validator
@@ -35,9 +37,7 @@ export const LEVEL_PAYLOAD_FIELDS = {
     },
     setSend: { linearKey: 'level', linearMax: 1, absoluteKey: 'levelDb', law: SEND_LEVEL_LAW },
     addSend: { linearKey: 'level', linearMax: 1, absoluteKey: 'levelDb', law: SEND_LEVEL_LAW },
-} as const satisfies Partial<Record<RuntimeActionType, LevelPayloadFields>>;
-
-export type LevelPayloadActionType = keyof typeof LEVEL_PAYLOAD_FIELDS;
+} as const satisfies Record<LevelPayloadActionType, LevelPayloadFields>;
 
 /**
  * The widest relative level change a single command may ask for.
@@ -54,4 +54,19 @@ export const MAX_LEVEL_DELTA_DB = 60;
  */
 export function statesLevelOnce(param: Record<string, unknown>, linearKey: string, absoluteKey: string): boolean {
     return [linearKey, absoluteKey, 'deltaDb'].filter((key) => Object.hasOwn(param, key)).length === 1;
+}
+
+export function isLevelDelta(value: unknown): value is number {
+    return isInRange(value, -MAX_LEVEL_DELTA_DB, MAX_LEVEL_DELTA_DB);
+}
+
+export function hasAdmissibleLevel(param: Record<string, unknown>, fields: LevelPayloadFields): boolean {
+    return (
+        statesLevelOnce(param, fields.linearKey, fields.absoluteKey) &&
+        isOptionalOwn(param, fields.linearKey, (value): value is number => isInRange(value, 0, fields.linearMax)) &&
+        isOptionalOwn(param, fields.absoluteKey, (value): value is number =>
+            isInRange(value, fields.law.floorDb, fields.law.ceilingDb)
+        ) &&
+        isOptionalOwn(param, 'deltaDb', isLevelDelta)
+    );
 }
