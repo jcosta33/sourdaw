@@ -30,6 +30,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
         AudioEngineToken: {},
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),

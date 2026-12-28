@@ -61,6 +61,27 @@ describe('tryNativeOfflineRender — the region end', () => {
         mocks.renderOfflineWithNativeEngine.mockResolvedValue({ outcome: 'declined', reason: 'not under test' });
     });
 
+    it('selects the backend against the captured rack rather than later mutations', async () => {
+        const rack = [
+            {
+                id: 'lfo',
+                name: 'Release',
+                trackId: 'track',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 2, sync: true, phase: 0, depth: 1 },
+                mappings: [{ targetTrackId: 'track', targetDeviceId: 'synth', targetParamId: 'release', amount: 1 }],
+                enabled: true,
+            },
+        ];
+        const input = captureOfflineRenderInput({ durationBeats: 2, modulators: rack }, { project });
+        const expected = structuredClone(rack);
+        rack[0]!.enabled = false;
+
+        await tryNativeOfflineRender(input, resolveOfflineMixPlan(input), {});
+
+        expect(mocks.selectOfflineRenderEngine).toHaveBeenCalledWith(expect.objectContaining({ modulators: expected }));
+    });
+
     it('hands the native render the region end, not the tail-inclusive duration', async () => {
         // A 1 s region (2 beats at 120 BPM) followed by a 2 s tail.
         const input = captureOfflineRenderInput({ durationBeats: 2, tailSeconds: 2, sampleRate: 48_000 }, { project });

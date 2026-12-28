@@ -226,11 +226,11 @@ export function composeWebAudioEngine(
         deviceReadinessDiagnostics,
     });
 
-    function stopAllScheduled(): void {
+    function stopAllScheduled(editCutoff?: number): void {
         if (isFallback()) {
             return;
         }
-        scheduledSources.stopAll();
+        scheduledSources.stopAll(editCutoff);
         devices.releaseHeldNotes();
     }
 

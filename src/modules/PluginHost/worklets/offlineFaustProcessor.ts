@@ -1,6 +1,7 @@
-import { type FaustPolyDspGenerator } from '@grame/faustwasm';
+import { type FaustMonoDspGenerator, type FaustPolyDspGenerator } from '@grame/faustwasm';
 
 import {
+    OFFLINE_FAUST_MONO_RUNTIME,
     OFFLINE_FAUST_REGISTRAR,
     OFFLINE_FAUST_REGISTER,
     OFFLINE_FAUST_RUNTIME,
@@ -11,6 +12,7 @@ import { advanceWorkletFrameClock, createWorkletFrameClock } from '#/infra/audio
 
 // Faust's worklet runs 128-frame blocks.
 const FAUST_BLOCK_FRAMES = 128;
+const MONO_FALLBACK_INPUT_CHANNELS = 2;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -53,10 +55,30 @@ function readFactory(value: unknown): RegisterOfflineFaust['voiceFactory'] {
     return { json: value.json, module: value.module };
 }
 
+function readMonoInputChannels(json: string): number {
+    const meta: unknown = JSON.parse(json);
+    if (!isRecord(meta) || typeof meta.inputs !== 'number') {
+        return MONO_FALLBACK_INPUT_CHANNELS;
+    }
+    if (!Number.isSafeInteger(meta.inputs) || meta.inputs <= 0) {
+        return MONO_FALLBACK_INPUT_CHANNELS;
+    }
+    return meta.inputs;
+}
+
+function hasRenderableInput(inputs: Float32Array[][]): boolean {
+    const first = inputs[0];
+    if (!first || first.length === 0) {
+        return false;
+    }
+    return first[0]?.length === FAUST_BLOCK_FRAMES;
+}
+
 type ProcessorConstructor = Parameters<typeof registerProcessor>[1];
 type FaustWorkletScope = typeof globalThis & {
     [OFFLINE_FAUST_REGISTER]: (name: string) => void;
     [OFFLINE_FAUST_RUNTIME]?: typeof FaustPolyDspGenerator;
+    [OFFLINE_FAUST_MONO_RUNTIME]?: typeof FaustMonoDspGenerator;
 };
 const scope = globalThis as FaustWorkletScope;
 const preparedProcessors = new Map<string, ProcessorConstructor>();
@@ -142,15 +164,76 @@ async function prepareOfflineFaust(data: Record<string, unknown>): Promise<void>
     preparedProcessors.set(processorName, OfflineFaustProcessor);
 }
 
+async function prepareOfflineFaustMono(data: Record<string, unknown>): Promise<void> {
+    const { processorName, dspName } = data;
+    if (typeof processorName !== 'string' || typeof dspName !== 'string') {
+        throw new TypeError('Invalid Faust offline mono processor registration');
+    }
+    const loadedFactory = readFactory(data.factory);
+    const Generator = scope[OFFLINE_FAUST_MONO_RUNTIME];
+    if (!Generator) {
+        throw new Error('Faust offline mono worklet runtime is missing');
+    }
+    const channelCount = readMonoInputChannels(loadedFactory.json);
+    const VendorMonoProcessor = await new Generator().createAudioWorkletProcessor(
+        dspName,
+        loadedFactory,
+        `${processorName}-base`
+    );
+    class OfflineFaustMonoProcessor extends VendorMonoProcessor {
+        // Preallocated once per instance so tail quanta never allocate on the audio thread.
+        private readonly silentInputs: Float32Array[][];
+
+        constructor(...args: unknown[]) {
+            super(args[0] as AudioWorkletNodeOptions);
+            const channels: Float32Array[] = [];
+            for (let channel = 0; channel < channelCount; channel += 1) {
+                channels.push(new Float32Array(FAUST_BLOCK_FRAMES));
+            }
+            this.silentInputs = [channels];
+        }
+
+        process(
+            inputs: Float32Array[][],
+            outputs: Float32Array[][],
+            parameters: Record<string, Float32Array>
+        ): boolean {
+            // Vendor compute() skips DSP compute and leaves outputs zeroed on an empty input bus.
+            // Feeding preallocated silence keeps reverb tails advancing until the tail window ends.
+            if (!hasRenderableInput(inputs)) {
+                return super.process(this.silentInputs, outputs, parameters);
+            }
+            return super.process(inputs, outputs, parameters);
+        }
+    }
+    preparedProcessors.set(processorName, OfflineFaustMonoProcessor);
+}
+
+type OfflineFaustPreparation = (data: Record<string, unknown>) => Promise<void>;
+
+function selectPreparation(data: Record<string, unknown>): OfflineFaustPreparation | null {
+    if (data.type === 'register-offline-faust') {
+        return prepareOfflineFaust;
+    }
+    if (data.type === 'register-offline-faust-mono') {
+        return prepareOfflineFaustMono;
+    }
+    return null;
+}
+
 class OfflineFaustRegistrar extends AudioWorkletProcessor {
     constructor() {
         super();
         this.port.onmessage = ({ data }: MessageEvent<unknown>) => {
-            if (!isRecord(data) || data.type !== 'register-offline-faust') {
+            if (!isRecord(data)) {
+                return;
+            }
+            const prepare = selectPreparation(data);
+            if (!prepare) {
                 return;
             }
             this.port.onmessage = null;
-            void prepareOfflineFaust(data).then(
+            void prepare(data).then(
                 () => this.port.postMessage({ type: 'ready' }),
                 (error: unknown) => this.port.postMessage({ type: 'error', message: String(error) })
             );

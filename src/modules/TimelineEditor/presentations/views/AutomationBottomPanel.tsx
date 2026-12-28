@@ -14,7 +14,7 @@ import { BeatRulerBar, TimelineChromeSurface } from '#/modules/Arrangement/prese
 import { trackStore, timelineViewStore } from '#/modules/Arrangement/stores';
 import { scrollTimelineViewportHorizontallyFromWheel, setAutomationMode } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationLaneCeiling, toggleLaneCollapsed, removeAutomationLane } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -24,6 +24,7 @@ import { type EditingTool } from '../../models/EditingTool';
 import { type Track } from '../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams, LANE_HEIGHT } from '../helpers/automationViewHelpers';
+import { removeAutomationLaneWithUndo } from '../helpers/removeAutomationLaneWithUndo';
 
 import { ARRANGE_FRAME_PADDING } from './arrangementLayout';
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationView/AutomationControls';
@@ -200,7 +201,7 @@ export const AutomationBottomPanel = (): ReactElement => {
     };
 
     const handleRemoveLane = (laneId: string) => {
-        removeAutomationLane(laneId);
+        removeAutomationLaneWithUndo(laneId);
     };
 
     if (!selectedTrack) {
