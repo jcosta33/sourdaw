@@ -1,6 +1,7 @@
 import { isYeastProcessorActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import {
+    isSameYeastCommandSnapshot,
     isYeastCommandScalarValue,
     readYeastCommandGrounding,
     readYeastDeviceControls,
@@ -329,6 +330,27 @@ function isHumanizerScalarPairEffective(pair: YeastPair): boolean {
     return isYeastCommandScalarValue(snapshot.type, paramId, value, snapshot.params);
 }
 
+function matchesYeastPayload(pair: YeastPair): boolean {
+    const { payload, approvedPayload, argumentsValue } = pair;
+    const serializedPayload = canonicalSerializedJson(payload);
+    if (
+        !isJsonValue(argumentsValue) ||
+        !hasDenseJsonArrays(argumentsValue) ||
+        serializedPayload !== canonicalSerializedJson(approvedPayload) ||
+        serializedPayload !== canonicalSerializedJson(argumentsValue)
+    ) {
+        return false;
+    }
+    if (
+        pair.action.type === 'removeYeastProcessor' &&
+        (!isSameYeastCommandSnapshot(payload.expectedProcessor, approvedPayload.expectedProcessor) ||
+            !isSameYeastCommandSnapshot(payload.expectedProcessor, argumentsValue.expectedProcessor))
+    ) {
+        return false;
+    }
+    return true;
+}
+
 function readYeastPairFailure(
     action: ConfirmedAction | undefined,
     approvedAction: ConfirmedAction | undefined,
@@ -341,14 +363,7 @@ function readYeastPairFailure(
     if (pair.action.type === 'setYeastProcessorParam' && (!matchesScalarValue(pair) || !matchesScalarGuard(pair))) {
         return 'The executable Yeast command does not match the approved target.';
     }
-    const { payload, approvedPayload, argumentsValue } = pair;
-    const serializedPayload = canonicalSerializedJson(payload);
-    if (
-        !isJsonValue(argumentsValue) ||
-        !hasDenseJsonArrays(argumentsValue) ||
-        serializedPayload !== canonicalSerializedJson(approvedPayload) ||
-        serializedPayload !== canonicalSerializedJson(argumentsValue)
-    ) {
+    if (!matchesYeastPayload(pair)) {
         return 'The executable Yeast command does not match the approved target.';
     }
     const owner = readYeastDeviceControls(pair.deviceId);

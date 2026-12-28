@@ -641,7 +641,8 @@ describe('beginConfirmedCommandExecution', () => {
                 deviceId: 'device-on-other',
                 processorId: 'duplicate',
                 bypassed: true,
-                expectedBypassed: undefined,
+                expectedBypassed: false,
+                optionalSentinel: undefined,
                 extra: { toJSON: () => ({ z: 1, a: 2 }) },
             };
             const action = {
@@ -658,6 +659,7 @@ describe('beginConfirmedCommandExecution', () => {
                             arguments: {
                                 extra: { a: 2, z: 1 },
                                 bypassed: true,
+                                expectedBypassed: false,
                                 processorId: 'duplicate',
                                 deviceId: 'device-on-other',
                             },
@@ -687,7 +689,13 @@ describe('beginConfirmedCommandExecution', () => {
             ['sparse', Array(1)],
         ])('rejects fabricated %s command arguments before reserving work', async (_kind, extra) => {
             mocks.allowYeastBypass = true;
-            const payload = { deviceId: 'device-on-other', processorId: 'duplicate', bypassed: true, extra: [null] };
+            const payload = {
+                deviceId: 'device-on-other',
+                processorId: 'duplicate',
+                bypassed: true,
+                expectedBypassed: false,
+                extra: [null],
+            };
             const action = {
                 type: 'setYeastProcessorBypass',
                 payload,

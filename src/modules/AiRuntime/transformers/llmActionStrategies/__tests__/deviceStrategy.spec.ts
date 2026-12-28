@@ -75,7 +75,11 @@ describe('deviceStrategy', () => {
                 },
             },
         ] satisfies NonNullable<Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks']>;
-        const run = (name: string, args: Record<string, unknown>, racks = yeastRacks) =>
+        const run = (
+            name: string,
+            args: Record<string, unknown>,
+            racks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'] = yeastRacks
+        ) =>
             bridgeDeviceToolCall({
                 call: { name, arguments: args },
                 context,

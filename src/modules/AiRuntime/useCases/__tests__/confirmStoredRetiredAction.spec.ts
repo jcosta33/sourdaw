@@ -38,6 +38,7 @@ import { querySemanticProject, readYeastCommandGrounding, readYeastDeviceControl
 import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -1790,6 +1791,176 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
         expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
     });
+
+    it.each([
+        { writes: [], expectedSigma: 5, expectedVelocity: 8 },
+        { writes: [['preset', 1]], expectedSigma: 10, expectedVelocity: 10 },
+        {
+            writes: [
+                ['preset', 1],
+                ['timing_sigma_ms', 7],
+            ],
+            expectedSigma: 7,
+            expectedVelocity: 10,
+        },
+        {
+            writes: [
+                ['timing_sigma_ms', 7],
+                ['preset', 1],
+            ],
+            expectedSigma: 10,
+            expectedVelocity: 10,
+        },
+        { writes: [['vel_sigma', 4]], expectedSigma: 5, expectedVelocity: 4 },
+    ] as const)(
+        'reports effective Humanizer values from the actual nonselected rack: $writes',
+        async ({ writes, expectedSigma, expectedVelocity }) => {
+            projectStore.set(structuredClone(defaultProjectStoreState));
+            await seedRealYeastPair('humanizer');
+            for (const [paramId, value] of writes) {
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId, value },
+                });
+            }
+            flushAutomergeStorageWrites();
+            const result = querySemanticProject({
+                type: 'object',
+                filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                page: { limit: 1 },
+            });
+            const rawParams = result.items[0]?.parameters;
+            if (!Array.isArray(rawParams)) {
+                throw new TypeError('Expected scalar controls');
+            }
+            const params: unknown[] = rawParams;
+            const sigma = params.find(
+                (parameter): parameter is Record<string, unknown> =>
+                    isRecord(parameter) && parameter.id === 'timing_sigma_ms'
+            );
+            const velocity = params.find(
+                (parameter): parameter is Record<string, unknown> => isRecord(parameter) && parameter.id === 'vel_sigma'
+            );
+            expect(sigma?.value).toBe(expectedSigma);
+            expect(velocity?.value).toBe(expectedVelocity);
+            const rawSigma = writes.find(([id]) => id === 'timing_sigma_ms')?.[1];
+            const ownerSigma = readYeastDeviceControls('device-b')?.processors[0]?.parameters.find(
+                (parameter) => parameter.id === 'timing_sigma_ms'
+            );
+            expect(ownerSigma?.value).toBe(rawSigma ?? 5);
+            expect(ownerSigma?.valuePresent).toBe(rawSigma !== undefined);
+            expect(sigma?.valuePresent).toBe(rawSigma !== undefined);
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+        }
+    );
+
+    it('refuses a fresh confirmed removal whose approved and serialized Humanizer orders differ', async () => {
+        await seedRealYeastPair('humanizer');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 3 },
+        });
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const snapshot = beforeB?.processors[0]?.snapshot;
+        if (!snapshot) {
+            throw new Error('Expected processor');
+        }
+        const liveAction = {
+            type: 'removeYeastProcessor',
+            payload: { deviceId: 'device-b', processorId: 'same-id', expectedIndex: 0, expectedProcessor: snapshot },
+        } as const;
+        const approvedAction = {
+            ...liveAction,
+            payload: {
+                ...liveAction.payload,
+                expectedProcessor: { ...snapshot, params: { preset: 1, timing_sigma_ms: 3 } },
+            },
+        };
+        setupCompiledProposal({
+            id: 'humanizer-order-confirm',
+            declaredActions: [approvedAction],
+            batchActions: [liveAction],
+            compileWithOwner: true,
+        });
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        try {
+            const result = await confirmPendingChatActions({ confirmationId: 'humanizer-order-confirm' });
+            expect(result.status).toBe('failed');
+            expect(reserve).not.toHaveBeenCalled();
+            expect(claim).not.toHaveBeenCalled();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value?.past).toHaveLength(0);
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
+        }
+    });
+
+    it.each([false, true])(
+        'confirms matching Humanizer removal with equivalent independent key order: %s',
+        async (reordered) => {
+            await seedRealYeastPair('humanizer');
+            for (const [paramId, value] of [
+                ['preset', 1],
+                ['timing_sigma_ms', 3],
+                ['vel_sigma', 4],
+            ] as const) {
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId, value },
+                });
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const snapshot = beforeB?.processors[0]?.snapshot;
+            if (!snapshot) {
+                throw new Error('Expected Humanizer');
+            }
+            const live = {
+                type: 'removeYeastProcessor',
+                payload: {
+                    deviceId: 'device-b',
+                    processorId: 'same-id',
+                    expectedIndex: 0,
+                    expectedProcessor: snapshot,
+                },
+            } as const;
+            let approved = live;
+            if (reordered) {
+                approved = {
+                    ...live,
+                    payload: {
+                        ...live.payload,
+                        expectedProcessor: { ...snapshot, params: { preset: 1, vel_sigma: 4, timing_sigma_ms: 3 } },
+                    },
+                };
+            }
+            const id = `humanizer-order-match-${reordered}`;
+            setupCompiledProposal({ id, declaredActions: [approved], batchActions: [live], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect((await undo()).headConsumed).toBe(true);
+            const restored = readYeastCommandGrounding('device-b');
+            expect(restored).toEqual(beforeB);
+            expect(Object.entries(restored?.processors[0]?.snapshot.params ?? {})).toEqual(
+                Object.entries(snapshot.params ?? {})
+            );
+            await redo();
+            expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        }
+    );
 
     it('refuses a stored shadowed Humanizer scalar before reservations or writes', async () => {
         await seedRealYeastPair('humanizer');

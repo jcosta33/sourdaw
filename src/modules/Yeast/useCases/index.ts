@@ -26,3 +26,5 @@ export { readYeastDeviceGrounding } from './readYeastDeviceGrounding';
 export { parseYeastArpPattern } from './parseYeastArpPattern';
 
 export { isYeastScalarControlValue } from './isYeastScalarControlValue';
+
+export { isSameYeastProcessorSnapshot } from '../models/YeastProcessorSnapshotComparison';

@@ -98,3 +98,5 @@ export { readYeastDeviceControls } from './readYeastDeviceControls';
 export { readYeastCommandGrounding } from './readYeastCommandGrounding';
 export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
 export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
+
+export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';

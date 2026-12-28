@@ -2862,7 +2862,7 @@ describe('retired range tools', () => {
         ]);
     });
 
-    it('are present in the provider tool schemas', () => {
+    it('are absent from the provider tool schemas', () => {
         const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
 
         expect(names).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));
@@ -2879,7 +2879,7 @@ describe('retired range tools', () => {
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are present in the grounding vocabulary', () => {
+    it('are absent from the grounding vocabulary', () => {
         const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
 
         expect(actionTypes).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));

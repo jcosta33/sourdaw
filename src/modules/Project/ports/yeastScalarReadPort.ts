@@ -6,6 +6,7 @@ type ScalarControl = {
     kind: 'choice' | 'knob';
     defaultValue: number;
     value: number;
+    effectiveValue?: number;
     valuePresent: boolean;
     min?: number;
     max?: number;

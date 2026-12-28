@@ -51,7 +51,10 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
                     name: processor.name,
                     bypassed: processor.bypassed,
                     rackIndex: index,
-                    parameters: processor.parameters,
+                    parameters: processor.parameters.map(({ effectiveValue, ...control }) => ({
+                        ...control,
+                        value: effectiveValue ?? control.value,
+                    })),
                     signature: '',
                     tags: [],
                     roles: [],

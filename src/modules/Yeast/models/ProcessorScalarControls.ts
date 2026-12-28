@@ -1,3 +1,4 @@
+import { resolveHumanizerPreset } from './HumanizerParameters';
 import { PROCESSOR_PARAM_DEFAULTS, type ProcessorType } from './ProcessorCatalog';
 
 type CommonControl = { id: string; label: string; defaultValue: number };
@@ -237,7 +238,7 @@ export function isProcessorScalarWriteEffective(
         return true;
     }
     const preset = params.preset;
-    if (preset === undefined || !Number.isFinite(preset) || Math.round(preset) < 0 || Math.round(preset) > 4) {
+    if (preset === undefined || !resolveHumanizerPreset(preset)) {
         return true;
     }
     const controlIndex = keys.indexOf(id);
