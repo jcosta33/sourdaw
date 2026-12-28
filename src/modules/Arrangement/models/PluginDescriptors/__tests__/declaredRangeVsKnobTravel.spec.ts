@@ -696,15 +696,16 @@ function readKnobsFromFile(file: string): {
 } {
     const source = stripComments(readFileSync(file, 'utf8'));
     const references = readImportedReferences(file);
-    const grandBouleBindings = file.endsWith('/GrandBoule/presentations/views/GrandBoulePanelSections.tsx')
-        ? readGrandBouleRadiationBindings({
-              sections: source,
-              panel: readFileSync(
-                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBoulePanel.tsx'),
-                  'utf8'
-              ),
-          })
-        : new Map<number, string>();
+    let grandBouleBindings: ReadonlyMap<number, string> = new Map();
+    if (file.endsWith('/GrandBoule/presentations/views/GrandBoulePanelSections.tsx')) {
+        grandBouleBindings = readGrandBouleRadiationBindings({
+            sections: source,
+            panel: readFileSync(
+                join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBoulePanel.tsx'),
+                'utf8'
+            ),
+        });
+    }
     const bound: KnobTravel[] = [];
     let unbound = 0;
     const tagStart = /<([A-Z]\w*)/g;

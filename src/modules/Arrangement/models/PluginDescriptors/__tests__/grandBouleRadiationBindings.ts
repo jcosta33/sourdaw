@@ -17,10 +17,11 @@ function nodes<T extends ts.Node>(root: ts.Node, isMatch: (node: ts.Node) => nod
 }
 
 function exportedComponent(source: ts.SourceFile, name: string): ts.ArrowFunction | null {
-    const declarations = source.statements
-        .filter(ts.isVariableStatement)
-        .flatMap((statement) => [...statement.declarationList.declarations])
-        .filter((declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name);
+    const variableStatements = source.statements.filter(ts.isVariableStatement);
+    const variables = variableStatements.flatMap((statement) => [...statement.declarationList.declarations]);
+    const declarations = variables.filter(
+        (declaration) => ts.isIdentifier(declaration.name) && declaration.name.text === name
+    );
     const initializer = declarations[0]?.initializer;
     return declarations.length === 1 && initializer && ts.isArrowFunction(initializer) ? initializer : null;
 }
