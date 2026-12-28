@@ -10,14 +10,16 @@ import {
 } from '#/utils/bacteriaParameterReplay';
 
 import { BACTERIA_DESCRIPTOR } from '../models/PluginDescriptors/BacteriaDescriptor';
+import { CRUST_DESCRIPTOR } from '../models/PluginDescriptors/CrustDescriptor';
 import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
 import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
+import { PROOF_DESCRIPTOR } from '../models/PluginDescriptors/ProofDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
 
 const WEB_AUDIO_CONTROL_IDS = new Map(
-    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR, BACTERIA_DESCRIPTOR].map(
+    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR, BACTERIA_DESCRIPTOR, CRUST_DESCRIPTOR, PROOF_DESCRIPTOR].map(
         (descriptor) =>
             [
                 descriptor.id,
