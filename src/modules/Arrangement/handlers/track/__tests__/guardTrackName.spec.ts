@@ -16,7 +16,6 @@ import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } f
 import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
 import { createTrack } from '../../../useCases/createTrack';
-
 import { captureTrackNameGuard } from '../guardTrackName';
 
 const TRACK_ID = 'track-a';
