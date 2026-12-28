@@ -11,8 +11,6 @@ import { isRecord } from '#/utils/structuralEquality';
 import { installMultiDatabaseIndexedDb, releaseHeldIndexedDbWrites } from './multiDatabaseIndexedDb';
 import { awaitBeforeSettlement, createIsolatedCaseRunner, type CaseScope } from './saveIntegrationCaseScope';
 
-import type { ProjectData } from '../../../../models/ProjectData';
-
 const CREATED_AT = 1_700_000_000_000;
 const CASE_TIMEOUT_MS = 30_000;
 const MODULE_LOAD_TIMEOUT_MS = 180_000;
@@ -586,7 +584,16 @@ function trackNames(json: unknown): string[] {
     if (typeof json !== 'string') {
         throw new TypeError('expected a saved project snapshot');
     }
-    return (JSON.parse(json) as ProjectData).arrangement.tracks.map((track) => track.name);
+    const snapshot: unknown = JSON.parse(json);
+    if (!isRecord(snapshot) || !isRecord(snapshot.arrangement) || !Array.isArray(snapshot.arrangement.tracks)) {
+        throw new TypeError('expected saved arrangement tracks');
+    }
+    return snapshot.arrangement.tracks.map((track: unknown) => {
+        if (!isRecord(track) || typeof track.name !== 'string') {
+            throw new TypeError('expected a saved track name');
+        }
+        return track.name;
+    });
 }
 
 /** The track names of each named-project snapshot written, oldest first. */
@@ -648,6 +655,44 @@ describe('saveProject snapshot continuation', () => {
             vi.unstubAllGlobals();
         }
     }, CASE_TIMEOUT_MS);
+
+    it(
+        'keeps the saved revision when the clean flag is published',
+        () =>
+            runIsolatedCase(async (scope) => {
+                const indexedDb = installMultiDatabaseIndexedDb();
+                const opened = await openProjectWithCachedStereoClip(scope);
+                const { captureProjectRevision, getCrdtDoc } = await import('#/modules/CrdtDocument/useCases');
+                const { flushAutomergeStorageWrites } = await import('#/infra/store/storage/createAutomergeStorage');
+
+                expect(await opened.project.saveProject()).toBe(true);
+                expect(opened.projectStore.value?.dirty).toBe(false);
+                const saved = indexedDb.get(
+                    'sourdaw-projects',
+                    'projects',
+                    opened.project.getProjectSnapshotKey(CREATED_AT)
+                );
+                expect(typeof saved).toBe('string');
+                if (typeof saved !== 'string') {
+                    throw new TypeError('expected a saved project snapshot');
+                }
+                const snapshot: unknown = JSON.parse(saved);
+                if (!isRecord(snapshot) || !isRecord(snapshot.meta) || typeof snapshot.meta.name !== 'string') {
+                    throw new TypeError('expected saved project metadata');
+                }
+                expect(snapshot.meta.name).toBe('Continuation');
+                const revision = captureProjectRevision();
+                const meta = structuredClone(getCrdtDoc('root')?.projectMeta);
+                flushAutomergeStorageWrites();
+                expect(getCrdtDoc('root')?.projectMeta).toEqual(meta);
+                expect(captureProjectRevision()).toBe(revision);
+                opened.project.renameProject('Later edit');
+                flushAutomergeStorageWrites();
+                expect(opened.projectStore.value?.dirty).toBe(true);
+                expect(captureProjectRevision()).not.toBe(revision);
+            }),
+        CASE_TIMEOUT_MS
+    );
 
     it(
         'saves when an autosave starts while the requested save waits in its preflight (#5984)',
