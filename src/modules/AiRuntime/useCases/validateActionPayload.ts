@@ -54,6 +54,8 @@ import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { type transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
+import { isYeastProcessorType, isYeastSavedProcessor } from './validateYeastProcessorSnapshot';
+
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
     Extract2<RuntimeAction, ActionType> extends { payload: infer P } ? P : undefined;
@@ -165,24 +167,6 @@ function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
     return new Set(value).size === value.length;
 }
 
-const YEAST_PROCESSOR_TYPES = new Set([
-    'arpeggiator',
-    'chord',
-    'chordMemory',
-    'scale',
-    'harmonizer',
-    'repeater',
-    'velocity',
-    'humanizer',
-    'filter',
-    'transposer',
-    'groove',
-    'ccGenerator',
-    'euclidean',
-    'markov',
-    'mutation',
-]);
-
 const YEAST_STEP_TYPES = new Set(['note', 'rest', 'tie', 'chord', 'random']);
 const YEAST_NOTE_SELECTOR_TYPES = new Set(['next', 'previous', 'index', 'random', 'lowest', 'highest']);
 
@@ -226,23 +210,6 @@ function isYeastArpStep(value: unknown): boolean {
         isInRange(value.probability, 0, 1) &&
         isInRange(value.ratchet, 1, 4) &&
         Number.isInteger(value.ratchet)
-    );
-}
-
-function isYeastSavedParameters(value: unknown): boolean {
-    return isObj(value) && Reflect.ownKeys(value).every((key) => typeof key === 'string' && isNumber(value[key]));
-}
-
-function isYeastSavedProcessor(value: unknown): boolean {
-    return (
-        isObj(value) &&
-        hasOnlyKeys(value, ['id', 'type', 'name', 'bypassed', 'params']) &&
-        isNonEmptyString(value.id) &&
-        isString(value.type) &&
-        YEAST_PROCESSOR_TYPES.has(value.type) &&
-        isString(value.name) &&
-        typeof value.bypassed === 'boolean' &&
-        (value.params === undefined || isYeastSavedParameters(value.params))
     );
 }
 
@@ -864,8 +831,7 @@ const remainingValidators = {
         (hasExactKeys(param, ['processorId', 'type', 'name']) ||
             (hasExactKeys(param, ['deviceId', 'processorId', 'type', 'name']) && isNonEmptyString(param.deviceId))) &&
         isNonEmptyString(param.processorId) &&
-        isString(param.type) &&
-        YEAST_PROCESSOR_TYPES.has(param.type) &&
+        isYeastProcessorType(param.type) &&
         isNonEmptyString(param.name),
     removeYeastProcessor: (param): param is PayloadOf<'removeYeastProcessor'> =>
         isObj(param) &&
