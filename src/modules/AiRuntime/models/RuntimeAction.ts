@@ -98,6 +98,8 @@ export const RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     addChordEvent: ['beat', 'root', 'quality', 'duration'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
+    deleteTime: ['startBeat', 'endBeat'],
+    duplicateTimeRange: ['startBeat', 'endBeat'],
 } as const satisfies Partial<Record<RuntimeActionType, readonly string[]>>;
 
 export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
@@ -159,6 +161,8 @@ export const RUNTIME_ACTION_OVERRIDE_REQUIRED_PAYLOAD_KEYS = {
     joinCollabSession: ['inviteString', 'peerName'],
     addChordEvent: ['beat', 'root', 'quality'],
     addAdjustmentRegion: ['layerId', 'startBeat', 'endBeat', 'blend', 'fadeInBeats', 'fadeOutBeats'],
+    deleteTime: ['startBeat', 'endBeat'],
+    duplicateTimeRange: ['startBeat', 'endBeat'],
 } as const satisfies {
     [
         ActionType in keyof typeof RUNTIME_ACTION_OVERRIDE_PAYLOAD_KEYS
