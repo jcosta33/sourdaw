@@ -311,13 +311,13 @@ async function requestClaimStateAdvisory(
             signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
         });
     } catch (error) {
-        throw new Error(`TypeSafe request failed before a response: ${errorDetail(error)}`);
+        throw new Error(`TypeSafe request failed before a response: ${errorDetail(error)}`, { cause: error });
     }
     let body: string;
     try {
         body = await response.text();
     } catch (error) {
-        throw new Error(`TypeSafe response could not be read: ${errorDetail(error)}`);
+        throw new Error(`TypeSafe response could not be read: ${errorDetail(error)}`, { cause: error });
     }
     if (!response.ok) {
         throw new Error(`TypeSafe request failed with HTTP ${String(response.status)}: ${readFailureDetail(body)}`);
