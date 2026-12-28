@@ -41,6 +41,32 @@ function isNoteSelector(value: unknown): value is NoteSelector {
     );
 }
 
+function hasStepHeader(
+    value: Record<string, unknown>
+): value is Record<string, unknown> &
+    Pick<ArpStep, 'active' | 'stepType' | 'noteSelector' | 'velocity' | 'velocityOverride'> {
+    return (
+        typeof value.active === 'boolean' &&
+        isStepType(value.stepType) &&
+        isNoteSelector(value.noteSelector) &&
+        typeof value.velocity === 'number' &&
+        typeof value.velocityOverride === 'boolean'
+    );
+}
+
+function hasStepTiming(
+    value: Record<string, unknown>
+): value is Record<string, unknown> &
+    Pick<ArpStep, 'gateMul' | 'octaveOffset' | 'semitoneOffset' | 'probability' | 'ratchet'> {
+    return (
+        typeof value.gateMul === 'number' &&
+        typeof value.octaveOffset === 'number' &&
+        typeof value.semitoneOffset === 'number' &&
+        typeof value.probability === 'number' &&
+        typeof value.ratchet === 'number'
+    );
+}
+
 function isArpStep(value: unknown): value is ArpStep {
     if (
         !isRecord(value) ||
@@ -56,16 +82,8 @@ function isArpStep(value: unknown): value is ArpStep {
             'probability',
             'ratchet',
         ]) ||
-        typeof value.active !== 'boolean' ||
-        !isStepType(value.stepType) ||
-        !isNoteSelector(value.noteSelector) ||
-        typeof value.velocity !== 'number' ||
-        typeof value.velocityOverride !== 'boolean' ||
-        typeof value.gateMul !== 'number' ||
-        typeof value.octaveOffset !== 'number' ||
-        typeof value.semitoneOffset !== 'number' ||
-        typeof value.probability !== 'number' ||
-        typeof value.ratchet !== 'number'
+        !hasStepHeader(value) ||
+        !hasStepTiming(value)
     ) {
         return false;
     }

@@ -11,6 +11,15 @@ import { MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH, semanticProjectQueryBounding } f
 import { semanticProjectQueryFilters } from './semanticProjectQueryFilters';
 import { semanticProjectQueryItems } from './semanticProjectQueryItems';
 
+function identityFitsQuery(trackId: string, deviceId: string, processorId: string, id: string): boolean {
+    return (
+        trackId.length <= MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH &&
+        deviceId.length <= MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH &&
+        processorId.length <= MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH &&
+        id.length <= MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH
+    );
+}
+
 export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilters, warnings: string[]) {
     const result = [];
     for (const track of trackStore.value?.tracks ?? []) {
@@ -24,12 +33,7 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
             }
             for (const [index, processor] of rack.processors.entries()) {
                 const id = JSON.stringify([device.id, processor.id]);
-                if (
-                    track.id.length > MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH ||
-                    device.id.length > MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH ||
-                    processor.id.length > MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH ||
-                    id.length > MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH
-                ) {
+                if (!identityFitsQuery(track.id, device.id, processor.id, id)) {
                     semanticProjectQueryBounding.pushWarning(
                         warnings,
                         'Some Yeast processor identities exceed semantic query limits and are unavailable.'

@@ -93,13 +93,11 @@ function projectProcessorAction(
     if (!processor) {
         return undefined;
     }
-    const params = { ...processor.params };
     if (action.payload.deleteParameter) {
-        delete params[action.payload.paramId];
-    } else {
-        params[action.payload.paramId] = action.payload.value;
+        const { [action.payload.paramId]: _deleted, ...params } = processor.params ?? {};
+        return { ...processor, params };
     }
-    return { ...processor, params };
+    return { ...processor, params: { ...processor.params, [action.payload.paramId]: action.payload.value } };
 }
 
 /**
@@ -128,23 +126,26 @@ function valueMatchesExpected(payload: ParamAction['payload'], currentValue: num
     return payload.expectedValue === undefined || payload.expectedValue === currentValue;
 }
 
+function hasGuardedScalarIdentity(payload: ParamAction['payload']): boolean {
+    const { deviceId, processorId } = payload;
+    return (
+        Boolean(deviceId?.trim()) &&
+        !deviceId?.startsWith('$') &&
+        Boolean(processorId.trim()) &&
+        !processorId.startsWith('$')
+    );
+}
+
 function admitsGuardedScalar(
     action: ParamAction,
     processor: YeastProcessorInfo,
     currentValue: number | undefined
 ): boolean {
-    const { deviceId, processorId, paramId, value, expectedValue, expectedValuePresent, deleteParameter } =
-        action.payload;
+    const { paramId, value, expectedValue, expectedValuePresent, deleteParameter } = action.payload;
     if (expectedValuePresent === undefined && deleteParameter === undefined) {
         return true;
     }
-    if (
-        !deviceId?.trim() ||
-        deviceId.startsWith('$') ||
-        !processorId.trim() ||
-        processorId.startsWith('$') ||
-        expectedValuePresent === undefined
-    ) {
+    if (!hasGuardedScalarIdentity(action.payload) || expectedValuePresent === undefined) {
         return false;
     }
     if (expectedValuePresent !== (expectedValue !== undefined)) {
@@ -179,6 +180,45 @@ function hasGuardedTarget(action: ParamAction, rack: ReturnType<typeof resolvePr
         owners[0].track.frozen !== true &&
         rack.state.processors.filter((processor) => processor.id === action.payload.processorId).length === 1
     );
+}
+
+function describeGuardedScalar(
+    action: ParamAction,
+    previousValue: number | undefined,
+    rack: ReturnType<typeof resolveDescribedProcessorRack>
+) {
+    const wasPresent = previousValue !== undefined;
+    const deletes = action.payload.deleteParameter === true;
+    let inverseAction: ParamAction | null = null;
+    if (wasPresent !== !deletes || (wasPresent && !deletes && previousValue !== action.payload.value)) {
+        const inversePayload: ParamAction['payload'] = {
+            processorId: action.payload.processorId,
+            paramId: action.payload.paramId,
+            value: previousValue ?? action.payload.value,
+            expectedValuePresent: !deletes,
+        };
+        if (!deletes) {
+            inversePayload.expectedValue = action.payload.value;
+        }
+        if (!wasPresent) {
+            inversePayload.deleteParameter = true;
+        }
+        inverseAction = { type: 'setYeastProcessorParam', payload: withRackDevice(inversePayload, rack) };
+    }
+    const redoPayload: ParamAction['payload'] = {
+        processorId: action.payload.processorId,
+        paramId: action.payload.paramId,
+        value: action.payload.value,
+        expectedValuePresent: wasPresent,
+    };
+    if (previousValue !== undefined) {
+        redoPayload.expectedValue = previousValue;
+    }
+    if (deletes) {
+        redoPayload.deleteParameter = true;
+    }
+    const redoAction: ParamAction = { type: 'setYeastProcessorParam', payload: withRackDevice(redoPayload, rack) };
+    return { label: 'Set Yeast parameter', inverseAction, redoAction };
 }
 
 export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorParam'>({
@@ -299,40 +339,7 @@ export const handleSetYeastProcessorParam = createHandler<'setYeastProcessorPara
         const processor = context ? plannedProcessor(liveProcessor, context, action) : liveProcessor;
         const previousValue = processor ? liveParamValue(processor, action.payload.paramId) : undefined;
         if (action.payload.expectedValuePresent !== undefined) {
-            const wasPresent = previousValue !== undefined;
-            const deletes = action.payload.deleteParameter === true;
-            let inverseAction: ParamAction | null = null;
-            if (wasPresent !== !deletes || (wasPresent && !deletes && previousValue !== action.payload.value)) {
-                inverseAction = {
-                    type: 'setYeastProcessorParam',
-                    payload: withRackDevice(
-                        {
-                            processorId: action.payload.processorId,
-                            paramId: action.payload.paramId,
-                            value: previousValue ?? action.payload.value,
-                            expectedValuePresent: !deletes,
-                            ...(!deletes ? { expectedValue: action.payload.value } : {}),
-                            ...(!wasPresent ? { deleteParameter: true } : {}),
-                        },
-                        rack
-                    ),
-                };
-            }
-            const redoAction: ParamAction = {
-                type: 'setYeastProcessorParam',
-                payload: withRackDevice(
-                    {
-                        processorId: action.payload.processorId,
-                        paramId: action.payload.paramId,
-                        value: action.payload.value,
-                        expectedValuePresent: wasPresent,
-                        ...(wasPresent ? { expectedValue: previousValue } : {}),
-                        ...(deletes ? { deleteParameter: true } : {}),
-                    },
-                    rack
-                ),
-            };
-            return { label: 'Set Yeast parameter', inverseAction, redoAction };
+            return describeGuardedScalar(action, previousValue, rack);
         }
         // Restores the pre-gesture value; no inverse when the parameter was
         // unset before (there is no "clear parameter" action) or when the

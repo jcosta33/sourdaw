@@ -56,13 +56,11 @@ function withParam(
         if (entry.id !== id) {
             return entry;
         }
-        const params = { ...entry.params };
         if (write.deleteParameter) {
-            delete params[write.name];
-        } else {
-            params[write.name] = write.value;
+            const { [write.name]: _deleted, ...params } = entry.params ?? {};
+            return { ...entry, params };
         }
-        return { ...entry, params };
+        return { ...entry, params: { ...entry.params, [write.name]: write.value } };
     });
 }
 

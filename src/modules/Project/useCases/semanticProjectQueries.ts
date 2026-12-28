@@ -114,10 +114,12 @@ export function querySemanticProject(input: SemanticProjectQueryInput): Semantic
         throw new Error('Musical content revision is unavailable');
     }
     const page = semanticProjectQueryPaging.getPage(input, cursorRevision);
-    let items =
-        input.type === 'object' && input.filters?.kind === 'yeast-processor'
-            ? readYeastProcessorQueryItems(input.filters, warnings)
-            : selectItems(input, snapshot, warnings, retainedSnapshots);
+    let items;
+    if (input.type === 'object' && input.filters?.kind === 'yeast-processor') {
+        items = readYeastProcessorQueryItems(input.filters, warnings);
+    } else {
+        items = selectItems(input, snapshot, warnings, retainedSnapshots);
+    }
     if (input.type === 'object' && items.length === 0 && input.filters?.stableId) {
         items = readYeastProcessorQueryItemById(input.filters, warnings);
     }
