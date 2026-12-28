@@ -223,12 +223,13 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
     const tracks = trackStore.value?.tracks ?? [];
     const soloMode = soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode;
     const honorMuted = run.input.draft.mode !== 'stems';
+    run.modulators = structuredClone(modulationStore.value?.modulators ?? []);
     const snapshot: TailDetectionSnapshot = {
         tracks,
         soloMode,
         automationLanes: automationStore.value?.lanes ?? [],
         modulatorPlans: run.input.draft.autoTail
-            ? buildOfflineModulatorPlans({ tracks, modulators: modulationStore.value?.modulators ?? [] })
+            ? buildOfflineModulatorPlans({ tracks, modulators: run.modulators })
             : [],
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
@@ -309,6 +310,7 @@ const runRenderToClipExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: renderSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 100;
@@ -369,6 +371,7 @@ const runStemsExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: run.canonicalSampleRate,
         onStemPlan: async (ids, shape) => {
             stemBaseNames = deriveStemFileBaseNames({ stemTrackIds: ids, orderedTracks: run.tracks });
@@ -403,6 +406,7 @@ const runMixdownExport = async (run: ExportRunContext): Promise<void> => {
         durationBeats: run.durationBeats,
         startBeat: run.startBeat,
         tailSeconds: run.tail,
+        modulators: run.modulators,
         sampleRate: run.canonicalSampleRate,
         onProgress: whileNotCancelled(run, (frac: number) => {
             const barPct = frac * 60;
@@ -546,6 +550,7 @@ export const createExportRun = (input: {
         output: undefined,
         committed: false,
         tracks: [],
+        modulators: [],
         startBeat: 0,
         durationBeats: 0,
         tail: 0,

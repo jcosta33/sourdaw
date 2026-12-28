@@ -219,7 +219,14 @@ export function getAutoDetectedTailSeconds({
         // chains run and every renderable track keeps its tail.
         return estimateRenderTailSeconds(
             renderable.map((track) =>
-                projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans, routeLatencyInput })
+                projectTrack({
+                    track,
+                    tailForDeviceType,
+                    hostedTails,
+                    automationLanes,
+                    modulatorPlans,
+                    routeLatencyInput,
+                })
             )
         );
     }

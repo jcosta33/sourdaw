@@ -91,7 +91,8 @@ function withAutomatedRelease(
     device: Pick<DeviceChainEntry, 'type' | 'parameterValues'> & { tail: TailDeclarationLike | undefined },
     release: number | undefined
 ): DeviceChainEntry['parameterValues'] {
-    const stored = device.parameterValues.release ??
+    const stored =
+        device.parameterValues.release ??
         (device.tail?.kind === 'decaySeconds' ? device.tail.defaultSeconds : undefined);
     if (release === undefined || !isBuiltinSynthDevice(device.type) || stored === undefined) {
         return device.parameterValues;
@@ -158,7 +159,9 @@ export function projectDeviceTails({
         if (plan.parameterId !== 'release' || !plan.canIncrease) {
             continue;
         }
-        const index = projected.findIndex((device) => device.id === plan.deviceId && !device.bypassed && isBuiltinSynthDevice(device.type));
+        const index = projected.findIndex(
+            (device) => device.id === plan.deviceId && !device.bypassed && isBuiltinSynthDevice(device.type)
+        );
         if (index >= 0) {
             automatedReleases.set(index, Math.max(plan.paramMax, automatedReleases.get(index) ?? 0));
         }

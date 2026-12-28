@@ -1,3 +1,5 @@
+import { modulationStore } from '#/modules/Automation/stores';
+
 import { getAudioDeviceRuntimeSink, type CapturedOfflineInstrument } from '../../engine/audioDeviceRuntimeSink';
 import { createExportError } from '../../errors/ExportError';
 import { capturesNativeCalibration } from '../deviceCapabilities/capturesNativeCalibration';
@@ -106,7 +108,10 @@ export function captureOfflineRenderInput(
         ...resolved,
         renderContext,
         sampleRate,
-        scheduling: captureOfflineSchedulingInput(tracks, project, runtime),
+        scheduling: {
+            ...captureOfflineSchedulingInput(tracks, project, runtime),
+            modulators: structuredClone(options.modulators ?? modulationStore.value?.modulators ?? []),
+        },
         soloMode: runtime.soloMode,
         instruments,
         nativeDevices,

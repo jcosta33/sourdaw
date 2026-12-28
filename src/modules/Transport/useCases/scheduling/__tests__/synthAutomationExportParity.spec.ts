@@ -16,7 +16,11 @@ import {
     renderTrackSubgraphOffline,
 } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
-import { buildOfflineModulatorPlans, isRecordingAutomation, setModulationDependencies } from '#/modules/Automation/useCases';
+import {
+    buildOfflineModulatorPlans,
+    isRecordingAutomation,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { getSynthParamsFromDevices, scheduleAutomatedNote } from '#/modules/Synth/useCases';
 
@@ -351,7 +355,12 @@ beforeEach(() => {
         getPluginParamRange: (_deviceType, parameterId) => {
             const parameter = synthDescriptor.parameters.find((candidate) => candidate.id === parameterId);
             return parameter
-                ? { min: parameter.minValue, max: parameter.maxValue, defaultValue: parameter.defaultValue, automatable: parameter.automatable }
+                ? {
+                      min: parameter.minValue,
+                      max: parameter.maxValue,
+                      defaultValue: parameter.defaultValue,
+                      automatable: parameter.automatable,
+                  }
                 : null;
         },
         quantiseValue: ({ value }) => value,
@@ -435,7 +444,6 @@ describe('a built-in synth lane, live and in a render', () => {
     });
 });
 
-
 describe('a modulator on the built-in synth, live and in a render', () => {
     it.each([false, true])('adds an LFO to the %s automation-lane base', async (hasLane) => {
         const base = hasLane ? 1000 : 3000;
@@ -448,14 +456,20 @@ describe('a modulator on the built-in synth, live and in a render', () => {
             trackId: 'track-1',
             kind: 'lfo',
             config: { kind: 'lfo', waveform: 'square', rate: 2, sync: true, phase: 0, depth: 1 },
-            mappings: [{ targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'filterCutoff', amount: 0.1 }],
+            mappings: [
+                { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'filterCutoff', amount: 0.1 },
+            ],
             enabled: true,
         };
         modulationStore.set({ modulators: [lfo] });
         const plans = buildOfflineModulatorPlans({ tracks: [midiTrack()] });
         expect(plans).toHaveLength(1);
         expect(plans[0]).toMatchObject({
-            targetTrackId: 'track-1', deviceId: 'synth-1', parameterId: 'filterCutoff', paramMin: 20, paramMax: 20_000,
+            targetTrackId: 'track-1',
+            deviceId: 'synth-1',
+            parameterId: 'filterCutoff',
+            paramMin: 20,
+            paramMax: 20_000,
         });
         expect(plans[0]!.deltaAtBeat(0.5)).toBeCloseTo(1998, 8);
         expect(plans[0]!.deltaAtBeat(1.5)).toBe(0);
@@ -467,7 +481,11 @@ describe('a modulator on the built-in synth, live and in a render', () => {
             now = 0;
             if (offline) {
                 await renderTrackSubgraphOffline({
-                    targetTrackId: 'track-1', renderTracks: [midiTrack()], startBeat: 0, endBeat: 8, tailSeconds: 2,
+                    targetTrackId: 'track-1',
+                    renderTracks: [midiTrack()],
+                    startBeat: 0,
+                    endBeat: 8,
+                    tailSeconds: 2,
                 });
             } else {
                 await playLive();

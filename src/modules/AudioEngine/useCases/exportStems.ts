@@ -1,3 +1,5 @@
+import { modulationStore } from '#/modules/Automation/stores';
+
 import { deriveVcaMultiplier, shouldCreateLiveTrackStrip } from '#/modules/Arrangement/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
@@ -138,6 +140,11 @@ export const exportStems: ExportStemsFn = async function exportStems(
             throw createExportError(`Invalid export duration: ${durationBeats} beats.`);
         }
 
+        const modulators = structuredClone(
+            (typeof optsOrBeats === 'object' ? optsOrBeats.modulators : undefined) ??
+                modulationStore.value?.modulators ??
+                []
+        );
         const { renderContext, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext({
             durationBeats,
             startBeat,
@@ -395,6 +402,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 for (const groupedTrack of groupedTracks) {
                     const groupedStrip = trackStripsById.get(groupedTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
                         track: groupedTrack === track ? track : { ...groupedTrack, clips: [] },
@@ -426,6 +434,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 for (const auxTrack of stemGraph.auxiliaryTracks) {
                     const auxStrip = trackStripsById.get(auxTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
                         track: auxTrack,

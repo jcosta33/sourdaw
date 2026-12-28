@@ -39,7 +39,15 @@ type ProjectBuiltinSynthAutomationInput<Device extends BuiltinSynthAutomationDev
     clampValue: (parameterId: string, value: number) => number;
     isAutomationRecording?: (trackId: string, parameterId: string) => boolean;
     baseValue: (parameterId: string) => number;
-    modulators?: readonly { targetTrackId: string; deviceId: string; parameterId: string; paramMin: number; paramMax: number; canModulate: boolean; deltaAtBeat: (beat: number) => number }[];
+    modulators?: readonly {
+        targetTrackId: string;
+        deviceId: string;
+        parameterId: string;
+        paramMin: number;
+        paramMax: number;
+        canModulate: boolean;
+        deltaAtBeat: (beat: number) => number;
+    }[];
 };
 
 export type BuiltinSynthAutomation = {
@@ -49,7 +57,10 @@ export type BuiltinSynthAutomation = {
      * strictly overlaps its clip.
      */
     parametersDrivenDuring: (startBeat: number, endBeat: number) => ReadonlySet<string>;
-    parametersForNote: (startBeat: number, endBeat: number) => { laneParams: ReadonlySet<string>; followedParams: ReadonlySet<string> };
+    parametersForNote: (
+        startBeat: number,
+        endBeat: number
+    ) => { laneParams: ReadonlySet<string>; followedParams: ReadonlySet<string> };
     modulatedValueAtBeat: (parameterId: string, beat: number, base: number) => number;
     valueAtBeat: (parameterId: string, beat: number) => number;
     /** `held` is what a sounding voice read last, kept while the clip lane that supplied it still lies ahead. */
@@ -244,7 +255,9 @@ function createSynthLaneReader({
     };
 }
 
-type SynthModulatorPlan = NonNullable<ProjectBuiltinSynthAutomationInput<BuiltinSynthAutomationDevice>['modulators']>[number];
+type SynthModulatorPlan = NonNullable<
+    ProjectBuiltinSynthAutomationInput<BuiltinSynthAutomationDevice>['modulators']
+>[number];
 
 function createSynthModulation({
     trackId,

@@ -120,11 +120,12 @@ type OfflineProjectionDependencies = {
     projectChannelBend?: OfflineChannelBendProjector | null;
 };
 
-type OfflineModulators = OfflineRenderSessionSource['modulators'];
+type OfflineModulators = readonly OfflineRenderSessionSource['modulators'][number][];
 
 export type ScheduleTrackClipsInput = {
     /** A render's captured input; `modulators` is the rack a subgraph render captured with it. */
     captured?: ReturnType<typeof captureOfflineSchedulingInput> & { modulators?: OfflineModulators };
+    modulators?: OfflineModulators;
     /**
      * The resolved compensation input of a render that captured nothing else
      * (a stem export). A captured input's own `latency` takes precedence.
@@ -231,6 +232,7 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
 
 export async function scheduleTrackClips({
     captured,
+    modulators,
     latency,
     offlineCtx,
     track,
@@ -371,9 +373,10 @@ export async function scheduleTrackClips({
     // fully automated. The bounce follows the monitor.
     const trackReadsAutomation = track.automationMode !== 'off';
     const modulatorPlans = includeAutomation
-        ? buildOfflineModulatorPlans({ tracks: allTracks ?? [track], modulators: captured?.modulators }).filter(
-              (plan) => plan.targetTrackId === track.id
-          )
+        ? buildOfflineModulatorPlans({
+              tracks: allTracks ?? [track],
+              modulators: captured?.modulators ?? modulators,
+          }).filter((plan) => plan.targetTrackId === track.id)
         : [];
     if (includeAutomation) {
         // The modulator rack's mappings resolved once against the project's

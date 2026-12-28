@@ -6,7 +6,11 @@ import {
     isBuiltinSynthDevice,
 } from '#/modules/AudioEngine/useCases';
 import { type automationStore } from '#/modules/Automation/stores';
-import { buildOfflineModulatorPlans, getAutomationValueAtBeat, isRecordingAutomation } from '#/modules/Automation/useCases';
+import {
+    buildOfflineModulatorPlans,
+    getAutomationValueAtBeat,
+    isRecordingAutomation,
+} from '#/modules/Automation/useCases';
 import { type BuiltinSynthAutomation, projectBuiltinSynthAutomation } from '#/utils/builtinSynthAutomation';
 
 import { clampToDeclaredParameterRange } from './applyAutomation/clampToDeclaredParameterRange';
@@ -146,18 +150,36 @@ function createWindowProjections(
     tracks: readonly SchedulerTrack[]
 ): (track: SchedulerTrack, device: SchedulerDevice) => BuiltinSynthAutomation | null {
     const projections = new Map<SchedulerDevice, BuiltinSynthAutomation | null>();
-    let modulators: ReturnType<typeof buildOfflineModulatorPlans> | undefined;
+    let plansByTrack: Map<string, Map<string, ReturnType<typeof buildOfflineModulatorPlans>>> | undefined;
+    function plansFor(track: SchedulerTrack, device: SchedulerDevice) {
+        if (!plansByTrack) {
+            plansByTrack = new Map();
+            for (const plan of buildOfflineModulatorPlans({ tracks })) {
+                if (!plan.canModulate || !isBuiltinSynthDevice(plan.deviceType)) {
+                    continue;
+                }
+                let devices = plansByTrack.get(plan.targetTrackId);
+                if (!devices) {
+                    devices = new Map();
+                    plansByTrack.set(plan.targetTrackId, devices);
+                }
+                const plans = devices.get(plan.deviceId) ?? [];
+                plans.push(plan);
+                devices.set(plan.deviceId, plans);
+            }
+        }
+        return plansByTrack.get(track.id)?.get(device.id) ?? [];
+    }
     return (track, device) => {
         let projection = projections.get(device);
         if (projection === undefined) {
-            modulators ??= buildOfflineModulatorPlans({ tracks });
+            const modulators = plansFor(track, device);
             const hasLane = lanes.some((lane) => lane.trackId === track.id);
-            const hasMapping = modulators.some(
-                (plan) => plan.targetTrackId === track.id && plan.deviceId === device.id && plan.canModulate
-            );
-            projection = hasLane || hasMapping
-                ? projectDeviceSynthAutomation({ voice, track, device, lanes, modulators })
-                : null;
+            const hasMapping = modulators.length > 0;
+            projection =
+                hasLane || hasMapping
+                    ? projectDeviceSynthAutomation({ voice, track, device, lanes, modulators })
+                    : null;
             projections.set(device, projection);
         }
         return projection;
@@ -231,7 +253,13 @@ export function createSynthAutomationWindow({
             projection = projectionFor(track, device);
         }
         return held.advance({
-            valueAt: readerFor({ trackId, projection, params: held.params, lastRead: held.lastRead, laneParams: held.laneParams }),
+            valueAt: readerFor({
+                trackId,
+                projection,
+                params: held.params,
+                lastRead: held.lastRead,
+                laneParams: held.laneParams,
+            }),
             untilTime: endTimeOnTrack(trackId),
         });
     }

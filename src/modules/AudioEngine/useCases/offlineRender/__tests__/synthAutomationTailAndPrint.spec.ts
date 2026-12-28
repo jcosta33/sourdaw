@@ -156,7 +156,10 @@ describe('the render tail of a synth with mapped release', () => {
         canIncrease: true,
     };
 
-    function chain(plans: readonly typeof releasePlan[], devices: Parameters<typeof getDeviceChainTailSeconds>[0]['devices'] = [synth]) {
+    function chain(
+        plans: readonly (typeof releasePlan)[],
+        devices: Parameters<typeof getDeviceChainTailSeconds>[0]['devices'] = [synth]
+    ) {
         return getDeviceChainTailSeconds({
             devices,
             tailForDeviceType,
@@ -169,14 +172,15 @@ describe('the render tail of a synth with mapped release', () => {
     it('reserves the release upper bound for freeze and auto export', () => {
         const stored = chain([]);
         expect(chain([releasePlan])).toBeCloseTo(stored + 4.7, 6);
-        const exportTail = (modulatorPlans: readonly typeof releasePlan[]) => getAutoDetectedTailSeconds({
-            tailForDeviceType,
-            hostedTailSamplesByInstanceId: {},
-            engineSampleRate: 48_000,
-            honorMuted: false,
-            tracks: [track],
-            modulatorPlans,
-        }).seconds;
+        const exportTail = (modulatorPlans: readonly (typeof releasePlan)[]) =>
+            getAutoDetectedTailSeconds({
+                tailForDeviceType,
+                hostedTailSamplesByInstanceId: {},
+                engineSampleRate: 48_000,
+                honorMuted: false,
+                tracks: [track],
+                modulatorPlans,
+            }).seconds;
         expect(exportTail([releasePlan])).toBeCloseTo(exportTail([]) + 4.7, 6);
     });
 
@@ -199,8 +203,14 @@ describe('the render tail of a synth with mapped release', () => {
             tracks: [track],
             modulatorPlans: [{ ...releasePlan, targetTrackId: 'other' }],
         });
-        expect(exportTail.seconds).toBe(getAutoDetectedTailSeconds({
-            tailForDeviceType, hostedTailSamplesByInstanceId: {}, engineSampleRate: 48_000, honorMuted: false, tracks: [track],
-        }).seconds);
+        expect(exportTail.seconds).toBe(
+            getAutoDetectedTailSeconds({
+                tailForDeviceType,
+                hostedTailSamplesByInstanceId: {},
+                engineSampleRate: 48_000,
+                honorMuted: false,
+                tracks: [track],
+            }).seconds
+        );
     });
 });

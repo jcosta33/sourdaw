@@ -48,7 +48,10 @@ type PlanTargetTrack = {
     devices: ReadonlyArray<{ id: string; type: string; parameterValues: Record<string, number> }>;
 };
 
-function modulationActivity(config: Modulator['config'], amount: number): { canModulate: boolean; canIncrease: boolean } {
+function modulationActivity(
+    config: Modulator['config'],
+    amount: number
+): { canModulate: boolean; canIncrease: boolean } {
     if (amount === 0) {
         return { canModulate: false, canIncrease: false };
     }

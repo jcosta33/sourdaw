@@ -1,3 +1,4 @@
+import { type ModulationStoreState } from '#/modules/Automation/stores';
 import { type Track } from '#/modules/Arrangement/stores';
 
 import { type streamExport } from '../../useCases/audioExport/streamExport';
@@ -93,6 +94,7 @@ export type ExportRunContext = {
     output: StreamExportOutput | undefined;
     committed: boolean;
     tracks: readonly Track[];
+    modulators: ModulationStoreState['modulators'];
     startBeat: number;
     durationBeats: number;
     tail: number;
