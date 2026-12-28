@@ -62,24 +62,61 @@ import {
 } from '#/modules/Project/stores';
 import { collectTrackStateAudioBufferIds } from '#/modules/Project/useCases';
 import { committedLoopStationStore, loopStationStore } from '#/modules/SessionLauncher/stores';
-import { resetLoopStationForProject, triggerSlot } from '#/modules/SessionLauncher/useCases';
+import { resetLoopStationForProject, stopAllSlots, triggerSlot } from '#/modules/SessionLauncher/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
 import { initAudioBufferCacheAccess } from '../initAudioBufferCacheAccess';
+import { registerProjectSlotProjections } from '../registerProjectSlotProjections';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
 });
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
-const loopAudioEngine = vi.hoisted(() => ({ playLoopStationBuffer: vi.fn() }));
-vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
-    getTrackStrip: vi.fn(() => ({})),
-    playLoopStationBuffer: loopAudioEngine.playLoopStationBuffer,
-    projectTrackToLiveStrip: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+
+type TrackedAudioBufferHold = {
+    release: ReturnType<typeof vi.fn>;
+};
+
+type OverdubAudioContext = {
+    readonly sampleRate: number;
+    readonly baseLatency: number;
+    readonly outputLatency: number;
+    readonly createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => AudioBuffer;
+};
+
+const loopAudioEngine = vi.hoisted(() => ({
+    playLoopStationBuffer: vi.fn(),
+    startLoopStationCapture: vi.fn(),
+    audioContext: null as OverdubAudioContext | null,
+    compensationDelay: null as number | null,
+    cacheHolds: [] as TrackedAudioBufferHold[],
 }));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
+    return {
+        ...actual,
+        getAudioContext: vi.fn(() => loopAudioEngine.audioContext ?? actual.getAudioContext()),
+        getCompensationDelay: vi.fn(
+            (...args: Parameters<typeof actual.getCompensationDelay>) =>
+                loopAudioEngine.compensationDelay ?? actual.getCompensationDelay(...args)
+        ),
+        getTrackStrip: vi.fn(() => ({})),
+        playLoopStationBuffer: loopAudioEngine.playLoopStationBuffer,
+        projectTrackToLiveStrip: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+        startLoopStationCapture: loopAudioEngine.startLoopStationCapture,
+        openCachedAudioBufferHold: () => {
+            const hold = actual.openCachedAudioBufferHold();
+            const tracked = {
+                retain: vi.fn((id: string) => hold.retain(id)),
+                release: vi.fn(() => hold.release()),
+            };
+            loopAudioEngine.cacheHolds.push(tracked);
+            return tracked;
+        },
+    };
+});
 
 type UndoHistoryEntry = UndoHistoryStoreState['past'][number];
 
@@ -138,6 +175,38 @@ function createLoopPlayback() {
         prepareBufferReplacement: vi.fn(),
         openOverdubPreview: vi.fn(),
         stop: vi.fn(),
+    };
+}
+
+function createOverdubAudioContext(): OverdubAudioContext {
+    return {
+        sampleRate: 48_000,
+        baseLatency: 0,
+        outputLatency: 0,
+        createBuffer: (numberOfChannels, length, sampleRate) =>
+            new TestAudioBuffer({ length, numberOfChannels, sampleRate }),
+    };
+}
+
+function createOverdubCapture() {
+    const firstFrame = Promise.withResolvers<{ sampleZeroContextFrame: number; sampleRate: number }>();
+    const terminal = Promise.withResolvers<{
+        kind: 'completed';
+        buffer: AudioBuffer;
+        inputLatencySeconds: number;
+        correctedQuanta: number;
+        sampleZeroContextFrame: number;
+        sampleRate: number;
+    }>();
+    return {
+        firstFrame,
+        terminal,
+        handle: {
+            firstFrame: firstFrame.promise,
+            terminal: terminal.promise,
+            stop: vi.fn(),
+            dispose: vi.fn(),
+        },
     };
 }
 
@@ -403,6 +472,10 @@ describe('undo history audio buffer residency (#6003)', () => {
         });
         missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
         loopAudioEngine.playLoopStationBuffer.mockClear();
+        loopAudioEngine.startLoopStationCapture.mockReset();
+        loopAudioEngine.cacheHolds.length = 0;
+        loopAudioEngine.audioContext = null;
+        loopAudioEngine.compensationDelay = null;
         initAudioBufferCacheAccess();
     });
 
@@ -1254,5 +1327,146 @@ describe('undo history audio buffer residency (#6003)', () => {
         expect(liveClipIds()).toEqual(['group-clip-a', 'group-clip-b']);
         expect(residentSample('group-unreadable-a')).toBe(0.25);
         expect(residentSample('group-unreadable-b')).toBe(0.75);
+    });
+
+    it('releases the runtime loop owner and its overdub history holds through real Clear, then restores it stopped through Undo with its PCM still resident', async () => {
+        const loopId = 'production-restored-loop';
+        const initialBufferId = 'production-restored-loop-base';
+        const loop = {
+            id: loopId,
+            trackId: TRACK_ID,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: initialBufferId,
+            layers: [
+                {
+                    id: initialBufferId,
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        committedLoopStationStore.set({ slots: [loop] });
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [{ ...loop, state: 'stopped', loopCount: 0 }],
+        });
+        cacheAudioBuffer({ buffer: createAudioBuffer(0.4375), bufferId: initialBufferId });
+        registerProductionContracts();
+        registerProjectSlotProjections();
+        initAudioBufferCacheAccess();
+        await settleAudioPersistence();
+
+        const trackState = trackStore.value;
+        const armedTrack = trackState?.tracks.find((candidate) => candidate.id === TRACK_ID);
+        if (!trackState || !armedTrack) {
+            throw new Error('Expected the harness audio track for the overdub');
+        }
+        trackStore.set({
+            ...trackState,
+            tracks: trackState.tracks.map((candidate) =>
+                candidate.id === TRACK_ID ? { ...candidate, armed: true, inputId: 'loop-input' } : candidate
+            ),
+        });
+
+        const playback = createLoopPlayback();
+        playback.openOverdubPreview.mockReturnValue({
+            prepare: vi.fn().mockResolvedValue(undefined),
+            finish: vi.fn(() => undefined),
+            dispose: vi.fn(),
+        });
+        playback.prepareBufferReplacement.mockReturnValue({ commit: vi.fn(), cancel: vi.fn() });
+        loopAudioEngine.playLoopStationBuffer.mockReturnValueOnce(playback);
+        loopAudioEngine.audioContext = createOverdubAudioContext();
+        loopAudioEngine.compensationDelay = 0;
+        const capture = createOverdubCapture();
+        loopAudioEngine.startLoopStationCapture.mockReturnValueOnce(capture.handle);
+
+        triggerSlot(loopId);
+        await executeAppAction({ type: 'toggleLoopRecord', payload: { slotId: loopId } });
+        expect(loopStationStore.value?.slots.find((slot) => slot.id === loopId)?.state).toBe('overdubbing');
+
+        const frame = { sampleZeroContextFrame: 0, sampleRate: 48_000 };
+        capture.firstFrame.resolve(frame);
+        await capture.handle.firstFrame;
+        await executeAppAction({ type: 'toggleLoopRecord', payload: { slotId: loopId } });
+        capture.terminal.resolve({
+            ...frame,
+            kind: 'completed',
+            buffer: createAudioBuffer(0.25),
+            inputLatencySeconds: 0,
+            correctedQuanta: 0,
+        });
+        await vi.waitFor(
+            () => {
+                const committed = committedLoopStationStore.value?.slots.find((slot) => slot.id === loopId);
+                expect(committed?.layers).toHaveLength(2);
+            },
+            { timeout: 5_000 }
+        );
+        await settleAudioPersistence();
+
+        const overdubbed = committedLoopStationStore.value?.slots.find((slot) => slot.id === loopId);
+        if (!overdubbed) {
+            throw new Error('Expected the overdub to be committed');
+        }
+        expect(overdubbed.audioBufferId).not.toBe(initialBufferId);
+
+        stopAllSlots();
+        const stoppedPad = loopStationStore.value?.slots.find((slot) => slot.id === loopId);
+        expect(stoppedPad).toMatchObject({ state: 'stopped', overdubHistory: 'undo' });
+        const ownerAndHistoryHolds = loopAudioEngine.cacheHolds.filter((hold) => hold.release.mock.calls.length === 0);
+        expect(ownerAndHistoryHolds).toHaveLength(2);
+
+        await executeAppAction({
+            type: 'editLoopStationSlot',
+            payload: { kind: 'clear', slotId: loopId, expectedBufferId: overdubbed.audioBufferId },
+        });
+        expect(committedLoopStationStore.value?.slots).toEqual([]);
+        const clearedPad = loopStationStore.value?.slots.find((slot) => slot.id === loopId);
+        expect(clearedPad).toMatchObject({
+            id: loopId,
+            state: 'empty',
+            lengthBeats: 0,
+            layers: [],
+            loopCount: 0,
+        });
+        expect(clearedPad).not.toHaveProperty('audioBufferId');
+        expect(loopAudioEngine.cacheHolds.every((hold) => hold.release.mock.calls.length === 1)).toBe(true);
+
+        const holdsBeforeUndo = loopAudioEngine.cacheHolds.length;
+        const playCallsBeforeUndo = loopAudioEngine.playLoopStationBuffer.mock.calls.length;
+        await expect(undo()).resolves.toEqual({ headConsumed: true });
+        expect(committedLoopStationStore.value?.slots).toEqual([overdubbed]);
+        const restoredPad = loopStationStore.value?.slots.find((slot) => slot.id === loopId);
+        expect(restoredPad).toMatchObject({ ...overdubbed, state: 'stopped', loopCount: 0 });
+        expect(loopAudioEngine.cacheHolds).toHaveLength(holdsBeforeUndo);
+        expect(loopAudioEngine.playLoopStationBuffer).toHaveBeenCalledTimes(playCallsBeforeUndo);
+        expect(loopAudioEngine.cacheHolds.every((hold) => hold.release.mock.calls.length === 1)).toBe(true);
+
+        await settleAudioPersistence();
+        const restoredBufferId = overdubbed.audioBufferId;
+        const restoredPcm = audioBufferCache.get(restoredBufferId);
+        if (!restoredPcm) {
+            throw new Error('Expected the restored loop PCM to be resident before the unrelated writes');
+        }
+        fillCacheWithUnrelatedBuffers('loop-residency');
+        expect(audioBufferCache.get(restoredBufferId)).toBe(restoredPcm);
+
+        const resumedPlayback = createLoopPlayback();
+        loopAudioEngine.playLoopStationBuffer.mockReturnValueOnce(resumedPlayback);
+        triggerSlot(loopId);
+        expect(loopAudioEngine.playLoopStationBuffer).toHaveBeenLastCalledWith({
+            trackId: TRACK_ID,
+            buffer: restoredPcm,
+            volume: overdubbed.volume,
+        });
+        expect(loopStationStore.value?.slots.find((slot) => slot.id === loopId)?.state).toBe('playing');
     });
 });
