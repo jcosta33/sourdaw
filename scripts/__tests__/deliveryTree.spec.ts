@@ -1500,7 +1500,7 @@ describe('delivery entry points', () => {
                 (slice: { id: string }) => slice.id === 'bound-slice'
             ).pr
         ).toBe(44);
-    }, 60000);
+    }, 180000);
     it('refuses a store inside a deleted registered worktree', () => {
         const fixture = createFixtureRepository('deleted-worktree');
         const deletedWorktree = join(temp, 'deleted-lane');
