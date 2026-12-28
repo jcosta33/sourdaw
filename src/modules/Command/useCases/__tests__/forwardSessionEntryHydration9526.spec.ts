@@ -53,6 +53,7 @@ const PROJECT_ID = 'forward-role-session-hydration-9526';
 const TRACK_ID = 'track-vocal';
 const SECTION_ID = 's1';
 const MARKER_ID = 'm1';
+const PRESET_HEX: readonly string[] = ['#102030', '#405060', '#708090'];
 
 type NotificationEvents = {
     'ui.notify': NotifyPayload;
@@ -104,8 +105,6 @@ const noActionHistoryMetadataPort = {
     markReverted: () => ({ status: 'unavailable' as const }),
     clear: () => undefined,
 };
-
-const PRESET_HEX: readonly string[] = ['#102030', '#405060', '#708090'];
 
 function presetColor(index: number): string {
     const color = PRESET_HEX[index];
