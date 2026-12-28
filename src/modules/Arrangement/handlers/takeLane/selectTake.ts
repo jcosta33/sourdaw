@@ -109,30 +109,30 @@ export const handleSelectTake = createHandler<'selectTake'>({
         const previousTakeIds = takeLaneSelection.selectedTakeIds(selection.lane);
         const previousTakeId = previousTakeIds[0] ?? null;
         const targetTakeIds = takeLaneSelection.targetSelectedTakeIds(action.payload);
+        const inversePayload: SelectTakeAction['payload'] = {
+            trackId: action.payload.trackId,
+            takeId: previousTakeId,
+            expectedLaneId: selection.lane.id,
+            expectedSelectedTakeId: action.payload.takeId,
+        };
+        if (previousTakeIds.length > 1) {
+            inversePayload.selectedTakeIds = previousTakeIds;
+        }
+        // Redo runs against the post-undo state, whose selection is exactly
+        // the pre-execution selection read here.
+        const redoPayload: SelectTakeAction['payload'] = {
+            trackId: action.payload.trackId,
+            takeId: action.payload.takeId,
+            expectedLaneId: selection.lane.id,
+            expectedSelectedTakeId: previousTakeId,
+        };
+        if (targetTakeIds.length > 1) {
+            redoPayload.selectedTakeIds = targetTakeIds;
+        }
         return {
             label: 'Select take',
-            inverseAction: {
-                type: 'selectTake',
-                payload: {
-                    trackId: action.payload.trackId,
-                    takeId: previousTakeId,
-                    ...(previousTakeIds.length > 1 ? { selectedTakeIds: previousTakeIds } : {}),
-                    expectedLaneId: selection.lane.id,
-                    expectedSelectedTakeId: action.payload.takeId,
-                },
-            },
-            // Redo runs against the post-undo state, whose selection is exactly
-            // the pre-execution selection read here.
-            redoAction: {
-                type: 'selectTake',
-                payload: {
-                    trackId: action.payload.trackId,
-                    takeId: action.payload.takeId,
-                    ...(targetTakeIds.length > 1 ? { selectedTakeIds: targetTakeIds } : {}),
-                    expectedLaneId: selection.lane.id,
-                    expectedSelectedTakeId: previousTakeId,
-                },
-            },
+            inverseAction: { type: 'selectTake', payload: inversePayload },
+            redoAction: { type: 'selectTake', payload: redoPayload },
         };
     },
     validateSessionEntry: isSelectTakeSessionEntry,
