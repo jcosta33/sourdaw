@@ -141,11 +141,8 @@
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
         },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 4
-        },
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 27
+            "count": 26
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 1
@@ -563,7 +560,7 @@
             "count": 3
         },
         "sourdaw-craft/no-external-data-assertion": {
-            "count": 2
+            "count": 1
         },
         "sourdaw-craft/no-silent-catch": {
             "count": 3
@@ -2981,23 +2978,6 @@
             "count": 4
         }
     },
-    "src/modules/AiRuntime/useCases/agentRequestOrchestration/orchestratePromptChatRequest.ts": {
-        "eslint/complexity": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 4
-        },
-        "eslint/max-params": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 7
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/persistPromptActionConfirmation.ts": {
         "eslint/complexity": {
             "count": 1
@@ -3636,7 +3616,7 @@
     },
     "src/modules/AiRuntime/useCases/resolveMeasuredPreviewAudition.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/resolveModelRoute.ts": {
@@ -4978,9 +4958,6 @@
     "src/modules/Arrangement/useCases/__tests__/buildTimelineRenderModel.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/__tests__/importAudioClipToTrack.residency.integration.spec.ts": {
@@ -8351,11 +8328,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/AudioRendering/useCases/retainAgentMeasurementArtifacts.ts": {
-        "typescript/no-non-null-assertion": {
             "count": 1
         }
     },
@@ -13905,9 +13877,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
             "count": 1
         }
     },

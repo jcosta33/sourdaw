@@ -259,6 +259,8 @@ export const semanticDiffClassificationByActionType: {
     restoreClipLoopLength: NONE,
     createGrooveTemplate: NONE,
     renameGrooveTemplate: NONE,
+    editMixerSnapshot: NONE,
+    applyMixerSnapshot: NONE,
     restoreGrooveTemplateName: NONE,
     deleteGrooveTemplate: NONE,
     restoreDeletedGrooveTemplate: NONE,

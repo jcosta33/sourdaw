@@ -317,6 +317,8 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     restoreClipLoopLength: noHandlerMintedIds,
     createGrooveTemplate: noHandlerMintedIds,
     renameGrooveTemplate: noHandlerMintedIds,
+    editMixerSnapshot: noHandlerMintedIds,
+    applyMixerSnapshot: noHandlerMintedIds,
     restoreGrooveTemplateName: noHandlerMintedIds,
     deleteGrooveTemplate: noHandlerMintedIds,
     restoreDeletedGrooveTemplate: noHandlerMintedIds,
