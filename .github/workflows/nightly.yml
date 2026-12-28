@@ -548,6 +548,9 @@ jobs:
       - name: Test the native crate
         run: cargo test --package sourdaw-native --features napi-addon
 
+      - name: Test the plugin host crate
+        run: cargo test --locked --package daw-plugin-host --all-features
+
       # Nightly only: the render-invariance suite renders a rich graph several
       # seconds long at many block sizes and several sample rates, which would
       # spend pull-request CI budget for evidence that only drifts slowly. Its
