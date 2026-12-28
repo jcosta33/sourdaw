@@ -17,9 +17,14 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 
-import { glutenStore } from '../../../stores/glutenStore';
+import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({
+    notifyUser: vi.fn(),
+}));
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -169,6 +174,15 @@ const noActionHistoryMetadataPort = {
 
 const DEVICE_ID = 'gluten-1';
 const TRACK_ID = 'bus-1';
+const repairRequired = {
+    audioGraphValid: false,
+    detectedRevision: 'revision-1',
+    inspectionAvailable: true,
+    projectInvariantsValid: false,
+    rawProjectRetained: true,
+    repairCandidates: [],
+    status: 'repair-required',
+} as const;
 
 /**
  * Built here rather than imported from Arrangement's `TrackDummy`: a spec in
@@ -212,10 +226,14 @@ function glutenBus(parameterValues: Record<string, number>): Track {
     };
 }
 
-function storedThreshold(): number | undefined {
+function storedParameter(paramId: string): number | undefined {
     return trackStore.value?.tracks
         .find((track) => track.id === TRACK_ID)
-        ?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues.threshold;
+        ?.devices.find((device) => device.id === DEVICE_ID)?.parameterValues[paramId];
+}
+
+function storedThreshold(): number | undefined {
+    return storedParameter('threshold');
 }
 
 function undoDepth(): number {
@@ -257,6 +275,7 @@ describe('Gluten parameter changes are undoable', () => {
         glutenStore.set({});
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
+        agentProjectRepairStateStore.set(null);
     });
 
     it('restores the previous parameter value after undo', async () => {
@@ -370,5 +389,60 @@ describe('Gluten parameter changes are undoable', () => {
         await undo();
 
         expect(storedThreshold()).toBe(-24);
+    });
+
+    it('puts the panel and the engine back when the project refuses a released threshold', async () => {
+        const before = undoDepth();
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9, true);
+        await flushRafBatch();
+        expect(engineWrites.at(-1)).toEqual({
+            trackId: TRACK_ID,
+            deviceId: DEVICE_ID,
+            paramId: 'threshold',
+            value: -9,
+        });
+
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'threshold', -9);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-24);
+            expect(engineWrites.at(-1)?.value).toBe(-24);
+        });
+        expect(storedThreshold()).toBe(-24);
+        expect(undoDepth()).toBe(before);
+    });
+
+    it('puts Amount, Threshold and Ratio back when the project refuses a released Amount', async () => {
+        trackStore.set({
+            tracks: [glutenBus({ amount: 80, threshold: -33, ratio: 6.8 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        const before = undoDepth();
+
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90, true);
+        await flushRafBatch();
+        expect(getGlutenState(DEVICE_ID).patch.amount).toBe(90);
+
+        agentProjectRepairStateStore.set(repairRequired);
+        setGlutenParamWithAudio(DEVICE_ID, 'amount', 90);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState(DEVICE_ID).patch.amount).toBe(80);
+            expect(getGlutenState(DEVICE_ID).patch.threshold).toBe(-33);
+            expect(getGlutenState(DEVICE_ID).patch.ratio).toBe(6.8);
+            expect(
+                engineWrites.slice(-3).map((write) => [write.paramId, write.value])
+            ).toEqual([
+                ['amount', 80],
+                ['threshold', -33],
+                ['ratio', 6.8],
+            ]);
+        });
+        expect(storedParameter('amount')).toBe(80);
+        expect(storedParameter('threshold')).toBe(-33);
+        expect(storedParameter('ratio')).toBe(6.8);
+        expect(undoDepth()).toBe(before);
     });
 });
