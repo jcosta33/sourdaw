@@ -110,7 +110,7 @@ function readRequest(index: number): { processorName: string; dspName: string; t
     ) {
         throw new Error(`Expected a mono registration request at index ${index}`);
     }
-    return packet;
+    return { processorName: packet.processorName, dspName: packet.dspName, type: packet.type };
 }
 
 describe('createOfflineFaustEffectNode', () => {
