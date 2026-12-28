@@ -85,6 +85,7 @@ export const EXPOSED_COMMANDS = [
     'detect_onsets',
     'detect_smart_loop_points',
     'disarm_retrospective_capture',
+    'engine_master_pcm_chunk',
     'engine_rt_diagnostics',
     'engine_transport_position',
     'engine_transport_set_maps',

@@ -166,7 +166,8 @@ mod k_weighting_design_tests {
     //! is not a wrong loudness but an infinite one.
 
     use crate::proof::metering::k_weighting::{
-        k_weighting_highpass, k_weighting_shelf, BiquadCoefficients, KWeightingFilter,
+        k_weighting_highpass, k_weighting_shelf, prewarped_tangent, BiquadCoefficients,
+        KWeightingFilter,
     };
     use crate::proof::metering::{IntegratedLufs, LoudnessRange, MomentaryLufs};
 
@@ -344,6 +345,21 @@ mod k_weighting_design_tests {
                 "for a sample rate of {sr} the tail peak {peak_late:e} has not decayed \
                  away from the early peak {peak_early:e} — the clamped filter rings \
                  forever instead of settling"
+            );
+        }
+    }
+
+    #[test]
+    fn the_invalid_rate_prewarp_uses_the_cross_host_rounded_constant() {
+        // LLVM may fold a constant `tan` through the host libm. macOS and
+        // Linux disagree by one ULP for this invalid-rate fallback, so the
+        // filter design must not let the host pick the bit pattern.
+        let expected = 0x403f_d20d_5563_4e11_u64;
+        for sample_rate in [0.0_f64, -48_000.0, f64::NAN, f64::INFINITY] {
+            assert_eq!(
+                prewarped_tangent(1_681.974_450_955_533, sample_rate).to_bits(),
+                expected,
+                "invalid sample rate {sample_rate} did not use the pinned correctly rounded prewarp"
             );
         }
     }

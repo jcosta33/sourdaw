@@ -1243,6 +1243,30 @@ describe('useTimelineInteractions', () => {
         expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
     });
 
+    it('opens an existing midi clip on a draw-mode double-click without dispatching a clip draw', () => {
+        mocks.workspaceStoreValue.value = { activeTool: 'draw', selectedClipIds: [], automationVisibility: 'hidden' };
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.trackStoreValue.value = {
+            tracks: [{ id: 't1', clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 16 }] }],
+        };
+        // The fixed draw tool leaves the clip-draw ref untouched on an existing clip.
+        mocks.handleDrawTool.mockReturnValueOnce(true).mockReturnValueOnce(true);
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseDown({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleMouseUp({ button: 0, clientX: 400, clientY: 50 } as any);
+            result.current.handleDoubleClick({ clientX: 400, clientY: 50 } as any);
+        });
+
+        expect(mocks.handleDrawTool).toHaveBeenCalledTimes(2);
+        expect(mocks.executeUserAppAction).not.toHaveBeenCalled();
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledOnce();
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
+    });
+
     it('opens the clip editor on an audio clip double click', () => {
         mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
         mocks.trackStoreValue.value = {

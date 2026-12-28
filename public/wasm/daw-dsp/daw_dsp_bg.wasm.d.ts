@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:42f513137e8c77dbf141dbffe9f5473890247b3700632f7cbdf73b7f234ee651
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -31,6 +30,7 @@ export const bacteriainstance_new: (a: number) => number;
 export const bacteriainstance_process: (a: number, b: number) => number;
 export const bacteriainstance_reset: (a: number) => void;
 export const bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+export const bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
 export const commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
 export const crumbsinstance_active_voices: (a: number) => number;
 export const crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -236,7 +236,6 @@ export const proofinstance_process: (a: number, b: number) => number;
 export const proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const proofinstance_reset_integrated: (a: number) => void;
 export const proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
-export const proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
 export const toasterinstance_advance_silence: (a: number, b: number) => void;
 export const toasterinstance_get_nan_flush_count: (a: number) => number;
 export const toasterinstance_get_right_ptr: (a: number) => number;

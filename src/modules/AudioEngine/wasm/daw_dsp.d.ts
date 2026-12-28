@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:42f513137e8c77dbf141dbffe9f5473890247b3700632f7cbdf73b7f234ee651
 /* tslint:disable */
 /* eslint-disable */
 
@@ -87,6 +86,7 @@ export class BacteriaInstance {
      * Set a parameter by name.
      */
     set_param(name: string, value: number): void;
+    static with_corrected_linear_crossover(sample_rate: number): BacteriaInstance;
 }
 
 /**
@@ -1074,10 +1074,6 @@ export class ProofInstance {
      * Unknown or malformed targets leave the current DSP state untouched.
      */
     set_param(name: string, value: number): void;
-    /**
-     * Set a known parameter by its stable id without crossing the WASM string bridge.
-     */
-    set_param_by_id(param_id: number, value: number): void;
 }
 
 /**
@@ -1215,6 +1211,7 @@ export interface InitOutput {
     readonly bacteriainstance_process: (a: number, b: number) => number;
     readonly bacteriainstance_reset: (a: number) => void;
     readonly bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
     readonly commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly crumbsinstance_active_voices: (a: number) => number;
     readonly crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -1420,7 +1417,6 @@ export interface InitOutput {
     readonly proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly proofinstance_reset_integrated: (a: number) => void;
     readonly proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
-    readonly proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
     readonly toasterinstance_advance_silence: (a: number, b: number) => void;
     readonly toasterinstance_get_nan_flush_count: (a: number) => number;
     readonly toasterinstance_get_right_ptr: (a: number) => number;

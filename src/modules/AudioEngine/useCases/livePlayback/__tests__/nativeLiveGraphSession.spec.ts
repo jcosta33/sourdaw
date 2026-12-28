@@ -29,6 +29,8 @@ import {
     resetClapAuxReturnWitnesses,
     restoreClapAuxReturnFromProject,
 } from '#/modules/Routing/useCases';
+import { defaultTransportState, recordingStartStore, transportStore } from '#/modules/Transport/stores';
+import { toggleRecording } from '#/modules/Transport/useCases';
 
 import { type AudioEngine } from '../../../models/AudioEngineState';
 import {
@@ -53,7 +55,11 @@ import {
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { audioDeviceStore } from '../../../stores/audioDeviceStore';
 import { setInputMonitoringProjectAccess } from '../../../stores/inputMonitoringProjectAccess';
-import { nativeClapAuxReturnStatusStore } from '../../../stores/nativeClapAuxReturnStatusStore';
+import {
+    excludeRecordingForNativeClapAuxReturnRemoval,
+    nativeClapAuxReturnStatusStore,
+    readNativeClapAuxReturnRecordingRefusal,
+} from '../../../stores/nativeClapAuxReturnStatusStore';
 import { setInputDevice } from '../../audioDeviceSelection/setInputDevice';
 import { startInputMonitoring } from '../../audioRecorder/startInputMonitoring';
 import { stopTrackInputMonitoring } from '../../audioRecorder/stopTrackInputMonitoring';
@@ -79,6 +85,7 @@ import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWrite
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { releaseNativeLiveHolds } from '../releaseNativeLiveHolds';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { captureLiveClapAuxReturnRemoval } from '../requestLiveClapAuxReturnRemoval';
 import { retireNativeInputMonitoring } from '../retireNativeInputMonitoring';
 import {
     startNativeLiveGraphSession,
@@ -364,6 +371,11 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
 const audioEngine = {
+    beginAudioPreviewIntent: () => ({
+        signal: new AbortController().signal,
+        isCurrent: () => true,
+        release: vi.fn(),
+    }),
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
     updateDeviceBypass: vi.fn(),
@@ -849,6 +861,8 @@ beforeEach(async () => {
 });
 
 afterEach(() => {
+    transportStore.set(defaultTransportState);
+    recordingStartStore.set(false);
     restoreClapAuxReturnFromProject(null);
     resetClapAuxReturnWitnesses();
     nativeClapAuxReturnStatusStore.set({});
@@ -1027,6 +1041,234 @@ describe('startNativeLiveGraphSession', () => {
             active: false,
             reason: 'The auxiliary return would create a routing cycle.',
         });
+    });
+
+    it('refuses the ordinary Record gesture while the live disconnect is in native IPC', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: { return: 'ready' } });
+        expect(
+            (await startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE })).outcome
+        ).toBe('started');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        trackStore.update(
+            (current) =>
+                current && {
+                    ...current,
+                    tracks: [...current.tracks, createTrack({ id: 'take', kind: 'midi', armed: true })],
+                }
+        );
+        const status = nativeClapAuxReturnStatusStore.value?.return;
+        const remove = status && captureLiveClapAuxReturnRemoval(route, status);
+        if (!remove) {
+            throw new Error('The fixture must admit the selected return');
+        }
+        const ipc = Promise.withResolvers<unknown>();
+        mocks.applyGraphCommands.mockReturnValueOnce(ipc.promise);
+        const disconnect = remove(
+            () => true,
+            () => null
+        );
+        try {
+            await vi.waitFor(() =>
+                expect(appliedBatches().at(-1)?.commands).toEqual([
+                    { kind: 'disconnect-live-clap-aux-return', busId: 'return', engineIncarnation, connectedBatch: 6 },
+                ])
+            );
+            toggleRecording();
+            expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('CLAP return disconnect'), 'warning');
+            expect(transportStore.value?.isRecording).toBe(false);
+            expect(recordingStartStore.value).toBe(false);
+            expect(trackStore.value?.tracks.find((track) => track.id === 'take')?.clips).toEqual([]);
+        } finally {
+            ipc.resolve({ acceptance: 'rejected', application: 'not-applied', reason: 'test queue refusal' });
+            await disconnect;
+        }
+        expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+    });
+
+    it('retries a definite refusal and waits for a complete callback absence before allowing a save', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        const poll = vi.mocked(getEngineTransportPosition);
+        poll.mockResolvedValueOnce({ ...parked, batchesApplied: 5 }).mockResolvedValueOnce({
+            ...parked,
+            batchesApplied: 7,
+            clapAuxReturnReadiness: { return: 'ready' },
+        });
+        expect(
+            (
+                await startHeldSession({
+                    positionSeconds: 0,
+                    transportMaps: FLAT_MAPS,
+                    sampleRate: SAMPLE_RATE,
+                })
+            ).outcome
+        ).toBe('started');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        const status = nativeClapAuxReturnStatusStore.value?.return;
+        const remove = status && captureLiveClapAuxReturnRemoval(route, status);
+        if (!status || !remove) {
+            throw new Error('The fixture must admit the selected return');
+        }
+        const projectCurrent = () => true;
+        const projectAllowed = () => null;
+        const pendingBatchCount = appliedBatches().length;
+        await expect(
+            remove(projectCurrent, () => {
+                transportStore.set({ ...defaultTransportState, isPlaying: true, punchInEnabled: true });
+                return null;
+            })
+        ).resolves.toMatchObject({ outcome: 'refused' });
+        expect(appliedBatches()).toHaveLength(pendingBatchCount);
+        expect(captureLiveClapAuxReturnRemoval(route, status)).toBeNull();
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+
+        await expect(
+            remove(projectCurrent, () => {
+                recordingStartStore.set(true);
+                return null;
+            })
+        ).resolves.toMatchObject({ outcome: 'refused' });
+        expect(appliedBatches()).toHaveLength(pendingBatchCount);
+        recordingStartStore.set(false);
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        await expect(remove(projectCurrent, projectAllowed)).resolves.toEqual({
+            outcome: 'refused',
+            reason: 'native queue is busy',
+        });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBe(status);
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 9 });
+        const acknowledged = Promise.withResolvers<EngineTransportPosition>();
+        poll.mockResolvedValueOnce({ ...parked, playing: true, batchesApplied: 9 }).mockReturnValueOnce(
+            acknowledged.promise
+        );
+        const priorPolls = poll.mock.calls.length;
+        const retry = remove(projectCurrent, projectAllowed);
+        await vi.waitFor(() => expect(poll.mock.calls.length).toBe(priorPolls + 2));
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBe(status);
+        expect(readNativeClapAuxReturnRecordingRefusal()).toContain('in progress');
+        expect(appliedBatches().at(-1)?.commands).toEqual([
+            {
+                kind: 'disconnect-live-clap-aux-return',
+                busId: 'return',
+                engineIncarnation,
+                connectedBatch: 6,
+            },
+        ]);
+        acknowledged.resolve({
+            ...parked,
+            playing: true,
+            batchesApplied: 9,
+            clapAuxReturnReadinessComplete: true,
+        });
+        const result = await retry;
+        if (result.outcome !== 'disconnected') {
+            throw new Error(result.reason);
+        }
+        expect(result.receipt.isCurrent()).toBe(true);
+        expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({ disconnectState: 'saving' });
+        result.receipt.saved();
+        expect(nativeClapAuxReturnStatusStore.value?.return).toBeUndefined();
+    });
+
+    it('keeps Record excluded after lost IPC until an ordered Stop reaches the callback', async () => {
+        const { route, parked, engineIncarnation } = prepareClapAuxReturn(true);
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 6 });
+        vi.mocked(getEngineTransportPosition)
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 5 })
+            .mockResolvedValueOnce({ ...parked, batchesApplied: 6, clapAuxReturnReadiness: { return: 'ready' } });
+        expect(
+            (
+                await startHeldSession({
+                    positionSeconds: 0,
+                    transportMaps: FLAT_MAPS,
+                    sampleRate: SAMPLE_RATE,
+                })
+            ).outcome
+        ).toBe('started');
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        const status = nativeClapAuxReturnStatusStore.value?.return;
+        const remove = status && captureLiveClapAuxReturnRemoval(route, status);
+        if (!remove) {
+            throw new Error('The fixture must admit the selected return');
+        }
+        mocks.applyGraphCommands.mockRejectedValueOnce(new Error('IPC closed'));
+        await expect(
+            remove(
+                () => true,
+                () => null
+            )
+        ).resolves.toMatchObject({
+            outcome: 'refused',
+            reason: expect.stringContaining('Stop, then play again'),
+        });
+        expect(nativeClapAuxReturnStatusStore.value?.return).toMatchObject({
+            active: false,
+            disconnectState: 'reconcile',
+            route,
+            reason: expect.stringContaining('could not be confirmed'),
+        });
+        expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+        transportStore.set(defaultTransportState);
+        toggleRecording();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Stop playback'), 'warning');
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'Stop refused',
+        });
+        await expect(stopNativeLiveGraphSession({ positionSeconds: 0 })).resolves.toMatchObject({
+            outcome: 'declined',
+        });
+        expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 10 });
+        const stopReceipt = Promise.withResolvers<EngineTransportPosition>();
+        vi.mocked(getEngineTransportPosition).mockReturnValueOnce(stopReceipt.promise);
+        const priorPolls = vi.mocked(getEngineTransportPosition).mock.calls.length;
+        const stop = stopNativeLiveGraphSession({ positionSeconds: 0 });
+        await vi.waitFor(() => expect(getEngineTransportPosition).toHaveBeenCalledTimes(priorPolls + 1));
+        expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+        stopReceipt.resolve({ ...parked, batchesApplied: 10 });
+        await expect(stop).resolves.toEqual({ outcome: 'stopped' });
+        expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+    });
+
+    it('releases the recording exclusion only after the replacement topology is witnessed', async () => {
+        const wait = excludeRecordingForNativeClapAuxReturnRemoval();
+        wait.markUnconfirmed();
+        const engineIncarnation = '12345678-1234-4234-8234-123456789abc:1';
+        const replacementReading = Promise.withResolvers<EngineTransportPosition>();
+        mocks.applyGraphCommands.mockResolvedValueOnce({ ...APPLIED, engineIncarnation, admittedBatch: 10 });
+        vi.mocked(getEngineTransportPosition).mockReturnValueOnce(replacementReading.promise);
+        const priorPolls = vi.mocked(getEngineTransportPosition).mock.calls.length;
+        const parked = { ...rollingReading(0), playing: false, batchesApplied: 10, engineIncarnation };
+
+        const started = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(getEngineTransportPosition).toHaveBeenCalledTimes(priorPolls + 1));
+            expect(appliedBatches()[0]?.replaceTopology).toBe(true);
+            expect(readNativeClapAuxReturnRecordingRefusal()).toContain('Stop playback');
+
+            replacementReading.resolve(parked);
+            await expect(started).resolves.toMatchObject({ outcome: 'started' });
+            expect(readNativeClapAuxReturnRecordingRefusal()).toBeNull();
+        } finally {
+            replacementReading.resolve(parked);
+            await Promise.allSettled([started]);
+            wait.release();
+        }
     });
 
     it('keeps an admitted return until a matching callback witnesses Stop, then clears it while parked', async () => {

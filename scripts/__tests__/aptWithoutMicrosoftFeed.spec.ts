@@ -43,7 +43,7 @@ const THIRD_PARTY_LIST =
 const COMMENTED_MAIN_LIST =
     '# Ubuntu sources have moved to /etc/apt/sources.list.d/ubuntu.sources\n# deb https://packages.microsoft.com/ubuntu/24.04/prod noble main\n';
 
-type Fixture = { root: string; etc: string; parts: string; seen: string };
+type Fixture = { root: string; etc: string; parts: string; bin: string; seen: string };
 
 const roots: string[] = [];
 
@@ -53,45 +53,89 @@ afterEach(() => {
     }
 });
 
+const APT_GET_STUB = [
+    '#!/usr/bin/env bash',
+    'set -euo pipefail',
+    'if [ -n "${APT_CONFIG+x}" ]; then',
+    '  printf \'apt-get stub saw unexpected APT_CONFIG=%s\\n\' "$APT_CONFIG" >&2',
+    '  exit 91',
+    'fi',
+    'if [ "${1:-}" != -c ] || [ "$#" -lt 2 ]; then',
+    '  printf \'apt-get stub requires leading -c <config>, got: %s\\n\' "$*" >&2',
+    '  exit 92',
+    'fi',
+    'config_file=$2',
+    'shift 2',
+    'list=$(sed -n \'s/^Dir::Etc::sourcelist "\\(.*\\)";$/\\1/p\' "$config_file")',
+    'parts=$(sed -n \'s/^Dir::Etc::sourceparts "\\(.*\\)";$/\\1/p\' "$config_file")',
+    'mkdir -p "$SEEN/sources.list.d"',
+    'if [ -e "$list" ]; then cp "$list" "$SEEN/sources.list"; fi',
+    'cp -R "$parts/." "$SEEN/sources.list.d/"',
+    'if [ -n "${SEEN_ARGS:-}" ]; then',
+    '  printf \'%s\\n\' "$@" > "$SEEN_ARGS"',
+    'fi',
+    '',
+].join('\n');
+
 function aptFixture(parts: Record<string, string>, mainList: string | undefined = COMMENTED_MAIN_LIST): Fixture {
     const root = mkdtempSync(join(tmpdir(), 'sourdaw-apt-feed-'));
     roots.push(root);
     const etc = join(root, 'etc');
     const partsDirectory = join(etc, 'sources.list.d');
+    const bin = join(root, 'bin');
     mkdirSync(partsDirectory, { recursive: true });
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'apt-get'), APT_GET_STUB, { mode: 0o755 });
     if (mainList !== undefined) {
         writeFileSync(join(etc, 'sources.list'), mainList);
     }
     for (const [name, contents] of Object.entries(parts)) {
         writeFileSync(join(partsDirectory, name), contents);
     }
-    return { root, etc, parts: partsDirectory, seen: join(root, 'seen') };
+    return { root, etc, parts: partsDirectory, bin, seen: join(root, 'seen') };
 }
 
-// The command copies whatever source configuration APT_CONFIG hands it, so the
-// assertions read exactly what an apt run by the command would read.
+// The command invokes bare `apt-get` and verifies APT_CONFIG is unset, so the
+// assertions observe the same shim path and environment real callers see.
 const RECORD_EFFECTIVE_SOURCES = [
-    'list=$(sed -n \'s/^Dir::Etc::sourcelist "\\(.*\\)";$/\\1/p\' "$APT_CONFIG")',
-    'parts=$(sed -n \'s/^Dir::Etc::sourceparts "\\(.*\\)";$/\\1/p\' "$APT_CONFIG")',
-    'mkdir -p "$SEEN/sources.list.d"',
-    'if [ -e "$list" ]; then cp "$list" "$SEEN/sources.list"; fi',
-    'cp -R "$parts/." "$SEEN/sources.list.d/"',
+    'if [ -n "${APT_CONFIG+x}" ]; then',
+    '  printf \'wrapped command saw unexpected APT_CONFIG=%s\\n\' "$APT_CONFIG" >&2',
+    '  exit 90',
+    'fi',
+    'apt-get',
     'exit "$COMMAND_STATUS"',
 ].join('\n');
 
-function runHelper(fixture: Fixture, options: { commandStatus?: number; aptIgnoresConfig?: boolean } = {}) {
-    return spawnSync('bash', [HELPER, 'bash', '-c', RECORD_EFFECTIVE_SOURCES], {
+function runHelper(
+    fixture: Fixture,
+    options: {
+        commandStatus?: number;
+        aptIgnoresConfig?: boolean;
+        command?: string;
+        aptConfig?: string;
+        extraPath?: string;
+        extraEnv?: Record<string, string>;
+    } = {}
+) {
+    const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        PATH: [options.extraPath, fixture.bin, APT_CONFIG_STUB, process.env.PATH ?? ''].filter(Boolean).join(delimiter),
+        TMPDIR: fixture.root,
+        FAKE_APT_SOURCE_LIST: join(fixture.etc, 'sources.list'),
+        FAKE_APT_SOURCE_PARTS: fixture.parts,
+        FAKE_APT_IGNORES_APT_CONFIG: String(options.aptIgnoresConfig ?? false),
+        SEEN: fixture.seen,
+        COMMAND_STATUS: String(options.commandStatus ?? 0),
+        ...options.extraEnv,
+    };
+    if (options.aptConfig === undefined) {
+        delete env.APT_CONFIG;
+    } else {
+        env.APT_CONFIG = options.aptConfig;
+    }
+    return spawnSync('bash', [HELPER, 'bash', '-c', options.command ?? RECORD_EFFECTIVE_SOURCES], {
         encoding: 'utf8',
-        env: {
-            ...process.env,
-            PATH: `${APT_CONFIG_STUB}${delimiter}${process.env.PATH ?? ''}`,
-            TMPDIR: fixture.root,
-            FAKE_APT_SOURCE_LIST: join(fixture.etc, 'sources.list'),
-            FAKE_APT_SOURCE_PARTS: fixture.parts,
-            FAKE_APT_IGNORES_APT_CONFIG: String(options.aptIgnoresConfig ?? false),
-            SEEN: fixture.seen,
-            COMMAND_STATUS: String(options.commandStatus ?? 0),
-        },
+        env,
     });
 }
 
@@ -227,5 +271,69 @@ describe('aptWithoutMicrosoftFeed', () => {
 
         expect(result.status).toBe(2);
         expect(result.stderr).toContain('apt does not read the filtered sources');
+    });
+
+    it('keeps APT_CONFIG unset for a postinst that reuses the variable name for apt-config', () => {
+        const fixture = aptFixture({ 'microsoft-prod.list': MICROSOFT_FEED_LIST, 'ubuntu.sources': UBUNTU_SOURCES });
+        const strictBin = join(fixture.root, 'strict-bin');
+        mkdirSync(strictBin, { recursive: true });
+        writeFileSync(
+            join(strictBin, 'apt-config'),
+            [
+                '#!/usr/bin/env bash',
+                'if [ "${PROBE_STRICT:-0}" = 1 ] && [ -n "${APT_CONFIG+x}" ]; then',
+                '  printf \'E: Syntax error %s:13: Extra junk after value\\n\' "$APT_CONFIG" >&2',
+                '  exit 100',
+                'fi',
+                `exec '${join(APT_CONFIG_STUB, 'apt-config')}' "$@"`,
+                '',
+            ].join('\n'),
+            { mode: 0o755 }
+        );
+
+        const result = runHelper(fixture, {
+            extraPath: strictBin,
+            command: [
+                'PROBE_STRICT=1 sh -c \'APT_CONFIG="$(command -v apt-config)"; "$APT_CONFIG" shell PROBE Dir::Etc::sourcelist/f\' >/dev/null',
+                'apt-get',
+            ].join('\n'),
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(result.stderr).not.toContain('Syntax error');
+        expect(seenParts(fixture)).toEqual({ 'ubuntu.sources': UBUNTU_SOURCES });
+    });
+
+    it('respects caller-supplied APT_CONFIG during discovery while unsetting it for the command and apt-get', () => {
+        const fixture = aptFixture({ 'microsoft-prod.list': MICROSOFT_FEED_LIST, 'ubuntu.sources': UBUNTU_SOURCES });
+        const callerConfig = join(fixture.root, 'caller-apt.conf');
+        writeFileSync(
+            callerConfig,
+            `Dir::Etc::sourcelist "${join(fixture.etc, 'sources.list')}";\nDir::Etc::sourceparts "${fixture.parts}";\n`
+        );
+
+        const result = runHelper(fixture, {
+            aptConfig: callerConfig,
+            extraEnv: {
+                FAKE_APT_SOURCE_LIST: join(fixture.root, 'ignored.list'),
+                FAKE_APT_SOURCE_PARTS: join(fixture.root, 'ignored.d'),
+            },
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(seenParts(fixture)).toEqual({ 'ubuntu.sources': UBUNTU_SOURCES });
+    });
+
+    it('forwards extra arguments to apt-get after the generated -c flag', () => {
+        const fixture = aptFixture({ 'microsoft-prod.list': MICROSOFT_FEED_LIST, 'ubuntu.sources': UBUNTU_SOURCES });
+        const argsFile = join(fixture.root, 'seen-args');
+
+        const result = runHelper(fixture, {
+            command: 'apt-get -o Acquire::Retries=3 update',
+            extraEnv: { SEEN_ARGS: argsFile },
+        });
+
+        expect(result.status, result.stderr).toBe(0);
+        expect(readFileSync(argsFile, 'utf8')).toBe('-o\nAcquire::Retries=3\nupdate\n');
     });
 });
