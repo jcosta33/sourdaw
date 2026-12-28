@@ -4479,9 +4479,6 @@
     "src/modules/Arrangement/models/PluginDescriptors/__tests__/descriptorEngineParamWeld.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 4
         }
     },
     "src/modules/Arrangement/models/PluginDescriptors/__tests__/fermenterParamMetadataWeld.spec.ts": {

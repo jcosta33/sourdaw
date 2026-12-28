@@ -15,12 +15,19 @@ export function createSingleActionMaterializationContext({
         return undefined;
     }
 
-    return {
+    const context: { -readonly [K in keyof HandlerMaterializationContext]: HandlerMaterializationContext[K] } = {
         actions: [action],
         actionIndex: 0,
-        ...(undoEntryId !== undefined ? { undoEntryId } : {}),
-        ...(recordedRedo !== undefined ? { recordedRedo } : {}),
-        hasCommandEnvelope,
-        ...(replaysRecordedAction ? { replaysRecordedAction: true } : {}),
     };
+    if (undoEntryId !== undefined) {
+        context.undoEntryId = undoEntryId;
+    }
+    if (recordedRedo !== undefined) {
+        context.recordedRedo = recordedRedo;
+    }
+    context.hasCommandEnvelope = hasCommandEnvelope;
+    if (replaysRecordedAction) {
+        context.replaysRecordedAction = true;
+    }
+    return context;
 }
