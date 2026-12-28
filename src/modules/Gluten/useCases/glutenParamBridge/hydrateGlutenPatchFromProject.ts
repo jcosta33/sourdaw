@@ -162,6 +162,17 @@ function restoreRemovedFields(
     return patch;
 }
 
+function hydratePlayedAmountFields(patch: GlutenPatch, encoded: Readonly<Record<string, number>>): GlutenPatch {
+    // Amount and the values it sets show what plays even when unsaved.
+    for (const field of AMOUNT_FIELDS) {
+        if (!Object.hasOwn(encoded, field)) {
+            const played = derivedDeviceParameterValue('gluten', field, encoded) ?? DEFAULT_PATCH[field];
+            patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
+        }
+    }
+    return patch;
+}
+
 export function hydrateGlutenPatchFromProject(
     deviceId: string,
     committedName?: string,
@@ -190,13 +201,7 @@ export function hydrateGlutenPatchFromProject(
         patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
     }
 
-    // Amount and the values it sets show what plays even when unsaved, so an undo moves them back.
-    for (const field of AMOUNT_FIELDS) {
-        if (!Object.hasOwn(encoded, field)) {
-            const played = derivedDeviceParameterValue(device.type, field, encoded) ?? DEFAULT_PATCH[field];
-            patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
-        }
-    }
+    patch = hydratePlayedAmountFields(patch, encoded);
 
     for (const field of BOOLEAN_FIELDS) {
         patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);
