@@ -214,6 +214,19 @@ describe('buildGuardedLintArgs', () => {
     });
 });
 
+describe('MERGED_TREE_TYPECHECK_SCRIPTS', () => {
+    it('matches every repository typecheck script', () => {
+        const packageDocument = JSON.parse(readFileSync(join(import.meta.dirname, '../../package.json'), 'utf8')) as {
+            scripts: Record<string, string>;
+        };
+        const repositoryScripts = Object.keys(packageDocument.scripts)
+            .filter((name) => name === 'typecheck' || name.startsWith('typecheck:'))
+            .sort();
+
+        expect([...MERGED_TREE_TYPECHECK_SCRIPTS].sort()).toEqual(repositoryScripts);
+    });
+});
+
 describe('isRunnableVitestUnitSpec', () => {
     it.each([
         'src/modules/Audio/foo.spec.ts',
@@ -295,6 +308,7 @@ describe('planStaleBaseSpecCheck', () => {
                 return [
                     'src/modules/Audio/__tests__/play.spec.ts',
                     'src/modules/Audio/useCases/play.ts',
+                    'scripts/runCheck.ts',
                     'src/z.spec.ts',
                     'tests/e2e/ignore.spec.ts',
                     'src/a.test.tsx',
@@ -313,7 +327,16 @@ describe('planStaleBaseSpecCheck', () => {
             mainOid,
             mergeBase,
             specs: ['src/a.test.tsx', 'src/modules/Audio/__tests__/play.spec.ts', 'src/z.spec.ts'],
-            lintFiles: ['src/modules/Audio/__tests__/play.spec.ts', 'src/modules/Audio/useCases/play.ts'],
+            lintFiles: [
+                'scripts/runCheck.ts',
+                'server/ignore.spec.ts',
+                'src/a.test.tsx',
+                'src/modules/Audio/__tests__/play.spec.ts',
+                'src/modules/Audio/useCases/play.ts',
+                'src/plain.ts',
+                'src/z.spec.ts',
+                'tests/e2e/ignore.spec.ts',
+            ],
             typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
         });
     });
@@ -918,7 +941,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             mainOid,
             mergeBase: expect.any(String),
             specs: [],
-            lintFiles: [],
+            lintFiles: ['server/api.spec.ts', 'src/feature.ts', 'tests/e2e/flow.spec.ts'],
         });
         expect(observedContext?.typecheckScripts).toEqual(MERGED_TREE_TYPECHECK_SCRIPTS);
         expect(snapshotRepoState(root)).toEqual(before);

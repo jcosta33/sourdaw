@@ -4,8 +4,8 @@ import { tmpdir } from 'node:os';
 import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
+import { isLintSourcePath } from './lintTargets.ts';
 import { fail } from './prContract.ts';
-import { isLintTargetPath } from './prLintScope.ts';
 
 export const MERGED_TREE_TYPECHECK_SCRIPTS = [
     'typecheck',
@@ -86,7 +86,7 @@ export function planStaleBaseSpecCheck(
     const rawChanged = gitCapture(['diff', '--name-only', '-z', '--diff-filter=ACMR', mergeBase, headRefOid]);
     const changed = rawChanged.split('\0').filter((entry) => entry.length > 0);
     const specs = [...new Set(changed.filter((entry) => isRunnableVitestUnitSpec(entry)))].sort();
-    const lintFiles = [...new Set(changed.filter((entry) => isLintTargetPath(entry)))].sort();
+    const lintFiles = [...new Set(changed.filter((entry) => isLintSourcePath(entry)))].sort();
     return {
         status: 'run',
         mainOid,

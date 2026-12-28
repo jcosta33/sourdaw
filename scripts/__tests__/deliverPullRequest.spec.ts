@@ -2254,6 +2254,48 @@ describe('pull-request delivery', () => {
             expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
         });
 
+        it('blocks before posting a receipt or merging when the stale-base typecheck fails', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'typecheck-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                    lintFiles: [],
+                    typecheckScripts: ['typecheck', 'typecheck:test'],
+                    detail: 'error TS1117: An object literal cannot have multiple properties with the same name',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard failed TypeScript verification on merged origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when changed-file lint fails', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'lint-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                    lintFiles: ['scripts/runCheck.ts'],
+                    typecheckScripts: [],
+                    detail: 'no-dupe-keys: duplicate key',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard failed changed-file lint verification on merged origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
         it('blocks before posting a receipt or merging when merging onto current main conflicts', () => {
             const { port, calls, tracker } = fakePort({
                 primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
@@ -12015,7 +12057,7 @@ describe('delivery shell boundary', () => {
             mainOid: 'main-oid',
             mergeBase: 'base-oid',
             specs: ['src/foo.spec.ts'],
-            lintFiles: [],
+            lintFiles: ['src/foo.spec.ts'],
             typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
         });
         expect(captures).toEqual([
