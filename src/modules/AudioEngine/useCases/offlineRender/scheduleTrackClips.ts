@@ -121,11 +121,12 @@ type OfflineProjectionDependencies = {
     projectChannelBend?: OfflineChannelBendProjector | null;
 };
 
-type OfflineModulators = OfflineRenderSessionSource['modulators'];
+type OfflineModulators = readonly OfflineRenderSessionSource['modulators'][number][];
 
 export type ScheduleTrackClipsInput = {
     /** A render's captured input; `modulators` is the rack a subgraph render captured with it. */
     captured?: ReturnType<typeof captureOfflineSchedulingInput> & { modulators?: OfflineModulators };
+    modulators?: OfflineModulators;
     /**
      * The resolved compensation input of a render that captured nothing else
      * (a stem export). A captured input's own `latency` takes precedence.
@@ -230,8 +231,21 @@ function resolveRegionBoundSeconds(regionEndSeconds: number | undefined): number
     return regionEndSeconds ?? Number.POSITIVE_INFINITY;
 }
 
+function projectTrackModulators({
+    track,
+    allTracks,
+    captured,
+    modulators,
+}: Pick<ScheduleTrackClipsInput, 'track' | 'allTracks' | 'captured' | 'modulators'>) {
+    return buildOfflineModulatorPlans({
+        tracks: allTracks ?? [track],
+        modulators: captured?.modulators ?? modulators,
+    }).filter((plan) => plan.targetTrackId === track.id);
+}
+
 export async function scheduleTrackClips({
     captured,
+    modulators,
     latency,
     offlineCtx,
     track,
@@ -382,7 +396,9 @@ export async function scheduleTrackClips({
     // Offline read no mode at all, so a track the monitor plays flat bounced
     // fully automated. The bounce follows the monitor.
     const trackReadsAutomation = track.automationMode !== 'off';
+    let modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans> = [];
     if (includeAutomation) {
+        modulatorPlans = projectTrackModulators({ track, allTracks, captured, modulators });
         // The modulator rack's mappings resolved once against the project's
         // tracks; this pass carries only the ones aimed at this track. Live
         // evaluates the same rack per tick (`applyModulationToEngine`) on top
@@ -391,10 +407,6 @@ export async function scheduleTrackClips({
         // `applyModulationToEngine` has no automationMode gate (mode `off`
         // stops the track's lanes, never the mappings aimed at it), so a
         // track automated out still has its mappings evaluated here.
-        const modulatorPlans = buildOfflineModulatorPlans({
-            tracks: allTracks ?? [track],
-            modulators: captured?.modulators,
-        }).filter((plan) => plan.targetTrackId === track.id);
         scheduleTrackAutomation({
             // The mode gate stops the track's own lanes; passing none is how
             // the scheduler skips them while the modulator plans — grouped
@@ -542,6 +554,7 @@ export async function scheduleTrackClips({
     const followSynthNote = createOfflineSynthAutomation({
         track,
         lanes: automationLanes,
+        modulators: modulatorPlans,
         params: synthParams,
         includeAutomation,
         deviceParameterLaw,

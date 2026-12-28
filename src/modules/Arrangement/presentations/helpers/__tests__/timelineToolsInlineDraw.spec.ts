@@ -28,7 +28,7 @@ type WorldClip = {
     midiNotes: Array<Record<string, unknown>>;
 };
 
-const world = vi.hoisted(() => ({ clip: null as WorldClip | null }));
+const world = vi.hoisted(() => ({ clip: null as WorldClip | null, inlineEditing: true }));
 
 vi.mock('#/modules/Automation/useCases', () => ({ getAutomationLanes: vi.fn().mockReturnValue([]) }));
 vi.mock('../../../useCases/clipEditing/splitClipWithUndo', () => ({ splitClipWithUndo: vi.fn() }));
@@ -48,7 +48,11 @@ vi.mock('../../../stores/trackStore', () => ({
             const { midiNotes: _notes, ...timing } = world.clip!;
             return {
                 tracks: [
-                    { id: 't1', kind: 'midi', clips: [{ id: 'c1', type: 'midi', isInlineEditing: true, ...timing }] },
+                    {
+                        id: 't1',
+                        kind: 'midi',
+                        clips: [{ id: 'c1', type: 'midi', isInlineEditing: world.inlineEditing, ...timing }],
+                    },
                 ],
             };
         },
@@ -63,7 +67,7 @@ vi.mock('../../../useCases/buildTimelineRenderModel', () => ({
             color: '#000',
             type: 'midi',
             muted: false,
-            isInlineEditing: true,
+            isInlineEditing: world.inlineEditing,
             fadeInBeats: 0,
             fadeOutBeats: 0,
             startBeat: clip.startBeat,
@@ -142,6 +146,7 @@ describe('handleDrawTool on an inline MIDI clip, with the real hit test', () => 
         preferencesStore.set({ ...defaultPreferences, snapToGrid: true, gridSubdivision: '1/2' });
         // Clip at bar 3, empty.
         world.clip = { startBeat: 8, endBeat: 16, midiNotes: [] };
+        world.inlineEditing = true;
         vi.mocked(commitInlineMidiNoteCreate).mockImplementation((input) => {
             world.clip!.midiNotes.push({
                 id: `n${world.clip!.midiNotes.length}`,
@@ -285,5 +290,32 @@ describe('handleDrawTool on an inline MIDI clip, with the real hit test', () => 
 
             expect(stampedStartBeats()[0]).toBeCloseTo(1.1, 6);
         });
+    });
+});
+
+describe('handleDrawTool on a non-inline MIDI clip, with the real hit test', () => {
+    beforeEach(() => {
+        vi.clearAllMocks();
+        world.clip = { startBeat: 8, endBeat: 16, midiNotes: [] };
+        world.inlineEditing = false;
+    });
+
+    it('arms no clip draw for either press of a draw-mode double-click on the clip', () => {
+        const ref = { current: null };
+
+        handleDrawTool(10 * PIXELS_PER_BEAT, rowY(3), 10, ref);
+        handleDrawTool(10 * PIXELS_PER_BEAT, rowY(3), 10, ref);
+
+        expect(ref.current).toBeNull();
+        expect(commitInlineMidiNoteCreate).not.toHaveBeenCalled();
+        expect(commitInlineMidiNoteDelete).not.toHaveBeenCalled();
+    });
+
+    it('still arms a clip draw on empty space beside the clip', () => {
+        const ref = { current: null };
+
+        handleDrawTool(20 * PIXELS_PER_BEAT, rowY(3), 20, ref);
+
+        expect(ref.current).toEqual({ trackId: 't1', startBeat: 20, clipType: 'midi' });
     });
 });

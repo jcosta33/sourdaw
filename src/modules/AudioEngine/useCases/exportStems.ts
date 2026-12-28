@@ -1,4 +1,5 @@
 import { deriveVcaMultiplier, shouldCreateLiveTrackStrip } from '#/modules/Arrangement/stores';
+import { modulationStore } from '#/modules/Automation/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
@@ -111,6 +112,11 @@ function wireStemToasterPadRoutes({
     }
 }
 
+function captureStemModulators(optsOrBeats: OfflineRenderOptions | number) {
+    const supplied = typeof optsOrBeats === 'object' ? optsOrBeats.modulators : undefined;
+    return structuredClone(supplied ?? modulationStore.value?.modulators ?? []);
+}
+
 export const exportStems: ExportStemsFn = async function exportStems(
     optsOrBeats: OfflineRenderOptions | number,
     maybeSampleRate?: number
@@ -138,6 +144,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
             throw createExportError(`Invalid export duration: ${durationBeats} beats.`);
         }
 
+        const modulators = captureStemModulators(optsOrBeats);
         const { renderContext, historyFrameCount, outputFrameCount } = resolveHistoryAwareRenderContext({
             durationBeats,
             startBeat,
@@ -395,6 +402,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 for (const groupedTrack of groupedTracks) {
                     const groupedStrip = trackStripsById.get(groupedTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
                         track: groupedTrack === track ? track : { ...groupedTrack, clips: [] },
@@ -426,6 +434,7 @@ export const exportStems: ExportStemsFn = async function exportStems(
                 for (const auxTrack of stemGraph.auxiliaryTracks) {
                     const auxStrip = trackStripsById.get(auxTrack.id)!;
                     await scheduleTrackClips({
+                        modulators,
                         latency,
                         offlineCtx,
                         track: auxTrack,

@@ -62,6 +62,27 @@ describe('createScheduledSources', () => {
         expect(sources.nodes()).toEqual([]);
     });
 
+    it('keeps started clicks during an edit, stops future clicks and stops the survivor on ordinary stop', () => {
+        const { context } = createContextStub();
+        const sources = createScheduledSources(createPorts({ readContext: () => context }));
+        sources.scheduleClick(7, true);
+        sources.scheduleClick(7.01, false);
+        const [started, future] = sources.nodes();
+        const voice = createSourceStub();
+        sources.register(voice);
+
+        sources.stopAll(7);
+
+        expect(started?.stop).toHaveBeenCalledTimes(1);
+        expect(future?.stop).toHaveBeenLastCalledWith(7);
+        expect(voice.stop).toHaveBeenCalledExactlyOnceWith(7);
+        expect(sources.nodes()).toEqual([started]);
+
+        sources.stopAll();
+        expect(started?.stop).toHaveBeenLastCalledWith(7);
+        expect(sources.nodes()).toEqual([]);
+    });
+
     it('releases the envelope when a scheduled oscillator ends', () => {
         const { context, envelopes } = createContextStub();
         const sources = createScheduledSources(createPorts({ readContext: () => context }));

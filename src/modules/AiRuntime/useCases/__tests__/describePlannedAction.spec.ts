@@ -603,6 +603,14 @@ describe('describePlannedAction', () => {
             );
         });
 
+        it('describes a chord crossing different beat units in quarter notes', () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'seven-eight', beat: 6, numerator: 7, denominator: 8 }] });
+
+            expect(describePlannedAction({ action: addChord(4, 0, 'major', 4), context })).toBe(
+                'Add C major chord at bar 2 (2.1.1), length 4 quarter notes, planned in 4/4'
+            );
+        });
+
         it('follows the eighth-note ruler of 6/8 for position and length', () => {
             expect(
                 describePlannedAction({

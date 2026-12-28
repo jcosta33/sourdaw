@@ -14,8 +14,12 @@ import {
     getCurrentTime,
     registerScheduledSource,
 } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
-import { isRecordingAutomation } from '#/modules/Automation/useCases';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import {
+    buildOfflineModulatorPlans,
+    isRecordingAutomation,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
 import { getSynthParamsFromDevices, scheduleAutomatedNote, scheduleNote } from '#/modules/Synth/useCases';
@@ -425,6 +429,144 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         await play(2, 2.2, 2, true);
 
         expect(envelopeOf().events).toEqual(scheduled);
+    });
+
+    it('follows an existing clip lane reached only after a mapped note crosses a loop seam', async () => {
+        const track = midiTrack({
+            clips: [
+                midiClip(),
+                midiClip({ id: 'lane-clip', startBeat: 1, endBeat: 3 }),
+                midiClip({ id: 'ahead-clip', startBeat: 11, endBeat: 13 }),
+            ],
+        });
+        setTrack(track);
+        setNotes(note('held', 7, 3));
+        setLanes(
+            lane({ clipId: 'lane-clip', points: [{ beat: 1, value: 1000, curve: 'linear', tension: 0 }] }),
+            lane({
+                id: 'ahead-lane',
+                clipId: 'ahead-clip',
+                points: [{ beat: 11, value: 1000, curve: 'linear', tension: 0 }],
+            })
+        );
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20_000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        const rack = [
+            {
+                id: 'lfo',
+                name: 'Cutoff',
+                trackId: 'track-1',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 4, sync: true, phase: 0, depth: 1 },
+                mappings: [
+                    { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'filterCutoff', amount: 0.1 },
+                ],
+                enabled: true,
+            },
+        ];
+        modulationStore.set({ modulators: rack });
+        try {
+            const plans = buildOfflineModulatorPlans({ tracks: [track] });
+            expect(plans).toHaveLength(1);
+            expect(plans[0]).toMatchObject({
+                targetTrackId: 'track-1',
+                deviceId: 'synth-1',
+                parameterId: 'filterCutoff',
+            });
+            expect(plans[0]!.deltaAtBeat(7)).toBe(0);
+            expect(plans[0]!.deltaAtBeat(1.5)).toBeCloseTo(1998, 6);
+            now = 0;
+            await play(6, 8, 6);
+            expect(followedSets()).toEqual([['filterCutoff']]);
+            const before = cutoffOf().events.findLast((event) => event.time <= 0.75);
+            expect(before?.value).toBeCloseTo(3000, 6);
+            now = 0.9;
+            await play(0, 0.2, -0.2, true);
+            now = 1.4;
+            await play(0.8, 1.8, 0.8);
+            const after = cutoffOf().events.findLast((event) => event.time <= 1.7);
+            expect(after?.value, JSON.stringify({ before, after, events: cutoffOf().events })).toBeCloseTo(2998, 6);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
+    });
+
+    it.each([
+        'existing lane switched to read',
+        'lane added after note start',
+        'clip lane reached only in release',
+        'clip lane reached after a stalled release',
+    ])('handles a mapped sounding note with an %s', async (scenario) => {
+        const existing = scenario === 'existing lane switched to read';
+        const releaseOnly =
+            scenario === 'clip lane reached only in release' ||
+            scenario === 'clip lane reached after a stalled release';
+        const clips = [midiClip()];
+        if (releaseOnly) {
+            clips.push(midiClip({ id: 'release-clip', startBeat: 1, endBeat: 3 }));
+        }
+        const track = midiTrack({ automationMode: existing ? 'off' : 'read', clips });
+        setTrack(track);
+        setNotes(note('held', 0, releaseOnly ? 0.8 : 8));
+        const cutoffLane = lane({
+            clipId: releaseOnly ? 'release-clip' : undefined,
+            points: [{ beat: 0, value: 1000, curve: 'linear', tension: 0 }],
+        });
+        if (existing || releaseOnly) {
+            setLanes(cutoffLane);
+        } else {
+            setLanes();
+        }
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20_000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'Cutoff',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-1',
+                            targetDeviceId: 'synth-1',
+                            targetParamId: 'filterCutoff',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        try {
+            const plans = buildOfflineModulatorPlans({ tracks: [track] });
+            expect(plans).toHaveLength(1);
+            expect(plans[0]!.deltaAtBeat(1)).toBeCloseTo(1998, 6);
+            await play(0, 0.2, 0);
+            expect(followedSets()).toEqual([['filterCutoff']]);
+            expect(cutoffOf().events[0]!.value).toBeCloseTo(4998, 6);
+            if (existing) {
+                setTrack(midiTrack());
+            } else if (!releaseOnly) {
+                setLanes(cutoffLane);
+            }
+            if (scenario === 'clip lane reached only in release') {
+                await playWindows(1, 4);
+            }
+            now = 0.5;
+            await play(1, 1.2, 1);
+            const after = cutoffOf().events.findLast((event) => event.time <= 0.55);
+            expect(after?.value, JSON.stringify(cutoffOf().events)).toBeCloseTo(existing ? 2998 : 4998, 6);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
     });
 
     it('follows the next pass of a loop on a note held across the seam', async () => {

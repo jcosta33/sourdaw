@@ -183,6 +183,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
                     (plugin) => !removedFolders.some((folder) => isWithinFolder(plugin.path, folder))
                 ),
                 lastScanTime: Date.now(),
+                scanComplete: result.complete,
             };
         });
     } catch (error) {
