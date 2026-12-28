@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -6,7 +6,6 @@ import { playheadPositionRef, tempoMapStore, transportStore, type TransportState
 import { resolveTempoFieldState, resolveTimeSignatureFieldState } from '#/modules/Transport/useCases';
 
 import {
-    computeFloatingPanelPosition,
     type TimeSignatureControlState,
     useTimeSignatureEditorState,
     useTimeSignatureMapState,
@@ -30,7 +29,6 @@ const defaultTempoMapState: TempoMapViewState = { changes: [] };
 
 /** What double-click reset restores the transport's *base* tempo to. */
 const DEFAULT_BASE_TEMPO = 120;
-const TEMPO_MAP_PANEL_WIDTH = 22 * 16;
 
 const useTempoMapState = (): TempoMapViewState => {
     return useStore<TempoMapViewState>(tempoMapStore, defaultTempoMapState);
@@ -70,12 +68,9 @@ export type TempoEditorState = {
     // Time signature editing
     timeSignatureControl: TimeSignatureControlState;
 
-    // Tempo map panel
+    // Tempo popover, which holds the tempo map
     mapOpen: boolean;
     setMapOpen: (v: boolean) => void;
-    setMapTriggerElement: (element: HTMLButtonElement | null) => void;
-    setMapPanelElement: (element: HTMLDivElement | null) => void;
-    mapPanelPosition: { top: number; left: number };
 
     // Tempo change editing
     newBeat: string;
@@ -228,7 +223,6 @@ export const useTempoEditorState = (): TempoEditorState => {
         hasTransportState,
         timeSignatureField,
     });
-    const { editingTimeSig, cancelTimeSigEdit } = timeSignatureControl;
     /**
      * Tap tempo averages the intervals between recent taps, so the train has to
      * describe one continuous intent. Editing the tempo map between taps changes
@@ -240,78 +234,53 @@ export const useTempoEditorState = (): TempoEditorState => {
      */
     const tapTimesRef = useRef<number[]>([]);
     const [mapOpen, setMapOpen] = useState(false);
-    const mapTriggerRef = useRef<HTMLButtonElement>(null);
-    const mapPanelRef = useRef<HTMLDivElement>(null);
-    const setMapTriggerElement = (element: HTMLButtonElement | null): void => {
-        mapTriggerRef.current = element;
-    };
-    const setMapPanelElement = (element: HTMLDivElement | null): void => {
-        mapPanelRef.current = element;
-    };
-    const [mapPanelPosition, setMapPanelPosition] = useState({ top: 0, left: 0 });
+    // What an open edit was seeded with. Leaving it unchanged writes nothing, so that a value someone
+    // else wrote in the meantime is not written back over.
+    const openChangeRef = useRef<{ id: string; tempo: string } | null>(null);
     const [newBeat, setNewBeat] = useState('0');
     const [newTempo, setNewTempo] = useState('120');
     const [newCurve, setNewCurve] = useState<TempoCurve>('instant');
     const [editingChangeId, setEditingChangeId] = useState<string | null>(null);
     const [editingChangeTempo, setEditingChangeTempo] = useState('');
 
-    useEffect(() => {
-        if (!mapOpen) {
-            return undefined;
+    const startEditChange = (change: TempoChangeView): void => {
+        const tempo = String(change.tempo);
+        openChangeRef.current = { id: change.id, tempo };
+        setEditingChangeId(change.id);
+        setEditingChangeTempo(tempo);
+    };
+
+    const cancelEditChange = (): void => {
+        openChangeRef.current = null;
+        setEditingChangeId(null);
+    };
+
+    const commitEditChange = (): void => {
+        // Closing the popover and leaving the field can both report one edit, in either order, and
+        // closing may remove the field before it can blur.
+        const open = openChangeRef.current;
+        if (open === null) {
+            return;
         }
-        const handleClickOutside = (event: MouseEvent): void => {
-            const target = event.target as Node;
-            const clickedTrigger = mapTriggerRef.current?.contains(target) ?? false;
-            const clickedPanel = mapPanelRef.current?.contains(target) ?? false;
-            if (!clickedTrigger && !clickedPanel) {
-                setMapOpen(false);
-            }
-        };
-        const handleEscape = (event: KeyboardEvent): void => {
-            if (event.key !== 'Escape') {
-                return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            if (editingChangeId !== null || editingTimeSig) {
-                setEditingChangeId(null);
-                cancelTimeSigEdit();
-                return;
-            }
-            setMapOpen(false);
-            mapTriggerRef.current?.focus();
-        };
-        document.addEventListener('mousedown', handleClickOutside);
-        window.addEventListener('keydown', handleEscape, true);
-        return () => {
-            document.removeEventListener('mousedown', handleClickOutside);
-            window.removeEventListener('keydown', handleEscape, true);
-        };
-    }, [mapOpen, editingChangeId, editingTimeSig, cancelTimeSigEdit]);
-
-    useLayoutEffect(() => {
-        if (!mapOpen) {
-            return undefined;
+        if (editingChangeTempo === open.tempo) {
+            cancelEditChange();
+            return;
         }
-
-        const updatePanelPosition = (): void => {
-            const triggerRect = mapTriggerRef.current?.getBoundingClientRect();
-            const panelRect = mapPanelRef.current?.getBoundingClientRect();
-            if (!triggerRect || !panelRect) {
-                return;
-            }
-
-            setMapPanelPosition(computeFloatingPanelPosition(triggerRect, panelRect, TEMPO_MAP_PANEL_WIDTH));
-        };
-
-        updatePanelPosition();
-        window.addEventListener('resize', updatePanelPosition);
-        return () => window.removeEventListener('resize', updatePanelPosition);
-    }, [mapOpen, tempoMap.changes]);
+        openChangeRef.current = null;
+        const bpm = parseFloat(editingChangeTempo);
+        if (!isNaN(bpm) && bpm >= 20 && bpm <= 999) {
+            void executeUserAppAction({
+                type: 'editTempoMap',
+                payload: { edit: { type: 'update', id: open.id, tempo: bpm } },
+            });
+            tapTimesRef.current = [];
+        }
+        setEditingChangeId(null);
+    };
 
     /**
      * Inserting a change *at the playhead* is the escape route from the ramp
-     * lock, so opening the panel seeds the beat field with where the playhead
+     * lock, so opening the Tempo popover seeds the beat field with where the playhead
      * actually is. It used to seed `'0'` (or last + 4), making the user read a
      * beat number off the ruler and retype it.
      *
@@ -321,8 +290,8 @@ export const useTempoEditorState = (): TempoEditorState => {
      */
     const openTempoMapPanel = (open: boolean): void => {
         if (!open) {
+            commitEditChange();
             setMapOpen(false);
-            mapTriggerRef.current?.focus();
             return;
         }
         let playheadBeat = transport.playheadPosition;
@@ -349,30 +318,6 @@ export const useTempoEditorState = (): TempoEditorState => {
         });
         tapTimesRef.current = [];
         setNewBeat(String(beat + 4));
-    };
-
-    const startEditChange = (change: TempoChangeView): void => {
-        setEditingChangeId(change.id);
-        setEditingChangeTempo(String(change.tempo));
-    };
-
-    const commitEditChange = (): void => {
-        if (!editingChangeId) {
-            return;
-        }
-        const bpm = parseFloat(editingChangeTempo);
-        if (!isNaN(bpm) && bpm >= 20 && bpm <= 999) {
-            void executeUserAppAction({
-                type: 'editTempoMap',
-                payload: { edit: { type: 'update', id: editingChangeId, tempo: bpm } },
-            });
-            tapTimesRef.current = [];
-        }
-        setEditingChangeId(null);
-    };
-
-    const cancelEditChange = (): void => {
-        setEditingChangeId(null);
     };
 
     const removeChange = (id: string): void => {
@@ -474,9 +419,6 @@ export const useTempoEditorState = (): TempoEditorState => {
         timeSignatureControl,
         mapOpen,
         setMapOpen: openTempoMapPanel,
-        setMapTriggerElement,
-        setMapPanelElement,
-        mapPanelPosition,
         newBeat,
         setNewBeat,
         newTempo,

@@ -11,6 +11,7 @@ import { addYeastProcessor } from '../useCases/addYeastProcessor';
 import { commitYeastDeviceRack } from '../useCases/commitYeastDeviceRack';
 import { restoreYeastGrooveAssignments } from '../useCases/restoreYeastGrooveAssignments';
 
+import { createYeastProcessorSnapshot } from './createYeastProcessorSnapshot';
 import {
     type AddressedRack,
     bindFreshRackDevice,
@@ -21,12 +22,7 @@ import {
     resolveAddRack,
     withRackDevice,
 } from './rackState';
-
-type AddPayload = {
-    processorId: string;
-    type: ProcessorType;
-    name: string;
-};
+import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
 
 type AddAction = Extract<AppAction, { type: 'addYeastProcessor' }>;
 type RemoveAction = Extract<AppAction, { type: 'removeYeastProcessor' }>;
@@ -144,24 +140,6 @@ function recordedAddIsCurrent(capture: RecordedAdd, context?: HandlerValidationC
     );
 }
 
-/**
- * What a fresh add appends, byte for byte: the use case writes
- * `payload.name` verbatim (this handler always supplies it), so the forward
- * `describe()` can name the processor its remove-inverse has to guard against
- * before anything is written. Deriving the name anywhere else — e.g. from the
- * catalog — would guard a name the write never landed and wedge the entry's
- * undo forever.
- */
-function toCreatedSnapshot(payload: AddPayload): YeastProcessorSnapshot {
-    return {
-        id: payload.processorId,
-        type: payload.type,
-        name: payload.name,
-        bypassed: false,
-        params: createInitialYeastProcessorParams(payload.type),
-    };
-}
-
 export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
     // Conflicts on the restore leg when the processor is no longer absent (a
     // peer re-added it), and on a fresh add whose materialized id is already
@@ -267,6 +245,7 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
         const restored = findRackProcessor(resolveAddRack(action.payload), action.payload.processorId);
         return restored !== undefined && isSameProcessorSnapshot(restored, restore.processor);
     },
+    canReapplyAfterDivergence: hasStructuralCompensationProof,
     describe: (action, context) => {
         recordedAdds.delete(action);
         const rack = resolveAddRack(action.payload, context);
@@ -296,19 +275,21 @@ export const handleAddYeastProcessor = createHandler<'addYeastProcessor'>({
                 inverseAction: capture?.inverseAction ?? null,
             };
         }
+        const inverseAction: RemoveAction = {
+            type: 'removeYeastProcessor',
+            payload: withRackDevice(
+                {
+                    processorId: action.payload.processorId,
+                    expectedProcessor: createYeastProcessorSnapshot(action.payload),
+                    expectedIndex,
+                },
+                rack
+            ),
+        };
+        rememberStructuralInverse(action, inverseAction, context);
         return {
             label: 'Add Yeast processor',
-            inverseAction: {
-                type: 'removeYeastProcessor',
-                payload: withRackDevice(
-                    {
-                        processorId: action.payload.processorId,
-                        expectedProcessor: toCreatedSnapshot(action.payload),
-                        expectedIndex,
-                    },
-                    rack
-                ),
-            },
+            inverseAction,
             redoAction: {
                 type: 'addYeastProcessor',
                 payload: withRackDevice(

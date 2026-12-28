@@ -399,7 +399,7 @@ function serializedCapturePlatform() {
             return name === 'aria-label' ? this.label : this.active;
         },
     };
-    const controls = { querySelector: (selector: string) => (selector === '[role="status"]' ? status : play) };
+    const controls = { querySelector: (selector: string) => (selector === ':scope > [role="status"]' ? status : play) };
     class CaptureButton {
         parentElement: CaptureButton | null = null;
         disabled = false;

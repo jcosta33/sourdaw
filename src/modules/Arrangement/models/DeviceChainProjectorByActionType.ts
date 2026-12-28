@@ -270,6 +270,8 @@ export const deviceChainProjectorByActionType: {
     restoreClipLoopLength: null,
     createGrooveTemplate: null,
     renameGrooveTemplate: null,
+    editMixerSnapshot: null,
+    applyMixerSnapshot: null,
     restoreGrooveTemplateName: null,
     deleteGrooveTemplate: null,
     restoreDeletedGrooveTemplate: null,

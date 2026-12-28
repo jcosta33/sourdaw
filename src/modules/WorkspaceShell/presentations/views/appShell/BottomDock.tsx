@@ -32,6 +32,8 @@ import { useDockPressOrigin } from '../../hooks/useDockPressOrigin';
 import { AgentWorkspace } from '../AgentWorkspace';
 import { VirtualKeyboard } from '../VirtualKeyboard';
 
+import { SHELL_ROW_HANDLE_CLASS_NAME } from './shellResizeHandle';
+
 import type { WorkspaceState } from '../../../models/WorkspaceState';
 import type { useBottomDockResize } from '../../hooks/useBottomDockResize';
 
@@ -270,7 +272,12 @@ export const BottomDock = ({
     const { activeBottomTab, visibleBottomTabs, setBottomTab, requestedAgentRun } = bottomTabs;
     return (
         <>
-            <DragResizeHandle ref={separatorRef} side="top" {...bottomDock.separatorProps} />
+            <DragResizeHandle
+                ref={separatorRef}
+                side="top"
+                className={SHELL_ROW_HANDLE_CLASS_NAME}
+                {...bottomDock.separatorProps}
+            />
             <DawPanelSurface
                 ref={surfaceRef}
                 tone="dock"
@@ -328,6 +335,7 @@ export const VirtualKeyboardDock = ({
             <DragResizeHandle
                 ref={separatorRef}
                 side="top"
+                className={SHELL_ROW_HANDLE_CLASS_NAME}
                 aria-label="Resize virtual keyboard"
                 onResize={(d) => {
                     const next = clamp(

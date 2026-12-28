@@ -242,6 +242,8 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     restoreClipLoopLength: 'content',
     createGrooveTemplate: 'content',
     renameGrooveTemplate: 'content',
+    editMixerSnapshot: 'content',
+    applyMixerSnapshot: 'content',
     restoreGrooveTemplateName: 'content',
     deleteGrooveTemplate: 'content',
     restoreDeletedGrooveTemplate: 'content',
