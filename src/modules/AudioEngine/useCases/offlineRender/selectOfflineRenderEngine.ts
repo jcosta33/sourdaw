@@ -57,9 +57,12 @@
  * omits a solo-gated track from `scheduledTracks` rather than solo-gating
  * the strip, matching the web path.
  *
- * Ahead of every content gate sits the length: an export whose frame count
- * (the clamped, post-tail figure the render will request) is past the native
- * render's ceiling (`NATIVE_OFFLINE_RENDER_MAX_FRAMES`) would be refused by it.
+ * Ahead of every content gate sit the two limits the native renderer really
+ * has: the u32 frame count its wire carries, and — only for a programme past
+ * the single-reply allocation bound — the sectioned render commands an older
+ * native host may not expose. There is no programme-length refusal: a long
+ * programme streams through `begin_graph_offline` and
+ * `next_graph_offline_section`.
  *
  * The gates admit conservatively: anything they cannot prove native-renderable
  * goes web, because a wrong `web-audio/offline` answer costs speed while a
@@ -69,12 +72,12 @@
 import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } from '#/modules/Arrangement/stores';
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
 
 import { collectDisabledOutputSinks } from './collectDisabledOutputSinks';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from './constants';
 import { expandRoutingStripIds } from './expandRoutingStripIds';
 import { isOfflineInstrumentDevice } from './isOfflineInstrumentDevice';
 import { classifyNativeOfflineHostedDevice, type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
@@ -246,12 +249,29 @@ function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): st
     return null;
 }
 
-/** Why the export is too long for one native render, or `null` when it fits. */
-function frameCountGateReason(frameCount: number): string | null {
-    if (frameCount <= NATIVE_OFFLINE_RENDER_MAX_FRAMES) {
-        return null;
+/** The largest frame count the native wire's u32 carries. */
+const NATIVE_FRAME_COUNT_MAX = 0xffff_ffff;
+
+/**
+ * The two native limits a frame count can still meet: the u32 the wire
+ * carries, and — past the one-shot reply bound — a native host too old to
+ * expose the sectioned render commands. A long programme is never refused for
+ * its length alone.
+ */
+function frameCountGateReason(frameCount: number, transport: NativeGraphTransport): string | null {
+    if (frameCount > NATIVE_FRAME_COUNT_MAX) {
+        return `the export is ${frameCount} frames long, past the native renderer's u32 frame-count limit of ${NATIVE_FRAME_COUNT_MAX} frames`;
     }
-    return `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`;
+    if (
+        frameCount > NATIVE_OFFLINE_RENDER_MAX_FRAMES &&
+        (transport.beginGraphOffline === undefined || transport.nextGraphOfflineSection === undefined)
+    ) {
+        return (
+            `the export needs the native sectioned render for ${frameCount} frames, and this native ` +
+            'host does not provide begin_graph_offline and next_graph_offline_section'
+        );
+    }
+    return null;
 }
 
 /**
@@ -379,7 +399,7 @@ export async function selectOfflineRenderEngine(
             degraded: availability.runtime === 'desktop',
         };
     }
-    const gate = frameCountGateReason(input.frameCount) ?? contentGateReason(input);
+    const gate = frameCountGateReason(input.frameCount, availability.transport) ?? contentGateReason(input);
     if (gate !== null) {
         return { engine: 'web-audio/offline', reason: gate, degraded: true };
     }

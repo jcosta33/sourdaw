@@ -109,11 +109,15 @@ export const RENDER_RELEASE_TIMEOUT_MS = NO_PROGRESS_TIMEOUT_MS + NO_PROGRESS_PO
 export const YIELD_EVERY_N_NOTES = 200;
 
 /**
- * The most frames one native offline render accepts: `MAX_OFFLINE_RENDER_FRAMES`
- * in `crates/sourdaw-native/src/commands/graph.rs`, pinned equal by a spec. An
- * export longer than this keeps the Web Audio route rather than failing natively.
+ * The most frames one single-reply native render accepts, and the section size
+ * its streaming render carries — the native constants, re-exported here for the
+ * offline render use cases that still name them. A programme longer than the
+ * one-shot bound streams through the sectioned session; it is not refused.
  */
-export const NATIVE_OFFLINE_RENDER_MAX_FRAMES = 48_000 * 600;
+export {
+    NATIVE_OFFLINE_RENDER_MAX_FRAMES,
+    NATIVE_OFFLINE_SECTION_FRAMES,
+} from '../../repositories/nativeGraph/nativeOfflineRenderFrames';
 
 /** Web Audio render quantum. `suspend()` only accepts times on this frame grid. */
 export const RENDER_QUANTUM_FRAMES = 128;

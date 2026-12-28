@@ -87,7 +87,6 @@ import {
     type AudioGraphParameterWrite,
 } from '../../models/AudioGraphBackend';
 import { createNativeOfflineGraphBackend } from '../../repositories/nativeGraph/createNativeOfflineGraphBackend';
-import { type PlanarStereo } from '../../repositories/nativeGraph/deinterleaveStereoPcm';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
@@ -111,7 +110,7 @@ import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { nativeRefusedDeviceLane } from './nativeRefusedDeviceLane';
-import { printedStereoBuffer } from './printedStereoBuffer';
+import { applyPrintedMasterGain, createPrintedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';
@@ -205,6 +204,13 @@ export type NativeOfflineRenderInput = Readonly<{
      * graph, hosted plugin latency included) ahead of `frameCount` and drop it.
      */
     printsCompensationHead?: boolean;
+    /**
+     * The part of the native render the export keeps. When present the backend
+     * fills only this output range of a destination buffer and discards the
+     * timeline history and printed programme head as bounded sections stream
+     * past them; when absent the whole native span is returned as before.
+     */
+    outputWindow?: Readonly<{ startFrame: number; frameCount: number }>;
 }>;
 
 export type NativeOfflineRenderResult =
@@ -535,21 +541,31 @@ export async function renderOfflineWithNativeEngine(
         checkCancel(abortSignal, cancelOptions);
         onProgress?.(0.5);
 
-        let rendered: PlanarStereo;
+        const outputFrameCount = input.outputWindow?.frameCount ?? frameCount;
+        const destination = createPrintedStereoBuffer({ frameCount: outputFrameCount, sampleRate });
         try {
-            rendered = await backend.render(frameCount, {
-                abortSignal,
-                printsCompensationHead: input.printsCompensationHead === true,
-            });
+            await backend.renderInto(
+                {
+                    frameCount: outputFrameCount,
+                    left: destination.getChannelData(0),
+                    right: destination.getChannelData(1),
+                },
+                frameCount,
+                {
+                    abortSignal,
+                    printsCompensationHead: input.printsCompensationHead === true,
+                    cropStartFrame: input.outputWindow?.startFrame ?? 0,
+                }
+            );
         } catch (error: unknown) {
             return answerNativeRenderFailure(error, abortSignal, cancelOptions);
         }
         checkCancel(abortSignal, cancelOptions);
-        const buffer = printedStereoBuffer(rendered, { frameCount, sampleRate, masterGainValue });
+        applyPrintedMasterGain(destination, masterGainValue);
         for (const message of bufferedWarnings) {
             onWarning?.(message);
         }
-        return { outcome: 'rendered', buffer };
+        return { outcome: 'rendered', buffer: destination };
     } finally {
         backend.dispose();
     }

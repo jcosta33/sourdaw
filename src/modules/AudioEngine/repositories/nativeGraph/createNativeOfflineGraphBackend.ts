@@ -69,8 +69,10 @@ import {
     type AudioGraphStripReport,
 } from '../../models/AudioGraphBackend';
 
-import { deinterleaveStereoPcm, type PlanarStereo } from './deinterleaveStereoPcm';
+import { deinterleaveStereoPcmInto, type PlanarStereo } from './deinterleaveStereoPcm';
+import { isNativeOfflineRenderHeadPastCeiling } from './isNativeOfflineRenderHeadPastCeiling';
 import { type NativeGraphTransport } from './nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES, NATIVE_OFFLINE_SECTION_FRAMES } from './nativeOfflineRenderFrames';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
@@ -118,6 +120,12 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
      * nothing.
      */
     acquireNativeSampleBank?: AcquireNativeSampleBank;
+    /**
+     * The host's single-reply frame bound. Production omits it and uses the
+     * native constant; a test lowers it to exercise the sectioned path without
+     * producing a ten-minute payload.
+     */
+    oneShotFrameLimit?: number;
 }>;
 
 export type NativeOfflineRenderOptions = Readonly<{
@@ -136,6 +144,24 @@ export type NativeOfflineRenderOptions = Readonly<{
      * zero (`RenderGraphOfflineInput.printsCompensationHead`).
      */
     printsCompensationHead?: boolean;
+    /**
+     * Native output frames to discard before writing to the destination. A
+     * selection print allocates only its output range and drops the timeline
+     * history and programme head as the sections stream past them.
+     */
+    cropStartFrame?: number;
+}>;
+
+/**
+ * The buffer a streaming render fills directly: the export's destination
+ * channel views and how many frames of the native render they receive. The
+ * `AudioBuffer` behind them is the export's own output allocation; the native
+ * backend holds no whole-programme planar or interleaved copy of it.
+ */
+export type NativeOfflineRenderTarget = Readonly<{
+    frameCount: number;
+    left: Float32Array;
+    right: Float32Array;
 }>;
 
 export type NativeOfflineGraphBackend = AudioGraphBackend &
@@ -147,6 +173,17 @@ export type NativeOfflineGraphBackend = AudioGraphBackend &
          * the built graph is the implementation's vocabulary.
          */
         render: (frames: number, options?: NativeOfflineRenderOptions) => Promise<PlanarStereo>;
+        /**
+         * Render straight into a destination's channel views, bounded by the
+         * one-shot reply or one section per pull. `frames` is the whole native
+         * render span; `target.frameCount` frames are written starting at
+         * `options.cropStartFrame`.
+         */
+        renderInto: (
+            target: NativeOfflineRenderTarget,
+            frames: number,
+            options?: NativeOfflineRenderOptions
+        ) => Promise<void>;
     }>;
 
 /**
@@ -245,6 +282,7 @@ function cancelOnAbort(input: {
 
 export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendDeps): NativeOfflineGraphBackend {
     const { sampleRate, transport, acquireNativeSampleBank } = deps;
+    const oneShotFrameLimit = deps.oneShotFrameLimit ?? NATIVE_OFFLINE_RENDER_MAX_FRAMES;
 
     /** Every command accepted so far, in application order, wire-shaped. */
     let wireCommands: NativeGraphWireCommand[] = [];
@@ -265,6 +303,197 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
     const material = nativeTimelineMaterialLeases.createConsumer(transport);
     let runtimeRevision = 0;
     let disposed = false;
+
+    /**
+     * Fill the export destination straight from the native reply stream.
+     *
+     * A short programme keeps the one-shot reply. A programme past
+     * [`NATIVE_OFFLINE_RENDER_MAX_FRAMES`] — or one whose trimmed head the
+     * one-shot reply refuses — begins a sectioned session and pulls one bounded
+     * section at a time. The section is deinterleaved into a scratch pair that
+     * grows no larger than the largest reply (one section), then copied into
+     * the destination channels at its offset; frames before the crop and after
+     * the output range are discarded in the same bounded pass.
+     */
+    const renderInto = async (
+        target: NativeOfflineRenderTarget,
+        frames: number,
+        options: NativeOfflineRenderOptions = {}
+    ): Promise<void> => {
+        if (disposed) {
+            throw new Error('native offline backend disposed');
+        }
+        if (!Number.isInteger(frames) || frames <= 0) {
+            throw new Error(`a native offline render needs whole positive frames; got ${String(frames)}`);
+        }
+        if (!Number.isInteger(target.frameCount) || target.frameCount < 0) {
+            throw new Error(`the render destination needs whole frames; got ${String(target.frameCount)}`);
+        }
+        if (target.left.length < target.frameCount || target.right.length < target.frameCount) {
+            throw new Error(
+                `the render destination is shorter than its ${String(target.frameCount)} frames: ` +
+                    `${String(target.left.length)} left, ${String(target.right.length)} right`
+            );
+        }
+        const cropStartFrame = options.cropStartFrame ?? 0;
+        if (!Number.isInteger(cropStartFrame) || cropStartFrame < 0) {
+            throw new Error(`the render crop start must be whole non-negative frames; got ${String(cropStartFrame)}`);
+        }
+        if (cropStartFrame + target.frameCount > frames) {
+            throw new Error(
+                `the render destination asks for frames ${String(cropStartFrame)}..` +
+                    `${String(cropStartFrame + target.frameCount)} of a ${String(frames)}-frame render`
+            );
+        }
+
+        return material.run(async () => {
+            const context = material.context();
+            const renderId = crypto.randomUUID();
+            const stopRender = cancelOnAbort({ transport, renderId, abortSignal: options.abortSignal });
+            let scratchLeft = new Float32Array(0);
+            let scratchRight = new Float32Array(0);
+            let deliveredFrames = 0;
+
+            const writeReply = (bytes: Uint8Array, replyFrames: number): void => {
+                if (scratchLeft.length < replyFrames) {
+                    scratchLeft = new Float32Array(replyFrames);
+                    scratchRight = new Float32Array(replyFrames);
+                }
+                deinterleaveStereoPcmInto({
+                    bytes,
+                    frames: replyFrames,
+                    left: scratchLeft,
+                    right: scratchRight,
+                });
+                const replyStart = deliveredFrames;
+                const replyEnd = replyStart + replyFrames;
+                const windowStart = cropStartFrame;
+                const windowEnd = cropStartFrame + target.frameCount;
+                const copyStart = Math.max(replyStart, windowStart);
+                const copyEnd = Math.min(replyEnd, windowEnd);
+                if (copyEnd > copyStart) {
+                    const sourceStart = copyStart - replyStart;
+                    const sourceEnd = copyEnd - replyStart;
+                    const destinationStart = copyStart - windowStart;
+                    target.left.set(scratchLeft.subarray(sourceStart, sourceEnd), destinationStart);
+                    target.right.set(scratchRight.subarray(sourceStart, sourceEnd), destinationStart);
+                }
+                deliveredFrames = replyEnd;
+            };
+
+            const streamSections = async (): Promise<void> => {
+                const begin = transport.beginGraphOffline;
+                const next = transport.nextGraphOfflineSection;
+                if (begin === undefined || next === undefined) {
+                    throw new Error(
+                        'this native host does not expose the sectioned offline render commands ' +
+                            '(begin_graph_offline, next_graph_offline_section), so its one-shot render ' +
+                            `cannot carry a ${String(frames)}-frame programme`
+                    );
+                }
+                await begin({
+                    batch: { schemaVersion: 1, timelineLease: context.lease, commands: wireCommands },
+                    frames,
+                    sampleRate,
+                    renderId,
+                    printsCompensationHead: options.printsCompensationHead ?? false,
+                });
+                while (deliveredFrames < frames) {
+                    const bytes = await next({ renderId });
+                    // A section wholly inside the printed compensation head
+                    // carries no output frames yet: the head is consumed from
+                    // the front of the programme in bounded pieces, so an
+                    // empty reply is progress when the head is deeper than one
+                    // section. A worker that has ended answers the next pull
+                    // with a session-unknown refusal, not another empty reply.
+                    if (bytes.byteLength === 0) {
+                        continue;
+                    }
+                    if (bytes.byteLength % 8 !== 0) {
+                        throw new Error(
+                            `the sectioned native render answered ${String(bytes.byteLength)} bytes; ` +
+                                'interleaved stereo f32 frames are 8 bytes each'
+                        );
+                    }
+                    const replyFrames = bytes.byteLength / 8;
+                    if (replyFrames > NATIVE_OFFLINE_SECTION_FRAMES) {
+                        throw new Error(
+                            `the sectioned native render answered ${String(replyFrames)} frames, ` +
+                                `past its ${String(NATIVE_OFFLINE_SECTION_FRAMES)}-frame section`
+                        );
+                    }
+                    if (deliveredFrames + replyFrames > frames) {
+                        throw new Error(`the sectioned native render answered more than its ${String(frames)} frames`);
+                    }
+                    writeReply(bytes, replyFrames);
+                }
+            };
+
+            const releaseSections = async (): Promise<void> => {
+                const cancel = transport.cancelGraphOfflineRender;
+                if (cancel === undefined) {
+                    return;
+                }
+                try {
+                    await cancel(renderId);
+                } catch (error: unknown) {
+                    logger.warn(`cancel_graph_offline did not release render ${renderId}: ${reasonOf(error)}`);
+                }
+            };
+
+            try {
+                if (frames > oneShotFrameLimit) {
+                    await streamSections();
+                } else {
+                    try {
+                        const bytes = await transport.renderGraphOffline({
+                            batch: { schemaVersion: 1, timelineLease: context.lease, commands: wireCommands },
+                            frames,
+                            sampleRate,
+                            renderId,
+                            printsCompensationHead: options.printsCompensationHead ?? false,
+                        });
+                        const expectedBytes = frames * 2 * 4;
+                        if (bytes.byteLength !== expectedBytes) {
+                            throw new Error(
+                                `render_graph_offline answered ${String(bytes.byteLength)} bytes for ` +
+                                    `${String(frames)} frames; expected ${String(expectedBytes)}`
+                            );
+                        }
+                        writeReply(bytes, frames);
+                    } catch (error: unknown) {
+                        if (!isNativeOfflineRenderHeadPastCeiling(error)) {
+                            throw error;
+                        }
+                        // The short reply refused its compensation head alone;
+                        // the same programme streams through the sectioned
+                        // session, whose head is consumed in bounded pieces.
+                        deliveredFrames = 0;
+                        scratchLeft = new Float32Array(0);
+                        scratchRight = new Float32Array(0);
+                        await streamSections();
+                    }
+                }
+                if (deliveredFrames !== frames) {
+                    throw new Error(
+                        `the native offline render delivered ${String(deliveredFrames)} of ` +
+                            `${String(frames)} frames`
+                    );
+                }
+                material.assertOpen();
+            } catch (error: unknown) {
+                // Every abort/error path releases a section still alive: an
+                // abort listener may already have signalled it, and a failure
+                // between pulls leaves its worker idle with the admission slot
+                // held until the cancel wakes it. A finished one-shot ignores
+                // this late cancel.
+                await releaseSections();
+                throw error;
+            } finally {
+                stopRender.release();
+            }
+        });
+    };
 
     return {
         backendId: NATIVE_OFFLINE_BACKEND_ID,
@@ -418,9 +647,6 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
         },
 
         async render(frames: number, options: NativeOfflineRenderOptions = {}): Promise<PlanarStereo> {
-            if (disposed) {
-                throw new Error('native offline backend disposed');
-            }
             // Deliberately not caught: after every batch was accepted whole, a
             // refusal here describes the render request or the runtime, not a
             // command, and folding it into silence would hand back a file that
@@ -430,25 +656,13 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
             // per-batch staleness key, echoed at apply time on each batch's own
             // probe, and this render applies no batch. `schemaVersion` is the
             // wire schema this file speaks — `apply` refused anything else.
-            return material.run(async () => {
-                const context = material.context();
-                const renderId = crypto.randomUUID();
-                const stopRender = cancelOnAbort({ transport, renderId, abortSignal: options.abortSignal });
-                try {
-                    const bytes = await transport.renderGraphOffline({
-                        batch: { schemaVersion: 1, timelineLease: context.lease, commands: wireCommands },
-                        frames,
-                        sampleRate,
-                        renderId,
-                        printsCompensationHead: options.printsCompensationHead ?? false,
-                    });
-                    material.assertOpen();
-                    return deinterleaveStereoPcm({ bytes, frames });
-                } finally {
-                    stopRender.release();
-                }
-            });
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+            await renderInto({ frameCount: frames, left, right }, frames, options);
+            return { left, right };
         },
+
+        renderInto,
 
         dispose(): void {
             if (disposed) {

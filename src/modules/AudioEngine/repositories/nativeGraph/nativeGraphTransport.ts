@@ -115,6 +115,18 @@ export type RenderGraphOfflineInput = Readonly<{
     printsCompensationHead?: boolean;
 }>;
 
+export type BeginGraphOfflineInput = Readonly<{
+    batch: TimelineGraphWireBatch;
+    /** The whole programme's output frames; the session streams them in sections. */
+    frames: number;
+    sampleRate: number;
+    /** The id the section pulls and `cancel_graph_offline` name. */
+    renderId: string;
+    printsCompensationHead?: boolean;
+}>;
+
+export type NextGraphOfflineSectionInput = Readonly<{ renderId: string }>;
+
 export type ApplyGraphCommandsInput = Readonly<{
     batch: TimelineGraphWireBatch;
 }>;
@@ -170,6 +182,17 @@ export type NativeGraphTransport = Readonly<{
      * error carrying the native side's per-command refusal reasons.
      */
     renderGraphOffline: (input: RenderGraphOfflineInput) => Promise<Uint8Array>;
+    /**
+     * `begin_graph_offline`: retain one renderer, scheduler and offline-plugin
+     * instance set for the whole programme. Missing on a native host older than
+     * the streaming render.
+     */
+    beginGraphOffline?: (input: BeginGraphOfflineInput) => Promise<unknown>;
+    /**
+     * `next_graph_offline_section`: pull the next bounded section as
+     * interleaved stereo f32 LE bytes. Missing on an older native host.
+     */
+    nextGraphOfflineSection?: (input: NextGraphOfflineSectionInput) => Promise<Uint8Array>;
     /**
      * `cancel_graph_offline`: stop the render started under `renderId`. A
      * transport without it renders every request to completion; the export
@@ -233,6 +256,21 @@ export function createDesktopNativeGraphTransport(): NativeGraphTransport {
                     renderId: renderId ?? null,
                     printsCompensationHead: printsCompensationHead ?? false,
                 },
+            });
+        },
+        async beginGraphOffline({ batch, frames, sampleRate, renderId, printsCompensationHead }) {
+            return desktopInvoke('begin_graph_offline', {
+                batch,
+                frames,
+                sampleRate,
+                renderId,
+                printsCompensationHead: printsCompensationHead ?? false,
+            });
+        },
+        async nextGraphOfflineSection({ renderId }) {
+            return invokeForBinaryResponse({
+                command: 'next_graph_offline_section',
+                args: { renderId },
             });
         },
         cancelGraphOfflineRender: cancelNativeGraphOfflineRender,

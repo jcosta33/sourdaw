@@ -39,15 +39,21 @@ function combineSignals(...signals: readonly (AbortSignal | undefined)[]): Abort
 function readNativeRender(
     native: NativeOfflineRender | null,
     plan: ReturnType<typeof resolveOfflineMixPlan>
-): { buffer: AudioBuffer | undefined; compensationHeadFrameCount: number; dynamicsWarmupFrameCount: number } {
+): {
+    buffer: AudioBuffer | undefined;
+    compensationHeadFrameCount: number;
+    dynamicsWarmupFrameCount: number;
+    alreadyCropped: boolean;
+} {
     if (native === null) {
         return {
             buffer: undefined,
             compensationHeadFrameCount: plan.compensationHeadFrameCount,
             dynamicsWarmupFrameCount: plan.dynamicsWarmupFrameCount,
+            alreadyCropped: false,
         };
     }
-    return { ...native, dynamicsWarmupFrameCount: 0 };
+    return { ...native, dynamicsWarmupFrameCount: 0, alreadyCropped: native.cropped === true };
 }
 
 function createConfiguredOfflineBackend(params: {
@@ -121,7 +127,10 @@ export async function executeOfflineRender(
         });
         // An export's Cancel reaches a native render mid-flight through the signal instrument setup reads.
         const native = await tryNativeOfflineRender(input, plan, { ...callbacks, abortSignal: cancellationSignal });
-        let { buffer, compensationHeadFrameCount, dynamicsWarmupFrameCount } = readNativeRender(native, plan);
+        let { buffer, compensationHeadFrameCount, dynamicsWarmupFrameCount, alreadyCropped } = readNativeRender(
+            native,
+            plan
+        );
         if (!buffer) {
             const offlineCtx = new OfflineAudioContext(2, plan.frameCount, sampleRate);
             // Device construction and every track share this context’s frame scheduler.
@@ -150,7 +159,12 @@ export async function executeOfflineRender(
         }
         callbacks.onProgress?.(1);
         // The printed head and dynamics warmup sit between the history and the window, so all three leave together.
-        const cropStart = historyFrameCount + compensationHeadFrameCount + dynamicsWarmupFrameCount;
+        // A native render that filled only its output window already dropped
+        // the timeline history and printed head in bounded sections; a Web
+        // Audio render (and any native result that returns its whole span)
+        // still carries them at the front here.
+        const cropStart =
+            (alreadyCropped ? 0 : historyFrameCount) + compensationHeadFrameCount + dynamicsWarmupFrameCount;
         const window = { buffer, historyFrameCount: cropStart, outputFrameCount };
         if (options.onRendered) {
             await options.onRendered(cropHistoryFromRenderedBuffer({ ...window, borrowed: true }));
