@@ -309,6 +309,7 @@ type OldLaneEvent = {
     point: AutomationPoint;
     anchor: number;
     baselineSlot: number | null;
+    surviving: boolean;
 };
 
 type SlotOldLaneEvent = OldLaneEvent & { baselineSlot: number };
@@ -317,7 +318,8 @@ type SlotOldLaneEvent = OldLaneEvent & { baselineSlot: number };
  * Order tied events by their baseline provenance, not by a gesture carrier's
  * current live index: a carrier that moved past a surviving tied point must not
  * invert the old lane's order. Peer-only points have no baseline slot, so they
- * keep their live anchor order and are inserted relative to the slot events.
+ * keep their live anchor order relative to the surviving slot events; restored
+ * old points remain in baseline-slot order around them.
  */
 function orderTiedOldLaneEvents(events: readonly OldLaneEvent[]): OldLaneEvent[] {
     const slotEvents = events
@@ -326,15 +328,23 @@ function orderTiedOldLaneEvents(events: readonly OldLaneEvent[]): OldLaneEvent[]
     const anchorEvents = events
         .filter((event) => event.baselineSlot === null)
         .sort((left, right) => left.anchor - right.anchor);
+    const survivingSlotEvents = slotEvents
+        .map((event, index) => ({ event, index }))
+        .filter(({ event }) => event.surviving);
     const ordered: OldLaneEvent[] = [...slotEvents];
     for (const [index, event] of anchorEvents.entries()) {
-        let before = 0;
-        for (const slotEvent of slotEvents) {
-            if (slotEvent.anchor < event.anchor) {
-                before += 1;
+        let insertionIndex = slotEvents.length;
+        const nextSurvivor = survivingSlotEvents.find(({ event: survivor }) => survivor.anchor > event.anchor);
+        if (nextSurvivor !== undefined) {
+            insertionIndex = nextSurvivor.index;
+        } else {
+            for (const candidate of survivingSlotEvents) {
+                if (candidate.event.anchor < event.anchor) {
+                    insertionIndex = candidate.index + 1;
+                }
             }
         }
-        ordered.splice(before + index, 0, event);
+        ordered.splice(insertionIndex + index, 0, event);
     }
     return ordered;
 }
@@ -385,7 +395,7 @@ function reconciledOldLane(lane: GestureLane, baseline: readonly AutomationPoint
             throw new Error('gesture point has no origin');
         }
         if (origin.kind !== 'gesture') {
-            events.push({ point, anchor: actualIndex, baselineSlot: origin.baselineSlot });
+            events.push({ point, anchor: actualIndex, baselineSlot: origin.baselineSlot, surviving: true });
             continue;
         }
         const slot = origin.baselineSlot;
@@ -400,7 +410,7 @@ function reconciledOldLane(lane: GestureLane, baseline: readonly AutomationPoint
             continue;
         }
         restoredSlots.add(slot);
-        events.push({ point: baselinePoint, anchor: actualIndex, baselineSlot: slot });
+        events.push({ point: baselinePoint, anchor: actualIndex, baselineSlot: slot, surviving: false });
     }
     return orderOldLaneEvents(events).map((event) => event.point);
 }

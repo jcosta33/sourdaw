@@ -1370,6 +1370,99 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(0.5, 10);
     });
 
+    it('keeps a peer-only tied point after surviving old ties at the release beat', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8.04);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        const peerState = automationStore.value!;
+        const peerPoint: AutomationPoint = { beat: 8, value: 0.7, curve: 'linear', tension: 0 };
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 8 && point.id === 'base-b' ? [point, peerPoint] : [point]
+                    ),
+                };
+            }),
+        });
+        expect(
+            storedLanePoints()
+                .filter((point) => point.beat === 8)
+                .map((point) => point.id)
+        ).toEqual(['base-b', undefined]);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value, curve: point.curve }))).toEqual([
+            { id: undefined, value: 0.8, curve: 'linear' },
+            { id: 'base-a', value: 0.5, curve: 'linear' },
+            { id: 'base-b', value: 0.9, curve: 'linear' },
+            { id: undefined, value: 0.7, curve: 'linear' },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.7, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(0.4, 10);
+    });
+
+    it('keeps a peer-only tied point after surviving old ties in the tail', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8.04);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        const peerState = automationStore.value!;
+        const peerPoint: AutomationPoint = { beat: 8, value: 0.7, curve: 'linear', tension: 0 };
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 8 && point.id === 'base-b' ? [point, peerPoint] : [point]
+                    ),
+                };
+            }),
+        });
+        expect(
+            storedLanePoints()
+                .filter((point) => point.beat === 8)
+                .map((point) => point.id)
+        ).toEqual(['base-b', undefined]);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 7.5);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value }))).toEqual([
+            { id: 'base-a', value: 0.5 },
+            { id: 'base-b', value: 0.9 },
+            { id: undefined, value: 0.7 },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.7, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(0.4, 10);
+    });
+
     it('keeps a peer edit to a tied boundary predecessor', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'step', tension: 0 },
