@@ -17,6 +17,13 @@ const subscribe = (cb: () => void): (() => void) => {
     };
 };
 
+const formatClipSelectionLength = (length: ReturnType<typeof measureMusicalLength>): string => {
+    if ('bars' in length && length.beats === 0 && length.sixteenths === 0 && length.bars > 0) {
+        return `${length.bars} bar${length.bars === 1 ? '' : 's'}`;
+    }
+    return formatMusicalLengthParts(length);
+};
+
 const getSnapshot = (): string => {
     const ids = clipSelectionStore.value?.selectedClipIds ?? [];
     if (ids.length === 0) {
@@ -38,10 +45,7 @@ const getSnapshot = (): string => {
             defaultNumerator: transport.timeSignatureNumerator,
             defaultDenominator: transport.timeSignatureDenominator,
         });
-        if (length.beats === 0 && length.sixteenths === 0 && length.bars > 0) {
-            return `1 clip · ${length.bars} bar${length.bars === 1 ? '' : 's'}`;
-        }
-        return `1 clip · ${formatMusicalLengthParts(length)}`;
+        return `1 clip · ${formatClipSelectionLength(length)}`;
     }
     return `${ids.length} clips selected`;
 };

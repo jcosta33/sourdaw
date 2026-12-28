@@ -4,8 +4,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashBytesSha256 } from '#/infra/archive/contentHash';
 import { createCrc32 } from '#/infra/archive/crc32';
 import { createStreamingStoreZipWriter } from '#/infra/archive/createStreamingStoreZipWriter';
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { bytesToBase64 } from '#/utils/base64';
 
+import { branchListFixture } from '../../../../__tests__/branchListFixture';
 import { concatBundleChunks, readPortableBundleBlob } from '../../../../__tests__/portableBundleTestHelper';
 import { projectOriginalMediaPort } from '../../../../ports/projectOriginalMediaPort';
 import { projectLoadFailureStore } from '../../../../stores/projectLoadFailureStore';
@@ -250,6 +252,7 @@ describe('pickAndImportProjectFile', () => {
         mocks.confirmUser.mockResolvedValue(false);
         mocks.projectStoreValue.value = null;
         projectLoadFailureStore.set(null);
+        branchStore.set(branchListFixture());
     });
 
     it('returns false without starting a transaction when no file is selected', async () => {
@@ -263,6 +266,23 @@ describe('pickAndImportProjectFile', () => {
         });
         expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
         expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+    });
+
+    it('asks about the other branches after a failed load and keeps them on Cancel', async () => {
+        mocks.projectStoreValue.value = openSong(false);
+        projectLoadFailureStore.set({ message: 'The project failed to open.', projectName: 'Open Song' });
+        branchStore.set(branchListFixture('Idea'));
+        mocks.pickFiles.mockResolvedValue([
+            new File([JSON.stringify({ version: 1, meta: { name: 'My Song' } })], 'song.sourdaw'),
+        ]);
+
+        await expect(pickAndImportProjectFile()).resolves.toBe(false);
+
+        expect(mocks.confirmUser).toHaveBeenCalledOnce();
+        expect(mocks.saveProject).not.toHaveBeenCalled();
+        expect(mocks.runProjectLoadTransaction).not.toHaveBeenCalled();
+        expect(mocks.applyImportedProjectData).not.toHaveBeenCalled();
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
 
     it('returns false when the picker resolves an empty selection', async () => {

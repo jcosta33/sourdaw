@@ -442,6 +442,10 @@ pub(crate) struct SpawnedAudioThread {
     /// capture callback. Arms and disarms retention from the control thread.
     pub retrospective: crate::retrospective::RetrospectiveControl,
     pub capture_period: CapturePeriodObservation,
+    /// Control-side read ends of the non-shadowed master PCM taps, paired with
+    /// the producers `build_audio_stream` hands to `DeviceRenderer`.
+    pub master_pcm_left_rx: Consumer<f32>,
+    pub master_pcm_right_rx: Consumer<f32>,
 }
 
 /// Spawn the audio thread and report the sample rate the stream actually
@@ -491,6 +495,9 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
     let initial_period = capture_period.clone();
     let service_adoption = Arc::new(OnceLock::new());
     let build_service_adoption = Arc::clone(&service_adoption);
+    let (master_pcm_left_tx, master_pcm_left_rx) = RingBuffer::new(crate::MASTER_PCM_RING_CAPACITY);
+    let (master_pcm_right_tx, master_pcm_right_rx) =
+        RingBuffer::new(crate::MASTER_PCM_RING_CAPACITY);
     let handle = spawn_owned_audio_stream(
         move || match build_audio_stream(
             command_rx,
@@ -515,6 +522,8 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
             capture_clock,
             initial_period,
             &build_service_adoption,
+            master_pcm_left_tx,
+            master_pcm_right_tx,
         ) {
             Ok(streams) => Ok(StreamWithReclaimerShutdown(
                 Some(streams),
@@ -568,6 +577,8 @@ pub(crate) fn spawn_audio_thread_with_diagnostics(
         retired_adoption_tx,
         retrospective: retrospective_control,
         capture_period,
+        master_pcm_left_rx,
+        master_pcm_right_rx,
     })
 }
 

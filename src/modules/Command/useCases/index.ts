@@ -54,6 +54,7 @@ export { getExecutableAppActionGroundingCatalog } from './getExecutableAppAction
 export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGroundingRules';
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
+export { keepsPerformance } from './keepsPerformance';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
 export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';

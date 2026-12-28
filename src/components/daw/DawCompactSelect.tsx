@@ -4,8 +4,8 @@ import { cn } from '#/utils/Styles/cn';
 import { FORCED_EDGE_CLASS_NAME } from '#/utils/Styles/forcedEdge';
 
 type DawCompactSelectProps = Omit<ComponentProps<'select'>, 'size'> & {
-    /** `md` is the size of a dropdown in a dialog. */
-    size?: 'micro' | 'sm' | 'md';
+    /** `md` is the size of a dropdown in a dialog, `panel` of one in a device panel. */
+    size?: 'micro' | 'sm' | 'md' | 'panel';
     tone?: 'overlay' | 'inset';
     align?: 'left' | 'center' | 'right';
 };
@@ -17,6 +17,7 @@ const SIZE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, strin
     micro: 'h-5 rounded-sm px-[5px] text-caption',
     sm: 'h-6 rounded-sm px-[9px] text-xs',
     md: 'h-7 rounded-sm px-[9px] text-xs',
+    panel: 'h-7 rounded-sm px-[9px] text-xs leading-[1.3]',
 };
 
 const TONE_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['tone']>, string> = {
@@ -36,6 +37,7 @@ const CHEVRON_CLASS_NAMES: Record<NonNullable<DawCompactSelectProps['size']>, st
     micro: 'daw-select-chevron [--select-chevron-inset:6px] pr-[18px]',
     sm: 'daw-select-chevron [--select-chevron-inset:10px] pr-[24px]',
     md: 'daw-select-chevron [--select-chevron-inset:10px] pr-[24px]',
+    panel: 'daw-select-chevron [--select-chevron-inset:10px] pr-[24px]',
 };
 
 export const DawCompactSelect = ({

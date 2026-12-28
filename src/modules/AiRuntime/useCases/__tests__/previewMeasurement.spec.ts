@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { fadingPhraseInNoise, PHRASE_SAMPLE_RATE } from '#/helpers/__tests__/phraseSignals';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -17,10 +18,12 @@ import {
 import * as audioAnalysisUseCases from '#/modules/AudioAnalysis/useCases';
 import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 import { clearAgentMeasurementArtifacts, getAgentMeasurementArtifact } from '#/modules/AudioRendering/useCases';
+import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     commandTrackDefaultsPort,
+    executeAppAction,
     parseVersionedCommandBatchEnvelope,
     resetActionReplayAuthority,
     undo,
@@ -34,6 +37,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
 import { type AnalysisMeasureRead } from '../../models/AnalysisMeasureRead';
 import { type HostedTurnHistory } from '../../models/HostedTurnHistory';
@@ -50,6 +54,7 @@ import { type ToolCallResult } from '../../transformers/toolCallParser';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { APPLICATION_OWNED_TOOL_LOOP_LIMITS, runApplicationOwnedToolLoop } from '../applicationOwnedToolLoop';
+import { bindMeasuredPreviewToBatch } from '../bindMeasuredPreviewToBatch';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import * as batchDigest from '../digestCommandBatchContent';
@@ -61,6 +66,7 @@ import { getProjectContext } from '../getProjectContext';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { parsePromptToActions } from '../parsePromptToActions';
+import { readConfirmationAdoptedRecipes } from '../readConfirmationAdoptedRecipes';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { resolveMeasuredPreviewAudition } from '../resolveMeasuredPreviewAudition';
 import { startMeasuredPreviewAudition } from '../startMeasuredPreviewAudition';
@@ -70,6 +76,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 import { moveTrackFader, seedSavableProject, writeProjectSave } from './projectSaveFixture';
 
 registerDeviceEnginePorts();
@@ -183,6 +190,7 @@ type SubgraphRequest = {
 };
 
 const DRUMS_TRIM_ID = 'drums-trim';
+const DRUMS_LEVAIN_ID = 'drums-levain';
 const DEVICE_NAMES: Readonly<Record<string, string>> = {
     [DRUMS_GAIN_ID]: 'Drums Gain',
     [DRUMS_TRIM_ID]: 'Drums Trim',
@@ -196,6 +204,16 @@ function gainDevice(id: string): Track['devices'][number] {
         type: 'builtin-gain',
         bypassed: false,
         parameterValues: { 'gain-level': 0 },
+    };
+}
+
+function levainDevice(): Track['devices'][number] {
+    return {
+        id: DRUMS_LEVAIN_ID,
+        name: 'Levain',
+        type: 'levain',
+        bypassed: false,
+        parameterValues: { humanize: 0, ensembleTiming: 0 },
     };
 }
 
@@ -572,6 +590,7 @@ beforeEach(() => {
     registerCrdtStorageRuntime();
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
+    registerHandlerMap(getAutomationHandlers());
     setArrangementEventBus({ emit: () => Promise.resolve() });
     // A palette that advances on every draw, as the session's does.
     let drawnColors = 0;
@@ -867,6 +886,151 @@ describe('analysis.measure of a proposal preview', () => {
         expect(captureProjectRevision()).toBe(revision);
         expect(drumsLevel()).toBe(0);
         expect(engine.updateDeviceParam).not.toHaveBeenCalled();
+    });
+
+    // The take fades over steady room noise, so reading a moved take where it used to be sung would read the noise.
+    it.each([
+        {
+            edit: 'a level cut on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+            ],
+            observed: 41.18,
+        },
+        {
+            edit: 'a level cut beside a new bus on the frames that count in the baseline',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'createBus', payload: { name: 'Parallel' } },
+            ],
+            observed: 41.18,
+        },
+        // An isolated preview has no undo-owned audio source proof, so the clip it splits is MIDI.
+        {
+            edit: 'a level cut beside a split MIDI clip on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'splitClip', payload: { clipId: 'drums-clip', beat: 2 } },
+            ],
+            observed: 37.44,
+            clipType: 'midi',
+        },
+        {
+            edit: 'a level cut beside a humanize change on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_LEVAIN_ID, paramId: 'humanize', value: 1 } },
+            ],
+            observed: 37.44,
+            withLevain: true,
+        },
+        {
+            edit: 'a level cut beside an automation range on its own frames',
+            actions: [
+                { type: 'setDeviceParameter', payload: { deviceId: DRUMS_GAIN_ID, paramId: 'gain-level', value: -3 } },
+                {
+                    type: 'automateParameterRange',
+                    payload: {
+                        trackId: 'drums',
+                        parameterId: 'pan',
+                        range: { startBeat: 0, endBeat: 4 },
+                        value: 0.5,
+                    },
+                },
+            ],
+            observed: 37.44,
+        },
+        {
+            edit: 'a moved clip on its own frames',
+            actions: [{ type: 'moveClip', payload: { clipId: 'drums-clip', trackId: 'drums', startBeat: 1 } }],
+            observed: 40.62,
+        },
+    ] satisfies {
+        edit: string;
+        actions: AppAction[];
+        observed: number;
+        clipType?: 'audio' | 'midi';
+        withLevain?: boolean;
+    }[])('reads the dynamic range of $edit', async ({ actions, observed, clipType, withLevain }) => {
+        const clip: Track['clips'][number] = {
+            id: 'drums-clip',
+            trackId: 'drums',
+            name: 'Take',
+            type: clipType === 'midi' ? 'midi' : 'audio',
+            audioBufferId: 'drums-buffer',
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            gain: 1,
+            color: '#ffffff',
+            locked: false,
+            muted: false,
+        };
+        trackStore.set({
+            ...trackStore.value!,
+            tracks: (trackStore.value?.tracks ?? []).map((track) => {
+                if (track.id !== 'drums') {
+                    return track;
+                }
+                const devices = [...track.devices];
+                if (withLevain) {
+                    devices.push(levainDevice());
+                }
+                return { ...track, clips: [clip], devices };
+            }),
+        });
+        flushAutomergeStorageWrites();
+        const sungAtStart = fadingPhraseInNoise(0, -75);
+        const sungLater = fadingPhraseInNoise(0.5, -75);
+        engine.renderTrackSubgraphOffline.mockImplementation((request: SubgraphRequest) => {
+            const drums = request.renderTracks.find((track) => track.id === 'drums');
+            const sung = drums?.clips[0]?.startBeat === 0 ? sungAtStart : sungLater;
+            const levelDb = drums?.devices[0]?.parameterValues['gain-level'] ?? 0;
+            return Promise.resolve(
+                metricGoalAudioBuffer(
+                    (time) => (sung[Math.round(time * PHRASE_SAMPLE_RATE)] ?? 0) * 10 ** (levelDb / 20),
+                    sung.length / PHRASE_SAMPLE_RATE
+                )
+            );
+        });
+        const revision = captureProjectRevision();
+        const compiled = compileAgentActionExecution({
+            actions,
+            actionLabels: actions.map((action) => action.type),
+            context: getProjectContext(),
+            intent: PROMPT,
+            projectRevision: revision,
+            runId: RUN_ID,
+            group: { groupId: 'group-preview', groupLabel: PROMPT },
+            requiresConfirmation: true,
+        });
+        const parsed = parseVersionedCommandBatchEnvelope(
+            compiled.commandBatch.serialized,
+            compiled.commandBatch.authority
+        );
+        if (parsed.status === 'invalid') {
+            throw new Error(parsed.reason);
+        }
+        const context = getProjectContext();
+
+        const read = await executeAnalysisMeasure({
+            call: {
+                name: 'analysis.measure',
+                arguments: previewArgs(proposalOf(lowerGain(DRUMS_GAIN_ID, -6)), ['dynamicRangeEstimate']),
+            },
+            callId: 'measure-1',
+            turn: 1,
+            projectRevision: revision,
+            sections: context.sections ?? [],
+            preview: { ...previewDependencies(), preparedBatch: parsed.envelope },
+        });
+
+        expect(read.receipt.error).toBeNull();
+        expect(read.measuredPreview?.targets[0]).toMatchObject({
+            baseline: { dynamicRangeEstimate: { value: expect.closeTo(41.18, 1) } },
+            preview: { dynamicRangeEstimate: { value: expect.closeTo(observed, 1) } },
+        });
     });
 
     it('retains the exact differing render pair and private match figures without widening requested metrics', async () => {
@@ -1428,6 +1592,62 @@ describe('recipe preview evidence stays with the exact measured batch', () => {
         expect(view?.recipes).toEqual(original?.recipes);
         expect(view?.measuredPreview).toEqual(original?.measuredPreview);
         expect(getPendingActionConfirmation(result.confirmationId)?.approvalSnapshot.adoptedRecipes ?? []).toEqual([]);
+    });
+
+    // Red when a confirm-time rebind drops the single recipe the unchanged batch content measured.
+    it('keeps the single recipe through a confirm-time rebind while its old figures stop binding', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const oldPreview = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.measuredPreview;
+        expect(oldPreview?.recipeSource).toBeDefined();
+        expect(getAgentApprovalView({ confirmationId })?.recipes).toHaveLength(1);
+
+        await executeAppAction({ type: 'renameTrack', payload: { trackId: 'bass', name: 'Bass Lead' } });
+        flushAutomergeStorageWrites();
+        expect(captureProjectRevision()).not.toBe(revision);
+
+        await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
+            status: 'reapproval_required',
+        });
+
+        const view = getAgentApprovalView({ confirmationId });
+        expect(view?.recipes).toMatchObject([oldPreview?.recipeSource]);
+        expect(view?.measuredPreview).toBeNull();
+        expect(view?.metricGoals.status).not.toBe('verified');
+        const rebound = getPendingActionConfirmation(confirmationId)?.approvalSnapshot.commandBatch;
+        if (rebound === undefined) {
+            throw new Error('Expected the rebound card to carry its command batch.');
+        }
+        const parsed = parseVersionedCommandBatchEnvelope(rebound.serialized, rebound.authority);
+        if (parsed.status !== 'valid') {
+            throw new Error('Expected the rebound command batch to parse.');
+        }
+        expect(bindMeasuredPreviewToBatch(oldPreview, parsed.envelope)).toBeUndefined();
+    });
+
+    it('grants no single recipe provenance without a readable command batch', async () => {
+        const revision = captureProjectRevision();
+        scriptRecipePreview(revision);
+        const { confirmationId } = await approvalMeasuredPreview(revision);
+        const confirmation = getPendingActionConfirmation(confirmationId);
+        if (confirmation === null) {
+            throw new Error('Expected the confirmation to be retained.');
+        }
+        expect(readConfirmationAdoptedRecipes(confirmation)).toHaveLength(1);
+        const { commandBatch, ...snapshot } = confirmation.approvalSnapshot;
+        expect(readConfirmationAdoptedRecipes({ ...confirmation, approvalSnapshot: snapshot })).toEqual([]);
+        if (commandBatch === undefined) {
+            throw new Error('Expected the confirmation to carry a command batch.');
+        }
+        const unreadable = {
+            ...confirmation,
+            approvalSnapshot: {
+                ...confirmation.approvalSnapshot,
+                commandBatch: { ...commandBatch, serialized: 'not a command batch' },
+            },
+        };
+        expect(readConfirmationAdoptedRecipes(unreadable)).toEqual([]);
     });
 
     it('drops both recipe identity and figures from an augmented terminal batch', async () => {

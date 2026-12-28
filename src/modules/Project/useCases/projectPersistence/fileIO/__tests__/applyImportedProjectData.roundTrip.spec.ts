@@ -152,6 +152,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => {
 // builds its tool catalog from Command exports the Command mock below omits.
 vi.mock('#/modules/AiRuntime/useCases', () => ({ cancelActiveAgentRuns: vi.fn() }));
 vi.mock('#/modules/Command/useCases', () => ({
+    executeUserAppActionBatch: vi.fn(),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -179,6 +180,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');
     }),

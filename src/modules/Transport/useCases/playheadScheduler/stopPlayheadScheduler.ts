@@ -13,6 +13,7 @@ import { playheadPositionRef } from '../../stores/playheadPositionRef';
 import { soundedLoopSeamRef } from '../../stores/soundedLoopSeamRef';
 import { clearAppliedAutomationBases } from '../scheduling/applyAutomation/appliedAutomationBases';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { releaseStoredControllers } from '../scheduling/releaseStoredControllers';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { captureManualRecordingEnd } from '../transportControls/captureManualRecordingEnd';
@@ -81,6 +82,7 @@ export function stopPlayheadScheduler(): void {
     releaseStoredControllers();
     // The notes whose later expression changes were parked are over, and a new playback starts none of them.
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     // RT-5: hold each track's fader gain/pan and drop pending automation ramps
     // so a ramp scheduled toward a compensated future time cannot land after
     // playback has stopped (the AudioParam analog of stopActiveSources).

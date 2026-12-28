@@ -56,6 +56,7 @@ function baseClip(): Clip {
 
 const updateState = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateState']>(() => true);
 const updateAudio = vi.fn<ReturnType<typeof kneadClipOperations.read>['updateAudio']>(() => true);
+const findWriteRefusal = vi.fn<ReturnType<typeof kneadClipOperations.read>['findWriteRefusal']>(() => null);
 const captureRootIdentity = (): string => 'test-root';
 
 /** Capture the exact projected state handed to Arrangement for a clip. */
@@ -70,7 +71,7 @@ function persistedClipFrom(write: () => void): Clip {
 
 describe('updateClipKneadState', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });
@@ -147,7 +148,7 @@ describe('updateClipKneadState', () => {
 // round-trips saw two different shapes for one authored state.
 describe('updateClipKneadState persisted clip shape (#2571)', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });
@@ -246,7 +247,7 @@ describe('updateClipKneadState persisted clip shape (#2571)', () => {
 
 describe('updateTransientClipKneadState', () => {
     beforeEach(() => {
-        kneadClipOperations.configure({ updateAudio, updateState, captureRootIdentity });
+        kneadClipOperations.configure({ updateAudio, updateState, findWriteRefusal, captureRootIdentity });
         updateState.mockClear();
         kneadStore.set({ ...defaultKneadState, clips: {} });
     });

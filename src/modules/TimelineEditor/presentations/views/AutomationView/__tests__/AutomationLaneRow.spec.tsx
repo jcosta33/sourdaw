@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { automationStore } from '#/modules/Automation/stores';
 import {
     addAutomationPoint,
     removeAutomationPoint,
@@ -211,6 +212,7 @@ describe('AutomationLaneRow', () => {
 
     afterEach(() => {
         playheadPositionRef.current = 0;
+        automationStore.set({ lanes: [] });
     });
 
     it('should render without crashing', () => {
@@ -280,6 +282,7 @@ describe('AutomationLaneRow', () => {
                 { beat: 4, value: 0.6, curve: 'linear', tension: 0 },
             ],
         };
+        automationStore.set({ lanes: [lane] });
         render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
         fireEvent.click(screen.getByText('close-lane'));
@@ -294,7 +297,10 @@ describe('AutomationLaneRow', () => {
         const [, undoFn, redoFn] = vi.mocked(pushUndoEntry).mock.calls[0]!;
 
         undoFn();
-        expect(restoreAutomationLanes).toHaveBeenCalledWith([lane]);
+        expect(restoreAutomationLanes).toHaveBeenCalledWith(
+            [expect.objectContaining({ id: 'lane-1', points: lane.points })],
+            ['lane-1']
+        );
 
         redoFn();
         expect(removeAutomationLane).toHaveBeenCalledTimes(2);
