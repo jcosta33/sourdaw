@@ -462,6 +462,27 @@ function addScratchWorktree(custody: ScratchCustody, mainOid: string): void {
     custody.registration = { identity: worktreeIdentity, head: mainOid };
 }
 
+function allocateScratchWorktree(primaryRoot: string, filesystem: StorageRootFilesystem | undefined): ScratchCustody {
+    const storage = artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem);
+    mkdirSync(storage, { recursive: true, mode: 0o700 });
+    if (artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem) !== storage) {
+        throw new Error(`stale-base scratch storage changed: ${storage}`);
+    }
+    const storageIdentity = directoryIdentity(storage);
+    const tempParent = mkdtempSync(join(storage, TEMP_DIR_PREFIX));
+    const parentIdentity = directoryIdentity(tempParent);
+    const worktreeDir = join(tempParent, 'worktree');
+    return {
+        primaryRoot,
+        storage,
+        storageIdentity,
+        filesystem: filesystem,
+        tempParent,
+        parentIdentity,
+        worktreeDir,
+    };
+}
+
 export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions): StaleBaseSpecVerification {
     const { primaryRoot, mainRef, headRefOid } = options;
     const gitCapture = options.gitCapture ?? ((args) => captureGit(primaryRoot, args));
@@ -489,24 +510,8 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
         };
     }
 
-    const storage = artifactStorageRootFor(primaryRoot, 'stale-base-checks', options.storageFilesystem);
-    mkdirSync(storage, { recursive: true, mode: 0o700 });
-    if (artifactStorageRootFor(primaryRoot, 'stale-base-checks', options.storageFilesystem) !== storage) {
-        throw new Error(`stale-base scratch storage changed: ${storage}`);
-    }
-    const storageIdentity = directoryIdentity(storage);
-    const tempParent = mkdtempSync(join(storage, TEMP_DIR_PREFIX));
-    const parentIdentity = directoryIdentity(tempParent);
-    const worktreeDir = join(tempParent, 'worktree');
-    const custody: ScratchCustody = {
-        primaryRoot,
-        storage,
-        storageIdentity,
-        filesystem: options.storageFilesystem,
-        tempParent,
-        parentIdentity,
-        worktreeDir,
-    };
+    const custody = allocateScratchWorktree(primaryRoot, options.storageFilesystem);
+    const { worktreeDir } = custody;
     try {
         addScratchWorktree(custody, plan.mainOid);
         const mergeResult = spawnGit(worktreeDir, [
