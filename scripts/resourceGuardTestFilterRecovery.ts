@@ -231,15 +231,15 @@ export function parseVitestListJson(raw: string): ListedExecutableTest[] {
         throw new Error('vitest list JSON is malformed');
     }
     if (!Array.isArray(parsed)) {
-        throw new Error('vitest list JSON must be an array');
+        throw new TypeError('vitest list JSON must be an array');
     }
     return parsed.map((entry) => {
         if (typeof entry !== 'object' || entry === null || Array.isArray(entry)) {
-            throw new Error('vitest list JSON entries must be objects');
+            throw new TypeError('vitest list JSON entries must be objects');
         }
         const record = entry as Record<string, unknown>;
         if (typeof record.name !== 'string' || typeof record.file !== 'string') {
-            throw new Error('vitest list JSON entries must have string name and file fields');
+            throw new TypeError('vitest list JSON entries must have string name and file fields');
         }
         return { name: record.name, file: record.file };
     });

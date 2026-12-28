@@ -2,10 +2,7 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync } from 'node:
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-import type { GuardFailureReceipt } from './guardFailureReceipt.ts';
 import { containsPath } from './prContract.ts';
-import type { GuardedCommandResult } from './resourceGuard.ts';
-import type { ResourceProfile } from './resourceGuardBudgets.ts';
 import {
     buildTestFilterSelectionProofCommand,
     parseVitestListJson,
@@ -14,6 +11,10 @@ import {
     type ListedExecutableTest,
     type ResolvedTestFilterRecovery,
 } from './resourceGuardTestFilterRecovery.ts';
+
+import type { GuardFailureReceipt } from './guardFailureReceipt.ts';
+import type { GuardedCommandResult } from './resourceGuard.ts';
+import type { ResourceProfile } from './resourceGuardBudgets.ts';
 
 export type ExplicitRecoveryProof = {
     port: number;
@@ -103,10 +104,15 @@ export function resolveRecoveryCwd(input: {
     invocationCwd: string;
     laneRoot: string;
 }): string {
-    const attestedCwd =
-        input.originalCwd === undefined
-            ? undefined
-            : canonicalRecoveryDirectory(input.originalCwd, input.invocationCwd, input.laneRoot, '--original-cwd');
+    let attestedCwd: string | undefined;
+    if (input.originalCwd !== undefined) {
+        attestedCwd = canonicalRecoveryDirectory(
+            input.originalCwd,
+            input.invocationCwd,
+            input.laneRoot,
+            '--original-cwd'
+        );
+    }
 
     if (input.receipt.cwd === undefined) {
         if (attestedCwd === undefined) {

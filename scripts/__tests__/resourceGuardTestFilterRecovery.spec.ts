@@ -98,9 +98,8 @@ function makeReceiptWithoutCwd(
     overrides: Partial<GuardFailureReceipt> & Pick<GuardFailureReceipt, 'command' | 'args'>
 ): GuardFailureReceipt {
     const receipt = makeReceipt(fixture, overrides);
-    const withoutCwd: GuardFailureReceipt = { ...receipt };
-    delete withoutCwd.cwd;
-    return withoutCwd;
+    delete receipt.cwd;
+    return receipt;
 }
 
 function cleanResult(maxRssBytes = 4096 * MIB): GuardedCommandResult {

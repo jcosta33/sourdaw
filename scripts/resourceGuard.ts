@@ -66,18 +66,6 @@ import {
     type ResolvedRecoveryLintCommand,
 } from './resourceGuardLintRecovery.ts';
 import {
-    createExplicitRecoveryProof,
-    resolveRecoveryCwd,
-    runTestFilterSelectionProof,
-} from './resourceGuardRecovery.ts';
-import {
-    assertReceiptLaneIdentity,
-    parseTestFilterReplacement,
-    resolveTestFilterRecovery,
-    sameLaneIdentity,
-    type ResolvedTestFilterRecovery,
-} from './resourceGuardTestFilterRecovery.ts';
-import {
     compareStoredStart,
     legacyWindowsProcessStartedAt,
     parseCLocaleStartTime,
@@ -101,6 +89,11 @@ import {
     type ProcessTreeState,
 } from './resourceGuardProcessTree.ts';
 import {
+    createExplicitRecoveryProof,
+    resolveRecoveryCwd,
+    runTestFilterSelectionProof,
+} from './resourceGuardRecovery.ts';
+import {
     createGuardStorage,
     diskStorageFailure,
     resolveGuardStorageRoot,
@@ -109,6 +102,13 @@ import {
     type StorageProcessIdentity,
     type StorageRecoveryPorts,
 } from './resourceGuardStorage.ts';
+import {
+    assertReceiptLaneIdentity,
+    parseTestFilterReplacement,
+    resolveTestFilterRecovery,
+    sameLaneIdentity,
+    type ResolvedTestFilterRecovery,
+} from './resourceGuardTestFilterRecovery.ts';
 
 export {
     RESOURCE_ROOT_ENV,
