@@ -7,6 +7,7 @@ import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { type RealtimeMidiInput } from '../../../repositories/webMidi/realtimeMidiProcessorState';
+import { type CapturedInputEventTime } from '../resolveInputEventTime';
 
 const target_track_id = vi.hoisted<{ value: string | null }>(() => ({ value: 'track-1' }));
 const mpe_enabled = vi.hoisted(() => ({ value: false }));
@@ -989,9 +990,9 @@ describe('handleWebMidiNoteOn', () => {
 
     describe('starting under the channel bend', () => {
         /** Receive a bend as the input route does: admitted as the channel's wheel, then handled. */
-        function bendWheel(channel: number, lsb: number, msb: number): void {
+        function bendWheel(channel: number, lsb: number, msb: number, timeStamp?: CapturedInputEventTime): void {
             admitPitchBend(channel, lsb, msb);
-            handleWebMidiPitchBend(channel, lsb, msb);
+            handleWebMidiPitchBend(channel, lsb, msb, timeStamp);
         }
 
         /** Hold the wheel at +4096 (a quarter of full scale up) on a channel through the live pitch-bend route. */
@@ -1500,7 +1501,7 @@ describe('handleWebMidiNoteOn', () => {
             }
         });
 
-        it('falls back to the zone master wheel when centered 0 arrives via pendingMemberAdmission during note-off await', async () => {
+        it('falls back to the zone master wheel when a centered 0 admitted later than note-on arrives during note-off await', async () => {
             mpe_enabled.value = true;
             const priorKey = createWebMidiNoteKey(3, 60);
             activeNotes.set(priorKey, {
@@ -1541,18 +1542,20 @@ describe('handleWebMidiNoteOn', () => {
 
             try {
                 const pending = fn(3, 64, 90);
-                bendWheel(3, 0, 64);
+                bendWheel(3, 0, 64, { audioTime: 2.01 });
                 apply_note_expression.mockClear();
                 finishNoteOff?.();
                 await pending;
 
+                expect(memberExpressionState.get(3)?.pitchBend).toBe(0);
+                expect(channelPitchBendState.get(0)).toBe(4096);
                 expect(apply_note_expression).toHaveBeenCalledExactlyOnceWith({
                     trackId: 'track-1',
                     note: 64,
                     channel: 3,
                     expression: { pitchBend: 4096, pressure: undefined, slide: undefined },
                     bendRangeSemitones: 2,
-                    sampleFrame: LIVE_DISPATCH_FRAME,
+                    sampleFrame: LIVE_DISPATCH_FRAME + 480,
                 });
                 const noteData = activeNotes.get(createWebMidiNoteKey(3, 64));
                 expect(noteData?.channelPitchBend).toStrictEqual({

@@ -20,9 +20,9 @@ type ResolveOpeningNoteExpressionInput = {
  * Finalize the opening pitch bend on `noteData` and return any detune in cents
  * for the built-in oscillator.
  *
- * A centered (`0`) onset member bend with no post-note-on bend trail is cleared
- * so the voice falls back to the zone master wheel without persisting a spurious
- * zero bend.
+ * A centered (`0`) onset member bend is cleared so the voice falls back to the
+ * zone master wheel without persisting a spurious zero bend, whether the
+ * centered value arrived with the note-on or through a later admitted change.
  */
 export function resolveOpeningNoteExpression({
     noteData,
@@ -31,7 +31,7 @@ export function resolveOpeningNoteExpression({
     admittedWheels,
 }: ResolveOpeningNoteExpressionInput): number | undefined {
     const isMember = mpeEnabled && channel >= MPE_FIRST_MEMBER_CHANNEL;
-    if (isMember && noteData.pitchBend === 0 && noteData.expressionTrails?.pitchBend === undefined) {
+    if (isMember && noteData.pitchBend === 0) {
         noteData.pitchBend = undefined;
         noteData.pitchBendRangeSemitones = undefined;
     }
