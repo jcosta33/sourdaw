@@ -4,7 +4,12 @@ import { ditherModeToInt } from '../../services/ditherModeToInt';
 import { getProofState } from '../../stores/proofStore';
 
 import { sendProofParam } from './helpers';
-import { CEILING_PARAMETER, proofLimiterCeilingProjection } from './reconcileProofLimiterCeiling';
+import {
+    CEILING_PARAMETER,
+    LOOKAHEAD_PARAMETER,
+    proofLimiterCeilingProjection,
+    proofLimiterLookaheadProjection,
+} from './reconcileProofLimiterCeiling';
 import { rehydrateRestoredPatch } from './rehydrateRestoredPatch';
 import { sendProofChainOrder } from './sendProofChainOrder';
 import { syncDynBands } from './syncDynBands';
@@ -14,7 +19,7 @@ import { syncImager } from './syncImager';
 
 function syncCeiling(deviceId: string, displayed: number): void {
     // Readiness sync replaces the placeholder's last receipt for this parameter.
-    const ceiling = proofLimiterCeilingProjection.get(deviceId)?.ceilingForSync?.(displayed);
+    const ceiling = proofLimiterCeilingProjection.get(deviceId)?.valueForSync?.(displayed);
     sendProofParam(deviceId, CEILING_PARAMETER, ceiling?.value ?? displayed, ceiling?.runtimeOwner);
 }
 
@@ -43,7 +48,8 @@ export function syncFullPatch(deviceId: string): void {
     sendProofParam(deviceId, 'lim_bypass', patch.limBypassed ? 1 : 0);
     syncCeiling(deviceId, patch.limCeiling);
     sendProofParam(deviceId, 'lim_release', patch.limRelease);
-    sendProofParam(deviceId, 'lim_lookahead', patch.limLookahead);
+    const lookahead = proofLimiterLookaheadProjection.get(deviceId)?.valueForSync?.(patch.limLookahead);
+    sendProofParam(deviceId, LOOKAHEAD_PARAMETER, lookahead?.value ?? patch.limLookahead, lookahead?.runtimeOwner);
     sendProofParam(deviceId, 'dither_mode', ditherModeToInt(patch.ditherMode));
     sendProofParam(deviceId, 'dither_bits', patch.ditherBits);
 

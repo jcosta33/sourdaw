@@ -25,8 +25,11 @@ import { PROOF_LOUDNESS_HISTORY_LENGTH } from '../../stores/proofLoudnessHistory
 import { proofStore, setProofAbBypass, getProofState, DEFAULT_PROOF_STATE } from '../../stores/proofStore';
 import { hydrateProofDisclosureFromProject } from '../../useCases/hydrateProofDisclosureFromProject';
 import { prepareProofPatchSelection } from '../../useCases/prepareProofPatchSelection';
-import { proofLimiterCeiling } from '../../useCases/proofParamBridge/proofLimiterCeiling';
-import { proofLimiterCeilingProjection } from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
+import { proofLimiterCeiling, proofLimiterLookahead } from '../../useCases/proofParamBridge/proofLimiterCeiling';
+import {
+    proofLimiterCeilingProjection,
+    proofLimiterLookaheadProjection,
+} from '../../useCases/proofParamBridge/reconcileProofLimiterCeiling';
 import { rehydrateRestoredPatch } from '../../useCases/proofParamBridge/rehydrateRestoredPatch';
 import { reorderChain } from '../../useCases/proofParamBridge/reorderChain';
 import { resetIntegratedMeters } from '../../useCases/proofParamBridge/resetIntegratedMeters';
@@ -155,6 +158,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                 rehydrateRestoredPatch(deviceId);
             }
             proofLimiterCeilingProjection.ensure(deviceId);
+            proofLimiterLookaheadProjection.ensure(deviceId);
         }
         if (projectLevel !== null && projectLevel !== uiLevel) {
             hydrateProofDisclosureFromProject(deviceId);
@@ -165,7 +169,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
     const [gestureOwner, setGestureOwner] = useReducer((_owner: number, nextOwner: number) => nextOwner, 0);
     const activeGestureTokenRef = useRef(0);
     const activeGestureFinalizerRef = useRef<(() => void) | null>(null);
-    const ceilingPreviewTokenRef = useRef<number | null>(null);
+    const limiterPreviewTokenRef = useRef<number | null>(null);
     const gestureDeviceIdRef = useRef(deviceId);
     const previousPatchRef = useRef({ patch, snapshot: patchSnapshot });
     const acceptedPatchSnapshotRef = useRef<string | null>(null);
@@ -179,6 +183,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
 
     const invalidateGesture = (): void => {
         proofLimiterCeiling.cancelHeld(deviceId);
+        proofLimiterLookahead.cancelHeld(deviceId);
         acceptedPatchSnapshotRef.current = null;
         activeGestureFinalizerRef.current = null;
         advanceGestureOwner();
@@ -218,7 +223,8 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         previousPatchRef.current = { patch, snapshot: patchSnapshot };
         if (previousDeviceId !== deviceId) {
             proofLimiterCeiling.cancelHeld(previousDeviceId);
-            ceilingPreviewTokenRef.current = null;
+            proofLimiterLookahead.cancelHeld(previousDeviceId);
+            limiterPreviewTokenRef.current = null;
             acceptedPatchSnapshotRef.current = null;
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
@@ -229,7 +235,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
         if (previousPatch.snapshot !== patchSnapshot && !acceptedPatch) {
             // A target-only history replay leaves a held ceiling's processing state intact.
             if (
-                ceilingPreviewTokenRef.current === activeGestureTokenRef.current &&
+                limiterPreviewTokenRef.current === activeGestureTokenRef.current &&
                 getProofPatchSnapshot({
                     ...patch,
                     name: previousPatch.patch.name,
@@ -242,6 +248,9 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             }
             if (!proofLimiterCeiling.settlement(deviceId)) {
                 proofLimiterCeiling.discard(deviceId);
+            }
+            if (!proofLimiterLookahead.settlement(deviceId)) {
+                proofLimiterLookahead.discard(deviceId);
             }
             activeGestureFinalizerRef.current = null;
             advanceGestureOwner();
@@ -263,10 +272,11 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             if (edit.isTransient !== true) {
                 acceptedPatchSnapshotRef.current = null;
             }
-            if (edit.key === 'limCeiling') {
-                const requiresPreview = ceilingPreviewTokenRef.current === token;
-                ceilingPreviewTokenRef.current = edit.isTransient === true ? token : null;
-                proofLimiterCeiling.change(deviceId, edit.value, edit.isTransient === true, {
+            if (edit.key === 'limCeiling' || edit.key === 'limLookahead') {
+                const requiresPreview = limiterPreviewTokenRef.current === token;
+                limiterPreviewTokenRef.current = edit.isTransient === true ? token : null;
+                const control = edit.key === 'limCeiling' ? proofLimiterCeiling : proofLimiterLookahead;
+                control.change(deviceId, edit.value, edit.isTransient === true, {
                     requiresPreview,
                     onCommitted: acceptPatch,
                 });
@@ -473,6 +483,7 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     gestureOwner={gestureOwner}
                     gestureAuthority={gestureAuthority}
                     onPatchChange={handlePatchChange}
+                    onLookaheadCancel={invalidateGesture}
                     onChainReorder={handleChainReorder}
                 />
             </Stack>
@@ -487,6 +498,7 @@ type ProofSectionContentProps = {
     gestureOwner: number;
     gestureAuthority: GestureAuthority;
     onPatchChange: ProofPatchChange;
+    onLookaheadCancel: () => void;
     onChainReorder: (order: ProofPatch['chainOrder']) => void;
 };
 
@@ -498,6 +510,7 @@ const ProofSectionContent = ({
     gestureAuthority,
     onPatchChange,
     onChainReorder,
+    onLookaheadCancel,
 }: ProofSectionContentProps): ReactElement => (
     <section aria-label={`${section} controls`} className="proof-window min-w-0 p-3">
         {section === 'Macros' && (
@@ -545,6 +558,7 @@ const ProofSectionContent = ({
         )}
         {section === 'Limiter' && (
             <ProofLimiterSectionWithMeters
+                onLookaheadCancel={onLookaheadCancel}
                 patch={patch}
                 deviceId={deviceId}
                 gestureOwner={gestureOwner}
@@ -815,17 +829,19 @@ const ProofImagerSectionWithMeters = ({
 };
 
 const ProofLimiterSectionWithMeters = ({
+    onLookaheadCancel,
     patch,
     deviceId,
     gestureOwner,
     gestureAuthority,
     onPatchChange,
-}: SectionWithMetersProps): ReactElement => {
+}: SectionWithMetersProps & { onLookaheadCancel: () => void }): ReactElement => {
     const limiterGrDb = useProofMeter(deviceId, (state) => state.limiterGrDb);
     const truePeakDb = useProofMeter(deviceId, (state) => state.truePeakDb);
 
     return (
         <ProofLimiterSection
+            onLookaheadCancel={onLookaheadCancel}
             patch={patch}
             limiterGrDb={limiterGrDb}
             truePeakDb={truePeakDb}
