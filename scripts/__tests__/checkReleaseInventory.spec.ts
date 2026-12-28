@@ -3577,10 +3577,6 @@ describe('release inventory', () => {
                     write(data);
                     expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
                 }
-                const data = valid();
-                data.referenceProject[key] = 0;
-                write(data);
-                expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
             }
             const qualifiedOverBudget = structuredClone(qualified);
             qualifiedOverBudget.referenceProject.workerMedianMs = qualifiedOverBudget.budgetMs;
@@ -3598,6 +3594,19 @@ describe('release inventory', () => {
                 writeFileSync(jsonPath, json);
                 expect(() => assessWholeEngineQuantumCapability(root)).toThrow('must be finite');
             }
+            for (const id of ['crumbs', 'grand_boule']) {
+                const forged = valid();
+                const row = member(forged, id);
+                Object.assign(row, { stats: { median: 10 }, dutyCycle: null });
+                write(forged);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('totals disagree');
+            }
+            const zero = valid();
+            for (const row of zero.rows) Object.assign(row, { stats: { median: 0 }, dutyCycle: null });
+            zero.referenceProject.audioWorstQuantumUpperMs = 0;
+            zero.referenceProject.workerMedianMs = 0;
+            write(zero);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {

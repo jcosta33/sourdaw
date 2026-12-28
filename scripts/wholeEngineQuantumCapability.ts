@@ -57,16 +57,36 @@ export function assessWholeEngineQuantumCapability(root: string): WholeEngineCap
     }
     const rows = data.rows.map((row) => record(row, 'row'));
     let result: WholeEngineCapability = { status: 'established' };
+    let audioTotal = 0;
+    let workerTotal = 0;
+    let largestSpike = 0;
     for (const [members, site] of [
         [AUDIO_MEMBERS, 'audio-thread'],
         [WORKER_MEMBERS, 'worker'],
     ] as const) {
-        for (const [id] of members) {
+        for (const [id, count] of members) {
             const matches = rows.filter((row) => row.id === id);
             if (matches.length !== 1 || matches[0]?.costSite !== site) {
                 throw new Error(`Whole-engine reference row ${id} is missing, duplicated, or has the wrong cost site`);
             }
             const row = matches[0];
+            const stats = record(row.stats, `${id} statistics`);
+            const medianCost = finite(stats.median, `${id} median cost`);
+            if (medianCost < 0) throw new Error(`Whole-engine reference row ${id} has negative cost`);
+            if (site === 'worker') {
+                workerTotal += medianCost * count;
+            } else if (row.dutyCycle === null) {
+                audioTotal += medianCost * count;
+            } else {
+                const duty = record(row.dutyCycle, `${id} duty cycle`);
+                const mean = finite(duty.amortisedMeanMs, `${id} amortised cost`);
+                const tick = finite(duty.tickCostMs, `${id} tick cost`);
+                const idle = finite(duty.idleCostMs, `${id} idle cost`);
+                if (mean < 0 || tick < 0 || idle < 0)
+                    throw new Error(`Whole-engine reference row ${id} has negative cost`);
+                audioTotal += mean * count;
+                largestSpike = Math.max(largestSpike, tick - idle);
+            }
             const calibration = record(row.calibration, `${id} calibration`);
             const segments = finite(calibration.segments, `${id} segments`);
             const min = finite(calibration.minTicksPerMs, `${id} minimum rate`);
@@ -97,6 +117,9 @@ export function assessWholeEngineQuantumCapability(root: string): WholeEngineCap
                 result = { status: 'unestablished', worker: id, spreadPct: spread, thresholdPct: MEDIAN_TRUST_SPREAD };
             }
         }
+    }
+    if (audio !== audioTotal + largestSpike || worker !== workerTotal) {
+        throw new Error('Whole-engine reference totals disagree with measured rows');
     }
     return result;
 }
