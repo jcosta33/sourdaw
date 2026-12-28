@@ -156,6 +156,11 @@ missing, never with per-incident logs or PR ID lists.
 
 ## Delivery
 
+When José assigns delivery, the Lead owns the PR through squash-merge to `main` via
+`pnpm deliver` and verification of the receipt. Once all required gates pass, proceed
+without a separate go-ahead from José, the Conductor or the Orchestrator. Respect
+narrower scopes, holds and actual permission refusals.
+
 Start independent authorized lanes as dependencies clear, regardless of other author count.
 Separate lanes may touch the same files. Coordinate unpublished dependencies and follow
 the [stack procedure](.agents/skills/delivery-orchestration/references/lane-publication.md#stack-synchronization).

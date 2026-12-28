@@ -107,7 +107,6 @@ export const PanKnob = ({ panLeft, panRight }: PanAmount): ReactElement => {
 - **No manual memoization**: The [React Compiler](https://react.dev/learn/react-compiler) handles memoization automatically at build time. Do not use `useMemo`, `useCallback`, or `React.memo` manually -- the compiler inserts optimal memoization for you. Existing manual calls are harmless (the compiler skips already-memoized code) but should be removed when touching a file.
 - **No `forwardRef`**: In React 19, `ref` is a regular prop. Destructure it directly instead of wrapping with `forwardRef`.
 - **Prefer `use()` over `useContext`**: The `use()` hook replaces `useContext` for reading context. It can be called conditionally and also reads Promises for Suspense-based patterns.
-- **Forms**: The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)). That stack is not adopted yet, so current forms use local component state (`useState`).
 
 ```tsx
 // ❌ Bad: Manual memoization (the React Compiler handles this automatically)
@@ -281,6 +280,10 @@ export class trackRepository {
 ---
 
 ## React patterns
+
+### Forms
+
+The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)). That stack is not adopted yet, so current forms use local component state (`useState`).
 
 ### Component typing
 
