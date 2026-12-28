@@ -1489,9 +1489,10 @@ impl PluginCore {
     /// reason as [`Self::fermenter_with_patch`]: a bus compressor's patch is
     /// some forty-five of the compressor's own parameters per strip and the
     /// command ring is finite. The ordering law here is
-    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology` and `amount` each rewrite
-    /// other names the same patch may carry, so [`GlutenBody::load_patch`]
-    /// brings them to the front, in that order, through
+    /// [`GLUTEN_MACRO_KEYS`]: `style`, `topology`, `amount` and `vca_type`
+    /// each rewrite other names the same patch may carry, so
+    /// [`GlutenBody::load_patch`] brings them to the front, in that order,
+    /// through
     /// [`BuiltinEffectType::patch_precedence`] — the same mechanism
     /// [`FermenterBody::load_patch`] uses for its own routing key.
     pub fn gluten_with_patch(sample_rate: f32, patch: &[(BuiltinParamName, f32)]) -> Self {
@@ -2904,18 +2905,21 @@ const GLUTEN_RUN_FRAMES: usize = 128;
 /// `style` loads a whole style onto the topology it implies (threshold, ratio,
 /// attack, release, knee, range, auto_release, mix, and the active topology
 /// itself); `topology` selects the active topology and rewrites no other name;
-/// `amount` writes threshold and ratio on every topology. `style` leads
-/// `topology` because its write also selects a topology: landing first, it
-/// lets an explicit `topology` entry behind it win, so the engine runs the
-/// topology the patch stores — reversed, every replay would resurrect the
-/// style's own topology and a stored `topology` could never disagree with it
-/// (#4709). `amount` stays last of the three so its threshold and ratio beat
-/// the style's. `devicePatchPrecedence.ts` names the same order for the web
-/// host, which replays a device's record through
-/// `orderDeviceParametersForReplay` (`NativeDspDeviceStrategy.ts`). Matching
-/// that order here is what lets the native body build the same
-/// compressor from the same record the worklet would.
-const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount"];
+/// `amount` writes threshold and ratio on every topology; `vca_type` presets
+/// `vca_character` to 0, 0.003 or 0.008. `style` leads `topology` because its
+/// write also selects a topology: landing first, it lets an explicit
+/// `topology` entry behind it win, so the engine runs the topology the patch
+/// stores — reversed, every replay would resurrect the style's own topology
+/// and a stored `topology` could never disagree with it (#4709). `amount`
+/// follows `topology` so its threshold and ratio beat the style's, and
+/// `vca_type` lands last of the four so an explicit `vca_character` behind it
+/// wins on every host (a Color turned after the type).
+/// `devicePatchPrecedence.ts` names the same order for the web host, which
+/// replays a device's record through `orderDeviceParametersForReplay`
+/// (`NativeDspDeviceStrategy.ts`). Matching that order here is what lets the
+/// native body build the same compressor from the same record the worklet
+/// would.
+const GLUTEN_MACRO_KEYS: &[&str] = &["style", "topology", "amount", "vca_type"];
 
 /// The Gluten bus compressor, hosted as a built-in effect body.
 ///
@@ -2990,7 +2994,7 @@ impl GlutenBody {
     ///
     /// [`GLUTEN_MACRO_KEYS`] land first, in that order, through
     /// [`BuiltinEffectType::patch_precedence`] and [`precedence_first`]: a
-    /// patch is an unordered record, and each of those three keys rewrites
+    /// patch is an unordered record, and each of those keys rewrites
     /// other names the same record may also carry — applied anywhere else,
     /// a macro could silently undo a more specific entry the record placed
     /// ahead of it by nothing more than an accident of draw order.
@@ -26942,7 +26946,7 @@ mod timeline_tests {
     /// order [`GLUTEN_MACRO_KEYS`] names and the web host applies a
     /// device's record in.
     ///
-    /// The three macros come first, and each names a value that would
+    /// The macros come first, and each names a value that would
     /// otherwise land nowhere near the explicit entries behind it: `style`
     /// (Glue) and `amount` (50%) both write `threshold` and `ratio` far
     /// short of the direct entries' -30 dB / 8:1, so a body that fails to
@@ -27021,7 +27025,8 @@ mod timeline_tests {
     /// [`GLUTEN_PATCH`] crosses to the reference instance in precedence
     /// order and to the hosted body in the reverse of that order, so parity
     /// here only holds if the hosted body's [`GlutenBody::load_patch`]
-    /// brings `style`, `topology` and `amount` back to the front through
+    /// brings `style`, `topology`, `amount` and `vca_type` back to the front
+    /// through
     /// [`BuiltinEffectType::patch_precedence`]. Without that law, the
     /// reversed record would apply `style` after `amount` and after the
     /// patch's own `threshold`/`ratio` entries, and `style` rewrites both on
