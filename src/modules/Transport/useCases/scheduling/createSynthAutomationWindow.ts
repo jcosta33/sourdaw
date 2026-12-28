@@ -85,28 +85,23 @@ type CreateSynthVoiceReaderInput = {
     lastRead: HeldSynthVoice['lastRead'];
     laneParams: ReadonlySet<string>;
     lateLanes: HeldSynthVoice['lateLanes'];
-    fromBeat: number;
-    /** The window's frame-to-beat inverse for the voice's track, taken only when lanes are read. */
-    windowBeatAtFrame: () => (frame: number) => number;
+    /** The caller's frame-to-beat inverse, taken only when lanes are read. */
+    beatAtFrame: () => (frame: number) => number;
     windowOpeningTime: () => number;
 };
 
-type SynthVoiceReaderOptions = Omit<
-    CreateSynthVoiceReaderInput,
-    'fromBeat' | 'windowBeatAtFrame' | 'windowOpeningTime'
-> & {
+type SynthVoiceReaderOptions = Omit<CreateSynthVoiceReaderInput, 'beatAtFrame' | 'windowOpeningTime'> & {
     trackId: string;
 };
 
 /** The values a voice reads: its lanes as they are now, else the settings in `params`. */
-function createSynthVoiceReader({
+export function createSynthVoiceReader({
     projection,
     params,
     lastRead,
     laneParams,
     lateLanes,
-    fromBeat,
-    windowBeatAtFrame,
+    beatAtFrame: getBeatAtFrame,
     windowOpeningTime,
 }: CreateSynthVoiceReaderInput): ValueAt {
     if (!projection) {
@@ -115,7 +110,7 @@ function createSynthVoiceReader({
             return params[param];
         };
     }
-    const beatAtFrame = windowBeatAtFrame();
+    const beatAtFrame = getBeatAtFrame();
     const { sampleRate } = getAudioContext();
     // The voice reads every parameter at one point before the next, so one inversion serves them all.
     let read: { time: number; beat: number } | undefined;
@@ -124,7 +119,7 @@ function createSynthVoiceReader({
         if (read?.time !== time) {
             // `beatToSamples` rounds a beat to a whole sample, so the inverse can land up to half a sample
             // before that beat. Reading half a sample later counts a point on the note's own beat.
-            read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
+            read = { time, beat: beatAtFrame(time * sampleRate + 0.5) };
         }
         let reading: ReturnType<BuiltinSynthAutomation['readAtBeat']> | undefined;
         if (laneParams.has(param)) {
@@ -161,15 +156,17 @@ function createWindowVoiceReader({
     return (options: SynthVoiceReaderOptions): ValueAt =>
         createSynthVoiceReader({
             ...options,
-            fromBeat,
-            windowBeatAtFrame: () => beatAtFrameOnTrack(options.trackId, clockTime()),
+            beatAtFrame: () => {
+                const inverse = beatAtFrameOnTrack(options.trackId, clockTime());
+                return (frame) => Math.max(fromBeat, inverse(frame));
+            },
             windowOpeningTime: () =>
                 sampleFrameAtBeatOnTrack(options.trackId, clockTime())(fromBeat) / getAudioContext().sampleRate,
         });
 }
 
 /** One projection per device for the window, so every voice on a device reads the same one. */
-function createWindowProjections(
+export function createWindowProjections(
     voice: BuiltinSynthVoicePort,
     lanes: readonly SchedulerLane[],
     tracks: readonly SchedulerTrack[]

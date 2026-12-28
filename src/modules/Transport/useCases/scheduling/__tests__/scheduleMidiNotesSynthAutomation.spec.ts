@@ -8,6 +8,7 @@ import {
     resolveClipsWithComping,
 } from '#/modules/Arrangement/useCases';
 import {
+    builtinSynthVoice,
     ensureTrackStrip,
     getAudioContext,
     getCompensationDelay,
@@ -29,6 +30,7 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
+import { createSynthVoiceReader, createWindowProjections } from '../createSynthAutomationWindow';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
@@ -369,6 +371,80 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe('synth automation at an admitted frame', () => {
+    it('reads the current lane and modulation before the next scheduler window', () => {
+        const cutoffLane = lane({
+            points: [
+                { beat: 0, value: 1000, curve: 'step', tension: 0 },
+                { beat: 2, value: 19000, curve: 'step', tension: 0 },
+            ],
+        });
+        setTrack(midiTrack());
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+
+        function readCutoff(lanes: ReturnType<typeof lane>[]) {
+            setLanes(...lanes);
+            const track = trackStore.value!.tracks[0]!;
+            const device = track.devices[0]!;
+            const voice = builtinSynthVoice.read('scheduleMidiNotes');
+            const projection = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
+            const params = getSynthParamsFromDevices([device]);
+            const laneParams = projection?.parametersForNote(1.5, 2.5).laneParams ?? new Set<string>();
+            const read = createSynthVoiceReader({
+                projection,
+                params,
+                lastRead: new Map(),
+                laneParams,
+                lateLanes: undefined,
+                beatAtFrame: () => (frame) => frame / 48000,
+                windowOpeningTime: () => 2,
+            });
+            return { value: read('filterCutoff', 1.5), params, projection, read };
+        }
+
+        modulationStore.set({ modulators: [] });
+        expect(readCutoff([cutoffLane]).value).toBe(1000);
+        expect(readCutoff([]).value).toBe(3000);
+        expect(readCutoff([{ ...cutoffLane, enabled: false }]).value).toBe(3000);
+
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'Cutoff',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-1',
+                            targetDeviceId: 'synth-1',
+                            targetParamId: 'filterCutoff',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        try {
+            const withoutLane = readCutoff([]);
+            expect(withoutLane.value).toBeCloseTo(4998, 6);
+            const withLane = readCutoff([cutoffLane]);
+            expect(withLane.value).toBeCloseTo(2998, 6);
+            expect(withLane.read('filterCutoff', 4.5)).toBe(20000);
+            expect(withLane.params.filterCutoff).toBe(3000);
+            expect(trackStore.value!.tracks[0]!.devices[0]!.parameterValues.filterCutoff).toBe(3000);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
+    });
 });
 
 describe('scheduleMidiNotes with automation on the built-in synth', () => {
