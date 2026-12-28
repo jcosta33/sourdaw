@@ -757,6 +757,7 @@ function nativeBytes(platform) {
     return bytes;
 }
 
+if (process.platform !== 'win32') process.umask(0o022);
 const { setupPnpm } = await import(pathToFileURL(${JSON.stringify(scriptPath)}).href);
 const result = setupPnpm({
     workspace: ${JSON.stringify(workspace)},
