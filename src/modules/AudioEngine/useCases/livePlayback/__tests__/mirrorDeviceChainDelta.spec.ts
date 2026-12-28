@@ -991,10 +991,25 @@ describe('mirrorDeviceChainDelta', () => {
             {
                 kind: 'insert-device',
                 trackId: 'audio-1',
-                device: { ...ferm, parameterValues: { engine: 2, cutoff: 0.5 } },
+                device: {
+                    ...ferm,
+                    parameterValues: expect.objectContaining({
+                        engine: 2,
+                        cutoff: 0.5,
+                        eq_low_freq: 100,
+                        eq_high_freq: 8000,
+                        delay_time: 375,
+                    }),
+                },
                 index: 2,
             },
         ]);
+        const inserted = sentCommands()[0];
+        if (!inserted || inserted.kind !== 'insert-device') {
+            throw new Error('Expected the Fermenter to be inserted');
+        }
+        expect(inserted.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(inserted.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     it('records the reports of the batch the engine applied', async () => {
@@ -1279,7 +1294,15 @@ describe('mirrorDeviceChainDelta', () => {
             (command): command is Extract<AudioGraphCommand, { kind: 'insert-device' }> =>
                 command.kind === 'insert-device' && command.device.id === 'ferm'
         );
-        expect(insert?.device.parameterValues).toEqual({ engine: 2, cutoff: 0.5 });
+        expect(insert?.device.parameterValues).toMatchObject({
+            engine: 2,
+            cutoff: 0.5,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+        });
+        expect(insert?.device.parameterValues).not.toHaveProperty('oscEngine');
+        expect(insert?.device.parameterValues).not.toHaveProperty('filterCutoff');
     });
 
     /**
