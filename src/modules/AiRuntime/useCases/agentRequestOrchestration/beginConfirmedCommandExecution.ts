@@ -1,7 +1,6 @@
 import { isYeastProcessorActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { readYeastDeviceControls } from '#/modules/Project/useCases';
-import { canonicalJson } from '#/utils/canonicalDigest';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { describeAgentRunHardLimit } from '../../models/AgentResourceLimits';
@@ -19,6 +18,8 @@ import { getPlannedActionAffectedIdsWithOwners } from '../getPlannedActionAffect
 import { getProjectContext } from '../getProjectContext';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
+
+import { isJsonValue } from '../../validators/matchesJsonSchema';
 
 import { agentRunExecutionSettlement } from './agentRunExecutionSettlement';
 import { confirmationTerminalSettlement } from './confirmationTerminalSettlement';
@@ -165,12 +166,173 @@ function settleApprovalPreflightRejection(
     };
 }
 
+type ConfirmedAction = PendingAppActionConfirmation['actions'][number];
+type ConfirmedCommand = Extract<
+    ReturnType<typeof parseVersionedCommandBatchEnvelope>,
+    { status: 'valid' }
+>['envelope']['commands'][number];
+type YeastPair = {
+    action: ConfirmedAction;
+    payload: Record<string, unknown>;
+    deviceId: string;
+    approvedPayload: Record<string, unknown>;
+    argumentsValue: Record<string, unknown>;
+};
+
+function matchesYeastId(value: unknown, approved: unknown, stored: unknown): value is string {
+    return (
+        typeof value === 'string' &&
+        Boolean(value.trim()) &&
+        !value.startsWith('$') &&
+        value === approved &&
+        value === stored
+    );
+}
+
+function matchesYeastOperation(action: ConfirmedAction, approved: ConfirmedAction, command: ConfirmedCommand): boolean {
+    return action.type === approved.type && action.type === command.operation;
+}
+
+function readMatchingYeastPair(
+    action: ConfirmedAction | undefined,
+    approvedAction: ConfirmedAction | undefined,
+    command: ConfirmedCommand | undefined
+): YeastPair | null {
+    if (!action || !approvedAction || !command) {
+        return null;
+    }
+    if (!matchesYeastOperation(action, approvedAction, command)) {
+        return null;
+    }
+    const payload = 'payload' in action ? action.payload : undefined;
+    const approvedPayload = 'payload' in approvedAction ? approvedAction.payload : undefined;
+    const argumentsValue = command.arguments;
+    if (!isRecord(payload) || !isRecord(approvedPayload) || !isRecord(argumentsValue)) {
+        return null;
+    }
+    const deviceId = payload.deviceId;
+    if (
+        !matchesYeastId(deviceId, approvedPayload.deviceId, argumentsValue.deviceId) ||
+        !matchesYeastId(payload.processorId, approvedPayload.processorId, argumentsValue.processorId)
+    ) {
+        return null;
+    }
+    return { action, payload, deviceId, approvedPayload, argumentsValue };
+}
+
+function matchesScalarValue(pair: YeastPair): boolean {
+    const { payload, approvedPayload, argumentsValue } = pair;
+    return (
+        matchesYeastId(payload.paramId, approvedPayload.paramId, argumentsValue.paramId) &&
+        typeof payload.value === 'number' &&
+        Number.isFinite(payload.value) &&
+        payload.value === approvedPayload.value &&
+        payload.value === argumentsValue.value
+    );
+}
+
+function matchesScalarGuard(pair: YeastPair): boolean {
+    const { payload, approvedPayload, argumentsValue } = pair;
+    if (typeof payload.expectedValuePresent !== 'boolean') {
+        return false;
+    }
+    if (payload.expectedValuePresent) {
+        if (typeof payload.expectedValue !== 'number' || !Number.isFinite(payload.expectedValue)) {
+            return false;
+        }
+    } else if (payload.expectedValue !== undefined) {
+        return false;
+    }
+    return (
+        payload.expectedValuePresent === approvedPayload.expectedValuePresent &&
+        payload.expectedValuePresent === argumentsValue.expectedValuePresent &&
+        payload.expectedValue === approvedPayload.expectedValue &&
+        payload.expectedValue === argumentsValue.expectedValue &&
+        payload.deleteParameter === undefined &&
+        approvedPayload.deleteParameter === undefined &&
+        argumentsValue.deleteParameter === undefined
+    );
+}
+
+function hasDenseJsonArrays(value: unknown): boolean {
+    if (Array.isArray(value)) {
+        for (let index = 0; index < value.length; index += 1) {
+            if (!Object.hasOwn(value, index) || !hasDenseJsonArrays(value[index])) {
+                return false;
+            }
+        }
+        return true;
+    }
+    if (isRecord(value)) {
+        return Object.values(value).every(hasDenseJsonArrays);
+    }
+    return true;
+}
+
+function canonicalSerializedJson(value: unknown): string | undefined {
+    return JSON.stringify(value, (_key, nested: unknown) => {
+        if (!isRecord(nested)) {
+            return nested;
+        }
+        const tag = Object.prototype.toString.call(nested);
+        if (
+            tag === '[object Number]' ||
+            tag === '[object String]' ||
+            tag === '[object Boolean]' ||
+            tag === '[object BigInt]'
+        ) {
+            return nested;
+        }
+        return Object.fromEntries(
+            Object.entries(nested).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+        );
+    });
+}
+
+function includesYeastAction(
+    action: ConfirmedAction | undefined,
+    approvedAction: ConfirmedAction | undefined,
+    command: ConfirmedCommand | undefined
+): boolean {
+    return (
+        isYeastProcessorActionType(action?.type ?? '') ||
+        isYeastProcessorActionType(approvedAction?.type ?? '') ||
+        isYeastProcessorActionType(command?.operation ?? '')
+    );
+}
+
+function readYeastPairFailure(
+    action: ConfirmedAction | undefined,
+    approvedAction: ConfirmedAction | undefined,
+    command: ConfirmedCommand | undefined
+): string | null {
+    const pair = readMatchingYeastPair(action, approvedAction, command);
+    if (!pair) {
+        return 'The executable Yeast command does not match the approved target.';
+    }
+    if (pair.action.type === 'setYeastProcessorParam' && (!matchesScalarValue(pair) || !matchesScalarGuard(pair))) {
+        return 'The executable Yeast command does not match the approved target.';
+    }
+    const { payload, approvedPayload, argumentsValue } = pair;
+    const serializedPayload = canonicalSerializedJson(payload);
+    if (
+        !isJsonValue(argumentsValue) ||
+        !hasDenseJsonArrays(argumentsValue) ||
+        serializedPayload !== canonicalSerializedJson(approvedPayload) ||
+        serializedPayload !== canonicalSerializedJson(argumentsValue)
+    ) {
+        return 'The executable Yeast command does not match the approved target.';
+    }
+    const owner = readYeastDeviceControls(pair.deviceId);
+    if (!owner || owner.trackFrozen) {
+        return 'The approved Yeast rack is unavailable or frozen.';
+    }
+    return null;
+}
+
 function readYeastPairingFailure(
     confirmation: PendingAppActionConfirmation,
-    commands: Extract<
-        ReturnType<typeof parseVersionedCommandBatchEnvelope>,
-        { status: 'valid' }
-    >['envelope']['commands']
+    commands: readonly ConfirmedCommand[]
 ): string | null {
     const current = confirmation.actions;
     const approved = confirmation.approvalSnapshot.actions;
@@ -179,74 +341,12 @@ function readYeastPairingFailure(
         const action = current[index];
         const approvedAction = approved[index];
         const command = commands[index];
-        if (
-            !isYeastProcessorActionType(action?.type ?? '') &&
-            !isYeastProcessorActionType(approvedAction?.type ?? '') &&
-            !isYeastProcessorActionType(command?.operation ?? '')
-        ) {
+        if (!includesYeastAction(action, approvedAction, command)) {
             continue;
         }
-        const payload = action && 'payload' in action ? action.payload : undefined;
-        const approvedPayload = approvedAction && 'payload' in approvedAction ? approvedAction.payload : undefined;
-        const argumentsValue = command?.arguments;
-        if (
-            !action ||
-            !approvedAction ||
-            !command ||
-            action.type !== approvedAction.type ||
-            action.type !== command.operation ||
-            !isRecord(payload) ||
-            !isRecord(approvedPayload) ||
-            !isRecord(argumentsValue) ||
-            typeof payload.deviceId !== 'string' ||
-            !payload.deviceId.trim() ||
-            payload.deviceId.startsWith('$') ||
-            payload.deviceId !== approvedPayload.deviceId ||
-            payload.deviceId !== argumentsValue.deviceId ||
-            typeof payload.processorId !== 'string' ||
-            !payload.processorId.trim() ||
-            payload.processorId.startsWith('$') ||
-            payload.processorId !== approvedPayload.processorId ||
-            payload.processorId !== argumentsValue.processorId
-        ) {
-            return 'The executable Yeast command does not match the approved target.';
-        }
-        if (action.type === 'setYeastProcessorParam') {
-            if (
-                typeof payload.paramId !== 'string' ||
-                !payload.paramId.trim() ||
-                payload.paramId.startsWith('$') ||
-                payload.paramId !== approvedPayload.paramId ||
-                payload.paramId !== argumentsValue.paramId ||
-                typeof payload.value !== 'number' ||
-                !Number.isFinite(payload.value) ||
-                payload.value !== approvedPayload.value ||
-                payload.value !== argumentsValue.value ||
-                typeof payload.expectedValuePresent !== 'boolean' ||
-                (payload.expectedValuePresent &&
-                    (typeof payload.expectedValue !== 'number' || !Number.isFinite(payload.expectedValue))) ||
-                (!payload.expectedValuePresent && payload.expectedValue !== undefined) ||
-                payload.expectedValuePresent !== approvedPayload.expectedValuePresent ||
-                payload.expectedValuePresent !== argumentsValue.expectedValuePresent ||
-                payload.expectedValue !== approvedPayload.expectedValue ||
-                payload.expectedValue !== argumentsValue.expectedValue ||
-                payload.deleteParameter !== undefined ||
-                approvedPayload.deleteParameter !== undefined ||
-                argumentsValue.deleteParameter !== undefined
-            ) {
-                return 'The executable Yeast command does not match the approved target.';
-            }
-        }
-        const normalizedPayload = JSON.parse(JSON.stringify(payload));
-        if (
-            canonicalJson(normalizedPayload) !== canonicalJson(JSON.parse(JSON.stringify(approvedPayload))) ||
-            canonicalJson(normalizedPayload) !== canonicalJson(argumentsValue)
-        ) {
-            return 'The executable Yeast command does not match the approved target.';
-        }
-        const owner = readYeastDeviceControls(payload.deviceId);
-        if (!owner || owner.trackFrozen) {
-            return 'The approved Yeast rack is unavailable or frozen.';
+        const failure = readYeastPairFailure(action, approvedAction, command);
+        if (failure !== null) {
+            return failure;
         }
     }
     return null;

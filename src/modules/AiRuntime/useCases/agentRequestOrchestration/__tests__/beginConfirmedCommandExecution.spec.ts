@@ -632,6 +632,94 @@ describe('beginConfirmedCommandExecution', () => {
             expect(mocks.failPreflight).not.toHaveBeenCalled();
         });
 
+        it('matches JSON-normalized payloads with omitted undefined values and reordered nested keys', () => {
+            mocks.allowYeastBypass = true;
+            const payload = {
+                deviceId: 'device-on-other',
+                processorId: 'duplicate',
+                bypassed: true,
+                expectedBypassed: undefined,
+                extra: { toJSON: () => ({ z: 1, a: 2 }) },
+            };
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload,
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [
+                        {
+                            operation: action.type,
+                            arguments: {
+                                extra: { a: 2, z: 1 },
+                                bypassed: true,
+                                processorId: 'duplicate',
+                                deviceId: 'device-on-other',
+                            },
+                        },
+                    ],
+                },
+            });
+            mocks.readYeastOwner.mockReturnValue({
+                deviceId: 'device-on-other',
+                trackId: 'track-other',
+                trackFrozen: false,
+                processors: [],
+            });
+
+            const result = beginConfirmedCommandExecution({
+                confirmation: protectTrackWith(action),
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+
+            expect(result.status).toBe('ready');
+            expect(mocks.readYeastOwner).toHaveBeenCalledWith('device-on-other');
+        });
+
+        it.each([
+            ['undefined', [undefined]],
+            ['sparse', Array(1)],
+        ])('rejects fabricated %s command arguments before reserving work', async (_kind, extra) => {
+            mocks.allowYeastBypass = true;
+            const payload = { deviceId: 'device-on-other', processorId: 'duplicate', bypassed: true, extra: [null] };
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload,
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            const candidate = protectTrackWith(action);
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [{ operation: action.type, arguments: { ...payload, extra } }],
+                },
+            });
+
+            const result = beginConfirmedCommandExecution({
+                confirmation: candidate,
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
+
+            expect(result.status).toBe('settled');
+            if (result.status !== 'settled') {
+                throw new Error('Expected malformed command arguments to settle.');
+            }
+            await result.result;
+            expect(mocks.failPreflight).toHaveBeenCalledWith(
+                candidate,
+                'The executable Yeast command does not match the approved target.',
+                'authorization'
+            );
+            expect(mocks.readYeastOwner).not.toHaveBeenCalled();
+            expect(mocks.reserveBudget).not.toHaveBeenCalled();
+            expect(mocks.claimLease).not.toHaveBeenCalled();
+            expect(mocks.updateConfirmation).not.toHaveBeenCalled();
+        });
+
         it('refuses a protected batch as stale while the project needs repair', async () => {
             agentProjectRepairStateStore.set({
                 audioGraphValid: false,
