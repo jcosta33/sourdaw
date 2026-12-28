@@ -132,6 +132,7 @@ const renderPanel = () =>
 describe('LoopStationPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.setFixedLoopLength.mockImplementation((bars: number) => bars);
         mocks.loopState = {
             slots: [],
             sceneCount: 2,
@@ -154,6 +155,24 @@ describe('LoopStationPanel', () => {
 
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(8);
+    });
+
+    it.each([
+        ['fractional', '2.5', 2.5],
+        ['empty', '', Number.NaN],
+        ['over-limit', '1025', 1025],
+    ] as const)('keeps the stored length after blurring a %s draft', (_label, draft, committed) => {
+        mocks.loopState.fixedLoopLengthBars = 12;
+        mocks.setFixedLoopLength.mockReturnValue(12);
+        renderPanel();
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        expect(input).toHaveValue(12);
+
+        fireEvent.change(input, { target: { value: draft } });
+        fireEvent.blur(input);
+
+        expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(committed);
+        expect(input).toHaveValue(12);
     });
 
     it('should render without crashing', () => {
