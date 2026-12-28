@@ -280,6 +280,33 @@ describe('clip createExpectedValueHandler validateSessionEntry', () => {
         ).toBe(false);
     });
 
+    it('covers absent-clip null-inverse and unguarded-leg checks on the remaining clip handlers', () => {
+        const missingLock: LockAction = { type: 'lockClip', payload: { clipId: 'missing', locked: true } };
+        const lockAbsent = entryFromDescribe(missingLock, handleLockClip.describe(missingLock, context));
+        const missingColor: ColorAction = { type: 'setClipColor', payload: { clipId: 'missing', color: 'blue' } };
+        const colorAbsent = entryFromDescribe(missingColor, handleSetClipColor.describe(missingColor, context));
+
+        expect(lockAbsent.inverseAction).toBeNull();
+        expect(colorAbsent.inverseAction).toBeNull();
+        expect(handleLockClip.validateSessionEntry?.(lockAbsent)).toBe(true);
+        expect(handleSetClipColor.validateSessionEntry?.(colorAbsent)).toBe(true);
+
+        const renameAction: RenameAction = { type: 'renameClip', payload: { clipId: 'c1', name: 'New' } };
+        const renameUnguardedLeg = makeEntry(
+            renameAction,
+            { type: 'renameClip', payload: { clipId: 'c1', name: 'Old', expectedName: 'New' } },
+            { type: 'renameClip', payload: { clipId: 'c1', name: 'New' } }
+        );
+        const colorAction: ColorAction = { type: 'setClipColor', payload: { clipId: 'c1', color: 'blue' } };
+        const colorUnguardedLeg = makeEntry(
+            colorAction,
+            { type: 'setClipColor', payload: { clipId: 'c1', color: 'red' } },
+            { type: 'setClipColor', payload: { clipId: 'c1', color: 'blue', expectedColor: 'red' } }
+        );
+        expect(handleRenameClip.validateSessionEntry?.(renameUnguardedLeg)).toBe(false);
+        expect(handleSetClipColor.validateSessionEntry?.(colorUnguardedLeg)).toBe(false);
+    });
+
     it('isolates the six validators from each other', () => {
         seedWarpStore(2, 'repitch');
         const muteAction: MuteAction = { type: 'muteClip', payload: { clipId: 'c1', muted: true } };

@@ -70,6 +70,24 @@ describe('Transport setting validateSessionEntry', () => {
         expect(typeof handleSetTimeSignature.validateSessionEntry).toBe('function');
     });
 
+    it('keeps identical-shaped setMetronomeEnabled and setPunchEnabled entries distinct', () => {
+        const metro: MetroEnabledAction = { type: 'setMetronomeEnabled', payload: { enabled: true } };
+        const punch: PunchEnabledAction = { type: 'setPunchEnabled', payload: { enabled: true } };
+        const meter: MeterAction = { type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } };
+        const metroEntry = entryFromDescribe(metro, handleSetMetronomeEnabled.describe(metro));
+        const punchEntry = entryFromDescribe(punch, handleSetPunchEnabled.describe(punch));
+        const meterEntry = entryFromDescribe(meter, handleSetTimeSignature.describe(meter));
+        const validators = [
+            handleSetMetronomeEnabled.validateSessionEntry,
+            handleSetMetronomeVolume.validateSessionEntry,
+            handleSetPunchEnabled.validateSessionEntry,
+            handleSetTimeSignature.validateSessionEntry,
+        ];
+        expect(validators.map((validate) => validate?.(metroEntry))).toEqual([true, false, false, false]);
+        expect(validators.map((validate) => validate?.(punchEntry))).toEqual([false, false, true, false]);
+        expect(validators.map((validate) => validate?.(meterEntry))).toEqual([false, false, false, true]);
+    });
+
     describe('setMetronomeEnabled', () => {
         it('accepts describe round-trips including batch projection, equal values, and null inverse', () => {
             const plain: MetroEnabledAction = { type: 'setMetronomeEnabled', payload: { enabled: true } };
