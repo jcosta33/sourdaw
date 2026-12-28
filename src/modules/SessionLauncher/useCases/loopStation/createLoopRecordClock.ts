@@ -221,6 +221,10 @@ function projectNextBar({ beat, pass, cycle }: Pick<ClockPosition, 'beat' | 'pas
         return { beat: nextBeat, pass };
     }
     if (cycle) {
+        if (nextBeat === cycle.to) {
+            // A bar line on the loop end is the seam; count it at the next pass's loop start.
+            return { beat: cycle.from, pass: pass + 1 };
+        }
         const nextPassBeat = readNextPhysicalBarBoundary({ beat: cycle.from, includeCurrent: true });
         if (nextPassBeat !== null && nextPassBeat < cycle.to) {
             return { beat: nextPassBeat, pass: pass + 1 };
