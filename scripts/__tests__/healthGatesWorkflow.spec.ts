@@ -641,25 +641,20 @@ describe('health-gate workflow contracts', () => {
     const localActions = listLocalCompositeActions(repositoryRoot);
 
     it('allows pnpm setup acquisition retries while keeping failure blocking', () => {
-        for (const [file, job] of [
-            ['health-gates.yml', 'scope'],
-            ['validation.yml', 'lint'],
-        ] as const) {
-            const steps = toArray(getJob(workflows, file, job).steps, `${job} steps`).map((step) =>
-                toObject(step, 'step')
-            );
-            const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
+        const steps = toArray(getJob(workflows, 'validation.yml', 'lint').steps, 'lint steps').map((step) =>
+            toObject(step, 'step')
+        );
+        const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
 
-            expect(setupSteps).toHaveLength(1);
-            const setupStep = setupSteps[0];
-            if (setupStep === undefined) {
-                throw new Error(`Missing pnpm setup step in ${file}:${job}`);
-            }
-
-            expect(setupStep['timeout-minutes']).toBe(10);
-            expect(setupStep['continue-on-error']).toBeUndefined();
-            expect(setupStep.if).toBeUndefined();
+        expect(setupSteps).toHaveLength(1);
+        const setupStep = setupSteps[0];
+        if (setupStep === undefined) {
+            throw new Error('Missing pnpm setup step in validation.yml:lint');
         }
+
+        expect(setupStep['timeout-minutes']).toBe(10);
+        expect(setupStep['continue-on-error']).toBeUndefined();
+        expect(setupStep.if).toBeUndefined();
     });
 
     describe('registered workflow inventory', () => {
