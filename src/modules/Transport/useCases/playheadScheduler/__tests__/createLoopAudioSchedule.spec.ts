@@ -382,6 +382,33 @@ describe('loop buffer work and lifetime ownership', () => {
         expect(restored?.records.get('source')?.scheduledKeys).toEqual(new Set(['kept']));
         expect(restored).not.toBe(snapshot);
     });
+    it('removes each forgotten key from its metadata record and drops the record with the last key', () => {
+        const scheduled = new Set(['first', 'second']);
+        const meta = {
+            trackId: 'track',
+            clipId: 'clip',
+            partKey: 'source',
+            bufferId: 'buffer',
+            buffer: buffer as unknown as AudioBuffer,
+            compensation: 0,
+            startBeat: 0,
+            endBeat: 4,
+            regionStartBeat: 0,
+            regionEndBeat: 4,
+            programme: { source: [], envelope: null },
+        };
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'first', meta);
+        scheduledAudioPartKeys.recordScheduledPartKey(scheduled, 'second', meta);
+
+        scheduledAudioPartKeys.forgetScheduledAudioKey(scheduled, 'first');
+        expect(scheduled.has('first')).toBe(false);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(1);
+
+        scheduledAudioPartKeys.forgetScheduledAudioKey(scheduled, 'second');
+        expect(scheduled.has('second')).toBe(false);
+        expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(0);
+        expect(scheduledAudioPartKeys.snapshotScheduledPartMetadata(scheduled)).toBeUndefined();
+    });
     it('reconciles only the retained admitted window rather than widening it to the whole pass', () => {
         const owner = make();
         owner.refill(input(4));
