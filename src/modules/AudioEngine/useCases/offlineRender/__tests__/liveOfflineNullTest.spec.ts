@@ -869,13 +869,14 @@ describe('live/offline null test — the instrument is sharp enough to matter', 
      * The audibility guard above cannot see the one nonlinearity in the fixture
      * set, and that is worth stating plainly because it looked like it could.
      *
-     * `createDistortion` is seven nodes: a dry/wet fork, a 4 kHz tone lowpass
-     * and an output trim around the shaper. Blinding `HarnessWaveShaperNode`
-     * into a pass-through still leaves those, and the distortion fixture's
-     * distance from a bare strip only falls from −0.94 dBFS to −16.37 dBFS —
-     * comfortably past the −25 threshold. So the guard stays green while the
-     * only non-linear node in the harness does nothing, and every device the
-     * file covers collapses to filters and multiplies.
+     * `createDistortion` is ten nodes: a dry/wet fork whose branches both ride
+     * a 4x oversampling WaveShaper (the dry one linear), a 4 kHz tone lowpass
+     * and an output trim around the saturating shaper. Blinding
+     * `HarnessWaveShaperNode` into a pass-through still leaves those, and the
+     * distortion fixture's distance from a bare strip only falls from −0.94
+     * dBFS to −16.37 dBFS — comfortably past the −25 threshold. So the guard
+     * stays green while the only non-linear node in the harness does nothing,
+     * and every device the file covers collapses to filters and multiplies.
      *
      * Homogeneity is the property that separates them. A chain of gains,
      * biquads and panners is linear, so scaling the input scales the output

@@ -39,6 +39,7 @@ type Input = Readonly<{
     replay?: LinkedParameterReplay;
     /** A preview rests at the default when nothing is saved, so that moves nothing. */
     transient?: boolean;
+    siblingPreviews?: ReadonlyMap<string, number>;
 }>;
 
 function restsAtSavedValue({ device, paramId, value, transient }: Input): boolean {
@@ -93,11 +94,16 @@ export function planLinkedParameterWrites(input: Input): LinkedParameterPlan {
     const keepsSaved = input.deleteParameter === true || restsAtSavedValue(input);
 
     if (replay !== undefined || keepsSaved) {
+        let siblingPreviews: ReadonlyMap<string, number> | undefined;
+        if (input.transient && replay === undefined) {
+            siblingPreviews = input.siblingPreviews;
+        }
         const source = sourceAfterWrite(input, keepsSaved);
         const sourceValues: Record<string, number> = source === undefined ? {} : { [paramId]: source };
         const writes = derived.flatMap(([linkedId]) => {
             const saved = replayedValue(device, linkedId, replay);
             const engine =
+                siblingPreviews?.get(linkedId) ??
                 saved ??
                 derivedDeviceParameterValue(device.type, linkedId, sourceValues) ??
                 findDeviceParameterDefault({ deviceType: device.type, paramId: linkedId });

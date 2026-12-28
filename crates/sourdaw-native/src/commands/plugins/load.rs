@@ -217,7 +217,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
                 drop(_lifecycle_guard);
                 drop(_runtime_guard);
                 let instance = recovery
-                    .complete(state, document, &plugin_id, &instance_id)
+                    .complete(state, document, &plugin_id, &instance_id, windows_host)
                     .await?;
                 return Ok(PluginActivationReply {
                     instance,
@@ -290,7 +290,8 @@ pub(crate) async fn load_plugin_under_runtime_gate(
     }
     let reload_receipt = scope.and_then(|(owner, request)| {
         let request = request?;
-        if !wrapper.supports_clap_state_restore() || check_instance_id(&request.device_id).is_err()
+        if !wrapper.supports_hosted_reload_state_restore()
+            || check_instance_id(&request.device_id).is_err()
         {
             return None;
         }

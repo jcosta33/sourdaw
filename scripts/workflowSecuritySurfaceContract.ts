@@ -72,8 +72,11 @@ export const CREDENTIALLESS_CHECKOUTS: JobPins<readonly string[]> = {
         'deploy-web': ['Checkout the validated revision'],
         'nightly-report': ['Checkout'],
     },
-    'quantum-measurements.yml': { measure: ['Checkout workflow control', 'Checkout source head'] },
+    'quantum-measurements.yml': {
+        measure: ['Checkout workflow control', 'Checkout WASM freshness control', 'Checkout source head'],
+    },
     'validation.yml': {
+        'affected-unit': ['Checkout'],
         'native-macos': ['Checkout'],
         'native-linux': ['Checkout'],
         'native-windows-crate': ['Checkout'],

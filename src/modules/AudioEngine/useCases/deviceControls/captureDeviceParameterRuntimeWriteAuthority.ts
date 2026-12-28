@@ -14,10 +14,10 @@ import { deviceParameterRuntimeWriteParameterId } from './deviceParameterRuntime
 export function captureDeviceParameterRuntimeWriteAuthority(
     trackId: string,
     deviceId: string,
-    requestedParamId: string
+    requestedParamId: string,
+    owner: symbol = Symbol('device parameter runtime write')
 ) {
     const paramId = deviceParameterRuntimeWriteParameterId(trackId, deviceId, requestedParamId);
-    const owner = Symbol('device parameter runtime write');
     const key = JSON.stringify([trackId, deviceId, paramId]);
     const sequence = deviceParameterRuntimeWriteSequences.get(key);
     const startingPending = pendingDeviceParameterRuntimeWriteOwners.get(key);
