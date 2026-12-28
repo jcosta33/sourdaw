@@ -1340,6 +1340,21 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(gainEnvelopeReads.count).toBe(0);
         });
 
+        it('drops a record whose only dedup key was cleared while its part still matches the programme', () => {
+            const playback = newPlayback();
+            resolvedParts.value = [compPart(8, 12, 0)];
+            runWindow(playback, 8, 8.2, 8);
+            const source = sources[0] as unknown as ScheduledPartSource;
+            const tag = source.scheduledPart!;
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+
+            source.onended?.();
+            playback.scheduled.delete(tag.scheduledKey);
+
+            expect(steadyWindow(playback, 20)).toEqual([]);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(0);
+        });
+
         it('releases scheduled-part metadata with the scheduler session set', () => {
             schedulerSession.clearScheduledAudioClips();
             const playback = newPlayback();
