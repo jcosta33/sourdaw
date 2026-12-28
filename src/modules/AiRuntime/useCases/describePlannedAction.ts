@@ -399,6 +399,8 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     restoreClipLoopLength: describeFromRegistry,
     createGrooveTemplate: describeFromRegistry,
     renameGrooveTemplate: describeFromRegistry,
+    editMixerSnapshot: describeFromRegistry,
+    applyMixerSnapshot: describeFromRegistry,
     restoreGrooveTemplateName: describeFromRegistry,
     deleteGrooveTemplate: describeFromRegistry,
     restoreDeletedGrooveTemplate: describeFromRegistry,

@@ -307,6 +307,8 @@ export const trackNameProjectionByActionType: {
     restoreClipLoopLength: keepTrackNames,
     createGrooveTemplate: keepTrackNames,
     renameGrooveTemplate: keepTrackNames,
+    editMixerSnapshot: keepTrackNames,
+    applyMixerSnapshot: keepTrackNames,
     restoreGrooveTemplateName: keepTrackNames,
     deleteGrooveTemplate: keepTrackNames,
     restoreDeletedGrooveTemplate: keepTrackNames,

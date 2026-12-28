@@ -408,6 +408,8 @@ const applicationIdMaterializerByActionType: {
     restoreClipLoopLength: materializeByIdRule,
     createGrooveTemplate: materializeByIdRule,
     renameGrooveTemplate: materializeByIdRule,
+    editMixerSnapshot: materializeByIdRule,
+    applyMixerSnapshot: materializeByIdRule,
     restoreGrooveTemplateName: materializeByIdRule,
     deleteGrooveTemplate: materializeByIdRule,
     restoreDeletedGrooveTemplate: materializeByIdRule,

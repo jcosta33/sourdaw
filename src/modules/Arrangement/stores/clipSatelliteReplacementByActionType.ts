@@ -246,6 +246,8 @@ export const clipSatelliteReplacementByActionType: {
     restoreClipLoopLength: noReplacements,
     createGrooveTemplate: noReplacements,
     renameGrooveTemplate: noReplacements,
+    editMixerSnapshot: noReplacements,
+    applyMixerSnapshot: noReplacements,
     restoreGrooveTemplateName: noReplacements,
     deleteGrooveTemplate: noReplacements,
     restoreDeletedGrooveTemplate: noReplacements,

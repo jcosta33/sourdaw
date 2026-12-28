@@ -417,6 +417,8 @@ export const macroReplayCreateByActionType: {
     restoreClipLoopLength: notAGeneratedCreate,
     createGrooveTemplate: notAGeneratedCreate,
     renameGrooveTemplate: notAGeneratedCreate,
+    editMixerSnapshot: notAGeneratedCreate,
+    applyMixerSnapshot: notAGeneratedCreate,
     restoreGrooveTemplateName: notAGeneratedCreate,
     deleteGrooveTemplate: notAGeneratedCreate,
     restoreDeletedGrooveTemplate: notAGeneratedCreate,

@@ -246,6 +246,8 @@ export const indirectMutationByActionType: {
     restoreClipLoopLength: indirectMutationRules.none,
     createGrooveTemplate: indirectMutationRules.none,
     renameGrooveTemplate: indirectMutationRules.none,
+    editMixerSnapshot: indirectMutationRules.none,
+    applyMixerSnapshot: indirectMutationRules.none,
     restoreGrooveTemplateName: indirectMutationRules.none,
     deleteGrooveTemplate: indirectMutationRules.none,
     restoreDeletedGrooveTemplate: indirectMutationRules.none,

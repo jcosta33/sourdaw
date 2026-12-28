@@ -322,6 +322,8 @@ const plannedBusByActionType: {
     restoreClipLoopLength: unchangedBus,
     createGrooveTemplate: unchangedBus,
     renameGrooveTemplate: unchangedBus,
+    editMixerSnapshot: unchangedBus,
+    applyMixerSnapshot: unchangedBus,
     restoreGrooveTemplateName: unchangedBus,
     deleteGrooveTemplate: unchangedBus,
     restoreDeletedGrooveTemplate: unchangedBus,

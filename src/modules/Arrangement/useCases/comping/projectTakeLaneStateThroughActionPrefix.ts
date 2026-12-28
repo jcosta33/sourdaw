@@ -400,6 +400,8 @@ const projectTakeLaneActionByActionType: {
     restoreClipLoopLength: keepLanes,
     createGrooveTemplate: keepLanes,
     renameGrooveTemplate: keepLanes,
+    editMixerSnapshot: keepLanes,
+    applyMixerSnapshot: keepLanes,
     restoreGrooveTemplateName: keepLanes,
     deleteGrooveTemplate: keepLanes,
     restoreDeletedGrooveTemplate: keepLanes,

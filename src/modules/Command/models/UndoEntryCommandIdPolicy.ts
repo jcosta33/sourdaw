@@ -237,6 +237,8 @@ export const undoEntryStoresCommandIdByActionType: { readonly [Type in AppAction
     restoreClipLoopLength: false,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

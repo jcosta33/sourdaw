@@ -1,11 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
+import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack } from '#/modules/Arrangement/useCases';
+import {
+    defaultTrackState,
+    mixerSnapshotProjectRevisionStore,
+    takeLaneStore,
+    trackStore,
+} from '#/modules/Arrangement/stores';
+import {
+    createTrack,
+    getArrangementHandlers,
+    getMixerSnapshots,
+    hydrateMixerSnapshots,
+} from '#/modules/Arrangement/useCases';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
+import { clearUndoHistory, executeAppAction } from '#/modules/Command/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -52,6 +66,10 @@ describe('project dirty tracking subscriptions', () => {
         loopStationProjectRevisionStore.set((loopStationProjectRevisionStore.value ?? 0) + 1);
     }
 
+    function publishMixerSnapshotCommit(): void {
+        mixerSnapshotProjectRevisionStore.set((mixerSnapshotProjectRevisionStore.value ?? 0) + 1);
+    }
+
     function publishSelectedTake(): void {
         takeLaneStore.set({
             lanes: [
@@ -82,6 +100,64 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
+    it('marks dirty only for committed mixer snapshot changes, without creating undo history', async () => {
+        fillActionDispatchRegisteredPorts();
+        registerProjectSlotProjections();
+        clearHandlerRegistry();
+        registerHandlerMap(getArrangementHandlers());
+        clearUndoHistory();
+
+        function markClean() {
+            projectStore.set({ ...projectStore.value!, dirty: false });
+        }
+
+        try {
+            const save = { type: 'editMixerSnapshot', payload: { kind: 'save' } } as const;
+            await executeAppAction(save, { shouldCommit: () => false });
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(getMixerSnapshots()).toEqual([]);
+
+            await executeAppAction(save);
+            const [snapshot] = getMixerSnapshots();
+            expect(snapshot?.name).toBe('Snapshot 1');
+            expect(projectStore.value?.dirty).toBe(true);
+
+            markClean();
+            const rename = {
+                type: 'editMixerSnapshot',
+                payload: { kind: 'rename', snapshotId: snapshot!.id, name: '  Chorus  ' },
+            } as const;
+            await executeAppAction(rename);
+            expect(getMixerSnapshots()).toEqual([{ ...snapshot, name: 'Chorus' }]);
+            expect(projectStore.value?.dirty).toBe(true);
+
+            markClean();
+            await executeAppAction(rename);
+            expect(projectStore.value?.dirty).toBe(false);
+
+            const remove = {
+                type: 'editMixerSnapshot',
+                payload: { kind: 'delete', snapshotId: snapshot!.id },
+            } as const;
+            await executeAppAction(remove);
+            expect(projectStore.value?.dirty).toBe(true);
+            expect(getMixerSnapshots()).toEqual([]);
+
+            markClean();
+            await executeAppAction(remove);
+            expect(projectStore.value?.dirty).toBe(false);
+            expect(undoHistoryStore.value?.past).toEqual([]);
+
+            hydrateMixerSnapshots({ snapshots: [snapshot] });
+            flushAutomergeStorageWrites();
+            expect(getMixerSnapshots()).toEqual([snapshot]);
+            expect(projectStore.value?.dirty).toBe(false);
+        } finally {
+            clearHandlerRegistry();
+            clearUndoHistory();
+        }
+    });
+
     it('marks dirty after committing a key-root change to project metadata', () => {
         expect(projectStore.value?.dirty).toBe(false);
         setProjectKeyRoot(7);
@@ -100,7 +176,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(getCrdtDoc<{ projectMeta: { scaleName: string } }>('root')?.projectMeta.scaleName).toBe('dorian');
     });
 
-    it('suppresses track, take-lane, tempo and committed loop dirty notifications throughout project loading', () => {
+    it('suppresses track, take-lane, tempo, committed loop and mixer snapshot dirty notifications throughout project loading', () => {
         projectStore.set({ ...projectStore.value!, loading: true });
         trackStore.set({
             ...defaultTrackState,
@@ -109,6 +185,7 @@ describe('project dirty tracking subscriptions', () => {
         publishSelectedTake();
         publishTempoCommit();
         publishLoopCommit();
+        publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
 
         projectStore.set({ ...projectStore.value!, loading: false });
@@ -117,7 +194,7 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(true);
     });
 
-    it('disposes the track, take-lane, tempo and committed loop subscriptions', () => {
+    it('disposes the track, take-lane, tempo, committed loop and mixer snapshot subscriptions', () => {
         trackStore.set({
             ...defaultTrackState,
             tracks: [createTrack({ id: 'first-track', name: 'First', kind: 'audio' })],
@@ -129,6 +206,7 @@ describe('project dirty tracking subscriptions', () => {
         publishSelectedTake();
         publishTempoCommit();
         publishLoopCommit();
+        publishMixerSnapshotCommit();
         expect(projectStore.value?.dirty).toBe(false);
         trackStore.set({
             ...defaultTrackState,

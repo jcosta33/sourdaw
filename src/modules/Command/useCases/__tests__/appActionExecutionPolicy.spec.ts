@@ -158,6 +158,7 @@ describe('app action execution policy', () => {
                 'clearSolos',
                 'restoreSoloSafe',
                 'restoreTrackSoloStates',
+                'applyMixerSnapshot',
                 'consolidateAllTracks',
                 'freezeTrack',
                 'generateChordProgression',

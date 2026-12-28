@@ -413,6 +413,8 @@ const addActionSourceOwnersByActionType: {
     restoreClipLoopLength: addNoOwners,
     createGrooveTemplate: addNoOwners,
     renameGrooveTemplate: addNoOwners,
+    editMixerSnapshot: addNoOwners,
+    applyMixerSnapshot: addNoOwners,
     restoreGrooveTemplateName: addNoOwners,
     deleteGrooveTemplate: addNoOwners,
     restoreDeletedGrooveTemplate: addNoOwners,

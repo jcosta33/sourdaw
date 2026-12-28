@@ -288,6 +288,8 @@ const extraTargetsByActionType: {
     restoreClipLoopLength: noExtraTargets,
     createGrooveTemplate: noExtraTargets,
     renameGrooveTemplate: noExtraTargets,
+    editMixerSnapshot: noExtraTargets,
+    applyMixerSnapshot: noExtraTargets,
     restoreGrooveTemplateName: noExtraTargets,
     deleteGrooveTemplate: noExtraTargets,
     restoreDeletedGrooveTemplate: noExtraTargets,

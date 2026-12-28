@@ -400,6 +400,8 @@ const plannedSendByActionType: {
     restoreClipLoopLength: unchangedSend,
     createGrooveTemplate: unchangedSend,
     renameGrooveTemplate: unchangedSend,
+    editMixerSnapshot: unchangedSend,
+    applyMixerSnapshot: unchangedSend,
     restoreGrooveTemplateName: unchangedSend,
     deleteGrooveTemplate: unchangedSend,
     restoreDeletedGrooveTemplate: unchangedSend,

@@ -256,6 +256,8 @@ export const plannedOwnerProjectorByActionType: {
     restoreClipLoopLength: projectEveryOwner,
     createGrooveTemplate: projectEveryOwner,
     renameGrooveTemplate: projectEveryOwner,
+    editMixerSnapshot: projectEveryOwner,
+    applyMixerSnapshot: projectEveryOwner,
     restoreGrooveTemplateName: projectEveryOwner,
     deleteGrooveTemplate: projectEveryOwner,
     restoreDeletedGrooveTemplate: projectEveryOwner,

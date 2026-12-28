@@ -251,6 +251,8 @@ export const automationRecordingPolicyByActionType: {
     restoreClipLoopLength: noPolicy,
     createGrooveTemplate: noPolicy,
     renameGrooveTemplate: noPolicy,
+    editMixerSnapshot: noPolicy,
+    applyMixerSnapshot: noPolicy,
     restoreGrooveTemplateName: noPolicy,
     deleteGrooveTemplate: noPolicy,
     restoreDeletedGrooveTemplate: noPolicy,

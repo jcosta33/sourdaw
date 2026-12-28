@@ -241,6 +241,8 @@ export const dynamicEffectProofKindByActionType: { readonly [Type in AppActionTy
     restoreClipLoopLength: 'none',
     createGrooveTemplate: 'none',
     renameGrooveTemplate: 'none',
+    editMixerSnapshot: 'none',
+    applyMixerSnapshot: 'none',
     restoreGrooveTemplateName: 'none',
     deleteGrooveTemplate: 'none',
     restoreDeletedGrooveTemplate: 'none',

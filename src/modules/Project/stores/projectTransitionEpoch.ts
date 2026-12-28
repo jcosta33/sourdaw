@@ -14,10 +14,11 @@ export const projectTransitionEpoch = {
     isCurrent(epoch: number): boolean {
         return epoch > 0 && epoch === projectTransitionState.active && epoch === projectTransitionState.latestPrepared;
     },
-    captureEditAuthority() {
+    captureEditAuthority(options?: { allowIdle?: true }) {
         const active = projectTransitionState.active;
         const revocation = projectTransitionState.editRevocation;
-        const admitted = active > 0 && projectTransitionState.pendingEditReplacement === null;
+        const admitted =
+            (options?.allowIdle === true || active > 0) && projectTransitionState.pendingEditReplacement === null;
         return {
             isCurrent: (): boolean =>
                 admitted &&

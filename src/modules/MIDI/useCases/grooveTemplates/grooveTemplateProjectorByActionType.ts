@@ -375,6 +375,8 @@ export const grooveTemplateProjectorByActionType: {
     restoreClipLoopLength: leaveGrooveTemplateStateUnchanged,
     createGrooveTemplate: projectCreateGrooveTemplate,
     renameGrooveTemplate: projectRenameGrooveTemplate,
+    editMixerSnapshot: leaveGrooveTemplateStateUnchanged,
+    applyMixerSnapshot: leaveGrooveTemplateStateUnchanged,
     restoreGrooveTemplateName: projectRestoreGrooveTemplateName,
     deleteGrooveTemplate: projectDeleteGrooveTemplate,
     restoreDeletedGrooveTemplate: restoreDeletedTemplate,

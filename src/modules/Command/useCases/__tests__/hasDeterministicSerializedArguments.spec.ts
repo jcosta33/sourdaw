@@ -14,6 +14,8 @@ const actionTypesRefusingEmptyArguments = [
     'duplicateClipToNextBar',
     'duplicateTrack',
     'editLoopStationSlot',
+    'editMixerSnapshot',
+    'applyMixerSnapshot',
 ];
 
 describe('hasDeterministicSerializedArguments', () => {

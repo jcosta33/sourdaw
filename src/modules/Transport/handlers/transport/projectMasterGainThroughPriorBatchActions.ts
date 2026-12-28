@@ -269,6 +269,8 @@ export const masterGainProjectionByActionType: {
     restoreClipLoopLength: keepMasterPercent,
     createGrooveTemplate: keepMasterPercent,
     renameGrooveTemplate: keepMasterPercent,
+    editMixerSnapshot: keepMasterPercent,
+    applyMixerSnapshot: keepMasterPercent,
     restoreGrooveTemplateName: keepMasterPercent,
     deleteGrooveTemplate: keepMasterPercent,
     restoreDeletedGrooveTemplate: keepMasterPercent,

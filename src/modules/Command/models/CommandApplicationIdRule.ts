@@ -244,6 +244,8 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     restoreClipLoopLength: noApplicationIdRule,
     createGrooveTemplate: noApplicationIdRule,
     renameGrooveTemplate: noApplicationIdRule,
+    editMixerSnapshot: noApplicationIdRule,
+    applyMixerSnapshot: noApplicationIdRule,
     restoreGrooveTemplateName: noApplicationIdRule,
     deleteGrooveTemplate: noApplicationIdRule,
     restoreDeletedGrooveTemplate: noApplicationIdRule,

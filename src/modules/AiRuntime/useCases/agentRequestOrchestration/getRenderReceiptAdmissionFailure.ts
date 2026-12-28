@@ -252,6 +252,8 @@ const renderReceiptGateByActionType: GateLookup = {
     restoreClipLoopLength: notRenderReceiptGated,
     createGrooveTemplate: notRenderReceiptGated,
     renameGrooveTemplate: notRenderReceiptGated,
+    editMixerSnapshot: notRenderReceiptGated,
+    applyMixerSnapshot: notRenderReceiptGated,
     restoreGrooveTemplateName: notRenderReceiptGated,
     deleteGrooveTemplate: notRenderReceiptGated,
     restoreDeletedGrooveTemplate: notRenderReceiptGated,

@@ -1,4 +1,4 @@
-import { isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
+import { isLosslessMixerSnapshotState, isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
 import {
     isChordTrackState,
     isFrozenMidiTakeSource,
@@ -80,6 +80,7 @@ export type HydratableProjectData = {
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
     adjustmentLayers?: ProjectAdjustmentLayers;
     mixer?: unknown;
+    mixerSnapshots?: unknown;
     /**
      * Mix state whose decoding belongs to the module that owns it. Left as
      * `unknown` deliberately: each owner's hydrator runs the same sanitizer its
@@ -999,7 +1000,8 @@ function hasValidProjectAudio({
 function hasValidArrangementMetadata(value: UnknownRecord): boolean {
     return (
         (value.activeArrangementId === undefined || typeof value.activeArrangementId === 'string') &&
-        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean')
+        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean') &&
+        (!Object.hasOwn(value, 'mixerSnapshots') || isLosslessMixerSnapshotState(value.mixerSnapshots))
     );
 }
 

@@ -356,6 +356,8 @@ const projectClipActionByActionType: {
     restoreClipLoopLength: keepState,
     createGrooveTemplate: keepState,
     renameGrooveTemplate: keepState,
+    editMixerSnapshot: keepState,
+    applyMixerSnapshot: keepState,
     restoreGrooveTemplateName: keepState,
     deleteGrooveTemplate: keepState,
     restoreDeletedGrooveTemplate: keepState,

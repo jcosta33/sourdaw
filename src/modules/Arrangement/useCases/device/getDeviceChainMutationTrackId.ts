@@ -270,6 +270,8 @@ export const deviceChainMutationTrackIdByActionType: {
     restoreClipLoopLength: noMutatedTrack,
     createGrooveTemplate: noMutatedTrack,
     renameGrooveTemplate: noMutatedTrack,
+    editMixerSnapshot: noMutatedTrack,
+    applyMixerSnapshot: noMutatedTrack,
     restoreGrooveTemplateName: noMutatedTrack,
     deleteGrooveTemplate: noMutatedTrack,
     restoreDeletedGrooveTemplate: noMutatedTrack,

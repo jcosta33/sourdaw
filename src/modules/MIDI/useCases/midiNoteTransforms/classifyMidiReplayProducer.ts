@@ -259,6 +259,8 @@ const midiReplayProducerByActionType: {
     restoreClipLoopLength: producesNothing,
     createGrooveTemplate: producesNothing,
     renameGrooveTemplate: producesNothing,
+    editMixerSnapshot: producesNothing,
+    applyMixerSnapshot: producesNothing,
     restoreGrooveTemplateName: producesNothing,
     deleteGrooveTemplate: producesNothing,
     restoreDeletedGrooveTemplate: producesNothing,

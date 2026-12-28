@@ -304,6 +304,8 @@ export const macroGeneratedIdByActionType: {
     restoreClipLoopLength: noGeneratedId,
     createGrooveTemplate: noGeneratedId,
     renameGrooveTemplate: noGeneratedId,
+    editMixerSnapshot: noGeneratedId,
+    applyMixerSnapshot: noGeneratedId,
     restoreGrooveTemplateName: noGeneratedId,
     deleteGrooveTemplate: noGeneratedId,
     restoreDeletedGrooveTemplate: noGeneratedId,

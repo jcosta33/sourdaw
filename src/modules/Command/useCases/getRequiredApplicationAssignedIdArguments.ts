@@ -283,6 +283,8 @@ const REQUIRED_ID_ARGUMENTS: { readonly [Type in AppActionType]: RequiredIdArgum
     restoreClipLoopLength: ruleDrivenArguments,
     createGrooveTemplate: ruleDrivenArguments,
     renameGrooveTemplate: ruleDrivenArguments,
+    editMixerSnapshot: ruleDrivenArguments,
+    applyMixerSnapshot: ruleDrivenArguments,
     restoreGrooveTemplateName: ruleDrivenArguments,
     deleteGrooveTemplate: ruleDrivenArguments,
     restoreDeletedGrooveTemplate: ruleDrivenArguments,

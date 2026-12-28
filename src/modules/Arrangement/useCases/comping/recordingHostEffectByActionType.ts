@@ -250,6 +250,8 @@ export const recordingHostEffectByActionType: {
     restoreClipLoopLength: leaveHosts,
     createGrooveTemplate: leaveHosts,
     renameGrooveTemplate: leaveHosts,
+    editMixerSnapshot: leaveHosts,
+    applyMixerSnapshot: leaveHosts,
     restoreGrooveTemplateName: leaveHosts,
     deleteGrooveTemplate: leaveHosts,
     restoreDeletedGrooveTemplate: leaveHosts,

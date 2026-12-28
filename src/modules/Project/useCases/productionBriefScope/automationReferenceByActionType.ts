@@ -251,6 +251,8 @@ export const automationReferenceByActionType: {
     restoreClipLoopLength: automationReferenceRules.namesLaneOrContent,
     createGrooveTemplate: automationReferenceRules.namesLaneOrContent,
     renameGrooveTemplate: automationReferenceRules.namesLaneOrContent,
+    editMixerSnapshot: automationReferenceRules.namesLaneOrContent,
+    applyMixerSnapshot: automationReferenceRules.namesLaneOrContent,
     restoreGrooveTemplateName: automationReferenceRules.namesLaneOrContent,
     deleteGrooveTemplate: automationReferenceRules.namesLaneOrContent,
     restoreDeletedGrooveTemplate: automationReferenceRules.namesLaneOrContent,

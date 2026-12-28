@@ -264,6 +264,8 @@ export const legacyRangeRemovalByActionType: {
     restoreClipLoopLength: notLegacyRangeWrite,
     createGrooveTemplate: notLegacyRangeWrite,
     renameGrooveTemplate: notLegacyRangeWrite,
+    editMixerSnapshot: notLegacyRangeWrite,
+    applyMixerSnapshot: notLegacyRangeWrite,
     restoreGrooveTemplateName: notLegacyRangeWrite,
     deleteGrooveTemplate: notLegacyRangeWrite,
     restoreDeletedGrooveTemplate: notLegacyRangeWrite,

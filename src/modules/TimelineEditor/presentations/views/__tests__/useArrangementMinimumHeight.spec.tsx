@@ -198,4 +198,15 @@ describe('useArrangementMinimumHeight', () => {
 
         expect(result.current).toBe(0);
     });
+
+    it('is zero while the project has only a VCA track, which has no arrangement row', () => {
+        storeValues.set(trackStore, {
+            tracks: [{ id: 'vca-1', kind: 'vca' }],
+            selectedTrackId: null,
+        });
+
+        const { result } = renderHook(() => useArrangementMinimumHeight());
+
+        expect(result.current).toBe(0);
+    });
 });

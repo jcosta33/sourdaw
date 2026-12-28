@@ -464,6 +464,8 @@ export const trackProjectionByActionType: {
     restoreClipLoopLength: keepTrack,
     createGrooveTemplate: keepTrack,
     renameGrooveTemplate: keepTrack,
+    editMixerSnapshot: keepTrack,
+    applyMixerSnapshot: keepTrack,
     restoreGrooveTemplateName: keepTrack,
     deleteGrooveTemplate: keepTrack,
     restoreDeletedGrooveTemplate: keepTrack,

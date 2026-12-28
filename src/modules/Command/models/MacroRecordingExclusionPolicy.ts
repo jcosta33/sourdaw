@@ -237,6 +237,8 @@ export const macroRecordingExcludesActionType: { readonly [Type in AppActionType
     restoreClipLoopLength: false,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: true,
+    applyMixerSnapshot: true,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

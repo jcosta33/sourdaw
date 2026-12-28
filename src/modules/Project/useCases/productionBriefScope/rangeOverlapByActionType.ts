@@ -250,6 +250,8 @@ export const rangeOverlapByActionType: {
     restoreClipLoopLength: rangeOverlapRules.none,
     createGrooveTemplate: rangeOverlapRules.none,
     renameGrooveTemplate: rangeOverlapRules.none,
+    editMixerSnapshot: rangeOverlapRules.none,
+    applyMixerSnapshot: rangeOverlapRules.none,
     restoreGrooveTemplateName: rangeOverlapRules.none,
     deleteGrooveTemplate: rangeOverlapRules.none,
     restoreDeletedGrooveTemplate: rangeOverlapRules.none,

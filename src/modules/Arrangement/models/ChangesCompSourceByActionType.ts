@@ -240,6 +240,8 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     restoreClipLoopLength: true,
     createGrooveTemplate: false,
     renameGrooveTemplate: false,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: false,
     deleteGrooveTemplate: false,
     restoreDeletedGrooveTemplate: false,

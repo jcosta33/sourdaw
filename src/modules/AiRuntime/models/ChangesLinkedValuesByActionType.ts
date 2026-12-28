@@ -242,6 +242,8 @@ export const changesLinkedValuesByActionType: { readonly [Type in AppActionType]
     restoreClipLoopLength: true,
     createGrooveTemplate: true,
     renameGrooveTemplate: true,
+    editMixerSnapshot: false,
+    applyMixerSnapshot: false,
     restoreGrooveTemplateName: true,
     deleteGrooveTemplate: true,
     restoreDeletedGrooveTemplate: true,
