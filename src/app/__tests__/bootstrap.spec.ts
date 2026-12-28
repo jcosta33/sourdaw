@@ -998,6 +998,7 @@ vi.mock('#/modules/WorkspaceShell/useCases', () => ({
     getWorkspaceHandlers: sentinelHandlers('Workspace'),
     getScratchPadHandlers: sentinelHandlers('ScratchPad'),
     setWorkspaceEventBus: noop,
+    startWindowVisibilityObservation: () => noop,
 }));
 
 vi.mock('#/modules/Yeast/stores', () => ({

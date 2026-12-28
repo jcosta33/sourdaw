@@ -3,6 +3,12 @@
 This directory contains durable project decisions that belong with the source
 repository.
 
+The [architecture ADR series](../../docs/architecture/decisions/README.md) is a
+separate ledger. The two ledgers use independent, overlapping numbers, so a
+number can name two different decisions: `Architecture ADR NNNN` names a record
+in the architecture series, while bare `ADR NNNN` names a canonical record in
+this ledger.
+
 ## Rules
 
 - **Numbered.** Use `NNNN-short-title.md` with monotonically increasing
@@ -21,7 +27,7 @@ ADR numbers 0001 and 0002 are reserved and must not be reused.
 | [0005](0005-public-sample-asset-distribution.md)                                  | Treat large public samples as an explicit distribution artifact                                                                                                                                                                                                                                    |
 | [0006](0006-contract-folder-barrels-no-module-root-index.md)                      | Contract-folder barrels are the only cross-module surface; no module-root index.ts                                                                                                                                                                                                                 |
 | [0007](0007-command-definitions-out-of-models.md)                                 | Command definitions live in useCases/commands, not models/ — **superseded in part by 0058 (`AppAction` location)**                                                                                                                                                                                 |
-| [0008](0008-recent-projects-load-backend.md)                                      | Recent-projects load uses flat-JSON snapshots (Option A)                                                                                                                                                                                                                                           |
+| [0008](0008-recent-projects-load-backend.md)                                      | Recent-projects load uses flat-JSON snapshots (Option A) — **superseded by 0013**                                                                                                                                                                                                                  |
 | [0009](0009-toaster-pattern-morph-determinism.md)                                 | Toaster pattern-morph is deterministic at a 0.5 activation threshold                                                                                                                                                                                                                               |
 | [0010](0010-product-restraint-principles.md)                                      | Product restraint principles (candidate canon) — **status: proposed**, pending product-owner ratification                                                                                                                                                                                          |
 | [0011](0011-ddd-module-boundary-redraw.md)                                        | DDD module boundary redraw — decompose 7 god-modules into a 54 bounded-context set                                                                                                                                                                                                                 |
