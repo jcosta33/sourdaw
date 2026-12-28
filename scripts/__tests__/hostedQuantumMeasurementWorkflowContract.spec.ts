@@ -267,6 +267,12 @@ describe('WASM freshness shell selection', () => {
             expect(runStep(workflow, step, source, env).status).not.toBe(0);
             expect(existsSync(calls)).toBe(false);
             rmSync(join(workspace, 'freshness-control', 'untracked'));
+            writeFileSync(join(source, 'untracked'), 'dirty');
+            const dirtyFallback = runStep(workflow, step, source, env);
+            expect(dirtyFallback.stderr).toContain('WASM freshness source checkout must be clean');
+            expect(dirtyFallback.status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            rmSync(join(source, 'untracked'));
             expect(runStep(workflow, step, source, env).status).toBe(0);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
             rmSync(join(fallback, 'wasmFreshness.ts'));
@@ -290,6 +296,12 @@ describe('WASM freshness shell selection', () => {
             writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'dirty');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
             writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'fixture');
+            writeFileSync(join(source, 'untracked'), 'dirty');
+            const dirtySource = runStep(workflow, step, source, { ...env, HEAD_SHA: head });
+            expect(dirtySource.stderr).toContain('WASM freshness source checkout must be clean');
+            expect(dirtySource.status).not.toBe(0);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            rmSync(join(source, 'untracked'));
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(0);
             writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
             runGit(source, 'add', '-A');

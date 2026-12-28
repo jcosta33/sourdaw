@@ -212,6 +212,11 @@ jobs:
             echo "Source checkout does not match event head" >&2
             exit 1
           fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
+            exit 1
+          fi
           workflow_head=$(git -C ../freshness-control rev-parse HEAD)
           if [ "$workflow_head" != "$WORKFLOW_SHA" ]; then
             echo "WASM freshness control checkout does not match workflow revision" >&2
@@ -273,6 +278,11 @@ jobs:
           source_head=$(git rev-parse HEAD)
           if [ "$source_head" != "$HEAD_SHA" ]; then
             echo "Source checkout does not match event head" >&2
+            exit 1
+          fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
             exit 1
           fi
           workflow_head=$(git -C ../freshness-control rev-parse HEAD)
