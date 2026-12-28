@@ -1,3 +1,5 @@
+import { type KeyboardEvent, type RefObject } from 'react';
+
 export type ChordQuality =
     | 'major'
     | 'minor'
@@ -93,9 +95,9 @@ export type DragState = {
 
 export type ActionEffects = {
     /** Runs for a change that was written, even when the lane has left the screen meanwhile. */
-    onCommitted?: () => void;
+    onCommitted?: (didCommit: boolean) => void;
     onSettled?: () => void;
-    onApplied?: () => void;
+    onApplied?: (didCommit: boolean) => void;
 };
 
 export const beatToX = (beat: number, pixelsPerBeat: number, scrollX: number): number => beat * pixelsPerBeat - scrollX;
@@ -188,3 +190,33 @@ export const findChordEventAtLocalX = (
         // Half-open, so the pointer takes a chord only on the pixels its chip is drawn on.
         return localX >= ex && localX < ex + ew;
     });
+
+/** The quarter beat a chord dragged this far would land on; before the drag starts, its own. */
+export const getDraggedBeat = (beat: number, deltaPx: number | null, pixelsPerBeat: number): number => {
+    if (deltaPx === null) {
+        return beat;
+    }
+    return Math.max(0, Math.round((beat + deltaPx / pixelsPerBeat) * 4) / 4);
+};
+
+export const opensChordMenuFromKey = (keyboardEvent: KeyboardEvent<HTMLButtonElement>): boolean => {
+    if (keyboardEvent.key === 'ContextMenu') {
+        return true;
+    }
+    if (keyboardEvent.shiftKey && keyboardEvent.key === 'F10') {
+        return true;
+    }
+    return keyboardEvent.key === 'Enter' || keyboardEvent.key === ' ';
+};
+
+export const resolveChordMenuAnchor = (addRef: RefObject<HTMLDivElement | null>): HTMLElement | null => {
+    const activeElement = document.activeElement;
+    if (
+        activeElement instanceof HTMLElement &&
+        activeElement.matches(PAGE_CONTROL_SELECTOR) &&
+        activeElement.tabIndex >= 0
+    ) {
+        return activeElement;
+    }
+    return addRef.current?.querySelector<HTMLButtonElement>('button') ?? null;
+};
