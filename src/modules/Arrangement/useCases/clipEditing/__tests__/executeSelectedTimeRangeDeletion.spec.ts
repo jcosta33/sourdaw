@@ -1121,6 +1121,9 @@ describe('executeSelectedTimeRangeDeletion', () => {
         }));
         const observed: { preparedGhost: Clip | null } = { preparedGhost: null };
         vi.spyOn(trackStore, 'set').mockImplementationOnce((nextState) => {
+            if (nextState === null) {
+                throw new Error('Expected a prepared track state');
+            }
             const ghostClip = nextState.ghostClips?.[0];
             if (!ghostClip) {
                 throw new Error('Expected a ghost clip');
