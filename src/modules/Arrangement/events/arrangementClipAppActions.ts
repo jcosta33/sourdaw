@@ -54,11 +54,7 @@ export type ClipMoveActionSnapshot = {
 };
 /** One clip's target placement in a multi-clip move — the `moveClips` payload unit
  *  and the moved-clip half of its `restoreClipMoves` inverse. */
-export type ClipMoveTarget = {
-    readonly clipId: string;
-    readonly trackId: string;
-    readonly startBeat: number;
-};
+export type ClipMoveTarget = { readonly clipId: string; readonly trackId: string; readonly startBeat: number };
 /** The neighbor shifts one ripple insert produced — the ripple half of `discardDrawnClip`'s payload. */
 export type ClipRippleInsertPlanSnapshot = { readonly shiftedClips: readonly ClipShiftSnapshot[] };
 export type ClipStretchStateSnapshot = {
