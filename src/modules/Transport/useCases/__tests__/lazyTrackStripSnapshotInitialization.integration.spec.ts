@@ -7,9 +7,11 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultSoloModeState, soloModeStore, type Track } from '#/modules/Arrangement/stores';
+import { defaultSoloModeState, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import {
     createTrack,
+    getAddedDeviceParameterValues,
+    persistDevicePatch,
     projectTrackToLiveStrip,
     restoreTrackSnapshot,
     runtimeGraphTopology,
@@ -367,6 +369,64 @@ describe('lazy TrackNode hydration on snapshot initialization', () => {
         expect(lazyStrip.deviceNodes.map((device) => device.deviceId)).toEqual(['gain-1', 'eq-2']);
         expect(lazyStrip.outputId).toBe('master');
     });
+
+    it.each([
+        ['proof', 'eq_bypass', 1, 'output_gain', -6],
+        ['crust', 'satAlgorithm', 1, 'satDrive', 6],
+        ['grinder', 'gateEnabled', 1, 'gain', 4],
+    ])(
+        'keeps an initialized %s strip ready after a sparse persisted control write',
+        (type, key, value, neighbor, neighborValue) => {
+            const track = createTrack({ id: 'source', name: 'Source', kind: 'audio', withoutDefaultDevice: true });
+            const defaults = getAddedDeviceParameterValues(type);
+            if (!defaults) {
+                throw new Error(`No defaults for ${type}`);
+            }
+            expect(defaults).not.toHaveProperty(key);
+            const initialValues = { ...defaults, [neighbor]: neighborValue };
+            const expectedValues = { ...initialValues, [key]: value };
+            track.devices = [{ id: 'device-1', type, name: type, bypassed: false, parameterValues: initialValues }];
+            installTracks([track]);
+
+            expect(ensureTrackStrips().status).toBe('ready');
+            const strip = audioEngine.getTrackStrip(track.id);
+            expect(strip?.outputId).toBe('master');
+            expect(strip?.deviceNodes.map((node) => node.deviceId)).toEqual(['device-1']);
+            const liveNode = strip?.deviceNodes[0];
+            const originalDevice = runtimeGraphTopology.createWebAudioNode(track).devices[0];
+            if (!strip || !liveNode || !originalDevice) {
+                throw new Error('Expected an initialized strip and device');
+            }
+            const liveIds = liveNode.parameterIds;
+            expect(originalDevice.parameterIds).toEqual(liveIds);
+            expect(ensureTrackStrips().status).toBe('ready');
+
+            persistDevicePatch('device-1', { [key]: value });
+            flushAutomergeStorageWrites();
+            const updated = trackStore.value?.tracks.find((candidate) => candidate.id === track.id);
+            const updatedDevice = updated?.devices[0];
+            if (!updated || !updatedDevice) {
+                throw new Error('Expected the persisted track and device');
+            }
+            expect(updatedDevice.parameterValues).toEqual(expectedValues);
+            const compiledDevice = runtimeGraphTopology.createWebAudioNode(updated).devices[0];
+            if (!compiledDevice) {
+                throw new Error('Expected the compiled device');
+            }
+            const compiledIds = compiledDevice.parameterIds;
+            const result = ensureTrackStrips();
+            expect({ result, compiledIds, liveIds }).toEqual({
+                result: { status: 'ready', externalPluginActivations: [] },
+                compiledIds: liveIds,
+                liveIds,
+            });
+            expect(audioEngine.getTrackStrip(track.id)).toBe(strip);
+            expect(strip.outputId).toBe('master');
+            expect(strip.deviceNodes.map((node) => node.deviceId)).toEqual(['device-1']);
+            expect(strip.deviceNodes[0]).toBe(liveNode);
+            expect(ensureTrackStrips().status).toBe('ready');
+        }
+    );
 
     it('still rejects an already-initialized empty strip whose store track later gains builtin-eq', () => {
         const track = createTrack({

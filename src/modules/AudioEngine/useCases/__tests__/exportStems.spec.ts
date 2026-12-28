@@ -597,7 +597,28 @@ describe('exportStems', () => {
         });
         vi.stubGlobal('OfflineAudioContext', OfflineContext);
 
-        const stems = await exportStems(4);
+        const rack = [
+            {
+                id: 'lfo',
+                name: 'LFO',
+                trackId: 'toaster-folder',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 2, sync: true, phase: 0, depth: 1 },
+                mappings: [
+                    { targetTrackId: 'toaster-folder', targetDeviceId: 'synth-1', targetParamId: 'release', amount: 1 },
+                ],
+                enabled: true,
+            },
+        ];
+        const stems = await exportStems({ durationBeats: 4, modulators: rack });
+        expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenNthCalledWith(
+            1,
+            expect.objectContaining({ modulators: rack })
+        );
+        expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenNthCalledWith(
+            2,
+            expect.objectContaining({ modulators: rack })
+        );
 
         expect(OfflineContext).toHaveBeenCalledTimes(1);
         expect(offlineRenderMocks.createOfflineTrackStrip).toHaveBeenCalledTimes(2);
@@ -1716,7 +1737,25 @@ describe('exportStems', () => {
             );
             const contexts = primeStemRoutingRender();
 
-            await exportStems(4);
+            const rack = [
+                {
+                    id: 'aux-lfo',
+                    name: 'Aux LFO',
+                    trackId: 'muted-vox',
+                    kind: 'lfo' as const,
+                    config: {
+                        kind: 'lfo' as const,
+                        waveform: 'square' as const,
+                        rate: 2,
+                        sync: true,
+                        phase: 0,
+                        depth: 1,
+                    },
+                    mappings: [],
+                    enabled: true,
+                },
+            ];
+            await exportStems({ durationBeats: 4, modulators: rack });
 
             const busContext = contexts.find((entry) => entry.strips.has('cue-bus'));
             expect(busContext).toBeDefined();
@@ -1747,6 +1786,13 @@ describe('exportStems', () => {
             expect(preFaderLeaf.connect).toHaveBeenCalledWith(cueBusStrip.inputNode, 0, 0);
             expect(mutedVoxStrip.outputNode.connect).not.toHaveBeenCalled();
 
+            expect(offlineRenderMocks.scheduleTrackClips).toHaveBeenCalledWith(
+                expect.objectContaining({
+                    offlineCtx: busContext!.ctx,
+                    track: expect.objectContaining({ id: 'muted-vox' }),
+                    modulators: rack,
+                })
+            );
             const mutedVoxSchedule = offlineRenderMocks.scheduleTrackClips.mock.calls
                 .map(
                     (call) =>

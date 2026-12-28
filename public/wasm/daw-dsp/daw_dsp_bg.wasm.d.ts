@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:bf63a1ef6b5fc8cf4c1bffe8f3eb6f020f476ae4227f05ff8f59eebbd90352da
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -31,6 +30,7 @@ export const bacteriainstance_new: (a: number) => number;
 export const bacteriainstance_process: (a: number, b: number) => number;
 export const bacteriainstance_reset: (a: number) => void;
 export const bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+export const bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
 export const commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
 export const crumbsinstance_active_voices: (a: number) => number;
 export const crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
