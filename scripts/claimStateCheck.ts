@@ -223,6 +223,9 @@ function readClaimStateReport(value: unknown, claims: readonly ClaimStateClaim[]
         throw new Error('TypeSafe response must be a JSON object');
     }
     const model = requiredResponseText(value.model, 'model');
+    if (model !== CLAIM_STATE_MODEL) {
+        throw new Error(`TypeSafe answered with model ${JSON.stringify(model)}, not the pinned ${CLAIM_STATE_MODEL}`);
+    }
     const usage = value.usage;
     if (!isRecord(usage)) {
         throw new Error('TypeSafe response has no usage object');
@@ -335,8 +338,9 @@ function readClaimStateApiKey(env: NodeJS.ProcessEnv): string {
     const key = env[CLAIM_STATE_API_KEY_ENV];
     if (typeof key !== 'string' || key.trim() === '') {
         throw new Error(
-            `${CLAIM_STATE_API_KEY_ENV} is not set in this shell. It is exported from the operator's ~/.zshenv, ` +
-                'which a plain non-interactive bash does not load: run this through a login zsh, e.g. ' +
+            `${CLAIM_STATE_API_KEY_ENV} is not set in this shell. It is exported from the operator's ~/.zshenv; ` +
+                'zsh reads that file for every invocation (including zsh -c), while a plain non-interactive bash does ' +
+                'not. Run this with zsh, e.g. ' +
                 "zsh -c 'pnpm claims:check <input.json>'. The key is never printed or committed."
         );
     }
@@ -349,7 +353,8 @@ function formatClaimStateReport(report: ClaimStateReport): string {
             `input ${String(report.usage.inputTokens)} tokens, output ${String(report.usage.outputTokens)} tokens.`,
     ];
     for (const entry of report.readings) {
-        lines.push(`  [${entry.reading} p=${entry.probability.toFixed(3)}] ${entry.id}: ${entry.claim}`);
+        const claim = entry.claim.replace(/\s+/g, ' ');
+        lines.push(`  [${entry.reading} p=${String(entry.probability)}] ${entry.id}: ${claim}`);
     }
     lines.push('Readings are advice for the orchestrator before dispatching the message; they never block it.');
     return `${lines.join('\n')}\n`;

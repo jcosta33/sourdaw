@@ -107,6 +107,14 @@ function firstRequest(requests: readonly CapturedRequest[]): CapturedRequest {
     return request;
 }
 
+function sentBody(request: CapturedRequest): string {
+    const body = request.init.body;
+    if (typeof body !== 'string') {
+        throw new Error('expected a serialized JSON request body');
+    }
+    return body;
+}
+
 describe('claim-versus-state advisory', () => {
     it('sends one noul per claim over the message and enumerated state table', async () => {
         const result = await run([writeInput(JSON.stringify(sampleInput))], {
@@ -128,7 +136,7 @@ describe('claim-versus-state advisory', () => {
         expect(headers.get('authorization')).toBe('Bearer test-key-not-real');
         expect(headers.get('content-type')).toBe('application/json');
 
-        const body = record(JSON.parse(String(request.init.body)));
+        const body = record(JSON.parse(sentBody(request)));
         expect(body.model).toBe(CLAIM_STATE_MODEL);
         expect(body.state).toEqual({ message: sampleInput.message, state_table: sampleInput.states });
         const questions = record(body.questions);
@@ -145,8 +153,8 @@ describe('claim-versus-state advisory', () => {
         expect(result.out).toContain('not a gate');
         expect(result.out).toContain(`Model ${CLAIM_STATE_MODEL}`);
         expect(result.out).toContain('input 120 tokens, output 8 tokens');
-        expect(result.out).toContain('[holds-across-states p=0.960] guards');
-        expect(result.out).toContain('[likely-false-in-some-state p=0.080] manifest');
+        expect(result.out).toContain('[holds-across-states p=0.96] guards');
+        expect(result.out).toContain('[likely-false-in-some-state p=0.08] manifest');
         expect(result.out).not.toContain('test-key-not-real');
     });
 
@@ -160,6 +168,20 @@ describe('claim-versus-state advisory', () => {
         expect(result.out).toContain('never block it');
     });
 
+    it('keeps a multiline claim on its one report line', async () => {
+        const multilineInput = {
+            message: 'The claim spans two lines.',
+            states: [{ id: 'only', description: 'The only enumerated state.' }],
+            claims: [{ id: 'multi', text: 'First line.\nSecond line.' }],
+        };
+        const result = await run([writeInput(JSON.stringify(multilineInput))], {
+            response: typeSafeResponse({ multi: 0.9 }),
+        });
+        expect(result.code).toBe(0);
+        expect(result.out).toContain('[holds-across-states p=0.9] multi: First line. Second line.');
+        expect(result.out.split('\n').filter((line) => line.includes('multi:'))).toHaveLength(1);
+    });
+
     it('reads 0.7 as holding, 0.3 as likely false in some state, and the band between as unsettled', async () => {
         const boundaryInput = {
             message: 'Boundary claims.',
@@ -169,16 +191,27 @@ describe('claim-versus-state advisory', () => {
                 { id: 'below_holds', text: 'Below holds.' },
                 { id: 'above_fails', text: 'Above fails.' },
                 { id: 'at_fails', text: 'At fails.' },
+                { id: 'near_holds', text: 'Near holds.' },
+                { id: 'near_fails', text: 'Near fails.' },
             ],
         };
         const result = await run([writeInput(JSON.stringify(boundaryInput))], {
-            response: typeSafeResponse({ at_holds: 0.7, below_holds: 0.699, above_fails: 0.301, at_fails: 0.3 }),
+            response: typeSafeResponse({
+                at_holds: 0.7,
+                below_holds: 0.699,
+                above_fails: 0.301,
+                at_fails: 0.3,
+                near_holds: 0.6999,
+                near_fails: 0.3001,
+            }),
         });
         expect(result.code).toBe(0);
-        expect(result.out).toContain('[holds-across-states p=0.700] at_holds');
+        expect(result.out).toContain('[holds-across-states p=0.7] at_holds');
         expect(result.out).toContain('[unsettled p=0.699] below_holds');
         expect(result.out).toContain('[unsettled p=0.301] above_fails');
-        expect(result.out).toContain('[likely-false-in-some-state p=0.300] at_fails');
+        expect(result.out).toContain('[likely-false-in-some-state p=0.3] at_fails');
+        expect(result.out).toContain('[unsettled p=0.6999] near_holds');
+        expect(result.out).toContain('[unsettled p=0.3001] near_fails');
     });
 
     it('prints the exact request with no key and no network call', async () => {
@@ -189,17 +222,18 @@ describe('claim-versus-state advisory', () => {
         expect(preview.err).toBe('');
         expect(preview.requests).toHaveLength(0);
         expect(preview.out).not.toContain('Authorization');
-        expect(JSON.parse(preview.out)).toEqual(JSON.parse(String(firstRequest(live.requests).init.body)));
+        expect(JSON.parse(preview.out)).toEqual(JSON.parse(sentBody(firstRequest(live.requests))));
     });
 
-    it('names the login-shell key location and sends nothing without a key', async () => {
+    it('names the zsh key location and sends nothing without a key', async () => {
         const result = await run([writeInput(JSON.stringify(sampleInput))], { env: {} });
         expect(result.code).toBe(1);
         expect(result.requests).toHaveLength(0);
         expect(result.out).toBe('');
         expect(result.err).toContain(CLAIM_STATE_API_KEY_ENV);
         expect(result.err).toContain('~/.zshenv');
-        expect(result.err).toContain('login zsh');
+        expect(result.err).toContain('zsh reads that file for every invocation (including zsh -c)');
+        expect(result.err).toContain('plain non-interactive bash');
         expect(result.err).toContain("zsh -c 'pnpm claims:check");
     });
 });
@@ -265,6 +299,16 @@ describe('provider and response failures', () => {
         expect(result.code).toBe(1);
         expect(result.out).toBe('');
         expect(result.err).toContain('between 0 and 1');
+    });
+
+    it('surfaces a returned model other than the pinned model as an error', async () => {
+        const result = await run([writeInput(JSON.stringify(sampleInput))], {
+            response: typeSafeResponse({ guards: 0.9, manifest: 0.9 }, { model: 'jev-1.14.0' }),
+        });
+        expect(result.code).toBe(1);
+        expect(result.out).toBe('');
+        expect(result.err).toContain('jev-1.14.0');
+        expect(result.err).toContain(CLAIM_STATE_MODEL);
     });
 });
 
