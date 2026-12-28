@@ -356,18 +356,18 @@ async function completePromptChatConfirmation(input: {
 }): Promise<void> {
     const refinedProposal = input.refinement?.confirmation ?? null;
     const adoptedState = readAdoptedRecipeMetricState(input.compiledActionExecution);
-    const measurement =
-        adoptedState === null
-            ? null
-            : await measureAdoptedRecipeProposal({
-                  runId: input.admission.runId,
-                  assistantMessageId: input.assistantMessageId,
-                  prompt: input.request.userText,
-                  context: input.context,
-                  revision: input.projectRevision,
-                  compiled: input.compiledActionExecution,
-                  state: adoptedState,
-              });
+    let measurement: Awaited<ReturnType<typeof measureAdoptedRecipeProposal>> | null = null;
+    if (adoptedState !== null) {
+        measurement = await measureAdoptedRecipeProposal({
+            runId: input.admission.runId,
+            assistantMessageId: input.assistantMessageId,
+            prompt: input.request.userText,
+            context: input.context,
+            revision: input.projectRevision,
+            compiled: input.compiledActionExecution,
+            state: adoptedState,
+        });
+    }
     await persistPromptChatConfirmation({
         request: input.request,
         admission: input.admission,

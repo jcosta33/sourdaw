@@ -1068,7 +1068,7 @@ describe('refining the pending proposal', () => {
                 .spyOn(refinedProposalSupersession, 'admit')
                 .mockImplementation((confirmationId) => {
                     const admission = admit(confirmationId);
-                    void Promise.resolve().then(() => {
+                    queueMicrotask(() => {
                         queuedRePreview = reproposePendingChatActions({ confirmationId: pendingId });
                     });
                     return admission;
