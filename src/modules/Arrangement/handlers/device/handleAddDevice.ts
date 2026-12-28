@@ -225,6 +225,59 @@ function isAddDeviceInverseConsistent(
     );
 }
 
+function addDeviceRedoIdentityMatches(
+    action: AddDeviceAction,
+    inverse: Extract<AppAction, { type: 'removeDevice' }>['payload'],
+    redo: AddDeviceAction['payload']
+): boolean {
+    return (
+        redo.trackId === action.payload.trackId &&
+        redo.deviceType === action.payload.deviceType &&
+        redo.deviceId === inverse.deviceId &&
+        redo.afterDeviceId === action.payload.afterDeviceId
+    );
+}
+
+function addDeviceRedoFrozenMatches(
+    action: AddDeviceAction,
+    inverse: Extract<AppAction, { type: 'removeDevice' }>['payload'],
+    redo: AddDeviceAction['payload']
+): boolean {
+    return (
+        typeof redo.expectedFrozen === 'boolean' &&
+        inverse.expectedFrozen === redo.expectedFrozen &&
+        (action.payload.expectedFrozen === undefined || action.payload.expectedFrozen === redo.expectedFrozen)
+    );
+}
+
+function addDeviceRedoChainMatches(
+    action: AddDeviceAction,
+    inverse: Extract<AppAction, { type: 'removeDevice' }>['payload'],
+    redo: AddDeviceAction['payload']
+): boolean {
+    const redoDeviceIds = redo.expectedDeviceIds;
+    const inverseDeviceIds = inverse.expectedDeviceIds;
+    if (!isDeviceIdList(redoDeviceIds) || !isDeviceIdList(inverseDeviceIds)) {
+        return false;
+    }
+    if (redoDeviceIds.includes(inverse.deviceId)) {
+        return false;
+    }
+    const forwardExpectedDeviceIds = action.payload.expectedDeviceIds;
+    if (
+        forwardExpectedDeviceIds !== undefined &&
+        (!isDeviceIdList(forwardExpectedDeviceIds) || !valuesEqual(forwardExpectedDeviceIds, redoDeviceIds))
+    ) {
+        return false;
+    }
+    const expectedInverseDeviceIds = chainWithDeviceIdInsertedAtForwardPosition(
+        redoDeviceIds,
+        action.payload.afterDeviceId,
+        inverse.deviceId
+    );
+    return valuesEqual(inverseDeviceIds, expectedInverseDeviceIds);
+}
+
 function isAddDeviceRedoConsistent(
     action: AddDeviceAction,
     inverseAction: Extract<AppAction, { type: 'removeDevice' }>,
@@ -234,35 +287,12 @@ function isAddDeviceRedoConsistent(
         return false;
     }
     const redo = redoAction.payload;
-    const redoDeviceIds = redo.expectedDeviceIds;
-    const inverseDeviceIds = inverseAction.payload.expectedDeviceIds;
-    if (
-        redo.trackId !== action.payload.trackId ||
-        redo.deviceType !== action.payload.deviceType ||
-        redo.deviceId !== inverseAction.payload.deviceId ||
-        redo.afterDeviceId !== action.payload.afterDeviceId ||
-        typeof redo.expectedFrozen !== 'boolean' ||
-        inverseAction.payload.expectedFrozen !== redo.expectedFrozen ||
-        (action.payload.expectedFrozen !== undefined && action.payload.expectedFrozen !== redo.expectedFrozen) ||
-        !isDeviceIdList(redoDeviceIds) ||
-        !isDeviceIdList(inverseDeviceIds)
-    ) {
-        return false;
-    }
-    if (
-        redoDeviceIds.includes(inverseAction.payload.deviceId) ||
-        (action.payload.expectedDeviceIds !== undefined &&
-            (!isDeviceIdList(action.payload.expectedDeviceIds) ||
-                !valuesEqual(action.payload.expectedDeviceIds, redoDeviceIds)))
-    ) {
-        return false;
-    }
-    const expectedInverseDeviceIds = chainWithDeviceIdInsertedAtForwardPosition(
-        redoDeviceIds,
-        action.payload.afterDeviceId,
-        inverseAction.payload.deviceId
+    const inverse = inverseAction.payload;
+    return (
+        addDeviceRedoIdentityMatches(action, inverse, redo) &&
+        addDeviceRedoFrozenMatches(action, inverse, redo) &&
+        addDeviceRedoChainMatches(action, inverse, redo)
     );
-    return valuesEqual(inverseDeviceIds, expectedInverseDeviceIds);
 }
 
 function isAddDeviceSessionEntry({ action, inverseAction, redoAction }: HandlerSessionActionEntry): boolean {

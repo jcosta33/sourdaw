@@ -14,6 +14,16 @@ export type MirroredRestoreClipMovesPayload = {
     readonly expectedPlacements: readonly ExpectedClipPlacement[];
 };
 
+type MirrorableRestoreClipMovesPayload = RestoreClipMovesPayload & {
+    expectedPlacements: readonly ExpectedClipPlacement[];
+};
+
+type RestoreClipMovesIndexes = {
+    readonly placementsById: ReadonlyMap<string, ExpectedClipPlacement>;
+    readonly movedById: ReadonlyMap<string, MovedClip>;
+    readonly neighborById: ReadonlyMap<string, NeighborShift>;
+};
+
 function isNonEmptyString(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }
@@ -58,74 +68,79 @@ function isExpectedPlacement(value: unknown): value is ExpectedClipPlacement {
     );
 }
 
-/**
- * Swaps a `restoreClipMoves` payload's expected and replacement halves, so the
- * undo of a `moveClips` gesture becomes a guarded redo naming the same targets.
- * The forward gesture preserves each moved clip's duration, which is how the
- * pre-gesture endBeat is recovered from the captured post-gesture placement.
- */
-export function mirrorRestoreClipMovesPayload(
+function isMirrorableRestoreClipMovesPayload(
     payload: RestoreClipMovesPayload
-): MirroredRestoreClipMovesPayload | null {
-    if (
-        !Array.isArray(payload.movedClips) ||
-        !Array.isArray(payload.neighborShifts) ||
-        !Array.isArray(payload.expectedPlacements) ||
-        !payload.movedClips.every(isMovedClip) ||
-        !payload.neighborShifts.every(isNeighborShift) ||
-        !payload.expectedPlacements.every(isExpectedPlacement)
-    ) {
+): payload is MirrorableRestoreClipMovesPayload {
+    return (
+        Array.isArray(payload.movedClips) &&
+        Array.isArray(payload.neighborShifts) &&
+        Array.isArray(payload.expectedPlacements) &&
+        payload.movedClips.every(isMovedClip) &&
+        payload.neighborShifts.every(isNeighborShift) &&
+        payload.expectedPlacements.every(isExpectedPlacement)
+    );
+}
+
+function indexByClipId<T extends { readonly clipId: string }>(items: readonly T[]): Map<string, T> | null {
+    const byClipId = new Map<string, T>();
+    for (const item of items) {
+        if (byClipId.has(item.clipId)) {
+            return null;
+        }
+        byClipId.set(item.clipId, item);
+    }
+    return byClipId;
+}
+
+function placementsCoverEveryTarget(indexes: RestoreClipMovesIndexes): boolean {
+    for (const clipId of indexes.movedById.keys()) {
+        if (!indexes.placementsById.has(clipId)) {
+            return false;
+        }
+    }
+    for (const clipId of indexes.neighborById.keys()) {
+        if (indexes.movedById.has(clipId) || !indexes.placementsById.has(clipId)) {
+            return false;
+        }
+    }
+    return indexes.placementsById.size === indexes.movedById.size + indexes.neighborById.size;
+}
+
+function indexMirrorablePayload(payload: MirrorableRestoreClipMovesPayload): RestoreClipMovesIndexes | null {
+    const placementsById = indexByClipId(payload.expectedPlacements);
+    const movedById = indexByClipId(payload.movedClips);
+    const neighborById = indexByClipId(payload.neighborShifts);
+    if (!placementsById || !movedById || !neighborById) {
         return null;
     }
+    const indexes = { placementsById, movedById, neighborById };
+    return placementsCoverEveryTarget(indexes) ? indexes : null;
+}
 
-    const placementsById = new Map<string, ExpectedClipPlacement>();
-    for (const placement of payload.expectedPlacements) {
-        if (placementsById.has(placement.clipId)) {
-            return null;
-        }
-        placementsById.set(placement.clipId, placement);
-    }
-
-    const movedById = new Map<string, MovedClip>();
-    for (const moved of payload.movedClips) {
-        if (movedById.has(moved.clipId) || !placementsById.has(moved.clipId)) {
-            return null;
-        }
-        movedById.set(moved.clipId, moved);
-    }
-
-    const neighborById = new Map<string, NeighborShift>();
-    for (const neighbor of payload.neighborShifts) {
-        if (
-            neighborById.has(neighbor.clipId) ||
-            movedById.has(neighbor.clipId) ||
-            !placementsById.has(neighbor.clipId)
-        ) {
-            return null;
-        }
-        neighborById.set(neighbor.clipId, neighbor);
-    }
-    if (placementsById.size !== movedById.size + neighborById.size) {
+function mirrorMovedPlacement(placement: ExpectedClipPlacement, moved: MovedClip): ExpectedClipPlacement | null {
+    const endBeat = moved.startBeat + (placement.endBeat - placement.startBeat);
+    if (!isForwardBeatSpan(moved.startBeat, endBeat)) {
         return null;
     }
+    return { clipId: placement.clipId, trackId: moved.trackId, startBeat: moved.startBeat, endBeat };
+}
 
+function buildExpectedPlacements(
+    payload: MirrorableRestoreClipMovesPayload,
+    indexes: RestoreClipMovesIndexes
+): ExpectedClipPlacement[] | null {
     const expectedPlacements: ExpectedClipPlacement[] = [];
     for (const placement of payload.expectedPlacements) {
-        const moved = movedById.get(placement.clipId);
+        const moved = indexes.movedById.get(placement.clipId);
         if (moved) {
-            const endBeat = moved.startBeat + (placement.endBeat - placement.startBeat);
-            if (!isForwardBeatSpan(moved.startBeat, endBeat)) {
+            const mirrored = mirrorMovedPlacement(placement, moved);
+            if (!mirrored) {
                 return null;
             }
-            expectedPlacements.push({
-                clipId: placement.clipId,
-                trackId: moved.trackId,
-                startBeat: moved.startBeat,
-                endBeat,
-            });
+            expectedPlacements.push(mirrored);
             continue;
         }
-        const neighbor = neighborById.get(placement.clipId);
+        const neighbor = indexes.neighborById.get(placement.clipId);
         if (!neighbor) {
             return null;
         }
@@ -136,23 +151,31 @@ export function mirrorRestoreClipMovesPayload(
             endBeat: neighbor.origEndBeat,
         });
     }
+    return expectedPlacements;
+}
 
+function buildMovedClips(
+    payload: MirrorableRestoreClipMovesPayload,
+    indexes: RestoreClipMovesIndexes
+): MovedClip[] | null {
     const movedClips: MovedClip[] = [];
     for (const moved of payload.movedClips) {
-        const placement = placementsById.get(moved.clipId);
+        const placement = indexes.placementsById.get(moved.clipId);
         if (!placement) {
             return null;
         }
-        movedClips.push({
-            clipId: moved.clipId,
-            trackId: placement.trackId,
-            startBeat: placement.startBeat,
-        });
+        movedClips.push({ clipId: moved.clipId, trackId: placement.trackId, startBeat: placement.startBeat });
     }
+    return movedClips;
+}
 
+function buildNeighborShifts(
+    payload: MirrorableRestoreClipMovesPayload,
+    indexes: RestoreClipMovesIndexes
+): NeighborShift[] | null {
     const neighborShifts: NeighborShift[] = [];
     for (const neighbor of payload.neighborShifts) {
-        const placement = placementsById.get(neighbor.clipId);
+        const placement = indexes.placementsById.get(neighbor.clipId);
         if (!placement) {
             return null;
         }
@@ -162,6 +185,36 @@ export function mirrorRestoreClipMovesPayload(
             origEndBeat: placement.endBeat,
         });
     }
+    return neighborShifts;
+}
 
+/**
+ * Swaps a `restoreClipMoves` payload's expected and replacement halves, so the
+ * undo of a `moveClips` gesture becomes a guarded redo naming the same targets.
+ * The forward gesture preserves each moved clip's duration, which is how the
+ * pre-gesture endBeat is recovered from the captured post-gesture placement.
+ */
+export function mirrorRestoreClipMovesPayload(
+    payload: RestoreClipMovesPayload
+): MirroredRestoreClipMovesPayload | null {
+    if (!isMirrorableRestoreClipMovesPayload(payload)) {
+        return null;
+    }
+    const indexes = indexMirrorablePayload(payload);
+    if (!indexes) {
+        return null;
+    }
+    const expectedPlacements = buildExpectedPlacements(payload, indexes);
+    if (!expectedPlacements) {
+        return null;
+    }
+    const movedClips = buildMovedClips(payload, indexes);
+    if (!movedClips) {
+        return null;
+    }
+    const neighborShifts = buildNeighborShifts(payload, indexes);
+    if (!neighborShifts) {
+        return null;
+    }
     return { movedClips, neighborShifts, expectedPlacements };
 }

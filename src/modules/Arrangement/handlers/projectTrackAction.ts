@@ -222,12 +222,7 @@ function projectRestoreFreezeState(action: ActionOf<'restoreFreezeState'>, proje
     const replacement = action.payload.replacement;
     projected.frozen = replacement.frozen;
     projected.frozenBufferId = replacement.frozenBufferId;
-    projected.freezeState = {
-        ...replacement.freezeState,
-        ...(replacement.freezeState.renderSettings === undefined
-            ? {}
-            : { renderSettings: { ...replacement.freezeState.renderSettings } }),
-    };
+    projected.freezeState = structuredClone(replacement.freezeState);
 }
 
 // Every action type states how it changes the projected track: a new action does not compile until it does.

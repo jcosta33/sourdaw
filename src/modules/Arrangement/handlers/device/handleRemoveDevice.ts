@@ -201,6 +201,50 @@ function describeRemoveDeviceRedoAction(
     return { type: 'removeDevice', payload };
 }
 
+function removeRedoIdentityMatches(
+    redo: RemoveDeviceAction['payload'],
+    action: RemoveDeviceAction,
+    inverse: RestoreDeviceAction['payload']
+): boolean {
+    return (
+        redo.deviceId === action.payload.deviceId &&
+        redo.expectedTrackId === inverse.trackId &&
+        (action.payload.expectedTrackId === undefined || action.payload.expectedTrackId === inverse.trackId)
+    );
+}
+
+function removeRedoFrozenMatches(
+    redo: RemoveDeviceAction['payload'],
+    action: RemoveDeviceAction,
+    inverse: RestoreDeviceAction['payload']
+): boolean {
+    return (
+        typeof redo.expectedFrozen === 'boolean' &&
+        redo.expectedFrozen === inverse.expectedFrozen &&
+        (action.payload.expectedFrozen === undefined || action.payload.expectedFrozen === redo.expectedFrozen)
+    );
+}
+
+function removeRedoChainMatches(
+    redo: RemoveDeviceAction['payload'],
+    action: RemoveDeviceAction,
+    inverse: RestoreDeviceAction['payload']
+): boolean {
+    const redoDeviceIds = redo.expectedDeviceIds;
+    if (!isDeviceIdList(redoDeviceIds)) {
+        return false;
+    }
+    const forwardExpectedDeviceIds = action.payload.expectedDeviceIds;
+    if (
+        forwardExpectedDeviceIds !== undefined &&
+        (!isDeviceIdList(forwardExpectedDeviceIds) || !valuesEqual(forwardExpectedDeviceIds, redoDeviceIds))
+    ) {
+        return false;
+    }
+    const expectedInverseDeviceIds = chainWithoutDeviceIdOnce(redoDeviceIds, action.payload.deviceId);
+    return expectedInverseDeviceIds !== null && valuesEqual(inverse.expectedDeviceIds, expectedInverseDeviceIds);
+}
+
 function isValidRemoveRedoAction(
     redoAction: AppAction | undefined,
     action: RemoveDeviceAction,
@@ -211,27 +255,11 @@ function isValidRemoveRedoAction(
     }
     const redo = redoAction.payload;
     const inverse = inverseAction.payload;
-    const redoDeviceIds = redo.expectedDeviceIds;
-    if (
-        redo.deviceId !== action.payload.deviceId ||
-        redo.expectedTrackId !== inverse.trackId ||
-        (action.payload.expectedTrackId !== undefined && action.payload.expectedTrackId !== inverse.trackId) ||
-        typeof redo.expectedFrozen !== 'boolean' ||
-        redo.expectedFrozen !== inverse.expectedFrozen ||
-        (action.payload.expectedFrozen !== undefined && action.payload.expectedFrozen !== redo.expectedFrozen) ||
-        !isDeviceIdList(redoDeviceIds)
-    ) {
-        return false;
-    }
-    if (
-        action.payload.expectedDeviceIds !== undefined &&
-        (!isDeviceIdList(action.payload.expectedDeviceIds) ||
-            !valuesEqual(action.payload.expectedDeviceIds, redoDeviceIds))
-    ) {
-        return false;
-    }
-    const expectedInverseDeviceIds = chainWithoutDeviceIdOnce(redoDeviceIds, action.payload.deviceId);
-    return expectedInverseDeviceIds !== null && valuesEqual(inverse.expectedDeviceIds, expectedInverseDeviceIds);
+    return (
+        removeRedoIdentityMatches(redo, action, inverse) &&
+        removeRedoFrozenMatches(redo, action, inverse) &&
+        removeRedoChainMatches(redo, action, inverse)
+    );
 }
 
 function isValidRestoreInverseAction(
