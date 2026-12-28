@@ -399,7 +399,9 @@ fn rescan_parameters(
     ui: &dyn UiThread,
 ) -> Result<(), HostRequestError> {
     let rescanned = runtime
-        .with_control_on_ui_thread(CONTROL_TIMEOUT, ui, |plugin| {
+        .control_visit()
+        .map_err(PluginControlError::Refused)?
+        .on_ui_thread_within(ui, EDITOR_DRAIN_HOP_DEADLINE, CONTROL_TIMEOUT, |plugin| {
             if !plugin.take_parameters_rescan() {
                 return None;
             }
@@ -748,7 +750,7 @@ fn service_pending_rescans(
         {
             return false;
         }
-        request.defer(now);
+        request.defer(now.max(Instant::now()));
         true
     });
 }
@@ -1444,6 +1446,118 @@ mod tests {
                 Ok::<_, std::convert::Infallible>(!plugin.take_parameters_rescan())
             })
             .expect("control is available"));
+    }
+
+    #[test]
+    fn a_rescan_can_replace_a_host_value_before_its_queued_write_is_processed() {
+        let ui = CountingUiThread::default();
+        let (plugins, runtime) = rescan_fixture(vec![fixture_parameter(1)], true);
+        let result = runtime
+            .enqueue_parameter(1, 0.9)
+            .map_err(crate::commands::plugins::PluginCommandError::ParameterWrite);
+        {
+            let mut plugins = plugins.lock().expect("plugins");
+            crate::commands::plugins::update_parameter_cache_after_enqueue(
+                &mut plugins.get_mut("inst-1").expect("instance").parameters,
+                1,
+                0.9,
+                result,
+            )
+            .expect("write accepted");
+        }
+        assert!(runtime.has_pending_parameter_writes());
+        let events = RecordingEventSink::default();
+        rescan_parameters(&runtime, "inst-1", &plugins, &events, &ui).expect("rescan");
+        assert!(runtime.has_pending_parameter_writes());
+        assert_eq!(
+            plugins.lock().expect("plugins")["inst-1"].parameters[0].value,
+            0.5
+        );
+    }
+
+    struct UnpumpedUiThread {
+        queue: crate::host::ui_thread::PostedUiThread,
+        posted: Mutex<std::sync::mpsc::Sender<()>>,
+    }
+
+    impl UiThread for UnpumpedUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            self.run_on_ui_thread_within(task, CONTROL_TIMEOUT)
+        }
+
+        fn run_on_ui_thread_within(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            deadline: Duration,
+        ) -> Result<(), UiThreadError> {
+            self.queue.post_and_wait_within(task, deadline, || {
+                self.posted
+                    .lock()
+                    .expect("posted")
+                    .send(())
+                    .expect("announce post");
+                Ok(())
+            })
+        }
+    }
+
+    #[test]
+    fn an_unpumped_rescan_withdraws_before_other_watcher_work_and_resumes() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let (posted, received) = std::sync::mpsc::channel();
+        let ui = Arc::new(UnpumpedUiThread {
+            queue: crate::host::ui_thread::PostedUiThread::new(CONTROL_TIMEOUT),
+            posted: Mutex::new(posted),
+        });
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        let (plugins, _) = rescan_fixture_observing(
+            vec![fixture_parameter(3)],
+            true,
+            Some(Box::new(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })),
+        );
+        let events = RecordingEventSink::default();
+        let (id, runtime) = serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+            &plugins,
+            &events,
+        )
+        .expect("un*pumped UI withdraws the request");
+        received.try_recv().expect("the UI accepted the task");
+        let mut pending = HashMap::from([(id, PendingRescan::new(runtime))]);
+        serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::StateDirty, 0),
+            &plugins,
+            &events,
+        );
+        ui.queue.drain();
+        let stale_start = Instant::now() - Duration::from_secs(1);
+        pending.get_mut("inst-1").expect("pending").next_attempt = stale_start;
+        let before_retry = Instant::now();
+        service_pending_rescans(&mut pending, &plugins, &events, stale_start);
+        let request = &pending["inst-1"];
+        assert!(request.next_attempt >= before_retry + request.delay);
+        ui.queue.drain();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![1]);
+        assert!(events.events().is_empty());
+
+        use_ui_thread(Arc::new(DedicatedUiWindowHost::start()));
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending.is_empty());
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
+        assert_eq!(events.events().len(), 1);
     }
 
     struct WithdrawingUiThread;
