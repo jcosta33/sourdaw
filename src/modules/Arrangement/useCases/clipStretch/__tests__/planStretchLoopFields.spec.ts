@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { captureAudioSourceState } from '#/utils/audioSourceTime';
+
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { planStretchLoopFields } from '../planStretchLoopFields';
 
@@ -62,6 +64,40 @@ describe('planStretchLoopFields', () => {
 
         expect(fields.loopLength).toBeCloseTo(2, 9);
         expect(fields.loopOriginBeat).toBeCloseTo(2.5, 9);
+    });
+
+    it('keeps the captured source head and loop region when a beat-offset-only loop stretches', () => {
+        const clip = ClipDummy.create({
+            type: 'audio',
+            startBeat: 5,
+            endBeat: 9,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetBeats: 1,
+            stretchMode: 'timestretch',
+            stretchRatio: 1,
+        });
+        const sourceBefore = captureAudioSourceState(clip, 4, 120);
+        expect(sourceBefore).toEqual({
+            audioOffsetSeconds: -1.5,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: -2,
+            audioLoopPassEntrySeconds: -1.5,
+            audioLoopPassOriginBeat: 5,
+        });
+
+        const fields = planStretchLoopFields(clip, { stretchMode: 'timestretch', stretchRatio: 2 });
+        const stretched = { ...clip, ...fields };
+
+        expect(stretched.loopLength).toBeCloseTo(2, 9);
+        expect(stretched.loopOriginBeat).toBeCloseTo(2.5, 9);
+        expect(stretched.audioOffsetSeconds).toBeCloseTo(-1.5, 9);
+        expect(stretched.audioUnwrappedOffsetSeconds).toBeCloseTo(0.5, 9);
+        expect(stretched.audioLoopStartSeconds).toBeCloseTo(-2, 9);
+        expect(stretched.audioLoopPassEntrySeconds).toBeCloseTo(-1.5, 9);
+        expect(stretched.audioLoopPassOriginBeat).toBeCloseTo(5, 9);
+        expect(captureAudioSourceState(stretched, stretched.loopLength!, 120)).toEqual(sourceBefore);
     });
 
     it('scales a retained ratio when a stretch mode starts using it', () => {

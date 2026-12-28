@@ -273,6 +273,78 @@ describe('clip stretch session validators (#8312 slice 2)', () => {
         ).toBe(true);
     });
 
+    it('accepts a beat-offset-only stretch that adds canonical source anchors and restores their original absence', () => {
+        const previous = {
+            startBeat: 5,
+            endBeat: 9,
+            mode: { present: true, value: 'timestretch' as const },
+            ratio: { present: true, value: 1 },
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetSeconds: null,
+            audioUnwrappedOffsetSeconds: null,
+            audioLoopStartSeconds: null,
+            audioLoopPassEntrySeconds: null,
+            audioLoopPassOriginBeat: null,
+        };
+        const next = {
+            ...previous,
+            ratio: { present: true, value: 2 },
+            loopLength: 2,
+            loopOriginBeat: 2.5,
+            audioOffsetSeconds: -1.5,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: -2,
+            audioLoopPassEntrySeconds: -1.5,
+            audioLoopPassOriginBeat: 5,
+        };
+        const entry = makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, next);
+
+        expect(isSetClipStretchRatioSessionEntry(entry)).toBe(true);
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: next, replacement: previous })).toBe(true);
+        expect(isRestoreClipStretchStatePayload({ clipId: 'c1', expected: previous, replacement: next })).toBe(true);
+    });
+
+    it('rejects a beat-offset-only stretch that canonicalizes only part of its source state', () => {
+        const previous = {
+            startBeat: 5,
+            endBeat: 9,
+            mode: { present: true, value: 'timestretch' as const },
+            ratio: { present: true, value: 1 },
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetSeconds: null,
+            audioUnwrappedOffsetSeconds: null,
+            audioLoopStartSeconds: null,
+            audioLoopPassEntrySeconds: null,
+            audioLoopPassOriginBeat: null,
+        };
+        const next = {
+            ...previous,
+            ratio: { present: true, value: 2 },
+            loopLength: 2,
+            loopOriginBeat: 2.5,
+            audioOffsetSeconds: -1.5,
+            audioUnwrappedOffsetSeconds: 0.5,
+            audioLoopStartSeconds: -2,
+            audioLoopPassEntrySeconds: -1.5,
+            audioLoopPassOriginBeat: 5,
+        };
+
+        const { audioLoopStartSeconds: _omitted, ...partialNext } = next;
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, previous, partialNext)
+            )
+        ).toBe(false);
+        const { audioOffsetSeconds: _unnamed, ...partialPrevious } = previous;
+        expect(
+            isSetClipStretchRatioSessionEntry(
+                makeStretchEntry('setClipStretchRatio', { clipId: 'c1', ratio: 2 }, partialPrevious, next)
+            )
+        ).toBe(false);
+    });
+
     it('rejects stretch and fit entries whose loop transition does not scale, is partial, or is malformed', () => {
         const loopedBase = {
             ...base,

@@ -26,6 +26,7 @@ import {
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 import { defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import { captureAudioSourceState } from '#/utils/audioSourceTime';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -615,6 +616,53 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expect(heardNotes()).toEqual(expect.arrayContaining(heardBefore));
         });
 
+        it('keeps the stored pre-offset row and every ordinary row sounding after a fresh leftward reveal', async () => {
+            seedClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: 0 });
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    [CLIP_ID]: [-0.02, 0, 1, 2, 3].map((startBeat, index) => ({
+                        id: `note-${String(index)}`,
+                        pitch: 60 + index,
+                        startBeat,
+                        duration: 0.5,
+                        velocity: 80,
+                    })),
+                },
+            });
+            flushAutomergeStorageWrites();
+            const before = { clip: readClip(), rows: storedRows() };
+            const heardBefore = heardNotes();
+            const pitchesBefore = [...new Set(heardBefore.map((note) => note.pitch))].sort((left, right) => left - right);
+            expect(pitchesBefore).toEqual([60, 61, 62, 63, 64]);
+
+            await trimStart(4);
+
+            const heardAfter = heardNotes();
+            const countOccurrences = (notes: { pitch: number; beat: number }[]) => {
+                const counts = new Map<string, number>();
+                for (const { pitch, beat } of notes) {
+                    const key = `${String(pitch)}@${String(beat)}`;
+                    counts.set(key, (counts.get(key) ?? 0) + 1);
+                }
+                return counts;
+            };
+            const beforeCounts = countOccurrences(heardBefore);
+            const afterCounts = countOccurrences(heardAfter);
+            for (const [key, count] of beforeCounts) {
+                expect(afterCounts.get(key) ?? 0).toBeGreaterThanOrEqual(count);
+            }
+            expect([...new Set(heardAfter.map((note) => note.pitch))].sort((left, right) => left - right)).toEqual(
+                pitchesBefore
+            );
+
+            const trimmed = { clip: readClip(), rows: storedRows() };
+            await stepBack();
+            expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(before);
+            await stepForward();
+            expect({ clip: readClip(), rows: storedRows() }).toStrictEqual(trimmed);
+        });
+
         it('keeps an early downbeat on every pass when the end is dragged out', async () => {
             seedClip({ loopEnabled: true, startBeat: 0, endBeat: 4 });
             midiStore.set({
@@ -795,6 +843,47 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
             await stepBack();
             expect(readClip()).toStrictEqual(extended);
+            await stepForward();
+            expect(readClip()).toStrictEqual(stretched);
+        });
+
+        it('keeps the captured source head and loop region when a beat-offset-only loop stretches, and restores its original absence on undo', async () => {
+            seedClip({
+                type: 'audio',
+                audioBufferId: 'buffer-1',
+                startBeat: 5,
+                endBeat: 9,
+                loopEnabled: true,
+                loopLength: 4,
+                loopOriginBeat: 0,
+                audioOffsetBeats: 1,
+                stretchMode: 'timestretch',
+                stretchRatio: 1,
+            });
+            const before = readClip();
+            const sourceBefore = captureAudioSourceState(before, 4, 120);
+            expect(sourceBefore).toEqual({
+                audioOffsetSeconds: -1.5,
+                audioUnwrappedOffsetSeconds: 0.5,
+                audioLoopStartSeconds: -2,
+                audioLoopPassEntrySeconds: -1.5,
+                audioLoopPassOriginBeat: 5,
+            });
+
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 2 } });
+
+            const stretched = readClip();
+            expect(stretched.loopLength).toBeCloseTo(2, 9);
+            expect(stretched.loopOriginBeat).toBeCloseTo(2.5, 9);
+            expect(stretched.audioOffsetSeconds).toBeCloseTo(-1.5, 9);
+            expect(stretched.audioUnwrappedOffsetSeconds).toBeCloseTo(0.5, 9);
+            expect(stretched.audioLoopStartSeconds).toBeCloseTo(-2, 9);
+            expect(stretched.audioLoopPassEntrySeconds).toBeCloseTo(-1.5, 9);
+            expect(stretched.audioLoopPassOriginBeat).toBeCloseTo(5, 9);
+            expect(captureAudioSourceState(stretched, stretched.loopLength!, 120)).toEqual(sourceBefore);
+
+            await stepBack();
+            expect(readClip()).toStrictEqual(before);
             await stepForward();
             expect(readClip()).toStrictEqual(stretched);
         });
