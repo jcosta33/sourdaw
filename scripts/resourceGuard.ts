@@ -6,7 +6,6 @@ import {
     existsSync,
     linkSync,
     mkdirSync,
-    mkdtempSync,
     readdirSync,
     readFileSync,
     realpathSync,
@@ -15,7 +14,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { constants as osConstants, freemem, platform, tmpdir, totalmem } from 'node:os';
+import { constants as osConstants, freemem, platform, totalmem } from 'node:os';
 import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -42,7 +41,7 @@ import {
 } from './guardFailureReceipt.ts';
 import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
-import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
+import { canonicalPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     RESOURCE_ROOT_ENV,
@@ -67,13 +66,15 @@ import {
     type ResolvedRecoveryLintCommand,
 } from './resourceGuardLintRecovery.ts';
 import {
+    createExplicitRecoveryProof,
+    resolveRecoveryCwd,
+    runTestFilterSelectionProof,
+} from './resourceGuardRecovery.ts';
+import {
     assertReceiptLaneIdentity,
-    buildTestFilterSelectionProofCommand,
     parseTestFilterReplacement,
-    parseVitestListJson,
     resolveTestFilterRecovery,
     sameLaneIdentity,
-    type ListedExecutableTest,
     type ResolvedTestFilterRecovery,
 } from './resourceGuardTestFilterRecovery.ts';
 import {
@@ -228,66 +229,6 @@ type GuardedCommandInput = {
 
 function isCleanExit(result: GuardedCommandResult): boolean {
     return result.code === 0 && result.reason === undefined;
-}
-
-type ExplicitRecoveryProof = {
-    port: number;
-    origin: string;
-};
-
-function createNodeE2eRecoveryProof(
-    receipt: GuardFailureReceipt,
-    recoveryCwd: string,
-    laneRoot: string
-): ExplicitRecoveryProof {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    const entrypoint = join(canonicalLaneRoot, 'scripts', 'e2eDevServer.ts');
-    if (
-        recoveryCwd !== canonicalLaneRoot ||
-        realpathSync(entrypoint) !== entrypoint ||
-        !statSync(entrypoint).isFile()
-    ) {
-        throw new Error('recorded node E2E server must use its own lane-root entrypoint and cwd');
-    }
-    const rawPort = receipt.args[1];
-    if (receipt.args.length !== 2 || rawPort === undefined || !/^[0-9]+$/.test(rawPort)) {
-        throw new Error('recorded node E2E server requires exactly one explicit decimal port');
-    }
-    const port = Number(rawPort);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(`recorded node E2E server has an invalid port: ${rawPort}`);
-    }
-    return { port, origin: `http://127.0.0.1:${port}` };
-}
-
-function createExplicitRecoveryProof(
-    receipt: GuardFailureReceipt,
-    recoveryCwd: string,
-    laneRoot: string
-): ExplicitRecoveryProof {
-    if (receipt.command === 'node' && receipt.args[0] === 'scripts/e2eDevServer.ts') {
-        return createNodeE2eRecoveryProof(receipt, recoveryCwd, laneRoot);
-    }
-    let port = 5173;
-    for (let index = 0; index < receipt.args.length; index++) {
-        const argument = receipt.args[index];
-        if (argument === undefined) {
-            continue;
-        }
-        const inlinePort = argument.startsWith('--port=') ? argument.slice('--port='.length) : undefined;
-        const rawPort = argument === '--port' ? receipt.args[index + 1] : inlinePort;
-        if (rawPort === undefined) {
-            if (argument === '--port') {
-                throw new Error('recorded pnpm dev command has a missing port');
-            }
-            continue;
-        }
-        port = Number(rawPort);
-        if (!Number.isInteger(port) || port < 1 || port > 65535) {
-            throw new Error(`recorded pnpm dev command has an invalid port: ${rawPort}`);
-        }
-    }
-    return { port, origin: `http://127.0.0.1:${port}` };
 }
 
 type RecoveryServerObservation = {
@@ -1962,56 +1903,6 @@ type CliInput = {
     args: string[];
 };
 
-function canonicalRecoveryDirectory(path: string, invocationCwd: string, laneRoot: string, label: string): string {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    let canonicalDirectory: string;
-    try {
-        canonicalDirectory = realpathSync(resolve(invocationCwd, path));
-    } catch {
-        throw new Error(`${label} must identify an existing directory`);
-    }
-    if (!statSync(canonicalDirectory).isDirectory()) {
-        throw new Error(`${label} must identify an existing directory`);
-    }
-    if (!containsPath(canonicalLaneRoot, canonicalDirectory)) {
-        throw new Error(`${label} is outside the author lane`);
-    }
-    return canonicalDirectory;
-}
-
-function resolveRecoveryCwd(input: {
-    receipt: GuardFailureReceipt;
-    originalCwd?: string;
-    invocationCwd: string;
-    laneRoot: string;
-}): string {
-    const attestedCwd =
-        input.originalCwd === undefined
-            ? undefined
-            : canonicalRecoveryDirectory(input.originalCwd, input.invocationCwd, input.laneRoot, '--original-cwd');
-
-    if (input.receipt.cwd === undefined) {
-        if (attestedCwd === undefined) {
-            throw new Error('legacy guard-failure receipt requires --original-cwd to attest its original directory');
-        }
-        return attestedCwd;
-    }
-
-    const recordedCwd = canonicalRecoveryDirectory(
-        input.receipt.cwd,
-        input.invocationCwd,
-        input.laneRoot,
-        'guard-failure receipt cwd'
-    );
-    if (recordedCwd !== input.receipt.cwd) {
-        throw new Error('guard-failure receipt cwd is not canonical');
-    }
-    if (attestedCwd !== undefined && attestedCwd !== recordedCwd) {
-        throw new Error('--original-cwd conflicts with recorded cwd');
-    }
-    return recordedCwd;
-}
-
 export function parseCliArgs(args: string[]): CliInput {
     let profile: ResourceProfile = 'focused';
     let explicitProfile = false;
@@ -2335,65 +2226,24 @@ export async function main(
                 recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
             }
             if (testFilterRecovery !== undefined) {
-                log(
-                    `guard: recovery test-name filter '${testFilterRecovery.recordedFilter}' -> '${testFilterRecovery.correctedFilter}'`
-                );
-                const proofDirectory = mkdtempSync(join(tmpdir(), 'sourdaw-guard-test-filter-'));
-                try {
-                    const proof = buildTestFilterSelectionProofCommand({
-                        targets: testFilterRecovery.targets,
-                        recordedFilter: testFilterRecovery.recordedFilter,
-                        jsonPath: join(proofDirectory, 'selection.json'),
-                    });
-                    log(
-                        `guard: checking whether recorded test-name filter '${testFilterRecovery.recordedFilter}' selects no executable tests at head ${lane.headSha} with '${proof.command} ${proof.args.join(' ')}'`
-                    );
-                    const proofResult = await runCommand({
-                        command: proof.command,
-                        args: proof.args,
-                        profile: resolvedProfile,
-                        maxRssBytes: recoveryMaxRssBytes,
-                        timeoutMs: input.timeoutMs,
-                        diskReserveBytes: input.diskReserveBytes,
-                        showOutput: input.showOutput,
-                        cwd: recoveryCwd,
-                    });
-                    if (!isCleanExit(proofResult)) {
-                        emitGuardedResult('pnpm exec vitest list', proofResult, input.showOutput);
-                        error(
-                            `guard: test-name filter selection proof failed; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
-                        );
-                        return 1;
-                    }
-                    let listedExecutableTests: ListedExecutableTest[];
-                    try {
-                        listedExecutableTests = parseVitestListJson(
-                            readFileSync(join(proofDirectory, 'selection.json'), 'utf8')
-                        );
-                    } catch {
-                        error(
-                            `guard: test-name filter selection proof did not produce a provable test list; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
-                        );
-                        return 1;
-                    }
-                    if (listedExecutableTests.length > 0) {
-                        error(
-                            `guard: recorded test-name filter '${testFilterRecovery.recordedFilter}' still selects ${listedExecutableTests.length} executable ${listedExecutableTests.length === 1 ? 'test' : 'tests'} at head ${lane.headSha}; refusing corrected test filter and preserving the guard-failure receipt`
-                        );
-                        return 1;
-                    }
-                    const laneAfterProof = detectLane(cwd);
-                    if (!sameLaneIdentity(lane, laneAfterProof)) {
-                        error(
-                            `guard: lane identity or head changed during the test-name filter selection proof; corrected test-filter evidence is not at the current lane head; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
-                        );
-                        return 1;
-                    }
-                    log(
-                        `guard: recorded test-name filter '${testFilterRecovery.recordedFilter}' selected 0 executable tests at head ${lane.headSha}; executing corrected '${testFilterRecovery.command} ${testFilterRecovery.args.join(' ')}'`
-                    );
-                } finally {
-                    rmSync(proofDirectory, { recursive: true, force: true });
+                const proofOutcome = await runTestFilterSelectionProof({
+                    recovery: testFilterRecovery,
+                    lane,
+                    cwd: recoveryCwd,
+                    profile: resolvedProfile,
+                    maxRssBytes: recoveryMaxRssBytes,
+                    timeoutMs: input.timeoutMs,
+                    diskReserveBytes: input.diskReserveBytes,
+                    showOutput: input.showOutput,
+                    detectLaneCwd: cwd,
+                    detectLane,
+                    runCommand,
+                    emitGuardedResult,
+                    log,
+                    error,
+                });
+                if (proofOutcome.status === 'refused') {
+                    return proofOutcome.exitCode;
                 }
             }
             try {
