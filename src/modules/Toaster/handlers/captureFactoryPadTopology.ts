@@ -90,10 +90,13 @@ export function captureFactoryPadTopology(action: ToasterFactoryKitAction, conte
             required.push({ trackId: child.id, expectedName: child.name, name: afterName });
         }
     }
-    // An inverse kit action may require restoring a pad whose preserved custom label already equals the
-    // target kit name; the forward batch recorded no rename for that child, so only undo may omit candidates.
+    // Only an undo group with recorded candidates may omit required entries: an inverse kit action can
+    // require restoring a pad whose preserved custom label already equals the target kit name, and the
+    // forward batch recorded no rename for that child. With no candidates, an incomplete selection may
+    // have gained a required-named pad when its cohort later completed, so keep exact set equality.
     const undo = context.replaysRecordedHistory === true && context.recordedRedo === undefined;
-    return (undo ? everyCandidateIsRequired(required, candidates) : sameRenameSet(required, candidates))
+    const allowMissingRequired = undo && candidates.length > 0;
+    return (allowMissingRequired ? everyCandidateIsRequired(required, candidates) : sameRenameSet(required, candidates))
         ? topology.matches
         : null;
 }
