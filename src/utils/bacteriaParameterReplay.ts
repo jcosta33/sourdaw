@@ -1,3 +1,25 @@
+export const BACTERIA_LINEAR_CROSSOVER_REVISION_KEY = 'linearCrossoverRevision';
+export const BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION = 2 as const;
+
+export function isCorrectedBacteriaLinearCrossoverRevision(value: unknown): value is 2 {
+    return value === BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION;
+}
+
+/** Parameter keys carried in a device topology; the revision names a constructor, not a control. */
+export function projectBacteriaConstructionParameterIds(
+    deviceType: string,
+    values: Readonly<Record<string, number>>
+): string[] {
+    return Object.keys(values)
+        .filter(
+            (key) =>
+                deviceType !== 'bacteria' ||
+                key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY ||
+                isCorrectedBacteriaLinearCrossoverRevision(values[key])
+        )
+        .sort((left, right) => left.localeCompare(right));
+}
+
 export const BACTERIA_MAX_BANDS = 6;
 
 export const BACTERIA_BAND_PARAMETER_IDS = [

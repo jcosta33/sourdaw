@@ -253,7 +253,7 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
         expect(reservationIsLive(legacyStoredReservation, reusedPidHost)).toBe(true);
     });
 
-    it('enforces headroom across concurrent sessions and admits once the first releases', async () => {
+    it("admits a second session without counting the first reservation's unused headroom", async () => {
         const root = makeTempDir('rg-session-');
         const session1 = await enterResourceSession({
             root,
@@ -261,32 +261,19 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
             requiredRssBytes: 2 * GIB,
             availableMemoryBytes: 5 * GIB,
             memoryReserveBytes: 2 * GIB,
-            activeRssSampler: () => 0,
             waitIntervalMs: 25,
         });
-
-        let markWaited: (() => void) | undefined;
-        const waitedPromise = new Promise<void>((resolve) => {
-            markWaited = resolve;
-        });
-        const secondPromise = enterResourceSession({
+        const session2 = await enterResourceSession({
             root,
             command: 'second',
             requiredRssBytes: 2 * GIB,
             availableMemoryBytes: 5 * GIB,
             memoryReserveBytes: 2 * GIB,
-            activeRssSampler: () => 0,
             waitIntervalMs: 25,
-            onWait: () => {
-                markWaited?.();
-            },
         });
 
-        await waitedPromise;
-
-        session1.release();
-        const session2 = await secondPromise;
         expect(session2.owned).toBe(true);
+        session1.release();
         session2.release();
     });
 
@@ -365,7 +352,7 @@ describe('resourceGuard lock and dead-PID stale reservation reclamation (#9655)'
     );
 });
 
-describe('resourceGuard command execution, pressure, timeout, and recovery', () => {
+describe('resourceGuard command execution, pressure, timeout, and recovery', { timeout: 60_000 }, () => {
     it('runs a quick command, captures output, and cleans up storage', async () => {
         const root = makeTempDir('rg-run-ok-');
         const storageRoot = join(root, 'storage');

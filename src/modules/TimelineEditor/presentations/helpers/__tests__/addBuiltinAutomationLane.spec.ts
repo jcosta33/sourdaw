@@ -273,4 +273,31 @@ describe('addAutomationLaneWithBaseValue', () => {
         });
         expect(options?.shouldExecute?.()).toBe(false);
     });
+
+    it('dispatches a recorded addAutomationLane action instead of the store use case when the base value exists', () => {
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [makeDutchOvenTrack({ mix: 1, decay_eq_2: 1.5 })],
+        });
+        automationStore.set({ lanes: [] });
+        const actionSpy = vi.spyOn(commandUseCases, 'executeUserAppAction').mockResolvedValue();
+        const addStoreSpy = vi.spyOn(automationUseCases, 'addAutomationLane').mockImplementation(() => {});
+
+        addAutomationLaneWithBaseValue(TRACK_ID, 'dutch-oven-1:decay_eq_2', 'Decay EQ Mid');
+
+        expect(addStoreSpy).not.toHaveBeenCalled();
+        expect(actionSpy).toHaveBeenCalledTimes(1);
+        const [action, options] = actionSpy.mock.calls[0]!;
+        expect(action).toEqual({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'dutch-oven-1:decay_eq_2',
+                parameterName: 'Decay EQ Mid',
+                laneId: expect.stringMatching(/^auto-/),
+            },
+        });
+        expect(options?.shouldExecute?.()).toBe(true);
+        expect(options?.shouldCommit?.()).toBe(true);
+    });
 });

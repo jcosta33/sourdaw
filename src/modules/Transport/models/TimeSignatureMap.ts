@@ -120,6 +120,50 @@ export function getTimeSignatureSegmentAtBeat(
     };
 }
 
+function decimalCoordinate(value: number): { coefficient: bigint; exponent: number } {
+    const text = value.toExponential();
+    const exponentIndex = text.indexOf('e');
+    const mantissa = text.slice(0, exponentIndex);
+    const decimalIndex = mantissa.indexOf('.');
+    const fractionLength = decimalIndex < 0 ? 0 : mantissa.length - decimalIndex - 1;
+    const coefficient = mantissa.replace('.', '');
+    return { coefficient: BigInt(coefficient), exponent: Number(text.slice(exponentIndex + 1)) - fractionLength };
+}
+
+// Canonical decimal coordinates distinguish a nominal seam from an earlier round-trip beat.
+function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number, toBeat: number): bigint | null {
+    if (
+        beforeBeat > toBeat + GRID_EPSILON ||
+        !Number.isFinite(beforeBeat) ||
+        !Number.isSafeInteger(segment.denominator) ||
+        segment.denominator <= 0
+    ) {
+        return null;
+    }
+    const origin = decimalCoordinate(segment.startBeat);
+    const end = decimalCoordinate(beforeBeat);
+    const exponent = Math.min(origin.exponent, end.exponent, 0);
+    const originInteger = origin.coefficient * 10n ** BigInt(origin.exponent - exponent);
+    const endInteger = end.coefficient * 10n ** BigInt(end.exponent - exponent);
+    const numerator = (endInteger - originInteger) * BigInt(segment.denominator);
+    const denominator = 4n * 10n ** BigInt(-exponent);
+    const quotient = numerator / denominator;
+    return numerator % denominator > 0n ? quotient + 1n : quotient;
+}
+
+function leavesMeterSegment(beat: number, segment: TimeSignatureSegment): boolean {
+    return beat >= segment.endBeat || (beat !== segment.startBeat && beat >= segment.endBeat - GRID_EPSILON);
+}
+
+function isBeforeMetricalFence(
+    beat: number,
+    ordinal: number,
+    beforeBeat: number,
+    excludedOrdinal: bigint | null
+): boolean {
+    return beat < beforeBeat && (excludedOrdinal === null || ordinal < excludedOrdinal);
+}
+
 /**
  * Every metrical beat in `[fromBeat, toBeat]`, in quarter notes, ascending.
  *
@@ -140,7 +184,8 @@ export function getMetricalBeatsBetween(
     fromBeat: number,
     toBeat: number,
     defaultNumerator: number,
-    defaultDenominator: number
+    defaultDenominator: number,
+    beforeBeat = Infinity
 ): number[] {
     const beats: number[] = [];
     if (!Number.isFinite(fromBeat) || !Number.isFinite(toBeat) || toBeat < fromBeat) {
@@ -152,25 +197,30 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
-    let beat =
-        segment.startBeat +
-        Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON) * segment.beatUnit;
+    let excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat, toBeat);
+    let ordinal = Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON);
+    let beat = segment.startBeat + ordinal * segment.beatUnit;
 
     while (beat <= toBeat + GRID_EPSILON || segment.endBeat <= toBeat + GRID_EPSILON) {
         // A visible change must be visited even when the outgoing next tick is
         // outside the window. An origin is emitted before a nearby next seam.
-        if (beat >= segment.endBeat || (beat !== segment.startBeat && beat >= segment.endBeat - GRID_EPSILON)) {
+        if (leavesMeterSegment(beat, segment)) {
             const boundary = segment.endBeat;
             segment = getTimeSignatureSegmentAtBeat(changes, boundary, defaultNumerator, defaultDenominator);
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
+            excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat, toBeat);
+            ordinal = 0;
             beat = segment.startBeat;
         }
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        beats.push(beat);
+        if (isBeforeMetricalFence(beat, ordinal, beforeBeat, excludedOrdinal)) {
+            beats.push(beat);
+        }
+        ordinal++;
         const nextBeat = beat + segment.beatUnit;
         if (!Number.isFinite(nextBeat) || nextBeat <= beat) {
             break;

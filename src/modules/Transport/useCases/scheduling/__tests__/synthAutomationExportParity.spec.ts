@@ -15,8 +15,12 @@ import {
     getCurrentTime,
     renderTrackSubgraphOffline,
 } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
-import { isRecordingAutomation } from '#/modules/Automation/useCases';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import {
+    buildOfflineModulatorPlans,
+    isRecordingAutomation,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { getSynthParamsFromDevices, scheduleAutomatedNote } from '#/modules/Synth/useCases';
 
@@ -345,6 +349,23 @@ function voiceCurves(rendered: ReturnType<typeof makeGraph>) {
 beforeEach(() => {
     vi.clearAllMocks();
     disposePlayheadScheduler();
+    modulationStore.set({ modulators: [] });
+    setModulationDependencies({
+        updateDeviceParam: vi.fn(),
+        getPluginParamRange: (_deviceType, parameterId) => {
+            const parameter = synthDescriptor.parameters.find((candidate) => candidate.id === parameterId);
+            if (!parameter) {
+                return null;
+            }
+            return {
+                min: parameter.minValue,
+                max: parameter.maxValue,
+                defaultValue: parameter.defaultValue,
+                automatable: parameter.automatable,
+            };
+        },
+        quantiseValue: ({ value }) => value,
+    });
     vi.stubGlobal('AudioBuffer', FakeAudioBuffer);
     vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
     vi.stubGlobal('OfflineAudioContext', FakeOfflineContext);
@@ -421,5 +442,75 @@ describe('a built-in synth lane, live and in a render', () => {
         expect(rendered.followed).toEqual(live.followed);
         expect(rendered.panners).toBe(live.panners);
         expect(rendered.curves).toEqual(live.curves);
+    });
+});
+
+describe('a modulator on the built-in synth, live and in a render', () => {
+    it.each([false, true])('adds an LFO to the %s automation-lane base', async (hasLane) => {
+        const base = hasLane ? 1000 : 3000;
+        (automationStore as { value: unknown }).value = {
+            lanes: hasLane ? [lane('filterCutoff', base, base)] : [],
+        };
+        const lfo: NonNullable<Parameters<typeof buildOfflineModulatorPlans>[0]['modulators']>[number] = {
+            id: 'lfo-1',
+            name: 'Cutoff LFO',
+            trackId: 'track-1',
+            kind: 'lfo',
+            config: { kind: 'lfo', waveform: 'square', rate: 2, sync: true, phase: 0, depth: 1 },
+            mappings: [
+                { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'filterCutoff', amount: 0.1 },
+            ],
+            enabled: true,
+        };
+        modulationStore.set({ modulators: [lfo] });
+        const plans = buildOfflineModulatorPlans({ tracks: [midiTrack()] });
+        expect(plans).toHaveLength(1);
+        expect(plans[0]).toMatchObject({
+            targetTrackId: 'track-1',
+            deviceId: 'synth-1',
+            parameterId: 'filterCutoff',
+            paramMin: 20,
+            paramMax: 20_000,
+        });
+        expect(plans[0]!.deltaAtBeat(0.5)).toBeCloseTo(1998, 8);
+        expect(plans[0]!.deltaAtBeat(1.5)).toBe(0);
+
+        async function observe(enabled: boolean, offline: boolean): Promise<number[]> {
+            disposePlayheadScheduler();
+            modulationStore.set({ modulators: [{ ...lfo, enabled }] });
+            graph = makeGraph();
+            now = 0;
+            if (offline) {
+                await renderTrackSubgraphOffline({
+                    targetTrackId: 'track-1',
+                    renderTracks: [midiTrack()],
+                    startBeat: 0,
+                    endBeat: 8,
+                    tailSeconds: 2,
+                });
+            } else {
+                await playLive();
+            }
+            const events = graph.filters[0]!.frequency.events;
+            return [0.25, 0.75].map((time) => {
+                const event = events.findLast((candidate) => candidate.time <= time);
+                if (!event) {
+                    throw new Error(`No cutoff value at ${time} seconds`);
+                }
+                return event.value;
+            });
+        }
+
+        const liveControl = await observe(false, false);
+        const liveModulated = await observe(true, false);
+        const offlineControl = await observe(false, true);
+        const offlineModulated = await observe(true, true);
+        const expected = [base + 1998, base];
+        const observed = { liveControl, liveModulated, offlineControl, offlineModulated };
+
+        expect(liveControl).toEqual([base, base]);
+        expect(offlineControl).toEqual([base, base]);
+        expect.soft(liveModulated, JSON.stringify(observed)).toEqual(expected);
+        expect.soft(offlineModulated, JSON.stringify(observed)).toEqual(expected);
     });
 });

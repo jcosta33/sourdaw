@@ -1,3 +1,5 @@
+import { type ModulationStoreState } from '#/modules/Automation/stores';
+
 import {
     type DeviceControllerRequest,
     type DeviceNoteExpressionRequest,
@@ -183,6 +185,8 @@ export type OfflineBusStrip = {
 };
 
 export type OfflineRenderOptions = {
+    /** Rack captured for this render; absent reads the live rack once after acquiring the render lock. */
+    modulators?: readonly ModulationStoreState['modulators'][number][];
     /** Consumed under the render lock; no cropped AudioBuffer is allocated on this route. */
     onRendered?: (
         source: Pick<AudioBuffer, 'length' | 'numberOfChannels' | 'sampleRate' | 'getChannelData'>
