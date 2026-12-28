@@ -1209,7 +1209,7 @@ const MiniMeter = ({
                             aria-valuemin={-60}
                             aria-valuemax={0}
                             aria-valuenow={value}
-                            aria-valuetext={`${value} dB`}
+                            aria-valuetext={`${level} dB`}
                         >
                             <div
                                 className="h-full rounded-sm bg-[var(--color-accent-mint)] transition-all duration-75"
