@@ -4,6 +4,7 @@ use crate::commands::plugins::{
     PluginActivationDisposition,
 };
 use crate::host::hosted_reload::{state_digest, HostedPluginDocument, HostedReloadRequest};
+use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
 use crate::host::plugin_window::testing::DedicatedUiWindowHost;
 use crate::host::plugin_window::{PluginEditorWindow, PluginWindowError, PluginWindowHost};
 use crate::host::ui_thread::{UiThread, UiThreadError};
@@ -137,6 +138,15 @@ fn exercise_vst3_hosted_reload(engine_owned: bool) {
         host.bounded_reads.load(Ordering::SeqCst) >= before_hops + 3,
         "enumeration and display use bounded UI hops after the refused hop"
     );
+    let optional_text_deadline = host
+        .requested_deadline
+        .lock()
+        .unwrap()
+        .expect("the optional text visit requested a deadline");
+    assert!(
+        optional_text_deadline <= PARAMETER_TEXT_BUDGET,
+        "optional text uses its own budget, not the mandatory metadata deadline"
+    );
     assert!(!host.wrong_thread.load(Ordering::SeqCst));
     assert_eq!(
         adopted
@@ -216,6 +226,7 @@ fn exercise_vst3_hosted_reload(engine_owned: bool) {
 struct ReloadUi {
     ui: DedicatedUiWindowHost,
     bounded_reads: AtomicUsize,
+    requested_deadline: Mutex<Option<Duration>>,
     refuse: AtomicBool,
     refuse_after: AtomicUsize,
     wrong_thread: Arc<AtomicBool>,
@@ -225,6 +236,7 @@ impl ReloadUi {
         Self {
             ui: DedicatedUiWindowHost::start(),
             bounded_reads: AtomicUsize::new(0),
+            requested_deadline: Mutex::new(None),
             refuse: AtomicBool::new(false),
             refuse_after: AtomicUsize::new(usize::MAX),
             wrong_thread: Arc::new(AtomicBool::new(false)),
@@ -244,6 +256,7 @@ impl UiThread for ReloadUi {
         deadline: Duration,
     ) -> Result<(), UiThreadError> {
         assert!(deadline <= Duration::from_secs(2));
+        *self.requested_deadline.lock().unwrap() = Some(deadline);
         let call = self.bounded_reads.fetch_add(1, Ordering::SeqCst) + 1;
         if self.refuse.load(Ordering::SeqCst) || call > self.refuse_after.load(Ordering::SeqCst) {
             return Err(UiThreadError::NotRunInTime);
