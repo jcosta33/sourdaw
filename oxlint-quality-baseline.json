@@ -4978,9 +4978,6 @@
     "src/modules/Arrangement/useCases/__tests__/buildTimelineRenderModel.spec.ts": {
         "sourdaw-craft/no-silent-catch": {
             "count": 2
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/__tests__/importAudioClipToTrack.residency.integration.spec.ts": {
