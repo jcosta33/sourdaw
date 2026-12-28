@@ -38,7 +38,7 @@ export const DawUtilityMetric = ({
         {meterValue !== undefined ? (
             <DawMeterBar
                 size="sm"
-                className="w-full bg-surface-overlay shadow-none"
+                className="w-full"
                 fillClassName={cn('h-full rounded-full transition-all', meterFillClassName)}
                 value={meterValue}
             />

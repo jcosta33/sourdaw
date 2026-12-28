@@ -29,14 +29,6 @@ export const trackStateDescriptors = [
             'activate the track',
         ],
         targetRules: existingDisableableTrackTargetRules,
-        valueRules: [
-            {
-                argument: 'disabled',
-                kind: 'boolean-intent',
-                truePhrases: ['disable track', 'disable the track', 'deactivate track', 'deactivate the track'],
-                falsePhrases: ['enable track', 'enable the track', 'activate track', 'activate the track'],
-            },
-        ],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing track ID' },
@@ -51,7 +43,6 @@ export const trackStateDescriptors = [
         description: `Replace a track's notes text, up to ${MAX_TRACK_NOTES_LENGTH} characters.`,
         intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
         targetRules: existingTrackTargetRules,
-        valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
         parameters: {
             properties: {
                 trackId: { type: 'string', description: 'Existing track ID' },

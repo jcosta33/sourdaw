@@ -1,5 +1,20 @@
 # Lane operations
 
+## Author lane setup
+
+Use `pnpm lane:open` from the [claim procedure](../SKILL.md#a-claim). The default
+is `.agents/worktrees/`. The command uses `git worktree add`, records the actual
+author model as branch metadata and locks the checkout as `active:sourdaw-author`.
+It stamps the author App identity without minting a token or running `gh`.
+`pnpm lane:identity` restamps it.
+
+Enable hooks with `git config core.hooksPath .githooks`. Use a conventional
+`type(scope)!: subject` of at most 100 characters without control characters or
+issue-closing keywords. Keep failed checkpoint receipts private.
+
+For browser work derive a lane-unique `SOURDAW_E2E_PORT` from the slug. Verify the
+server belongs to this checkout through warmup and the UI scripts.
+
 ## Checkpoint receipts
 
 For owned staging and checkpoint commits, run `node scripts/gitCheckpoint.ts add -- <paths>` or
@@ -35,6 +50,8 @@ retain work. Safety refusals recheck on the normal schedule; unavailable inspect
 backoff. Successful delivery wakes its matching head without bypassing shared inspection backoff.
 An old queued identity never authorizes a replacement
 lane; discovery gives the replacement its own record and fresh proof after a delay.
+Cleanup also retires registered lanes whose folders are gone by binding them to their surviving
+administration directory identity, without ever treating a recreated folder as the same lane.
 
 Install or refresh the macOS user job with `pnpm lane:cleanup:install` from an approved current
 checkout. It runs at login and periodically, using a verified `origin/main` runtime under the primary
@@ -83,3 +100,13 @@ Both commands accept a lane that is still registered but whose folder is gone. T
 the worktree registry, apply the same lock, ownership and open-PR checks to its registered head,
 still refuse an in-flight operation recorded in its administration directory, and unregister it
 natively.
+When `lane:remove` unlocks an author-locked branch lane or an owned detached review lane (under
+`.agents/review-worktrees/` or expected `.agents/worktrees/` review paths, whether unlocked or
+`active:sourdaw-author`-locked) and native `git worktree remove` fails after Git has already dropped
+the worktree registration while leaving the directory on disk (with or without `.git`), it records
+durable remainder ownership under the common Git directory (`sourdaw-failed-removal-ownership/`),
+including the incomplete-deletion digest and failure reason. Retrying `pnpm lane:remove <path>` (or
+`pnpm lane:cleanup`) re-proves live PR/supersession ownership (or merged-to-`main` PR proof for
+detached review lanes) and deletes only that exact unchanged directory, refusing unknown owners,
+foreign locks, symlinked roots or targets, replaced, recreated, tampered, or dirty-changed
+remainders.

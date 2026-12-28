@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { isDesktopRuntime } from '#/utils/desktopRuntime';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
 const pickNativeSampleFolder = vi.hoisted(() => vi.fn<() => Promise<string | null>>());
 
@@ -41,6 +44,7 @@ describe('connectFolder', () => {
         const result = await connectFolder();
 
         expect(result).toBeNull();
+        expect(notifyUser).not.toHaveBeenCalled();
         expect(addLibraryRoot).not.toHaveBeenCalled();
         expect(scanBrowserDirectory).not.toHaveBeenCalled();
     });
@@ -53,6 +57,7 @@ describe('connectFolder', () => {
         const result = await connectFolder();
 
         expect(result).toBeNull();
+        expect(notifyUser).not.toHaveBeenCalled();
         expect(addLibraryRoot).not.toHaveBeenCalled();
         expect(scanBrowserDirectory).not.toHaveBeenCalled();
     });
@@ -91,6 +96,7 @@ describe('connectFolder', () => {
             value: vi.fn().mockRejectedValue(new DOMException('denied', 'SecurityError')),
         });
         await expect(connectFolder()).resolves.toBeNull();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringMatching(/access/i), 'error');
         expect(addLibraryRoot).not.toHaveBeenCalled();
         expect(scanBrowserDirectory).not.toHaveBeenCalled();
     });
@@ -115,6 +121,14 @@ describe('connectFolder', () => {
         );
     });
 
+    it('reports native picker errors without creating a root', async () => {
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        pickNativeSampleFolder.mockRejectedValue(new Error('unavailable'));
+        await expect(connectFolder()).resolves.toBeNull();
+        expect(notifyUser).toHaveBeenCalledWith(expect.stringMatching(/folder picker/i), 'error');
+        expect(addLibraryRoot).not.toHaveBeenCalled();
+    });
+
     it('should return null when the native directory picker is cancelled', async () => {
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         pickNativeSampleFolder.mockResolvedValue(null);
@@ -122,6 +136,7 @@ describe('connectFolder', () => {
         const result = await connectFolder();
 
         expect(result).toBeNull();
+        expect(notifyUser).not.toHaveBeenCalled();
         expect(vi.mocked(addLibraryRoot)).not.toHaveBeenCalled();
     });
 });

@@ -107,6 +107,7 @@ import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
 import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { latchedPedalCommands } from './latchedPedalCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
@@ -154,7 +155,7 @@ const DEFAULT_MONITOR: LiveGraphMonitorMode = 'audible';
  * session's answer. While the hold stands, `webAudioRollingSince` returns
  * `null`: nothing has sounded, so the engine rolls at `positionSeconds` with no
  * locate and the material standing there is this session's to deliver. A caller
- * that gives the hold up — `startSchedulerWhenNativeSessionSettles` does when
+ * that gives the hold up — `createNativeSessionHold` does when
  * its cap fires on a start slower than the cap — starts Web Audio at
  * `positionSeconds` and the reader then returns the context instant it did so,
  * from which the roll projects exactly as a `rolling` one does. Without that,
@@ -733,6 +734,34 @@ function reconcileStartedCarriers(
     }
 }
 
+async function settleRollOutcome(
+    rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>,
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    monitorTrackIds: readonly string[],
+    monitor: LiveGraphMonitorMode
+): Promise<string | null> {
+    if (rollOutcome.kind === 'cancelled' || (monitor === 'audible' && rollOutcome.kind === 'declined')) {
+        // A parked engine renders no frame at all, so its strips must return to
+        // Web Audio. Cancellation stays quiet; a decline notifies the musician.
+        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
+        releaseCarriedStrips();
+        nativeLiveGraphSession.audibleCarrier = false;
+        nativeLiveGraphSession.programmeCarrier = false;
+        if (rollOutcome.kind === 'cancelled') {
+            return 'transport start cancelled';
+        }
+        notifyNativeDecline(rollOutcome.reason);
+        if (!released) {
+            return rollOutcome.reason;
+        }
+    }
+    startNativeEnginePlayheadFeed();
+    // The session stands parked or rolling either way, and a stall is a fact
+    // about the engine under both — so the watch runs whichever this session is.
+    startNativeEngineLivenessWatch();
+    return null;
+}
+
 /**
  * Hand the applied topology to the session and start it moving.
  *
@@ -775,6 +804,8 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    // Replacing backend/topology in place can outlive a running playhead feed.
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     // A release owed names the replaced session's claims; the topology batch
     // that built this one replaced them.
     clearPendingLiveHoldReleases();
@@ -794,6 +825,7 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
         ...input,
         exclusions: installed.programme.exclusions,
+        projectedFlatTempoBpm: installed.programme.flatTempoBpm,
     });
     nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
@@ -803,7 +835,7 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.captureAdmissions = [];
     disarmNativeLiveAutomationWriter();
     disarmNativeLiveMidiWriter();
-    const parkedReason = await rollNativeSessionTransport({
+    const rollOutcome = await rollNativeSessionTransport({
         backend,
         stripTracks: topology.stripTracks,
         installedSends: rebound.commands.filter((command) => command.kind === 'add-send'),
@@ -831,26 +863,7 @@ async function installRolledSession(input: {
                 nativeLiveGraphSession.programmeCarrier && !nativeLiveGraphSession.auditionOutputSuppressed;
         }),
     });
-    if (monitor === 'audible' && parkedReason !== null) {
-        // A parked engine renders no frame at all, so a strip gated out of Web
-        // Audio for it is a strip on no carrier whatsoever — silent for the
-        // whole take. The session itself stands: its handle, its topology and
-        // its plugin hosting are what stop, reposition and re-map still need.
-        // Only the audio goes back.
-        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
-        releaseCarriedStrips();
-        nativeLiveGraphSession.audibleCarrier = false;
-        nativeLiveGraphSession.programmeCarrier = false;
-        notifyNativeDecline(parkedReason);
-        if (!released) {
-            return parkedReason;
-        }
-    }
-    startNativeEnginePlayheadFeed();
-    // The session stands parked or rolling either way, and a stall is a fact
-    // about the engine under both — so the watch runs whichever this session is.
-    startNativeEngineLivenessWatch();
-    return null;
+    return settleRollOutcome(rollOutcome, backend, monitorTrackIds, monitor);
 }
 
 async function declineFirstTopology(

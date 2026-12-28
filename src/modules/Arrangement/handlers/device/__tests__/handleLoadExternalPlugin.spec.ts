@@ -224,6 +224,38 @@ describe('handleLoadExternalPlugin', () => {
         expect(mocks.reportLatency).toHaveBeenCalledWith('device-1', 9);
     });
 
+    it('passes the committed device’s portable id to the activation', async () => {
+        const before = { id: 'audio-1', kind: 'audio' as const, devices: [] };
+        const device = {
+            id: 'device-1',
+            name: 'Compressor',
+            type: 'external-plugin',
+            bypassed: false,
+            parameterValues: {},
+            externalPluginId: 'plugin-1',
+            externalPluginPortableId: 'clap:com.vendor.compressor',
+            externalInstanceId: 'instance-1',
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [before] })
+            .mockReturnValue({ tracks: [{ ...before, devices: [device] }] });
+        mocks.addExternalDevice.mockReturnValue(device);
+        mocks.applyDeviceChainRuntimeDelta.mockReturnValue({ acceptance: 'accepted', application: 'applied' });
+
+        const result = await handleLoadExternalPlugin.execute({
+            type: 'loadExternalPlugin',
+            payload: { pluginId: 'plugin-1', trackId: 'audio-1' },
+        });
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred external-plugin runtime effect');
+        }
+        await result.afterCommit();
+
+        expect(mocks.activateExternalPlugin).toHaveBeenCalledWith(
+            expect.objectContaining({ portableId: 'clap:com.vendor.compressor' })
+        );
+    });
+
     // The ordinary order a project opens in: no engine is running until the
     // first play, so the plugin loads with its attachment pending. Reporting
     // that as a failed activation raised out of the committed action that added

@@ -12,12 +12,14 @@
  * the live scheduler also uses.
  */
 
+import { FADE_BOUNDARY_TOLERANCE_SECONDS } from '#/utils/clipFadeEnvelope';
 import { clampClipFadeInDurationSeconds, clampClipFadeOutStartSeconds } from '#/utils/clipFadeScheduleClamp';
 import {
     applyGainCurveAnchorsToParam,
     foldGainCurveAnchorsToAudibleStart,
     type GainCurveAnchor,
 } from '#/utils/clipGainEnvelopeSchedule';
+import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
 export type OfflineClipFadeIn = {
     /**
@@ -26,6 +28,8 @@ export type OfflineClipFadeIn = {
      * the anti-click micro-fade applies.
      */
     userEndSec?: number;
+    startGain?: number;
+    endGain?: number;
 };
 
 export type OfflineClipFadeOut = {
@@ -34,6 +38,8 @@ export type OfflineClipFadeOut = {
      * clip carries one. Absent means only the anti-click micro-fade applies.
      */
     userStartSec?: number;
+    startGain?: number;
+    endGain?: number;
 };
 
 /**
@@ -54,8 +60,14 @@ export type ScheduleOfflineClipSourceInput = {
     startSec: number;
     /** Where playback enters the source material, in source seconds. */
     bufferOffsetSec: number;
-    /** How long the clip sounds, measured on the destination timeline. */
+    /** How long the uncut clip sounds, measured on the destination timeline. */
     playDuration: number;
+    /**
+     * Seconds after `startSec` at which a region end stops the playback. The
+     * fades and the envelope keep the uncut clip's shape, and a closing ramp on
+     * a node of its own multiplies them down to zero there.
+     */
+    cutAfterSec?: number;
     /**
      * Source frames consumed per destination frame. Left off the node entirely
      * at `1`, because assigning it is not free and the default already is one.
@@ -88,6 +100,134 @@ export type ScheduleOfflineClipSourceInput = {
     microFadeSeconds: number;
 };
 
+function isPartialFadeSchedule(
+    fadeIn: OfflineClipFadeIn | undefined,
+    fadeOut: OfflineClipFadeOut | undefined
+): boolean {
+    return (
+        fadeIn?.startGain !== undefined ||
+        fadeIn?.endGain !== undefined ||
+        fadeOut?.startGain !== undefined ||
+        fadeOut?.endGain !== undefined
+    );
+}
+
+type FadeScheduleInput = {
+    fadeGain: GainNode;
+    startSec: number;
+    endSec: number;
+    playDuration: number;
+    clipGainValue: number;
+    fadeIn?: OfflineClipFadeIn;
+    fadeOut?: OfflineClipFadeOut;
+    microFadeSeconds: number;
+};
+
+function resolveHeadPlateauGain(fadeOut: OfflineClipFadeOut | undefined, clipGainValue: number): number {
+    if (fadeOut?.userStartSec === undefined) {
+        return clipGainValue;
+    }
+    return (fadeOut.startGain ?? 1) * clipGainValue;
+}
+
+function resolveTailPlateauGain(fadeIn: OfflineClipFadeIn | undefined, clipGainValue: number): number {
+    if (fadeIn?.userEndSec === undefined) {
+        return clipGainValue;
+    }
+    return (fadeIn.endGain ?? 1) * clipGainValue;
+}
+
+function schedulePartialFadeIn(input: FadeScheduleInput): number {
+    const { fadeGain, startSec, playDuration, clipGainValue, fadeIn, fadeOut, microFadeSeconds } = input;
+    const startsInFadeOut =
+        (fadeIn === undefined || fadeIn.userEndSec === undefined) &&
+        fadeOut?.userStartSec !== undefined &&
+        fadeOut.userStartSec <= startSec + FADE_BOUNDARY_TOLERANCE_SECONDS;
+    if (startsInFadeOut) {
+        return startSec;
+    }
+    const plateauGain = resolveHeadPlateauGain(fadeOut, clipGainValue);
+    if (!fadeIn) {
+        fadeGain.gain.setValueAtTime(plateauGain, startSec);
+        return startSec;
+    }
+    if (fadeIn.userEndSec === undefined) {
+        fadeGain.gain.setValueAtTime(0, startSec);
+        fadeGain.gain.linearRampToValueAtTime(plateauGain, startSec + microFadeSeconds);
+        return startSec;
+    }
+    const rawDuration = Math.max(0, fadeIn.userEndSec - startSec);
+    const clampedDuration = Math.min(rawDuration, playDuration);
+    const fadeInEnd = startSec + clampedDuration;
+    const inStartGain = fadeIn.startGain ?? 0;
+    const inEndGain = fadeIn.endGain ?? 1;
+    if (rawDuration <= 0) {
+        fadeGain.gain.setValueAtTime(inEndGain * clipGainValue, startSec);
+        return fadeInEnd;
+    }
+    const effectiveEndGain = inStartGain + (clampedDuration / rawDuration) * (inEndGain - inStartGain);
+    fadeGain.gain.setValueAtTime(inStartGain * clipGainValue, startSec);
+    fadeGain.gain.linearRampToValueAtTime(effectiveEndGain * clipGainValue, fadeInEnd);
+    return fadeInEnd;
+}
+
+function schedulePartialFadeOut(input: FadeScheduleInput, fadeInEnd: number): void {
+    const { fadeGain, startSec, endSec, clipGainValue, fadeIn, fadeOut, microFadeSeconds } = input;
+    if (!fadeOut) {
+        return;
+    }
+    if (fadeOut.userStartSec === undefined) {
+        if (fadeIn?.userEndSec !== undefined && fadeInEnd >= endSec - FADE_BOUNDARY_TOLERANCE_SECONDS) {
+            return;
+        }
+        const plateauGain = resolveTailPlateauGain(fadeIn, clipGainValue);
+        fadeGain.gain.setValueAtTime(plateauGain, Math.max(startSec, endSec - microFadeSeconds));
+        fadeGain.gain.linearRampToValueAtTime(0, endSec);
+        return;
+    }
+    const rawStart = fadeOut.userStartSec;
+    const snapToStart =
+        (fadeIn === undefined || fadeIn.userEndSec === undefined) &&
+        rawStart <= startSec + FADE_BOUNDARY_TOLERANCE_SECONDS;
+    let fadeOutStart = Math.max(fadeInEnd, Math.min(endSec, rawStart));
+    if (snapToStart) {
+        fadeOutStart = startSec;
+    }
+    const rawDuration = endSec - rawStart;
+    const outStartGain = fadeOut.startGain ?? 1;
+    const outEndGain = fadeOut.endGain ?? 0;
+    const progress = rawDuration > 0 ? Math.max(0, Math.min(1, (fadeOutStart - rawStart) / rawDuration)) : 1;
+    fadeGain.gain.setValueAtTime((outStartGain + progress * (outEndGain - outStartGain)) * clipGainValue, fadeOutStart);
+    fadeGain.gain.linearRampToValueAtTime(outEndGain * clipGainValue, endSec);
+}
+
+function schedulePartialFades(input: FadeScheduleInput): void {
+    const fadeInEnd = schedulePartialFadeIn(input);
+    schedulePartialFadeOut(input, fadeInEnd);
+}
+
+function scheduleStandardFades(input: FadeScheduleInput): void {
+    const { fadeGain, startSec, endSec, playDuration, clipGainValue, fadeIn, fadeOut, microFadeSeconds } = input;
+    fadeGain.gain.setValueAtTime(clipGainValue, startSec);
+    if (fadeIn) {
+        let end = startSec + microFadeSeconds;
+        if (fadeIn.userEndSec !== undefined) {
+            end =
+                startSec + clampClipFadeInDurationSeconds(fadeIn.userEndSec - startSec, playDuration, microFadeSeconds);
+        }
+        fadeGain.gain.setValueAtTime(0, startSec);
+        fadeGain.gain.linearRampToValueAtTime(clipGainValue, end);
+    }
+    if (fadeOut) {
+        let start = Math.max(startSec, endSec - microFadeSeconds);
+        if (fadeOut.userStartSec !== undefined) {
+            start = clampClipFadeOutStartSeconds(Math.min(fadeOut.userStartSec, start), startSec, playDuration);
+        }
+        fadeGain.gain.setValueAtTime(clipGainValue, start);
+        fadeGain.gain.linearRampToValueAtTime(0, endSec);
+    }
+}
+
 export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput): AudioBufferSourceNode {
     const {
         context,
@@ -96,6 +236,7 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
         startSec,
         bufferOffsetSec,
         playDuration,
+        cutAfterSec,
         playbackRate,
         clipGainValue,
         fadeIn,
@@ -109,6 +250,7 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     if (playbackRate !== 1) {
         source.playbackRate.value = playbackRate;
     }
+    const sum = offlineDeterministicSum(context);
 
     const endSec = startSec + playDuration;
 
@@ -120,7 +262,16 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     const envelopeGain = context.createGain();
     source.connect(envelopeGain);
     envelopeGain.connect(fadeGain);
-    fadeGain.connect(destinationNode);
+    if (cutAfterSec === undefined) {
+        sum.connect(fadeGain, destinationNode);
+    } else {
+        const cutGain = context.createGain();
+        const cutSec = startSec + cutAfterSec;
+        cutGain.gain.setValueAtTime(1, Math.max(startSec, cutSec - microFadeSeconds));
+        cutGain.gain.linearRampToValueAtTime(0, cutSec);
+        fadeGain.connect(cutGain);
+        sum.connect(cutGain, destinationNode);
+    }
 
     if (envelope && envelope.length > 0) {
         // Folded to where this playback's sound begins — the same hold the
@@ -134,36 +285,20 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
         applyGainCurveAnchorsToParam(envelopeGain.gain, anchors);
     }
 
-    fadeGain.gain.setValueAtTime(clipGainValue, startSec);
-
-    if (fadeIn) {
-        if (fadeIn.userEndSec !== undefined) {
-            const fadeInDuration = clampClipFadeInDurationSeconds(
-                fadeIn.userEndSec - startSec,
-                playDuration,
-                microFadeSeconds
-            );
-            fadeGain.gain.setValueAtTime(0, startSec);
-            fadeGain.gain.linearRampToValueAtTime(clipGainValue, startSec + fadeInDuration);
-        } else {
-            fadeGain.gain.setValueAtTime(0, startSec);
-            fadeGain.gain.linearRampToValueAtTime(clipGainValue, startSec + microFadeSeconds);
-        }
-    }
-
-    if (fadeOut) {
-        if (fadeOut.userStartSec !== undefined) {
-            const fadeOutOffset = clampClipFadeOutStartSeconds(
-                Math.min(fadeOut.userStartSec, Math.max(startSec, endSec - microFadeSeconds)),
-                startSec,
-                playDuration
-            );
-            fadeGain.gain.setValueAtTime(clipGainValue, fadeOutOffset);
-            fadeGain.gain.linearRampToValueAtTime(0, endSec);
-        } else {
-            fadeGain.gain.setValueAtTime(clipGainValue, Math.max(startSec, endSec - microFadeSeconds));
-            fadeGain.gain.linearRampToValueAtTime(0, endSec);
-        }
+    const fadeScheduleInput = {
+        fadeGain,
+        startSec,
+        endSec,
+        playDuration,
+        clipGainValue,
+        fadeIn,
+        fadeOut,
+        microFadeSeconds,
+    };
+    if (isPartialFadeSchedule(fadeIn, fadeOut)) {
+        schedulePartialFades(fadeScheduleInput);
+    } else {
+        scheduleStandardFades(fadeScheduleInput);
     }
 
     // `start`'s third argument is measured in the *source buffer's* own time:
@@ -174,6 +309,6 @@ export function scheduleOfflineClipSource(input: ScheduleOfflineClipSourceInput)
     // as the live scheduler does. The caller clamps `playDuration` to
     // `(buffer.duration - bufferOffsetSec) / playbackRate`, so the scaled value
     // never reaches past the end of the material.
-    source.start(startSec, bufferOffsetSec, playDuration * playbackRate);
+    source.start(startSec, bufferOffsetSec, (cutAfterSec ?? playDuration) * playbackRate);
     return source;
 }

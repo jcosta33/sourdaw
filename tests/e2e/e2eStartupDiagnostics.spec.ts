@@ -154,15 +154,15 @@ test('applies the persisted Light theme before the real entry module paints', as
         prepaintGate.resolve('release prepaint');
         await expect(page.locator('html')).toHaveClass('light');
         await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
-        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ded8cf');
-        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(222, 216, 207)');
+        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#d8d1c7');
+        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(216, 209, 199)');
         await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(41, 37, 33)');
         await expect(page.getByLabel(LAUNCH_SCREEN_NAME)).toHaveCount(0);
         expect(entryRequests).toBe(1);
         await expect.poll(async () => (await readVisibleStartupFrames()).length).toBeGreaterThan(0);
         const visibleStartupFrames = await readVisibleStartupFrames();
         for (const frame of visibleStartupFrames) {
-            expect(frame).toEqual({ backgroundColor: 'rgb(222, 216, 207)', color: 'rgb(41, 37, 33)' });
+            expect(frame).toEqual({ backgroundColor: 'rgb(216, 209, 199)', color: 'rgb(41, 37, 33)' });
         }
 
         entryGate.resolve('release entry');
@@ -221,7 +221,7 @@ test('keeps aborted prepaint hidden until runtime synchronization restores saved
         await wait_for_launch_first_paint(page);
         await expect(page.locator('html')).toHaveClass('light');
         await expect(page.locator('html')).toHaveCSS('color-scheme', 'light');
-        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#ded8cf');
+        await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute('content', '#d8d1c7');
     } finally {
         entryGate.resolve('release entry');
         await page.unrouteAll({ behavior: 'ignoreErrors' });
@@ -314,7 +314,7 @@ test.describe('with JavaScript disabled', () => {
             page.getByText("If this screen remains, use your browser's Reload to try starting Sourdaw again.")
         ).toBeVisible();
         await expect(page.locator('html')).toHaveCSS('visibility', 'visible');
-        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(2, 1, 0)');
+        await expect(page.locator('#entry-startup')).toHaveCSS('background-color', 'rgb(0, 0, 0)');
         await expect(page.locator('#entry-startup')).toHaveCSS('color', 'rgb(238, 238, 238)');
     });
 });

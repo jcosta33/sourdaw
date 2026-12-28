@@ -85,6 +85,7 @@ export const EXPOSED_COMMANDS = [
     'detect_onsets',
     'detect_smart_loop_points',
     'disarm_retrospective_capture',
+    'engine_master_pcm_chunk',
     'engine_rt_diagnostics',
     'engine_transport_position',
     'engine_transport_set_maps',
@@ -244,6 +245,8 @@ export const EXPOSED_COMMANDS = [
 export const DENIED_COMMANDS = [
     'begin_renderer_session',
     'cancel_dictation',
+    'capture_grouped_project_take',
+    'capture_project_take',
     'close_all_plugin_guis',
     'collab_apply_change',
     'collab_create_project',

@@ -137,7 +137,8 @@ export type TrackerMutationLeaseDependencies = {
 type TrackerMutationLeaseOwner = { pid: number; token: string };
 
 const TRACKER_MUTATION_LEASE_VERSION = 2;
-const UNPROVABLE_LEASE_REMEDY = 'remove it manually after confirming no reconcile or deliver is running';
+const UNPROVABLE_LEASE_REMEDY =
+    'remove it manually after confirming no reconcile, deliver, claim, or handback is running';
 
 /**
  * `kill(pid, 0)` answering ESRCH proves the pid is unused. The owner held its pid for as long as it

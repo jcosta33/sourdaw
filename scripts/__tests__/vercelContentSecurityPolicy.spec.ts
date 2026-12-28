@@ -35,7 +35,6 @@ type VercelHeaderEntry = { key: string; value: string };
 type VercelHeaderRule = { source: string; headers: VercelHeaderEntry[] };
 type VercelConfig = { headers?: VercelHeaderRule[] };
 
-const MAGENTA_DDSP_CSP_SOURCE = 'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/';
 const indexHtml = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
 
 /**
@@ -59,7 +58,6 @@ const ELECTRON_CONNECT_SRC = [
     'https://*.huggingface.co',
     'https://*.hf.co',
     'https://raw.githubusercontent.com',
-    MAGENTA_DDSP_CSP_SOURCE,
 ];
 
 function readVercelConfig(): VercelConfig {
@@ -225,16 +223,25 @@ describe('the hosted web build Content-Security-Policy', () => {
         // adapter-backed provider, Anthropic included, behind
         // `isDesktopRuntime()`, so there is no hosted-provider `fetch` for
         // this deployment to allow); Hugging Face plus its CDN redirect
-        // hosts for Kokoro/WebLLM model artifacts; raw.githubusercontent.com
-        // for the MLC wasm runtime; and only the exact Magenta DDSP
-        // checkpoint path whose artifacts are sha256-pinned. A host with no
-        // consumer stays out, and a bare `https:` is an open exfiltration
+        // hosts for Kokoro/WebLLM model artifacts; and raw.githubusercontent.com
+        // for the MLC wasm runtime. Magenta checkpoint origins are absent
+        // because DDSP checkpoint downloads are withheld from release. A host
+        // with no consumer stays out, and a bare `https:` is an open exfiltration
         // channel that must never return. The wildcard port on every
         // loopback entry is a deliberately accepted risk on this public
         // origin rather than an Electron-only convenience: a user-run local
         // server binds whatever port it chooses, so the port cannot be
         // narrowed further without breaking the feature.
         expect(directives.get('connect-src')).toEqual(ELECTRON_CONNECT_SRC);
+    });
+
+    it('refuses Magenta DDSP checkpoint egress while checkpoint downloads are withheld', () => {
+        expect(directives.get('connect-src')).not.toContain(
+            'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/'
+        );
+        expect(
+            directives.get('connect-src')?.some((source) => source.startsWith('https://storage.googleapis.com'))
+        ).toBe(false);
     });
 
     it('carries the same style/img/media/base-uri/form-action directives as the Electron shell', () => {

@@ -46,6 +46,7 @@ export type SidechainRouting = {
      */
     readonly pendingRoutes: Map<string, SidechainRoute>;
     connectionCount(): number;
+    listConnections(): readonly SidechainRoute[];
     wireRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void;
     unwireRoute(sourceTrackId: string, targetDeviceId: string): void;
     refreshAlignment(keyDelayFor: SidechainKeyDelayResolver): void;
@@ -320,6 +321,12 @@ export function createSidechainRouting({
     return {
         pendingRoutes,
         connectionCount: () => connections.size,
+        listConnections: () =>
+            Array.from(connections.values(), ({ sourceTrackId, targetTrackId, targetDeviceId }) => ({
+                sourceTrackId,
+                targetTrackId,
+                targetDeviceId,
+            })),
         wireRoute,
         unwireRoute,
         refreshAlignment: (keyDelayFor) => {

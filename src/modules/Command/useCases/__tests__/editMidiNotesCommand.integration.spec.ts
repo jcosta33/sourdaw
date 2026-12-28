@@ -33,6 +33,7 @@ import {
     fillCommandTrackDefaultsPort,
     fillProductionBriefAdmissionPort,
     fillUndoReplayPreparationPort,
+    fillUndoRecordingSettlementPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { undoStore } from '../../stores/undoStore';
@@ -209,6 +210,7 @@ describe('selective MIDI command on Automerge project truth', () => {
         Container.clear();
         fillProductionBriefAdmissionPort();
         fillUndoReplayPreparationPort();
+        fillUndoRecordingSettlementPort();
         fillCommandDeviceVersionsPort();
         fillCommandTrackDefaultsPort();
         fillCrdtDocumentRegisteredPorts();

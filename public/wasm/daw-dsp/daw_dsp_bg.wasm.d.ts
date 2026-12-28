@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:5506e6c2defaf48109f6063045297cfcb40be141fb1e6e2def790d6e1be31b86
 /* tslint:disable */
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
@@ -31,6 +30,7 @@ export const bacteriainstance_new: (a: number) => number;
 export const bacteriainstance_process: (a: number, b: number) => number;
 export const bacteriainstance_reset: (a: number) => void;
 export const bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+export const bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
 export const commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
 export const crumbsinstance_active_voices: (a: number) => number;
 export const crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -60,10 +60,12 @@ export const crustinstance_get_lufs_short_term: (a: number) => number;
 export const crustinstance_get_nan_flush_count: (a: number) => number;
 export const crustinstance_get_output_db: (a: number) => number;
 export const crustinstance_get_right_ptr: (a: number) => number;
+export const crustinstance_get_sat_mix_automation_ptr: (a: number) => number;
 export const crustinstance_get_true_peak_exceeded: (a: number) => number;
 export const crustinstance_get_true_peak_max: (a: number) => number;
 export const crustinstance_new: (a: number) => number;
 export const crustinstance_process: (a: number, b: number) => number;
+export const crustinstance_process_with_sat_mix_automation: (a: number, b: number, c: number) => number;
 export const crustinstance_reset_true_peak: (a: number) => void;
 export const crustinstance_set_param: (a: number, b: number, c: number, d: number) => void;
 export const fermenterinstance_active_voices: (a: number) => number;
@@ -166,7 +168,6 @@ export const levaininstance_abort_sample_bank: (a: number) => number;
 export const levaininstance_active_voices: (a: number) => number;
 export const levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-export const levaininstance_add_sample: (a: number, b: number, c: number, d: number, e: number, f: number) => number;
 export const levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
 export const levaininstance_all_notes_off: (a: number) => void;
 export const levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
@@ -174,6 +175,7 @@ export const levaininstance_begin_render_quantum: (a: number, b: number) => numb
 export const levaininstance_begin_sample: (a: number, b: number, c: number, d: number) => number;
 export const levaininstance_begin_sample_bank: (a: number, b: number, c: number) => void;
 export const levaininstance_build_zone_map: (a: number, b: number, c: number) => number;
+export const levaininstance_build_zone_map_with_velocity_fallback: (a: number, b: number, c: number) => number;
 export const levaininstance_clear_zones: (a: number) => void;
 export const levaininstance_commit_sample_bank: (a: number) => number;
 export const levaininstance_commit_sample_frames: (a: number, b: number, c: number) => number;
@@ -208,9 +210,10 @@ export const levaininstance_zone_table_write_words: (a: number) => number;
 export const levainzonetablebuilder_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number) => void;
 export const levainzonetablebuilder_arena: (a: number) => [number, number];
 export const levainzonetablebuilder_build: (a: number, b: number, c: number) => number;
+export const levainzonetablebuilder_build_with_velocity_fallback: (a: number, b: number, c: number) => number;
 export const levainzonetablebuilder_lut: (a: number) => [number, number];
+export const levainzonetablebuilder_mark_last_zone_release: (a: number) => void;
 export const levainzonetablebuilder_new: () => number;
-export const proofinstance_get_ab_gain_offset: (a: number) => number;
 export const proofinstance_get_correlation: (a: number) => number;
 export const proofinstance_get_dynamics_gr: (a: number, b: number) => number;
 export const proofinstance_get_input_left_ptr: (a: number) => number;

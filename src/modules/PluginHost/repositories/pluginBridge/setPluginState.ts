@@ -1,5 +1,7 @@
 import { invokeWithBinaryBody, isDesktopRuntime } from '#/utils/desktopBridge';
 
+import { withoutInvokePrefix } from './withoutInvokePrefix';
+
 /**
  * Restore a native plugin instance's opaque state chunk from raw bytes.
  *
@@ -12,9 +14,13 @@ export async function setPluginState(instanceId: string, state: Uint8Array): Pro
     if (!isDesktopRuntime()) {
         return;
     }
-    await invokeWithBinaryBody({
-        command: 'set_plugin_state_bytes',
-        bytes: state,
-        positionalMeta: [instanceId],
-    });
+    try {
+        await invokeWithBinaryBody({
+            command: 'set_plugin_state_bytes',
+            bytes: state,
+            positionalMeta: [instanceId],
+        });
+    } catch (error) {
+        throw withoutInvokePrefix(error);
+    }
 }

@@ -52,11 +52,11 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
-    /// True when a CLAP runtime has its own state restore callback.
-    pub fn supports_clap_state_restore(&self) -> bool {
+    /// Whether a successful state restore can establish a hosted reload receipt.
+    pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {
             Self::Clap(plugin) => plugin.supports_state_restore(),
-            Self::Vst3(_) => false,
+            Self::Vst3(_) => true,
         }
     }
 
@@ -175,6 +175,10 @@ impl AudioPlugin for HostedRuntime {
 
     fn editor_can_resize(&self) -> bool {
         delegate!(self, backend => backend.editor_can_resize())
+    }
+
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        delegate!(self, backend => backend.editor_aspect_ratio())
     }
 
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
@@ -382,6 +386,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
         delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
+    }
+
+    fn re_read_controller(&mut self) {
+        delegate!(self, backend => HostedPluginRuntime::re_read_controller(backend))
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        delegate!(self, backend => HostedPluginRuntime::controller_re_read_pending(backend))
     }
 
     fn report_plugin_observations(&mut self) {

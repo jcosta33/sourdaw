@@ -1,11 +1,10 @@
 import { type TakeLane } from '../../models/TakeLane';
+import { collectLiveClipIds } from '../../services/collectLiveClipIds';
 import { takeLaneStore } from '../../stores/takeLaneStore';
+import { getTrackStoreState } from '../getTrackStoreState';
 
 import { laneTrackExists } from './laneTrackExists';
-import { laneWithLiveTakes } from './laneWithLiveTakes';
-import { reconcileLane } from './reconcileLane';
-import { resolveTakeLaneIndex } from './resolveTakeLaneIndex';
-import { takesWithLiveClips } from './takesWithLiveClips';
+import { mergeTakeLane } from './mergeTakeLane';
 
 /**
  * Put a lane object back at the index it held, leaving every other lane alone.
@@ -30,43 +29,29 @@ import { takesWithLiveClips } from './takesWithLiveClips';
  * re-inserting it strands the lane and everything it carries — the orphan this
  * work exists to prevent.
  *
- * Liveness is this insert's own rule, not each caller's: the lane it places holds
+ * Liveness is this insert's default rule, not each caller's: the lane it places holds
  * only the takes whose clips are still in the project and only the comp regions
  * naming those takes. A take whose clip is gone has no material to resolve
  * against, and a region left behind for it still advances the resolver's gap
  * cursor over its span, silencing the track's own material there in live playback
  * and in the offline render. Both branches apply the rule — the merge through the
  * ids it may re-add, the insert through the lane it places — so a caller replaying
- * captured state cannot forget it.
+ * captured state cannot forget it. `options.preserveCliplessTakes` opts `restoreTrack`
+ * out so exact track undo preserves clipless takes already on the lane.
  */
-export function insertTakeLane(lane: TakeLane, laneIndex: number): void {
+export function insertTakeLane(
+    lane: TakeLane,
+    laneIndex: number,
+    options?: { readonly preserveCliplessTakes?: boolean }
+): void {
     const state = takeLaneStore.value;
     if (!state || !laneTrackExists(lane.trackId)) {
         return;
     }
-
-    const existingIndex = resolveTakeLaneIndex(state.lanes, lane);
-    if (existingIndex !== -1) {
-        // A landed lane keeps its place and takes what this one would add: a take
-        // whose clip is still in the project, and a comp region naming it.
-        const placedTakeIds = takesWithLiveClips(lane.takes).map((take) => take.id);
-        const merged = reconcileLane(
-            state.lanes[existingIndex]!,
-            lane,
-            placedTakeIds,
-            laneWithLiveTakes(lane).baseGapAudioSources ?? []
-        );
-        if (!merged) {
-            return;
-        }
-        const lanes = [...state.lanes];
-        lanes[existingIndex] = merged;
-        takeLaneStore.set({ lanes });
+    const lanes = [...state.lanes];
+    const liveClipIds = options?.preserveCliplessTakes ? null : collectLiveClipIds(getTrackStoreState()?.tracks ?? []);
+    if (!mergeTakeLane(lanes, lane, liveClipIds, laneIndex)) {
         return;
     }
-
-    const insertAt = Math.min(laneIndex, state.lanes.length);
-    takeLaneStore.set({
-        lanes: [...state.lanes.slice(0, insertAt), laneWithLiveTakes(lane), ...state.lanes.slice(insertAt)],
-    });
+    takeLaneStore.set({ lanes });
 }

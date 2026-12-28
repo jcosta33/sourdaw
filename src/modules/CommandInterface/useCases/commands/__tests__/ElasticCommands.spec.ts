@@ -2,10 +2,14 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { defaultTimelineEditingState, timelineEditingStore } from '#/modules/Arrangement/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
 
 import { elasticCommands } from '../ElasticCommands';
 
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    detectTransientsFromCommand: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('../../selectionHelpers/getSelectedClipId', () => ({ getSelectedClipId: vi.fn(() => 'clip-1') }));
 vi.mock('../../selectionHelpers/getSelectedClipIdOfType', () => ({ getSelectedClipIdOfType: vi.fn() }));
 
@@ -46,13 +50,11 @@ describe('elasticCommands', () => {
         ]);
     });
 
-    it('elastic-detect-transients dispatches detectTransients for the selected clip', () => {
+    it('elastic-detect-transients runs palette detection for the selected clip', () => {
         runAction('elastic-detect-transients');
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({
-            type: 'detectTransients',
-            payload: { clipId: 'clip-1' },
-        });
+        expect(detectTransientsFromCommand).toHaveBeenCalledExactlyOnceWith('clip-1', undefined);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('elastic-open-editor dispatches openElasticEditor for the selected clip', () => {

@@ -1,6 +1,6 @@
 import { sanitizeTrackSnapshot } from '#/modules/Arrangement/stores';
 import { DOC_PREFIX_ROOT, getCrdtDoc, subscribeToCrdtChanges } from '#/modules/CrdtDocument/useCases';
-import { configureLevainDeviceStateProjectAccess } from '#/modules/Levain/useCases';
+import { configureLevainDeviceStateProjectAccess } from '#/modules/Levain/ports';
 
 /** Observe every committed topology change, including losses hidden by batched projections. */
 export function initLevainDeviceStateProjectAccess(): void {

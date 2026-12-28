@@ -328,3 +328,23 @@ fn convolution_backed_engines_still_allocate_on_the_render_path() {
         );
     }
 }
+
+#[test]
+fn predelay_retargets_allocate_nothing() {
+    let input = [0.25; BLOCK];
+    for algorithm in [
+        ALGORITHM_PLATE,
+        ALGORITHM_FDN8,
+        ALGORITHM_FDN16,
+        ALGORITHM_SPRING,
+    ] {
+        let mut engine = configured(algorithm);
+        engine.process(&input, &input, BLOCK as u32);
+        assert_no_alloc(|| {
+            for step in 0..16 {
+                engine.set_param_by_id(3, if step % 2 == 0 { 100.0 } else { 15.0 });
+                engine.process(&input, &input, BLOCK as u32);
+            }
+        });
+    }
+}

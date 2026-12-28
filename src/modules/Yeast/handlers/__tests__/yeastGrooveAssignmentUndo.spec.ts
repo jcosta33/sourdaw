@@ -9,6 +9,8 @@ import {
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { createTrack } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     executeAppAction,
@@ -34,10 +36,16 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { createDefaultPattern, defaultStep } from '../../models/ArpPattern';
-import { setActiveYeastDevice, type YeastProcessorInfo, yeastStore } from '../../stores/yeastStore';
+import {
+    readAllYeastRackEntries,
+    setActiveYeastDevice,
+    type YeastProcessorInfo,
+    yeastStore,
+} from '../../stores/yeastStore';
 import { applyYeastControlProjection } from '../../useCases/applyYeastControlProjection';
 import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
 import { hydrateYeastState } from '../../useCases/hydrateYeastState';
+import { reconcileYeastGrooveAssignments } from '../../useCases/reconcileYeastGrooveAssignments';
 import { setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
 
 const runtime = vi.hoisted(() => ({ apply: vi.fn<() => Promise<void>>() }));
@@ -57,6 +65,27 @@ vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
 
 const UNDO_SESSION_KEY = 'sourdaw-undo-session';
 const DEVICE_ID = 'device-groove-undo';
+
+/** A project holding the pinned device: a rack of a device outside the project would read as a deleted device's. */
+function holdPinnedDeviceInProject(): void {
+    const track = createTrack({
+        id: 'midi-track',
+        initialAlternativeId: 'alt-1',
+        name: 'Track 1',
+        kind: 'midi',
+        withoutDefaultDevice: true,
+    });
+    trackStore.set({
+        tracks: [
+            {
+                ...track,
+                devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            },
+        ],
+        selectedTrackId: track.id,
+        ghostClips: [],
+    });
+}
 const TEMPLATE_ID = 'swing-undo';
 
 type RootDocument = Record<string, unknown> & { grooveTemplates?: unknown; yeast?: unknown };
@@ -142,6 +171,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 }
             }
         );
+        holdPinnedDeviceInProject();
         yeastStore.hydrate();
         setActiveYeastDevice(DEVICE_ID);
         yeastStore.set({
@@ -161,6 +191,8 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         ambiguousPublication = false;
         unsubscribeFromNotifications();
         unsubscribeDirty();
+        // Before the flush, so the clearing write cannot land in the next test's document.
+        trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         flushAutomergeStorageWrites();
         configureAutomergeStoragePort(null);
         setActiveYeastDevice(null);
@@ -354,19 +386,25 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 processorId: 'filter-1',
                 expectedProcessor: { id: 'filter-1', type: 'filter', name: 'Filter', bypassed: false, params: {} },
                 expectedIndex: 1,
+                deviceId: DEVICE_ID,
             },
         },
         {
             type: 'reorderYeastProcessor',
-            payload: { processorId: 'filter-1', toIndex: 0, expectedOrder: ['groove-1', 'filter-1', 'arp-1'] },
+            payload: {
+                processorId: 'filter-1',
+                toIndex: 0,
+                expectedOrder: ['groove-1', 'filter-1', 'arp-1'],
+                deviceId: DEVICE_ID,
+            },
         },
         {
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false },
+            payload: { processorId: 'filter-1', bypassed: true, expectedBypassed: false, deviceId: DEVICE_ID },
         },
         {
             type: 'setYeastProcessorParam',
-            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
+            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0, deviceId: DEVICE_ID },
         },
         {
             type: 'setYeastArpPattern',
@@ -374,9 +412,55 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
                 processorId: 'arp-1',
                 steps: [{ ...defaultStep(), octaveOffset: 1 }],
                 expectedSteps: createDefaultPattern(8),
+                deviceId: DEVICE_ID,
             },
         },
     ] satisfies AppAction[];
+
+    it("lands an edit naming no device on the active rack while another device's rack is stored, leaving that rack untouched", async () => {
+        seedRacks();
+        flushAutomergeStorageWrites();
+        const otherProcessors = (): YeastProcessorInfo[] | undefined =>
+            readAllYeastRackEntries().find((entry) => entry.deviceId === 'other-device')?.state.processors;
+        const otherProcessorsBefore = structuredClone(otherProcessors());
+        expect(otherProcessorsBefore).toHaveLength(1);
+
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { processorId: 'arp-1', paramId: 'mode', value: 1, expectedValue: 0 },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(yeastStore.value?.processors.find((entry) => entry.id === 'arp-1')?.params?.mode).toBe(1);
+        expect(otherProcessors()).toEqual(otherProcessorsBefore);
+    });
+
+    it("lists the viewed device's first write while a transaction holds it, so the reconcile keeps the groove assignment, and drops it on rollback", () => {
+        const unstoredDeviceId = 'device-never-stored';
+        setActiveYeastDevice(unstoredDeviceId);
+        flushAutomergeStorageWrites();
+        const listedDeviceIds = (): string[] => readAllYeastRackEntries().map((entry) => entry.deviceId);
+        expect(listedDeviceIds()).not.toContain(unstoredDeviceId);
+        seedAssignment(scopedConsumerId('groove-new'));
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            yeastStore.set({
+                processors: [{ ...grooveProcessor(), id: 'groove-new' }],
+                uiLevel: 3,
+            });
+            return { listed: listedDeviceIds(), changed: reconcileYeastGrooveAssignments() };
+        });
+        if (transaction.status !== 'returned') {
+            throw transaction.error;
+        }
+
+        expect(transaction.value.listed).toContain(unstoredDeviceId);
+        expect(transaction.value.changed).toBe(false);
+        expect(liveAssignment('groove-new')).toBeDefined();
+
+        transaction.abort();
+        expect(listedDeviceIds()).not.toContain(unstoredDeviceId);
+    });
 
     function seedRacks(): void {
         setActiveYeastDevice('other-device');
@@ -583,7 +667,7 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         seedAssignment('orphan');
         const revision = cleanBaseline();
         const originalDocument = document;
-        await setYeastProcessorParam('groove-1', 'amount', 0.8, true);
+        await setYeastProcessorParam(null, 'groove-1', { name: 'amount', value: 0.8 }, true);
         expect(document).toBe(originalDocument);
         expect(grooveTemplateProjectRevisionStore.value).toBe(revision);
         hydrateYeastState({ racks: { [DEVICE_ID]: { processors: [grooveProcessor()] } } });
@@ -594,5 +678,108 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         });
         expect(projectStore.value?.dirty).toBe(false);
         expect(grooveTemplateProjectRevisionStore.value).toBe(revision);
+    });
+
+    describe('an edit naming a non-active rack', () => {
+        const OTHER_DEVICE_ID = 'device-groove-other';
+
+        function otherRackProcessors(): YeastProcessorInfo[] {
+            return [
+                { ...grooveProcessor(), id: 'other-groove' },
+                { id: 'other-filter', type: 'filter', name: 'Filter', bypassed: false, params: {} },
+            ];
+        }
+
+        beforeEach(() => {
+            const tracks = [DEVICE_ID, OTHER_DEVICE_ID].map((deviceId) => ({
+                ...createTrack({
+                    id: `track-${deviceId}`,
+                    initialAlternativeId: `alt-${deviceId}`,
+                    name: deviceId,
+                    kind: 'midi',
+                    withoutDefaultDevice: true,
+                }),
+                devices: [{ id: deviceId, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+            }));
+            trackStore.set({ tracks, selectedTrackId: tracks[0]?.id ?? null, ghostClips: [] });
+            setActiveYeastDevice(OTHER_DEVICE_ID);
+            yeastStore.set({ processors: otherRackProcessors(), uiLevel: 3 });
+            setActiveYeastDevice(DEVICE_ID);
+            seedAssignment(scopedConsumerId('groove-1'));
+            seedAssignment(scopedConsumerId('other-groove'));
+        });
+
+        const NON_ACTIVE_EDITS = [
+            {
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId: 'other-filter',
+                    expectedProcessor: {
+                        id: 'other-filter',
+                        type: 'filter',
+                        name: 'Filter',
+                        bypassed: false,
+                        params: {},
+                    },
+                    expectedIndex: 1,
+                    deviceId: OTHER_DEVICE_ID,
+                },
+            },
+            {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    processorId: 'other-filter',
+                    bypassed: true,
+                    expectedBypassed: false,
+                    deviceId: OTHER_DEVICE_ID,
+                },
+            },
+        ] satisfies AppAction[];
+
+        it.each(NON_ACTIVE_EDITS)(
+            '$type drops an orphaned assignment, keeps every rack groove assignment and dirties the project',
+            async (action) => {
+                seedAssignment('orphan');
+                const revision = cleanBaseline();
+
+                await executeAppAction(action);
+
+                expect(
+                    grooveTemplateStore.value?.assignments.map((assignment) => assignment.consumerId).sort()
+                ).toEqual([scopedConsumerId('groove-1'), scopedConsumerId('other-groove')].sort());
+                expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual(['groove-1', 'filter-1']);
+                expectDirtyRevision(revision);
+            }
+        );
+
+        it("drops a removed groove processor's assignment from rack B, restores it on undo and drops it on redo", async () => {
+            const assignment = structuredClone(liveAssignment('other-groove'));
+            const revision = cleanBaseline();
+
+            await executeAppAction({
+                type: 'removeYeastProcessor',
+                payload: {
+                    processorId: 'other-groove',
+                    expectedProcessor: { ...grooveProcessor(), id: 'other-groove' },
+                    expectedIndex: 0,
+                    deviceId: OTHER_DEVICE_ID,
+                },
+            });
+            expect(liveAssignment('other-groove')).toBeUndefined();
+            expect(liveAssignment('groove-1')).toBeDefined();
+            expectDirtyRevision(revision);
+            const undoRevision = cleanBaseline();
+
+            await undo();
+            expect(liveAssignment('other-groove')).toEqual(assignment);
+            expectDirtyRevision(undoRevision);
+            const redoRevision = cleanBaseline();
+
+            await redo();
+            expect(liveAssignment('other-groove')).toBeUndefined();
+            expect(liveAssignment('groove-1')).toBeDefined();
+            expectDirtyRevision(redoRevision);
+            expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual(['groove-1', 'filter-1']);
+        });
     });
 });

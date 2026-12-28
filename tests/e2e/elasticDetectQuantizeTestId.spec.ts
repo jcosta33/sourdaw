@@ -92,8 +92,7 @@ test.describe('Elastic audio detect / quantize / sensitivity', () => {
         await expect(detect).toBeVisible();
         await expect(detect).toBeEnabled();
         await expect(quantize).toBeVisible();
-        // Quantize stays inert until detection has produced markers
-        // (`quantizeDisabled = !detected || markers.length === 0`).
+        // Quantize stays inert until the shown clip has stored transient-auto markers.
         await expect(quantize).toBeDisabled();
     });
 

@@ -5,13 +5,6 @@ import {
     createAutomergeStorage,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import {
-    clearHandlerRegistry,
-    registerHandlerMap,
-    undoHistoryStore,
-    undoStore,
-    undoTreeStore,
-} from '#/modules/Command/stores';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import {
@@ -22,6 +15,10 @@ import {
     fillUndoReplayPreparationPort,
 } from '../../__tests__/fillRegisteredPorts';
 import { createEmptyTree } from '../../models/UndoTree';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoStore } from '../../stores/undo-store-facade';
+import { undoStore as undoHistoryStore } from '../../stores/undoStore';
+import { undoTreeStore } from '../../stores/undoTree';
 import { registerInMemoryCommandBatchIdempotency } from '../../testing/registerInMemoryCommandBatchIdempotency';
 import { type ActionHistoryMetadata } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -984,14 +981,22 @@ describe('verified batch receipt', () => {
             serialized: batch.serialized,
         });
 
-        expect(result.status).toBe('committed-with-warning');
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [
+                {
+                    kind: 'observer',
+                    message: 'Macro recording failed: history observer unavailable',
+                },
+            ],
+        });
         expect(mutationCount).toBe(PROJECT_COMMIT_AND_JOURNAL_MUTATIONS);
         expectCommittedProjectDocument(projectDocument);
         expect(receiptFrom(result)).toMatchObject({
             outcome: 'committed-with-warning',
             atomicity: 'atomic',
-            warnings: ['history observer unavailable', JOURNALED_RECEIPT_HEADS_WARNING],
-            compensation: { available: false, commandIds: [] },
+            warnings: ['Macro recording failed: history observer unavailable', JOURNALED_RECEIPT_HEADS_WARNING],
+            compensation: { available: true, commandIds: [GAIN_COMMAND_ID, PAN_COMMAND_ID] },
             modelSummary: 'Committed 2 commands atomically; reporting completed with warnings.',
         });
     });
