@@ -4005,11 +4005,6 @@
             "count": 2
         }
     },
-    "src/modules/Arrangement/handlers/clip/handleTrimClipStart.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/Arrangement/handlers/clip/midiRowCoordinateReplay.ts": {
         "eslint/complexity": {
             "count": 3
