@@ -27,6 +27,7 @@ function captureGestureBaseline(session: RecordingSession, mode: string): void {
     );
     session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
     session.gestureExpectedPoints = lane ? structuredClone(lane.points) : undefined;
+    session.gestureExpectedBaselineIndices = lane ? lane.points.map((_, index) => index) : undefined;
     session.touchGesture = true;
 }
 

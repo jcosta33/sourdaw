@@ -63,6 +63,13 @@ export type RecordingSession = {
      * someone else edited it, so the gesture must not replace that tail.
      */
     gestureExpectedPoints?: AutomationPoint[];
+    /**
+     * Original pre-gesture baseline slot for each gesture-expected point, or
+     * `null` for a point the gesture added. Carried through every merge so a
+     * gesture sample that displaced a tied baseline point can restore that
+     * exact slot relative to concurrent peer inserts.
+     */
+    gestureExpectedBaselineIndices?: Array<number | null>;
 };
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);

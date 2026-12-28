@@ -278,6 +278,15 @@ describe('buildTouchReturnPoint', () => {
         expect(wouldDisturbSmoothNeighbour(recordedLane, candidate, 4)).toBe(false);
     });
 
+    it('declines a smooth return when a peer point follows its beat', () => {
+        const oldLane = [point(0, 0.2), point(4, 0.8, 'smooth')];
+        const candidate = buildTouchReturnPoint(oldLane, 4)!;
+        const recordedLane = [point(0, 0.2), point(4, 0.1), point(8, 0.5)];
+
+        expect(candidate.curve).toBe('smooth');
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(true);
+    });
+
     it('declines a return after an effective smooth point at the insertion beat', () => {
         const lane: AutomationPoint[] = [
             point(0, 0.2),

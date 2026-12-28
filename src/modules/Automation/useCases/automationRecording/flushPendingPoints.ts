@@ -5,6 +5,7 @@ import { automationStore } from '../../stores/automationStore';
 import { DEFAULT_BEAT_MERGE_EPSILON, batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling';
 import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
+import { mergeAutomationPointBatchWithOrigins } from '../automation/mergeAutomationPointBatchWithOrigins';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
 import { buildTouchReturnPoint } from './buildTouchReturnPoint';
@@ -106,59 +107,106 @@ function samePoints(left: readonly AutomationPoint[], right: readonly Automation
     );
 }
 
-function pointsByBeat(points: readonly AutomationPoint[]): Map<number, AutomationPoint[]> {
-    const grouped = new Map<number, AutomationPoint[]>();
-    for (const point of points) {
-        const atBeat = grouped.get(point.beat);
-        if (atBeat) {
-            atBeat.push(point);
-        } else {
-            grouped.set(point.beat, [point]);
-        }
-    }
-    return grouped;
-}
+type ExpectedGestureLane = {
+    points: AutomationPoint[];
+    origins: Array<number | null>;
+};
 
 function mergeGestureSamples(
     existing: readonly AutomationPoint[],
     thinned: readonly AutomationPoint[],
-    throughBeat?: number
+    throughBeat?: number,
+    protectedIndices?: ReadonlySet<number>
 ): AutomationPoint[] | null {
     if (throughBeat === undefined) {
-        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON);
+        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON, { protectedIndices });
     }
 
     const tailIndex = existing.findIndex((point) => point.beat > throughBeat);
     if (tailIndex === -1) {
-        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON);
+        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON, { protectedIndices });
     }
-    const mergedPrefix = mergeAutomationPointBatch(existing.slice(0, tailIndex), thinned, DEFAULT_BEAT_MERGE_EPSILON);
+    const mergedPrefix = mergeAutomationPointBatch(existing.slice(0, tailIndex), thinned, DEFAULT_BEAT_MERGE_EPSILON, {
+        protectedIndices,
+    });
     if (mergedPrefix === null) {
         return null;
     }
     return [...mergedPrefix, ...existing.slice(tailIndex)];
 }
 
+function mergeExpectedGestureSamples(
+    existing: readonly AutomationPoint[],
+    origins: readonly (number | null)[],
+    thinned: readonly AutomationPoint[],
+    throughBeat?: number
+): ExpectedGestureLane | null {
+    const merge = () =>
+        mergeAutomationPointBatchWithOrigins(existing, origins, thinned, {
+            mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON,
+        }) ?? {
+            points: [...existing],
+            origins: [...origins],
+        };
+    if (throughBeat === undefined) {
+        return merge();
+    }
+
+    const tailIndex = existing.findIndex((point) => point.beat > throughBeat);
+    if (tailIndex === -1) {
+        return merge();
+    }
+    const mergedPrefix = mergeAutomationPointBatchWithOrigins(
+        existing.slice(0, tailIndex),
+        origins.slice(0, tailIndex),
+        thinned,
+        { mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON }
+    );
+    if (mergedPrefix === null) {
+        return null;
+    }
+    return {
+        points: [...mergedPrefix.points, ...existing.slice(tailIndex)],
+        origins: [...mergedPrefix.origins, ...origins.slice(tailIndex)],
+    };
+}
+
 function expectedAfterGesture(
     session: RecordingSession,
     thinned: readonly AutomationPoint[],
     throughBeat?: number
-): AutomationPoint[] | undefined {
+): ExpectedGestureLane | undefined {
     const expected = session.gestureExpectedPoints;
-    if (expected === undefined) {
+    const origins = session.gestureExpectedBaselineIndices;
+    if (expected === undefined || origins === undefined || origins.length !== expected.length) {
         return undefined;
     }
-    return mergeGestureSamples(expected, thinned, throughBeat) ?? expected;
+    return (
+        mergeExpectedGestureSamples(expected, origins, thinned, throughBeat) ?? {
+            points: [...expected],
+            origins: [...origins],
+        }
+    );
 }
 
 function advanceGestureExpectation(session: RecordingSession, thinned: readonly AutomationPoint[]): void {
     if (session.touchGesture !== true) {
         return;
     }
-    session.gestureExpectedPoints = expectedAfterGesture(session, thinned);
+    const expected = expectedAfterGesture(session, thinned);
+    if (expected === undefined) {
+        return;
+    }
+    session.gestureExpectedPoints = expected.points;
+    session.gestureExpectedBaselineIndices = expected.origins;
 }
 
-function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBeat: number): void {
+function addThinnedPoints(
+    laneId: string,
+    thinned: AutomationPoint[],
+    throughBeat: number,
+    protectedIndices?: ReadonlySet<number>
+): void {
     const state = automationStore.value;
     if (!state) {
         return;
@@ -168,7 +216,7 @@ function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBea
             if (lane.id !== laneId) {
                 return lane;
             }
-            const merged = mergeGestureSamples(lane.points, thinned, throughBeat);
+            const merged = mergeGestureSamples(lane.points, thinned, throughBeat, protectedIndices);
             return merged === null ? lane : { ...lane, points: merged };
         }),
     });
@@ -206,198 +254,302 @@ function correlatesWithPeerEdit(peer: AutomationPoint, baseline: AutomationPoint
     return peer.id !== baseline.id && peer.beat === baseline.beat && samePointShape(peer, baseline);
 }
 
-function missingBaselineSlotForPeer(
+function expectedIndexByBaselineSlot(expected: ExpectedGestureLane): Map<number, number> {
+    const bySlot = new Map<number, number>();
+    for (const [expectedIndex, slot] of expected.origins.entries()) {
+        if (slot !== null) {
+            bySlot.set(slot, expectedIndex);
+        }
+    }
+    return bySlot;
+}
+
+function availablePeerSlots(
+    baseline: readonly AutomationPoint[],
+    expected: ExpectedGestureLane,
+    expectedBySlot: ReadonlyMap<number, number>,
+    matchedExpected: ReadonlySet<number>
+): Set<number> {
+    const available = new Set<number>();
+    for (const [slot, expectedIndex] of expectedBySlot) {
+        const baselinePoint = baseline[slot];
+        const expectedPoint = expected.points[expectedIndex];
+        if (baselinePoint === undefined || expectedPoint === undefined) {
+            continue;
+        }
+        if (!samePoint(expectedPoint, baselinePoint) || !matchedExpected.has(expectedIndex)) {
+            available.add(slot);
+        }
+    }
+    return available;
+}
+
+function findPeerBaselineSlot(
     peer: AutomationPoint,
-    missingBaselineSlots: readonly AutomationPoint[],
-    changed: ReadonlySet<AutomationPoint>
-): AutomationPoint | undefined {
-    const correlated = missingBaselineSlots.find(
-        (candidate) => !changed.has(candidate) && correlatesWithPeerEdit(peer, candidate)
-    );
-    if (correlated !== undefined || peer.id !== undefined) {
-        return correlated;
-    }
-    // An id-less same-beat value edit has no shape left to match; its beat and
-    // order are the only identity left.
-    return missingBaselineSlots.find(
-        (candidate) => !changed.has(candidate) && candidate.id === undefined && candidate.beat === peer.beat
-    );
-}
-
-function peerChangedBaselineSlots(
-    actual: readonly AutomationPoint[],
-    expected: readonly AutomationPoint[],
-    baseline: readonly AutomationPoint[]
-): Set<AutomationPoint> {
-    const { matchedActual } = matchActualToExpected(actual, expected);
-    const missingBaselineSlots = baseline.filter((slot) => !expected.some((candidate) => samePoint(slot, candidate)));
-    const changed = new Set<AutomationPoint>();
-    for (const [index, peer] of actual.entries()) {
-        if (matchedActual[index] === true) {
-            continue;
-        }
-        const slot = missingBaselineSlotForPeer(peer, missingBaselineSlots, changed);
-        if (slot !== undefined) {
-            changed.add(slot);
-        }
-    }
-    return changed;
-}
-
-function baselineWithoutPeerRemovals(
-    baselineAtBeat: readonly AutomationPoint[],
-    expectedAtBeat: readonly AutomationPoint[],
-    matchedExpected: ReadonlySet<number>,
-    changedBaselineSlots: ReadonlySet<AutomationPoint>
-): AutomationPoint[] {
-    const remaining = [...baselineAtBeat];
-    for (const [index, expectedPoint] of expectedAtBeat.entries()) {
-        if (matchedExpected.has(index)) {
-            continue;
-        }
-        const baselineIndex = remaining.findIndex((candidate) => samePoint(candidate, expectedPoint));
-        if (baselineIndex !== -1) {
-            remaining.splice(baselineIndex, 1);
-        }
-    }
-    return remaining.filter((point) => !changedBaselineSlots.has(point));
-}
-
-function expectedBaselineAnchor(
-    expectedPoint: AutomationPoint | undefined,
-    baselineAtBeat: readonly AutomationPoint[]
+    baseline: readonly AutomationPoint[],
+    availableSlots: ReadonlySet<number>,
+    usedSlots: ReadonlySet<number>
 ): number {
-    if (expectedPoint === undefined) {
-        return -1;
+    for (const slot of availableSlots) {
+        if (usedSlots.has(slot)) {
+            continue;
+        }
+        const candidate = baseline[slot];
+        if (candidate === undefined || candidate.beat !== peer.beat) {
+            continue;
+        }
+        if (correlatesWithPeerEdit(peer, candidate)) {
+            return slot;
+        }
+        if (peer.id === undefined && candidate.id === undefined) {
+            return slot;
+        }
     }
-    return baselineAtBeat.findIndex((candidate) => samePoint(candidate, expectedPoint));
+    for (const slot of availableSlots) {
+        if (usedSlots.has(slot)) {
+            continue;
+        }
+        const candidate = baseline[slot];
+        if (candidate !== undefined && correlatesWithPeerEdit(peer, candidate)) {
+            return slot;
+        }
+    }
+    return -1;
 }
 
-function peerBaselineAnchor(peer: AutomationPoint, baselineAtBeat: readonly AutomationPoint[]): number {
-    return baselineAtBeat.findIndex((candidate) => correlatesWithPeerEdit(peer, candidate));
-}
-
-type BeatReconciliationState = {
-    reconciled: AutomationPoint[];
-    emitted: Set<AutomationPoint>;
-    baselineAtBeat: readonly AutomationPoint[];
-    remaining: ReadonlySet<AutomationPoint>;
+type OldLaneDeletedSlotCheck = {
+    expected: ExpectedGestureLane;
+    expectedBySlot: ReadonlyMap<number, number>;
+    matchedExpected: ReadonlySet<number>;
+    peerEditedSlots: ReadonlySet<number>;
 };
 
-function appendBaselineSlotsBefore(state: BeatReconciliationState, beforeIndex: number): void {
-    for (const [index, point] of state.baselineAtBeat.entries()) {
-        if (index >= beforeIndex) {
-            return;
+function deletedBaselineSlots(baseline: readonly AutomationPoint[], check: OldLaneDeletedSlotCheck): Set<number> {
+    const deleted = new Set<number>();
+    for (const [slot, expectedIndex] of check.expectedBySlot) {
+        const baselinePoint = baseline[slot];
+        const expectedPoint = check.expected.points[expectedIndex];
+        if (baselinePoint === undefined || expectedPoint === undefined) {
+            continue;
         }
-        if (state.remaining.has(point) && !state.emitted.has(point)) {
-            state.reconciled.push(point);
-            state.emitted.add(point);
+        if (
+            samePoint(expectedPoint, baselinePoint) &&
+            !check.matchedExpected.has(expectedIndex) &&
+            !check.peerEditedSlots.has(slot)
+        ) {
+            deleted.add(slot);
         }
     }
+    return deleted;
 }
 
-function appendPeerPoint(peer: AutomationPoint, state: BeatReconciliationState): void {
-    const anchor = peerBaselineAnchor(peer, state.baselineAtBeat);
-    if (anchor >= 0) {
-        appendBaselineSlotsBefore(state, anchor);
-    }
-    state.reconciled.push(peer);
-}
+type OldLanePlan = {
+    baseline: readonly AutomationPoint[];
+    expected: ExpectedGestureLane;
+    actual: readonly AutomationPoint[];
+    matchedExpected: ReadonlySet<number>;
+    matchedActual: readonly boolean[];
+    matchedActualExpectedIndex: readonly number[];
+    expectedBySlot: ReadonlyMap<number, number>;
+    peerEditedSlots: ReadonlySet<number>;
+    peerSlotByActualIndex: ReadonlyMap<number, number>;
+    deletedSlots: ReadonlySet<number>;
+};
 
-function appendMatchedPoint(
-    expectedIndex: number,
-    expectedAtBeat: readonly AutomationPoint[],
-    state: BeatReconciliationState
-): void {
-    const expectedPoint = expectedIndex >= 0 ? expectedAtBeat[expectedIndex] : undefined;
-    const anchor = expectedBaselineAnchor(expectedPoint, state.baselineAtBeat);
-    if (anchor < 0) {
-        return;
+function planOldLaneReconciliation(
+    baseline: readonly AutomationPoint[],
+    expected: ExpectedGestureLane,
+    actual: readonly AutomationPoint[]
+): OldLanePlan {
+    const matches = matchActualToExpected(actual, expected.points);
+    const expectedBySlot = expectedIndexByBaselineSlot(expected);
+    const availableSlots = availablePeerSlots(baseline, expected, expectedBySlot, matches.matchedExpected);
+    const usedSlots = new Set<number>();
+    const peerEditedSlots = new Set<number>();
+    const peerSlotByActualIndex = new Map<number, number>();
+    for (const [actualIndex, peer] of actual.entries()) {
+        if (matches.matchedActual[actualIndex] === true) {
+            continue;
+        }
+        const slot = findPeerBaselineSlot(peer, baseline, availableSlots, usedSlots);
+        if (slot < 0) {
+            continue;
+        }
+        usedSlots.add(slot);
+        peerEditedSlots.add(slot);
+        peerSlotByActualIndex.set(actualIndex, slot);
     }
-    const baselinePoint = state.baselineAtBeat[anchor];
-    if (baselinePoint === undefined || !state.remaining.has(baselinePoint) || state.emitted.has(baselinePoint)) {
-        return;
-    }
-    appendBaselineSlotsBefore(state, anchor);
-    state.reconciled.push(baselinePoint);
-    state.emitted.add(baselinePoint);
-}
-
-function reconcilePointsAtBeat(
-    actualAtBeat: readonly AutomationPoint[],
-    expectedAtBeat: readonly AutomationPoint[],
-    baselineAtBeat: readonly AutomationPoint[],
-    changedBaselineSlots: ReadonlySet<AutomationPoint>
-): AutomationPoint[] {
-    const { matchedExpected, matchedActual, matchedExpectedIndex } = matchActualToExpected(
-        actualAtBeat,
-        expectedAtBeat
-    );
-    const baselineRemaining = baselineWithoutPeerRemovals(
-        baselineAtBeat,
-        expectedAtBeat,
-        matchedExpected,
-        changedBaselineSlots
-    );
-    if (samePoints(actualAtBeat, expectedAtBeat)) {
-        return [...baselineRemaining];
-    }
-
-    // Walk the actual beat order, replacing matched gesture points with their
-    // baseline slots, inserting missing baseline slots at their baseline
-    // anchors, and keeping peer points where the peer put them.
-    const state: BeatReconciliationState = {
-        reconciled: [],
-        emitted: new Set<AutomationPoint>(),
-        baselineAtBeat,
-        remaining: new Set(baselineRemaining),
+    return {
+        baseline,
+        expected,
+        actual,
+        matchedExpected: matches.matchedExpected,
+        matchedActual: matches.matchedActual,
+        matchedActualExpectedIndex: matches.matchedExpectedIndex,
+        expectedBySlot,
+        peerEditedSlots,
+        peerSlotByActualIndex,
+        deletedSlots: deletedBaselineSlots(baseline, {
+            expected,
+            expectedBySlot,
+            matchedExpected: matches.matchedExpected,
+            peerEditedSlots,
+        }),
     };
-    for (const [index, actualPoint] of actualAtBeat.entries()) {
-        if (matchedActual[index] === true) {
-            appendMatchedPoint(matchedExpectedIndex[index] ?? -1, expectedAtBeat, state);
-        } else {
-            appendPeerPoint(actualPoint, state);
-        }
-    }
-    appendBaselineSlotsBefore(state, baselineAtBeat.length);
-    return state.reconciled;
 }
 
-function reconcileGestureTail(
+function protectedPeerActualIndices(plan: OldLanePlan): Set<number> {
+    const protectedIndices = new Set<number>();
+    for (const [actualIndex, peer] of plan.actual.entries()) {
+        if (plan.matchedActual[actualIndex] === true) {
+            continue;
+        }
+        const slot = plan.peerSlotByActualIndex.get(actualIndex);
+        if (slot === undefined) {
+            protectedIndices.add(actualIndex);
+            continue;
+        }
+        const baselinePoint = plan.baseline[slot];
+        if (baselinePoint === undefined || baselinePoint.beat !== peer.beat) {
+            protectedIndices.add(actualIndex);
+        }
+    }
+    return protectedIndices;
+}
+
+type OldLaneEvent = {
+    point: AutomationPoint;
+    anchor: number;
+};
+
+function actualOldLaneEvents(plan: OldLanePlan): OldLaneEvent[] {
+    const events: OldLaneEvent[] = [];
+    for (const [actualIndex, point] of plan.actual.entries()) {
+        if (plan.matchedActual[actualIndex] !== true) {
+            events.push({ point, anchor: actualIndex });
+            continue;
+        }
+        const expectedIndex = plan.matchedActualExpectedIndex[actualIndex] ?? -1;
+        const slot = expectedIndex >= 0 ? plan.expected.origins[expectedIndex] : null;
+        if (slot === null || slot === undefined || plan.peerEditedSlots.has(slot)) {
+            continue;
+        }
+        const baselinePoint = plan.baseline[slot];
+        if (baselinePoint !== undefined) {
+            events.push({ point: baselinePoint, anchor: actualIndex });
+        }
+    }
+    return events;
+}
+
+function matchedExpectedToActual(plan: OldLanePlan): Map<number, number> {
+    const byExpected = new Map<number, number>();
+    for (const [actualIndex, expectedIndex] of plan.matchedActualExpectedIndex.entries()) {
+        if (plan.matchedActual[actualIndex] === true && expectedIndex >= 0) {
+            byExpected.set(expectedIndex, actualIndex);
+        }
+    }
+    return byExpected;
+}
+
+function unmatchedExpectedAnchor(
+    expectedIndex: number,
+    expectedLength: number,
+    matchedActualByExpected: ReadonlyMap<number, number>,
+    actualLength: number
+): number {
+    for (let next = expectedIndex + 1; next < expectedLength; next += 1) {
+        const actualIndex = matchedActualByExpected.get(next);
+        if (actualIndex !== undefined) {
+            return actualIndex - 0.5;
+        }
+    }
+    for (let previous = expectedIndex - 1; previous >= 0; previous -= 1) {
+        const actualIndex = matchedActualByExpected.get(previous);
+        if (actualIndex !== undefined) {
+            return actualIndex + 0.5;
+        }
+    }
+    return actualLength + 0.5;
+}
+
+function unmatchedExpectedEvents(plan: OldLanePlan): OldLaneEvent[] {
+    const matchedActualByExpected = matchedExpectedToActual(plan);
+    const events: OldLaneEvent[] = [];
+    for (let expectedIndex = 0; expectedIndex < plan.expected.points.length; expectedIndex += 1) {
+        const slot = plan.expected.origins[expectedIndex];
+        if (
+            slot === null ||
+            slot === undefined ||
+            plan.matchedExpected.has(expectedIndex) ||
+            plan.peerEditedSlots.has(slot) ||
+            plan.deletedSlots.has(slot)
+        ) {
+            continue;
+        }
+        const baselinePoint = plan.baseline[slot];
+        if (baselinePoint === undefined) {
+            continue;
+        }
+        events.push({
+            point: baselinePoint,
+            anchor: unmatchedExpectedAnchor(
+                expectedIndex,
+                plan.expected.points.length,
+                matchedActualByExpected,
+                plan.actual.length
+            ),
+        });
+    }
+    return events;
+}
+
+function peerReconciledOldLane(plan: OldLanePlan): AutomationPoint[] {
+    const events = [...actualOldLaneEvents(plan), ...unmatchedExpectedEvents(plan)];
+    events.sort((left, right) => {
+        const beatOrder = left.point.beat - right.point.beat;
+        return beatOrder !== 0 ? beatOrder : left.anchor - right.anchor;
+    });
+    return events.map((event) => event.point);
+}
+
+type ReleasedGesturePlan = {
+    oldLane: AutomationPoint[];
+    protectedIndices: ReadonlySet<number>;
+};
+
+function planReleasedGesture(
+    laneId: string,
     session: RecordingSession,
-    lane: AutomationLane,
     thinned: readonly AutomationPoint[],
     returnBeat: number
-): void {
+): ReleasedGesturePlan | undefined {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    if (lane === undefined) {
+        return undefined;
+    }
     const expected = expectedAfterGesture(session, thinned, returnBeat);
     const baseline = session.gestureBaseline;
     if (expected === undefined || baseline === undefined) {
-        return;
+        return undefined;
     }
 
-    const actualTail = lane.points.filter((point) => point.beat > returnBeat);
-    const expectedTail = expected.filter((point) => point.beat > returnBeat);
-    const baselineTail = baseline.filter((point) => point.beat > returnBeat);
-    const actualByBeat = pointsByBeat(actualTail);
-    const expectedByBeat = pointsByBeat(expectedTail);
-    const baselineByBeat = pointsByBeat(baselineTail);
-    const changedBaselineSlots = peerChangedBaselineSlots(lane.points, expected, baseline);
-    const tailBeats = new Set([...actualByBeat.keys(), ...expectedByBeat.keys(), ...baselineByBeat.keys()]);
+    const plan = planOldLaneReconciliation(baseline, expected, lane.points);
+    return {
+        oldLane: peerReconciledOldLane(plan),
+        protectedIndices: protectedPeerActualIndices(plan),
+    };
+}
 
-    const reconciledTail: AutomationPoint[] = [];
-    for (const beat of [...tailBeats].sort((left, right) => left - right)) {
-        const actualAtBeat = actualByBeat.get(beat) ?? [];
-        const expectedAtBeat = expectedByBeat.get(beat) ?? [];
-        reconciledTail.push(
-            ...reconcilePointsAtBeat(actualAtBeat, expectedAtBeat, baselineByBeat.get(beat) ?? [], changedBaselineSlots)
-        );
-    }
-    if (samePoints(actualTail, reconciledTail)) {
-        return;
-    }
-
+function restoreReleasedTail(laneId: string, returnBeat: number, oldLane: readonly AutomationPoint[]): void {
     const state = automationStore.value;
-    if (!state) {
+    const lane = state?.lanes.find((candidate) => candidate.id === laneId);
+    if (state === undefined || lane === undefined) {
+        return;
+    }
+    const actualTail = lane.points.filter((point) => point.beat > returnBeat);
+    const reconciledTail = oldLane.filter((point) => point.beat > returnBeat);
+    if (samePoints(actualTail, reconciledTail)) {
         return;
     }
     automationStore.set({
@@ -413,7 +565,12 @@ function reconcileGestureTail(
     });
 }
 
-function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
+function addTouchReturnPoint(
+    laneId: string,
+    session: RecordingSession,
+    thinned: readonly AutomationPoint[],
+    oldLane: readonly AutomationPoint[] | undefined
+): void {
     if (session.touchGesture !== true) {
         return;
     }
@@ -426,12 +583,13 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
         return;
     }
 
-    // The token returned by this gesture's earlier laps is replaced by the
-    // baseline tail only where the lane still matches what the gesture alone
-    // produced. A difference at a beat is someone else's newer edit and is kept.
-    reconcileGestureTail(session, lane, thinned, lastThinned.beat);
+    // The peer-reconciled pre-gesture lane was built before this release's
+    // samples merged: peer edits/moves stay in their actual positions,
+    // gesture-only points are removed, and displaced baseline slots return at
+    // their original slot order. It already restored the tail and now anchors
+    // the return point and guards.
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
-    const baseline = session.gestureBaseline ?? lane.points;
+    const baseline = oldLane ?? session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
     if (returnPoint !== null && canPlaceReturnPoint(reconciledLane, baseline, returnPoint)) {
         // Zero merge epsilon: the return point is the hard step back to the old
@@ -468,17 +626,23 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
     // curve again rather than let the last captured point's linear shape
     // redraw the untouched segment to the next old point.
     const lastThinned = thinned[thinned.length - 1];
+    let released: ReleasedGesturePlan | undefined;
     if (returnToCurve && session.touchGesture === true && lastThinned !== undefined) {
+        released = planReleasedGesture(laneId, session, thinned, lastThinned.beat);
         // A release must not let the final sample claim a point after the
         // release beat, where the lane already belongs to the old curve again.
-        addThinnedPoints(laneId, thinned, lastThinned.beat);
+        addThinnedPoints(laneId, thinned, lastThinned.beat, released?.protectedIndices);
+        if (released !== undefined) {
+            restoreReleasedTail(laneId, lastThinned.beat, released.oldLane);
+        }
     } else {
         batchAddAutomationPoints(laneId, thinned);
     }
     if (returnToCurve) {
-        addTouchReturnPoint(laneId, session, thinned);
+        addTouchReturnPoint(laneId, session, thinned, released?.oldLane);
         session.gestureBaseline = undefined;
         session.gestureExpectedPoints = undefined;
+        session.gestureExpectedBaselineIndices = undefined;
         session.touchGesture = undefined;
     } else {
         advanceGestureExpectation(session, thinned);

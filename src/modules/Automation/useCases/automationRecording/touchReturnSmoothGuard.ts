@@ -51,6 +51,13 @@ function wouldShadowSmoothAtInsertionBeat(
     return lastBefore.curve === 'smooth' && following !== undefined && following.beat > lastBefore.beat;
 }
 
+function wouldReturnOwnSmoothSegmentReadPeer(
+    lanePoints: readonly AutomationPoint[],
+    returnPoint: AutomationPoint
+): boolean {
+    return returnPoint.curve === 'smooth' && lanePoints.some((point) => point.beat > returnPoint.beat);
+}
+
 /**
  * Whether inserting this return into the actual post-gesture lane would change
  * a live smooth segment's neighbour value. Smooth reads both neighbours, so:
@@ -71,6 +78,9 @@ export function wouldDisturbSmoothNeighbour(
     returnPoint: AutomationPoint,
     terminalBaselineSmoothBeat?: number
 ): boolean {
+    if (wouldReturnOwnSmoothSegmentReadPeer(lanePoints, returnPoint)) {
+        return true;
+    }
     const index = lanePoints.findLastIndex((point) => point.beat <= returnPoint.beat);
     if (index < 0) {
         return false;

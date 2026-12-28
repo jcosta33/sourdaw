@@ -162,6 +162,37 @@ describe('releaseTouchAutomation', () => {
         }
     );
 
+    it('resets gesture provenance when the whole buffer is discarded', () => {
+        const authority = captureTouchAutomationRecordingAuthority('t1', 'gain');
+        const point = { beat: 4, value: 0.5, curve: 'linear' as const, tension: 0 };
+        pendingPoints.set('t1::gain', [point]);
+        pendingOwners.set('t1::gain', [authority.owner]);
+        activeRecording.set('t1::gain', {
+            parameterId: 'gain',
+            trackId: 't1',
+            startBeat: 0,
+            lastValue: 0.5,
+            recordingOwner: authority.owner,
+            touchGesture: true,
+            gestureBaseline: [point],
+            gestureExpectedPoints: [point],
+            gestureExpectedBaselineIndices: [0],
+        });
+        touchActive.add('t1::gain');
+
+        authority.discard();
+
+        const session = activeRecording.get('t1::gain');
+        expect(session?.lastValue).toBeNull();
+        expect(session?.recordingOwner).toBeUndefined();
+        expect(session?.touchGesture).toBeUndefined();
+        expect(session?.gestureBaseline).toBeUndefined();
+        expect(session?.gestureExpectedPoints).toBeUndefined();
+        expect(session?.gestureExpectedBaselineIndices).toBeUndefined();
+        expect(pendingPoints.get('t1::gain')).toEqual([]);
+        expect(touchActive.has('t1::gain')).toBe(false);
+    });
+
     // Mixed producer buffer: every admitted producer supersedes the release
     // authority, but a discard must destroy only the discarding producer's own
     // samples. An ownerless predecessor recorded before the authority's
