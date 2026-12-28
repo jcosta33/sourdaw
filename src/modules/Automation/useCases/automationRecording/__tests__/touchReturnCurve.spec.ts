@@ -497,7 +497,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(atEight).toHaveLength(2);
         expect(atEight[0]).toMatchObject({ id: 'base-a', value: 0.95, curve: 'linear' });
         expect(atEight[1]).toMatchObject({ id: 'base-b', value: 0.9, curve: 'smooth' });
-        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget!, 10);
     });
 
     it('keeps an id-only peer edit to the displaced tied baseline slot', () => {
@@ -704,7 +704,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             { id: undefined, value: 0.7 },
             { id: 'base-b', value: 0.9 },
         ]);
-        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget!, 10);
     });
 
     it('restores a displaced tied slot ahead of a peer point inserted before its successor', () => {
