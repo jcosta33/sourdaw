@@ -781,6 +781,11 @@ impl Vst3HostState {
     /// Ask for the parameter list to be re-enumerated, and wake the observer
     /// that does it. Control path, or the controller's UI thread.
     pub fn request_parameters_rescan(&self) {
+        let _roster_turn = self.parameter_events.begin_vst3_roster_notification();
+        self.notify_parameters_rescan();
+    }
+
+    fn notify_parameters_rescan(&self) {
         self.parameters_rescan.store(true, Ordering::Release);
         if let Some(notify) = self.request_notifier.get() {
             notify(PluginHostRequest::ParametersRescan);
@@ -979,6 +984,16 @@ impl Vst3HostState {
     /// a COM object: which flags this host acts on is a hosting decision, not a
     /// property of the vtable.
     pub fn record_restart(&self, flags: int32) {
+        let _roster_turn = if flags
+            & (RestartFlags_::kParamValuesChanged
+                | RE_READ_RESTART_FLAGS
+                | RestartFlags_::kReloadComponent)
+            != 0
+        {
+            self.parameter_events.begin_vst3_roster_notification()
+        } else {
+            None
+        };
         if flags & RestartFlags_::kLatencyChanged != 0 {
             self.latency_dirty.store(true, Ordering::Release);
         }
@@ -1019,7 +1034,7 @@ impl Vst3HostState {
             }
         }
         if flags & (RestartFlags_::kParamValuesChanged | RestartFlags_::kParamTitlesChanged) != 0 {
-            self.request_parameters_rescan();
+            self.notify_parameters_rescan();
         }
         // A re-read is carried by the component restart because that runs on
         // the UI thread, which VST3 binds the controller to; the parameter
@@ -1667,6 +1682,87 @@ mod tests {
 
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
+
+    #[test]
+    fn vst3_roster_revision_survives_consumed_flags_without_double_counting() {
+        let state = Vst3HostState::default();
+        let queue = state.parameter_event_queue();
+        let original = queue.vst3_roster_revision();
+        assert_eq!(original, Some(0));
+        state.record_restart(RestartFlags_::kLatencyChanged);
+        assert_eq!(queue.vst3_roster_revision(), original);
+        assert!(state.take_latency_dirty());
+        let flags = RestartFlags_::kParamValuesChanged
+            | RestartFlags_::kParamTitlesChanged
+            | RestartFlags_::kMidiCCAssignmentChanged
+            | RestartFlags_::kReloadComponent;
+        state.record_restart(flags);
+        assert_eq!(queue.vst3_roster_revision(), Some(1));
+        assert!(state.take_parameter_values_dirty());
+        assert!(state.take_parameter_titles_dirty());
+        assert!(state.take_pending_re_read());
+        assert!(state.take_parameters_rescan());
+        assert_ne!(queue.vst3_roster_revision(), original);
+        state.request_parameters_rescan();
+        assert_eq!(queue.vst3_roster_revision(), Some(2));
+        assert!(state.take_parameters_rescan());
+        assert_eq!(
+            PluginParameterEventQueue::default().vst3_roster_revision(),
+            None
+        );
+    }
+
+    #[test]
+    fn vst3_roster_revision_withholds_a_nonterminal_notification_until_settled() {
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        assert_eq!(queue.vst3_roster_revision(), Some(0));
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        queue.interpose_vst3_roster_notification(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            worker_state.record_restart(RestartFlags_::kParamValuesChanged)
+        });
+        entered_rx.recv().unwrap();
+        assert_eq!(queue.vst3_roster_revision(), None);
+        assert!(!state.take_parameter_values_dirty());
+        state.request_parameters_rescan();
+        assert!(state.take_parameters_rescan());
+        assert_eq!(queue.vst3_roster_revision(), None);
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(state.take_parameter_values_dirty());
+        assert_eq!(queue.vst3_roster_revision(), Some(2));
+    }
+
+    #[test]
+    fn vst3_roster_revision_rejects_terminal_notification_before_flags_publish() {
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        queue.interpose_vst3_roster_terminal(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        });
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            worker_state.record_restart(RestartFlags_::kParamValuesChanged)
+        });
+        entered_rx.recv().unwrap();
+        assert_eq!(queue.vst3_roster_revision(), None);
+        assert!(!state.take_parameter_values_dirty());
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(state.take_parameter_values_dirty());
+        assert_eq!(queue.vst3_roster_revision(), None);
+    }
 
     #[test]
     fn controller_report_cut_rejects_a_held_terminal_store() {

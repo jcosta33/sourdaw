@@ -153,9 +153,47 @@ struct Vst3EventClock {
     pending_refused_ordinal: AtomicUsize,
     pending_unknown_refusal: AtomicBool,
     exhausted: AtomicBool,
+    roster_revision: AtomicUsize,
+    roster_settled: AtomicUsize,
+    roster_exhausted: AtomicBool,
+    #[cfg(test)]
+    roster_interposition: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Vst3EventClock {
+    fn begin_roster_notification(&self) -> Option<Vst3RosterTurn<'_>> {
+        if self.roster_revision.load(Ordering::SeqCst) >= VST3_ORDINAL_LIMIT {
+            self.roster_exhausted.store(true, Ordering::SeqCst);
+            return None;
+        }
+        let previous = self.roster_revision.fetch_add(1, Ordering::SeqCst);
+        #[cfg(test)]
+        {
+            let hook = self.roster_interposition.lock().unwrap().take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        if previous >= VST3_ORDINAL_LIMIT - 1 {
+            self.roster_exhausted.store(true, Ordering::SeqCst);
+        }
+        Some(Vst3RosterTurn(self))
+    }
+
+    fn roster_revision(&self) -> Option<usize> {
+        let settled_before = self.roster_settled.load(Ordering::SeqCst);
+        let revision = self.roster_revision.load(Ordering::SeqCst);
+        let settled_after = self.roster_settled.load(Ordering::SeqCst);
+        if revision >= VST3_ORDINAL_LIMIT
+            || self.roster_exhausted.load(Ordering::SeqCst)
+            || settled_before != revision
+            || settled_after != revision
+        {
+            return None;
+        }
+        Some(revision)
+    }
+
     fn issue(&self, event: PluginParameterEvent, origin: Vst3EventOrigin) -> QueuedParameterEvent {
         if self.issued.load(Ordering::SeqCst) >= VST3_ORDINAL_LIMIT {
             self.exhausted.store(true, Ordering::SeqCst);
@@ -205,6 +243,14 @@ impl Vst3EventClock {
         if self.settled.fetch_add(1, Ordering::SeqCst) == usize::MAX {
             self.exhausted.store(true, Ordering::SeqCst);
         }
+    }
+}
+
+pub(crate) struct Vst3RosterTurn<'a>(&'a Vst3EventClock);
+
+impl Drop for Vst3RosterTurn<'_> {
+    fn drop(&mut self) {
+        self.0.roster_settled.fetch_add(1, Ordering::SeqCst);
     }
 }
 
@@ -328,6 +374,38 @@ impl PluginParameterEventQueue {
                 vst3_clock: None,
             },
         )
+    }
+
+    /// Revision of notifications that invalidate a VST3 parameter roster or values.
+    pub fn vst3_roster_revision(&self) -> Option<usize> {
+        self.vst3_clock.as_ref()?.roster_revision()
+    }
+
+    pub(crate) fn begin_vst3_roster_notification(&self) -> Option<Vst3RosterTurn<'_>> {
+        self.vst3_clock.as_ref()?.begin_roster_notification()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interpose_vst3_roster_terminal(&self, hook: impl FnOnce() + Send + 'static) {
+        let clock = self.vst3_clock.as_ref().unwrap();
+        clock
+            .roster_revision
+            .store(VST3_ORDINAL_LIMIT - 1, Ordering::SeqCst);
+        clock
+            .roster_settled
+            .store(VST3_ORDINAL_LIMIT - 1, Ordering::SeqCst);
+        *clock.roster_interposition.lock().unwrap() = Some(Box::new(hook));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interpose_vst3_roster_notification(&self, hook: impl FnOnce() + Send + 'static) {
+        *self
+            .vst3_clock
+            .as_ref()
+            .unwrap()
+            .roster_interposition
+            .lock()
+            .unwrap() = Some(Box::new(hook));
     }
 
     pub(crate) fn vst3_with_processor_producer() -> (Self, ProcessorReportProducer) {
