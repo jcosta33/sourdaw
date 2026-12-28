@@ -78,7 +78,7 @@ type ExecuteNativeSubgraphInput = Readonly<{
     transport: NativeGraphTransport;
     nativeTracks: readonly Track[];
     graphCommands: SubgraphGraphCommands;
-    nativeDevices: ReadonlyMap<string, AudioGraphDevice>;
+    nativeDevices: Map<string, AudioGraphDevice>;
     scheduling: ReturnType<typeof captureOfflineSchedulingInput>;
     contributors: SubgraphContributors;
     frameCount: number;
@@ -122,7 +122,7 @@ function readSubgraphHostedRuntime(input: RenderNativeSubgraphOfflineInput) {
     return readNativeOfflineHostedRuntime(input.capturedInput.loadedExternalInstanceIds);
 }
 
-function readSubgraphLoadedInstanceIds(input: RenderNativeSubgraphOfflineInput): ReadonlySet<string> {
+function readSubgraphLoadedInstanceIds(input: RenderNativeSubgraphOfflineInput): Set<string> {
     if (input.capturedInput === null) {
         return new Set<string>();
     }
@@ -211,7 +211,7 @@ function projectSubgraphDevice(device: Track['devices'][number], projectOnly: bo
 function projectSubgraphNativeDevices(
     nativeTracks: readonly Track[],
     projectOnly: boolean
-): ReadonlyMap<string, AudioGraphDevice> {
+): Map<string, AudioGraphDevice> {
     return new Map(
         nativeTracks.flatMap((track) =>
             track.devices.map((device) => [device.id, projectSubgraphDevice(device, projectOnly)] as const)

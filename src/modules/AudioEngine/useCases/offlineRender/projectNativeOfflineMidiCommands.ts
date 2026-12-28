@@ -37,7 +37,7 @@ function projectTargetCommand({
     compensationDelaySeconds,
     probabilitySeed,
 }: TargetNotesInput): AudioGraphScheduleMidiCommand {
-    let notes: AudioGraphScheduledMidiEvent[] = events.map((event) => ({ ...event }));
+    let notes: AudioGraphScheduledMidiEvent[] = [...events];
     if (regionEndSeconds !== undefined) {
         const bounded = events.map((event) => ({ ...event, time: Math.min(event.time, regionEndSeconds) }));
         const lifts = listHeldPedalLifts(

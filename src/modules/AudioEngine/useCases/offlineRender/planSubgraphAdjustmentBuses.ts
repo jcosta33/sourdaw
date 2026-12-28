@@ -60,8 +60,14 @@ function warnMovingDspSkipped(input: PlanSubgraphAdjustmentBusesInput, state: { 
  */
 export function planSubgraphAdjustmentBuses(input: PlanSubgraphAdjustmentBusesInput) {
     const compositionsByTrackId: CompositionByTrackId = buildCompositionsByTrackId(input);
-    const trackReceivesAdjustmentLayers = (trackId: string): boolean =>
-        trackReceivesSubgraphAdjustmentLayers(trackId, input.targetTrackId, input.targetMixer, input.includeAutomation);
+    function trackReceivesAdjustmentLayers(trackId: string): boolean {
+        return trackReceivesSubgraphAdjustmentLayers(
+            trackId,
+            input.targetTrackId,
+            input.targetMixer,
+            input.includeAutomation
+        );
+    }
     const adjustmentBusesByTrackId = new Map<string, OfflineAdjustmentBus[]>();
     const warnState = { warned: false };
     for (const track of input.renderTracks) {
