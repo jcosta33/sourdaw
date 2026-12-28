@@ -268,9 +268,9 @@
                 "server/package.json",
                 "server/package-lock.json",
                 "pnpm-lock.yaml",
-                "patches/@automerge__automerge@3.5.0.patch",
+                "patches/@automerge__automerge@3.6.0.patch",
                 "patches/node-gyp@12.4.0.patch",
-                "patches/vite@8.3.8.patch",
+                "patches/vite@8.4.6.patch",
                 "https://raw.githubusercontent.com/mlc-ai/xgrammar/ace2321a29471130f3f64fb1882741a5547c6f36/NOTICE",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/COPYING",
                 "https://raw.githubusercontent.com/msgpack/msgpack-c/8c602e8579c7e7d65d6f9c6703c9699db3fb0488/NOTICE",
@@ -420,7 +420,7 @@
             ],
             "digests": [
                 "sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a",
-                "sha256:961f3867d55220a34e06d513162d6249e003823eb5c703063aa590cf96909742:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
+                "sha256:2bc42f7f66f12791512849662878ad86e5b4da78d9a8b4d3368a5a078a971212:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records",
@@ -630,7 +630,7 @@
                 "The binary-mlc-llm-libs merge contains the admitted WASM bytes; merged PR168 names exact MLC-LLM and TVM sources. TVM pins TIRx198a04573ea44e060c1087c8223cf082c64a6c03, which pins FFI6628c464e3b824d09c9cf65ac0c6c24f973f6d56. Their exact notices, root licenses and referenced legal files are shipped byte-for-byte; the public FFI attribution namespace does not mirror the nested upstream gitlink.",
                 "Each MLC conversion card attributes its conversion to a Qwen model family; immutable Qwen3 1.7B, 4B, and 8B candidates publish byte-identical Apache-2.0 licenses and support the accepted admission decision.",
                 "The exact conversion cards do not map to base-checkpoint revisions, and PR168 does not record exact emsdk, resolved configuration, or build-log inputs. MLC supports a TVM_SOURCE_DIR override; its default TVM gitlink is not the publisher-named checkout. Binary byte identity, named MLC-LLM/TVM sources and nested TIRx/FFI source pins are proven; exact Qwen source/license chain, hermetic reproduction, and complete build-input provenance are not.",
-                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.88 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
+                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.89 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
                 "The Llama 3.1 70B Instruct conversion card attributes it to meta-llama/Meta-Llama-3.1-70B-Instruct without mapping an exact checkpoint revision; the agreement and Acceptable Use Policy shipped are byte-identical to meta-llama/llama-models 1f0feb795a4130697ced243fb53051670d591653 models/llama3_1, whose clauses match Meta's published licence page. Admission is recorded in ADR 0060."
             ],
             "obligations": [

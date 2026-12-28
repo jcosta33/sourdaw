@@ -436,6 +436,34 @@ describe('bounded Detect response admission', () => {
         }
     });
 
+    it('refuses a sequence chunk that repeats an existing dependency hash', async () => {
+        const { source, left, request } = ancestorFrontierFixture();
+        try {
+            const result = await requestNativeChanges(request);
+            const [first, ...remaining] = result.changes;
+            if (!first) {
+                throw new Error('Expected a first sequence change');
+            }
+            const decoded = native.decodeChange(first);
+            const repeated = decoded.deps[0];
+            if (!repeated) {
+                throw new Error('Expected at least one dependency hash');
+            }
+            const { hash: _hash, ...template } = decoded;
+            const forged = Uint8Array.from(native.encodeChange({ ...template, deps: [...decoded.deps, repeated] }));
+            expect(decoded.deps.length).toBeGreaterThan(0);
+            expect(native.decodeChange(forged).deps).toHaveLength(decoded.deps.length + 1);
+            await expectRefused(
+                source,
+                { ...result, changes: [forged, ...remaining] },
+                'Native sequence changed captured authority'
+            );
+        } finally {
+            native.free(left);
+            native.free(source);
+        }
+    });
+
     it('keeps a zero-operation reply on the captured heads', async () => {
         const { source, request, base } = fixture();
         try {
