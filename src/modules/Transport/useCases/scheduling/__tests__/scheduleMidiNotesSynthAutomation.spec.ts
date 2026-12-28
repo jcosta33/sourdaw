@@ -40,6 +40,7 @@ import { forgetHeldSynthVoices } from '../forgetHeldSynthVoices';
 import { heldSynthVoicesByTrack, monitoredSynthVoices, registerMonitoredSynthVoice } from '../heldSynthVoiceState';
 import { prepareLiveSynthOnset } from '../prepareLiveSynthOnset';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
+import { startMonitoredSynthVoice } from '../startMonitoredSynthVoice';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
 
@@ -382,6 +383,88 @@ afterEach(() => {
 });
 
 describe('monitored synth voice registry', () => {
+    it('starts a real follower only for an eligible receiver and retires it independently', () => {
+        modulationStore.set({ modulators: [] });
+        const params = getSynthParamsFromDevices(trackStore.value!.tracks[0]!.devices);
+        const noteInput = {
+            ctx: graph.ctx,
+            destination: graph.strip.gainNode,
+            pitch: 69,
+            startTime: 0.5,
+            duration: 4,
+            velocity: 127,
+            params,
+        };
+        setLanes();
+        expect(startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)).toBeNull();
+        setLanes(lane({ enabled: false }));
+        expect(startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)).toBeNull();
+        setLanes(lane());
+        expect(startMonitoredSynthVoice('track-1', 'missing', 1, noteInput)).toBeNull();
+        expect(graph.oscillators).toHaveLength(0);
+        const first = startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)!;
+        const sibling = startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)!;
+        expect(scheduleAutomatedNote).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(scheduleAutomatedNote).mock.calls[0]![0]).toMatchObject({ startTime: 0.5, params });
+        expect(graph.filters[0]!.frequency.events[0]).toMatchObject({ time: 0.5, value: 1000 });
+        expect(params.filterCutoff).toBe(3000);
+        const track = trackStore.value!.tracks[0]!;
+        const window = createSynthAutomationWindow({
+            voice: builtinSynthVoice.read('test'),
+            tracks: [track],
+            lanes: automationStore.value!.lanes,
+            fromBeat: 1,
+            toBeat: 2,
+            eventSchedulingAnchor: 0,
+            sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+            beatAtFrameOnTrack: () => (frame) => frame / 48000,
+        });
+        try {
+            window.advanceHeldVoices(() => true);
+            first.retire(0.6);
+            const firstCount = graph.filters[0]!.frequency.events.length;
+            const siblingCount = graph.filters[1]!.frequency.events.length;
+            const nextWindow = createSynthAutomationWindow({
+                voice: builtinSynthVoice.read('test'),
+                tracks: [track],
+                lanes: automationStore.value!.lanes,
+                fromBeat: 2,
+                toBeat: 3,
+                eventSchedulingAnchor: 0,
+                sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+                beatAtFrameOnTrack: () => (frame) => frame / 48000,
+            });
+            nextWindow.advanceHeldVoices(() => true);
+            expect(graph.filters[0]!.frequency.events).toHaveLength(firstCount);
+            expect(graph.filters[1]!.frequency.events.length).toBeGreaterThan(siblingCount);
+        } finally {
+            first.retire(0.6);
+            sibling.retire(0.6);
+        }
+    });
+
+    it('captures the registration callback against later caller mutation', () => {
+        const retire = vi.fn();
+        const other = vi.fn();
+        const track = trackStore.value!.tracks[0]!;
+        const record = {
+            trackId: track.id,
+            voice: {
+                deviceId: track.devices[0]!.id,
+                params: getSynthParamsFromDevices(track.devices),
+                lastRead: new Map(),
+                laneParams: new Set<string>(),
+                advance: vi.fn(() => false),
+            },
+            retireAutomation: retire,
+        };
+        const release = registerMonitoredSynthVoice(record);
+        record.retireAutomation = other;
+        release(1);
+        expect(retire).toHaveBeenCalledOnce();
+        expect(other).not.toHaveBeenCalled();
+    });
+
     it('retires exact registrations and advances live and scheduled voices in one window', () => {
         const track = trackStore.value!.tracks[0]!;
         const device = track.devices[0]!;
@@ -568,6 +651,21 @@ describe('synth automation at an admitted frame', () => {
             );
             const withLane = readCutoff([cutoffLane]);
             expect(withLane.value).toBeCloseTo(2998, 6);
+            const monitored = startMonitoredSynthVoice('track-1', 'synth-1', 1.5, {
+                ctx: graph.ctx,
+                destination: graph.strip.gainNode,
+                pitch: 69,
+                startTime: 0.5,
+                duration: 4,
+                velocity: 127,
+                params: withLane.params,
+            })!;
+            try {
+                expect(graph.filters[0]!.frequency.events[0]!.time).toBe(0.5);
+                expect(graph.filters[0]!.frequency.events[0]!.value).toBeCloseTo(2998, 6);
+            } finally {
+                monitored.retire(0.5);
+            }
             expect(withLane.read('filterCutoff', 4.5)).toBe(20000);
             expect(withLane.params.filterCutoff).toBe(3000);
             expect(trackStore.value!.tracks[0]!.devices[0]!.parameterValues.filterCutoff).toBe(3000);

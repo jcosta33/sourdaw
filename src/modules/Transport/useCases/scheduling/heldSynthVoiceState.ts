@@ -45,6 +45,6 @@ export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): (audio
         }
         retired = true;
         monitoredSynthVoices.delete(registration);
-        record.retireAutomation(audioTime);
+        registration.retireAutomation(audioTime);
     };
 }
