@@ -28,7 +28,16 @@ export function closeBranchManager(): void {
 export async function forkInBranchManager(name: string): Promise<void> {
     fireEvent.change(screen.getByLabelText('New branch name'), { target: { value: name } });
     fireEvent.click(screen.getByRole('button', { name: 'Fork' }));
-    await vi.waitFor(() => expect(activeBranchName()).toBe(name), { timeout: 4_000 });
+    // The store changes before the fork transition finishes, and another
+    // transition is refused until it does. The cleared field also waits for
+    // the dialog's operation to complete.
+    await vi.waitFor(
+        () => {
+            expect(activeBranchName()).toBe(name);
+            expect(screen.getByLabelText('New branch name')).toHaveValue('');
+        },
+        { timeout: 4_000 }
+    );
 }
 
 export async function switchInBranchManager(name: string): Promise<void> {
