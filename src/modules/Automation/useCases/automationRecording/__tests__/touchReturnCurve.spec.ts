@@ -45,6 +45,11 @@ function seedProject(points: AutomationPoint[] = baselinePoints): void {
     transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
 }
 
+function seedPeerCreatedGainLane(points: AutomationPoint[]): void {
+    const lane = createAutomationLane(TRACK_ID, 'gain', 'Gain');
+    automationStore.set({ lanes: [{ ...lane, id: LANE_ID, points: structuredClone(points) }] });
+}
+
 function storedLanePoints(): AutomationPoint[] {
     return automationStore.value?.lanes.find((lane) => lane.id === LANE_ID)?.points ?? [];
 }
@@ -491,6 +496,9 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         });
         const peerTarget = getAutomationValueAtBeat(LANE_ID, 9);
         expect(peerTarget).not.toBeNull();
+        if (peerTarget === null) {
+            throw new Error('expected a peer value at beat 9');
+        }
 
         releaseTouchAutomation(TRACK_ID, 'gain');
 
@@ -498,7 +506,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(atEight).toHaveLength(2);
         expect(atEight[0]).toMatchObject({ id: 'base-a', value: 0.95, curve: 'linear' });
         expect(atEight[1]).toMatchObject({ id: 'base-b', value: 0.9, curve: 'smooth' });
-        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget!, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget, 10);
     });
 
     it('keeps an id-only peer edit to the displaced tied baseline slot', () => {
@@ -697,6 +705,9 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         });
         const peerTarget = getAutomationValueAtBeat(LANE_ID, 9);
         expect(peerTarget).not.toBeNull();
+        if (peerTarget === null) {
+            throw new Error('expected a peer value at beat 9');
+        }
 
         releaseTouchAutomation(TRACK_ID, 'gain');
 
@@ -706,7 +717,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             { id: undefined, value: 0.7 },
             { id: 'base-b', value: 0.9 },
         ]);
-        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget!, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget, 10);
     });
 
     it('restores a displaced tied slot ahead of a peer point inserted before its successor', () => {
@@ -1644,5 +1655,109 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         ]);
         expect(atFour.filter((point) => point.value === 0.8 && point.curve === 'smooth')).toHaveLength(1);
         expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(0.65, 10);
+    });
+
+    it('protects a peer-created lane when Touch starts before that lane exists', () => {
+        automationStore.set({ lanes: [] });
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8.04);
+        seedPeerCreatedGainLane([
+            { beat: 0, id: 'peer-start', value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'peer-eight', value: 0.9, curve: 'linear', tension: 0 },
+            { beat: 12, id: 'peer-end', value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(0.7, 10);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const points = storedLanePoints();
+        const peerEight = points.filter((point) => point.id === 'peer-eight');
+        expect(peerEight).toHaveLength(1);
+        expect(peerEight[0]).toMatchObject({ beat: 8, value: 0.9, curve: 'linear' });
+        expect(points.filter((point) => point.id === 'peer-start')).toHaveLength(1);
+        expect(points.filter((point) => point.id === 'peer-end')).toHaveLength(1);
+        expect(points.some((point) => point.beat === 8.04 && point.value === 0.8)).toBe(true);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(0.7, 10);
+    });
+
+    it('lazily captures a peer lane once across Touch wraps and keeps later peer edits protected', () => {
+        automationStore.set({ lanes: [] });
+        startAutomationRecording();
+        const key = makeKey(TRACK_ID, 'gain');
+
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8.04);
+        expect(activeRecording.get(key)?.touchGesture).toBe(true);
+        expect(activeRecording.get(key)?.gestureBaseline).toBeUndefined();
+
+        seedPeerCreatedGainLane([
+            { beat: 0, id: 'peer-start', value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'peer-eight', value: 0.9, curve: 'linear', tension: 0 },
+            { beat: 12, id: 'peer-end', value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+
+        expect(
+            activeRecording.get(key)?.gestureBaseline?.map((point) => ({ beat: point.beat, value: point.value }))
+        ).toEqual([
+            { beat: 0, value: 0.2 },
+            { beat: 8, value: 0.9 },
+            { beat: 12, value: 0.1 },
+        ]);
+        let points = storedLanePoints();
+        let peerEight = points.filter((point) => point.id === 'peer-eight');
+        expect(peerEight).toHaveLength(1);
+        expect(peerEight[0]).toMatchObject({ beat: 8, value: 0.9, curve: 'linear' });
+        expect(points.some((point) => point.beat === 8.04 && point.value === 0.8)).toBe(true);
+
+        const peerState = automationStore.value;
+        expect(peerState).not.toBeNull();
+        if (peerState === null) {
+            throw new Error('automation store is unavailable');
+        }
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.map((point) => (point.id === 'peer-eight' ? { ...point, value: 0.95 } : point)),
+                };
+            }),
+        });
+
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.5);
+
+        expect(activeRecording.get(key)?.gestureBaseline?.map((point) => point.value)).toEqual([0.2, 0.9, 0.1]);
+        points = storedLanePoints();
+        peerEight = points.filter((point) => point.id === 'peer-eight');
+        expect(peerEight).toHaveLength(1);
+        expect(peerEight[0]).toMatchObject({ beat: 8, value: 0.95, curve: 'linear' });
+        expect(points.some((point) => point.beat === 8.04 && point.value === 0.8)).toBe(true);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        points = storedLanePoints();
+        peerEight = points.filter((point) => point.id === 'peer-eight');
+        expect(peerEight).toHaveLength(1);
+        expect(peerEight[0]).toMatchObject({ beat: 8, value: 0.95, curve: 'linear' });
+        expect(points.filter((point) => point.id === 'peer-start')).toHaveLength(1);
+        expect(points.filter((point) => point.id === 'peer-end')).toHaveLength(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(0.7375, 10);
+    });
+
+    it('writes nothing when Touch releases while its lane still does not exist', () => {
+        automationStore.set({ lanes: [] });
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+        const key = makeKey(TRACK_ID, 'gain');
+        const pending = pendingPoints.get(key) ?? [];
+        expect(pending).toHaveLength(1);
+        const pendingBeforeRelease = structuredClone(pending);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(automationStore.value?.lanes).toEqual([]);
+        expect(pendingPoints.get(key)).toEqual(pendingBeforeRelease);
     });
 });

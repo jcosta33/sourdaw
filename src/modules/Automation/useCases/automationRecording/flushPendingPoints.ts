@@ -447,6 +447,33 @@ function replaceLanePoints(laneId: string, points: AutomationPoint[]): void {
 }
 
 /**
+ * A Touch gesture can begin before its lane exists. Its samples stay buffered
+ * until a flush finds the lane; at that first success every point already in
+ * the lane becomes peer-protected old material, so the gesture cannot claim,
+ * move, or overwrite it. That lane snapshot is also the gesture's return
+ * baseline. An established baseline is never re-captured, so later peer work
+ * keeps using the normal actual-claim provenance path.
+ */
+function prepareTouchGestureBaseline(laneId: string, session: RecordingSession): boolean {
+    if (session.touchGesture !== true) {
+        return true;
+    }
+    if (session.gestureBaseline !== undefined || session.gestureLaneSnapshot !== undefined) {
+        return session.gestureBaseline !== undefined && session.gestureLaneSnapshot !== undefined;
+    }
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    if (lane === undefined) {
+        return false;
+    }
+    session.gestureBaseline = structuredClone(lane.points);
+    session.gestureLaneSnapshot = {
+        points: structuredClone(lane.points),
+        origins: lane.points.map((_, baselineSlot): GesturePointProvenance => ({ kind: 'peer', baselineSlot })),
+    };
+    return true;
+}
+
+/**
  * Whether every effective smooth point among the old boundary ties can keep
  * its old predecessor when the restored boundary follows the gesture point.
  * A smooth boundary point whose old predecessor is earlier than the return
@@ -530,7 +557,6 @@ function applyReleasedGesture(
 ): AppliedReleasedGesture | undefined {
     const plan = planReleasedGesture(laneId, session);
     if (plan === undefined) {
-        batchAddAutomationPoints(laneId, thinned);
         return undefined;
     }
     const merged = mergeGestureLane(plan.actual, thinned, returnBeat) ?? plan.actual;
@@ -548,7 +574,6 @@ function flushHeldGesture(laneId: string, session: RecordingSession, thinned: Au
     const snapshot = session.gestureLaneSnapshot;
     const baseline = session.gestureBaseline;
     if (lane === undefined || snapshot === undefined || baseline === undefined) {
-        batchAddAutomationPoints(laneId, thinned);
         return;
     }
     const actual = annotateGestureLane(snapshot, lane.points, baseline);
@@ -631,6 +656,10 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
 
     const laneId = findLaneId(session.trackId, session.parameterId);
     if (!laneId) {
+        return;
+    }
+
+    if (!prepareTouchGestureBaseline(laneId, session)) {
         return;
     }
 
