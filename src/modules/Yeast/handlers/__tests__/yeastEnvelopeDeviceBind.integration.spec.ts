@@ -599,6 +599,45 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
     });
 
+    it('preserves an explicit Humanizer scalar through guarded preset-first Undo and Redo', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B, type: 'humanizer', name: 'Humanizer' }));
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'preset', value: 1 },
+        });
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'timing_sigma_ms', value: 5 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const before = structuredClone(readYeastRack(DEVICE_B));
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'timing_sigma_ms',
+                        value: 7,
+                        expectedValuePresent: true,
+                        expectedValue: 5,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'humanizer-present', groupLabel: 'Humanizer' }
+        );
+        expect(result.status).toBe('committed');
+        const after = structuredClone(readYeastRack(DEVICE_B));
+        await undo();
+        expect(readYeastRack(DEVICE_B)).toEqual(before);
+        await redo();
+        expect(readYeastRack(DEVICE_B)).toEqual(after);
+    });
+
     it('refuses a guarded Humanizer edit shadowed by a saved or preceding preset', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
