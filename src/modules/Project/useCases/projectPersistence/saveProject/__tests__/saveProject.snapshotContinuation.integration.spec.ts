@@ -192,10 +192,19 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         throw new Error('expected an audio clip');
     }
     const warn = vi.spyOn(logger, 'warn');
+    const error = vi.spyOn(logger, 'error');
     const persistenceFailures = (): string[] =>
         warn.mock.calls
             .filter(([message]) => message === '[saveProject] Project persistence failed:')
             .map(([, error]) => (error instanceof Error ? error.message : String(error)));
+    const saveProjectActionErrors = (): string[] =>
+        error.mock.calls
+            .map(([logged]) => (logged instanceof Error ? logged.message : String(logged)))
+            .filter(
+                (message) =>
+                    message.includes('Action handler rejected for action: saveProject') ||
+                    message.includes('Action storage commit failed for action: saveProject')
+            );
     const supersededWarnings = (): number =>
         warn.mock.calls.filter(([message]) => message === SUPERSEDED_DIAGNOSTIC).length;
     return {
@@ -208,6 +217,7 @@ async function openProjectWithCachedStereoClip(scope: CaseScope) {
         project,
         projectStore,
         renameTrack,
+        saveProjectActionErrors,
         supersededWarnings,
         track,
         withProjectAudioStorageLock,
@@ -913,6 +923,9 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited while the Worker materialized']);
             }),
         CASE_TIMEOUT_MS
@@ -941,6 +954,7 @@ describe('saveProject snapshot continuation', () => {
                 expect(await scope.track(opened.project.saveProject())).toBe(false);
 
                 expect(worker.materializedAttempts()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
                 expect(opened.persistenceFailures()).toEqual(['Project kept changing during Save preparation']);
             }),
         CASE_TIMEOUT_MS
@@ -1007,6 +1021,9 @@ describe('saveProject snapshot continuation', () => {
                 expect(worker.attempts()).toBe(2);
                 expect(worker.materializedAttempts()).toEqual([2]);
                 expect(opened.persistenceFailures()).toEqual([]);
+                expect(opened.saveProjectActionErrors()).toEqual([]);
+                expect(opened.notifications.filter(({ message }) => message === SAVE_FAILED_NOTICE)).toEqual([]);
+                expect(opened.projectStore.value?.dirty).toBe(false);
                 expect(savedTrackNames(indexedDb, opened)).toEqual(['Edited after admission']);
             }),
         CASE_TIMEOUT_MS

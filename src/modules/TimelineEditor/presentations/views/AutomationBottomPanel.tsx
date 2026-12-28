@@ -14,7 +14,7 @@ import { BeatRulerBar, TimelineChromeSurface } from '#/modules/Arrangement/prese
 import { trackStore, timelineViewStore } from '#/modules/Arrangement/stores';
 import { scrollTimelineViewportHorizontallyFromWheel, setAutomationMode } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationLaneCeiling, toggleLaneCollapsed, removeAutomationLane } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, toggleLaneCollapsed } from '#/modules/Automation/useCases';
 import { defaultExternalPluginParameterState, externalPluginParameterStore } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
 import { defaultWorkspaceState, workspaceStore } from '#/modules/WorkspaceShell/stores';
@@ -24,6 +24,7 @@ import { type EditingTool } from '../../models/EditingTool';
 import { type Track } from '../../models/TrackViewTypes';
 import { addAutomationLaneWithBaseValue } from '../helpers/addBuiltinAutomationLane';
 import { getAutomatableParams, LANE_HEIGHT } from '../helpers/automationViewHelpers';
+import { removeAutomationLaneWithUndo } from '../helpers/removeAutomationLaneWithUndo';
 
 import { ARRANGE_FRAME_PADDING } from './arrangementLayout';
 import { AutomationAddLaneControl, AutomationModeControl } from './AutomationView/AutomationControls';
@@ -83,22 +84,22 @@ const LaneSparkline = ({
 }): ReactElement => {
     const color = lane.color ?? trackColor;
     const { points, minValue } = lane;
-    if (points.length < 2) {
-        return <div style={{ height: SPARKLINE_HEIGHT }} className="bg-surface-base/20" />;
-    }
 
     // The same derived ceiling the expanded lane row draws against, not the
     // stored scalar: a gain lane saved before the fader widened still records
     // `maxValue: 1`, and normalising by that would draw a point at 1.5 above the
     // top of this box while the expanded view of the same lane draws it inside.
-    const range = getAutomationLaneCeiling(lane) - minValue;
-    const pathData = points
-        .map((param, index) => {
-            const x = (param.beat / (points[points.length - 1]!.beat || 1)) * width;
-            const y = SPARKLINE_HEIGHT - ((param.value - minValue) / (range || 1)) * (SPARKLINE_HEIGHT - 4) - 2;
-            return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
-        })
-        .join(' ');
+    let pathData: string | null = null;
+    if (points.length >= 2) {
+        const range = getAutomationLaneCeiling(lane) - minValue;
+        pathData = points
+            .map((param, index) => {
+                const x = (param.beat / (points[points.length - 1]!.beat || 1)) * width;
+                const y = SPARKLINE_HEIGHT - ((param.value - minValue) / (range || 1)) * (SPARKLINE_HEIGHT - 4) - 2;
+                return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+            })
+            .join(' ');
+    }
 
     return (
         <DawHitArea
@@ -115,9 +116,11 @@ const LaneSparkline = ({
                     <ChevronRight className="size-2.5 text-muted-foreground" />
                     <span className="text-[11px] text-text-secondary truncate max-w-[110px]">{lane.parameterName}</span>
                 </Row>
-                <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
-                    <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
-                </svg>
+                {pathData !== null ? (
+                    <svg width={width} height={SPARKLINE_HEIGHT} className="absolute inset-0">
+                        <path d={pathData} fill="none" stroke={color} strokeWidth={1} strokeOpacity={0.5} />
+                    </svg>
+                ) : null}
             </span>
         </DawHitArea>
     );
@@ -198,7 +201,7 @@ export const AutomationBottomPanel = (): ReactElement => {
     };
 
     const handleRemoveLane = (laneId: string) => {
-        removeAutomationLane(laneId);
+        removeAutomationLaneWithUndo(laneId);
     };
 
     if (!selectedTrack) {
@@ -246,6 +249,7 @@ export const AutomationBottomPanel = (): ReactElement => {
                     pixelsPerBeat={pixelsPerBeat}
                     scrollX={scrollX}
                     containerWidth={containerWidth}
+                    onCollapse={trackListOpen ? undefined : () => toggleLaneCollapsed(lane.id)}
                 />
             )
         );

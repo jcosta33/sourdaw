@@ -175,6 +175,7 @@ export const COMMAND_APPLICATION_ID_RULES: { readonly [Type in AppActionType]: C
     importMidiFile: noApplicationIdRule,
     normalizeClip: noApplicationIdRule,
     relinkClipAudioSources: noApplicationIdRule,
+    setClipDenoiseAudio: noApplicationIdRule,
     reverseClip: { argument: 'reversedBufferId', prefix: 'reversed-command-' },
     restoreReversedClip: noApplicationIdRule,
     glueClips: noApplicationIdRule,

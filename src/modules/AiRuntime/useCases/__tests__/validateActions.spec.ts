@@ -469,7 +469,57 @@ describe('naming why a level request was refused', () => {
         {
             label: 'a relative change beyond the delta bound',
             action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 90 } },
+            reason: 'A relative change of +90.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a positive relative track gain change above the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a negative relative track gain change below the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -61 } },
+            reason: 'A relative change of -61.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change slightly above the delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 60.005 } },
+            reason: 'A relative change of +60.01 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change one ulp above the positive delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: nextUp(60) } },
+            reason: 'A relative change just above +60 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change one ulp below the negative delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -nextUp(60) } },
+            reason: 'A relative change just below -60 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative track gain change exactly at the positive delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 60 } },
             reason: null,
+        },
+        {
+            label: 'a relative track gain change exactly at the negative delta bound',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: -60 } },
+            reason: null,
+        },
+        {
+            label: 'a non-finite relative track gain change',
+            action: { type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: Infinity } },
+            reason: null,
+        },
+        {
+            label: 'a relative track gain change beyond the delta bound beside another invalid field',
+            action: { type: 'setTrackGain', payload: { trackId: '', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
+        },
+        {
+            label: 'a relative send level change beyond the delta bound',
+            action: { type: 'setSend', payload: { trackId: 'track-1', busId: 'bus-1', deltaDb: 62 } },
+            reason: 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.',
         },
         {
             label: 'an action that carries no level',
@@ -530,6 +580,21 @@ describe('naming why a level request was refused', () => {
             ])
         ).toBe(
             "The proposal list failed runtime validation. setTrackGain: 6.1 dB is above this control's ceiling of 6.0 dB, setTrackPan."
+        );
+    });
+
+    it('surfaces the relative delta limit through rejection listing and proposal validation refusal', () => {
+        const actions: RuntimeAction[] = [{ type: 'setTrackGain', payload: { trackId: 'track-1', deltaDb: 62 } }];
+        const expectedReason = 'A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.';
+
+        const rejected = listRejectedActions(actions, validateActions(actions));
+
+        expect(rejected).toEqual([{ type: 'setTrackGain', reason: expectedReason }]);
+        expect(describeRejectedActions(rejected)).toBe(
+            'setTrackGain: A relative change of +62.0 dB exceeds the ±60 dB limit on a single command'
+        );
+        expect(describeProposalValidationRefusal(rejected)).toBe(
+            'The proposal list failed runtime validation. setTrackGain: A relative change of +62.0 dB exceeds the ±60 dB limit on a single command.'
         );
     });
 

@@ -1,10 +1,12 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { branchStore } from '#/modules/CrdtDocument/stores';
 import { openAllProjectsDialog } from '#/modules/WorkspaceShell/useCases';
 import { confirmUser } from '#/utils/Notification/confirmUser';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { pickFiles } from '../../../useCases/fileDialog';
 import { applyImportedProjectData } from '../../../useCases/projectPersistence/fileIO/applyImportedProjectData';
 import { buildPortableSourdawFile } from '../../../useCases/projectPersistence/helpers/__tests__/buildPortableSourdawFile';
@@ -19,6 +21,7 @@ import { RecentProjectsMenu } from '../RecentProjectsMenu';
 const mocks = vi.hoisted(() => ({
     projectStoreValue: { value: null as { dirty: boolean; createdAt?: number; projectId?: string } | null },
     recentEntries: [] as { key: string; name: string; updatedAt: number; projectId?: string }[],
+    abandonImport: vi.fn(),
 }));
 
 vi.mock('../../../stores/projectStore', async (importOriginal) => ({
@@ -79,7 +82,7 @@ vi.mock('../../../useCases/projectPersistence/helpers/runProjectLoadTransaction'
     runProjectLoadTransaction: vi.fn(() => ({
         isCurrent: () => true,
         canActivate: () => true,
-        abandon: vi.fn(),
+        abandon: mocks.abandonImport,
     })),
 }));
 
@@ -138,6 +141,7 @@ describe('RecentProjectsMenu', () => {
             { key: 'sourdaw:project:1700000000000', name: 'Open Project', updatedAt: Date.now() - 300000 },
         ];
         vi.mocked(confirmUser).mockResolvedValue(false);
+        branchStore.set(branchListFixture());
     });
 
     it('should render without crashing', () => {
@@ -329,6 +333,32 @@ describe('RecentProjectsMenu', () => {
             expect(newProject).toHaveBeenCalledWith(undefined, expect.objectContaining({ outgoingProject: 'discard' }))
         );
         expect(saveProject).toHaveBeenCalledOnce();
+    });
+
+    it.each([
+        ['New Project', () => fireEvent.click(screen.getByRole('menuitem', { name: /New Project/i }))],
+        ['a Recent entry', () => fireEvent.click(screen.getByText('Project One'))],
+    ])('keeps the project when the user cancels deleting its branches from %s', async (_route, choose) => {
+        mocks.projectStoreValue.value = { dirty: false, createdAt: 1 };
+        branchStore.set(branchListFixture('Idea'));
+        vi.mocked(saveProject).mockResolvedValue(true);
+        const answer = Promise.withResolvers<boolean>();
+        vi.mocked(confirmUser).mockReturnValueOnce(answer.promise);
+
+        render(<RecentProjectsMenu />);
+        openProjectMenu();
+        choose();
+
+        await waitFor(() =>
+            expect(confirmUser).toHaveBeenCalledWith(expect.objectContaining({ confirmLabel: 'Delete Branch' }))
+        );
+        await act(async () => {
+            answer.resolve(false);
+            await answer.promise;
+        });
+        expect(newProject).not.toHaveBeenCalled();
+        expect(loadRecentProject).not.toHaveBeenCalled();
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it("opens the recent project as a discard when the user chose Don't Save after a failed save", async () => {
@@ -641,7 +671,7 @@ describe('RecentProjectsMenu', () => {
             chooseOpenProject();
             read.resolve();
 
-            await new Promise((resolve) => setTimeout(resolve, 0));
+            await waitFor(() => expect(mocks.abandonImport).toHaveBeenCalledOnce());
             expect(applyImportedProjectData).not.toHaveBeenCalled();
             expect(notifyUser).not.toHaveBeenCalled();
             expect(loadRecentProject).not.toHaveBeenCalled();

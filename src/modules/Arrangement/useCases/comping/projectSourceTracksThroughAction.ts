@@ -203,6 +203,7 @@ const sourceTrackStepByActionType: {
     importMidiFile: keepTracks,
     normalizeClip: keepTracks,
     reverseClip: keepTracks,
+    setClipDenoiseAudio: keepTracks,
     restoreReversedClip: keepTracks,
     relinkClipAudioSources: keepTracks,
     glueClips: keepTracks,

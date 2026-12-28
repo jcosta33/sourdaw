@@ -95,11 +95,13 @@ function readBalancedBlock(source: string, openIndex: number): string {
  * new or removed arm on the Rust side moves this set without an edit here.
  */
 function readKneadEngineArmsFromRust(): readonly string[] {
-    const source = stripComments(readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline.rs'), 'utf8'));
+    const source = stripComments(
+        readFileSync(resolve(REPO_ROOT, 'crates/daw-engine/src/timeline/automation.rs'), 'utf8')
+    );
     const signature = /\bfn\s+from_name\s*\(/;
     const signatureMatch = signature.exec(source);
     if (signatureMatch === null) {
-        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline.rs");
+        throw new Error("could not find 'fn from_name' in crates/daw-engine/src/timeline/automation.rs");
     }
     const openIndex = source.indexOf('{', signatureMatch.index + signatureMatch[0].length);
     const body = readBalancedBlock(source, openIndex).replaceAll(/\s+/g, ' ');

@@ -145,7 +145,7 @@ afterEach(() => {
 });
 
 describe('device edits on an imported track before first Play', () => {
-    it.each([false, true])('reinitializes Bacteria after a new band key (recorded legacy: %s)', async (legacy) => {
+    it.each([false, true])('retains the Bacteria node and accepts the refreshed snapshot after a band edit (recorded legacy: %s)', async (legacy) => {
         await executeAppAction({ type: 'addTrack', payload: { kind: 'audio', name: 'Bacteria topology' } });
         const track = trackStore.value?.tracks.find((item) => item.name === 'Bacteria topology');
         if (!track) {

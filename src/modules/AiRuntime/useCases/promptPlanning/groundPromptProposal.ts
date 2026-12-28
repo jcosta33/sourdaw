@@ -260,9 +260,6 @@ function createGroundedResult(input: {
     if (receipts.applicationToolReceipts !== undefined) {
         result.applicationToolReceipts = receipts.applicationToolReceipts;
     }
-    if (receipts.terminalMeasurementSettlement !== undefined) {
-        result.terminalMeasurementSettlement = receipts.terminalMeasurementSettlement;
-    }
     result.executionMode = 'atomic';
     result.workflowCapabilityId = compilation.workflowCapabilityId;
     applyGroundedProposalOptionals(result, proposal, grounded);

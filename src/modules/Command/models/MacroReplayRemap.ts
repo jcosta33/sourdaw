@@ -337,6 +337,7 @@ export const macroReplayRemapByActionType: {
     importMidiFile: leaveReferencesUnmapped,
     normalizeClip: remapClip,
     relinkClipAudioSources: remapRelinkClipAudioSources,
+    setClipDenoiseAudio: remapClip,
     reverseClip: remapClip,
     restoreReversedClip: remapClip,
     glueClips: leaveReferencesUnmapped,

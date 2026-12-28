@@ -46,6 +46,7 @@ describe('projectTrackAction', () => {
                 'armTrack',
                 'clearSolos',
                 'discardDuplicatedClip',
+                'discardDrawnClip',
                 'lockClip',
                 'muteClip',
                 'nudgeClip',

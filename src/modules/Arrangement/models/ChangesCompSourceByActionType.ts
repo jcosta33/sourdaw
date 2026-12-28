@@ -173,6 +173,7 @@ export const changesCompSourceByActionType: { readonly [Type in AppActionType]: 
     reverseClip: true,
     restoreReversedClip: true,
     relinkClipAudioSources: true,
+    setClipDenoiseAudio: true,
     glueClips: true,
     restoreClipGlueState: true,
     setCompRegion: false,

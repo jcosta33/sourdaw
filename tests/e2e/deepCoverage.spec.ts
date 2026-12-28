@@ -178,25 +178,27 @@ test.describe('Setlist — list mutations', () => {
         expect(after_second).toBe(before_first);
     });
 
-    test('Count-in bars spinbutton preserves an invalid draft until blur, then reverts it', async ({ page }) => {
+    test('Count-in bars spinbutton is disabled with an explanation until Setlist count-in is implemented', async ({
+        page,
+    }) => {
         const count_in = page.getByRole('spinbutton', { name: 'Count-in bars' });
 
-        await count_in.fill('4');
-        await expect(count_in).toHaveValue('4');
+        await expect(count_in).toBeVisible();
+        await expect(count_in).toBeDisabled();
 
-        // Keep an invalid draft visible while editing so the field does not
-        // silently discard the user's keystroke.
-        await count_in.fill('9');
-        await expect(count_in).toHaveValue('9');
+        const describedBy = await count_in.getAttribute('aria-describedby');
+        expect(describedBy).toBeTruthy();
+        if (!describedBy) {
+            throw new Error('Expected Count-in bars spinbutton to have an aria-describedby attribute');
+        }
+        await expect(page.locator(`[id="${describedBy}"]`)).toContainText(
+            'Setlist count-in is not yet applied to playback or cues.'
+        );
 
-        // Leaving the field rejects the invalid draft and restores the last
-        // committed value.
-        await count_in.blur();
-        await expect(count_in).toHaveValue('4');
-
-        // 0 is valid.
-        await count_in.fill('0');
-        await expect(count_in).toHaveValue('0');
+        await page.getByRole('button', { name: 'Why Setlist count-in is unavailable' }).focus();
+        await expect(page.getByRole('tooltip')).toContainText(
+            'Setlist count-in is not yet applied to playback or cues.'
+        );
     });
 });
 

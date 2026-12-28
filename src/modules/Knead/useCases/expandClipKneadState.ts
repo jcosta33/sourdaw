@@ -227,6 +227,27 @@ function buildExpandedClipState(
     };
 }
 
+// Analysed notes live only in the Knead store, so an empty projected list says
+// nothing about them. An edited note must still go: a peer's commit has already
+// rendered its shift into the audio, and keeping it would apply the shift twice.
+function keepUnshiftedBlobs(existingBlobs: readonly NoteBlob[] | undefined): NoteBlob[] {
+    const kept: NoteBlob[] = [];
+    for (const blob of existingBlobs ?? []) {
+        const untouched = { ...blob, ...DEFAULT_NOTE_BLOB_TUNING };
+        if (Object.is(blob.pitchCenterCents, blob.originalPitchCenterCents) && blobTuningFieldsEqual(blob, untouched)) {
+            kept.push(blob);
+        }
+    }
+    return kept;
+}
+
+function resolveBlobs(projectedBlobs: readonly unknown[], existingBlobs: readonly NoteBlob[] | undefined): NoteBlob[] {
+    if (projectedBlobs.length === 0) {
+        return keepUnshiftedBlobs(existingBlobs);
+    }
+    return expandProjectedBlobs(projectedBlobs, existingBlobs);
+}
+
 /**
  * Expand a persisted `ClipKneadState` from `trackStore` into a complete,
  * CRDT-valid `KneadClipState`, preserving Knead-owned clip and per-blob tuning
@@ -245,7 +266,7 @@ export function expandClipKneadState(
         return null;
     }
 
-    const blobs = expandProjectedBlobs(projected.blobs, existing?.blobs);
+    const blobs = resolveBlobs(projected.blobs, existing?.blobs);
     const expanded = buildExpandedClipState(clipId, projected, existing, blobs);
 
     if (existing && kneadClipStatesAreEqual(existing, expanded)) {

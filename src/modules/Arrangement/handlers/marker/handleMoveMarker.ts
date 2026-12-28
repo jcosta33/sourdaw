@@ -4,6 +4,7 @@ import { clampMarkerBeat } from '../../models/MarkerSectionBeats';
 import { moveMarker } from '../../useCases/marker/markerOperations/moveMarker';
 
 import { getPlannedMarkerState } from './getPlannedMarkerState';
+import { isMoveMarkerSessionEntry } from './isMarkerSectionSessionEntry';
 
 export const handleMoveMarker = createHandler<'moveMarker'>({
     canReportConflict: true,
@@ -42,4 +43,5 @@ export const handleMoveMarker = createHandler<'moveMarker'>({
         };
     },
     undoable: true,
+    validateSessionEntry: isMoveMarkerSessionEntry,
 });

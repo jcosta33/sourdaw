@@ -14,8 +14,6 @@ import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 import { parsePromptToActions } from '../parsePromptToActions';
 import { projectDeclarativeTransformSnapshot } from '../projectDeclarativeTransformSnapshot';
 
-import { type ScriptedTurn } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, nonAcousticMetricIntakeTurn } from './metricGoalWorkflowFixture';
 import { eventEnvelope, finishEnvelope, readyRequest } from './modelProviderProtocolFixture';
 
 registerDeviceEnginePorts();
@@ -116,18 +114,12 @@ const DOCUMENT = {
 
 type ScriptedPlanningOutcome = Awaited<ReturnType<typeof generateToolPlanningOutcome>>;
 
-function scriptPlanningTurns(
-    turns: readonly ScriptedPlanningOutcome[],
-    intake: ScriptedTurn = literalMetricIntakeTurn
-): void {
+function scriptPlanningTurns(turns: readonly ScriptedPlanningOutcome[]): void {
     let providerTurn = 0;
-    vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
-        const phase = providerTurn % (turns.length + 1);
+    vi.mocked(generateToolPlanningOutcome).mockImplementation(async () => {
+        const phase = providerTurn % turns.length;
         providerTurn += 1;
-        if (phase === 0) {
-            return { status: 'complete', toolCalls: intake(userMessage, schemas), proposal: null };
-        }
-        const outcome = turns[phase - 1];
+        const outcome = turns[phase];
         if (outcome === undefined) {
             throw new Error('Expected a scripted transform planning turn.');
         }
@@ -565,52 +557,49 @@ describe('transform.compile planner tool', () => {
                     },
                 ],
             };
-            scriptPlanningTurns(
-                [
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'compile-1',
-                                name: 'transform.compile',
-                                arguments: { document: JSON.stringify(document) },
+            scriptPlanningTurns([
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'compile-1',
+                            name: 'transform.compile',
+                            arguments: { document: JSON.stringify(document) },
+                        },
+                        {
+                            id: 'catalog-1',
+                            name: 'agent.catalog.discover',
+                            arguments: {
+                                category: 'command',
+                                names: ['addNotes'],
                             },
-                            {
-                                id: 'catalog-1',
-                                name: 'agent.catalog.discover',
-                                arguments: {
-                                    category: 'command',
-                                    names: ['addNotes'],
-                                },
-                            },
-                        ],
-                    },
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'propose-1',
-                                name: 'command.batch.propose',
-                                arguments: {
-                                    compiledCallIds: ['compile-1'],
-                                    commands: [
-                                        {
-                                            name: 'addNotes',
-                                            arguments: {
-                                                clipId: '$melody',
-                                                notes: [{ pitch: 60, startBeat: 0, duration: 1, velocity: 90 }],
-                                            },
+                        },
+                    ],
+                },
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'propose-1',
+                            name: 'command.batch.propose',
+                            arguments: {
+                                compiledCallIds: ['compile-1'],
+                                commands: [
+                                    {
+                                        name: 'addNotes',
+                                        arguments: {
+                                            clipId: '$melody',
+                                            notes: [{ pitch: 60, startBeat: 0, duration: 1, velocity: 90 }],
                                         },
-                                    ],
-                                },
+                                    },
+                                ],
                             },
-                        ],
-                    },
-                ],
-                literalMetricIntakeTurn
-            );
+                        },
+                    ],
+                },
+            ]);
             const result = await parsePromptToActions({
                 prompt,
                 context: CONTEXT,
@@ -668,54 +657,51 @@ describe('transform.compile planner tool', () => {
                     arguments: { name: 'Sneaky', kind: 'midi', binding: 'sneaky' },
                 });
             }
-            scriptPlanningTurns(
-                [
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'catalog-1',
-                                name: 'agent.catalog.discover',
-                                arguments: {
-                                    category: 'command',
-                                    names: ['addTrack', 'addClip', 'addNotes'],
-                                },
+            scriptPlanningTurns([
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'catalog-1',
+                            name: 'agent.catalog.discover',
+                            arguments: {
+                                category: 'command',
+                                names: ['addTrack', 'addClip', 'addNotes'],
                             },
-                        ],
-                    },
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'propose-1',
-                                name: 'command.batch.propose',
-                                arguments: {
-                                    plan: {
-                                        semantic: { classification: 'simple', uncertainty: [] },
-                                        objective: 'Create a MIDI track and clip.',
-                                        constraints: [],
-                                        scope: {
-                                            targetIds: [],
-                                            targetRanges: [],
-                                            protectedTargetIds: [],
-                                            protectedRanges: [],
-                                        },
-                                        capabilityIds: ['addTrack', 'addClip', 'addNotes'],
-                                        assetIds: [],
-                                        alternatives: [],
-                                        validationStrategy: ['Check command targets.'],
-                                        stoppingConditions: ['Stop if revision changes.'],
+                        },
+                    ],
+                },
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'propose-1',
+                            name: 'command.batch.propose',
+                            arguments: {
+                                plan: {
+                                    semantic: { classification: 'simple', uncertainty: [] },
+                                    objective: 'Create a MIDI track and clip.',
+                                    constraints: [],
+                                    scope: {
+                                        targetIds: [],
+                                        targetRanges: [],
+                                        protectedTargetIds: [],
+                                        protectedRanges: [],
                                     },
-                                    list: { schemaVersion: 1, items: commands },
+                                    capabilityIds: ['addTrack', 'addClip', 'addNotes'],
+                                    assetIds: [],
+                                    alternatives: [],
+                                    validationStrategy: ['Check command targets.'],
+                                    stoppingConditions: ['Stop if revision changes.'],
                                 },
+                                list: { schemaVersion: 1, items: commands },
                             },
-                        ],
-                    },
-                ],
-                literalMetricIntakeTurn
-            );
+                        },
+                    ],
+                },
+            ]);
             const result = await parsePromptToActions({
                 prompt,
                 context: CONTEXT,
@@ -750,56 +736,48 @@ describe('transform.compile planner tool', () => {
                     arguments: { clipId: '$melody', notes: [{ pitch: 60, startBeat: 0, duration: 1, velocity: 90 }] },
                 },
             ];
-            scriptPlanningTurns(
-                [
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'catalog-1',
-                                name: 'agent.catalog.discover',
-                                arguments: { category: 'command', names: ['addTrack', 'addClip', 'addNotes'] },
-                            },
-                        ],
-                    },
-                    {
-                        status: 'complete',
-                        proposal: null,
-                        toolCalls: [
-                            {
-                                id: 'proposal-1',
-                                name: 'command.batch.propose',
-                                arguments: {
-                                    plan: {
-                                        semantic: { classification: 'simple', uncertainty: [] },
-                                        objective: 'Create named tracks and add notes to the Melody clip.',
-                                        constraints: [],
-                                        scope: {
-                                            targetIds: [],
-                                            targetRanges: [],
-                                            protectedTargetIds: [],
-                                            protectedRanges: [],
-                                        },
-                                        capabilityIds: ['addTrack', 'addClip', 'addNotes'],
-                                        assetIds: [],
-                                        alternatives: [],
-                                        validationStrategy: ['Check owner and target.'],
-                                        stoppingConditions: ['Stop if revision changes.'],
+            scriptPlanningTurns([
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'catalog-1',
+                            name: 'agent.catalog.discover',
+                            arguments: { category: 'command', names: ['addTrack', 'addClip', 'addNotes'] },
+                        },
+                    ],
+                },
+                {
+                    status: 'complete',
+                    proposal: null,
+                    toolCalls: [
+                        {
+                            id: 'proposal-1',
+                            name: 'command.batch.propose',
+                            arguments: {
+                                plan: {
+                                    semantic: { classification: 'simple', uncertainty: [] },
+                                    objective: 'Create named tracks and add notes to the Melody clip.',
+                                    constraints: [],
+                                    scope: {
+                                        targetIds: [],
+                                        targetRanges: [],
+                                        protectedTargetIds: [],
+                                        protectedRanges: [],
                                     },
-                                    list: { schemaVersion: 1, items: commands },
+                                    capabilityIds: ['addTrack', 'addClip', 'addNotes'],
+                                    assetIds: [],
+                                    alternatives: [],
+                                    validationStrategy: ['Check owner and target.'],
+                                    stoppingConditions: ['Stop if revision changes.'],
                                 },
+                                list: { schemaVersion: 1, items: commands },
                             },
-                        ],
-                    },
-                ],
-                nonAcousticMetricIntakeTurn({
-                    modeId: 'create',
-                    dimensions: ['arrangement', 'midi-content'],
-                    creationSlotObjectTypes: ['track'],
-                    nestedCreationSlotObjectTypes: ['clip'],
-                })
-            );
+                        },
+                    ],
+                },
+            ]);
             const result = await parsePromptToActions({
                 prompt: `create a MIDI track named Lead; create a MIDI track named Bass; add a MIDI clip named Melody on the new Lead track from beat 0 to beat 4; add notes to Melody on ${ownerName} track`,
                 context: CONTEXT,
@@ -1736,7 +1714,7 @@ describe('transform.compile planner tool', () => {
             expect(result.rejectionReason).toBe(
                 'Provider planning rejected: Provider command proposal exceeds the command budget.'
             );
-            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(3);
+            expect(generateToolPlanningOutcome).toHaveBeenCalledTimes(2);
         }
     );
 

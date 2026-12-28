@@ -20,7 +20,7 @@ function invalidCatalogExpansion(reason: string): CatalogExpansion {
 function validateCatalogProposalArguments(
     value: Record<string, unknown>
 ): value is { commands: unknown[]; plan?: unknown } {
-    if (Object.keys(value).some((key) => key !== 'commands' && key !== 'plan')) {
+    if (Object.keys(value).some((key) => key !== 'commands' && key !== 'plan' && key !== 'constraints')) {
         return false;
     }
     if (!Array.isArray(value.commands)) {

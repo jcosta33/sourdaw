@@ -337,7 +337,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // 'src/modules/Levain/models/LevainDeviceState.ts': removed (0),
         // The remaining two references are the DI field and the flush call;
         // its callable type now comes from Levain's local port.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         'src/modules/Levain/useCases/levainParamBridge/levainBridgeDependencies.ts': 1,
         // Count provenance: measured 2 in code — the `updateDeviceParam` import
         // and its single call in `sendProofParam`, the door every live Proof
@@ -473,7 +474,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // calls; every engine-spelled write in the bridge now funnels through
         // `setRuntimeParam`, which writes the worklet *and* the native session,
         // so a natively carried Levain hears a macro move.
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 2,
+        'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts': 1,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
         // `setParam`. The file reads the persisted chain order off the project
         // and posts one `reorder` message to the offline worklet port; the
@@ -518,7 +520,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // omit them. A row moving *down* here is a copy retiring; measured with
         // the census pattern, not estimated.
         'src/modules/Toaster/useCases/loadToasterKit.ts': 2,
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         // Count provenance: 0 in code, was 3 lexical — all three matches were
         // doc-comment mentions (`setPadParam` 2, `setParam` 1). The file holds
         // no write; it is the readiness gate for the three pad-param paths, and
@@ -736,6 +737,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
         'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: new with the scheduling-owner split — each file
+        // carries one type-only `compileAutomationEvents` module-path reference
+        // for the moved event types; neither calls a compiler or writes state.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
@@ -785,7 +791,7 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Fermenter/presentations/views/FermenterPanel.tsx': 4,
         'src/modules/Gluten/useCases/glutenParamBridge/loadGlutenPatchWithAudio.ts': 2,
         'src/modules/Gluten/presentations/views/GlutenPanel.tsx': 3,
-        'src/modules/GrandBoule/presentations/components/PianoModel3D.tsx': 4,
+        'src/modules/GrandBoule/presentations/components/pianoModelRenderer.ts': 4,
         // Event contract and subscription project serialized state to the ready
         // Grand Boule engine; neither writes project truth.
         'src/modules/GrandBoule/useCases/grandBouleSubscriber.ts': 2,
@@ -797,7 +803,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Grinder/presentations/views/GrinderPanel.tsx': 3,
         // The declaration and call compile a selection for the guarded Command write.
         'src/modules/Levain/useCases/commitLevainIdentity.ts': 2,
-        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 3,
+        'src/modules/Levain/useCases/levainParamBridge/helpers.ts': 1,
+        'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts': 2,
         'src/modules/Levain/useCases/levainParamBridge/loadSamplesForInstrument.ts': 2,
         // The adapter declares loadInstrument and delegates to commitLevainIdentity.
         'src/modules/Levain/useCases/loadPreset.ts': 1,
@@ -814,13 +821,6 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts': 1,
         // The committed selection applies its decoded patch through the runtime bridge.
         'src/modules/Proof/useCases/proofParamBridge/syncProofPatchSelection.ts': 3,
-        // Count provenance: 0 in code, was 1 lexical — a doc-comment mention of
-        // `setPadParamImmediate` naming one of the two pad-param entry points
-        // that call this transform. `toPadStoreUpdate` is a pure function from
-        // (key, numeric value) to the `Partial<PadState>` its callers write: it
-        // holds no store write, no engine write, and no import beyond the
-        // `PadState` type.
-        // 'src/modules/Toaster/models/PadStoreUpdate.ts': removed (0),
         // Count provenance: 0 in code, was 1 lexical — `audioDevice.loaded` in
         // the doc comment on the pending-kit-update queue, naming the event
         // whose handler creates the store record the queued writes wait for.
@@ -838,15 +838,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // never fires offline, so the live subscriber never runs. No load or
         // hydration sink in the file.
         // 'src/modules/Toaster/useCases/prepareOfflineToaster.ts': removed (0),
-        'src/modules/Toaster/useCases/setPadParamImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts': 1,
         'src/modules/Toaster/useCases/toasterSubscriber.ts': 2,
-        'src/modules/Toaster/useCases/trigger16Level.ts': 5,
-        // Count provenance (#3471, #3476): 5 from `setPadParamImmediate`
-        // (2 lexical from import identifier and module path, 3 runtime immediate
-        // parameter writes for 16-levels note repeat auditioning on tune, decay,
-        // and filterCutoff), moved from ToasterPanel.tsx by #8902.
-        'src/modules/Toaster/presentations/views/toaster/useToasterPanel.ts': 5,
         // Count provenance: 0 in code, was 1 lexical — a doc-comment
         // cross-reference to the sibling offline compiler
         // `compileAutomationEvents` from the AU-1 shared curve kernel (#747) —
@@ -1356,7 +1349,12 @@ const DEVICE_DATA_COUNTS = {
         // with the save-written fields set aside, compared against the restore's
         // expected snapshot. A pure comparison; nothing is published.
         'src/modules/Arrangement/useCases/timeOperations/timeOperationStateCodec.ts': 1,
-        'src/modules/Arrangement/useCases/duplicateTrack.ts': 1,
+        // Count provenance: 1 -> 3, measured. The entity-id guard extraction added
+        // two read-only id-source descriptors: the `DuplicateTrackCopies` type's
+        // `devices` field and the `copiedTrackParts` return property. Both copy
+        // device rows to mint ids; neither is a device-data write. The remaining
+        // `devices:` is still the updateTrack call's duplicated track shape.
+        'src/modules/Arrangement/useCases/duplicateTrack.ts': 3,
         'src/modules/Arrangement/useCases/freezeBounce/flattenTrack.ts': 1,
         // Count provenance: 0 -> 1. Freeze now sizes its tail from the device
         // tail declarations instead of a substring test on the device type, so
@@ -1575,13 +1573,14 @@ const GUARDED_EXECUTABLE_PATHS = [
     'src/modules/Grinder/useCases/grinderParamBridge/syncGrinderPatchToAudio.ts',
     'src/modules/Grinder/useCases/hydrateGrinderNeuralModelFromProject.ts',
     'src/modules/Levain/useCases/commitLevainIdentity.ts',
-    'src/modules/Levain/useCases/levainParamBridge/helpers.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainBridgeRegistration.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainParamWrites.ts',
+    'src/modules/Levain/useCases/levainParamBridge/levainSampleLoads.ts',
     'src/modules/Proof/useCases/proofParamBridge/loadProofPatchWithAudio.ts',
     'src/modules/Proof/useCases/readProofPatchSelectionOwner.ts',
     'src/modules/Proof/useCases/proofParamBridge/helpers.ts',
     'src/modules/Proof/useCases/proofParamBridge/setProofParamWithPatch.ts',
     'src/modules/Proof/useCases/proofParamBridge/syncFullPatch.ts',
-    'src/modules/Toaster/useCases/setPadParamImmediate.ts',
     'src/modules/Toaster/useCases/loadToasterKit.ts',
     'src/modules/Toaster/useCases/toasterSubscriber.ts',
     'src/modules/Toaster/useCases/toasterParamBridge/setPadEngineImmediate.ts',

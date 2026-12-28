@@ -1298,7 +1298,9 @@ impl LevainVoice {
     /// Attach a second, velocity-adjacent zone on mic position `mic` that CC1
     /// can blend towards (audit F6). Independent of `crossfade_playback`,
     /// which legato owns, so the two features never contend for one stream
-    /// slot.
+    /// slot. Production attachments go through
+    /// `set_dynamic_layer_following_primary` so the layer shares the primary's
+    /// humanized or elapsed recording position.
     pub fn set_dynamic_layer(
         &mut self,
         mic: usize,
@@ -1346,12 +1348,13 @@ impl LevainVoice {
         self.layer_crossfade_gain_secondary = [0.0; MAX_MIC_POSITIONS];
     }
 
-    /// Re-attach an adjacent zone to a glided or transitioned note at the
-    /// elapsed recording position its incoming primary stream reached. The
-    /// primary's position is in its own recording's frames; convert that time
-    /// through the layer's decoded rate before seeking, exactly as the ready
-    /// primary was sought. A layer started at frame zero would add a raw
-    /// attack under a note that is already sounding.
+    /// Attach an adjacent zone to a fresh note, including a humanized one, or
+    /// re-attach it after a glide or true-legato transition, at the elapsed
+    /// recording position the primary stream reached. The primary's position
+    /// is in its own recording's frames; convert that time through the layer's
+    /// decoded rate before seeking, exactly as the ready primary was sought. A
+    /// layer started at frame zero would miss the primary's recorded start,
+    /// whether that offset came from humanization or elapsed playback.
     pub fn set_dynamic_layer_following_primary(
         &mut self,
         mic: usize,
@@ -1470,8 +1473,10 @@ impl LevainVoice {
             return;
         }
 
-        // A real CC2 change replaces only the unrendered part of the last
-        // projection. Splits with unchanged CC2 never get here.
+        // A vibrato-settings change — a CC2 or vibrato_depth move, or a range
+        // edit whose re-derived depth/rate differs — replaces only the
+        // unrendered part of the last projection. Splits with unchanged
+        // settings never get here.
         let previous = &self.vibrato_projection;
         self.vibrato_phase = advance_vibrato_phase(
             previous.start_phase,
@@ -1637,8 +1642,9 @@ impl LevainVoice {
             }
 
             // CC1 mod-wheel dynamic-layer crossfade (audit F6): blend in the
-            // velocity-adjacent zone attached by `set_dynamic_layer`, weighted
-            // by this block's equal-power layer gains.
+            // velocity-adjacent zone attached by
+            // `set_dynamic_layer_following_primary`, weighted by this block's
+            // equal-power layer gains.
             if self.layer_active {
                 for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
                     if self.layer_attached[mic] {

@@ -95,8 +95,17 @@ type Project = {
 /** Structural view of the Automation module's modulator rows (index-only boundary). */
 type Modulator = ModulationStoreState['modulators'][number];
 
+function dummyTrack(overrides: Partial<TrackStoreState['tracks'][number]> = {}) {
+    const id = overrides.id ?? 'track-1';
+    return TrackDummy.create({
+        activeAlternativeId: `alt-${id}`,
+        alternatives: [{ id: `alt-${id}`, name: 'Alternative 1', clips: [] }],
+        ...overrides,
+    });
+}
+
 function track(id: string, kind: 'audio' | 'midi' = 'audio') {
-    return TrackDummy.create({ id, kind });
+    return dummyTrack({ id, kind });
 }
 
 function liveModulators(): Modulator[] {
@@ -518,7 +527,7 @@ describe('removeAllTracks modulation lifecycle (#5090)', () => {
             mappings: [],
             enabled: true,
         } as Modulator;
-        const peerTrack = TrackDummy.create({ id: 'peer-track', kind: 'audio' });
+        const peerTrack = dummyTrack({ id: 'peer-track', kind: 'audio' });
         mutateCrdtDoc<Project>({
             id: 'root',
             changeFn: (document) => {

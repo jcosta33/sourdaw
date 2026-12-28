@@ -3,6 +3,7 @@ import { launch_new_project, setupWorkspace } from './e2eUtils';
 import {
     addTracks,
     expectHandleClearOfControls,
+    expectRowsFillColumn,
     failMasterFreeze,
     HANDLE_CHECK_WIDTHS,
     scrollbarGutter,
@@ -88,6 +89,7 @@ test.describe('the track column without a scrollbar gutter', () => {
             await failMasterFreeze(page);
             await setColumnWidth(page, width);
             expect(await scrollbarGutter(page)).toBe(0);
+            await expectRowsFillColumn(page);
 
             await expectHandleClearOfControls(page);
         });

@@ -208,6 +208,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     importMidiFile: replayRoute,
     normalizeClip: replayRoute,
     relinkClipAudioSources: replayRoute,
+    setClipDenoiseAudio: replayRoute,
     reverseClip: replayRoute,
     restoreReversedClip: replayRoute,
     glueClips: replayRoute,

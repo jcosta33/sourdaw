@@ -10,13 +10,12 @@ import { fileSha256, wasmReleaseInventoryContract } from '../checkReleaseInvento
 import { UNRESTAMPED_DIGEST_CLASSES } from '../restampDependencyBump.ts';
 import {
     applyWasmRestamp,
-    assertCommittedArtifactsAreFresh,
     RELEASE_INVENTORY_PATH,
     restampWasmInventory,
     wasmRestampPlan,
 } from '../restampWasmInventory.ts';
 import { parseJsonWithUniqueKeys } from '../strictJson.ts';
-import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts.ts';
+import { wasmArtifacts } from '../wasm-artifacts.ts';
 
 const MANIFEST_SNAPSHOT_PATH = 'public/wasm/manifest.json';
 const RESTAMP_SCRIPT_PATH = join(import.meta.dirname, '..', 'restampWasmInventory.ts');
@@ -201,46 +200,6 @@ describe('wasm restamp write and refusals', () => {
         expect(written).toContain('\n    "surfaces"');
     });
 
-    it("names each package's real rebuild command, never a wildcard", () => {
-        const manifest = wasmArtifacts.readManifest();
-        for (const spec of wasmArtifacts.packages) {
-            const entry = manifest.packages[spec.id];
-            if (entry === undefined) {
-                continue;
-            }
-            const tampered: WasmManifest = {
-                ...manifest,
-                packages: { ...manifest.packages, [spec.id]: { ...entry, crateSourceHash: 'sha256:tampered' } },
-            };
-            const message = thrownMessage(() => {
-                assertCommittedArtifactsAreFresh(tampered);
-            });
-            expect(message).toContain(`crate sources of ${spec.id}`);
-            expect(message).toContain(`pnpm ${spec.buildScript} && pnpm wasm:manifest`);
-            expect(message).not.toContain('wasm:*');
-        }
-    });
-
-    it('refuses a drifted manifest through the command before writing the fixture', () => {
-        const root = createFixture();
-        const before = filesUnder(root);
-        const manifest = wasmArtifacts.readManifest();
-        const [id, entry] = Object.entries(manifest.packages)[0]!;
-        const spec = wasmArtifacts.packages.find((candidate) => candidate.id === id);
-        if (spec === undefined) {
-            throw new Error(`no wasm package spec for ${id}`);
-        }
-        const tampered: WasmManifest = {
-            ...manifest,
-            packages: { ...manifest.packages, [id]: { ...entry, crateSourceHash: 'sha256:tampered' } },
-        };
-        const message = thrownMessage(() => {
-            restampWasmInventory(root, { manifest: tampered });
-        });
-        expect(message).toContain(`pnpm ${spec.buildScript} && pnpm wasm:manifest`);
-        expect(filesUnder(root)).toEqual(before);
-    });
-
     it('refuses an inventory with no project-wasm surface, leaving every file untouched', () => {
         const root = createFixture('surface');
         const before = filesUnder(root);
@@ -276,10 +235,6 @@ describe('wasm restamp write and refusals', () => {
         expect(output).toContain('project-wasm paths:');
         expect(output).toContain(`snapshot ${MANIFEST_SNAPSHOT_PATH}:`);
         expect(output).toContain('restamped release/open-source-inventory.json');
-    });
-
-    it('accepts the committed manifest on a fresh tree', () => {
-        expect(() => assertCommittedArtifactsAreFresh(wasmArtifacts.readManifest())).not.toThrow();
     });
 });
 

@@ -1,7 +1,3 @@
-import { NOTE_NAMES } from '#/utils/noteNames';
-
-export const ROOT_NAMES = NOTE_NAMES;
-
 export type ChordQuality =
     | 'major'
     | 'minor'

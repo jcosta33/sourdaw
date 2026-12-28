@@ -349,6 +349,7 @@ const editsByActionType: { readonly [Type in AppActionType]: EditReader<Type> } 
     importMidiFile: readEffectDeclaredEdits,
     normalizeClip: readEffectDeclaredEdits,
     relinkClipAudioSources: readEffectDeclaredEdits,
+    setClipDenoiseAudio: readEffectDeclaredEdits,
     reverseClip: readEffectDeclaredEdits,
     restoreReversedClip: readEffectDeclaredEdits,
     glueClips: readEffectDeclaredEdits,
