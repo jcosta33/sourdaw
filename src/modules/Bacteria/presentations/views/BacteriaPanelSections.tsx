@@ -51,8 +51,7 @@ export const BacteriaHeader = ({ panel }: BacteriaPanelSectionProps): ReactEleme
             <Row gap={1} className="min-w-0">
                 <span className="shrink-0 text-compact font-semibold">Bacteria</span>
                 <DawSearchInput
-                    ref={panel.setSearchInput}
-                    id={`${panel.instanceId}-search`}
+                    id={panel.searchInputId}
                     value={panel.presetQuery}
                     onChange={panel.changePresetQuery}
                     onFocus={panel.openPicker}

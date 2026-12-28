@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useId, useRef, useState, useTransition } from 'react';
+import { type KeyboardEvent, useEffect, useId, useState, useTransition } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
@@ -68,16 +68,12 @@ function useBacteriaPanelUi() {
     const [, startFilterTransition] = useTransition();
     const instanceId = useId();
     const pickerId = `${instanceId}-picker`;
+    const searchInputId = `${instanceId}-search`;
     const [task, setTask] = useState<Task>('Morph');
     const [pickerOpen, setPickerOpen] = useState(false);
-    const searchRef = useRef<HTMLInputElement>(null);
-
-    const setSearchInput = (element: HTMLInputElement | null): void => {
-        searchRef.current = element;
-    };
 
     const closePicker = (): void => {
-        searchRef.current?.focus();
+        document.getElementById(searchInputId)?.focus();
         setPresetQuery('');
         setPresetCategory('All');
         setPickerOpen(false);
@@ -129,7 +125,7 @@ function useBacteriaPanelUi() {
         pickerOpen,
         instanceId,
         pickerId,
-        setSearchInput,
+        searchInputId,
         closePicker,
         openPicker,
         changePresetQuery,
