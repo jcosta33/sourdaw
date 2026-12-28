@@ -1,7 +1,10 @@
 # Sourdaw User Manual
 
-How to use Sourdaw: every panel, every device, every shortcut. This manual describes what the
-application does and how to operate it. It does not describe how it is built.
+How to use Sourdaw. This manual describes what the application does and how to operate it. It does
+not describe how it is built.
+
+The manual is incomplete: not every panel, device, or shortcut is documented yet. Known gaps are
+labeled where they occur.
 
 > **Note**: For architecture and contribution documentation, see [the developer docs](../README.md).
 > Different audience, different book.
@@ -40,10 +43,13 @@ Organized by what a device does, not by its name.
 
 **Pitch** — [Knead](./devices/19-knead.md) (clip pitch correction)
 
+**Not yet documented:** built-in devices such as Grand Boule (physical-modeling piano) and
+Transient Shaper (dynamics effect) have no pages yet.
+
 ## Conventions used in this manual
 
 Sourdaw is in active development. Where a feature is incomplete, this manual says so at the point
-you would otherwise be confused, using one of two markers.
+you would otherwise be confused, using one of three markers.
 
 > [!NOTE]
 > **Alpha.** The feature works and does what this page describes, but it is incomplete and will
@@ -52,6 +58,10 @@ you would otherwise be confused, using one of two markers.
 > [!WARNING]
 > **Not yet active.** The control is on screen and remembers its value, but has no effect yet. The
 > marker states exactly which cases are affected.
+
+> [!WARNING]
+> **Limited coverage.** The feature works, but only for the cases the marker names. The rest is
+> incomplete or behaves differently; the marker states exactly which cases are affected.
 
 Anything with no marker works as written. Features with no usable entry point are left out entirely
 rather than promised — this is a manual, not a roadmap.

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 
@@ -59,6 +60,21 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
     application: 'discharged',
     reason: 'Live runtime already matches the authoritative final device chain for track t1',
 };
+
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        macro0: 0.5,
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('handleAddDevice', () => {
     beforeEach(() => {
@@ -259,6 +275,97 @@ describe('handleAddDevice', () => {
         );
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
         expect(handleAddDevice.requiresAbortCompensation).toBe(false);
+    });
+
+    it('replays the current project device after a later parameter write in the same batch', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: {},
+        };
+        const currentDevice = {
+            ...committedDevice,
+            parameterValues: { ampRelease: 1.2 },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [currentDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(1.2);
+        expect(replayed.get('eqLowFreq')).toBe(100);
+    });
+
+    it('replays a deferred sparse Fermenter from the panel defaults', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: {},
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [committedDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('eqLowFreq')).toBe(100);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+        expect(replayed.get('macro0')).toBe(0.5);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: { eqLowFreq: 240 },
+            deviceState: { version: 1, data: { patch: { version: 1 } } },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [committedDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 
     it('commits a normal folder device without a live-strip runtime delta', async () => {

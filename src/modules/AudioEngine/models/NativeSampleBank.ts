@@ -64,6 +64,8 @@ export type NativeLevainLegatoTransition = Readonly<{
     transitionType: string;
     dynamic: string;
     crossfadeOutMs: number;
+    /** Microphone position the recording belongs to; absent means shared. */
+    micId?: number;
 }>;
 
 /**
