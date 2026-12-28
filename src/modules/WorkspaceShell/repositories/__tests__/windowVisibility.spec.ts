@@ -33,22 +33,23 @@ describe('observeDesktopWindowVisibility', () => {
             listener = report;
             return unlisten;
         });
-        fake.isHidden.mockResolvedValue(true);
+        fake.isHidden.mockResolvedValue(false);
         vi.mocked(isDesktopRuntime).mockReturnValue(true);
         vi.mocked(desktopWindowControls).mockReturnValue(fake as unknown as ReturnType<typeof desktopWindowControls>);
 
         const stop = observeDesktopWindowVisibility();
 
-        await vi.waitFor(() => expect(isWindowHidden()).toBe(true));
-        listener?.(false);
-        expect(isWindowHidden()).toBe(false);
+        expect(isWindowHidden()).toBe(true);
+        await vi.waitFor(() => expect(isWindowHidden()).toBe(false));
         listener?.(true);
         expect(isWindowHidden()).toBe(true);
+        listener?.(false);
+        expect(isWindowHidden()).toBe(false);
 
         stop();
         expect(unlisten).toHaveBeenCalledTimes(1);
-        listener?.(false);
-        expect(isWindowHidden()).toBe(true);
+        listener?.(true);
+        expect(isWindowHidden()).toBe(false);
     });
 
     it('prefers a transition that arrives before the current state settles', async () => {
@@ -73,6 +74,27 @@ describe('observeDesktopWindowVisibility', () => {
         resolveHidden(false);
         await Promise.resolve();
         expect(isWindowHidden()).toBe(true);
+
+        stop();
+    });
+
+    it('holds the shared answer hidden until the current state settles', async () => {
+        const fake = controls();
+        let resolveHidden: (hidden: boolean) => void = () => {};
+        fake.listenHidden.mockReturnValue(() => {});
+        fake.isHidden.mockReturnValue(
+            new Promise<boolean>((resolve) => {
+                resolveHidden = resolve;
+            })
+        );
+        vi.mocked(isDesktopRuntime).mockReturnValue(true);
+        vi.mocked(desktopWindowControls).mockReturnValue(fake as unknown as ReturnType<typeof desktopWindowControls>);
+
+        const stop = observeDesktopWindowVisibility();
+
+        expect(isWindowHidden()).toBe(true);
+        resolveHidden(false);
+        await vi.waitFor(() => expect(isWindowHidden()).toBe(false));
 
         stop();
     });

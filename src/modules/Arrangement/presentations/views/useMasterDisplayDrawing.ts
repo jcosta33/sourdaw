@@ -84,7 +84,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
 
         const look = (): void => {
             canvas.look({ isSelected: isSelectedRef.current, isForcedColors: forcedColors.matches });
-            frames.redraw();
+            frames.redraw(isWindowHidden());
         };
         const shape = (): void => {
             const keyLeft = getMasterBarsKeyLeft({
@@ -93,7 +93,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
                 barsTop: box.clientHeight - room,
             });
             canvas.shape({ bars: getMasterBars(keyLeft), room, devicePixelRatio: getDevicePixelRatio() });
-            frames.redraw();
+            frames.redraw(isWindowHidden());
         };
         runningRef.current = { canvas, frames, shape };
 
@@ -138,6 +138,6 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
         }
         const isForcedColors = window.matchMedia('(forced-colors: active)').matches;
         running.canvas.look({ isSelected, isForcedColors });
-        running.frames.redraw();
+        running.frames.redraw(isWindowHidden());
     }, [isSelected, themeRevision]);
 }

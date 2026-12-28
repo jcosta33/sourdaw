@@ -1,6 +1,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { isWindowHidden, setDesktopWindowHidden, subscribeWindowHidden } from '../windowVisibility';
+import {
+    isWindowHidden,
+    markDesktopWindowVisibilityPending,
+    setDesktopWindowHidden,
+    subscribeWindowHidden,
+} from '../windowVisibility';
 
 describe('window visibility', () => {
     afterEach(() => {
@@ -26,6 +31,25 @@ describe('window visibility', () => {
         setDesktopWindowHidden(false);
 
         expect(isWindowHidden()).toBe(false);
+    });
+
+    it('holds the desktop gate closed until the first answer arrives', () => {
+        const changed = vi.fn();
+        const unsubscribe = subscribeWindowHidden(changed);
+
+        markDesktopWindowVisibilityPending();
+        expect(isWindowHidden()).toBe(true);
+        expect(changed).toHaveBeenCalledTimes(1);
+
+        markDesktopWindowVisibilityPending();
+        setDesktopWindowHidden(true);
+        expect(changed).toHaveBeenCalledTimes(1);
+
+        setDesktopWindowHidden(false);
+        expect(isWindowHidden()).toBe(false);
+        expect(changed).toHaveBeenCalledTimes(2);
+
+        unsubscribe();
     });
 
     it('tells subscribers once on a change, for either the desktop window or the browser tab', () => {

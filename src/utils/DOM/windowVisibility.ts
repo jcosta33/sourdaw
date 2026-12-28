@@ -14,24 +14,50 @@
  * their work carry on while nothing is being drawn.
  */
 
-let isDesktopWindowHidden = false;
+type DesktopWindowVisibility = 'visible' | 'hidden' | 'pending';
+
+let desktopWindowVisibility: DesktopWindowVisibility = 'visible';
 const listeners = new Set<() => void>();
 
 function isPageHidden(): boolean {
     return typeof document !== 'undefined' && document.hidden;
 }
 
+function isDesktopWindowHidden(): boolean {
+    return desktopWindowVisibility !== 'visible';
+}
+
 /** True when a paint would be unseen: the page or the desktop window is hidden. */
 export function isWindowHidden(): boolean {
-    return isPageHidden() || isDesktopWindowHidden;
+    return isPageHidden() || isDesktopWindowHidden();
+}
+
+/**
+ * Hold the desktop gate closed until the shell's first answer arrives.
+ *
+ * The desktop entry calls this before the first application render, and the
+ * observer calls it when it starts. A display that mounts before the
+ * asynchronous read settles must not start drawing for a window that is
+ * already hidden.
+ */
+export function markDesktopWindowVisibilityPending(): void {
+    setDesktopWindowVisibility('pending');
 }
 
 /** Report the desktop shell's window hidden state; the browser never calls this. */
 export function setDesktopWindowHidden(hidden: boolean): void {
-    if (isDesktopWindowHidden === hidden) {
+    setDesktopWindowVisibility(hidden ? 'hidden' : 'visible');
+}
+
+function setDesktopWindowVisibility(next: DesktopWindowVisibility): void {
+    if (desktopWindowVisibility === next) {
         return;
     }
-    isDesktopWindowHidden = hidden;
+    const wasHidden = isDesktopWindowHidden();
+    desktopWindowVisibility = next;
+    if (wasHidden === isDesktopWindowHidden()) {
+        return;
+    }
     for (const listener of [...listeners]) {
         listener();
     }

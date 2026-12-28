@@ -30,8 +30,11 @@ const QUIET_INTERVAL_MS = 1000 / 30 - 1;
 
 export type MasterDisplayFrames = {
     step: (frameTime: DOMHighResTimeStamp, viewer: MasterDisplayViewer) => void;
-    /** For a change of what is drawn: at once while at rest, else with the next frame. */
-    redraw: () => void;
+    /**
+     * For a change of what is drawn: at once while at rest, else with the next
+     * frame. While hidden, record the pending redraw without painting.
+     */
+    redraw: (isHidden?: boolean) => void;
 };
 
 function readSpectrum(effects: MasterDisplayEffects): MasterSpectrum | null {
@@ -133,6 +136,12 @@ export function createMasterDisplayFrames(effects: MasterDisplayEffects): Master
             }
             drawSpectrum(frameTime, isSounding);
         },
-        redraw: stand.redraw,
+        redraw: (isHidden = false) => {
+            if (isHidden) {
+                stand.markStale();
+                return;
+            }
+            stand.redraw();
+        },
     };
 }

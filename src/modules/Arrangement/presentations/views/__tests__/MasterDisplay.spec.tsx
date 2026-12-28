@@ -769,6 +769,41 @@ describe('the master spectrum', () => {
         expect(readBins).toHaveBeenCalled();
     });
 
+    it('paints nothing when mounted while the desktop window is already hidden, then paints after it is shown', () => {
+        setDesktopWindowHidden(true);
+        sound();
+        render(header(62));
+        expect(painted).toEqual([]);
+        expect(getMasterPeakLevel).not.toHaveBeenCalled();
+        expect(readBins).not.toHaveBeenCalled();
+
+        frames(1);
+        expect(painted).toEqual([]);
+        expect(readBins).not.toHaveBeenCalled();
+
+        setDesktopWindowHidden(false);
+        frames(1);
+        expect(readBins).toHaveBeenCalled();
+        expect(bars().length).toBeGreaterThan(0);
+    });
+
+    it('defers a shape redraw requested while the desktop window is hidden and paints after it is shown', () => {
+        render(header(62));
+        setDesktopWindowHidden(true);
+        painted.length = 0;
+
+        act(() => {
+            for (const callback of resizes) {
+                callback();
+            }
+        });
+        expect(painted).toEqual([]);
+
+        setDesktopWindowHidden(false);
+        frames(1);
+        expect(painted.length).toBeGreaterThan(0);
+    });
+
     it.each([
         {
             name: 'throws',
