@@ -1086,7 +1086,7 @@ describe('stem import and starting mix workflow', () => {
         );
         const mixed = { ...sourceState, steps: [...sourceState.steps, sourceState.steps[0]!] };
         expect(projectPreparedStemSubsetGoalState(mixed, compiled.commandBatch, selected.envelope)).toBe(mixed);
-        const selectedState = metricGoalStateCodec(successor?.approvalSnapshot.metricGoalState);
+        const selectedState = metricGoalStateCodec(successor.approvalSnapshot.metricGoalState);
         expect(selectedState?.proofs).not.toHaveLength(0);
         expect(selectedState?.proofs.at(-1)?.preview).toMatchObject({
             revision: selected.envelope.baseRevision,
@@ -1103,7 +1103,7 @@ describe('stem import and starting mix workflow', () => {
         expect(live?.plan).toMatchObject({
             commandIds: selectedIds,
             serializedBatchIdentity: selected.envelope.idempotencyKey,
-            metricGoalState: successor?.approvalSnapshot.metricGoalState,
+            metricGoalState: successor.approvalSnapshot.metricGoalState,
         });
         expect(live?.batches).toEqual(
             expect.arrayContaining([
