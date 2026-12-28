@@ -979,13 +979,13 @@ describe('package scripts and gitignore', () => {
             },
         };
         const port: DeliveryPort = {
-            liveDeliveryTarget: () => expect.fail('delivery domain should not run'),
+            liveDeliveryTarget: () => ({ head: initial.headRefOid, main: 'a'.repeat(40) }),
             fetch: () => undefined,
-            lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            lintLedgerCrossing: () => ({ main: 'a'.repeat(40), mergeBase: 'merge-base', paths: [] }),
             verifyStaleBaseSpecs: () => ({
                 status: 'skipped-current-base',
-                mainOid: 'main',
-                mergeBase: 'main',
+                mainOid: 'a'.repeat(40),
+                mergeBase: 'a'.repeat(40),
                 specs: [],
                 lintFiles: [],
                 typecheckScripts: [],
@@ -4214,10 +4214,10 @@ try {
             'jcosta33/sourdaw',
             {
                 capture: (_command, args) => {
+                    calls.push({ actor: 'author', args });
                     if (args.some((arg) => arg.includes('baseRef{name target{oid}}'))) {
                         return liveDeliveryTargetResponse();
                     }
-                    calls.push({ actor: 'author', args });
                     if (args.join(' ') === 'api repos/jcosta33/sourdaw') {
                         return JSON.stringify({
                             allow_merge_commit: false,
@@ -4264,7 +4264,7 @@ try {
         );
         expect(port.addDeliveryReceipt(2495, 'receipt').authorNodeId).toBe(AUTHOR_BOT_NODE_ID);
         port.merge(2495, { head: 'a'.repeat(40), main: 'b'.repeat(40) }, false);
-        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author-merge']);
+        expect(calls.map((call) => call.actor)).toEqual(['author', 'author', 'author', 'author-merge']);
     });
 
     it('wires PR operations and the regular-issue adapter to distinct least-privilege sessions', async () => {
