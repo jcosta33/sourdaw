@@ -56,7 +56,7 @@
 
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling, isGlutenLeafModulated } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
@@ -163,5 +163,14 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         deviceParameterLaw: law,
     });
 
-    return { ...projected, entries: projected.entries.map(builtinAutomation.addressNatively) };
+    return {
+        ...projected,
+        entries: projected.entries
+            .filter(
+                ({ target }) =>
+                    target.kind !== 'device-parameter' ||
+                    !isGlutenLeafModulated(target.trackId, target.deviceId, target.parameterId)
+            )
+            .map(builtinAutomation.addressNatively),
+    };
 }

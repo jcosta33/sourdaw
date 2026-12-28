@@ -36,6 +36,9 @@
  * spec can observe a refused write without standing up a backend.
  */
 
+import { isGlutenLeafModulated } from '#/modules/Automation/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+
 import {
     MAX_IMMEDIATE_DEVICE_PARAMETERS,
     type AudioGraphCommand,
@@ -45,6 +48,8 @@ import {
 } from '../../models/AudioGraphBackend';
 
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
+import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
 
 export type NativeDeviceParameterWrite = Readonly<{
     trackId: string;
@@ -77,12 +82,40 @@ export function sendNativeDeviceParameters(
             return false;
         }
         const target = { trackId: input.trackId, deviceId: input.deviceId };
+        const root = captureProjectRootIdentity();
+        const sessionEpoch = nativeLiveGraphSession.rearmEpoch;
+        const pass = nativeLiveAutomationWriter.pass;
+        const slots = [...(pass?.targets ?? []), ...(pass?.loopTargets ?? [])];
+        const held = Object.keys(input.values).flatMap((parameterId) => {
+            const leaf = { kind: 'device-parameter' as const, ...target, parameterId };
+            if (
+                !isDeviceCarriedByNativeSession(input.trackId, input.deviceId, 'signal-path') ||
+                !isGlutenLeafModulated(input.trackId, input.deviceId, parameterId) ||
+                !slots.some(
+                    (slot) =>
+                        slot.target.kind === 'device-parameter' &&
+                        slot.target.trackId === input.trackId &&
+                        slot.target.deviceId === input.deviceId &&
+                        slot.target.parameterId === parameterId &&
+                        slot.queued.length > 0
+                )
+            )
+                return [];
+            return [leaf];
+        });
         const commands: AudioGraphCommand[] = recordsWithinCeiling(input.values).map(
             (values): AudioGraphSetDeviceParametersCommand => ({
                 kind: 'set-device-parameters',
                 target,
                 values,
             })
+        );
+        commands.unshift(
+            ...held.map((leaf): AudioGraphCommand => ({
+                kind: 'write-device-parameter',
+                target: leaf,
+                write: { shape: 'hold', time: 0 },
+            }))
         );
         if (input.modAssignments !== undefined) {
             commands.push({
@@ -94,7 +127,32 @@ export function sendNativeDeviceParameters(
         if (commands.length === 0) {
             return true;
         }
-        await backend.apply({ schemaVersion: 1, commands });
+        const result = await backend.apply({ schemaVersion: 1, commands });
+        if (
+            result.application === 'applied' &&
+            nativeLiveGraphSession.backend === backend &&
+            nativeLiveGraphSession.rearmEpoch === sessionEpoch &&
+            captureProjectRootIdentity() === root
+        ) {
+            const current = nativeLiveAutomationWriter.pass;
+            if (current) {
+                for (const leaf of held) {
+                    for (const slot of [...current.targets, ...(current.loopTargets ?? [])]) {
+                        if (
+                            slot.target.kind === 'device-parameter' &&
+                            slot.target.trackId === leaf.trackId &&
+                            slot.target.deviceId === leaf.deviceId &&
+                            slot.target.parameterId === leaf.parameterId
+                        )
+                            slot.queued = [];
+                    }
+                }
+                if (held.length > 0) {
+                    current.inputs.inheritedHolds = [...current.inputs.inheritedHolds, ...held];
+                    current.inputs.revision += 1;
+                }
+            }
+        }
         return true;
     });
 }

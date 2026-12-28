@@ -87,3 +87,4 @@ export { isRecordingAutomation } from './automationRecording/isRecordingAutomati
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
 
 export { readActiveModulationValue } from './modulation/readActiveModulationValue';
+export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';

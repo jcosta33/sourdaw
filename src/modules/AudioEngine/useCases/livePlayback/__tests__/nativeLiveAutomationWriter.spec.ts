@@ -25,6 +25,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { defaultTrackState } from '#/modules/Arrangement/stores';
+import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { modulationStore } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 
 import {
     type AudioGraphApplyResult,
@@ -53,6 +57,7 @@ import {
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { repositionNativeLiveGraphSession } from '../repositionNativeLiveGraphSession';
+import { sendNativeDeviceParameters } from '../sendNativeDeviceParameters';
 import { stopNativeLiveGraphSession } from '../stopNativeLiveGraphSession';
 
 const SAMPLE_RATE = 48_000;
@@ -342,6 +347,9 @@ let engineEchoBatchesApplied: number | null = null;
 
 afterEach(() => {
     disarmNativeLiveAutomationWriter();
+    modulationStore.set({ modulators: [] });
+    setTrackStoreState(structuredClone(defaultTrackState));
+    nativeLiveGraphSession.carriedStripIds = new Set();
 });
 
 beforeEach(() => {
@@ -1812,6 +1820,79 @@ describe('the live automation writer — hosted device parameters', () => {
             (slot) => JSON.stringify(slot.target) === JSON.stringify(target)
         );
     }
+
+    it('holds queued Gluten Threshold before an immediate modulated write', async () => {
+        const threshold = {
+            kind: 'device-parameter',
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            parameterId: 'threshold',
+        } as const;
+        const sibling = { ...threshold, parameterId: 'ratio' };
+        setTrackStoreState({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'track-a', name: 'Bus', kind: 'bus' }),
+                    devices: [
+                        {
+                            id: 'gluten-1',
+                            name: 'Gluten',
+                            type: 'gluten',
+                            bypassed: false,
+                            parameterValues: { threshold: -18, ratio: 4 },
+                        },
+                    ],
+                },
+            ],
+        });
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: -60, max: 0, defaultValue: -18, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['track-a', ['gluten-1']]]);
+        nativeLiveGraphSession.carriedStripIds = new Set(['track-a']);
+        mocks.curve = [
+            { target: threshold, writes: [step(1, -18)] },
+            { target: sibling, writes: [step(1, 4)] },
+        ];
+        arm(0);
+        await flush();
+        slotFor(threshold)!.queued = [heldStamp(48_000)];
+        slotFor(sibling)!.queued = [heldStamp(48_000)];
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'LFO',
+                    trackId: 'track-a',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-a',
+                            targetDeviceId: 'gluten-1',
+                            targetParamId: 'threshold',
+                            amount: 0.5,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toEqual([
+            { kind: 'write-device-parameter', target: threshold, write: { shape: 'hold', time: 0 } },
+            {
+                kind: 'set-device-parameters',
+                target: { trackId: 'track-a', deviceId: 'gluten-1' },
+                values: { threshold: -12 },
+            },
+        ]);
+        expect(slotFor(sibling)?.queued).toHaveLength(1);
+        expect(slotFor(threshold)?.queued).toHaveLength(0);
+    });
 
     it('sends a device parameter as write-device-parameter and a fader as write-parameter, in one batch', async () => {
         mocks.curve = [
