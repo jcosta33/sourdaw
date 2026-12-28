@@ -12,6 +12,18 @@ import {
     metronomeSchedulingState,
 } from './metronomeSchedulingState';
 
+function admitClick(time: number, editCutoff?: number): boolean {
+    if (editCutoff !== undefined && time < editCutoff) {
+        return false;
+    }
+    const timeKey = Math.round(time / CLICK_TIME_EPSILON);
+    if (metronomeSchedulingState.firedClickTimes.has(timeKey)) {
+        return false;
+    }
+    metronomeSchedulingState.firedClickTimes.set(timeKey, time);
+    return true;
+}
+
 /**
  * Clicks the metrical beats of `[fromBeat, toBeat]` for the pass anchored at
  * `accumulatedPosition`.
@@ -82,16 +94,9 @@ export function scheduleMetronome(
             (eventSchedulingAnchor ?? nowTime) +
             secondsBetweenBeats(tempoChanges, accumulatedPosition, beat, transport.tempo);
 
-        if (editCutoff !== undefined && time < editCutoff) {
+        if (!admitClick(time, editCutoff)) {
             continue;
         }
-
-        // Suppress a second click at an instant this window already scheduled.
-        const timeKey = Math.round(time / CLICK_TIME_EPSILON);
-        if (metronomeSchedulingState.firedClickTimes.has(timeKey)) {
-            continue;
-        }
-        metronomeSchedulingState.firedClickTimes.set(timeKey, time);
 
         // The accent marks a bar line, so it has to come from the bar the beat
         // falls in. `beat % numerator === 0` measured bars from the timeline

@@ -151,6 +151,19 @@ function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number,
     return numerator % denominator > 0n ? quotient + 1n : quotient;
 }
 
+function leavesMeterSegment(beat: number, segment: TimeSignatureSegment): boolean {
+    return beat >= segment.endBeat || (beat !== segment.startBeat && beat >= segment.endBeat - GRID_EPSILON);
+}
+
+function isBeforeMetricalFence(
+    beat: number,
+    ordinal: number,
+    beforeBeat: number,
+    excludedOrdinal: bigint | null
+): boolean {
+    return beat < beforeBeat && (excludedOrdinal === null || ordinal < excludedOrdinal);
+}
+
 /**
  * Every metrical beat in `[fromBeat, toBeat]`, in quarter notes, ascending.
  *
@@ -191,7 +204,7 @@ export function getMetricalBeatsBetween(
     while (beat <= toBeat + GRID_EPSILON || segment.endBeat <= toBeat + GRID_EPSILON) {
         // A visible change must be visited even when the outgoing next tick is
         // outside the window. An origin is emitted before a nearby next seam.
-        if (beat >= segment.endBeat || (beat !== segment.startBeat && beat >= segment.endBeat - GRID_EPSILON)) {
+        if (leavesMeterSegment(beat, segment)) {
             const boundary = segment.endBeat;
             segment = getTimeSignatureSegmentAtBeat(changes, boundary, defaultNumerator, defaultDenominator);
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
@@ -204,8 +217,7 @@ export function getMetricalBeatsBetween(
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        const beforeNominalEnd = excludedOrdinal === null || ordinal < excludedOrdinal;
-        if (beat < beforeBeat && beforeNominalEnd) {
+        if (isBeforeMetricalFence(beat, ordinal, beforeBeat, excludedOrdinal)) {
             beats.push(beat);
         }
         ordinal++;
