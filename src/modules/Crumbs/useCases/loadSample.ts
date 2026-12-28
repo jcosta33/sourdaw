@@ -10,8 +10,8 @@ import { getCrumbsDroppedSampleWrites } from '../repositories/crumbsBridge/getCr
 import { getWaveformPeaks } from '../repositories/crumbsBridge/getWaveformPeaks';
 import { loadSample } from '../repositories/crumbsBridge/loadSample';
 import { crumbsSampleProjectAccess } from '../stores/crumbsSampleProjectAccess';
-import { currentNativeOpening } from '../stores/nativeOpeningWitness';
 import { crumbsStore, setActiveSample, setLoading, setWaveformPeaks } from '../stores/crumbsStore';
+import { currentNativeOpening } from '../stores/nativeOpeningWitness';
 import { beginCrumbsSampleLoad, isLatestCrumbsSampleLoad } from '../stores/sampleLoadGate';
 
 import type { CrumbsLoadResult, SampleCategory, SampleMeta } from '../models/CrumbsTypes';
@@ -85,6 +85,55 @@ function warnAboutSkippedAudioPackets(result: CrumbsLoadResult): void {
     );
 }
 
+async function publishSampleDetails(
+    instanceId: string,
+    result: CrumbsLoadResult,
+    targetWidth: number,
+    ownsPublication: () => boolean
+): Promise<void> {
+    // The pool refuses writes past its fixed bound as a counted no-op, so
+    // an exhausted instance accepts the load on the command side and then
+    // silently drops it on the audio side. Reading the refusal count here
+    // turns that into a warning instead of a sample that never sounds.
+    // The count lags the drain by up to one block, so a load that itself
+    // trips the bound may surface on the next load — fine for a warning.
+    try {
+        const droppedWrites = await getCrumbsDroppedSampleWrites(instanceId);
+        if (!ownsPublication()) {
+            return;
+        }
+        if (droppedWrites > 0) {
+            logger.warn(
+                `Crumbs sample pool for ${instanceId} refused ${String(droppedWrites)} write(s): ` +
+                    'the per-instance sample budget is exhausted and new samples are not landing. ' +
+                    'Reload the project to reset the pool.'
+            );
+        }
+    } catch {
+        // The warning is best-effort telemetry; a failed read must not
+        // fail the load that already succeeded.
+    }
+    if (!ownsPublication()) {
+        return;
+    }
+
+    // Load waveform peaks for display at a level sized to the canvas, not the
+    // recording length (avoids an enormous IPC payload for long samples).
+    try {
+        const level = selectMipmapLevel(result.frameCount, targetWidth);
+        const peaks = await getWaveformPeaks(instanceId, result.sampleId, level);
+        if (!ownsPublication()) {
+            return;
+        }
+        setWaveformPeaks(instanceId, peaks);
+    } catch (error) {
+        if (!ownsPublication()) {
+            return;
+        }
+        logger.warn('Waveform peak loading failed:', error);
+    }
+}
+
 export async function loadSampleFromPath(
     instanceId: string,
     filePath: string,
@@ -93,7 +142,7 @@ export async function loadSampleFromPath(
     const captureOwner = crumbsSampleProjectAccess.current;
     const owner = captureOwner?.(instanceId);
     if (!captureOwner || owner === null || owner === undefined) {
-        return;
+        return undefined;
     }
     const sequence = beginCrumbsSampleLoad(instanceId);
     const isCurrentOwner = (): boolean =>
@@ -111,10 +160,10 @@ export async function loadSampleFromPath(
             if (ownsPublication()) {
                 setLoading(instanceId, false);
             }
-            return;
+            return undefined;
         }
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
@@ -124,7 +173,7 @@ export async function loadSampleFromPath(
         // superseded load bows out quietly; its successor already owns the
         // loading flag, the store and the persistence commit.
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
 
         warnAboutSkippedAudioPackets(result);
@@ -144,58 +193,18 @@ export async function loadSampleFromPath(
         };
 
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
         acceptedSample = meta;
         setActiveSample(instanceId, meta);
         if (!ownsPublication()) {
-            return;
+            return undefined;
         }
 
-        // The pool refuses writes past its fixed bound as a counted no-op, so
-        // an exhausted instance accepts the load on the command side and then
-        // silently drops it on the audio side. Reading the refusal count here
-        // turns that into a warning instead of a sample that never sounds.
-        // The count lags the drain by up to one block, so a load that itself
-        // trips the bound may surface on the next load — fine for a warning.
-        try {
-            const droppedWrites = await getCrumbsDroppedSampleWrites(instanceId);
-            if (!ownsPublication()) {
-                return;
-            }
-            if (droppedWrites > 0) {
-                logger.warn(
-                    `Crumbs sample pool for ${instanceId} refused ${String(droppedWrites)} write(s): ` +
-                        'the per-instance sample budget is exhausted and new samples are not landing. ' +
-                        'Reload the project to reset the pool.'
-                );
-            }
-        } catch {
-            // The warning is best-effort telemetry; a failed read must not
-            // fail the load that already succeeded.
-        }
-        if (!ownsPublication()) {
-            return;
-        }
-
-        // Load waveform peaks for display at a level sized to the canvas, not the
-        // recording length (avoids an enormous IPC payload for long samples).
-        try {
-            const level = selectMipmapLevel(result.frameCount, targetWidth);
-            const peaks = await getWaveformPeaks(instanceId, result.sampleId, level);
-            if (!ownsPublication()) {
-                return;
-            }
-            setWaveformPeaks(instanceId, peaks);
-        } catch (error) {
-            if (!ownsPublication()) {
-                return;
-            }
-            logger.warn('Waveform peak loading failed:', error);
-        }
+        await publishSampleDetails(instanceId, result, targetWidth, ownsPublication);
 
         if (!ownsPublication()) {
-            return;
+            return undefined;
         }
         setLoading(instanceId, false);
         // The caller reads this after its await, when another load may already own the device.
@@ -207,7 +216,7 @@ export async function loadSampleFromPath(
             setLoading(instanceId, false);
         }
         if (!isCurrentOwner()) {
-            return;
+            return undefined;
         }
         throw error;
     }

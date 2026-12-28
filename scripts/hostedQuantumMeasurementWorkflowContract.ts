@@ -5,6 +5,8 @@ import {
     GRAND_BOULE_MEASUREMENT_SOURCE_FILES,
 } from '../crates/daw-dsp/benches/wasm/measurementCensus.mjs';
 
+import { wasmFreshnessTriggerPaths } from './hostedWasmWorkflowContract.ts';
+
 type UnknownRecord = Record<string, unknown>;
 
 export const HOSTED_QUANTUM_MEASUREMENT_WORKFLOW_FILE = 'quantum-measurements.yml';
@@ -47,15 +49,20 @@ const WORKFLOW_CONTRACT_PATHS = [
     'scripts/__tests__/fixtures/health-gate-workflows.snapshot.json',
 ] as const;
 
-export const HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS = [
-    ...GRAND_BOULE_MEASUREMENT_SOURCE_FILES,
-    ...GRAND_BOULE_MEASUREMENT_SOURCE_DIRECTORIES.map((path) => `${path}/**`),
-    ...HARNESS_PATHS,
-    ...RUNTIME_PATHS,
-    ...WORKFLOW_CONTRACT_PATHS,
-].sort();
+export const HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS = Array.from(
+    new Set([
+        ...GRAND_BOULE_MEASUREMENT_SOURCE_FILES,
+        ...GRAND_BOULE_MEASUREMENT_SOURCE_DIRECTORIES.map((path) => `${path}/**`),
+        ...HARNESS_PATHS,
+        ...RUNTIME_PATHS,
+        ...WORKFLOW_CONTRACT_PATHS,
+        ...wasmFreshnessTriggerPaths(),
+    ])
+).sort();
 
 const EXPECTED_STEP_NAMES = [
+    'Checkout workflow control',
+    'Checkout WASM freshness control',
     'Checkout source head',
     'Set up pnpm',
     'Set up Node',
@@ -63,6 +70,12 @@ const EXPECTED_STEP_NAMES = [
     'Install Google Chrome',
     'Verify committed WASM artifacts',
     'Verify exact clean source',
+    'Resolve pinned WASM toolchain',
+    'Restore pinned Rust toolchain',
+    'Install the pinned Rust toolchain',
+    'Add the WASM compilation target',
+    'Install pinned wasm-pack',
+    'Verify WASM artifact freshness',
     'Run full browser measurement',
     'Render measurement table',
     'Verify generated table',
@@ -139,10 +152,14 @@ const CHROME_INSTALL_STEP_MINUTES = 20;
 // Longest observed time of every step except the Chrome install, from 52
 // successful runs between 2026-09-29 and 2026-10-09.
 const NON_INSTALL_SECONDS = 423;
+// The source-freshness admission runs the same rebuild-and-compare work as the
+// standalone validation job, whose ceiling is 45 minutes. That work joins this
+// job's Chrome and measurement budget, so the declared limit must include both.
+const WASM_FRESHNESS_WORST_CASE_SECONDS = 45 * 60;
 // The derived minimum is a floor only; the declared limit is also a ceiling, so
 // raising the job toward GitHub's 360-minute default is a deliberate edit here
 // and not a silent workflow change.
-const MEASUREMENT_JOB_MINUTES = 30;
+const MEASUREMENT_JOB_MINUTES = 60;
 
 function assertBoundedChromeInstall(install: UnknownRecord): void {
     const run = install.run;
@@ -178,7 +195,9 @@ function assertBoundedChromeInstall(install: UnknownRecord): void {
 }
 
 function assertMeasurementJobLimit(limit: unknown): void {
-    const requiredMinutes = Math.ceil((CHROME_INSTALL_WORST_CASE_SECONDS + NON_INSTALL_SECONDS) / 60);
+    const requiredMinutes = Math.ceil(
+        (CHROME_INSTALL_WORST_CASE_SECONDS + NON_INSTALL_SECONDS + WASM_FRESHNESS_WORST_CASE_SECONDS) / 60
+    );
     if (typeof limit !== 'number' || limit < requiredMinutes) {
         throw new Error(
             'Hosted quantum measurement workflow must have a job limit that holds one bounded Google Chrome transaction and its other steps'
@@ -191,8 +210,56 @@ function assertMeasurementJobLimit(limit: unknown): void {
     }
 }
 
+function requireWorkingDirectory(step: UnknownRecord, expected: 'source' | undefined): void {
+    const description =
+        expected === undefined
+            ? `no working-directory on ${String(step.name)}`
+            : `working-directory: ${expected} on ${String(step.name)}`;
+    requireEqual(step['working-directory'], expected, description);
+}
+
 function assertCheckout(named: (name: string) => UnknownRecord): void {
+    const control = named('Checkout workflow control');
+    requireWorkingDirectory(control, undefined);
+    requireEqual(
+        control.uses,
+        'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+        'the pinned workflow control checkout action'
+    );
+    requireEqual(
+        control.with,
+        {
+            ref: '${{ github.event.pull_request.base.sha }}',
+            path: 'control',
+            'fetch-depth': 1,
+            'persist-credentials': false,
+            'sparse-checkout': '/.github/actions/setup-pnpm/**\n/scripts/setupPnpm.ts\n',
+            'sparse-checkout-cone-mode': false,
+        },
+        'the credentialless sparse base-branch workflow control checkout'
+    );
+    const freshness = named('Checkout WASM freshness control');
+    requireWorkingDirectory(freshness, undefined);
+    requireEqual(
+        freshness.uses,
+        'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
+        'the pinned freshness control checkout action'
+    );
+    requireEqual(
+        freshness.with,
+        {
+            ref: '${{ github.workflow_sha }}',
+            path: 'freshness-control',
+            'fetch-depth': 1,
+            'persist-credentials': false,
+            'sparse-checkout':
+                '/scripts/wasmFreshness.ts\n/scripts/hostedWasmArtifacts.ts\n/scripts/hostedWasmSourceContext.ts\n/scripts/hostedWasmZip.ts\n/scripts/wasm-artifacts.ts\n/scripts/wasmToolchainPins.ts\n/scripts/workspaceManifestFingerprint.ts\n',
+            'sparse-checkout-cone-mode': false,
+        },
+        'the credentialless sparse immutable workflow freshness checkout'
+    );
     const checkout = named('Checkout source head');
+    requireWorkingDirectory(checkout, undefined);
     requireEqual(
         checkout.uses,
         'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1',
@@ -200,61 +267,161 @@ function assertCheckout(named: (name: string) => UnknownRecord): void {
     );
     requireEqual(
         checkout.with,
-        { ref: '${{ github.event.pull_request.head.sha }}', 'fetch-depth': 0, 'persist-credentials': false },
-        'the credentialless exact PR head checkout with full history'
+        {
+            ref: '${{ github.event.pull_request.head.sha }}',
+            path: 'source',
+            'fetch-depth': 0,
+            'persist-credentials': false,
+        },
+        'the credentialless exact PR head checkout into source with full history'
     );
 }
 
 function assertSetup(named: (name: string) => UnknownRecord): void {
-    requireEqual(named('Set up pnpm').uses, './.github/actions/setup-pnpm', 'the verified native pnpm action');
+    const pnpm = named('Set up pnpm');
+    requireWorkingDirectory(pnpm, undefined);
     requireEqual(
-        named('Set up Node').uses,
-        'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1',
-        'the pinned Node action'
+        pnpm.uses,
+        './control/.github/actions/setup-pnpm',
+        'the verified native pnpm action from base control'
     );
-    requireEqual(record(named('Set up Node').with, 'Node setup')['node-version'], '26.13.1', 'Node 26.13.1');
     requireEqual(
-        named('Install dependencies').run,
+        pnpm.with,
+        { package_json_file: 'source/package.json' },
+        'the source pnpm manifest selection for base control'
+    );
+    const node = named('Set up Node');
+    requireWorkingDirectory(node, undefined);
+    requireEqual(node.uses, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', 'the pinned Node action');
+    requireEqual(record(node.with, 'Node setup')['node-version'], '26.13.1', 'Node 26.13.1');
+    const install = named('Install dependencies');
+    requireWorkingDirectory(install, 'source');
+    requireEqual(
+        install.run,
         'pnpm install --frozen-lockfile --ignore-scripts',
         'the frozen dependency installation without lifecycle scripts'
     );
-    assertBoundedChromeInstall(named('Install Google Chrome'));
+    const chrome = named('Install Google Chrome');
+    requireWorkingDirectory(chrome, 'source');
+    assertBoundedChromeInstall(chrome);
 }
 
 function assertSourceAdmission(named: (name: string) => UnknownRecord): void {
     const source = named('Verify exact clean source');
+    requireWorkingDirectory(source, 'source');
     requireEqual(source.shell, 'bash', 'the bash source verifier');
     requireRunDigest(source, COMMAND_DIGESTS.sourceAdmission, 'canonical exact-head and clean-tree admission');
-    requireEqual(named('Verify committed WASM artifacts').run, 'pnpm wasm:verify', 'WASM freshness admission');
+    const wasm = named('Verify committed WASM artifacts');
+    requireWorkingDirectory(wasm, 'source');
+    requireEqual(wasm.run, 'pnpm wasm:verify', 'WASM artifact integrity verification, distinct from freshness');
+}
+
+function assertWasmFreshnessAdmission(named: (name: string) => UnknownRecord): void {
+    const pins = named('Resolve pinned WASM toolchain');
+    requireWorkingDirectory(pins, 'source');
+    requireEqual(pins.id, 'wasm-pins', 'the pinned WASM toolchain outputs');
+    requireEqual(pins.shell, 'bash', 'the bash WASM freshness pins');
+    requireRunDigest(
+        pins,
+        '0f767d73a91c9c075a513e8957e7b14c4ef33c2b0cd7e9ddea9f55195e5b4ada',
+        'the exact WASM freshness pins selector'
+    );
+
+    const restore = named('Restore pinned Rust toolchain');
+    requireWorkingDirectory(restore, undefined);
+    requireEqual(restore.id, 'pinned-toolchain', 'the pinned Rust toolchain restore outputs');
+    requireEqual(
+        restore.uses,
+        'actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9',
+        'the pinned Rust toolchain cache restore action'
+    );
+    requireEqual(
+        restore.with,
+        {
+            path: '~/.rustup/toolchains',
+            key: "pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/rust-toolchain.toml') }}",
+        },
+        'the pinned Rust toolchain cache key for the source checkout'
+    );
+
+    const install = named('Install the pinned Rust toolchain');
+    requireWorkingDirectory(install, 'source');
+    requireEqual(
+        install.run,
+        'bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"',
+        'the pinned Rust toolchain installation for WASM freshness'
+    );
+
+    const addTarget = named('Add the WASM compilation target');
+    requireWorkingDirectory(addTarget, 'source');
+    requireEqual(
+        addTarget.env,
+        { RUST_TOOLCHAIN: '${{ steps.wasm-pins.outputs.rust-toolchain }}' },
+        'the pinned Rust toolchain selection for the WASM compilation target'
+    );
+    requireEqual(
+        addTarget.run,
+        'rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"',
+        'the WASM compilation target'
+    );
+
+    const wasmPack = named('Install pinned wasm-pack');
+    requireWorkingDirectory(wasmPack, 'source');
+    requireEqual(
+        wasmPack.env,
+        { WASM_PACK_VERSION: '${{ steps.wasm-pins.outputs.wasm-pack }}' },
+        'the pinned wasm-pack version'
+    );
+    requireEqual(
+        wasmPack.run,
+        'cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked',
+        'the pinned wasm-pack installation'
+    );
+
+    const check = named('Verify WASM artifact freshness');
+    requireWorkingDirectory(check, 'source');
+    requireEqual(check.shell, 'bash', 'the bash WASM freshness check');
+    requireRunDigest(
+        check,
+        '6f1d3deb85741537c337e5e3fae02763895017799bab30f0dae3dbff6db90df1',
+        'the exact WASM freshness check selector'
+    );
+    const expectedEnv = {
+        BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+        HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+        WORKFLOW_SHA: '${{ github.workflow_sha }}',
+    };
+    requireEqual(pins.env, expectedEnv, 'the exact revisions for WASM toolchain lookup');
+    requireEqual(check.env, expectedEnv, 'the exact revisions for WASM freshness admission');
 }
 
 function assertMeasurement(named: (name: string) => UnknownRecord): void {
     const measurement = named('Run full browser measurement');
+    requireWorkingDirectory(measurement, 'source');
     requireEqual(measurement.shell, 'bash', 'the bash measurement runner');
     requireRunDigest(
         measurement,
         COMMAND_DIGESTS.measurement,
         'the full default measurement with fail-fast raw logging'
     );
+    const render = named('Render measurement table');
+    requireWorkingDirectory(render, 'source');
+    requireEqual(render.run, 'node crates/daw-dsp/benches/wasm/renderTable.mjs', 'the complete table renderer');
+    const verifyTable = named('Verify generated table');
+    requireWorkingDirectory(verifyTable, 'source');
     requireEqual(
-        named('Render measurement table').run,
-        'node crates/daw-dsp/benches/wasm/renderTable.mjs',
-        'the complete table renderer'
-    );
-    requireEqual(
-        named('Verify generated table').run,
+        verifyTable.run,
         'node crates/daw-dsp/benches/wasm/renderTable.mjs --check',
         'the rendered-table check'
     );
-    requireRunDigest(
-        named('Verify measurement admission'),
-        COMMAND_DIGESTS.admission,
-        'the Grand Boule measurement admission gate'
-    );
+    const admission = named('Verify measurement admission');
+    requireWorkingDirectory(admission, 'source');
+    requireRunDigest(admission, COMMAND_DIGESTS.admission, 'the Grand Boule measurement admission gate');
 }
 
 function assertArtifact(named: (name: string) => UnknownRecord): void {
     const assembly = named('Assemble qualified artifact');
+    requireWorkingDirectory(assembly, 'source');
     requireEqual(
         assembly.env,
         { ARTIFACT_DIRECTORY: '${{ runner.temp }}/qualified-quantum-measurement' },
@@ -266,6 +433,7 @@ function assertArtifact(named: (name: string) => UnknownRecord): void {
         'the exact bounded data members, identity receipt, and content hashes'
     );
     const upload = named('Upload qualified artifact');
+    requireWorkingDirectory(upload, undefined);
     requireEqual(
         upload.uses,
         'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9',
@@ -342,6 +510,7 @@ export function assertHostedQuantumMeasurementWorkflow(value: unknown): void {
     assertCheckout(named);
     assertSetup(named);
     assertSourceAdmission(named);
+    assertWasmFreshnessAdmission(named);
     assertMeasurement(named);
     assertArtifact(named);
 }

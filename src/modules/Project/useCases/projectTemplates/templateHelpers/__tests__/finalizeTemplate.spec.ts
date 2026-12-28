@@ -33,6 +33,9 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -101,6 +104,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),

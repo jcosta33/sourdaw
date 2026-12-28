@@ -208,7 +208,11 @@ async function renderVoicesByPitch(device: DeviceCase): Promise<Map<number, stri
     const deviceEntriesByTrack = new Map<string, DeviceNodeEntry[]>([[track.id, []]]);
 
     await scheduleTrackClips({
-        offlineCtx: { sampleRate: 48_000, currentTime: 0 } as unknown as OfflineAudioContext,
+        offlineCtx: {
+            sampleRate: 48_000,
+            currentTime: 0,
+            createGain: vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() })),
+        } as unknown as OfflineAudioContext,
         track,
         midi,
         trackInputNode: {} as GainNode,
@@ -216,6 +220,7 @@ async function renderVoicesByPitch(device: DeviceCase): Promise<Map<number, stri
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds: 60,
+        regionEndSeconds: 60,
         defaultTempo: 120,
         changes: [],
         projections: {

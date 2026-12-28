@@ -1,8 +1,4 @@
-import { CC_RPN_MSB } from '../../models/MidiControllerState';
 import { type MidiCC } from '../../models/MidiNote';
-import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
-import { midiLearnRouting } from '../webMidiInput/midiLearnRouting';
-import { admitsRecordedControlChange } from '../webMidiInput/recordedControlChangeAdmission';
 
 import { readLiveRegisteredStateRows } from './readLiveRegisteredStateRows';
 
@@ -16,21 +12,10 @@ import { readLiveRegisteredStateRows } from './readLiveRegisteredStateRows';
  * selected: heard at the range it sets, replayed with no selection. The declaration
  * is therefore the channel's whole state (`declareChannelState`), not only the
  * range: the range, and the selection the keyboard left, the Null RPN included. A
- * channel whose state is a fresh channel's has none, and neither has one the live
- * route would not record (the same admission rule the starting pedals are read by)
- * or an MPE member channel.
+ * channel whose state is a fresh channel's has none, and this follows the pitch-bend
+ * recording rule (`readHeldWheelRows` / `handleWebMidiPitchBend`): MIDI learn waiting
+ * state is ignored, and MPE member channels are excluded by `readLiveRegisteredStateRows`.
  */
 export function readBendRangeSeedRows(): MidiCC[] {
-    const learnState = midiLearnRouting.read('readBendRangeSeedRows').getMidiLearnState();
-    const mpeEnabled = getMpeEnabled();
-    return readLiveRegisteredStateRows().filter(({ channel }) =>
-        admitsRecordedControlChange({
-            learnState,
-            mpeEnabled,
-            channel,
-            cc: CC_RPN_MSB,
-            resolvedCc: CC_RPN_MSB,
-            consumed: true,
-        })
-    );
+    return readLiveRegisteredStateRows();
 }

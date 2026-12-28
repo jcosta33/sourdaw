@@ -2,7 +2,7 @@ import { type Frame, type FrameLocator, type Locator, type Page } from '@playwri
 import { stringify as superjsonStringify } from 'superjson';
 
 import { expect, test } from './e2eTest';
-import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS } from './e2eUtils';
+import { LAUNCH_SCREEN_FIRST_PAINT_TIMEOUT_MS, show_variation_lanes } from './e2eUtils';
 import { expectStartupExact, readStartupSnapshot, requireStartupMirror } from './helpers/startupRecoveryEvidence';
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -362,7 +362,7 @@ async function expectEqCanvasDrag(page: Page, app: FrameLocator): Promise<void> 
     const inspector = app.getByRole('complementary', { name: 'Inspector panel' });
     await inspector.getByText('Proof', { exact: false }).first().click();
     const dialog = app.getByRole('dialog', { name: 'Proof', exact: true });
-    await expect(dialog.getByRole('button', { name: /reset loudness/i })).toBeVisible({ timeout: 15_000 });
+    await expect(dialog.getByRole('button', { name: /reset meters/i })).toBeVisible({ timeout: 15_000 });
     await dialog
         .getByRole('group', { name: 'Proof editor sections', exact: true })
         .getByRole('button', { name: 'EQ', exact: true })
@@ -606,7 +606,7 @@ test('failed initial App graph recovers in the same child document and preserves
     }
     // Establish nonempty comp and automation owners through their real UI and registered actions.
     const toggle = audioTrack().getByRole('button', { name: 'Variation lanes for Audio 1' });
-    await toggle.click();
+    await show_variation_lanes(frame, audioTrack());
     await frame.getByRole('button', { name: 'Add take', exact: true }).click();
     const promote = frame.getByRole('button', { name: 'Promote Take 1 to main take', exact: true });
     const strip = requireBox(await promote.locator('..').getByRole('presentation').boundingBox(), 'Comp strip');

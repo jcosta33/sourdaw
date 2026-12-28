@@ -53,8 +53,11 @@ export { getExecutableAppActionProviderSchema } from './getExecutableAppActionPr
 export { getExecutableAppActionGroundingCatalog } from './getExecutableAppActionGroundingCatalog';
 export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGroundingRules';
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
+export { getInternalUndoSessionReplayContracts } from './getInternalUndoSessionReplayContracts';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
+export { keepsPerformance } from './keepsPerformance';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
+export { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 export { registerProductionCommandHandlers } from './registerProductionCommandHandlers';
 export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSemanticFingerprint';
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -72,8 +75,10 @@ export { generateGroupId } from './generateGroupId';
 
 export { executeAppAction } from './executeAppAction';
 export { executeUserAppAction } from './executeUserAppAction';
+export { executeUserAppActionBatch } from './executeUserAppActionBatch';
 export { createUserAppActionRefusalEpisodes } from './createUserAppActionRefusalEpisodes';
 export { describeAppActionRefusal } from './describeAppActionRefusal';
+export { formatCommandConflictForUser } from './formatCommandConflictForUser';
 export { executeAppActionBatch } from './executeAppActionBatch';
 export { executeVersionedCommandEnvelope } from './executeVersionedCommandEnvelope';
 export { executeVersionedCommandBatch } from './executeVersionedCommandBatch';

@@ -8,6 +8,7 @@ import {
     type GrooveTemplateProvenance,
     type GrooveTemplateSlot,
 } from '../../models/GrooveTemplate';
+import { type GrooveTemplateState } from '../../models/GrooveTemplateState';
 import { grooveTemplateStore } from '../../stores/grooveTemplateStore';
 
 import { resolveGrooveTemplateName } from './resolveGrooveTemplateName';
@@ -20,8 +21,10 @@ type PrepareGrooveTemplateCreationInput = {
     provenance: GrooveTemplateProvenance;
 };
 
-export function prepareGrooveTemplateCreation(input: PrepareGrooveTemplateCreationInput): GrooveTemplate {
-    const state = grooveTemplateStore.value;
+export function prepareGrooveTemplateCreation(
+    input: PrepareGrooveTemplateCreationInput,
+    state: GrooveTemplateState | null = grooveTemplateStore.value
+): GrooveTemplate {
     if (!state) {
         throw new Error('Groove template state is unavailable');
     }

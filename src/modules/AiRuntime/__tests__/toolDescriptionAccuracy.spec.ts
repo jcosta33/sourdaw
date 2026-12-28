@@ -49,6 +49,10 @@ registerDeviceEnginePorts();
 const DISPLAY_NAME_SITES: ReadonlySet<string> = new Set([
     'addTrack|function.parameters.properties.name.description',
     'automateParameterRange|function.parameters.properties.range.properties.section.description',
+    'addTimeSignatureChange|function.parameters.properties.range.properties.section.description',
+    'removeTimeSignatureChange|function.parameters.properties.range.properties.section.description',
+    'deleteTime|function.parameters.properties.range.properties.section.description',
+    'duplicateTimeRange|function.parameters.properties.range.properties.section.description',
 ]);
 
 /** Sites whose quoted tokens are automation lane targets, resolved by the live lane-target resolver. */
@@ -66,6 +70,7 @@ const TRANSFORM_EXAMPLE_MARKER = 'Valid complete document JSON text: ';
  */
 const RECEIPT_TERM_CITERS: Readonly<Record<string, readonly string[]>> = {
     callId: ['transform.compile', 'recipe.expand', 'analysis.measure', 'answer.respond'],
+    commandId: ['command.batch.propose'],
     nextCursor: ['device.factory-manifest.read'],
     'tool-receipt-too-large': ['device.factory-manifest.read'],
     'no-reference-loaded': ['analysis.compareReference'],
@@ -635,7 +640,7 @@ describe('planner tool description accuracy', () => {
             function: { ...addTrack.function, parameters: { ...addTrack.function.parameters, properties } },
         };
         expect(findCatalogEnumerationDrift([drifted], liveSchemas)).toEqual([
-            'addTrack parameters.properties.kind: catalog [audio, midi, bus, folder] but live [audio, midi, folder]',
+            'addTrack parameters.properties.kind: catalog [audio, midi, bus, folder] but live [audio, midi, folder, vca]',
         ]);
     });
 });

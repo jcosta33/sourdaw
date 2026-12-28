@@ -4,8 +4,14 @@ import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 
+import { type GlobalTimeReplayPlan } from '../models/GlobalTimeReplayPlan';
+
 import {
     type ClipAutomationLaneActionSnapshot,
+    type ClipGainEnvelopePointAdditionPayload,
+    type ClipGainEnvelopePointRemovalPayload,
+    type ClipGainEnvelopeSetPayload,
+    type ClipPlacementExpectation,
     type ClipShiftSnapshot,
     type GeneratedMidiStateGuard,
     type MidiClipGlueActionSnapshot,
@@ -16,7 +22,6 @@ import {
 import {
     type ClipAutomationLaneSnapshot,
     type ClipSatelliteEntrySnapshot,
-    type ClipSatelliteGainEnvelopeSnapshot,
     type ClipSatelliteWarpStateSnapshot,
     type ClipSplitActionSnapshot,
     type ClipStateSnapshot,
@@ -322,6 +327,18 @@ export type ArrangementClipAppAction =
                * replays set it.
                */
               expectedOffset?: number;
+              /**
+               * The exact pre-action loop anchor a recorded inverse restores (`null`: no
+               * anchor, removing any key present). Optional so legacy entries without it
+               * replay without touching `loopOriginBeat`. Only recorded replays set it.
+               */
+              loopOriginBeat?: number | null;
+              /**
+               * The loop anchor a recorded inverse or redo requires before it writes
+               * (`null`: no anchor), so a peer change of the anchor is a conflict.
+               * Optional so legacy entries replay unguarded on it. Only recorded replays set it.
+               */
+              expectedLoopOriginBeat?: number | null;
               /** Owner-bound inverse/redo capture; never supplied by a fresh provider request. */
               midiRowCoordinates?: MidiRowCoordinateCapture;
           };
@@ -359,6 +376,7 @@ export type ArrangementClipAppAction =
                * means the discard records nothing and the redo restores nothing.
                */
               retiredTakeLanes?: RetiredTakeLaneSnapshot[];
+              expectedPlacements?: readonly ClipPlacementExpectation[];
           };
       }
     | {
@@ -402,15 +420,16 @@ export type ArrangementClipAppAction =
            *  pre-gesture positions of every ripple-shifted neighbor. Emitted only
            *  by the `moveClips` handler — not invoked directly. */
           type: 'restoreClipMoves';
-          payload: { movedClips: readonly ClipMoveTarget[]; neighborShifts: readonly ClipShiftSnapshot[] };
+          payload: {
+              movedClips: readonly ClipMoveTarget[];
+              neighborShifts: readonly ClipShiftSnapshot[];
+              expectedPlacements?: readonly ClipPlacementExpectation[];
+          };
       }
-    | { type: 'setClipGainEnvelope'; payload: { clipId: string; envelope: ClipSatelliteGainEnvelopeSnapshot | null } }
+    | { type: 'setClipGainEnvelope'; payload: ClipGainEnvelopeSetPayload }
     | { type: 'toggleClipGainEnvelope'; payload: { clipId: string; expectedEnabled?: boolean } }
-    | {
-          type: 'addGainEnvelopePoint';
-          payload: { clipId: string; beatOffset: number; gainDb: number; pointId?: string };
-      }
-    | { type: 'removeGainEnvelopePoint'; payload: { clipId: string; pointId: string } }
+    | { type: 'addGainEnvelopePoint'; payload: ClipGainEnvelopePointAdditionPayload }
+    | { type: 'removeGainEnvelopePoint'; payload: ClipGainEnvelopePointRemovalPayload }
     | { type: 'resetClipGainEnvelope'; payload: { clipId: string } }
     | { type: 'copyClip'; payload?: undefined }
     | { type: 'cutClip'; payload?: undefined }
@@ -424,6 +443,19 @@ export type ArrangementClipAppAction =
               /** Internal stale-replay guards. AiRuntime payload validation rejects these fields. */
               expectedFadeInBeats?: number;
               expectedFadeOutBeats?: number;
+              /** Internal partial-fade endpoint restore & replay guard. AiRuntime payload validation rejects these fields. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
+              expectedPartialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
           };
       }
     | { type: 'normalizeClip'; payload: { clipId: string; mode?: 'peak' | 'rms' | 'lufs'; targetDb?: number } }
@@ -506,6 +538,15 @@ export type ArrangementClipAppAction =
                *  before reverse mirrored them still decode. */
               fadeInBeats?: number;
               fadeOutBeats?: number;
+              /** Optional exact micro-fade flag restore. Absent preserves legacy undo entries. */
+              skipMicroFadeCapture?: { in: boolean; out: boolean };
+              /** Optional exact partial fade endpoint restore. Absent preserves legacy undo entries. */
+              partialFadeCapture?: {
+                  fadeInStartGain?: number;
+                  fadeInEndGain?: number;
+                  fadeOutStartGain?: number;
+                  fadeOutEndGain?: number;
+              };
               /** Offset the restore puts back; optional so older undo entries still decode. */
               audioOffsetBeats?: number;
               /** Modern exact optional alias capture. Absent retains the older numeric/omitted contract. */
@@ -605,6 +646,10 @@ export type ArrangementClipAppAction =
                    * untouched.
                    */
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  /** Partial fade-out endpoints on clip A; absent on legacy entries. */
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  /** Partial fade-in endpoints on clip B; absent on legacy entries. */
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
               replacement: {
                   clipAEndBeat: number;
@@ -615,6 +660,8 @@ export type ArrangementClipAppAction =
                   clipBMidiOffsetBeats?: number;
                   clipBLoopOriginBeat?: number;
                   clipBAudioSource?: ClipAudioSourceSnapshot;
+                  clipAPartialFadeOut?: { fadeOutStartGain?: number; fadeOutEndGain?: number };
+                  clipBPartialFadeIn?: { fadeInStartGain?: number; fadeInEndGain?: number };
               };
           };
       }
@@ -656,11 +703,12 @@ export type ArrangementClipAppAction =
                   /**
                    * The loop anchor the captured clip carried (#5198). Absent
                    * on legacy entries, which decode and behave exactly as
-                   * before. The compare-and-swap guard reads only present and
-                   * enabled: the anchor is inert while the loop is off, and a
-                   * legacy expected snapshot must not conflict with a live
-                   * anchor a later edit minted. `null` rides on entries whose
-                   * captured clip carried none.
+                   * before: the guard treats it as legacy and does not compare
+                   * the anchor. Newly recorded expected snapshots carry the
+                   * post-action anchor — an enable's restamp at the clip's
+                   * startBeat, or a disable's retained anchor — and the guard
+                   * compares it with the live anchor. `null` rides on entries
+                   * whose captured clip carried none.
                    */
                   loopOriginBeat?: number | null;
               };
@@ -703,9 +751,12 @@ export type ArrangementClipAppAction =
       }
     | { type: 'fitClipToBeats'; payload: { clipId: string; targetBeats: number } }
     | { type: 'muteClip'; payload: { clipId: string; muted: boolean; expectedMuted?: boolean } }
-    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number } }
+    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number; replayPlan?: GlobalTimeReplayPlan } }
     | { type: 'insertTime'; payload: { atBeat: number; durationBeats: number } }
-    | { type: 'duplicateTimeRange'; payload: { startBeat: number; endBeat: number } }
+    | {
+          type: 'duplicateTimeRange';
+          payload: { startBeat: number; endBeat: number; replayPlan?: GlobalTimeReplayPlan };
+      }
     | {
           /** Inverse of a global time operation. The operation is not self-inverse —
            *  deleting time discards what it shifted over — so the forward handler hands
@@ -780,6 +831,18 @@ export type ArrangementClipAppAction =
           };
       }
     | { type: 'enableWarping'; payload: { clipId: string } }
+    | {
+          type: 'setClipDenoiseAudio';
+          payload: {
+              clipId: string;
+              audioBufferId: string;
+              originalAudioBufferId?: string;
+              denoisedAudioBufferId?: string;
+              expectedAudioBufferId?: string;
+              expectedOriginalAudioBufferId?: string;
+              expectedDenoisedAudioBufferId?: string;
+          };
+      }
     | {
           type: 'setClipWarpState';
           payload: {

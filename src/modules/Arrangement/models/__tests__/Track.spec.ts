@@ -9,6 +9,10 @@ import { createTrack, normalizeTrack } from '../Track';
 const UUID_BODY = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 
 describe('createTrack', () => {
+    it('makes a new track 40px high', () => {
+        expect(createTrack({ name: 'A', kind: 'audio' }).height).toBe(40);
+    });
+
     it('uses a provided id and skips random track ids', () => {
         const time = createTrack({ id: 'fixed-id', name: 'A', kind: 'audio' });
         expect(time.id).toBe('fixed-id');

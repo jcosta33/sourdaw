@@ -329,6 +329,21 @@ describe('projectOpenAiStrictToolSchema', () => {
         }
     });
 
+    it('allows null or true, but not false, for the production proposal confirmation flag', () => {
+        const proposal = getPlanningProviderToolSchemas().find(
+            (schema) => schema.function.name === 'command.batch.propose'
+        );
+        expect(proposal).toBeDefined();
+        if (proposal === undefined) {
+            throw new Error('Expected the production proposal schema.');
+        }
+        const projected = projectOpenAiStrictToolSchema(proposal);
+        expect(projected.function.parameters.required).toContain('requiresConfirmation');
+        expect(projected.function.parameters.properties.requiresConfirmation).toMatchObject({
+            anyOf: [{ enum: [true] }, { type: 'null' }],
+        });
+    });
+
     it('wraps an optional enum property in anyOf with a null branch, keeping the enum', () => {
         const schema = tool({
             type: 'object',
@@ -350,5 +365,91 @@ describe('projectOpenAiStrictToolSchema', () => {
         expect(branches[0]?.enum).toEqual(['beats', 'bars']);
         expect(branches[1]?.type).toBe('null');
         expect(unitProperty.description).toBe('Unit for the value. Null when not applicable.');
+    });
+
+    it('lets an optional property that had a type beside oneOf accept null through its own branch', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { mode: { type: 'string', oneOf: [{ const: 'replace' }, { const: 'merge' }] } },
+            required: [],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters.properties.mode).toEqual({
+            anyOf: [
+                {
+                    anyOf: [
+                        { type: 'string', const: 'replace' },
+                        { type: 'string', const: 'merge' },
+                    ],
+                },
+                { type: 'null' },
+            ],
+            description: 'Null when not applicable.',
+        });
+    });
+
+    it('replaces an empty enum with a described string and keeps the array that held it required', () => {
+        const schema = tool({
+            type: 'object',
+            properties: {
+                picks: { type: 'array', items: { enum: [] } },
+                named: { type: 'array', items: { type: 'string', enum: [], description: 'A candidate id.' } },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+            required: ['picks', 'named', 'modes'],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            required: ['picks', 'named', 'modes'],
+            properties: {
+                picks: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        description: 'No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                named: {
+                    type: 'array',
+                    items: {
+                        type: 'string',
+                        description: 'A candidate id. No value is available. Send an empty array instead of an item.',
+                    },
+                },
+                modes: { type: 'array', items: { enum: ['edit'] } },
+            },
+        });
+    });
+
+    it('makes an optional field with an empty enum a nullable string', () => {
+        const schema = tool({
+            type: 'object',
+            properties: { pick: { type: 'string', enum: [] } },
+            required: [],
+            additionalProperties: false,
+        });
+
+        const projected = projectOpenAiStrictToolSchema(schema);
+
+        expect(projected.function.parameters).toEqual({
+            type: 'object',
+            additionalProperties: false,
+            required: ['pick'],
+            properties: {
+                pick: {
+                    type: ['string', 'null'],
+                    description:
+                        'No value is available. Send an empty array instead of an item. Null when not applicable.',
+                },
+            },
+        });
     });
 });

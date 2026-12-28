@@ -2,9 +2,9 @@ import { logger } from '#/infra/logger/appLogger';
 import { getAudioContext, importCachedAudioBuffers } from '#/modules/AudioEngine/useCases';
 import { loadCrdtProject } from '#/modules/CrdtDocument/useCases';
 
+import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
 import { finishProjectLoading } from '../../finishProjectLoading';
 import { type PreparedProjectDirectoryRead } from '../projectDirectoryRead';
-import { projectOriginalMediaPort } from '../projectOriginalMediaPort';
 
 import { markOutgoingProjectDirtyAfterAbort } from './markOutgoingProjectDirtyAfterAbort';
 import { type OutgoingProjectDisposition, type ReplacedProject } from './replaceCrdtProjectWithTransportStopped';

@@ -4,7 +4,7 @@
 
 - Observe CI while review runs. Before approval and delivery, require the entire `Health gates`
   workflow on the exact head to conclude `SUCCESS`. A green `Plan required checks` job alone is
-  not the workflow result. A draft fails `Gate` without running the heavy jobs.
+  not the workflow result. A draft fails `Gate` without running the selected checks.
 - Use one observer per PR; back off on read failures or use a connected reader that returns complete
   checks. Job pages can omit results: establish completion from the whole exact-head workflow or a
   complete check rollup, never a green subset, and do not rerun CI because a status read failed.
@@ -43,22 +43,28 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 - `.github/workflows/health-gates.yml` answers to `pull_request` `opened`, `synchronize`, `reopened`,
   `ready_for_review`, and `converted_to_draft`, and mints `Gate`. Its `gate` job and its assertion
   step carry `always()` so cancellation cannot skip the verdict. A draft still fails `Gate`: a
-  skipped required check passes. Heavy checks run only when the pull request is not a draft.
-  The assertion requires successful scope, shared E2E build, validation and affected checks, plus
-  the exact selected CodeQL result; cancelled or unexpectedly skipped checks fail. Do not add a
+  skipped required check passes. Selected checks run only when the pull request is not a draft.
+  The assertion requires successful scope and validation; cancelled or unexpectedly skipped checks fail. Do not add a
   trigger to this file, and do not rename `gate`. A later event in the same concurrency group
   cancels the in-progress run, and that cancelled `Gate` fails; a new push is that event.
-- `.github/workflows/validation.yml` runs types, lint, boundaries, unit matrix, build, Rust,
-  native checks, scoped smoke, release inventory, PR diff secret scanning and dependency review
-  for every non-draft pull request. Nightly and `release:proof:assemble` also run release inventory;
-  the release owner still assembles proof before `release:cut` as described in `docs/release.md`.
-- `.github/workflows/heavy-gates.yml` is reusable only, called by the required PR workflow.
-  Its explicit affected E2E matrix and selected Browser AI hardware proof decide `Gate`, and run
-  only for a non-draft pull request. CodeQL has a separately permissioned required
-  job in `health-gates.yml`; full-history secret scanning remains in the nightly.
+- `.github/workflows/validation.yml` runs types, lint, boundaries, build, Rust,
+  native checks, release inventory, PR diff secret scanning and dependency review
+  for every non-draft pull request. It runs no macOS native addon parity proof: that belongs to
+  Nightly's `native-parity` job, which builds the addon, requires the artifact the parity specs
+  probe for, and runs the addon parity specs. Nightly and `release:proof:assemble` also run release
+  inventory; the release owner still assembles proof before `release:cut`.
+- No pull-request workflow runs end-to-end (Playwright) tests: the PR path has no browser matrix,
+  smoke job or shared E2E build. Pull requests run no CodeQL analysis either: the Nightly
+  security-extended job is the only CodeQL producer, so findings for pull-request changes are detected
+  after merge. Full-history secret scanning remains in the nightly.
 - `.github/workflows/nightly.yml` owns the schedule and dispatch events: the full train and the
-  nightly failure report. It is the only production web deploy — `vercel.json` disables the Git
-  integration, so reaching `main` deploys nothing by itself.
+  nightly failure report. It owns the complete unit suite, its coverage collection and aggregate
+  (required by `deploy-web` and `nightly-report`), the full end-to-end train and the Browser AI WebGPU hardware
+  proof, which gate the production deploy, and the macOS native addon parity proof
+  (`native-parity` builds the addon, requires the artifact the parity specs probe for, and runs
+  those specs), which the nightly failure report observes without blocking deploy. It is the only
+  production web deploy — `vercel.json` disables the Git integration, so reaching `main` deploys
+  nothing by itself.
 - `.github/workflows/ledger-measurement.yml` answers to `workflow_dispatch` alone and only
   `pnpm deliver` dispatches it, on the pair branch `ledger-measurement/<head>/<main>` that points at
   the measured `main` commit. Its first step refuses every ref but exactly that pair branch, so it
@@ -74,20 +80,12 @@ skips `Gate` can pass a red head (a `pull_request_review` trigger did, in produc
 
 No job outside `health-gates.yml` may be named `Gate`.
 
-`scripts/prValidationScope.ts` records the affected browser plan with reasons. A clean integration
-checkout may narrow feature-presentation changes through the resolved file dependency graph and
-explicit suite owners in `scripts/e2eSuiteOwners.json`; unowned suites remain selected. Otherwise, product edits that lie only inside function bodies run just the specs the fresh nightly coverage map saw execute those files, failing closed to the full suite. Unknown,
-shared, deleted, renamed, and unsupported graph inputs select the complete browser suite. Direct
-browser spec changes select those specs, and a changed test-side module selects the specs that import it. Documentation and explicitly known review tooling avoid
-browser runs. The Playwright server launcher, its crash evidence helper, and the WebGPU admission
-crash collector stay on the product route because the browser jobs execute them. Other
-`scripts/**`, `.agents/**`, `release/*.json`, non-product Markdown, Rust sources and Cargo
-manifests, `evidence/**`, root lint, format and boundary configs, and `nightly.yml` select no
-browser suite but keep broad non-browser validation. Build scripts and Rust reach the browser through outputs
-under `src/` or `public/`, which select it themselves, and nightly runs the full train. Smoke runs separately for every browser plan; Browser AI hardware admission follows
-selected browser-AI suites. Required selected jobs must succeed, and scope resolution or missing
-evidence fails closed. Nightly remains the unconditional full-load gate. The maintenance contract is
-in [affected E2E](../../../../docs/affected-e2e.md).
+`scripts/prValidationScope.ts` records the affected validation profile and lint
+plan with reasons. Documentation and explicitly known review tooling take the narrow profiles;
+everything else keeps broad validation. No path selects end-to-end tests. The latest nightly is
+the unconditional full-load end-to-end gate; rely on it instead of local E2E runs. A change that
+touches only `tests/e2e/**` or `playwright.config.ts` still selects lint and boundaries. Required
+selected jobs must succeed, and scope resolution or missing evidence fails closed.
 The ruleset requires the single `Gate`; review must catch heads weakening their own workflow.
 
 ## Ruleset and shadow status
@@ -290,35 +288,40 @@ lane. Resolve conflicts in the integrating lane and regenerate from merged input
 Preserve unrelated hand-curated evidence and measured baselines. Commit affected
 outputs before publication and obtain fresh CI and review on the resolved head.
 
-For each affected WASM package run
-`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
-Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
-`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
-for affected inventory pins. PR CI owns full inventory validation.
+The canonical WASM artifacts are the Ubuntu-hosted build. Use the Hosted WASM artifacts
+workflow, which now builds all four declared packages, for replacement files; the required
+WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is host-dependent, so
+a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
+artifacts when it differs.
+
+For local behavior diagnosis, run an affected WASM package with
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`, rewrite with
+`pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. These local artifacts are not the canonical Ubuntu build. Use the
+[release commands](../../../../AGENTS.md#checks) for affected inventory pins. PR CI owns full
+inventory validation.
 
 ### Committed WASM
 
 For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
-names; they cannot be derived from crate names. Any non-test edit in a package's
-path-dependency closure, including comments, changes its hash: rebuild the package, rewrite the
-manifest, stage artifacts, then verify after staging. Exception: root `Cargo.toml` contributes
-only canonical profile tables, the workspace package table, patch/replace tables, the resolver
-line, and closure-resolved workspace dependencies; new members, comments, and unrelated
-dependencies do not. `wasm:manifest` retains hashes for packages without rebuild evidence, so
-rebuilding the wrong package can match a manifest over stale artifacts. Identify every affected
-package from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts
-must change, then rewrite and verify the manifest. PR CI checks committed WASM freshness; do not run
-`pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
-`pnpm wasm:verify` proves freshness after generation or staging.
+names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
+closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
+gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
+artifacts, then verify after staging. A changed declared output also selects its owning package,
+and a manifest-only change conservatively selects all packages, so an output-only edit cannot
+bypass the gate. Exception: root `Cargo.toml` contributes only canonical
+profile tables, the workspace package table, patch/replace tables, the resolver line, and
+closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
+not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
+cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
+from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
+change, then rewrite and verify the manifest. `pnpm wasm:verify` checks artifact/schema/toolchain
+integrity, not source freshness; PR CI's required WASM artifact freshness job rebuilds affected
+packages and compares the output with committed artifacts. Do not run `pnpm wasm:all` as a broad
+local fallback.
 
-### Agent evidence manifest and release tracked sets
+### Release tracked sets
 
-- **Agent evidence manifest**: `evidence/agent-campaign/manifest.json` pins the SHA-256 of every
-  fixture its suites read, and `scripts/__tests__/agentCampaignHarness.spec.ts` fails in the
-  pull request's unit validation when a pinned file changes. `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json`
-  lists stale digests; regenerate with
-  `pnpm evidence:gate --manifest evidence/agent-campaign/manifest.json --write` and commit the
-  rewrite.
 - **Release tracked sets**: the `gitPathspecs` of `GRAND_BOULE_RELEASE_REGISTRY` in
   `scripts/checkReleaseInventory.ts` reach outside the Grand Boule module into Transport MIDI
   scheduling, AudioEngine runtime and worklet files, and the command handler maps and argument

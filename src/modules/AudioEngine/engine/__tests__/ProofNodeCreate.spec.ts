@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { getProofLoudnessAlert, getProofState, proofStore, updateProofMeters } from '#/modules/Proof/stores';
+
 import { createProofNode, type ProofMeterData } from '../ProofNode';
 import { PROOF_IDX, TELEMETRY_SEQ_IDX } from '../telemetryAllocator';
 
@@ -174,6 +176,29 @@ describe('createProofNode', () => {
         expect(port.postMessage).toHaveBeenNthCalledWith(2, { type: 'reset_integrated' });
     });
 
+    it('admits only output_gain as scheduled offline automation and posts valid segments', async () => {
+        const node = await createProofNode(makeContext());
+        const { port } = lastWorklet();
+        port.postMessage.mockClear();
+
+        expect(node.acceptsScheduledParam('output_gain')).toBe(true);
+        expect(node.acceptsScheduledParam('input_gain')).toBe(false);
+        expect(node.acceptsScheduledParam('lim_ceiling')).toBe(false);
+        expect(node.acceptsScheduledParam('not-a-proof-parameter')).toBe(false);
+
+        const segments = [{ startFrame: 0, endFrame: 96, startValue: 0, endValue: -24 }];
+        node.scheduleParam('output_gain', segments);
+        expect(port.postMessage).toHaveBeenLastCalledWith({ type: 'paramAutomation', paramId: 3, segments });
+
+        port.postMessage.mockClear();
+        node.scheduleParam('input_gain', segments);
+        node.scheduleParam('output_gain', []);
+        node.scheduleParam('output_gain', [{ startFrame: -1, endFrame: 96, startValue: 0, endValue: -24 }]);
+        node.scheduleParam('output_gain', [{ startFrame: 96, endFrame: 0, startValue: 0, endValue: -24 }]);
+        node.scheduleParam('output_gain', [{ startFrame: 0, endFrame: 96, startValue: 0, endValue: Number.NaN }]);
+        expect(port.postMessage).not.toHaveBeenCalled();
+    });
+
     it('admits the real Proof scalar namespace and rejects synthetic parameters in live mode', async () => {
         const node = await createProofNode(makeContext(), undefined, undefined, {
             trackId: 'track-1',
@@ -262,27 +287,72 @@ describe('createProofNode', () => {
         expect(frames).toHaveLength(3);
     });
 
-    it('delivers the neutral snapshot — never the open-seqlock fields — when the counter never settles', async () => {
+    it('delivers no meter frame for a freshly allocated zeroed slot until a settled publish arrives', async () => {
         const slot = makeSlot();
         mocks.allocateSlot.mockReturnValue(slot);
         const node = await createProofNode(makeContext());
         const { port } = lastWorklet();
         port.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
 
-        // Odd counter = writer mid-block, forever. The poll must not hang, and
-        // must not publish the fields sitting behind the open seqlock — those
-        // may be torn across two blocks (audit RT-2).
+        const frames: ProofMeterData[] = [];
+        node.onMeterData((data) => frames.push(data));
+
+        // A fresh slot is zero-filled with generation 0. That projection is a
+        // consistent seqlock snapshot, but it is not a measurement — the
+        // callback must not receive it (three 16 ms polls here).
+        vi.advanceTimersByTime(48);
+        expect(frames).toHaveLength(0);
+
+        // First settled publish: even, positive generation with real values.
+        slot.view[PROOF_IDX.inputLufs] = -18;
+        slot.view[PROOF_IDX.outputLufs] = -12;
+        slot.view[PROOF_IDX.integratedLufs] = -4;
+        slot.view[PROOF_IDX.truePeakDb] = -0.5;
+        slot.seqView[TELEMETRY_SEQ_IDX] = 2;
+        vi.advanceTimersByTime(16);
+
+        expect(frames).toHaveLength(1);
+        expect(frames[0]).toMatchObject({
+            inputLufs: -18,
+            outputLufs: -12,
+            integratedLufs: -4,
+            truePeakDb: -0.5,
+        });
+
+        // Once settled, every poll delivers.
+        vi.advanceTimersByTime(32);
+        expect(frames).toHaveLength(3);
+    });
+
+    it('delivers no frame behind an open seqlock from the start; a settled publish yields only its own values', async () => {
+        const slot = makeSlot();
+        mocks.allocateSlot.mockReturnValue(slot);
+        const node = await createProofNode(makeContext());
+        const { port } = lastWorklet();
+        port.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+
+        // Odd counter = writer mid-block from the very first poll. The fields
+        // sitting behind the open seqlock may be torn across two blocks and
+        // must never be delivered (audit RT-2).
         slot.view[PROOF_IDX.inputLufs] = -20;
         slot.view[PROOF_IDX.latency] = 512;
         slot.seqView[TELEMETRY_SEQ_IDX] = 3;
 
         const frames: ProofMeterData[] = [];
         node.onMeterData((data) => frames.push(data));
+        vi.advanceTimersByTime(48);
+        expect(frames).toHaveLength(0);
+
+        // The writer closes that block: the slot now holds one complete publish
+        // with its own values, which is the first frame delivered.
+        slot.view[PROOF_IDX.inputLufs] = -21;
+        slot.view[PROOF_IDX.latency] = 384;
+        slot.seqView[TELEMETRY_SEQ_IDX] = 4;
         vi.advanceTimersByTime(16);
 
         expect(frames).toHaveLength(1);
-        expect(frames[0]!.inputLufs).toBe(0);
-        expect(frames[0]!.latency).toBe(0);
+        expect(frames[0]).toMatchObject({ inputLufs: -21, latency: 384 });
+        expect(frames.some((frame) => frame.inputLufs === -20 || frame.latency === 512)).toBe(false);
     });
 
     it('holds the last settled snapshot when the writer dies mid-publish', async () => {
@@ -312,6 +382,122 @@ describe('createProofNode', () => {
         // Stale-but-consistent, not the mixed generation.
         expect(frames).toHaveLength(2);
         expect(frames[1]).toMatchObject({ inputLufs: -18, latency: 256 });
+    });
+
+    describe('unmeasured Proof loudness', () => {
+        const DEVICE_ID = 'proof-device';
+        const STREAMING_TARGET = { target: 'streaming' as const, targetLufs: -14 };
+
+        beforeEach(() => {
+            proofStore.set({});
+        });
+
+        afterEach(() => {
+            proofStore.set({});
+        });
+
+        it('leaves fresh state unmeasured and the advice silent across pre-playback polls and reset', async () => {
+            const slot = makeSlot();
+            mocks.allocateSlot.mockReturnValue(slot);
+            const node = await createProofNode(makeContext());
+            const { port } = lastWorklet();
+            port.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+            node.onMeterData((data) => updateProofMeters(DEVICE_ID, data));
+
+            // The default patch targets streaming at -14 LUFS.
+            expect(getProofState(DEVICE_ID).patch).toMatchObject(STREAMING_TARGET);
+
+            // No audio has played: no frame may reach the store, which keeps
+            // its silent defaults (-100 LUFS / dBTP, rendered as -∞).
+            vi.advanceTimersByTime(48);
+            expect(proofStore.value?.[DEVICE_ID]).toBeUndefined();
+            expect(getProofState(DEVICE_ID)).toMatchObject({
+                inputLufs: -100,
+                outputLufs: -100,
+                integratedLufs: -100,
+                truePeakDb: -100,
+            });
+            expect(
+                getProofLoudnessAlert({
+                    ...STREAMING_TARGET,
+                    integratedLufs: getProofState(DEVICE_ID).integratedLufs,
+                })
+            ).toBeNull();
+
+            // Reset loudness before playback posts the reset but the slot is
+            // still unmeasured: the state and the advice do not move.
+            port.postMessage.mockClear();
+            node.resetIntegrated();
+            expect(port.postMessage).toHaveBeenCalledWith({ type: 'reset_integrated' });
+            vi.advanceTimersByTime(48);
+            expect(proofStore.value?.[DEVICE_ID]).toBeUndefined();
+            expect(getProofState(DEVICE_ID)).toMatchObject({
+                inputLufs: -100,
+                outputLufs: -100,
+                integratedLufs: -100,
+                truePeakDb: -100,
+            });
+            expect(
+                getProofLoudnessAlert({
+                    ...STREAMING_TARGET,
+                    integratedLufs: getProofState(DEVICE_ID).integratedLufs,
+                })
+            ).toBeNull();
+        });
+
+        it('raises the existing streaming turn-down advice from a measured publish and clears it after reset', async () => {
+            const slot = makeSlot();
+            mocks.allocateSlot.mockReturnValue(slot);
+            const node = await createProofNode(makeContext());
+            const { port } = lastWorklet();
+            port.onmessage?.({ data: { type: 'ready' } } as MessageEvent);
+            node.onMeterData((data) => updateProofMeters(DEVICE_ID, data));
+
+            // A genuinely measured publish: integrated -4 LUFS on the default
+            // streaming target at -14 LUFS.
+            slot.view[PROOF_IDX.inputLufs] = -18;
+            slot.view[PROOF_IDX.outputLufs] = -12;
+            slot.view[PROOF_IDX.integratedLufs] = -4;
+            slot.view[PROOF_IDX.truePeakDb] = -0.5;
+            slot.view[PROOF_IDX.lra] = 5;
+            slot.seqView[TELEMETRY_SEQ_IDX] = 2;
+            vi.advanceTimersByTime(16);
+
+            const measured = getProofState(DEVICE_ID);
+            expect(measured.integratedLufs).toBe(-4);
+            expect(
+                getProofLoudnessAlert({
+                    ...STREAMING_TARGET,
+                    integratedLufs: measured.integratedLufs,
+                })
+            ).toEqual({
+                message: 'Your master at -4.0 LUFS will be turned down by 10.0 dB on streaming platforms.',
+                advice: 'Consider targeting -14 LUFS.',
+            });
+
+            // Reset loudness after playback posts the engine reset, whose
+            // next publish is the silent defaults for integrated, true peak
+            // and LRA: -100 LUFS / -100 dBTP / 0 LU.
+            port.postMessage.mockClear();
+            node.resetIntegrated();
+            expect(port.postMessage).toHaveBeenCalledWith({ type: 'reset_integrated' });
+            slot.view[PROOF_IDX.integratedLufs] = -100;
+            slot.view[PROOF_IDX.truePeakDb] = -100;
+            slot.view[PROOF_IDX.lra] = 0;
+            slot.seqView[TELEMETRY_SEQ_IDX] = 4;
+            vi.advanceTimersByTime(16);
+
+            const reset = getProofState(DEVICE_ID);
+            expect(reset.integratedLufs).toBe(-100);
+            expect(reset.truePeakDb).toBe(-100);
+            expect(reset.lra).toBe(0);
+            expect(
+                getProofLoudnessAlert({
+                    ...STREAMING_TARGET,
+                    integratedLufs: reset.integratedLufs,
+                })
+            ).toBeNull();
+        });
     });
 
     it('skips SAB wiring entirely when no telemetry slot is available', async () => {

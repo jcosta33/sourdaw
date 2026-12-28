@@ -2,6 +2,7 @@ import { duplicateClipAutomation } from '#/modules/Automation/useCases';
 import { duplicateClipNotes } from '#/modules/MIDI/useCases';
 
 import { type Clip } from '../../models/Track';
+import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { getNextClipId } from '../../repositories/clipIdCounter';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { getEnvelope, setEnvelope } from '../../stores/gainEnvelopeStore';
@@ -81,6 +82,7 @@ export function duplicateClipCore(
             targetClipId: effectiveTargetClipId,
             destinationTrackId: effectiveDestinationTrackId,
             startBeat,
+            existingClipNames: state.tracks.flatMap((candidate) => getHeldClips(candidate).map((held) => held.name)),
         })
     );
     if (!newClip) {

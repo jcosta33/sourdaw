@@ -78,7 +78,7 @@ function partitionSpecs(root: string, files: TestSpecification[]): Shard[] {
     const matches = candidates.filter(({ path }) => path === AGENT_ACCEPTANCE_PATH);
     const [agent] = matches;
     if (agent === undefined || matches.length !== 1) {
-        throw new Error(`PR unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
+        throw new Error(`Unit coverage requires exactly one Agent acceptance spec, found ${matches.length}`);
     }
 
     const shards = Array.from({ length: unitCoverageShardCount - 1 }, (): Shard => ({
@@ -160,7 +160,7 @@ async function affectedUnitPaths(root: string, sourceHead: string): Promise<Set<
             return new Set(paths);
         }
     } catch {
-        console.warn('PR unit coverage: unable to classify the integration delta. Using normal dispatch.');
+        console.warn('Unit coverage: unable to classify the integration delta. Using normal dispatch.');
         return undefined;
     }
     return undefined;
@@ -182,7 +182,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
                 shard.index < 1 ||
                 shard.index > unitCoverageShardCount
             ) {
-                throw new Error(`PR unit coverage requires one of ${unitCoverageShardCount} shards`);
+                throw new Error(`Unit coverage requires one of ${unitCoverageShardCount} shards`);
             }
             this.shardIndex = shard.index;
             if (this.sourceHead !== undefined) {
@@ -206,7 +206,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
             const shards = partitionSpecs(this.ctx.config.root, files);
             const shard = shards[this.shardIndex - 1];
             if (shard === undefined) {
-                throw new Error(`PR unit coverage did not produce shard ${this.shardIndex}`);
+                throw new Error(`Unit coverage did not produce shard ${this.shardIndex}`);
             }
             return shard.specs;
         }
@@ -230,7 +230,7 @@ export function createPrUnitCoverageSequencer(DefaultSequencer: typeof BaseSeque
             // Vitest serializes the project config after sorting, as each fork starts.
             project.config.bail = 1;
             console.info(
-                `PR unit coverage: shard ${this.shardIndex} prioritizes ${first.length} of ${sorted.length} specs with bail enabled`
+                `Unit coverage: shard ${this.shardIndex} prioritizes ${first.length} of ${sorted.length} specs with bail enabled`
             );
             return [...first, ...sorted.filter((spec) => !isAffected(spec))];
         }

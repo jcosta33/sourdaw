@@ -1,26 +1,12 @@
 import { isCrumbsDevice } from './CrumbsNode';
 
-import type { BuiltinDeviceNode } from '../models/AudioEngineState';
-import type { DeviceParameterWriteReceipt } from '../models/EngineDeviceCollaborators';
 import type {
     createDeviceReadinessDiagnostics,
     DeviceReadinessFailureStage,
     DeviceReadinessToken,
 } from './deviceReadinessDiagnostics';
-import type { PendingParameterWrite } from './trackPendingParameterWrites';
+import type { PendingDeviceLoad } from './trackPendingDevicePromotion';
 import type { WasmDeviceDescriptor } from './wasmDeviceRegistry';
-
-export type PendingDeviceLoad = {
-    abortController: AbortController;
-    bypassed?: boolean;
-    parameterIds: readonly string[];
-    parameterWrites: PendingParameterWrite[];
-    parameterReceipts: Map<string, DeviceParameterWriteReceipt>;
-    loadPromise?: Promise<unknown>;
-    placeholder?: BuiltinDeviceNode;
-    readinessToken: DeviceReadinessToken;
-    resolved: boolean;
-};
 
 export type InvalidatePendingDeviceLoadInput = {
     deviceId: string;

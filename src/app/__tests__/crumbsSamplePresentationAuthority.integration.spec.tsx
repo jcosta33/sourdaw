@@ -173,7 +173,7 @@ async function setupAuthorityFixture({
     if (nativeEnabled) {
         Object.defineProperty(window, 'sourdaw', {
             configurable: true,
-            value: { invoke: native.invoke, listen: async () => () => {} } satisfies Pick<
+            value: { invoke: native.invoke, listen: () => () => {} } satisfies Pick<
                 SourdawDesktopBridge,
                 'invoke' | 'listen'
             >,
@@ -224,10 +224,7 @@ async function setupAuthorityFixture({
             };
         }
         if (command === 'load_sample') {
-            if (
-                input?.[2] !== undefined &&
-                (typeof input?.[0] !== 'string' || input[2] !== incarnations.get(input[0]))
-            ) {
+            if (input?.[2] !== undefined && (typeof input[0] !== 'string' || input[2] !== incarnations.get(input[0]))) {
                 throw new Error('Stale instance incarnation');
             }
             let sampleId = 2;
@@ -425,8 +422,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             native.invoke.mock.calls
                 .slice(beforeReplacement)
                 .some(
-                    ([command, input]) =>
-                        command === 'load_sample' && input?.[0] === deviceId && input?.[1] === '/a.wav'
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
                 )
         ).toBe(false);
     });
@@ -483,8 +479,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                     ([command, input]) =>
                         command === 'load_sample' &&
                         input?.[0] === deviceId &&
-                        input?.[1] === '/b.wav' &&
-                        input?.[2] === bIncarnation
+                        input[1] === '/b.wav' &&
+                        input[2] === bIncarnation
                 )
             ).toBe(true);
         });
@@ -492,8 +488,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             native.invoke.mock.calls
                 .slice(beforeReplacement)
                 .some(
-                    ([command, input]) =>
-                        command === 'load_sample' && input?.[0] === deviceId && input?.[1] === '/a.wav'
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
                 )
         ).toBe(false);
         expect(await screen.findByText('b.wav', { exact: true })).toBeInTheDocument();
@@ -671,17 +666,32 @@ describe('Crumbs waveform authority from the actual application producer', () =>
     ] as const)('refuses outgoing %s publication after actual %s replacement', async (boundary, replacement) => {
         const request = await beginHeldDrop(boundary);
         const saved = clone(root());
+        // The required post-replacement rebuild builds an empty successor carrier;
+        // keep its saved sample empty so the stale outgoing a.wav publication remains observable.
+        const emptySuccessor = () =>
+            change(clone(saved), (document) => {
+                const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+                if (!target) {
+                    throw new Error('Expected the successor Crumbs device');
+                }
+                target.deviceState = { version: 1, data: { mode: 'quick', activeSample: null } };
+            });
         const installation = captureProjectRootIdentity();
-        // Keep the view on its preceding projection while committed truth changes.
-        // This is the window before native cleanup; no newer load/leaf may mask the lifetime guard.
-        disposeProjection();
+        const replacesRoot = replacement === 'root' || replacement === 'root-recreate';
+        // Non-root replacements keep the view on its preceding projection while committed
+        // truth changes: this is the window before native cleanup; no newer load/leaf may
+        // mask the lifetime guard. Root/root-recreate keep projection active so the required
+        // rebuild hydrates the new empty successor tracks instead of the outgoing view.
+        if (!replacesRoot) {
+            disposeProjection();
+        }
         await act(async () => {
             if (replacement === 'root') {
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'root-recreate') {
                 removeCrdtDoc('root');
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'device') {
                 editDevices((devices) => {
@@ -751,7 +761,9 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                 expect(getObjectId(rawDevice())).toBe(getObjectId(saved.tracks.tracks[0]?.devices[0]));
             }
         });
-        disposeProjection = setupProjectionBridge();
+        if (!replacesRoot) {
+            disposeProjection = setupProjectionBridge();
+        }
         paint.mockClear();
         const modesBeforeOldCompletion = modeCompletions();
         await act(async () => {
@@ -763,11 +775,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             await request.response.promise;
         });
         expect(modeCompletions()).toBe(modesBeforeOldCompletion);
-        if (replacement === 'root' || replacement === 'root-recreate') {
-            expect(screen.queryByText('a.wav', { exact: true })).not.toBeInTheDocument();
-        } else {
-            expect(screen.getByText('a.wav', { exact: true })).toBeInTheDocument();
-        }
+        const expectedSampleCount = replacement === 'root' || replacement === 'root-recreate' ? 0 : 1;
+        expect(screen.queryAllByText('a.wav', { exact: true })).toHaveLength(expectedSampleCount);
         expect(paint).not.toHaveBeenCalled();
         if (boundary === 'telemetry') {
             expect(

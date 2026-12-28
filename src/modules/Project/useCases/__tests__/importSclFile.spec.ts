@@ -12,9 +12,15 @@ const mocks = vi.hoisted(() => {
     let projectValue: ProjectStoreState | null = null;
 
     return {
-        notifyUser: vi.fn<(message: string, type: 'success' | 'error') => void>(),
+        notifyUser: vi.fn<(message: string, type: 'success' | 'error' | 'warning') => void>(),
         parseScl: vi.fn<(content: string) => Promise<ParseSclResult>>(),
         pickFiles: vi.fn<() => Promise<File[] | null>>(),
+        executeAppAction: vi.fn(),
+        isAppActionCommittedError: vi.fn<(error: unknown) => boolean>(() => false),
+        isAppActionConflictError: vi.fn<(error: unknown) => boolean>(() => false),
+        describeAppActionRefusal: vi.fn<(actionType: string) => string>(
+            (actionType: string) => `Refused ${actionType}`
+        ),
         projectStore: {
             get value(): ProjectStoreState | null {
                 return projectValue;
@@ -34,7 +40,13 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     cancelPendingAudioBufferImport: vi.fn(),
     registerTuningTable: mocks.registerTuningTable,
 }));
-vi.mock('#/modules/Command/useCases', () => ({ resetActionReplayAuthority: vi.fn() }));
+vi.mock('#/modules/Command/useCases', () => ({
+    describeAppActionRefusal: mocks.describeAppActionRefusal,
+    executeAppAction: mocks.executeAppAction,
+    isAppActionCommittedError: mocks.isAppActionCommittedError,
+    isAppActionConflictError: mocks.isAppActionConflictError,
+    resetActionReplayAuthority: vi.fn(),
+}));
 
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
@@ -163,6 +175,39 @@ describe('importSclFile', () => {
         mocks.projectStore.set.mockImplementation((project) => {
             mocks.projectStore.value = project;
         });
+        mocks.isAppActionCommittedError.mockReturnValue(false);
+        mocks.isAppActionConflictError.mockReturnValue(false);
+        mocks.describeAppActionRefusal.mockImplementation((actionType: string) => `Refused ${actionType}`);
+        mocks.executeAppAction.mockImplementation(
+            async (
+                action: { type: string; payload?: { tuning?: ProjectStoreState['tuning'] } },
+                options?: { shouldExecute?: () => boolean; shouldCommit?: () => boolean; onCommitted?: () => void }
+            ) => {
+                if (action.type !== 'setProjectTuning' || !action.payload?.tuning) {
+                    return;
+                }
+                if (options?.shouldExecute && !options.shouldExecute()) {
+                    return;
+                }
+                const project = mocks.projectStore.value;
+                if (!project) {
+                    return;
+                }
+                mocks.projectStore.set({
+                    ...project,
+                    tuning: action.payload.tuning,
+                });
+                if (options?.shouldCommit && !options.shouldCommit()) {
+                    mocks.projectStore.value = project;
+                    return;
+                }
+                options?.onCommitted?.();
+                const after = mocks.projectStore.value;
+                if (after && !after.loading && !after.dirty) {
+                    mocks.projectStore.set({ ...after, dirty: true });
+                }
+            }
+        );
     });
 
     afterEach(() => {
@@ -382,8 +427,9 @@ describe('importSclFile', () => {
         expect(mocks.registerTuningTable).not.toHaveBeenCalled();
     });
 
-    it('suppresses success when a synchronous store subscriber begins a project replacement', async () => {
+    it('rolls back tuning and suppresses success when a synchronous store subscriber begins a project replacement', async () => {
         const pending = await startPendingImport('parse');
+        const previousProject = structuredClone(mocks.projectStore.value);
         const transaction = runProjectLoadTransaction();
         mocks.projectStore.set.mockImplementation((project) => {
             mocks.projectStore.value = project;
@@ -394,14 +440,28 @@ describe('importSclFile', () => {
         await pending.importing;
 
         expect(mocks.projectStore.set).toHaveBeenCalledOnce();
-        expect(mocks.projectStore.value?.tuning).toEqual({
-            name: 'Bright twelve',
-            frequencies: [220, 440, 880],
-        });
+        expect(mocks.projectStore.value).toEqual(previousProject);
         expect(mocks.notifyUser).not.toHaveBeenCalled();
         expect(mocks.registerTuningTable).not.toHaveBeenCalled();
         await expect(transaction.prepare()).resolves.toBe(true);
         expect(transaction.activate()).toBe(true);
+    });
+
+    it('warns without failing when executeAppAction throws a committed follow-up error', async () => {
+        const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+        const committedError = new Error('post-commit bookkeeping failed');
+        mocks.pickFiles.mockResolvedValue([new File([sclContent], 'bright.scl')]);
+        mocks.parseScl.mockResolvedValue(parsedScale);
+        mocks.isAppActionCommittedError.mockImplementation((error) => error === committedError);
+        mocks.executeAppAction.mockRejectedValueOnce(committedError);
+
+        await importSclFile();
+
+        expect(mocks.notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Imported scale was stored, but follow-up bookkeeping failed',
+            'warning'
+        );
+        expect(consoleError).toHaveBeenCalledExactlyOnceWith('Scala import error:', committedError);
     });
 
     it('does not start the picker while project replacement is prepared', async () => {

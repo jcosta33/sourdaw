@@ -7,6 +7,7 @@ import {
     reportLatency,
     setTrackGain,
     setTrackPan,
+    setTrackVcaMultiplier,
     updateDeviceBypass,
     updateDeviceParam,
 } from '#/modules/AudioEngine/useCases';
@@ -18,6 +19,7 @@ import { hasRoutingCycle } from '#/utils/routingCycle';
 import { resolveEligibleDeviceWriteTarget } from '../stores/resolveEligibleDeviceWriteTarget';
 import { getTrackEligibility, shouldCreateLiveTrackStrip } from '../stores/trackEligibility';
 import { trackStore } from '../stores/trackStore';
+import { deriveVcaMultiplier } from '../stores/vcaGroupStore';
 
 import { captureHostedPluginReloadIdentity } from './captureHostedPluginReloadIdentity';
 import { compileTrackStripInitializationSnapshot } from './compileTrackStripInitializationSnapshot';
@@ -89,6 +91,8 @@ function replayDeviceToLiveStrip({
         const reloadIdentity = captureHostedPluginReloadIdentity(projectId, trackId, device);
         const activation = activateExternalPlugin({
             pluginId: device.externalPluginId,
+            portableId: device.externalPluginPortableId,
+            pluginName: device.name,
             instanceId: device.externalInstanceId,
             stateChunk: device.externalStateChunk,
             reloadIdentity,
@@ -299,6 +303,7 @@ export function projectTrackToLiveStrip(
     }
 
     setTrackGain(track.id, track.gain);
+    setTrackVcaMultiplier(track.id, deriveVcaMultiplier({ vcaGroupId: track.vcaGroupId, tracks }));
     setTrackPan(track.id, track.pan);
     applySoloLogic({ trackId: track.id });
 

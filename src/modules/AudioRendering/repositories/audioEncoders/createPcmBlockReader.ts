@@ -42,12 +42,39 @@ function measurePeak(source: ExportAudioSource, channelCount: number, sourceGain
     return peak;
 }
 
+function assertPeak(peak: number): number {
+    if (!Number.isFinite(peak) || peak < 0) {
+        throw new Error('Invalid export PCM peak.');
+    }
+    return peak;
+}
+
+/** The peak the over gain answers to: the set's when the source belongs to one, else this file's own. */
+function resolvePeak(source: ExportAudioSource, channelCount: number, sourceGain: number): number {
+    if (source.setPeak !== undefined) {
+        return assertPeak(source.setPeak);
+    }
+    if (source.samplePeak !== undefined) {
+        return assertPeak(source.samplePeak) * sourceGain;
+    }
+    return measurePeak(source, channelCount, sourceGain);
+}
+
+/** The one over rule: scale a hot window down to full scale, unless the caller keeps its overs. */
+function resolveOverGain(peak: number, keepOvers = false): number {
+    if (keepOvers) {
+        return 1;
+    }
+    return peak > 1 ? 1 / peak : 1;
+}
+
 /** Whole-window gain, then bounded channel-major TPDF. Recreating a reader replays a supplied seed. */
 export function createPcmBlockReader(input: {
     source: ExportAudioSource;
     bitDepth: 16 | 24 | 32;
     dither?: PcmDitherOptions;
     channelLimit?: number;
+    keepOvers?: boolean;
 }) {
     const { source, bitDepth, channelLimit = source.numberOfChannels } = input;
     const channelCount = Math.min(channelLimit, source.numberOfChannels);
@@ -63,16 +90,8 @@ export function createPcmBlockReader(input: {
     if (!Number.isFinite(sourceGain) || sourceGain < 0) {
         throw new Error('Invalid export PCM gain.');
     }
-    let peak: number;
-    if (source.samplePeak !== undefined) {
-        if (!Number.isFinite(source.samplePeak) || source.samplePeak < 0) {
-            throw new Error('Invalid export PCM peak.');
-        }
-        peak = source.samplePeak * sourceGain;
-    } else {
-        peak = measurePeak(source, channelCount, sourceGain);
-    }
-    const gain = peak > 1 ? 1 / peak : 1;
+    const peak = resolvePeak(source, channelCount, sourceGain);
+    const gain = resolveOverGain(peak, input.keepOvers);
     const dither = input.dither ?? { mode: 'tpdf' };
     const seed = dither.seed ?? Math.floor(Math.random() * 0x100000000);
     // Multiplication is modulo 2^32; imul avoids losing low bits on long windows.
@@ -94,16 +113,16 @@ export function createPcmBlockReader(input: {
             const channels = readExportPcmBlock({ source, start, length }).slice(0, channelCount);
             const output = channels.map((channel, index) => {
                 const values = bitDepth === 32 ? new Float32Array(length) : new Int32Array(length);
-                const negativeScale = 2 ** (bitDepth - 1);
-                const positiveScale = negativeScale - 1;
+                // Readers decode code / 2^(b-1), so one scale serves both signs and the top code clamps.
+                const fullScale = 2 ** (bitDepth - 1);
+                const maxCode = fullScale - 1;
                 for (let frame = 0; frame < length; frame++) {
                     const sample = sanitize(channel[frame]! * sourceGain * gain);
                     if (bitDepth === 32) {
                         values[frame] = sample;
                     } else {
                         const noise = dither.mode === 'none' ? 0 : uniform(states[index]!) - uniform(states[index]!);
-                        const scaled = sample < 0 ? sample * negativeScale : sample * positiveScale;
-                        values[frame] = Math.max(-negativeScale, Math.min(positiveScale, Math.round(scaled + noise)));
+                        values[frame] = Math.max(-fullScale, Math.min(maxCode, Math.round(sample * fullScale + noise)));
                     }
                 }
                 return values;

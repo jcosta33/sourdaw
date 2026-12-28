@@ -19,5 +19,6 @@ export type DeviceSnapshot = {
     readonly externalPluginId?: string;
     readonly externalInstanceId?: string;
     readonly externalStateChunk?: string;
+    readonly externalPluginPortableId?: string;
     readonly deviceState?: DeviceSnapshotState;
 };

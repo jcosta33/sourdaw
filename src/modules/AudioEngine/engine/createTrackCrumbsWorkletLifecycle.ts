@@ -4,7 +4,8 @@ import { isCrumbsDevice } from './CrumbsNode';
 
 import type { BuiltinDeviceNode } from '../models/AudioEngineState';
 import type { createDeviceReadinessDiagnostics, DeviceReadinessToken } from './deviceReadinessDiagnostics';
-import type { PendingDeviceLoad, InvalidatePendingDeviceLoadInput } from './trackDeviceLoadState';
+import type { InvalidatePendingDeviceLoadInput } from './trackDeviceLoadState';
+import type { PendingDeviceLoad } from './trackPendingDevicePromotion';
 
 type Ports = {
     isDisposed: () => boolean;

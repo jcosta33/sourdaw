@@ -56,6 +56,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         activateExternalPlugin: mocks.activateExternalPlugin,
         isFaustInstrumentModule: actual.isFaustInstrumentModule,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         compileFaustDSP: actual.compileFaustDSP,
         createFaustNode: actual.createFaustNode,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
@@ -80,6 +81,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         ensureTrackStrip: mocks.ensureTrackStrip,
         setTrackOutput: mocks.setTrackOutput,
         setTrackGain: mocks.setTrackGain,
+        setTrackVcaMultiplier: vi.fn(),
         setTrackPan: mocks.setTrackPan,
         setTrackMute: mocks.setTrackMute,
         setTrackSoloGate: mocks.setTrackSoloGate,
@@ -164,6 +166,7 @@ describe('projectTrackToLiveStrip', () => {
                 externalPluginId: 'persisted-native-plugin',
                 externalInstanceId: 'persisted-native-instance',
                 externalStateChunk: 'c2F2ZWQ=',
+                externalPluginPortableId: 'clap:com.vendor.native-effect',
             },
         ];
         const master = createTrack({ id: 'master', name: 'Master', kind: 'master' });
@@ -217,6 +220,8 @@ describe('projectTrackToLiveStrip', () => {
             pluginId: 'persisted-native-plugin',
             instanceId: 'persisted-native-instance',
             stateChunk: 'c2F2ZWQ=',
+            portableId: 'clap:com.vendor.native-effect',
+            pluginName: 'Native effect',
             onLatencyMs: expect.any(Function),
         });
 
@@ -278,6 +283,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
             pluginId: 'captured-plugin',
             instanceId: 'captured-instance',
+            pluginName: 'Plugin',
             stateChunk: 'captured-state',
             onLatencyMs: expect.any(Function),
         });
@@ -345,6 +351,7 @@ describe('projectTrackToLiveStrip', () => {
         expect(mocks.activateExternalPlugin).toHaveBeenCalledExactlyOnceWith({
             pluginId: 'current-plugin',
             instanceId: 'current-instance',
+            pluginName: 'Plugin',
             stateChunk: 'current-state',
             onLatencyMs: expect.any(Function),
         });

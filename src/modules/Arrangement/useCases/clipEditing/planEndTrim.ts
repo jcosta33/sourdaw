@@ -8,5 +8,9 @@ export function planEndTrim(clip: Clip, newEndBeat: number): Clip | null {
     if (!Number.isFinite(newEndBeat) || newEndBeat <= clip.startBeat) {
         return null;
     }
-    return { ...clip, endBeat: newEndBeat };
+    const next: Clip = { ...clip, endBeat: newEndBeat };
+    if (newEndBeat !== clip.endBeat && Object.hasOwn(next, 'skipMicroFadeOut')) {
+        delete next.skipMicroFadeOut;
+    }
+    return next;
 }

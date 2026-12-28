@@ -16,6 +16,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/mo
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     executeUserAppAction,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -38,6 +39,7 @@ import {
     prepareTimelineMapStateRestore,
     prepareTimelineMapTimeOperation,
 } from '#/modules/Transport/useCases';
+import { type AppAction } from '#/utils/handlerContract';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
@@ -165,6 +167,58 @@ function seedProject(): void {
     });
     flushAutomergeStorageWrites();
 }
+
+const AGENT_PROTECTION_REFUSALS: readonly [string, AppAction, string][] = [
+    [
+        'remove a locked clip',
+        { type: 'removeClip', payload: { clipId: 'locked' } },
+        'Clip "Locked" on track "Audio 1" is locked',
+    ],
+    [
+        'remove a clip on a frozen track',
+        { type: 'removeClip', payload: { clipId: 'frozen-clip' } },
+        'Track "Frozen Audio" is frozen',
+    ],
+    [
+        'duplicate a clip on a frozen track',
+        { type: 'duplicateClip', payload: { clipId: 'frozen-clip' } },
+        'Track "Frozen Audio" is frozen',
+    ],
+    [
+        'duplicate at a destination on a frozen track',
+        {
+            type: 'duplicateClipAt',
+            payload: { clipId: 'verse', destinationTrackId: 'frozen-audio', startBeat: 16 },
+        },
+        'Track "Frozen Audio" is frozen',
+    ],
+    [
+        'duplicate to the next bar on a frozen track',
+        { type: 'duplicateClipToNextBar', payload: { clipId: 'frozen-clip' } },
+        'Track "Frozen Audio" is frozen',
+    ],
+];
+
+const USER_FROZEN_DUPLICATE_REFUSALS: readonly [string, AppAction, string][] = [
+    [
+        'duplicateClip',
+        { type: 'duplicateClip', payload: { clipId: 'frozen-clip' } },
+        'Duplicate clip was refused: Track "Frozen Audio" is frozen.',
+    ],
+    [
+        'duplicateClipAt',
+        {
+            type: 'duplicateClipAt',
+            payload: { clipId: 'verse', destinationTrackId: 'frozen-audio', startBeat: 16 },
+        },
+        'Duplicate clip at destination was refused: Track "Frozen Audio" is frozen.',
+    ],
+    [
+        'duplicateClipToNextBar',
+        { type: 'duplicateClipToNextBar', payload: { clipId: 'frozen-clip' } },
+        'Duplicate clip to next bar was refused: Track "Frozen Audio" is frozen.',
+    ],
+];
 
 describe('clip protection on the route the clip menu and palette dispatch through', () => {
     beforeEach(() => {
@@ -392,6 +446,118 @@ describe('clip protection on the route the clip menu and palette dispatch throug
         expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(3);
         expect(undoDepth()).toBe(1);
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ['a locked clip', 'locked', 'Clip "Locked" on track "Audio 1" is locked'],
+        ['a clip on a frozen track', 'frozen-clip', 'Track "Frozen Audio" is frozen'],
+    ])(
+        'refuses removing %s through a user dispatch, leaving the project and history unchanged',
+        async (_name, clipId, refusal) => {
+            const before = JSON.stringify(trackStore.value?.tracks);
+
+            await executeUserAppAction({ type: 'removeClip', payload: { clipId } });
+
+            expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+            expect(undoDepth()).toBe(0);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(`Remove clip was refused: ${refusal}.`, 'warning');
+        }
+    );
+
+    it.each(USER_FROZEN_DUPLICATE_REFUSALS)(
+        'refuses %s onto a frozen track through a user dispatch, adding nothing',
+        async (_actionType, action, message) => {
+            const before = JSON.stringify(trackStore.value?.tracks);
+
+            await executeUserAppAction(action);
+
+            expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+            expect(undoDepth()).toBe(0);
+            expect(notifyUser).toHaveBeenCalledExactlyOnceWith(message, 'warning');
+        }
+    );
+
+    it('still duplicates a locked clip to an open track at an explicit destination', async () => {
+        await executeUserAppAction({
+            type: 'duplicateClipAt',
+            payload: { clipId: 'locked', destinationTrackId: 'audio-1', startBeat: 20 },
+        });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(3);
+        expect(undoDepth()).toBe(1);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it.each(AGENT_PROTECTION_REFUSALS)(
+        'refuses to %s through direct agent dispatch, writing nothing',
+        async (_name, action, refusal) => {
+            const before = JSON.stringify(trackStore.value?.tracks);
+
+            await expect(executeAppAction(action, { source: 'prompt' })).rejects.toMatchObject({
+                name: 'AppActionConflictError',
+                reason: refusal,
+            });
+
+            expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+            expect(undoDepth()).toBe(0);
+            expect(notifyUser).not.toHaveBeenCalled();
+        }
+    );
+
+    it('still lets direct agent dispatch duplicate a locked clip', async () => {
+        await executeAppAction({ type: 'duplicateClip', payload: { clipId: 'locked' } }, { source: 'prompt' });
+
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(3);
+        expect(undoDepth()).toBe(1);
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('refuses a multi-clip delete batch atomically and names every protected clip', async () => {
+        const before = JSON.stringify(trackStore.value?.tracks);
+
+        const result = await executeAppActionBatch(
+            [
+                { type: 'removeClip', payload: { clipId: 'verse' } },
+                { type: 'removeClip', payload: { clipId: 'locked' } },
+                { type: 'removeClip', payload: { clipId: 'frozen-clip' } },
+            ],
+            { source: 'prompt' }
+        );
+
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining('Clip "Locked" on track "Audio 1" is locked'),
+        });
+        const reason = 'reason' in result ? result.reason : '';
+        expect(reason).toContain('Track "Frozen Audio" is frozen');
+        expect(reason).toContain('Clip "Frozen" on track "Frozen Audio"');
+        expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+        expect(undoDepth()).toBe(0);
+    });
+
+    it.each(AGENT_PROTECTION_REFUSALS.filter(([, action]) => action.type !== 'removeClip'))(
+        'refuses to %s as a batch member, writing nothing',
+        async (_name, action) => {
+            const before = JSON.stringify(trackStore.value?.tracks);
+
+            const result = await executeAppActionBatch([action], { source: 'prompt' });
+
+            expect(result).toMatchObject({
+                status: 'conflicted',
+                reason: expect.stringContaining('Track "Frozen Audio" is frozen'),
+            });
+            expect(JSON.stringify(trackStore.value?.tracks)).toBe(before);
+            expect(undoDepth()).toBe(0);
+        }
+    );
+
+    it('still duplicates a locked clip in a batch', async () => {
+        const result = await executeAppActionBatch([{ type: 'duplicateClip', payload: { clipId: 'locked' } }], {
+            source: 'prompt',
+        });
+
+        expect(result).toMatchObject({ status: 'committed' });
+        expect(trackStore.value?.tracks.find((track) => track.id === 'audio-1')?.clips).toHaveLength(3);
     });
 
     it('keeps Duplicate of a clip that is gone the silent no-op it always was', async () => {

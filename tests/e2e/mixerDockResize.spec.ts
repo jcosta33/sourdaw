@@ -81,7 +81,7 @@ async function beginDrag(separator: Locator) {
 
 test('Mixer separator reverses immediately from both bounds in the short scaled window', async ({ page }) => {
     const scale = 1.25;
-    const separator = await openMixer(page, 1600, 560, scale);
+    const separator = await openMixer(page, 1600, 515, scale);
     const { available } = await readSplit(separator);
     const max = Math.floor(available);
     expect(max).toBeGreaterThan(130);
@@ -122,8 +122,8 @@ test('Mixer separator grows and shrinks with real keyboard and pointer input in 
     await expectDock(separator, 208);
     await expect(separator).toHaveAttribute('aria-valuemax', String(Math.floor(available)));
 
-    await page.setViewportSize({ width: 1440, height: 448 });
-    await expect.poll(() => separator.evaluate(() => window.innerHeight)).toBe(448);
+    await page.setViewportSize({ width: 1440, height: 412 });
+    await expect.poll(() => separator.evaluate(() => window.innerHeight)).toBe(412);
     const constrainedMax = Math.floor((await readSplit(separator)).available);
     expect(constrainedMax).toBeGreaterThanOrEqual(120);
     expect(constrainedMax).toBeLessThan(208);
@@ -160,8 +160,8 @@ test('Mixer preserves both panel floors when the virtual keyboard is open', asyn
     const keyboardHeight = await keyboard.evaluate((element) => element.getBoundingClientRect().height);
     expect(keyboardHeight).toBe(128);
 
-    await page.setViewportSize({ width: 1440, height: 581 });
-    await expect.poll(() => separator.evaluate(() => window.innerHeight)).toBe(581);
+    await page.setViewportSize({ width: 1440, height: 545 });
+    await expect.poll(() => separator.evaluate(() => window.innerHeight)).toBe(545);
     const { available } = await readSplit(separator);
     const separatorHeight = await keyboardSeparator.evaluate((element) => element.getBoundingClientRect().height);
     const max = Math.floor(available - separatorHeight - keyboardHeight);
@@ -177,7 +177,7 @@ test('Mixer preserves both panel floors when the virtual keyboard is open', asyn
     await expectDock(separator, max - 10);
     await expect(keyboard).toHaveCSS('height', '128px');
 
-    await page.setViewportSize({ width: 1440, height: 448 });
+    await page.setViewportSize({ width: 1440, height: 412 });
     await expectDock(separator, 120);
     await expect(separator).toHaveAttribute('aria-valuemax', '120');
     await expect(keyboard).toHaveCSS('height', '80px');

@@ -27,6 +27,7 @@ export function createArrangement(name: string): void {
     };
 
     arrangementStore.set({
+        ...currentState,
         arrangements: [...currentState.arrangements, newArrangement],
         activeArrangementId: id,
     });
