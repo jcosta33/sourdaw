@@ -21,7 +21,3 @@ function projectReplayValue(value: unknown): unknown {
 export function projectReplayFacets(value: unknown): unknown {
     return projectReplayValue(value);
 }
-
-export function projectTakeLaneSnapshots(lanes: readonly unknown[]): readonly unknown[] {
-    return lanes.map((lane) => projectReplayFacets(lane));
-}

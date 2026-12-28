@@ -6,8 +6,8 @@ import { prepareMidiGlobalTimeTransaction, projectMidiClipPlayback } from '#/mod
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import { type Clip } from '../../../models/Track';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
+import { type Clip } from '../../../models/Track';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
 import { resolveClipsWithComping } from '../../resolveComping';

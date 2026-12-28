@@ -280,8 +280,19 @@ function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): Reado
     return nextClipsByClipId;
 }
 
+function countHeldClipsById(tracks: TrackState['tracks']): ReadonlyMap<string, number> {
+    const counts = new Map<string, number>();
+    for (const track of tracks) {
+        for (const clip of getHeldClips(track)) {
+            counts.set(clip.id, (counts.get(clip.id) ?? 0) + 1);
+        }
+    }
+    return counts;
+}
+
 type DeletedSatelliteOwnerContext = {
     beforeIds: ReadonlySet<string>;
+    afterIds: ReadonlySet<string>;
     afterIdCounts: ReadonlyMap<string, number>;
     range: { startBeat: number; endBeat: number };
     duration: number;
@@ -300,9 +311,37 @@ function collectDeletedSatelliteRightSurvivorOwners(
             afterIdCounts.get(candidate.id) === 1 &&
             rightSurvivorMatches(candidate, clip, deletedRightSurvivorClip(clip, candidate.id, range, duration))
     );
-    if (survivors.length === 1) {
-        owners.add(clip.id);
-        owners.add(survivors[0]!.id);
+    const survivor = survivors[0];
+    if (survivor === undefined || survivors.length !== 1) {
+        return;
+    }
+    owners.add(clip.id);
+    owners.add(survivor.id);
+}
+
+function collectGlobalDeletedSatelliteOwners(
+    track: Track,
+    nextTrack: Track,
+    context: DeletedSatelliteOwnerContext
+): void {
+    const { beforeIds, afterIds, afterIdCounts, range, duration, owners } = context;
+    const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
+    for (const clip of getHeldClips(track)) {
+        if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
+            continue;
+        }
+        if (!hasExactAudioSourceFields(clip)) {
+            continue;
+        }
+        if (clip.endBeat <= range.endBeat) {
+            owners.add(clip.id);
+            continue;
+        }
+        collectDeletedSatelliteRightSurvivorOwners({
+            ...context,
+            clip,
+            nextClips: nextClipsByClipId.get(clip.id) ?? [],
+        });
     }
 }
 
@@ -315,15 +354,11 @@ function deletedSatelliteOwners(
     const owners = new Set<string>();
     const beforeIds = collectLiveClipIds(before.tracks);
     const afterIds = collectLiveClipIds(after.tracks);
-    const afterIdCounts = new Map<string, number>();
-    for (const track of after.tracks) {
-        for (const clip of getHeldClips(track)) {
-            afterIdCounts.set(clip.id, (afterIdCounts.get(clip.id) ?? 0) + 1);
-        }
-    }
+    const afterIdCounts = countHeldClipsById(after.tracks);
     const duration = range.endBeat - range.startBeat;
     const context: DeletedSatelliteOwnerContext = {
         beforeIds,
+        afterIds,
         afterIdCounts,
         range,
         duration,
@@ -344,24 +379,7 @@ function deletedSatelliteOwners(
             });
             continue;
         }
-        const nextClipsByClipId = collectDeletedSatelliteNextClips(track, nextTrack);
-        for (const clip of getHeldClips(track)) {
-            if (afterIds.has(clip.id) || clip.startBeat < range.startBeat || clip.startBeat >= range.endBeat) {
-                continue;
-            }
-            if (!hasExactAudioSourceFields(clip)) {
-                continue;
-            }
-            if (clip.endBeat <= range.endBeat) {
-                owners.add(clip.id);
-                continue;
-            }
-            collectDeletedSatelliteRightSurvivorOwners({
-                ...context,
-                clip,
-                nextClips: nextClipsByClipId.get(clip.id) ?? [],
-            });
-        }
+        collectGlobalDeletedSatelliteOwners(track, nextTrack, context);
     }
     return owners;
 }

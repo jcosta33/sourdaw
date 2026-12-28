@@ -18,8 +18,8 @@ import { isExactClipSnapshot } from '../../stores/isExactClipSnapshot';
 import { projectAudioSourcePrefixTracks } from '../../stores/projectAudioSourcePrefixTracks';
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
+import { projectTakeLaneSnapshots } from '../comping/projectTakeLaneSnapshots';
 import { reKeyedTakeLaneOwnersMatchStore } from '../comping/reKeyedTakeLaneOwnersMatchStore';
-import { projectTakeLaneSnapshots } from '../comping/replayFacetProjection';
 
 import { audioClipStartTrimState } from './audioClipStartTrimState';
 import { clipSplitSource } from './clipSplitSource';

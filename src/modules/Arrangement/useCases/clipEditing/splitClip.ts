@@ -12,8 +12,8 @@ import { type Clip } from '../../stores/trackStore';
 import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationLanes';
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
+import { projectTakeLaneSnapshots } from '../comping/projectTakeLaneSnapshots';
 import { reKeyedTakeLaneOwnersMatchStore } from '../comping/reKeyedTakeLaneOwnersMatchStore';
-import { projectTakeLaneSnapshots } from '../comping/replayFacetProjection';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import { prepareClipSplit } from './prepareClipSplit';
