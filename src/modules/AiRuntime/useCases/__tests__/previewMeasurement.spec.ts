@@ -912,7 +912,7 @@ function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
         getChannelData: (channel: number) => channels[channel],
     } as unknown as AudioBuffer);
     if (typeof loudness !== 'number') {
-        throw new Error('The played side has no finite loudness.');
+        throw new TypeError('The played side has no finite loudness.');
     }
     return loudness;
 }
@@ -1008,17 +1008,15 @@ describe('what a measured comparison can still play', () => {
             }
             return {
                 ...state,
-                confirmations: state.confirmations.map((entry) =>
-                    entry.id === confirmation.id
-                        ? {
-                              ...entry,
-                              approvalSnapshot: {
-                                  ...entry.approvalSnapshot,
-                                  metricGoalState: JSON.stringify(malformed),
-                              },
-                          }
-                        : entry
-                ),
+                confirmations: state.confirmations.map((entry) => {
+                    if (entry.id !== confirmation.id) {
+                        return entry;
+                    }
+                    return {
+                        ...entry,
+                        approvalSnapshot: { ...entry.approvalSnapshot, metricGoalState: JSON.stringify(malformed) },
+                    };
+                }),
             };
         });
         expect(resolveMeasuredPreviewAudition(input)).toEqual({

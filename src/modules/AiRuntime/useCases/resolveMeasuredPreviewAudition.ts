@@ -44,6 +44,19 @@ function isKeptPartOfRender(artifact: RetainedArtifact): boolean {
     );
 }
 
+function hasValidRenderDimensions(artifact: RetainedArtifact): boolean {
+    return (
+        Number.isFinite(artifact.sampleRate) &&
+        artifact.sampleRate > 0 &&
+        Number.isSafeInteger(artifact.frameCount) &&
+        artifact.frameCount >= 1 &&
+        Number.isSafeInteger(artifact.channelCount) &&
+        artifact.channelCount >= 1 &&
+        Number.isFinite(artifact.durationSeconds) &&
+        artifact.durationSeconds > 0
+    );
+}
+
 function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArtifact): boolean {
     return (
         value.sampleRate === artifact.sampleRate &&
@@ -53,14 +66,7 @@ function hasExactGeometry(value: Record<string, unknown>, artifact: RetainedArti
         artifact.sampleRate === artifact.buffer.sampleRate &&
         artifact.channelCount === artifact.buffer.numberOfChannels &&
         isKeptPartOfRender(artifact) &&
-        Number.isFinite(artifact.sampleRate) &&
-        artifact.sampleRate > 0 &&
-        Number.isSafeInteger(artifact.frameCount) &&
-        artifact.frameCount >= 1 &&
-        Number.isSafeInteger(artifact.channelCount) &&
-        artifact.channelCount >= 1 &&
-        Number.isFinite(artifact.durationSeconds) &&
-        artifact.durationSeconds > 0
+        hasValidRenderDimensions(artifact)
     );
 }
 
@@ -158,6 +164,14 @@ function bindingMatches(
     );
 }
 
+function hasExactIntentSelection(groups: readonly string[], selected: readonly string[]): boolean {
+    return (
+        new Set(selected).size === selected.length &&
+        selected.length === groups.length &&
+        selected.every((id) => groups.includes(id))
+    );
+}
+
 function readCurrentProposal(input: AuditionInput) {
     const confirmation = getPendingActionConfirmation(input.confirmationId);
     if (confirmation === null || confirmation.status !== 'proposed' || confirmation.supersededBy !== null) {
@@ -169,11 +183,7 @@ function readCurrentProposal(input: AuditionInput) {
     }
     const groups = view.intentGroups.map((group) => group.id);
     const selected = input.selectedIntentGroupIds ?? groups;
-    if (
-        new Set(selected).size !== selected.length ||
-        selected.length !== groups.length ||
-        selected.some((id) => !groups.includes(id))
-    ) {
+    if (!hasExactIntentSelection(groups, selected)) {
         return unavailable('Re-preview the selected actions to obtain their exact measured audio.');
     }
     const batch = confirmation.approvalSnapshot.commandBatch;
@@ -292,16 +302,24 @@ function readReceiptTarget(proof: Proof, provenance: Provenance, context: ProofC
         receipt.toolName !== 'analysis.measure' ||
         receipt.revision !== context.revision ||
         receipt.turn !== provenance.turn ||
-        !receiptOriginMatches(receipt, provenance) ||
-        !isProofRecord(receipt.data) ||
-        receipt.data.kind !== 'analysis-measurement' ||
-        receipt.data.subject !== 'preview' ||
-        !Array.isArray(receipt.data.targets)
+        !receiptOriginMatches(receipt, provenance)
     ) {
         return null;
     }
-    const targets: unknown[] = receipt.data.targets;
-    const target = targets.find((entry) => isProofRecord(entry) && entry.targetId === context.targetId);
+    return readReceiptPayloadTarget(receipt.data, context.targetId);
+}
+
+function readReceiptPayloadTarget(data: unknown, targetId: string) {
+    if (
+        !isProofRecord(data) ||
+        data.kind !== 'analysis-measurement' ||
+        data.subject !== 'preview' ||
+        !Array.isArray(data.targets)
+    ) {
+        return null;
+    }
+    const targets: unknown[] = data.targets;
+    const target = targets.find((entry) => isProofRecord(entry) && entry.targetId === targetId);
     return isProofRecord(target) ? target : null;
 }
 
@@ -358,6 +376,15 @@ function resolveProof(proof: Proof, context: ProofContext) {
     if (receiptTarget === null) {
         return null;
     }
+    return resolveVerifiedProof(proof, context, resolved, receiptTarget);
+}
+
+function resolveVerifiedProof(
+    proof: Proof,
+    context: ProofContext,
+    resolved: NonNullable<ReturnType<typeof readProofTarget>>,
+    receiptTarget: Record<string, unknown>
+) {
     const { target, source, audition } = resolved;
     const route = target.targetKind === 'master' ? 'mixdown' : 'isolated-subgraph';
     const pair = retainedPair(audition.baseline, audition.preview, route, context.revision);
