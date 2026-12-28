@@ -1,11 +1,5 @@
 import { collaborationStore } from '#/modules/Collaboration/stores';
-
-import {
-    getAssetTransfer,
-    isCurrentAssetTransfer,
-    MAX_ASSET_SIZE,
-    SharedAssetSizeError,
-} from '#/modules/Collaboration/useCases';
+import { getAssetTransfer, isCurrentAssetTransfer, MAX_ASSET_SIZE, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 
 import { getWavByteLength } from '../repositories/audioEncoders/getWavByteLength';
 import { audioBufferToWav } from './audioBufferToWav';
