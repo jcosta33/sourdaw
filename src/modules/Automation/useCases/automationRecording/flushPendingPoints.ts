@@ -62,31 +62,59 @@ function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
     );
 }
 
-function sameTail(
-    actual: readonly AutomationPoint[],
-    expected: readonly AutomationPoint[],
-    returnBeat: number
-): boolean {
-    const actualTail = actual.filter((point) => point.beat > returnBeat);
-    const expectedTail = expected.filter((point) => point.beat > returnBeat);
+function samePoints(left: readonly AutomationPoint[], right: readonly AutomationPoint[]): boolean {
     return (
-        actualTail.length === expectedTail.length &&
-        actualTail.every((point, index) => {
-            const expectedPoint = expectedTail[index];
-            return expectedPoint !== undefined && samePoint(point, expectedPoint);
+        left.length === right.length &&
+        left.every((point, index) => {
+            const other = right[index];
+            return other !== undefined && samePoint(point, other);
         })
     );
 }
 
+function pointsByBeat(points: readonly AutomationPoint[]): Map<number, AutomationPoint[]> {
+    const grouped = new Map<number, AutomationPoint[]>();
+    for (const point of points) {
+        const atBeat = grouped.get(point.beat);
+        if (atBeat) {
+            atBeat.push(point);
+        } else {
+            grouped.set(point.beat, [point]);
+        }
+    }
+    return grouped;
+}
+
+function mergeGestureSamples(
+    existing: readonly AutomationPoint[],
+    thinned: readonly AutomationPoint[],
+    throughBeat?: number
+): AutomationPoint[] | null {
+    if (throughBeat === undefined) {
+        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON);
+    }
+
+    const tailIndex = existing.findIndex((point) => point.beat > throughBeat);
+    if (tailIndex === -1) {
+        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON);
+    }
+    const mergedPrefix = mergeAutomationPointBatch(existing.slice(0, tailIndex), thinned, DEFAULT_BEAT_MERGE_EPSILON);
+    if (mergedPrefix === null) {
+        return null;
+    }
+    return [...mergedPrefix, ...existing.slice(tailIndex)];
+}
+
 function expectedAfterGesture(
     session: RecordingSession,
-    thinned: readonly AutomationPoint[]
+    thinned: readonly AutomationPoint[],
+    throughBeat?: number
 ): AutomationPoint[] | undefined {
     const expected = session.gestureExpectedPoints;
     if (expected === undefined) {
         return undefined;
     }
-    return mergeAutomationPointBatch(expected, thinned, DEFAULT_BEAT_MERGE_EPSILON) ?? expected;
+    return mergeGestureSamples(expected, thinned, throughBeat) ?? expected;
 }
 
 function advanceGestureExpectation(session: RecordingSession, thinned: readonly AutomationPoint[]): void {
@@ -96,7 +124,7 @@ function advanceGestureExpectation(session: RecordingSession, thinned: readonly 
     session.gestureExpectedPoints = expectedAfterGesture(session, thinned);
 }
 
-function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[], returnBeat: number): void {
+function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBeat: number): void {
     const state = automationStore.value;
     if (!state) {
         return;
@@ -106,31 +134,58 @@ function restoreBaselineTail(laneId: string, baseline: readonly AutomationPoint[
             if (lane.id !== laneId) {
                 return lane;
             }
-            return {
-                ...lane,
-                points: [
-                    ...lane.points.filter((point) => point.beat <= returnBeat),
-                    ...baseline.filter((point) => point.beat > returnBeat),
-                ],
-            };
+            const merged = mergeGestureSamples(lane.points, thinned, throughBeat);
+            return merged === null ? lane : { ...lane, points: merged };
         }),
     });
 }
 
-function reconcileLoopTail(
+function reconcileGestureTail(
     session: RecordingSession,
     lane: AutomationLane,
     thinned: readonly AutomationPoint[],
     returnBeat: number
 ): void {
-    if (!session.touchSpannedLoop) {
+    const expected = expectedAfterGesture(session, thinned, returnBeat);
+    const baseline = session.gestureBaseline;
+    if (expected === undefined || baseline === undefined) {
         return;
     }
-    const expected = expectedAfterGesture(session, thinned);
-    if (expected !== undefined && sameTail(lane.points, expected, returnBeat)) {
-        restoreBaselineTail(lane.id, session.gestureBaseline ?? lane.points, returnBeat);
+
+    const actualTail = lane.points.filter((point) => point.beat > returnBeat);
+    const expectedTail = expected.filter((point) => point.beat > returnBeat);
+    const baselineTail = baseline.filter((point) => point.beat > returnBeat);
+    const actualByBeat = pointsByBeat(actualTail);
+    const expectedByBeat = pointsByBeat(expectedTail);
+    const baselineByBeat = pointsByBeat(baselineTail);
+    const tailBeats = new Set([...actualByBeat.keys(), ...expectedByBeat.keys(), ...baselineByBeat.keys()]);
+
+    const reconciledTail: AutomationPoint[] = [];
+    for (const beat of [...tailBeats].sort((left, right) => left - right)) {
+        const actualAtBeat = actualByBeat.get(beat) ?? [];
+        const expectedAtBeat = expectedByBeat.get(beat) ?? [];
+        const source = samePoints(actualAtBeat, expectedAtBeat) ? (baselineByBeat.get(beat) ?? []) : actualAtBeat;
+        reconciledTail.push(...source);
     }
-    session.touchSpannedLoop = false;
+    if (samePoints(actualTail, reconciledTail)) {
+        return;
+    }
+
+    const state = automationStore.value;
+    if (!state) {
+        return;
+    }
+    automationStore.set({
+        lanes: state.lanes.map((candidate) => {
+            if (candidate.id !== lane.id) {
+                return candidate;
+            }
+            return {
+                ...candidate,
+                points: [...candidate.points.filter((point) => point.beat <= returnBeat), ...reconciledTail],
+            };
+        }),
+    });
 }
 
 function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
@@ -146,10 +201,10 @@ function addTouchReturnPoint(laneId: string, session: RecordingSession, thinned:
         return;
     }
 
-    // Restore only if the tail is still exactly what this gesture's own earlier
-    // laps produced. Someone else's edit is newer than the pre-gesture baseline
-    // and must not be replaced by it.
-    reconcileLoopTail(session, lane, thinned, lastThinned.beat);
+    // The token returned by this gesture's earlier laps is replaced by the
+    // baseline tail only where the lane still matches what the gesture alone
+    // produced. A difference at a beat is someone else's newer edit and is kept.
+    reconcileGestureTail(session, lane, thinned, lastThinned.beat);
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
     const baseline = session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
@@ -187,7 +242,14 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
     // transport stops while it is still held) the lane must draw the old
     // curve again rather than let the last captured point's linear shape
     // redraw the untouched segment to the next old point.
-    batchAddAutomationPoints(laneId, thinned);
+    const lastThinned = thinned[thinned.length - 1];
+    if (returnToCurve && session.touchGesture === true && lastThinned !== undefined) {
+        // A release must not let the final sample claim a point after the
+        // release beat, where the lane already belongs to the old curve again.
+        addThinnedPoints(laneId, thinned, lastThinned.beat);
+    } else {
+        batchAddAutomationPoints(laneId, thinned);
+    }
     if (returnToCurve) {
         addTouchReturnPoint(laneId, session, thinned);
         session.gestureBaseline = undefined;

@@ -29,7 +29,25 @@ describe('handleSetAutomationMode', () => {
             payload: { trackId: 't1', mode: 'write' },
         });
 
-        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'write');
+        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'write', undefined);
+    });
+
+    it('forwards an isolated-preview execution mode to the mode transition', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', automationMode: 'touch' }],
+        });
+        const action = {
+            type: 'setAutomationMode' as const,
+            payload: { trackId: 't1', mode: 'read' as const },
+        };
+
+        void handleSetAutomationMode.execute(action, {
+            actions: [action],
+            actionIndex: 0,
+            executionMode: 'isolated-preview',
+        });
+
+        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'read', 'isolated-preview');
     });
 
     it('provides a description and inverse reflecting the mode transition', () => {

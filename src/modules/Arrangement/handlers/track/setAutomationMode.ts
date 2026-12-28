@@ -34,7 +34,7 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         );
     },
     validateSessionEntry: isSetAutomationModeSessionEntry,
-    execute: (action) => {
+    execute: (action, context) => {
         const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === action.payload.trackId);
         if (action.payload.expectedMode !== undefined && track?.automationMode !== action.payload.expectedMode) {
             return { status: 'conflict' };
@@ -42,7 +42,7 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         if (!track) {
             return { status: 'no-write' };
         }
-        setAutomationMode(action.payload.trackId, action.payload.mode);
+        setAutomationMode(action.payload.trackId, action.payload.mode, context?.executionMode);
         return { status: 'written' };
     },
     isNoop: (action) => {

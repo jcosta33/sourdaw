@@ -28,13 +28,6 @@ function captureGestureBaseline(session: RecordingSession, mode: string, key: st
     session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
     session.gestureExpectedPoints = lane ? structuredClone(lane.points) : undefined;
     session.touchGesture = true;
-    session.touchSpannedLoop = false;
-}
-
-function noteTouchLoopWrap(session: RecordingSession, key: string): void {
-    if (session.touchGesture === true && touchActive.has(key)) {
-        session.touchSpannedLoop = true;
-    }
 }
 
 export function recordAutomationValue(
@@ -108,7 +101,6 @@ export function recordAutomationValue(
             track.automationMode === 'write' || track.automationMode === 'latch' ? track.automationMode : 'touch',
             previousRawBeat
         );
-        noteTouchLoopWrap(session, key);
         session.startBeat = compensatedBeat;
         // The ended pass owned the writing span; the next gesture re-seeds it.
         session.passWriteStartBeat = null;

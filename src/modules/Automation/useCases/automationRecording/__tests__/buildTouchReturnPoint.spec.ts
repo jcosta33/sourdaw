@@ -211,4 +211,65 @@ describe('buildTouchReturnPoint', () => {
         expect(candidate.value).toBeCloseTo(0.4, 10);
         expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(true);
     });
+
+    it('allows a post-merge preceding smooth segment whose next neighbour keeps its value', () => {
+        const oldLane: AutomationPoint[] = [
+            point(0, 0.2),
+            { ...point(4, 0.4, 'smooth'), tension: 0.2 },
+            point(6, 1),
+            point(8, 1),
+        ];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        expect(candidate).toMatchObject({ beat: 6, value: 1, curve: 'linear' });
+
+        const recordedLane = [oldLane[0]!, oldLane[1]!, point(6, 0.9), oldLane[3]!];
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(false);
+    });
+
+    it('declines a post-merge preceding smooth segment whose next neighbour would change', () => {
+        const oldLane: AutomationPoint[] = [
+            point(0, 0.2),
+            { ...point(4, 0.4, 'smooth'), tension: 0.2 },
+            point(6, 0.5),
+            point(8, 1),
+        ];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        expect(candidate).toMatchObject({ beat: 6, value: 0.5, curve: 'linear' });
+
+        const recordedLane = [oldLane[0]!, oldLane[1]!, point(6, 0.9), oldLane[3]!];
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(true);
+    });
+
+    it('allows a post-merge following smooth segment whose input keeps its value', () => {
+        const oldLane: AutomationPoint[] = [
+            point(0, 0.2),
+            point(4, 0.4),
+            { ...point(8, 0.4, 'smooth'), tension: 0.2 },
+            point(12, 0.1),
+        ];
+        const candidate = buildTouchReturnPoint(oldLane, 6)!;
+        expect(candidate.value).toBeCloseTo(0.4, 10);
+
+        const recordedLane = [...oldLane.slice(0, 2), point(6, 0.4), ...oldLane.slice(2)];
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(false);
+    });
+
+    it('ignores a smooth point shadowed by a tied point at the same beat', () => {
+        const tiedFollowing: AutomationPoint[] = [
+            point(0, 0.2),
+            point(4, 0.4),
+            { ...point(8, 0.4, 'smooth'), tension: 0.2 },
+            point(8, 0.9),
+            point(12, 0.5),
+        ];
+        expect(wouldDisturbSmoothNeighbour(tiedFollowing, point(6, 0.3))).toBe(false);
+
+        const tiedPreceding: AutomationPoint[] = [
+            point(0, 0.2),
+            { ...point(4, 0.4, 'smooth'), tension: 0.2 },
+            point(4, 0.4),
+            point(8, 0.8),
+        ];
+        expect(wouldDisturbSmoothNeighbour(tiedPreceding, point(6, 0.3))).toBe(false);
+    });
 });

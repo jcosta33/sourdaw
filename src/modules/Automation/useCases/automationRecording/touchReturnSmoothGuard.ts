@@ -24,7 +24,7 @@ export function wouldDisturbSmoothNeighbour(
     }
 
     const beforeThat = lanePoints[index - 1];
-    if (beforeThat?.curve === 'smooth') {
+    if (beforeThat?.curve === 'smooth' && beforeThat.beat < lastBefore.beat) {
         const nextPointValue = lanePoints[index + 1]?.value ?? lastBefore.value;
         if (returnPoint.value !== nextPointValue) {
             return true;
@@ -32,7 +32,8 @@ export function wouldDisturbSmoothNeighbour(
     }
 
     const following = lanePoints[index + 1];
-    if (following?.curve === 'smooth' && lanePoints[index + 2] !== undefined) {
+    const afterFollowing = lanePoints[index + 2];
+    if (following?.curve === 'smooth' && afterFollowing !== undefined && following.beat < afterFollowing.beat) {
         return returnPoint.value !== lastBefore.value;
     }
     return false;

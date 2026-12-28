@@ -63,12 +63,6 @@ export type RecordingSession = {
      * someone else edited it, so the gesture must not replace that tail.
      */
     gestureExpectedPoints?: AutomationPoint[];
-    /**
-     * True once the gesture has been carried across a loop wrap. Its earlier
-     * lap's points are then in the lane beyond the eventual release beat; the
-     * gesture end restores that tail to the pre-gesture baseline.
-     */
-    touchSpannedLoop?: boolean;
 };
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);
