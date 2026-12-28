@@ -27,6 +27,12 @@ type Witness = {
     present: boolean;
     value: number | undefined;
     playingValue: number | undefined;
+    linked: readonly {
+        paramId: string;
+        present: boolean;
+        value: number | undefined;
+        playingValue: number | undefined;
+    }[];
 };
 
 function readWitness(deviceId: string, paramId: string): Witness | undefined {
@@ -35,6 +41,13 @@ function readWitness(deviceId: string, paramId: string): Witness | undefined {
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === target.trackId);
     const device = track?.devices.find((candidate) => candidate.id === deviceId);
     if (!track || !device || isInternalDeviceParameter({ deviceType: device.type, paramId })) return undefined;
+    const playingValue = (id: string) =>
+        device.parameterValues[id] ??
+        derivedDeviceParameterValue(device.type, id, device.parameterValues) ??
+        valueWhenParameterIsAbsent(device, id);
+    const sourceValue = playingValue(paramId);
+    const linkedIds =
+        sourceValue === undefined ? [] : Object.keys(linkedDeviceParameterValues(device.type, paramId, sourceValue));
     return {
         trackId: track.id,
         deviceId,
@@ -43,10 +56,13 @@ function readWitness(deviceId: string, paramId: string): Witness | undefined {
         frozen: track.frozen,
         present: Object.hasOwn(device.parameterValues, paramId),
         value: device.parameterValues[paramId],
-        playingValue:
-            device.parameterValues[paramId] ??
-            derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
-            valueWhenParameterIsAbsent(device, paramId),
+        playingValue: sourceValue,
+        linked: linkedIds.map((id) => ({
+            paramId: id,
+            present: Object.hasOwn(device.parameterValues, id),
+            value: device.parameterValues[id],
+            playingValue: playingValue(id),
+        })),
     };
 }
 
@@ -66,7 +82,18 @@ function sameWitness(a: Witness, b: Witness): boolean {
         a.frozen === b.frozen &&
         a.present === b.present &&
         Object.is(a.value, b.value) &&
-        Object.is(a.playingValue, b.playingValue)
+        Object.is(a.playingValue, b.playingValue) &&
+        a.linked.length === b.linked.length &&
+        a.linked.every((linked, index) => {
+            const other = b.linked[index];
+            return (
+                other !== undefined &&
+                linked.paramId === other.paramId &&
+                linked.present === other.present &&
+                Object.is(linked.value, other.value) &&
+                Object.is(linked.playingValue, other.playingValue)
+            );
+        })
     );
 }
 
