@@ -505,16 +505,19 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         Arc::clone(&state.hosted_document_revision),
     )
     .unwrap();
-    let fence = Arc::clone(&stream.write_fence);
     let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
         owner: document.clone(),
         adoption: None,
         is_vst3: true,
         vst3_stream: Some(stream),
     }));
-    let owner = Arc::get_mut(&mut record.plugin).unwrap();
-    owner.reload_receipt = Some(Arc::clone(&receipt));
-    owner.vst3_write_fence = Some(fence);
+    let original = Arc::try_unwrap(record.plugin)
+        .ok()
+        .expect("fixture runtime is solely owned");
+    record.plugin = Arc::new(super::super::hosted_recovery::wrap_hosted_runtime(
+        original.into_inner(),
+        Some(Arc::clone(&receipt)),
+    ));
     state
         .plugins
         .lock()
@@ -1057,6 +1060,25 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .starting_baseline()
         .unwrap();
     let before_attach_transfer = fence.transfer.quiescent_cut().unwrap();
+    let old_endpoint = Arc::clone(runtime.vst3_replay_endpoint.as_ref().unwrap());
+    let old_baseline = &before_attach_baseline;
+    let old_ticket = old_endpoint
+        .submit(daw_plugin_host::vst3_wrapper::Vst3ReplayRequest {
+            parameter: old_baseline.parameters[0].id,
+            value: 0.55,
+            cuts: daw_plugin_host::vst3_wrapper::Vst3ReplayCuts {
+                source: old_baseline.source_cut,
+                write: old_baseline.write_cut,
+                lifecycle: old_baseline.lifecycle_cut,
+                transfer: before_attach_transfer,
+                document: old_baseline.document_cut,
+                ui: old_baseline.ui_revision,
+                roster: old_baseline.roster_revision,
+                report_issued: old_baseline.report_cut.0,
+                report_dropped: old_baseline.report_cut.1,
+            },
+        })
+        .unwrap();
     drop(attach_restore);
     drop(slot);
     drop(runtime);
@@ -1093,10 +1115,6 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .unwrap()
         .unwrap();
     let same_report_witness = report_witness.same_queue(&attached_witness);
-    drop(attached_runtime);
-    let dormant_removed = !state.plugins.lock().unwrap().contains_key("dormant-vst3");
-    let attached_count = attached.len();
-    let after_attach_transfer = fence.transfer.quiescent_cut();
     let baseline_preserved_after_attach = {
         let receipt = receipt.lock().unwrap();
         let stream = receipt.vst3_stream.as_ref().unwrap();
@@ -1105,6 +1123,308 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
             .is_some_and(|current| Arc::ptr_eq(&current, &before_attach_baseline))
             && stream.baseline_is_current(&before_attach_baseline)
     };
+    let endpoint = Arc::clone(attached_runtime.vst3_replay_endpoint.as_ref().unwrap());
+    let endpoint_was_replaced = !Arc::ptr_eq(&old_endpoint, &endpoint);
+    let old_request_never_claimed =
+        old_endpoint.cancel(old_ticket) && old_endpoint.release(old_ticket);
+    drop(old_endpoint);
+    let baseline = Arc::clone(&before_attach_baseline);
+    let cuts = daw_plugin_host::vst3_wrapper::Vst3ReplayCuts {
+        source: baseline.source_cut,
+        write: baseline.write_cut,
+        lifecycle: baseline.lifecycle_cut,
+        transfer: fence.transfer.quiescent_cut().unwrap(),
+        document: baseline.document_cut,
+        ui: baseline.ui_revision,
+        roster: baseline.roster_revision,
+        report_issued: baseline.report_cut.0,
+        report_dropped: baseline.report_cut.1,
+    };
+    let request = daw_plugin_host::vst3_wrapper::Vst3ReplayRequest {
+        parameter: baseline.parameters[0].id,
+        value: 0.6,
+        cuts,
+    };
+    struct ProbeWorker {
+        release: Option<mpsc::Sender<()>>,
+        thread: Option<std::thread::JoinHandle<[f32; 16]>>,
+    }
+    impl Drop for ProbeWorker {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() {
+                let _ = release.send(());
+            }
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+    let held_ticket = endpoint.submit(request).unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    assert!(endpoint.interpose_before_claim(move || {
+        let _ = entered_tx.send(());
+        let _ = release_rx.recv_timeout(Duration::from_secs(5));
+    }));
+    let worker_runtime = Arc::clone(&attached_runtime);
+    let thread = std::thread::spawn(move || {
+        let mut slot = HostedPluginSlot::new(worker_runtime);
+        let mut left = [1.0_f32; 16];
+        let mut right = [1.0_f32; 16];
+        slot.process_audio(&mut left, &mut right, 16);
+        left
+    });
+    let mut worker = ProbeWorker {
+        release: Some(release_tx),
+        thread: Some(thread),
+    };
+    entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    state
+        .set_hosted_plugin_document(Some(HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "other".into(),
+        }))
+        .unwrap();
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .unwrap();
+    worker.release.take().unwrap().send(()).unwrap();
+    let withheld_pcm = worker.thread.take().unwrap().join().unwrap();
+    drop(worker);
+    let preclaim_withheld = endpoint.outcome(held_ticket)
+        == Some(daw_plugin_host::vst3_wrapper::Vst3ReplayOutcome::Withheld);
+    assert!(endpoint.release(held_ticket));
+    let preclaim_pcm_unchanged = withheld_pcm
+        .iter()
+        .all(|sample| (*sample - 0.35).abs() < 1e-6);
+
+    attached_runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            plugin.flush_parameters_off_audio_thread();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap();
+    let requalified = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let application = requalified.apply(&state, &bytes, &document).unwrap();
+    requalified
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            application.ordinary_parameters.as_deref(),
+            application.baseline,
+        )
+        .unwrap();
+    drop(requalified);
+    let baseline = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .unwrap();
+    let request = daw_plugin_host::vst3_wrapper::Vst3ReplayRequest {
+        parameter: baseline.parameters[0].id,
+        value: 0.6,
+        cuts: daw_plugin_host::vst3_wrapper::Vst3ReplayCuts {
+            source: baseline.source_cut,
+            write: baseline.write_cut,
+            lifecycle: baseline.lifecycle_cut,
+            transfer: fence.transfer.quiescent_cut().unwrap(),
+            document: baseline.document_cut,
+            ui: baseline.ui_revision,
+            roster: baseline.roster_revision,
+            report_issued: baseline.report_cut.0,
+            report_dropped: baseline.report_cut.1,
+        },
+    };
+    let ui_ticket = endpoint.submit(request).unwrap();
+    let (ui_entered_tx, ui_entered_rx) = mpsc::channel();
+    let (ui_release_tx, ui_release_rx) = mpsc::channel();
+    assert!(endpoint.interpose_before_claim(move || {
+        let _ = ui_entered_tx.send(());
+        let _ = ui_release_rx.recv_timeout(Duration::from_secs(5));
+    }));
+    let ui_worker_runtime = Arc::clone(&attached_runtime);
+    let thread = std::thread::spawn(move || {
+        let mut slot = HostedPluginSlot::new(ui_worker_runtime);
+        let mut left = [1.0_f32; 16];
+        let mut right = [1.0_f32; 16];
+        slot.process_audio(&mut left, &mut right, 16);
+        left
+    });
+    let mut ui_worker = ProbeWorker {
+        release: Some(ui_release_tx),
+        thread: Some(thread),
+    };
+    ui_entered_rx.recv_timeout(Duration::from_secs(5)).unwrap();
+    use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
+    ui_worker.release.take().unwrap().send(()).unwrap();
+    let ui_withheld_pcm = ui_worker.thread.take().unwrap().join().unwrap();
+    drop(ui_worker);
+    let ui_preclaim_withheld = endpoint.outcome(ui_ticket)
+        == Some(daw_plugin_host::vst3_wrapper::Vst3ReplayOutcome::Withheld);
+    assert!(endpoint.release(ui_ticket));
+    let ui_pcm_unchanged = ui_withheld_pcm
+        .iter()
+        .all(|sample| (*sample - 0.35).abs() < 1e-6);
+    attached_runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            plugin.flush_parameters_off_audio_thread();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap();
+    let ui_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let ui_application = ui_restore.apply(&state, &bytes, &document).unwrap();
+    ui_restore
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            ui_application.ordinary_parameters.as_deref(),
+            ui_application.baseline,
+        )
+        .unwrap();
+    drop(ui_restore);
+    let baseline = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .unwrap();
+    let request = daw_plugin_host::vst3_wrapper::Vst3ReplayRequest {
+        parameter: baseline.parameters[0].id,
+        value: 0.6,
+        cuts: daw_plugin_host::vst3_wrapper::Vst3ReplayCuts {
+            source: baseline.source_cut,
+            write: baseline.write_cut,
+            lifecycle: baseline.lifecycle_cut,
+            transfer: fence.transfer.quiescent_cut().unwrap(),
+            document: baseline.document_cut,
+            ui: baseline.ui_revision,
+            roster: baseline.roster_revision,
+            report_issued: baseline.report_cut.0,
+            report_dropped: baseline.report_cut.1,
+        },
+    };
+    struct WriterWorker {
+        release: Option<mpsc::Sender<()>>,
+        thread: Option<std::thread::JoinHandle<bool>>,
+    }
+    impl Drop for WriterWorker {
+        fn drop(&mut self) {
+            if let Some(release) = self.release.take() {
+                let _ = release.send(());
+            }
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+    let writer_ticket = endpoint.submit(request).unwrap();
+    let (writer_entered_tx, writer_entered_rx) = mpsc::channel();
+    let (writer_release_tx, writer_release_rx) = mpsc::channel();
+    attached_runtime.interpose_vst3_audio_enqueue(move || {
+        let _ = writer_entered_tx.send(());
+        let _ = writer_release_rx.recv_timeout(Duration::from_secs(5));
+    });
+    let writer_runtime = Arc::clone(&attached_runtime);
+    let parameter = request.parameter;
+    let thread = std::thread::spawn(move || {
+        writer_runtime.enqueue_parameter_on_audio_thread(parameter, 0.8, 0)
+    });
+    let mut writer = WriterWorker {
+        release: Some(writer_release_tx),
+        thread: Some(thread),
+    };
+    writer_entered_rx
+        .recv_timeout(Duration::from_secs(5))
+        .unwrap();
+    let newer_writer_accepted =
+        attached_runtime.enqueue_parameter_on_audio_thread(parameter, 0.45, 0);
+    let mut writer_slot = HostedPluginSlot::new(Arc::clone(&attached_runtime));
+    let mut writer_left = [1.0_f32; 16];
+    let mut writer_right = [1.0_f32; 16];
+    writer_slot.process_audio(&mut writer_left, &mut writer_right, 16);
+    let held_writer_withheld = endpoint.outcome(writer_ticket)
+        == Some(daw_plugin_host::vst3_wrapper::Vst3ReplayOutcome::Withheld);
+    let newer_pcm = writer_left
+        .iter()
+        .all(|sample| (*sample - 0.45).abs() < 1e-6);
+    assert!(endpoint.release(writer_ticket));
+    writer.release.take().unwrap().send(()).unwrap();
+    let older_writer_accepted = writer.thread.take().unwrap().join().unwrap();
+    drop(writer);
+    writer_left.fill(1.0);
+    writer_right.fill(1.0);
+    writer_slot.process_audio(&mut writer_left, &mut writer_right, 16);
+    let older_pcm = writer_left
+        .iter()
+        .all(|sample| (*sample - 0.8).abs() < 1e-6);
+    drop(writer_slot);
+    attached_runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            plugin.flush_parameters_off_audio_thread();
+            Ok::<_, std::convert::Infallible>(())
+        })
+        .unwrap();
+    let final_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let final_application = final_restore.apply(&state, &bytes, &document).unwrap();
+    final_restore
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            final_application.ordinary_parameters.as_deref(),
+            final_application.baseline,
+        )
+        .unwrap();
+    drop(final_restore);
+    let baseline = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .unwrap();
+    let request = daw_plugin_host::vst3_wrapper::Vst3ReplayRequest {
+        parameter: baseline.parameters[0].id,
+        value: 0.6,
+        cuts: daw_plugin_host::vst3_wrapper::Vst3ReplayCuts {
+            source: baseline.source_cut,
+            write: baseline.write_cut,
+            lifecycle: baseline.lifecycle_cut,
+            transfer: fence.transfer.quiescent_cut().unwrap(),
+            document: baseline.document_cut,
+            ui: baseline.ui_revision,
+            roster: baseline.roster_revision,
+            report_issued: baseline.report_cut.0,
+            report_dropped: baseline.report_cut.1,
+        },
+    };
+    let ticket = endpoint.submit(request).unwrap();
+    let mut attached_slot = HostedPluginSlot::new(Arc::clone(&attached_runtime));
+    let mut replay_left = [1.0_f32; 16];
+    let mut replay_right = [1.0_f32; 16];
+    attached_slot.process_audio(&mut replay_left, &mut replay_right, 16);
+    let actual_sdk_ack = endpoint.outcome(ticket);
+    let actual_pcm = replay_left
+        .iter()
+        .all(|sample| (*sample - 0.6).abs() < 1e-6);
+    assert!(endpoint.release(ticket));
+    drop(attached_slot);
+    drop(endpoint);
+    drop(attached_runtime);
+    let dormant_removed = !state.plugins.lock().unwrap().contains_key("dormant-vst3");
+    let attached_count = attached.len();
+    let after_attach_transfer = fence.transfer.quiescent_cut();
     ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
         drop(commands);
         drop(retired);
@@ -1121,6 +1441,21 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     );
     assert!(after_attach_transfer.is_some_and(|cut| cut > before_attach_transfer));
     assert!(baseline_preserved_after_attach);
+    assert!(endpoint_was_replaced && old_request_never_claimed);
+    assert!(preclaim_withheld && preclaim_pcm_unchanged);
+    assert!(ui_preclaim_withheld && ui_pcm_unchanged);
+    assert!(
+        held_writer_withheld
+            && newer_writer_accepted
+            && older_writer_accepted
+            && newer_pcm
+            && older_pcm
+    );
+    assert_eq!(
+        actual_sdk_ack,
+        Some(daw_plugin_host::vst3_wrapper::Vst3ReplayOutcome::Accepted)
+    );
+    assert!(actual_pcm);
     assert_eq!(processor, 0.35);
     assert_eq!(controller, 0.35);
     assert!(ordinary_was_none);

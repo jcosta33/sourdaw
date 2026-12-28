@@ -130,7 +130,10 @@ pub use host_stream::HostStream;
 pub use instance::{PreparedVst3Detector, Vst3Instance};
 pub use parameters::{read_parameter_text, read_parameters};
 #[doc(hidden)]
-pub use replay::{Vst3ValidityFence, Vst3WriteFence, Vst3WriteTurn};
+pub use replay::{
+    Vst3ReplayCuts, Vst3ReplayEndpoint, Vst3ReplayOutcome, Vst3ReplayRequest, Vst3ValidityFence,
+    Vst3WriteFence, Vst3WriteTurn,
+};
 pub use state::{decode_state, encode_state};
 pub use wrapper::{Vst3ControllerCohort, Vst3ForwardedTarget, Vst3Wrapper};
 

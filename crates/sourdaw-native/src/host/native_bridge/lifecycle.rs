@@ -169,6 +169,7 @@ pub struct SharedHostedPlugin<Runtime = HostedRuntime> {
     /// dormant runtime is moved into the engine.
     pub(crate) reload_receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
     pub(crate) vst3_write_fence: Option<Arc<Vst3WriteFence>>,
+    pub(crate) vst3_replay_endpoint: Option<Arc<daw_plugin_host::vst3_wrapper::Vst3ReplayEndpoint>>,
     // State writes can outlive unload or a newer write's admission. Only the
     // latest turn may publish state provenance or its parameter snapshot.
     restore_ticket: AtomicU64,
@@ -255,6 +256,7 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
             wrapper: UnsafeCell::new(wrapper),
             reload_receipt: None,
             vst3_write_fence: None,
+            vst3_replay_endpoint: None,
             restore_ticket: AtomicU64::new(0),
             access_state: AtomicU8::new(PLUGIN_ACCESS_IDLE),
             lifecycle: PluginRuntimeLifecycle::new(),

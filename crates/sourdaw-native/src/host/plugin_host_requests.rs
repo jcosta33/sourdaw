@@ -597,6 +597,10 @@ fn stable_ui_registration_revision(revision: &AtomicUsize) -> Option<usize> {
     (revision < usize::MAX - 3 && revision % 2 == 0).then_some(revision)
 }
 
+pub(crate) fn ui_registration_witness() -> &'static AtomicUsize {
+    &UI_REGISTRATION_REVISION
+}
+
 pub(crate) fn ui_registration_revision() -> Option<usize> {
     stable_ui_registration_revision(&UI_REGISTRATION_REVISION)
 }

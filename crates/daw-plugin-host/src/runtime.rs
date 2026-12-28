@@ -20,7 +20,9 @@ use crate::traits::{
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
     Vst3LiveAudioPortId,
 };
-use crate::vst3_wrapper::{PreparedVst3Detector, Vst3ControllerCohort, Vst3Wrapper};
+use crate::vst3_wrapper::{
+    PreparedVst3Detector, Vst3ControllerCohort, Vst3ReplayEndpoint, Vst3Wrapper,
+};
 use std::ffi::c_void;
 use std::sync::Arc;
 
@@ -52,6 +54,17 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    #[doc(hidden)]
+    pub fn install_vst3_replay_endpoint(
+        &mut self,
+        endpoint: Option<Arc<Vst3ReplayEndpoint>>,
+    ) -> bool {
+        match self {
+            Self::Vst3(plugin) => plugin.install_replay_endpoint(endpoint),
+            Self::Clap(_) => false,
+        }
+    }
+
     /// Take the cohort produced by this runtime's immediately preceding VST3 flush.
     pub fn take_vst3_controller_cohort(&mut self) -> Option<Vst3ControllerCohort> {
         match self {

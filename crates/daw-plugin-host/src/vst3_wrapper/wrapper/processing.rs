@@ -121,6 +121,11 @@ impl super::Vst3Wrapper {
             Self::pass_through(inputs, outputs, num_samples);
             return;
         };
+        let replay = if num_samples == 0 {
+            None
+        } else {
+            self.stage_replay()
+        };
 
         let samples = num_samples.min(MAX_BUFFER);
         let fed_channels = self.input_programme.map_or(0, |binding| binding.channels);
@@ -181,6 +186,10 @@ impl super::Vst3Wrapper {
         };
 
         self.output_parameter_changes.reset();
+        if let Some((_, request)) = replay {
+            self.output_parameter_changes
+                .arm_replay_output(request.parameter, request.value);
+        }
         self.output_events.begin(samples);
         let refused = {
             let mut data = ProcessData {
@@ -225,15 +234,47 @@ impl super::Vst3Wrapper {
         if refused {
             // A refused block's output reaches nobody: its audio, notes and
             // reports are all dropped.
-            self.keep_failed_writes(parameter_updates);
+            if let Some((pending, _)) = replay {
+                self.finish_replay(pending, Vst3ReplayOutcome::Indeterminate);
+            }
+            self.keep_failed_writes(
+                parameter_updates,
+                replay.map(|(_, request)| request.parameter),
+            );
             self.pass_failed_block(inputs, outputs, num_samples);
             self.latch_process_refusal();
             return;
         }
 
+        let compatible_replay = replay.is_some_and(|(_, request)| {
+            self.sample_replay() == Some(request.cuts)
+                && self.output_parameter_changes.replay_output_compatible(
+                    request.parameter,
+                    request.value,
+                    &self.read_only_parameters,
+                )
+        });
         self.output_events.commit(&mut self.output_note_producer);
         self.discard_failed_writes_reported_over();
         self.forward_processor_output();
+        if let Some((pending, request)) = replay {
+            let after = self.sample_replay();
+            let accepted = compatible_replay
+                && after.is_some_and(|after| {
+                    let mut expected = request.cuts;
+                    if after.report_issued < expected.report_issued {
+                        return false;
+                    }
+                    expected.report_issued = after.report_issued;
+                    after == expected
+                });
+            let outcome = if accepted {
+                Vst3ReplayOutcome::Accepted
+            } else {
+                Vst3ReplayOutcome::Indeterminate
+            };
+            self.finish_replay(pending, outcome);
+        }
 
         if taken_channels == 0 {
             // No audio output bus at all — an analyzer taps the signal and

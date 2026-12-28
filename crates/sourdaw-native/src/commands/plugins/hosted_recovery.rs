@@ -65,15 +65,34 @@ pub(crate) fn wrap_hosted_runtime(
     runtime: HostedRuntime,
     receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
 ) -> SharedHostedPlugin {
-    let mut wrapper = SharedHostedPlugin::new(runtime);
-    wrapper.vst3_write_fence = receipt.as_ref().and_then(|receipt| {
+    let mut runtime = runtime;
+    let scoped = receipt.as_ref().and_then(|receipt| {
         receipt.lock().ok().and_then(|receipt| {
-            receipt
-                .vst3_stream
-                .as_ref()
-                .map(|stream| Arc::clone(&stream.write_fence))
+            receipt.vst3_stream.as_ref().map(|stream| {
+                let fence = Arc::clone(&stream.write_fence);
+                let endpoint = Arc::new(daw_plugin_host::vst3_wrapper::Vst3ReplayEndpoint::new(
+                    Arc::clone(&fence),
+                    Arc::clone(&stream.queue),
+                    Arc::clone(&stream.document_revision),
+                    crate::host::plugin_host_requests::ui_registration_witness(),
+                ));
+                (fence, endpoint)
+            })
         })
     });
+    let (fence, endpoint) = match scoped {
+        Some((fence, endpoint)) => {
+            let installed = runtime.install_vst3_replay_endpoint(Some(Arc::clone(&endpoint)));
+            (Some(fence), installed.then_some(endpoint))
+        }
+        None => {
+            runtime.install_vst3_replay_endpoint(None);
+            (None, None)
+        }
+    };
+    let mut wrapper = SharedHostedPlugin::new(runtime);
+    wrapper.vst3_replay_endpoint = endpoint;
+    wrapper.vst3_write_fence = fence;
     let transfer_fence = wrapper.vst3_write_fence.clone();
     let _transfer = transfer_fence
         .as_ref()
@@ -622,6 +641,89 @@ mod tests {
             is_list: false,
             is_read_only: false,
         }
+    }
+
+    #[test]
+    fn unscoped_rewrap_discards_old_vst3_endpoint_and_keeps_ordinary_processing() {
+        use crate::host::native_bridge::HostedPluginSlot;
+        use crate::host::plugin_host_requests::{
+            registered_ui_thread_guard, ui_registration_revision,
+        };
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        use crate::host::ui_thread::{UiThread, UiThreadTask};
+        use daw_engine::plugin_slot::NativePlugin;
+        use daw_plugin_host::vst3_wrapper::{
+            native_vst3_command_fixture, Vst3ReplayCuts, Vst3ReplayRequest,
+        };
+        use daw_plugin_host::AudioPlugin;
+        use std::sync::mpsc;
+
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let (send, receive) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            let (wrapper, fixture) = native_vst3_command_fixture(0.2);
+            let parameter = wrapper.get_parameters()[0].id;
+            send.send((wrapper, fixture, parameter)).unwrap();
+        }))
+        .unwrap();
+        let (wrapper, fixture, parameter) = receive.recv().unwrap();
+        let state = AppState::default();
+        let document = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "document".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(document.clone()))
+            .unwrap();
+        let queue = wrapper.parameter_event_queue();
+        let stream = HostedVst3Stream::new(
+            Arc::clone(&queue),
+            Arc::clone(&state.hosted_document_revision),
+        )
+        .unwrap();
+        let fence = Arc::clone(&stream.write_fence);
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: document,
+            adoption: None,
+            is_vst3: true,
+            vst3_stream: Some(stream),
+        }));
+        let scoped = wrap_hosted_runtime(wrapper.into(), Some(receipt));
+        let old_endpoint = Arc::clone(scoped.vst3_replay_endpoint.as_ref().unwrap());
+        let ticket = old_endpoint
+            .submit(Vst3ReplayRequest {
+                parameter,
+                value: 0.8,
+                cuts: Vst3ReplayCuts {
+                    source: queue.vst3_quiescent_cut().unwrap(),
+                    write: fence.quiescent_cut().unwrap(),
+                    lifecycle: fence.lifecycle.quiescent_cut().unwrap(),
+                    transfer: fence.transfer.quiescent_cut().unwrap(),
+                    document: hosted_document_cut(&state.hosted_document_revision).unwrap(),
+                    ui: ui_registration_revision().unwrap(),
+                    roster: queue.vst3_roster_revision().unwrap(),
+                    report_issued: 0,
+                    report_dropped: 0,
+                },
+            })
+            .unwrap();
+        let unscoped = wrap_hosted_runtime(scoped.into_inner(), None);
+        assert!(unscoped.vst3_replay_endpoint.is_none());
+        let mut slot = HostedPluginSlot::new(Arc::new(unscoped));
+        assert!(slot.apply_parameter_on_audio_thread(parameter, 0.4, 0));
+        let mut left = [1.0_f32; 16];
+        let mut right = [1.0_f32; 16];
+        slot.process_audio(&mut left, &mut right, 16);
+        assert!(left.iter().all(|sample| (*sample - 0.4).abs() < 1e-6));
+        assert_eq!(old_endpoint.outcome(ticket), None);
+        assert!(old_endpoint.cancel(ticket));
+        assert!(old_endpoint.release(ticket));
+        ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
+            drop(slot);
+            drop(fixture);
+        }))
+        .unwrap();
     }
 
     #[test]

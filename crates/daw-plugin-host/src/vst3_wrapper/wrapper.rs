@@ -75,6 +75,7 @@ pub struct Vst3Wrapper {
     /// controller. Read at construction, on a component reload, and after
     /// `kParamTitlesChanged` or `kMidiCCAssignmentChanged`.
     pub(super) read_only_parameters: Vec<ParamID>,
+    pub(super) replay_endpoint: Option<Arc<Vst3ReplayEndpoint>>,
     pub(super) controller_cohort: Option<Vst3ControllerCohort>,
     pub(super) last_drained_report_cut: Option<(u64, u32)>,
     process_context: Box<ProcessContext>,

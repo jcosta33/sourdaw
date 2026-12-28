@@ -970,3 +970,368 @@ fn vst3_forwarded_cohort_does_not_infer_a_missing_read_only_row() {
     assert_eq!(cohort.targets[0].param_id, METER_PARAM);
     assert!(!cohort.targets[0].known_read_only);
 }
+
+fn replay_fixture(wrapper: &mut Vst3Wrapper) -> Arc<Vst3ReplayEndpoint> {
+    static UI: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let endpoint = Arc::new(Vst3ReplayEndpoint::new(
+        Arc::new(Vst3WriteFence::default()),
+        wrapper.parameter_event_queue(),
+        Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        &UI,
+    ));
+    assert!(wrapper.install_replay_endpoint(Some(Arc::clone(&endpoint))));
+    endpoint
+}
+
+fn replay_request(wrapper: &Vst3Wrapper, value: f64) -> Vst3ReplayRequest {
+    Vst3ReplayRequest {
+        parameter: GAIN_PARAM,
+        value,
+        cuts: wrapper.sample_replay().unwrap(),
+    }
+}
+
+#[test]
+fn vst3_replay_no_echo_acknowledges_real_process_and_changes_pcm() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    let output = render(&mut wrapper, 1.0, FRAMES);
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Accepted));
+    assert!(output.iter().all(|sample| (*sample - 0.75).abs() < 1e-6));
+    assert!(endpoint.release(ticket));
+}
+
+#[test]
+fn vst3_replay_refuses_ordinary_target_conflict_and_full_table() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    let update = HostParameterUpdate {
+        param_id: GAIN_PARAM,
+        value: 0.3,
+        sample_offset: 0,
+    };
+    let points = block(&mut wrapper, &state, &[update]);
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+    assert!(points.iter().any(|point| *point == (GAIN_PARAM, 0, 0.3)));
+    assert!(endpoint.release(ticket));
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    let points = block(&mut wrapper, &state, &writes(TABLE));
+    assert_eq!(points.len(), TABLE);
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+}
+
+#[test]
+fn vst3_replay_vendor_failure_is_indeterminate_and_never_held_for_retry() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    state.refuses_process.store(true, Ordering::Release);
+    let _ = block(&mut wrapper, &state, &[write(0, 0.4, 0)]);
+    state.refuses_process.store(false, Ordering::Release);
+    assert_eq!(
+        endpoint.outcome(ticket),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+    let recovery = block(&mut wrapper, &state, &[]);
+    assert!(recovery.is_empty());
+    let resent = block(&mut wrapper, &state, &[]);
+    assert!(!resent.iter().any(|point| point.0 == GAIN_PARAM));
+    assert!(resent
+        .iter()
+        .any(|point| point.0 == FIRST_ID && point.2 == 0.4));
+    assert!(block(&mut wrapper, &state, &[]).is_empty());
+}
+
+#[test]
+fn vst3_replay_accepts_f32_echo_and_readonly_meter_but_rejects_a_distinct_correction() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    *state.output_reports.lock().unwrap() =
+        vec![(GAIN_PARAM, f64::from(0.35_f32)), (METER_PARAM, 0.2)];
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.35)).unwrap();
+    let output = render(&mut wrapper, 1.0, FRAMES);
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Accepted));
+    assert!(output.iter().all(|sample| (*sample - 0.35).abs() < 1e-6));
+    assert!(endpoint.release(ticket));
+
+    *state.output_reports.lock().unwrap() = vec![(GAIN_PARAM, 0.8)];
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.65)).unwrap();
+    render(&mut wrapper, 1.0, FRAMES);
+    assert_eq!(
+        endpoint.outcome(ticket),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+}
+
+#[test]
+fn vst3_replay_cancel_and_claim_keep_generations_distinct() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let first = endpoint.submit(replay_request(&wrapper, 0.3)).unwrap();
+    let old_pending = endpoint.pending().unwrap();
+    assert!(endpoint.cancel(first));
+    assert!(endpoint.release(first));
+    let second = endpoint.submit(replay_request(&wrapper, 0.6)).unwrap();
+    assert!(second > first);
+    assert!(endpoint.claim(old_pending).is_none());
+    let pending = endpoint.pending().unwrap();
+    assert!(endpoint.claim(pending).is_some());
+    assert!(!endpoint.cancel(second));
+    assert!(!endpoint.release(second));
+    endpoint.finish(pending, Vst3ReplayOutcome::Indeterminate);
+    assert_eq!(
+        endpoint.outcome(second),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+    assert!(endpoint.release(second));
+    assert_eq!(endpoint.outcome(first), None);
+}
+
+#[test]
+fn vst3_replay_preclaim_document_and_transfer_changes_withhold_the_real_claim() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.3)).unwrap();
+    let (pending, before) = wrapper.prepare_replay().unwrap();
+    endpoint.document_revision.fetch_add(2, Ordering::SeqCst);
+    assert!(wrapper.claim_replay(pending, before).is_none());
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+    assert!(endpoint.release(ticket));
+
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.6)).unwrap();
+    let (pending, before) = wrapper.prepare_replay().unwrap();
+    drop(endpoint.fence.transfer.enter().unwrap());
+    assert!(wrapper.claim_replay(pending, before).is_none());
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+}
+
+#[test]
+fn vst3_replay_held_older_writer_and_newer_settlement_cannot_claim() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.3)).unwrap();
+    let older = endpoint.fence.enter().unwrap();
+    drop(endpoint.fence.enter().unwrap());
+    let (pending, before) = wrapper.prepare_replay().unwrap();
+    assert!(before.is_none());
+    assert!(wrapper.claim_replay(pending, before).is_none());
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+    drop(older);
+}
+
+#[test]
+fn vst3_replay_invalid_target_and_lost_output_are_indeterminate() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    *state.output_reports.lock().unwrap() = vec![(GAIN_PARAM, f64::NAN)];
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.3)).unwrap();
+    render(&mut wrapper, 1.0, FRAMES);
+    assert_eq!(
+        endpoint.outcome(ticket),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+    assert!(endpoint.release(ticket));
+
+    *state.output_reports.lock().unwrap() = (0..(TABLE as u32 + 1))
+        .map(|index| (FIRST_ID + index, 0.2))
+        .collect();
+    let host = wrapper.host_state();
+    let before = host.dropped_controller_updates();
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.6)).unwrap();
+    render(&mut wrapper, 1.0, FRAMES);
+    assert!(host.dropped_controller_updates() > before);
+    assert_eq!(
+        endpoint.outcome(ticket),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+}
+
+#[test]
+fn vst3_replay_withholds_against_an_ordinary_target_held_after_a_failed_call() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    failed_block(
+        &mut wrapper,
+        &state,
+        &[HostParameterUpdate {
+            param_id: GAIN_PARAM,
+            value: 0.4,
+            sample_offset: 0,
+        }],
+    );
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    assert!(block(&mut wrapper, &state, &[]).is_empty());
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+    let retried = block(&mut wrapper, &state, &[]);
+    assert!(retried.iter().any(|point| *point == (GAIN_PARAM, 0, 0.4)));
+    assert!(block(&mut wrapper, &state, &[]).is_empty());
+}
+
+#[test]
+fn vst3_replay_armed_block_allocates_nothing() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    let left = [1.0_f32; FRAMES];
+    let right = [1.0_f32; FRAMES];
+    let mut out_left = [0.0_f32; FRAMES];
+    let mut out_right = [0.0_f32; FRAMES];
+    let before = allocation_count();
+    wrapper.process(
+        &[&left, &right],
+        &mut [&mut out_left, &mut out_right],
+        FRAMES,
+    );
+    let after = allocation_count();
+    assert_eq!(after - before, 0);
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Accepted));
+    assert!(out_left.iter().all(|sample| (*sample - 0.75).abs() < 1e-6));
+}
+
+#[test]
+fn vst3_replay_preclaim_ui_revision_alone_withholds_the_claim() {
+    static UI: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = Arc::new(Vst3ReplayEndpoint::new(
+        Arc::new(Vst3WriteFence::default()),
+        wrapper.parameter_event_queue(),
+        Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        &UI,
+    ));
+    assert!(wrapper.install_replay_endpoint(Some(Arc::clone(&endpoint))));
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.3)).unwrap();
+    let (pending, before) = wrapper.prepare_replay().unwrap();
+    UI.fetch_add(2, Ordering::SeqCst);
+    assert!(wrapper.claim_replay(pending, before).is_none());
+    assert_eq!(endpoint.outcome(ticket), Some(Vst3ReplayOutcome::Withheld));
+}
+
+#[test]
+fn vst3_replay_output_refusal_and_saturation_are_independently_withheld() {
+    let changes = HostParameterChanges::new();
+    assert!(changes.stage(METER_PARAM, 0, 0.2));
+    assert!(changes.replay_output_compatible(GAIN_PARAM, 0.35, &[METER_PARAM]));
+    changes.refused.set(1);
+    assert!(!changes.replay_output_compatible(GAIN_PARAM, 0.35, &[METER_PARAM]));
+
+    let saturated = HostParameterChanges::new();
+    for offset in 0..MAX_QUEUE_POINTS {
+        assert!(saturated.stage(GAIN_PARAM, offset as u32, 0.35));
+    }
+    assert!(!saturated.replay_output_compatible(GAIN_PARAM, 0.35, &[]));
+}
+
+#[test]
+fn vst3_replay_mismatched_endpoint_clears_old_armed_slot() {
+    static UI: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let old = replay_fixture(&mut wrapper);
+    let ticket = old.submit(replay_request(&wrapper, 0.8)).unwrap();
+    let foreign = Vst3HostState::default();
+    let mismatched = Arc::new(Vst3ReplayEndpoint::new(
+        Arc::new(Vst3WriteFence::default()),
+        foreign.parameter_event_queue(),
+        Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        &UI,
+    ));
+    assert!(!wrapper.install_replay_endpoint(Some(mismatched)));
+    let update = HostParameterUpdate {
+        param_id: GAIN_PARAM,
+        value: 0.4,
+        sample_offset: 0,
+    };
+    let points = block(&mut wrapper, &state, &[update]);
+    assert!(points.iter().any(|point| *point == (GAIN_PARAM, 0, 0.4)));
+    assert_eq!(old.outcome(ticket), None);
+    assert!(old.cancel(ticket));
+    assert!(old.release(ticket));
+}
+
+#[test]
+fn vst3_replay_overwritten_target_contradiction_and_invalid_point_stay_indeterminate() {
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    for overwritten in [0.8, f64::NAN] {
+        *state.output_reports.lock().unwrap() =
+            vec![(GAIN_PARAM, overwritten), (GAIN_PARAM, f64::from(0.35_f32))];
+        let ticket = endpoint.submit(replay_request(&wrapper, 0.35)).unwrap();
+        let output = render(&mut wrapper, 1.0, FRAMES);
+        assert!(output.iter().all(|sample| (*sample - 0.35).abs() < 1e-6));
+        assert_eq!(
+            endpoint.outcome(ticket),
+            Some(Vst3ReplayOutcome::Indeterminate)
+        );
+        assert!(endpoint.release(ticket));
+    }
+}
+
+#[test]
+fn vst3_replay_after_claim_cannot_cancel_and_changed_document_is_indeterminate() {
+    struct HeldProcess<'a> {
+        reports: Option<std::sync::MutexGuard<'a, Vec<(ParamID, f64)>>>,
+        worker: Option<std::thread::JoinHandle<(Vst3Wrapper, Vec<f32>)>>,
+    }
+    impl Drop for HeldProcess<'_> {
+        fn drop(&mut self) {
+            drop(self.reports.take());
+            if let Some(worker) = self.worker.take() {
+                let _ = worker.join();
+            }
+        }
+    }
+
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let endpoint = replay_fixture(&mut wrapper);
+    let ticket = endpoint.submit(replay_request(&wrapper, 0.75)).unwrap();
+    state.block_process_mode.store(-99, Ordering::Release);
+    let reports = state.output_reports.lock().unwrap();
+    let worker = std::thread::spawn(move || {
+        let pcm = render(&mut wrapper, 1.0, FRAMES);
+        (wrapper, pcm)
+    });
+    let mut held = HeldProcess {
+        reports: Some(reports),
+        worker: Some(worker),
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while state.block_process_mode.load(Ordering::Acquire) == -99
+        && std::time::Instant::now() < deadline
+    {
+        std::thread::yield_now();
+    }
+    assert_ne!(state.block_process_mode.load(Ordering::Acquire), -99);
+    assert!(!endpoint.cancel(ticket));
+    assert!(!endpoint.release(ticket));
+    endpoint.document_revision.fetch_add(2, Ordering::SeqCst);
+    drop(held.reports.take());
+    let (mut wrapper, pcm) = held.worker.take().unwrap().join().unwrap();
+    drop(held);
+    assert!(pcm.iter().all(|sample| (*sample - 0.75).abs() < 1e-6));
+    assert_eq!(
+        endpoint.outcome(ticket),
+        Some(Vst3ReplayOutcome::Indeterminate)
+    );
+    assert!(endpoint.release(ticket));
+    assert!(block(&mut wrapper, &state, &[])
+        .iter()
+        .all(|point| point.0 != GAIN_PARAM));
+}

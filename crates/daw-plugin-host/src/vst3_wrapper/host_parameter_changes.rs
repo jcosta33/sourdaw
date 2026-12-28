@@ -44,6 +44,8 @@ pub(super) struct HostParamValueQueue {
     param_id: Cell<ParamID>,
     points: [Cell<(int32, ParamValue)>; MAX_QUEUE_POINTS],
     count: Cell<usize>,
+    replay_target: Cell<Option<(ParamID, f32)>>,
+    replay_ambiguous: Cell<bool>,
 }
 
 impl Default for HostParamValueQueue {
@@ -52,6 +54,8 @@ impl Default for HostParamValueQueue {
             param_id: Cell::new(0),
             points: std::array::from_fn(|_| Cell::new((0, 0.0))),
             count: Cell::new(0),
+            replay_target: Cell::new(None),
+            replay_ambiguous: Cell::new(false),
         }
     }
 }
@@ -131,6 +135,13 @@ impl IParamValueQueueTrait for HostParamValueQueue {
     }
 
     unsafe fn addPoint(&self, sample_offset: int32, value: ParamValue, index: *mut int32) -> int32 {
+        if let Some((target, expected)) = self.replay_target.get() {
+            if self.param_id.get() == target
+                && (!value.is_finite() || !(0.0..=1.0).contains(&value) || value as f32 != expected)
+            {
+                self.replay_ambiguous.set(true);
+            }
+        }
         let position = self.push(sample_offset, value);
         if !index.is_null() {
             // SAFETY: non-null (checked above); `addPoint`'s `index` is the
@@ -151,6 +162,7 @@ pub(super) struct HostParameterChanges {
     /// Queues the plugin asked for through `addParameterData` since the last
     /// reset and was refused because every one was taken.
     pub(super) refused: Cell<u32>,
+    replay_armed: Cell<bool>,
 }
 
 impl HostParameterChanges {
@@ -161,13 +173,28 @@ impl HostParameterChanges {
                 .collect(),
             used: Cell::new(0),
             refused: Cell::new(0),
+            replay_armed: Cell::new(false),
         }
     }
 
     /// Release every queue for reuse. RT-safe.
     pub(super) fn reset(&self) {
+        if self.replay_armed.replace(false) {
+            for queue in &self.queues {
+                queue.replay_target.set(None);
+                queue.replay_ambiguous.set(false);
+            }
+        }
         self.used.set(0);
         self.refused.set(0);
+    }
+
+    pub(super) fn arm_replay_output(&self, param_id: ParamID, value: ParamValue) {
+        for queue in &self.queues {
+            queue.replay_target.set(Some((param_id, value as f32)));
+            queue.replay_ambiguous.set(false);
+        }
+        self.replay_armed.set(true);
     }
 
     /// Stage one point of a parameter for the coming block, after any already
@@ -208,6 +235,51 @@ impl HostParameterChanges {
 
     pub(super) fn is_empty(&self) -> bool {
         self.used.get() == 0
+    }
+
+    pub(super) fn contains_parameter(&self, param_id: ParamID) -> bool {
+        self.queues[..self.used.get()]
+            .iter()
+            .any(|queue| queue.param_id.get() == param_id)
+    }
+
+    pub(super) fn replay_output_compatible(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        read_only: &[ParamID],
+    ) -> bool {
+        if self.refused.get() != 0 {
+            return false;
+        }
+        for queue in &self.queues[..self.used.get()] {
+            if queue.count.get() == 0 || queue.count.get() == MAX_QUEUE_POINTS {
+                return false;
+            }
+            let id = queue.param_id.get();
+            if id != param_id && read_only.binary_search(&id).is_err() {
+                return false;
+            }
+            if id == param_id {
+                if queue.replay_ambiguous.get() {
+                    return false;
+                }
+                let (_, reported) = queue.points[queue.count.get() - 1].get();
+                if !reported.is_finite()
+                    || !(0.0..=1.0).contains(&reported)
+                    || reported as f32 != value as f32
+                {
+                    return false;
+                }
+            } else {
+                // Ordinary forwarding consumes only the final readonly point.
+                let (_, reported) = queue.points[queue.count.get() - 1].get();
+                if !reported.is_finite() || !(0.0..=1.0).contains(&reported) {
+                    return false;
+                }
+            }
+        }
+        true
     }
 
     /// The value each parameter in the list ends the block on, as

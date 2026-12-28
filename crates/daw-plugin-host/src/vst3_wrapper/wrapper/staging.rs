@@ -3,6 +3,58 @@
 use super::*;
 
 impl super::Vst3Wrapper {
+    pub(in crate::vst3_wrapper) fn sample_replay(&self) -> Option<Vst3ReplayCuts> {
+        self.replay_endpoint
+            .as_ref()?
+            .sample(self.instance.host.replay_report_boundary())
+    }
+
+    pub(in crate::vst3_wrapper) fn prepare_replay(&self) -> Option<(u64, Option<Vst3ReplayCuts>)> {
+        let pending = self.replay_endpoint.as_ref()?.pending()?;
+        Some((pending, self.sample_replay()))
+    }
+
+    pub(in crate::vst3_wrapper) fn stage_replay(&self) -> Option<(u64, Vst3ReplayRequest)> {
+        let (pending, before) = self.prepare_replay()?;
+        #[cfg(any(test, feature = "engine-owned-command-fixture"))]
+        if let Some(endpoint) = &self.replay_endpoint {
+            endpoint.run_fixture_probe();
+        }
+        self.claim_replay(pending, before)
+    }
+
+    pub(in crate::vst3_wrapper) fn claim_replay(
+        &self,
+        pending: u64,
+        before: Option<Vst3ReplayCuts>,
+    ) -> Option<(u64, Vst3ReplayRequest)> {
+        let endpoint = self.replay_endpoint.as_ref()?;
+        let request = endpoint.claim(pending)?;
+        let after = self.sample_replay();
+        if before != Some(request.cuts)
+            || after != Some(request.cuts)
+            || self.parameter_changes.contains_parameter(request.parameter)
+            || self
+                .failed_writes
+                .waiting()
+                .iter()
+                .any(|write| write.param_id == request.parameter)
+            || !self
+                .parameter_changes
+                .stage(request.parameter, 0, request.value)
+        {
+            endpoint.finish(pending, Vst3ReplayOutcome::Withheld);
+            return None;
+        }
+        Some((pending, request))
+    }
+
+    pub(in crate::vst3_wrapper) fn finish_replay(&self, pending: u64, outcome: Vst3ReplayOutcome) {
+        if let Some(endpoint) = &self.replay_endpoint {
+            endpoint.finish(pending, outcome);
+        }
+    }
+
     /// Hand the plugin the parameter writes waiting for it, with no audio, while
     /// nothing else will. **Control path only.**
     ///
@@ -151,11 +203,15 @@ impl super::Vst3Wrapper {
     pub(in crate::vst3_wrapper) fn keep_failed_writes(
         &mut self,
         parameter_updates: &[HostParameterUpdate],
+        replay_parameter: Option<ParamID>,
     ) {
         let resent = &self.resent[..self.resent_count];
         let mut lost = resent.len() as u32;
         let mapped = &self.midi_parameter_scratch[..self.midi_parameter_count];
         for (param_id, value) in self.parameter_changes.settled() {
+            if replay_parameter == Some(param_id) {
+                continue;
+            }
             // A newer value of the block's own beside a resend gets its own
             // attempts.
             let written_by_the_block = parameter_updates

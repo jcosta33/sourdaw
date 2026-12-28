@@ -3,6 +3,21 @@
 use super::*;
 
 impl super::Vst3Wrapper {
+    pub(crate) fn install_replay_endpoint(
+        &mut self,
+        endpoint: Option<Arc<Vst3ReplayEndpoint>>,
+    ) -> bool {
+        self.replay_endpoint = None;
+        let Some(endpoint) = endpoint else {
+            return false;
+        };
+        if !Arc::ptr_eq(&self.parameter_event_queue(), &endpoint.queue) {
+            return false;
+        }
+        self.replay_endpoint = Some(endpoint);
+        true
+    }
+
     /// Load a bundle, instantiate the class the descriptor names, and activate
     /// it at the given sample rate.
     pub fn new(
@@ -76,6 +91,7 @@ impl super::Vst3Wrapper {
             output_note_producer,
             output_notes,
             read_only_parameters: Vec::new(),
+            replay_endpoint: None,
             controller_cohort: None,
             last_drained_report_cut,
             process_context: Box::new(empty_process_context(sample_rate)),

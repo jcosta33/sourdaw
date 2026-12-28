@@ -1705,6 +1705,12 @@ pub struct Vst3HostContext {
 }
 
 impl Vst3HostContext {
+    pub(crate) fn replay_report_boundary(
+        &self,
+    ) -> Option<crate::parameter_events::Vst3ReportCoordinate> {
+        self.state.controller_updates.controller_boundary()
+    }
+
     pub fn new() -> Self {
         let (state, processor_reports) = Vst3HostState::with_processor_producer();
         let state = std::sync::Arc::new(state);
