@@ -7,7 +7,6 @@ import {
     parseVersionedCommandBatchEnvelope,
     serializeVersionedCommandEnvelope,
 } from '#/modules/Command/useCases';
-
 import * as crdtUseCases from '#/modules/CrdtDocument/useCases';
 
 import { type ChatMessage } from '../../../models/Chat';
