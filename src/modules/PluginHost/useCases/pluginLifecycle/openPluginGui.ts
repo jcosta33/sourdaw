@@ -2,7 +2,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { openPluginGui as openPluginGuiRepo } from '../../repositories/pluginBridge/openPluginGui';
 
-import { recordPluginGuiState } from './pluginGuiState';
+import { beginPluginGuiOpen, endPluginGuiOpen, recordPluginGuiState } from './pluginGuiState';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 import { watchPluginGuiClosed } from './watchPluginGuiClosed';
 
@@ -33,26 +33,37 @@ const ALREADY_OPEN_REFUSAL = 'Plugin GUI is already open';
  * leaves the window on screen, so it records as open and notifies nothing:
  * recording it as closed would strand the rack's toggle offering an open the
  * host then refuses forever.
+ *
+ * An answer that arrives after the OS already closed its window is the one
+ * exception: the close report records the editor closed and marks this attempt,
+ * so the late answer leaves that close standing.
  */
 export function openPluginGui(instanceId: string): Promise<void> {
     watchPluginGuiClosed();
 
     return serializePluginLifecycle(instanceId, async () => {
+        const opening = beginPluginGuiOpen(instanceId);
         try {
             const info = await openPluginGuiRepo(instanceId);
             // No window and no refusal to quote — a runtime with no native host
             // answers this way, and "still closed" is the whole of what is known.
-            recordPluginGuiState(instanceId, { isOpen: info.is_open });
+            if (!opening.closedByOs) {
+                recordPluginGuiState(instanceId, { isOpen: info.is_open });
+            }
         } catch (error: unknown) {
             const refusal = error instanceof Error ? error.message : String(error);
             // Every other failure destroyed the window this open had created on
             // the native side before giving up, so "closed" stays truthful for
             // them; only the already-open refusal leaves a window behind.
             const isAlreadyOpen = refusal === ALREADY_OPEN_REFUSAL;
-            recordPluginGuiState(instanceId, { isOpen: isAlreadyOpen, error: refusal });
+            if (!opening.closedByOs) {
+                recordPluginGuiState(instanceId, { isOpen: isAlreadyOpen, error: refusal });
+            }
             if (!isAlreadyOpen) {
                 notifyUser(refusal, 'error');
             }
+        } finally {
+            endPluginGuiOpen(instanceId, opening);
         }
     });
 }

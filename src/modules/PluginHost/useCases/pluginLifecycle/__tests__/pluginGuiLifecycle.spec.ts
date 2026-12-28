@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultPluginGuiState, pluginGuiStore } from '../../../stores/pluginGuiStore';
 import { closePluginGui } from '../closePluginGui';
 import { openPluginGui } from '../openPluginGui';
+import { serializePluginLifecycle } from '../serializePluginLifecycle';
 
 import type { PluginGuiClosed, PluginGuiInfo } from '../../../repositories/pluginBridge/types';
 
@@ -97,6 +98,11 @@ describe('plugin editor open state', () => {
         mocks.openGuiRepo.mockReturnValue(openArrival.promise);
 
         const opening = openPluginGui('inst-1');
+        // The OS can close only the window this open created, so the report
+        // belongs after the open has reached its host and is awaiting the answer.
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
         reportGuiClosed?.({ instance_id: 'inst-1' });
         openArrival.resolve(openedGui);
         await opening;
@@ -119,6 +125,32 @@ describe('plugin editor open state', () => {
         openArrival.resolve(openedGui);
         await opening;
         await reopening;
+
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
+    });
+
+    /**
+     * The close report is about the window the OS closed. An open the user had
+     * already issued but that is still waiting its turn runs after that close
+     * and creates a new window, so the report must not record it closed.
+     */
+    it('keeps an open queued before the OS close as the editor that is left open', async () => {
+        const firstArrival = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValueOnce(firstArrival.promise);
+
+        const first = openPluginGui('inst-1');
+        const second = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
+        reportGuiClosed?.({ instance_id: 'inst-1' });
+        // Drain the queue through a no-op scheduled after the report, so a
+        // report wrongly queued behind the second open has run by the assert.
+        const reportTurnDrained = serializePluginLifecycle('inst-1', () => Promise.resolve());
+        firstArrival.resolve(openedGui);
+        await first;
+        await second;
+        await reportTurnDrained;
 
         expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
     });
