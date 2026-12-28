@@ -63,14 +63,6 @@ import { resolveMusicalContentReadScope } from '../resolveMusicalContentReadScop
 import { semanticProjectIndex } from '../semanticProjectIndex';
 import { querySemanticProject } from '../semanticProjectQueries';
 
-vi.mock('#/modules/Yeast/engine/yeastRuntime', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Yeast/engine/yeastRuntime')>()),
-    setYeastRuntimeProjection: vi.fn(),
-    applyYeastRuntimeProjection: vi.fn(() => Promise.resolve()),
-    getYeastRuntimeStatus: () => 'ready',
-    getYeastRuntimeError: () => undefined,
-}));
-
 const SEMANTIC_PROJECT_ID = '405e744b-dead-843a-9395-86fdcd66368c';
 const SECOND_PROJECT_ID = '405e744b-dead-843a-9395-86fdcd66368d';
 
@@ -388,6 +380,14 @@ describe('semantic project queries', () => {
         }));
         const result = querySemanticProject(query);
         expect(result.items.map((item) => item.processorId)).toEqual(['safe']);
+        const longTrack = { ...track, id: 't'.repeat(2049) };
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [longTrack] });
+        const unaddressableTrack = querySemanticProject(query);
+        expect(unaddressableTrack.items).toEqual([]);
+        expect(unaddressableTrack.warnings).toContain(
+            'Some Yeast processor identities exceed semantic query limits and are unavailable.'
+        );
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track] });
         expect(result.warnings).toContain(
             'Some Yeast processor identities exceed semantic query limits and are unavailable.'
         );

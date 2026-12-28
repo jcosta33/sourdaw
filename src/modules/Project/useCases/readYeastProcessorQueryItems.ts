@@ -25,6 +25,7 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
             for (const [index, processor] of rack.processors.entries()) {
                 const id = JSON.stringify([device.id, processor.id]);
                 if (
+                    track.id.length > MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH ||
                     device.id.length > MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH ||
                     processor.id.length > MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH ||
                     id.length > MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH
