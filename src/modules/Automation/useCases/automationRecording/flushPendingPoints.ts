@@ -277,58 +277,50 @@ function peerBaselineAnchor(peer: AutomationPoint, baselineAtBeat: readonly Auto
     return baselineAtBeat.findIndex((candidate) => correlatesWithPeerEdit(peer, candidate));
 }
 
-function appendBaselineSlotsBefore(
-    reconciled: AutomationPoint[],
-    emitted: Set<AutomationPoint>,
-    baselineAtBeat: readonly AutomationPoint[],
-    remaining: ReadonlySet<AutomationPoint>,
-    beforeIndex: number
-): void {
-    for (const [index, point] of baselineAtBeat.entries()) {
+type BeatReconciliationState = {
+    reconciled: AutomationPoint[];
+    emitted: Set<AutomationPoint>;
+    baselineAtBeat: readonly AutomationPoint[];
+    remaining: ReadonlySet<AutomationPoint>;
+};
+
+function appendBaselineSlotsBefore(state: BeatReconciliationState, beforeIndex: number): void {
+    for (const [index, point] of state.baselineAtBeat.entries()) {
         if (index >= beforeIndex) {
             return;
         }
-        if (remaining.has(point) && !emitted.has(point)) {
-            reconciled.push(point);
-            emitted.add(point);
+        if (state.remaining.has(point) && !state.emitted.has(point)) {
+            state.reconciled.push(point);
+            state.emitted.add(point);
         }
     }
 }
 
-function appendPeerPoint(
-    peer: AutomationPoint,
-    reconciled: AutomationPoint[],
-    emitted: Set<AutomationPoint>,
-    baselineAtBeat: readonly AutomationPoint[],
-    remaining: ReadonlySet<AutomationPoint>
-): void {
-    const anchor = peerBaselineAnchor(peer, baselineAtBeat);
+function appendPeerPoint(peer: AutomationPoint, state: BeatReconciliationState): void {
+    const anchor = peerBaselineAnchor(peer, state.baselineAtBeat);
     if (anchor >= 0) {
-        appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, anchor);
+        appendBaselineSlotsBefore(state, anchor);
     }
-    reconciled.push(peer);
+    state.reconciled.push(peer);
 }
 
 function appendMatchedPoint(
     expectedIndex: number,
     expectedAtBeat: readonly AutomationPoint[],
-    reconciled: AutomationPoint[],
-    emitted: Set<AutomationPoint>,
-    baselineAtBeat: readonly AutomationPoint[],
-    remaining: ReadonlySet<AutomationPoint>
+    state: BeatReconciliationState
 ): void {
     const expectedPoint = expectedIndex >= 0 ? expectedAtBeat[expectedIndex] : undefined;
-    const anchor = expectedBaselineAnchor(expectedPoint, baselineAtBeat);
+    const anchor = expectedBaselineAnchor(expectedPoint, state.baselineAtBeat);
     if (anchor < 0) {
         return;
     }
-    const baselinePoint = baselineAtBeat[anchor];
-    if (baselinePoint === undefined || !remaining.has(baselinePoint) || emitted.has(baselinePoint)) {
+    const baselinePoint = state.baselineAtBeat[anchor];
+    if (baselinePoint === undefined || !state.remaining.has(baselinePoint) || state.emitted.has(baselinePoint)) {
         return;
     }
-    appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, anchor);
-    reconciled.push(baselinePoint);
-    emitted.add(baselinePoint);
+    appendBaselineSlotsBefore(state, anchor);
+    state.reconciled.push(baselinePoint);
+    state.emitted.add(baselinePoint);
 }
 
 function reconcilePointsAtBeat(
@@ -354,25 +346,21 @@ function reconcilePointsAtBeat(
     // Walk the actual beat order, replacing matched gesture points with their
     // baseline slots, inserting missing baseline slots at their baseline
     // anchors, and keeping peer points where the peer put them.
-    const remaining = new Set(baselineRemaining);
-    const emitted = new Set<AutomationPoint>();
-    const reconciled: AutomationPoint[] = [];
+    const state: BeatReconciliationState = {
+        reconciled: [],
+        emitted: new Set<AutomationPoint>(),
+        baselineAtBeat,
+        remaining: new Set(baselineRemaining),
+    };
     for (const [index, actualPoint] of actualAtBeat.entries()) {
         if (matchedActual[index] === true) {
-            appendMatchedPoint(
-                matchedExpectedIndex[index] ?? -1,
-                expectedAtBeat,
-                reconciled,
-                emitted,
-                baselineAtBeat,
-                remaining
-            );
+            appendMatchedPoint(matchedExpectedIndex[index] ?? -1, expectedAtBeat, state);
         } else {
-            appendPeerPoint(actualPoint, reconciled, emitted, baselineAtBeat, remaining);
+            appendPeerPoint(actualPoint, state);
         }
     }
-    appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, baselineAtBeat.length);
-    return reconciled;
+    appendBaselineSlotsBefore(state, baselineAtBeat.length);
+    return state.reconciled;
 }
 
 function reconcileGestureTail(

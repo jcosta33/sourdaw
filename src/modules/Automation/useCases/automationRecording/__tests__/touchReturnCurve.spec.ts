@@ -554,11 +554,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             tension: 0,
         };
         automationStore.set({
-            lanes: state.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? { ...lane, points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat) }
-                    : lane
-            ),
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat),
+                };
+            }),
         });
 
         releaseTouchAutomation(TRACK_ID, 'gain');
@@ -624,11 +628,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const state = automationStore.value!;
         const peerPoint: AutomationPoint = { beat: 8, value: 0.95, curve: 'linear', tension: 0 };
         automationStore.set({
-            lanes: state.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? { ...lane, points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat) }
-                    : lane
-            ),
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat),
+                };
+            }),
         });
 
         releaseTouchAutomation(TRACK_ID, 'gain');
@@ -654,11 +662,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const state = automationStore.value!;
         const peerPoint: AutomationPoint = { beat: 9, value: 0.5, curve: 'linear', tension: 0 };
         automationStore.set({
-            lanes: state.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? { ...lane, points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat) }
-                    : lane
-            ),
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: [...lane.points, peerPoint].sort((left, right) => left.beat - right.beat),
+                };
+            }),
         });
 
         releaseTouchAutomation(TRACK_ID, 'gain');

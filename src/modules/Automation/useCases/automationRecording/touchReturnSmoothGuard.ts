@@ -3,12 +3,17 @@ import { type AutomationPoint } from '../../models/Automation';
 function wouldDisturbPrecedingSmooth(
     lanePoints: readonly AutomationPoint[],
     index: number,
-    lastBefore: AutomationPoint,
     returnValue: number,
     terminalBaselineSmoothBeat: number | undefined
 ): boolean {
     const previous = lanePoints[index - 1];
-    if (previous === undefined || previous.curve !== 'smooth' || previous.beat >= lastBefore.beat) {
+    const lastBefore = lanePoints[index];
+    if (
+        previous === undefined ||
+        previous.curve !== 'smooth' ||
+        lastBefore === undefined ||
+        previous.beat >= lastBefore.beat
+    ) {
         return false;
     }
     if (previous.beat === terminalBaselineSmoothBeat) {
@@ -79,7 +84,7 @@ export function wouldDisturbSmoothNeighbour(
     }
 
     return (
-        wouldDisturbPrecedingSmooth(lanePoints, index, lastBefore, returnPoint.value, terminalBaselineSmoothBeat) ||
+        wouldDisturbPrecedingSmooth(lanePoints, index, returnPoint.value, terminalBaselineSmoothBeat) ||
         wouldDisturbFollowingSmooth(lanePoints, index, lastBefore.value, returnPoint.value)
     );
 }
