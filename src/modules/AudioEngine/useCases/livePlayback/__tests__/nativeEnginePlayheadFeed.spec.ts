@@ -335,6 +335,41 @@ describe('the native engine playhead feed', () => {
         );
     });
 
+    it('bumps rearmEpoch on taken writer rearms while the running feed epoch stays unchanged', async () => {
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
+        vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockImplementation(() => {
+            nativeLiveAutomationWriter.pendingRearm = null;
+        });
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockImplementation(() => {
+            nativeLiveMidiWriter.pendingRearm = false;
+            nativeLiveMidiWriter.loopBatchInFlight = false;
+            return Promise.resolve();
+        });
+        nativeLiveMidiWriter.loopBatchInFlight = false;
+        startNativeEnginePlayheadFeed();
+        const feedEpoch = nativeEnginePlayheadFeed.epoch;
+        const rearmBefore = nativeEnginePlayheadFeed.rearmEpoch;
+
+        // A plain poll without pending rearm does not advance the discontinuity counter.
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(pumpNativeLiveAutomationWriter).toHaveBeenCalled());
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+        expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore);
+
+        nativeLiveAutomationWriter.pendingRearm = { provenAfterBatch: 42 };
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 1));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        nativeLiveMidiWriter.pendingRearm = true;
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 2));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        expect(nativeEnginePlayheadFeed.running).toBe(true);
+        expect(nativeEnginePlayheadFeed.epoch).toBe(feedEpoch);
+    });
+
     it('re-arms the MIDI pass from where the engine stands', async () => {
         vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
         nativeLiveMidiWriter.pendingRearm = true;
