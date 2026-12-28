@@ -35,7 +35,8 @@ vi.mock('../../stores/yeastStore', () => ({
     yeastDeviceIdsInProjectOrder: () => mocks.projectDeviceIds,
 }));
 
-const { collectYeastDeviceIds, readReachableYeastDeviceIds } = await import('../readReachableYeastDeviceIds');
+const { collectYeastDeviceIds } = await import('../collectYeastDeviceIds');
+const { readReachableYeastDeviceIds } = await import('../readReachableYeastDeviceIds');
 
 function actionEntry(
     id: string,
