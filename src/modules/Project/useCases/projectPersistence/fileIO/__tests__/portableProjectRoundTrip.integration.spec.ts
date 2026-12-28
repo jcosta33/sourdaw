@@ -137,6 +137,9 @@ describe('portableProjectRoundTrip integration', () => {
             request.onerror = () => reject(request.error ?? new Error('Failed to open sourdaw-audio IDB'));
         });
         try {
+            if (!database.objectStoreNames.contains('buffers') || !database.objectStoreNames.contains('bufferMeta')) {
+                return;
+            }
             const transaction = database.transaction(['buffers', 'bufferMeta'], 'readwrite');
             transaction.objectStore('buffers').clear();
             transaction.objectStore('bufferMeta').clear();
