@@ -305,6 +305,28 @@ describe('validateActions', () => {
             basePayload: { enabled: true },
             value: false,
         },
+        {
+            type: 'deleteTime',
+            field: 'replayPlan',
+            basePayload: { startBeat: 0, endBeat: 4 },
+            value: {
+                version: 1,
+                operation: { type: 'delete', startBeat: 0, endBeat: 4 },
+                clips: [],
+                midi: { version: 1, notes: [] },
+            },
+        },
+        {
+            type: 'duplicateTimeRange',
+            field: 'replayPlan',
+            basePayload: { startBeat: 0, endBeat: 4 },
+            value: {
+                version: 1,
+                operation: { type: 'duplicate', startBeat: 0, endBeat: 4 },
+                clips: [],
+                midi: { version: 1, notes: [] },
+            },
+        },
     ] as const;
 
     it.each(APPLICATION_OWNED_PAYLOAD_FIELDS)(

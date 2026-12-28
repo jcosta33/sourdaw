@@ -27,6 +27,7 @@ import { actionHistoryStore, branchStore } from '#/modules/CrdtDocument/stores';
 import {
     DOC_PREFIX_ROOT,
     captureProjectRootIdentity,
+    captureProjectRevision,
     clearActionHistory,
     createCrdtDoc,
     getCrdtDoc,
@@ -42,7 +43,9 @@ import {
 
 import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../stores/transportStore';
+import { notePanicParticipants } from '../notePanicParticipants';
 import { recordingLifecycle } from '../recordingLifecycle';
+import { stopPlayback } from '../stopPlayback';
 import { toggleRecording } from '../toggleRecording';
 
 beforeEach(() => {
@@ -52,6 +55,7 @@ beforeEach(() => {
 
 const TRACK_ID = 'track-recording';
 const SESSION_KEY = 'sourdaw-undo-session';
+notePanicParticipants.configure({ settleGeneratedNotes: async () => undefined, voiceReleases: [] });
 type TerminalFixture = { kind: 'completed'; buffer: { duration: number } } | { kind: 'failed' };
 type RecordingTerminal = (
     result:
@@ -371,6 +375,19 @@ describe('recording terminal through the real snapshot queue', () => {
         removeCrdtDoc('root');
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
+    });
+    it('parks an off-zero stopped transport without advancing the project revision', async () => {
+        transportStore.set({ ...defaultTransportState, loopStart: 0, loopEnd: 0, playheadPosition: 4 });
+        flushAutomergeStorageWrites();
+        const revision = captureProjectRevision();
+        const root = toJS(getCrdtDoc('root')!);
+
+        await stopPlayback();
+        flushAutomergeStorageWrites();
+
+        expect(transportStore.value).toMatchObject({ isPlaying: false, isRecording: false, playheadPosition: 0 });
+        expect(toJS(getCrdtDoc('root')!)).toEqual(root);
+        expect(captureProjectRevision()).toBe(revision);
     });
     it('positive control: same-root audio capture genuinely waits and then commits once', async () => {
         const { beforeRelease, after } = await heldCapture(false);

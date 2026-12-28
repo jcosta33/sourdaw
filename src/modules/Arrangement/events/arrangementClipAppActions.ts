@@ -4,6 +4,8 @@ import { type MidiClipNoteSnapshot } from '#/modules/MIDI/events';
 import { type AudioSourceTile } from '#/utils/audioSourceTime';
 import { type TempoSourceClock } from '#/utils/tempoSourceClock';
 
+import { type GlobalTimeReplayPlan } from '../models/GlobalTimeReplayPlan';
+
 import {
     type ClipAutomationLaneActionSnapshot,
     type ClipShiftSnapshot,
@@ -773,9 +775,12 @@ export type ArrangementClipAppAction =
       }
     | { type: 'fitClipToBeats'; payload: { clipId: string; targetBeats: number } }
     | { type: 'muteClip'; payload: { clipId: string; muted: boolean; expectedMuted?: boolean } }
-    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number } }
+    | { type: 'deleteTime'; payload: { startBeat: number; endBeat: number; replayPlan?: GlobalTimeReplayPlan } }
     | { type: 'insertTime'; payload: { atBeat: number; durationBeats: number } }
-    | { type: 'duplicateTimeRange'; payload: { startBeat: number; endBeat: number } }
+    | {
+          type: 'duplicateTimeRange';
+          payload: { startBeat: number; endBeat: number; replayPlan?: GlobalTimeReplayPlan };
+      }
     | {
           /** Inverse of a global time operation. The operation is not self-inverse —
            *  deleting time discards what it shifted over — so the forward handler hands
