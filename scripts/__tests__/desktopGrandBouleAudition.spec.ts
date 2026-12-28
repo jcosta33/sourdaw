@@ -1853,7 +1853,7 @@ describe('packaged audition capture admission', () => {
         const stop = vi.fn();
         const play = vi.fn();
         const pause = vi.fn();
-        const readout = vi.fn<() => Promise<string>>().mockResolvedValue('Bars 1.1.0');
+        const readout = vi.fn<() => Promise<string>>().mockResolvedValue('1.1.0');
         async function playheadElement() {
             return {
                 textContent: await readout(),
@@ -1974,10 +1974,10 @@ describe('packaged audition capture admission', () => {
         });
         readout.mockImplementation(async () => {
             if (!playing) {
-                return 'Bars 1.1.0';
+                return '1.1.0';
             }
             beat++;
-            return `Bars 1.${beat}.0`;
+            return `1.${beat}.0`;
         });
         gesture.pressFrame = pressFrame;
         gesture.actionFrame = () => pressFrame() + 36864 + 512;
@@ -2110,7 +2110,7 @@ describe('packaged audition capture admission', () => {
             }
             if (malformed) {
                 let tick = 0;
-                readout.mockResolvedValueOnce('Bars 1.1.0').mockImplementation(async () => `Time 0.00.${++tick}`);
+                readout.mockResolvedValueOnce('1.1.0').mockImplementation(async () => `Time 0.00.${++tick}`);
             }
             readNative.mockResolvedValueOnce(null);
             readNative.mockResolvedValueOnce({ running: true, playing, playheadFrame: 0 });
@@ -2144,7 +2144,7 @@ describe('packaged audition capture admission', () => {
             });
             const wait = observations.operationFailure?.playheadWait;
             const expectedFirst = {
-                rawText: malformed ? 'Time 0.00.1' : 'Bars 1.1.0',
+                rawText: malformed ? 'Time 0.00.1' : '1.1.0',
                 parsedBeat: malformed ? null : 0,
                 textTruncated: false,
             };
@@ -2194,10 +2194,10 @@ describe('packaged audition capture admission', () => {
             .mockImplementationOnce(async (start, count) => auditionPcm(start, count))
             .mockImplementationOnce(async (start, count) => auditionPcm(start, count));
         readout
-            .mockResolvedValueOnce('Bars 1.1.0')
-            .mockResolvedValueOnce('Bars 1.1.240')
-            .mockResolvedValueOnce('Bars 1.2.0')
-            .mockResolvedValueOnce('Bars 2.1.0');
+            .mockResolvedValueOnce('1.1.0')
+            .mockResolvedValueOnce('1.1.240')
+            .mockResolvedValueOnce('1.2.0')
+            .mockResolvedValueOnce('2.1.0');
         readNative
             .mockResolvedValueOnce(null)
             .mockResolvedValueOnce(null)
@@ -2271,7 +2271,7 @@ describe('packaged audition capture admission', () => {
             error: 'assertion',
             signal: null,
             restartClock: 'advancing',
-            playheadWait: { reads: 301, changeCount: 0, first: { rawText: 'Bars 1.1.0', parsedBeat: 0 } },
+            playheadWait: { reads: 301, changeCount: 0, first: { rawText: '1.1.0', parsedBeat: 0 } },
         });
         expect(observations.appQuit).toBe(true);
     });

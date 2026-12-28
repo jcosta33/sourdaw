@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_transport_settings, setupWorkspace } from './e2eUtils';
 
 /**
  * The metronome toggle revealing a volume slider is covered elsewhere
@@ -26,6 +26,7 @@ test.describe('Transport metronome volume slider', () => {
         await metronome.click();
         await expect(metronome).toHaveAttribute('aria-pressed', 'true');
 
+        await open_transport_settings(page);
         const slider = page.getByRole('slider', { name: /Metronome volume/ });
         await expect(slider).toBeVisible();
 
