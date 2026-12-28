@@ -1309,8 +1309,12 @@ describe('production Oxlint public-plugin migration', () => {
                 throw new Error('Missing canonical import order policy');
             }
             expect(check[target].rules['import-x-js/order'], target).toBeUndefined();
+            // eslint-plugin-import-x 4.20 added forceFix with schema default false, which ESLint resolves into rule options.
+            const orderOptionsWithDefaults = order.rules['import-x-js/order']
+                .slice(1)
+                .map((option: unknown) => (isRecord(option) ? { forceFix: false, ...option } : option));
             expect(fix[target].rules['import-x-js/order'], target).toEqual(
-                target === 'tool' ? undefined : [2, ...order.rules['import-x-js/order'].slice(1)]
+                target === 'tool' ? undefined : [2, ...orderOptionsWithDefaults]
             );
             expect(fix[target].project, target).toEqual(check[target].project);
             for (const rule of [
