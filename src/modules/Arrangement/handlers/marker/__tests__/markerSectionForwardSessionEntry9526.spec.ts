@@ -66,8 +66,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
             payload: { beat: 4, name: 'Drop', markerId: 'mx', color: '#123456' },
         };
         const sample = fromDescribe(forward, handleAddMarker.describe(forward));
-        const validators: readonly Validator[] = [
-            handleAddMarker.validateSessionEntry,
+        const otherValidators: readonly Validator[] = [
             handleRemoveMarker.validateSessionEntry,
             handleRenameMarker.validateSessionEntry,
             handleSetMarkerColor.validateSessionEntry,
@@ -76,7 +75,15 @@ describe('marker and section forward session-entry validators (#9526)', () => {
             handleRenameSection.validateSessionEntry,
             handleSetSectionColor.validateSessionEntry,
         ];
-        for (const validate of validators) {
+        expect(handleAddMarker.validateSessionEntry).toBeDefined();
+        expect(handleAddMarker.validateSessionEntry?.(sample)).toBe(true);
+        expect(
+            handleAddMarker.validateSessionEntry?.({
+                ...sample,
+                action: { type: 'moveMarker', payload: { markerId: 'mx', beat: 4 } },
+            })
+        ).toBe(false);
+        for (const validate of otherValidators) {
             expect(validate).toBeDefined();
             expect(validate?.(sample)).toBe(false);
         }

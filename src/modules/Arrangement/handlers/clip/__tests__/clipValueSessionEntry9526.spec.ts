@@ -282,6 +282,7 @@ describe('clip value session-entry validators (#9526)', () => {
                 expect(handleSetClipGain.validateSessionEntry?.(entry)).toBe(true);
             }
 
+            seedClipState();
             const linear: SetClipGainAction = { type: 'setClipGain', payload: { clipId: 'c1', gain: 0.5 } };
             const base = fromDescribe(linear, handleSetClipGain.describe(linear));
             expectAllRejected(handleSetClipGain.validateSessionEntry, [
