@@ -207,7 +207,7 @@ async function switchToSharedProject({
     }
     const { takesAtSave, outgoingProject, kept } = prepared;
 
-    const watch = watchOutgoingProject(takesAtSave, outgoingProject);
+    const watch = watchOutgoingProject(takesAtSave);
     let folder: Awaited<ReturnType<typeof detachSharedProjectFolder>> = {
         folderCopyName: null,
         restore: () => Promise.resolve(),

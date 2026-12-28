@@ -1,16 +1,29 @@
+import { settlePendingProjectWritesAndCaptureRevision } from '#/modules/CrdtDocument/useCases';
 import { countSettledTakes, isTransportIdle } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
 
-import { type OutgoingProjectDisposition } from './replaceCrdtProjectWithTransportStopped';
+import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
+
 import { retainedProjectTransition } from './retainedProjectTransition';
 
 /**
- * Tell whether the open project is still what the join saved, up to the switch itself.
+ * Tell whether the open project is still what the join left after its pre-save,
+ * up to the switch itself.
  * `takesAtSave` is the settled-take count read before that save.
  */
-export function watchOutgoingProject(takesAtSave: number, outgoingProject: OutgoingProjectDisposition) {
+export function watchOutgoingProject(takesAtSave: number) {
     let edited = false;
+
+    // Don't Save leaves the project dirty already, so compare against the state
+    // at the watch: only a change after this point is a later edit. Settling
+    // pending store writes makes an edit still waiting for its frame part of
+    // that baseline, and a later one visible to the comparison.
+    const revisionAtWatch = settlePendingProjectWritesAndCaptureRevision();
+    const dirtyAtWatch = projectStore.value?.dirty === true;
+    const pendingOutgoingEditAtWatch = retainedProjectTransition.hasPendingOutgoingEdit();
+    // A hosted plugin changes its own state outside the project document until the next save.
+    const pluginEditsAtWatch = pluginStateEditCount.read();
 
     function hasLaterTake(): boolean {
         return countSettledTakes() !== takesAtSave;
@@ -18,10 +31,14 @@ export function watchOutgoingProject(takesAtSave: number, outgoingProject: Outgo
 
     function hasLaterEdit(): boolean {
         // A rolling transport refuses the switch by itself, and the take it records is counted.
-        if (outgoingProject === 'discard' || !isTransportIdle()) {
+        if (!isTransportIdle()) {
             return false;
         }
-        edited ||= projectStore.value?.dirty === true || retainedProjectTransition.hasPendingOutgoingEdit();
+        edited ||=
+            (projectStore.value?.dirty === true && !dirtyAtWatch) ||
+            (retainedProjectTransition.hasPendingOutgoingEdit() && !pendingOutgoingEditAtWatch) ||
+            pluginStateEditCount.read() !== pluginEditsAtWatch ||
+            settlePendingProjectWritesAndCaptureRevision() !== revisionAtWatch;
         return edited;
     }
 

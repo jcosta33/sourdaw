@@ -14,6 +14,7 @@ import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
 import { retainedProjectTransition } from '../helpers/retainedProjectTransition';
 import { openSharedProject } from '../openSharedProject';
 import { markDirty } from '../saveProject/markDirty';
+import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
 const mocks = vi.hoisted(() => ({
     events: [] as string[],
@@ -26,7 +27,7 @@ const mocks = vi.hoisted(() => ({
             (options?: {
                 shouldContinue?: () => boolean;
                 branchLossAlreadyApproved?: boolean;
-            }) => Promise<'save-closed-takes'>
+            }) => Promise<'save-closed-takes' | 'discard'>
         >(),
     stopPlayback: vi.fn<() => Promise<void>>(),
 }));
@@ -35,6 +36,7 @@ vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     packageRootDocument: mocks.packageRootDocument,
     prepareExternalProjectDocument: () => Promise.resolve({ commit: () => undefined }),
+    settlePendingProjectWritesAndCaptureRevision: () => 'revision',
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,
@@ -130,7 +132,10 @@ describe('openSharedProject when leaving deletes the open project branches', () 
     it('asks before stopping playback or saving, and stays quietly on Cancel', async () => {
         const branches = branchStore.value;
         const project = projectStore.value;
-        mocks.confirmBranchLoss.mockResolvedValueOnce('stay');
+        mocks.confirmBranchLoss.mockImplementationOnce(() => {
+            mocks.events.push('ask-branches');
+            return Promise.resolve('stay');
+        });
 
         expect(await join()).toBe('stayed');
 
@@ -163,6 +168,55 @@ describe('openSharedProject when work lands between the save and the switch', ()
         mocks.loadProject.mockImplementation(({ shouldProceed }) => {
             retainedProjectTransition.claimLoading(projectStore.value!, { loading: true });
             // `markDirty` leaves a loading project clean and only records the edit.
+            markDirty();
+            return Promise.resolve(shouldProceed?.() ?? true);
+        });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+});
+
+/** A failed pre-save followed by Don't Save leaves the project dirty before the watch. */
+describe("openSharedProject after choosing Don't Save for a dirty project", () => {
+    it('still opens when no later edit lands', async () => {
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => Promise.resolve(shouldProceed?.() ?? true));
+
+        expect(await join()).toBe('opened-without-saving');
+
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stays when an edit is made while loading', async () => {
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
+            retainedProjectTransition.claimLoading(projectStore.value!, { loading: true });
+            markDirty();
+            return Promise.resolve(shouldProceed?.() ?? true);
+        });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
+    it('stays when a hosted plugin reports an edit', async () => {
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
+            pluginStateEditCount.record();
             markDirty();
             return Promise.resolve(shouldProceed?.() ?? true);
         });

@@ -670,6 +670,27 @@ describe('openSharedProject', () => {
         expect(trackNames()).toContain('Host track');
     });
 
+    it("stays in the open project when it is edited after choosing Don't Save", async () => {
+        const { document } = await createHostThenOwn();
+        mocks.failWriteOf = () => true;
+        mocks.confirmUser.mockResolvedValue(true);
+        mocks.beforeFolderClear = async () => {
+            await runtime.command.executeAppAction({ type: 'addTrack', payload: { name: 'Late track', kind: 'midi' } });
+        };
+
+        expect(await join(document)).toBe('stayed');
+
+        expect(openName()).toBe('Own');
+        expect(trackNames()).toContain('Late track');
+        expect(trackNames()).not.toContain('Host track');
+        expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
     it('copies an own version under the same key, which survives the shared project being saved', async () => {
         const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
 
