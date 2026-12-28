@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { handleRemoveDevice } from '../handleRemoveDevice';
 
@@ -125,6 +125,7 @@ describe('handleRemoveDevice', () => {
                         deviceSnapshot: { id: 'd1', name: type, type, bypassed: false, parameterValues: {} },
                         deviceIndex: 0,
                         expectedDeviceIds: [],
+                        expectedFrozen: false,
                         removedOwner: owner,
                     },
                 },
@@ -133,7 +134,8 @@ describe('handleRemoveDevice', () => {
                     payload: {
                         deviceId: 'd1',
                         expectedTrackId: 't1',
-                        expectedDeviceIds: [],
+                        expectedDeviceIds: ['d1'],
+                        expectedFrozen: false,
                     },
                 },
             } as const;
@@ -350,6 +352,7 @@ describe('handleRemoveDevice', () => {
                     },
                     deviceIndex: 0,
                     expectedDeviceIds: [],
+                    expectedFrozen: false,
                     removedOwner: { trackObjectId: 'trk-obj', deviceObjectId: 'dev-obj' },
                 },
             } as const;
@@ -384,6 +387,128 @@ describe('handleRemoveDevice', () => {
                     },
                 })
             ).toBe(false);
+        });
+
+        it('rejects tampered freeze guards and device chains in recorded removeDevice session entries', () => {
+            const owner = { trackObjectId: 'trk-obj', deviceObjectId: 'dev-obj' };
+            type RemoveEntry = {
+                action: Extract<AppAction, { type: 'removeDevice' }>;
+                inverseAction: Extract<AppAction, { type: 'restoreDevice' }>;
+                redoAction: Extract<AppAction, { type: 'removeDevice' }>;
+            };
+            const validEntry = (): RemoveEntry => ({
+                action: { type: 'removeDevice', payload: { deviceId: 'd1' } },
+                inverseAction: {
+                    type: 'restoreDevice',
+                    payload: {
+                        trackId: 't1',
+                        deviceSnapshot: {
+                            id: 'd1',
+                            name: 'Grinder',
+                            type: 'grinder',
+                            bypassed: false,
+                            parameterValues: {},
+                        },
+                        deviceIndex: 0,
+                        expectedDeviceIds: [] as string[],
+                        expectedFrozen: false,
+                        removedOwner: owner,
+                    },
+                },
+                redoAction: {
+                    type: 'removeDevice',
+                    payload: {
+                        deviceId: 'd1',
+                        expectedTrackId: 't1',
+                        expectedDeviceIds: ['d1'] as string[],
+                        expectedFrozen: false,
+                    },
+                },
+            });
+
+            expect(handleRemoveDevice.validateSessionEntry?.(validEntry())).toBe(true);
+
+            const withoutInverseFrozen = validEntry();
+            delete withoutInverseFrozen.inverseAction.payload.expectedFrozen;
+            expect(handleRemoveDevice.validateSessionEntry?.(withoutInverseFrozen)).toBe(false);
+
+            const withoutRedoFrozen = validEntry();
+            delete withoutRedoFrozen.redoAction.payload.expectedFrozen;
+            expect(handleRemoveDevice.validateSessionEntry?.(withoutRedoFrozen)).toBe(false);
+
+            const withoutBothFrozen = validEntry();
+            delete withoutBothFrozen.inverseAction.payload.expectedFrozen;
+            delete withoutBothFrozen.redoAction.payload.expectedFrozen;
+            expect(handleRemoveDevice.validateSessionEntry?.(withoutBothFrozen)).toBe(false);
+
+            const differentRedoChain = validEntry();
+            differentRedoChain.redoAction.payload.expectedDeviceIds = ['d-other'];
+            expect(handleRemoveDevice.validateSessionEntry?.(differentRedoChain)).toBe(false);
+
+            const redoMissingRemoved = validEntry();
+            redoMissingRemoved.redoAction.payload.expectedDeviceIds = [];
+            expect(handleRemoveDevice.validateSessionEntry?.(redoMissingRemoved)).toBe(false);
+
+            const redoDuplicatedRemoved = validEntry();
+            redoDuplicatedRemoved.redoAction.payload.expectedDeviceIds = ['d1', 'd1'];
+            expect(handleRemoveDevice.validateSessionEntry?.(redoDuplicatedRemoved)).toBe(false);
+
+            const inverseChainMismatch = validEntry();
+            inverseChainMismatch.redoAction.payload.expectedDeviceIds = ['d0', 'd1'];
+            inverseChainMismatch.inverseAction.payload.expectedDeviceIds = ['d-other'];
+            expect(handleRemoveDevice.validateSessionEntry?.(inverseChainMismatch)).toBe(false);
+
+            const inverseKeepsRemoved = validEntry();
+            inverseKeepsRemoved.inverseAction.payload.expectedDeviceIds = ['d1'];
+            expect(handleRemoveDevice.validateSessionEntry?.(inverseKeepsRemoved)).toBe(false);
+
+            const actionChainMismatch = validEntry();
+            actionChainMismatch.action.payload = {
+                deviceId: 'd1',
+                expectedDeviceIds: ['d0', 'd1'],
+            };
+            expect(handleRemoveDevice.validateSessionEntry?.(actionChainMismatch)).toBe(false);
+
+            const actionFrozenMismatch = validEntry();
+            actionFrozenMismatch.action.payload = {
+                deviceId: 'd1',
+                expectedFrozen: true,
+            };
+            expect(handleRemoveDevice.validateSessionEntry?.(actionFrozenMismatch)).toBe(false);
+
+            const actionTrackMismatch = validEntry();
+            actionTrackMismatch.action.payload = {
+                deviceId: 'd1',
+                expectedTrackId: 't-other',
+            };
+            expect(handleRemoveDevice.validateSessionEntry?.(actionTrackMismatch)).toBe(false);
+
+            const orderedChain = validEntry();
+            orderedChain.redoAction.payload.expectedDeviceIds = ['d0', 'd1', 'd2'];
+            orderedChain.inverseAction.payload.expectedDeviceIds = ['d0', 'd2'];
+            expect(handleRemoveDevice.validateSessionEntry?.(orderedChain)).toBe(true);
+
+            const guardedForward = validEntry();
+            guardedForward.action.payload = {
+                deviceId: 'd1',
+                expectedTrackId: 't1',
+                expectedDeviceIds: ['d1'],
+                expectedFrozen: false,
+            };
+            expect(handleRemoveDevice.validateSessionEntry?.(guardedForward)).toBe(true);
+
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [
+                    {
+                        id: 't1',
+                        frozen: false,
+                        devices: [{ id: 'd1', type: 'grinder', name: 'Grinder', bypassed: false, parameterValues: {} }],
+                    },
+                ],
+            });
+            mocks.prepareRemoveDevice.mockReturnValue('written');
+            const replay = validEntry();
+            expect(handleRemoveDevice.execute(replay.redoAction)).toMatchObject({ status: 'written' });
         });
 
         it('emits inverseAction.payload.expectedFrozen matching live and planned batch track freeze state', () => {

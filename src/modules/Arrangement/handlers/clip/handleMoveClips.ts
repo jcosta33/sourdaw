@@ -9,6 +9,8 @@ import { rippleMoveClip } from '../../useCases/rippleMove/rippleMoveClip';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isMoveClipsSessionEntry } from '../validateCreationSessionEntries';
 
+import { mirrorRestoreClipMovesPayload } from './mirrorRestoreClipMovesPayload';
+
 type MoveClipsAction = Extract<AppAction, { type: 'moveClips' }>;
 type RestoreClipMovesAction = Extract<AppAction, { type: 'restoreClipMoves' }>;
 type ClipMoveTarget = MoveClipsAction['payload']['moves'][number];
@@ -31,6 +33,7 @@ type MoveClipsState = {
 type PendingMoveClipsDescription = {
     label: string;
     inverseAction: RestoreClipMovesAction | null;
+    redoAction?: RestoreClipMovesAction;
 };
 
 const moveClipsStates = new WeakMap<object, MoveClipsState>();
@@ -137,18 +140,19 @@ function finalizeDescription(action: MoveClipsAction, state: MoveClipsState): vo
     }
     if (state.restoredClips.length === 0) {
         pending.inverseAction = null;
+        pending.redoAction = undefined;
         return;
     }
     const movedClips = state.restoredClips.map((restored) => ({ ...restored }));
     const neighborShifts = mergedNeighborShifts(state);
-    pending.inverseAction = {
-        type: 'restoreClipMoves',
-        payload: {
-            movedClips,
-            neighborShifts,
-            expectedPlacements: captureExpectedPlacements(movedClips, neighborShifts),
-        },
+    const inversePayload = {
+        movedClips,
+        neighborShifts,
+        expectedPlacements: captureExpectedPlacements(movedClips, neighborShifts),
     };
+    pending.inverseAction = { type: 'restoreClipMoves', payload: inversePayload };
+    const redoPayload = mirrorRestoreClipMovesPayload(inversePayload);
+    pending.redoAction = redoPayload === null ? undefined : { type: 'restoreClipMoves', payload: redoPayload };
 }
 
 function recordCollateralDeltas(

@@ -850,4 +850,96 @@ describe('handleAddDevice', () => {
             })
         ).toBe(false);
     });
+
+    it('rejects tampered freeze guards and device chains in recorded addDevice session entries', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        };
+        const desc = handleAddDevice.describe(action);
+        const inverseAction = desc.inverseAction;
+        const redoAction = desc.redoAction;
+        if (inverseAction?.type !== 'removeDevice' || redoAction?.type !== 'addDevice') {
+            throw new Error('Expected a guarded addDevice record');
+        }
+        mocks.writeDeviceToProject.mockReturnValue({
+            id: 'd-new',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-new' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+
+        const validEntry = {
+            action,
+            inverseAction,
+            redoAction,
+        };
+        expect(handleAddDevice.validateSessionEntry?.(validEntry)).toBe(true);
+
+        const withoutInverseFrozen = structuredClone(validEntry);
+        delete withoutInverseFrozen.inverseAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutInverseFrozen)).toBe(false);
+
+        const withoutRedoFrozen = structuredClone(validEntry);
+        delete withoutRedoFrozen.redoAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutRedoFrozen)).toBe(false);
+
+        const withoutBothFrozen = structuredClone(validEntry);
+        delete withoutBothFrozen.inverseAction.payload.expectedFrozen;
+        delete withoutBothFrozen.redoAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutBothFrozen)).toBe(false);
+
+        const differentRedoChain = structuredClone(validEntry);
+        differentRedoChain.redoAction.payload.expectedDeviceIds = ['d-other'];
+        expect(handleAddDevice.validateSessionEntry?.(differentRedoChain)).toBe(false);
+
+        const differentInverseChain = structuredClone(validEntry);
+        differentInverseChain.inverseAction.payload.expectedDeviceIds = ['d-other', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(differentInverseChain)).toBe(false);
+
+        const inverseMissingAdded = structuredClone(validEntry);
+        inverseMissingAdded.inverseAction.payload.expectedDeviceIds = ['d-existing'];
+        expect(handleAddDevice.validateSessionEntry?.(inverseMissingAdded)).toBe(false);
+
+        const inverseDuplicatedAdded = structuredClone(validEntry);
+        inverseDuplicatedAdded.inverseAction.payload.expectedDeviceIds = ['d-existing', 'd-new', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(inverseDuplicatedAdded)).toBe(false);
+
+        const redoAlreadyHasAdded = structuredClone(validEntry);
+        redoAlreadyHasAdded.redoAction.payload.expectedDeviceIds = ['d-existing', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(redoAlreadyHasAdded)).toBe(false);
+
+        const forwardChainMismatch = structuredClone(validEntry);
+        forwardChainMismatch.action.payload.expectedDeviceIds = ['d-existing', 'd-extra'];
+        expect(handleAddDevice.validateSessionEntry?.(forwardChainMismatch)).toBe(false);
+
+        const forwardFrozenMismatch = structuredClone(validEntry);
+        forwardFrozenMismatch.action.payload.expectedFrozen = true;
+        expect(handleAddDevice.validateSessionEntry?.(forwardFrozenMismatch)).toBe(false);
+
+        const guardedForward = structuredClone(validEntry);
+        guardedForward.action.payload.expectedDeviceIds = ['d-existing'];
+        guardedForward.action.payload.expectedFrozen = false;
+        expect(handleAddDevice.validateSessionEntry?.(guardedForward)).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        expect(handleAddDevice.execute(redoAction)).toMatchObject({ status: 'written' });
+    });
 });

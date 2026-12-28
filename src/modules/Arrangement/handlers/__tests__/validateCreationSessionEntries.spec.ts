@@ -276,8 +276,42 @@ describe('isMoveClipsSessionEntry', () => {
                 type: 'restoreClipMoves',
                 payload,
             },
+            redoAction: {
+                type: 'restoreClipMoves',
+                payload: {
+                    movedClips: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }],
+                    neighborShifts: [],
+                    expectedPlacements: [{ clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 }],
+                },
+            },
         };
     };
+
+    function withRedoField(
+        entry: HandlerSessionActionEntry,
+        field: string,
+        value: unknown
+    ): HandlerSessionActionEntry {
+        const next = structuredClone(entry);
+        if (next.redoAction?.type !== 'restoreClipMoves') {
+            throw new Error('Expected a restoreClipMoves redo');
+        }
+        Reflect.set(next.redoAction.payload, field, value);
+        return next;
+    }
+
+    function withInverseField(
+        entry: HandlerSessionActionEntry,
+        field: string,
+        value: unknown
+    ): HandlerSessionActionEntry {
+        const next = structuredClone(entry);
+        if (next.inverseAction?.type !== 'restoreClipMoves') {
+            throw new Error('Expected a restoreClipMoves inverse');
+        }
+        Reflect.set(next.inverseAction.payload, field, value);
+        return next;
+    }
 
     it('accepts valid expectedPlacements and rejects invalid placement entries', () => {
         expect(isMoveClipsSessionEntry(validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]))).toBe(
@@ -316,6 +350,17 @@ describe('isMoveClipsSessionEntry', () => {
                     expectedPlacements: placements,
                 },
             },
+            redoAction: {
+                type: 'restoreClipMoves',
+                payload: {
+                    movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 6 }],
+                    neighborShifts: [{ clipId: 'c9', origStartBeat: 10, origEndBeat: 14 }],
+                    expectedPlacements: [
+                        { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                        { clipId: 'c9', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+            },
         });
         expect(
             isMoveClipsSessionEntry(
@@ -343,6 +388,125 @@ describe('isMoveClipsSessionEntry', () => {
                     { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
                     { clipId: 'c9', trackId: 't1', startBeat: 10, endBeat: 14 },
                     { clipId: 'c-extra', trackId: 't1', startBeat: 14, endBeat: 18 },
+                ])
+            )
+        ).toBe(false);
+    });
+
+    it('rejects a missing redo or a redo of the wrong action type', () => {
+        const valid = validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]);
+        expect(isMoveClipsSessionEntry(valid)).toBe(true);
+
+        const missingRedo = structuredClone(valid);
+        missingRedo.redoAction = undefined;
+        expect(isMoveClipsSessionEntry(missingRedo)).toBe(false);
+
+        const wrongType = structuredClone(valid);
+        wrongType.redoAction = {
+            type: 'moveClips',
+            payload: { moves: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }], ripple: false },
+        };
+        expect(isMoveClipsSessionEntry(wrongType)).toBe(false);
+    });
+
+    it('rejects a redo whose expected placements or targets disagree with the inverse', () => {
+        const valid = validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]);
+        expect(isMoveClipsSessionEntry(valid)).toBe(true);
+
+        expect(isMoveClipsSessionEntry(withRedoField(valid, 'expectedPlacements', undefined))).toBe(false);
+        expect(isMoveClipsSessionEntry(withRedoField(valid, 'expectedPlacements', []))).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(valid, 'expectedPlacements', [
+                    { clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(valid, 'movedClips', [{ clipId: 'c1', trackId: 't1', startBeat: 0 }])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(valid, 'movedClips', [{ clipId: 'c-other', trackId: 't2', startBeat: 6 }])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(valid, 'neighborShifts', [{ clipId: 'c1', origStartBeat: 0, origEndBeat: 4 }])
+            )
+        ).toBe(false);
+    });
+
+    it('rejects duplicate or overlapping targets in both replay payloads', () => {
+        const validNeighbor: HandlerSessionActionEntry = {
+            action: {
+                type: 'moveClips',
+                payload: { moves: [{ clipId: 'c1', trackId: 't1', startBeat: 6 }], ripple: true },
+            },
+            inverseAction: {
+                type: 'restoreClipMoves',
+                payload: {
+                    movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                    neighborShifts: [{ clipId: 'c9', origStartBeat: 4, origEndBeat: 8 }],
+                    expectedPlacements: [
+                        { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                        { clipId: 'c9', trackId: 't1', startBeat: 10, endBeat: 14 },
+                    ],
+                },
+            },
+            redoAction: {
+                type: 'restoreClipMoves',
+                payload: {
+                    movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 6 }],
+                    neighborShifts: [{ clipId: 'c9', origStartBeat: 10, origEndBeat: 14 }],
+                    expectedPlacements: [
+                        { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                        { clipId: 'c9', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+            },
+        };
+        expect(isMoveClipsSessionEntry(validNeighbor)).toBe(true);
+
+        expect(
+            isMoveClipsSessionEntry(
+                withInverseField(validNeighbor, 'movedClips', [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0 },
+                    { clipId: 'c1', trackId: 't1', startBeat: 0 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withInverseField(validNeighbor, 'neighborShifts', [
+                    { clipId: 'c9', origStartBeat: 4, origEndBeat: 8 },
+                    { clipId: 'c9', origStartBeat: 4, origEndBeat: 8 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withInverseField(validNeighbor, 'neighborShifts', [
+                    { clipId: 'c1', origStartBeat: 0, origEndBeat: 4 },
+                    { clipId: 'c9', origStartBeat: 4, origEndBeat: 8 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(validNeighbor, 'movedClips', [
+                    { clipId: 'c1', trackId: 't1', startBeat: 6 },
+                    { clipId: 'c1', trackId: 't1', startBeat: 6 },
+                ])
+            )
+        ).toBe(false);
+        expect(
+            isMoveClipsSessionEntry(
+                withRedoField(validNeighbor, 'neighborShifts', [
+                    { clipId: 'c9', origStartBeat: 10, origEndBeat: 14 },
+                    { clipId: 'c9', origStartBeat: 10, origEndBeat: 14 },
                 ])
             )
         ).toBe(false);

@@ -8,6 +8,7 @@ import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerSessionActionEntry, type HandlerValidationContext } from '#/utils/handlerContract';
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { resolveAddedDeviceInternalParameters } from '../../models/AddedDeviceParameterValues';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
@@ -29,6 +30,8 @@ import {
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
+
+import { chainWithDeviceIdInsertedAtForwardPosition, isDeviceIdList } from './deviceSessionChainGuard';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
 type DeviceIndexResolution = { status: 'resolved'; deviceIndex?: number } | { status: 'conflict' };
@@ -211,13 +214,14 @@ function isAddDeviceInverseConsistent(
     }
     const deviceId = inverseAction.payload.deviceId;
     return (
+        typeof deviceId === 'string' &&
         deviceId.length > 0 &&
         (action.payload.deviceId === undefined || action.payload.deviceId === deviceId) &&
         inverseAction.payload.expectedTrackId === action.payload.trackId &&
-        Array.isArray(inverseAction.payload.expectedDeviceIds) &&
-        inverseAction.payload.expectedDeviceIds.includes(deviceId) &&
-        (inverseAction.payload.expectedFrozen === undefined ||
-            typeof inverseAction.payload.expectedFrozen === 'boolean')
+        typeof inverseAction.payload.expectedFrozen === 'boolean' &&
+        (action.payload.expectedFrozen === undefined ||
+            action.payload.expectedFrozen === inverseAction.payload.expectedFrozen) &&
+        isDeviceIdList(inverseAction.payload.expectedDeviceIds)
     );
 }
 
@@ -230,15 +234,35 @@ function isAddDeviceRedoConsistent(
         return false;
     }
     const redo = redoAction.payload;
-    return (
-        redo.trackId === action.payload.trackId &&
-        redo.deviceType === action.payload.deviceType &&
-        redo.deviceId === inverseAction.payload.deviceId &&
-        redo.afterDeviceId === action.payload.afterDeviceId &&
-        Array.isArray(redo.expectedDeviceIds) &&
-        redo.expectedDeviceIds.length === (inverseAction.payload.expectedDeviceIds?.length ?? 0) - 1 &&
-        inverseAction.payload.expectedFrozen === redo.expectedFrozen
+    const redoDeviceIds = redo.expectedDeviceIds;
+    const inverseDeviceIds = inverseAction.payload.expectedDeviceIds;
+    if (
+        redo.trackId !== action.payload.trackId ||
+        redo.deviceType !== action.payload.deviceType ||
+        redo.deviceId !== inverseAction.payload.deviceId ||
+        redo.afterDeviceId !== action.payload.afterDeviceId ||
+        typeof redo.expectedFrozen !== 'boolean' ||
+        inverseAction.payload.expectedFrozen !== redo.expectedFrozen ||
+        (action.payload.expectedFrozen !== undefined && action.payload.expectedFrozen !== redo.expectedFrozen) ||
+        !isDeviceIdList(redoDeviceIds) ||
+        !isDeviceIdList(inverseDeviceIds)
+    ) {
+        return false;
+    }
+    if (
+        redoDeviceIds.includes(inverseAction.payload.deviceId) ||
+        (action.payload.expectedDeviceIds !== undefined &&
+            (!isDeviceIdList(action.payload.expectedDeviceIds) ||
+                !valuesEqual(action.payload.expectedDeviceIds, redoDeviceIds)))
+    ) {
+        return false;
+    }
+    const expectedInverseDeviceIds = chainWithDeviceIdInsertedAtForwardPosition(
+        redoDeviceIds,
+        action.payload.afterDeviceId,
+        inverseAction.payload.deviceId
     );
+    return valuesEqual(inverseDeviceIds, expectedInverseDeviceIds);
 }
 
 function isAddDeviceSessionEntry({ action, inverseAction, redoAction }: HandlerSessionActionEntry): boolean {

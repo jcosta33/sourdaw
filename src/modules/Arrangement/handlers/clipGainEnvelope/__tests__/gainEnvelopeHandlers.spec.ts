@@ -741,4 +741,134 @@ describe('handleSetClipGainEnvelope', () => {
         };
         expect(handleAddGainEnvelopePoint.validateSessionEntry?.(wrongAddExpectedEnvelope)).toBe(false);
     });
+
+    it('rejects tampered addPoint expectations and redo envelopes while accepting and replaying the recorded pair', async () => {
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        const action = {
+            type: 'addGainEnvelopePoint' as const,
+            payload: { clipId: 'clip-vox', beatOffset: 2, gainDb: -3, pointId: 'gep-1' },
+        };
+        await handleAddGainEnvelopePoint.execute(action);
+        const desc = handleAddGainEnvelopePoint.describe(action);
+        const inverseAction = desc.inverseAction;
+        const redoAction = desc.redoAction;
+        if (inverseAction?.type !== 'removeGainEnvelopePoint' || redoAction?.type !== 'setClipGainEnvelope') {
+            throw new Error('Expected a non-empty addGainEnvelopePoint replay pair');
+        }
+        const validEntry = {
+            action,
+            inverseAction,
+            redoAction,
+        };
+        expect(handleAddGainEnvelopePoint.validateSessionEntry?.(validEntry)).toBe(true);
+
+        const expectedPoint = validEntry.inverseAction.payload.expectedPoint;
+        if (expectedPoint === undefined) {
+            throw new Error('Expected the recorded added point');
+        }
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                inverseAction: {
+                    ...validEntry.inverseAction,
+                    payload: {
+                        ...validEntry.inverseAction.payload,
+                        expectedPoint: { ...expectedPoint, gainDb: expectedPoint.gainDb + 1 },
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                inverseAction: {
+                    ...validEntry.inverseAction,
+                    payload: {
+                        ...validEntry.inverseAction.payload,
+                        expectedPoint: { ...expectedPoint, beatOffset: expectedPoint.beatOffset + 1 },
+                    },
+                },
+            })
+        ).toBe(false);
+
+        const redo = validEntry.redoAction;
+        const expectedEnvelope = redo.payload.expectedEnvelope;
+        const envelope = redo.payload.envelope;
+        if (expectedEnvelope === undefined || expectedEnvelope === null || envelope === null) {
+            throw new Error('Expected guarded redo envelopes');
+        }
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                redoAction: {
+                    ...redo,
+                    payload: {
+                        ...redo.payload,
+                        expectedEnvelope: {
+                            ...expectedEnvelope,
+                            points: expectedEnvelope.points.map((point, index) =>
+                                index === 0 ? { ...point, gainDb: point.gainDb - 1 } : point
+                            ),
+                        },
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                redoAction: {
+                    ...redo,
+                    payload: {
+                        ...redo.payload,
+                        envelope: {
+                            ...envelope,
+                            points: envelope.points.map((point) =>
+                                point.id === 'gep-1' ? { ...point, gainDb: point.gainDb + 1 } : point
+                            ),
+                        },
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                redoAction: {
+                    ...redo,
+                    payload: {
+                        ...redo.payload,
+                        expectedEnvelope: {
+                            ...expectedEnvelope,
+                            points: [...expectedEnvelope.points, { id: 'gep-1', beatOffset: 1, gainDb: 0 }],
+                        },
+                    },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleAddGainEnvelopePoint.validateSessionEntry?.({
+                ...validEntry,
+                redoAction: {
+                    ...redo,
+                    payload: {
+                        ...redo.payload,
+                        expectedEnvelope: { ...expectedEnvelope, points: [] },
+                    },
+                },
+            })
+        ).toBe(false);
+
+        mockedGetEnvelope.mockReturnValue(priorEnvelope);
+        expect(handleSetClipGainEnvelope.execute(redo)).toBeUndefined();
+        expect(setEnvelope).toHaveBeenCalledWith('clip-vox', {
+            clipId: 'clip-vox',
+            enabled: true,
+            points: [
+                { id: 'p1', beatOffset: 0, gainDb: 0 },
+                { id: 'gep-1', beatOffset: 2, gainDb: -3 },
+                { id: 'p2', beatOffset: 4, gainDb: -9 },
+            ],
+        });
+    });
 });

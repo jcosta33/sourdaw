@@ -1,11 +1,27 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
-import { valuesEqual } from '#/utils/structuralEquality';
+import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 type SetClipGainEnvelopeAction = Extract<AppAction, { type: 'setClipGainEnvelope' }>;
 type AddGainEnvelopePointAction = Extract<AppAction, { type: 'addGainEnvelopePoint' }>;
+type ClipGainEnvelopeSnapshot = NonNullable<SetClipGainEnvelopeAction['payload']['envelope']>;
+type ClipGainEnvelopePointSnapshot = ClipGainEnvelopeSnapshot['points'][number];
 
 function isEnvelopeForClip(clipId: string, envelope: { readonly clipId: string } | null | undefined): boolean {
     return envelope === null || envelope === undefined || envelope.clipId === clipId;
+}
+
+function isFiniteNumber(value: unknown): value is number {
+    return typeof value === 'number' && Number.isFinite(value);
+}
+
+function isGainEnvelopePointSnapshot(value: unknown): value is ClipGainEnvelopePointSnapshot {
+    return (
+        isRecord(value) &&
+        typeof value.id === 'string' &&
+        value.id.length > 0 &&
+        isFiniteNumber(value.beatOffset) &&
+        isFiniteNumber(value.gainDb)
+    );
 }
 
 function isGuardedSetClipGainEnvelopeReplayPair(
@@ -125,6 +141,14 @@ export function isToggleClipGainEnvelopeSessionEntry({
     return isExistingToggleReplayPair(clipId, inverseAction, redoAction);
 }
 
+function addedPointForAction(action: AddGainEnvelopePointAction, pointId: string): ClipGainEnvelopePointSnapshot {
+    return {
+        id: pointId,
+        beatOffset: Math.max(0, action.payload.beatOffset),
+        gainDb: Math.max(-60, Math.min(12, action.payload.gainDb)),
+    };
+}
+
 function isValidAddPointInverse(
     action: AddGainEnvelopePointAction,
     inverseAction: HandlerSessionActionEntry['inverseAction']
@@ -133,12 +157,53 @@ function isValidAddPointInverse(
         return false;
     }
     const pointId = inverseAction.payload.pointId;
-    return (
-        inverseAction.payload.clipId === action.payload.clipId &&
-        pointId.length > 0 &&
-        (action.payload.pointId === undefined || action.payload.pointId === pointId) &&
-        inverseAction.payload.expectedPoint?.id === pointId
-    );
+    if (
+        typeof pointId !== 'string' ||
+        pointId.length === 0 ||
+        inverseAction.payload.clipId !== action.payload.clipId ||
+        (action.payload.pointId !== undefined && action.payload.pointId !== pointId) ||
+        !Number.isFinite(action.payload.beatOffset) ||
+        !Number.isFinite(action.payload.gainDb)
+    ) {
+        return false;
+    }
+    return valuesEqual(inverseAction.payload.expectedPoint, addedPointForAction(action, pointId));
+}
+
+function insertAddedPoint(
+    points: readonly ClipGainEnvelopePointSnapshot[],
+    addedPoint: ClipGainEnvelopePointSnapshot,
+    rawBeatOffset: number
+): readonly ClipGainEnvelopePointSnapshot[] {
+    const index = points.findIndex((point) => point.beatOffset > rawBeatOffset);
+    if (index === -1) {
+        return [...points, addedPoint];
+    }
+    return [...points.slice(0, index), addedPoint, ...points.slice(index)];
+}
+
+/** The post-add envelope the handler's redo writes, derived by its insertion law. */
+function derivePostAddEnvelope(
+    expectedEnvelope: unknown,
+    addedPoint: ClipGainEnvelopePointSnapshot,
+    rawBeatOffset: number
+): Record<string, unknown> | null {
+    if (!isRecord(expectedEnvelope)) {
+        return null;
+    }
+    const points = expectedEnvelope.points;
+    if (
+        typeof expectedEnvelope.clipId !== 'string' ||
+        typeof expectedEnvelope.enabled !== 'boolean' ||
+        !Array.isArray(points) ||
+        !points.every(isGainEnvelopePointSnapshot)
+    ) {
+        return null;
+    }
+    if (points.length === 0 || points.some((point) => point.id === addedPoint.id)) {
+        return null;
+    }
+    return { ...expectedEnvelope, points: insertAddedPoint(points, addedPoint, rawBeatOffset) };
 }
 
 function isNonEmptyAddPointReplayPair(
@@ -151,15 +216,23 @@ function isNonEmptyAddPointReplayPair(
     }
     const pointId = inverseAction.payload.pointId;
     const redo = redoAction.payload;
-    return (
-        redo.clipId === action.payload.clipId &&
-        redo.expectedEnvelope !== undefined &&
-        redo.expectedEnvelope !== null &&
-        redo.envelope !== null &&
-        isEnvelopeForClip(action.payload.clipId, redo.expectedEnvelope) &&
-        isEnvelopeForClip(action.payload.clipId, redo.envelope) &&
-        redo.envelope.points.some((point) => point.id === pointId)
-    );
+    if (
+        redo.clipId !== action.payload.clipId ||
+        redo.expectedEnvelope === undefined ||
+        redo.expectedEnvelope === null ||
+        redo.envelope === null ||
+        redo.envelope === undefined ||
+        !isEnvelopeForClip(action.payload.clipId, redo.expectedEnvelope) ||
+        !isEnvelopeForClip(action.payload.clipId, redo.envelope)
+    ) {
+        return false;
+    }
+    const addedPoint = addedPointForAction(action, pointId);
+    const derivedEnvelope = derivePostAddEnvelope(redo.expectedEnvelope, addedPoint, action.payload.beatOffset);
+    if (derivedEnvelope === null) {
+        return false;
+    }
+    return valuesEqual(redo.envelope, derivedEnvelope);
 }
 
 export function isAddGainEnvelopePointSessionEntry({

@@ -1,5 +1,6 @@
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type DeviceOwnerIncarnation, type HandlerValidationContext } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { tracksDevicePatchOwner } from '../../models/DevicePatchOwnerTrackingByDeviceType';
 import { captureDeviceHistoryCommitValidation } from '../../useCases/device/captureDeviceHistoryCommitValidation';
@@ -9,6 +10,7 @@ import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { recordDiscardedDevicePluginStates } from '../track/discardedPluginStateCarry';
 
+import { chainWithoutDeviceIdOnce, isDeviceIdList } from './deviceSessionChainGuard';
 import { findPlannedDeviceOwner } from './findPlannedDeviceOwner';
 
 type RemoveDeviceAction = Extract<AppAction, { type: 'removeDevice' }>;
@@ -199,21 +201,46 @@ function describeRemoveDeviceRedoAction(
     return { type: 'removeDevice', payload };
 }
 
-function isValidRemoveRedoAction(redoAction: AppAction | undefined, deviceId: string, trackId: string): boolean {
+function isValidRemoveRedoAction(
+    redoAction: AppAction | undefined,
+    action: RemoveDeviceAction,
+    inverseAction: RestoreDeviceAction
+): boolean {
     if (redoAction === undefined || redoAction.type !== 'removeDevice') {
         return false;
     }
-    if (redoAction.payload.expectedFrozen !== undefined && typeof redoAction.payload.expectedFrozen !== 'boolean') {
+    const redo = redoAction.payload;
+    const inverse = inverseAction.payload;
+    const redoDeviceIds = redo.expectedDeviceIds;
+    if (
+        redo.deviceId !== action.payload.deviceId ||
+        redo.expectedTrackId !== inverse.trackId ||
+        (action.payload.expectedTrackId !== undefined && action.payload.expectedTrackId !== inverse.trackId) ||
+        typeof redo.expectedFrozen !== 'boolean' ||
+        redo.expectedFrozen !== inverse.expectedFrozen ||
+        (action.payload.expectedFrozen !== undefined && action.payload.expectedFrozen !== redo.expectedFrozen) ||
+        !isDeviceIdList(redoDeviceIds)
+    ) {
         return false;
     }
+    if (
+        action.payload.expectedDeviceIds !== undefined &&
+        (!isDeviceIdList(action.payload.expectedDeviceIds) ||
+            !valuesEqual(action.payload.expectedDeviceIds, redoDeviceIds))
+    ) {
+        return false;
+    }
+    const expectedInverseDeviceIds = chainWithoutDeviceIdOnce(redoDeviceIds, action.payload.deviceId);
     return (
-        redoAction.payload.deviceId === deviceId &&
-        redoAction.payload.expectedTrackId === trackId &&
-        Array.isArray(redoAction.payload.expectedDeviceIds)
+        expectedInverseDeviceIds !== null &&
+        valuesEqual(inverse.expectedDeviceIds, expectedInverseDeviceIds)
     );
 }
 
-function isValidRestoreInverseAction(inverseAction: AppAction | null | undefined, action: RemoveDeviceAction): boolean {
+function isValidRestoreInverseAction(
+    inverseAction: AppAction | null | undefined,
+    action: RemoveDeviceAction
+): inverseAction is RestoreDeviceAction {
     if (inverseAction?.type !== 'restoreDevice') {
         return false;
     }
@@ -221,8 +248,8 @@ function isValidRestoreInverseAction(inverseAction: AppAction | null | undefined
     return (
         payload.deviceSnapshot.id === action.payload.deviceId &&
         tracksDevicePatchOwner(payload.deviceSnapshot.type) &&
-        payload.expectedDeviceIds !== undefined &&
-        (payload.expectedFrozen === undefined || typeof payload.expectedFrozen === 'boolean') &&
+        isDeviceIdList(payload.expectedDeviceIds) &&
+        typeof payload.expectedFrozen === 'boolean' &&
         payload.removedOwner !== undefined &&
         payload.removedOwner.trackObjectId.length > 0 &&
         payload.removedOwner.deviceObjectId.length > 0 &&
@@ -235,8 +262,7 @@ export const handleRemoveDevice = createHandler<'removeDevice'>({
     validateSessionEntry: ({ action, inverseAction, redoAction }) =>
         action.type === 'removeDevice' &&
         isValidRestoreInverseAction(inverseAction, action) &&
-        inverseAction?.type === 'restoreDevice' &&
-        isValidRemoveRedoAction(redoAction, action.payload.deviceId, inverseAction.payload.trackId),
+        isValidRemoveRedoAction(redoAction, action, inverseAction),
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined && action.payload.expectedDeviceIds !== undefined,
     validate: (action, context) => {
