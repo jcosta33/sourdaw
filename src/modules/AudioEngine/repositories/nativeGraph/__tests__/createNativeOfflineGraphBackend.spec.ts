@@ -999,6 +999,7 @@ describe('createNativeOfflineGraphBackend', () => {
 
             expect(transport.renders).toHaveLength(1);
             expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]!.renderId).not.toBe(transport.renders[0]!.renderId);
             expect(transport.pulls).toHaveLength(2);
             expect([...left]).toEqual([0, 1, 2, 3, 4, 5]);
             expect([...right]).toEqual([10, 11, 12, 13, 14, 15]);
@@ -1080,6 +1081,31 @@ describe('createNativeOfflineGraphBackend', () => {
             );
 
             expect(transport.cancels).toEqual([transport.begins[0]!.renderId]);
+        });
+
+        it('does not begin the sectioned retry when the export was already cancelled', async () => {
+            const abort = new AbortController();
+            const transport = streamingTransport({
+                reply: () => interleavedBytes(3, () => 0),
+                oneShot: () => {
+                    abort.abort();
+                    return Promise.reject(
+                        new Error('offline-render-head-past-ceiling: frame count 6 plus a 512-frame head')
+                    );
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(6);
+            const right = new Float32Array(6);
+
+            await expect(
+                backend.renderInto({ frameCount: 6, left, right }, 6, { abortSignal: abort.signal })
+            ).rejects.toThrow('offline-render-head-past-ceiling');
+
+            expect(transport.renders).toHaveLength(1);
+            expect(transport.begins).toEqual([]);
+            expect(transport.cancels).toEqual([transport.renders[0]!.renderId]);
         });
 
         it('keeps pulling through sections that lie wholly inside the compensation head', async () => {

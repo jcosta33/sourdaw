@@ -349,8 +349,8 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
 
         return material.run(async () => {
             const context = material.context();
-            const renderId = crypto.randomUUID();
-            const stopRender = cancelOnAbort({ transport, renderId, abortSignal: options.abortSignal });
+            let renderId = crypto.randomUUID();
+            let stopRender = cancelOnAbort({ transport, renderId, abortSignal: options.abortSignal });
             let scratchLeft = new Float32Array(0);
             let scratchRight = new Float32Array(0);
             let deliveredFrames = 0;
@@ -434,8 +434,7 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
             };
 
             /**
-             * Release a section sectioned session that may still hold its
-             * worker. A cancellation that already ended the render — the
+             * Release a sectioned session that may still hold its worker. A cancellation that already ended the render — the
              * abort listener's or the native side's own — is not repeated:
              * the worker is gone or on its way out, and the caller's one
              * cancel was the one it asked for.
@@ -482,6 +481,21 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                         // The short reply refused its compensation head alone;
                         // the same programme streams through the sectioned
                         // session, whose head is consumed in bounded pieces.
+                        // The retry is a new native render under a new id: the
+                        // old render finished, and an abort must cancel the
+                        // session that is actually running, not the finished
+                        // one-shot. An export already aborted does not begin
+                        // the retry at all.
+                        if (options.abortSignal?.aborted === true) {
+                            throw error;
+                        }
+                        stopRender.release();
+                        renderId = crypto.randomUUID();
+                        stopRender = cancelOnAbort({
+                            transport,
+                            renderId,
+                            abortSignal: options.abortSignal,
+                        });
                         deliveredFrames = 0;
                         scratchLeft = new Float32Array(0);
                         scratchRight = new Float32Array(0);
