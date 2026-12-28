@@ -10,6 +10,7 @@ import {
     type PendingAppActionConfirmation,
     updatePendingActionConfirmationStatus,
 } from '../../stores/pendingActionConfirmationStore';
+import { isJsonValue } from '../../validators/matchesJsonSchema';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget, type AgentWorkBudgetEstimate } from '../agentWorkBudget';
@@ -18,8 +19,6 @@ import { getPlannedActionAffectedIdsWithOwners } from '../getPlannedActionAffect
 import { getProjectContext } from '../getProjectContext';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
-
-import { isJsonValue } from '../../validators/matchesJsonSchema';
 
 import { agentRunExecutionSettlement } from './agentRunExecutionSettlement';
 import { confirmationTerminalSettlement } from './confirmationTerminalSettlement';
@@ -284,7 +283,15 @@ function canonicalSerializedJson(value: unknown): string | undefined {
             return nested;
         }
         return Object.fromEntries(
-            Object.entries(nested).toSorted(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+            Object.entries(nested).toSorted(([left], [right]) => {
+                if (left < right) {
+                    return -1;
+                }
+                if (left > right) {
+                    return 1;
+                }
+                return 0;
+            })
         );
     });
 }

@@ -55,10 +55,12 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
         ...actual,
         executeUserAppAction: vi.fn(),
         parseVersionedCommandBatchEnvelope: mocks.parseBatch,
-        isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && mocks.allowYeastBypass
-                ? false
-                : actual.isProviderWithheldAppActionType(type),
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && mocks.allowYeastBypass) {
+                return false;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
     };
 });
 vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
