@@ -1,4 +1,4 @@
-# ADR 0016: LLM track creation and organization
+# Architecture ADR 0016: LLM track creation and organization
 
 **Status:** Accepted
 
