@@ -529,7 +529,6 @@ describe('portableProjectRoundTrip integration', () => {
         cacheAudioBuffer({
             bufferId: 'buf-legacy-frozen',
             buffer: makeAudioBuffer(legacySamples),
-            freezeProjectId: createdAt,
         });
         await executeAppAction({
             type: 'addTrack',

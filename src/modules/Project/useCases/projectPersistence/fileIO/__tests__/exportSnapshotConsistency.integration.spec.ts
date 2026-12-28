@@ -747,7 +747,7 @@ describe('project export snapshot consistency integration', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successWithChangesMessage('project-a.sourdaw'), 'info');
     });
 
-    it('captures only the snapshot original hashes when references change during original media capture', async () => {
+    it('captures only the snapshot original hashes when references change during audio packing', async () => {
         await executeAppAction({
             type: 'addClip',
             payload: {
@@ -763,10 +763,10 @@ describe('project export snapshot consistency integration', () => {
         });
         flushAutomergeStorageWrites();
         const laterOriginalHash = hashBytesSha256(new TextEncoder().encode('later original source bytes'));
-        const originals = pauseAt('originals');
+        const audio = pauseAt('audio');
 
         const exporting = exportToDesktopPath();
-        await originals.reached();
+        await audio.reached();
         await executeAppAction({
             type: 'addClip',
             payload: {
@@ -781,7 +781,7 @@ describe('project export snapshot consistency integration', () => {
             },
         });
         flushAutomergeStorageWrites();
-        originals.release();
+        audio.release();
         await expect(exporting).resolves.toBe('written');
 
         expect(originalMediaRuntime.captureProjectOriginalMedia).toHaveBeenCalledTimes(1);
