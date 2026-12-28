@@ -290,7 +290,23 @@ function resolveRefinement(
             },
         });
     }
+    const removals: unknown = proposedBatch?.arguments.removePendingCreations;
+    if (
+        removals !== undefined &&
+        (refinement.status !== 'refines' || !Array.isArray(removals) || !removals.every((id) => typeof id === 'string'))
+    ) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: 'Provider action rejected: removePendingCreations requires a valid pending refinement.',
+        });
+    }
     const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
+    if (Array.isArray(removals)) {
+        const ids: unknown[] = removals;
+        refinementFields.removePendingCreations = ids.filter((id): id is string => typeof id === 'string');
+    }
     const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
         planningOutcome,
         proposedBatch

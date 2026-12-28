@@ -45,6 +45,7 @@ import { type MeasurementUnitProgress } from '../measureProjectUnit';
 import { planPromptActions } from '../planPromptActions';
 import { unionProposalProtectionFacts } from '../proposalShape/proposalGroundingBasis';
 import { readChatThreadContext } from '../readChatThreadContext';
+import { readPendingCreation, readPendingCreationRows } from '../readPendingCreationRows';
 import { readUnplannedChordMentionNotice } from '../readUnplannedChordMentionNotice';
 import { recordAgentProviderUsage } from '../recordAgentProviderUsage';
 import { settledProjectContentMatches } from '../settledProjectContentMatches';
@@ -404,8 +405,16 @@ type RefinementAdmission =
  * left behind by a project switch while the planner ran, it is refused and the run ends with that
  * reason instead of leaving a second applicable card for the same change.
  */
-function admitRefinement(request: PromptChatRequestInput, refines: string | undefined): RefinementAdmission {
+function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResult): RefinementAdmission {
+    const { refines, removePendingCreations, actions } = result;
     if (refines === undefined) {
+        if (removePendingCreations !== undefined) {
+            return {
+                status: 'refused',
+                reason: 'Removing a pending creation requires a refinement.',
+                category: 'conflict',
+            };
+        }
         return { status: 'none' };
     }
     if (!proposesForApproval(request)) {
@@ -418,6 +427,36 @@ function admitRefinement(request: PromptChatRequestInput, refines: string | unde
     const refined = refinedProposalSupersession.admit(refines);
     if (refined.status === 'refused') {
         return { status: 'refused', reason: refined.reason, category: 'conflict' };
+    }
+    const rows = readPendingCreationRows(refined.confirmation.approvalSnapshot);
+    const removed = new Set(removePendingCreations ?? []);
+    if (
+        removed.size !== (removePendingCreations?.length ?? 0) ||
+        [...removed].some((id) => !rows.some((row) => row.commandId === id))
+    ) {
+        return {
+            status: 'refused',
+            reason: 'The selected pending creation cannot be removed from this proposal.',
+            category: 'conflict',
+        };
+    }
+    const remaining = actions.flatMap((action) => {
+        const creation = readPendingCreation(action.type, action.payload);
+        return creation === null ? [] : [JSON.stringify(creation)];
+    });
+    for (const row of rows) {
+        if (removed.has(row.commandId)) {
+            continue;
+        }
+        const index = remaining.indexOf(JSON.stringify(row.creation));
+        if (index === -1) {
+            return {
+                status: 'refused',
+                reason: `The pending creation "${row.creation.name}" is missing from the replacement.`,
+                category: 'conflict',
+            };
+        }
+        remaining.splice(index, 1);
     }
     return refined;
 }
@@ -688,7 +727,7 @@ async function dispatchPromptPlan(input: {
         await refuseScheduledPlanInMode(request, admission, result.batchSchedule.total, result.actions);
         return undefined;
     }
-    const refinement = result.actions.length > 0 ? admitRefinement(request, result.refines) : null;
+    const refinement = result.actions.length > 0 ? admitRefinement(request, result) : null;
     if (refinement?.status === 'refused') {
         await refusePlannedRequest(request, admission, refinement.reason, refinement.category, result.actions);
         return undefined;

@@ -1,7 +1,7 @@
 import { MAX_LLM_ACTIONS_PER_BATCH } from '../models/LlmActionLimits';
 import { type RetainedCompilation } from '../models/RetainedCompilation';
 import { SEMANTIC_COMMAND_LIST_MAX_ITEMS } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { normalizeAgentPlanProposal } from '../transformers/normalizeAgentPlanProposal';
 import { type ToolCallResult } from '../transformers/toolCallParser';
 import { readToolPerceptualConstraintReading } from '../validators/readToolPerceptualConstraintReading';
@@ -25,6 +25,8 @@ const COMMAND_BATCH_PROPOSAL_KEYS: ReadonlySet<string> = new Set([
     'plan',
     'compiledCallIds',
     'refines',
+    'removePendingCreations',
+    'requiresConfirmation',
     'constraints',
 ]);
 
@@ -92,6 +94,21 @@ function validRefinement(refines: unknown): boolean {
     );
 }
 
+function validPendingCreationRemovals(value: unknown): boolean {
+    if (value === undefined || value === null) {
+        return true;
+    }
+    return (
+        Array.isArray(value) &&
+        value.length > 0 &&
+        value.length <= MAX_LLM_ACTIONS_PER_BATCH &&
+        value.every(
+            (id) => typeof id === 'string' && id.length > 0 && id.length <= PENDING_CREATION_COMMAND_ID_MAX_LENGTH
+        ) &&
+        new Set(value).size === value.length
+    );
+}
+
 function readProposalCommands(
     args: ToolCallResult['arguments']
 ): { commands: unknown[]; kind: 'primitive' | 'list' } | null {
@@ -121,6 +138,10 @@ export function validateCommandBatchProposal(
     if (
         Object.keys(call.arguments).some((key) => !COMMAND_BATCH_PROPOSAL_KEYS.has(key)) ||
         !validRefinement(call.arguments.refines) ||
+        !validPendingCreationRemovals(call.arguments.removePendingCreations) ||
+        (call.arguments.requiresConfirmation !== undefined &&
+            call.arguments.requiresConfirmation !== null &&
+            call.arguments.requiresConfirmation !== true) ||
         readToolPerceptualConstraintReading(call.arguments.constraints) === null
     ) {
         return STRICT_CATALOG_REFUSAL;

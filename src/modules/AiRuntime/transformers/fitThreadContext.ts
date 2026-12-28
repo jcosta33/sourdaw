@@ -162,7 +162,14 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
         if (tryAdd(withCommand(command)) || command.arguments === undefined) {
             return;
         }
-        tryAdd(withCommand({ name: command.name, label: command.label, argumentsOmitted: true }));
+        tryAdd(
+            withCommand({
+                name: command.name,
+                label: command.label,
+                commandId: command.commandId,
+                argumentsOmitted: true,
+            })
+        );
     };
     const tryAddCancelled = (): void => {
         if (thread.lastCancelled && tryAdd({ ...fitted, cancelled: true })) {

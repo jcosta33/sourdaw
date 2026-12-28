@@ -56,7 +56,7 @@ import {
     RECIPE_EXPANSION_MAX_VALUES,
 } from '../models/RecipeExpansionLimits';
 import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
 import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
@@ -433,6 +433,21 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                     maxLength: PROPOSAL_REFINES_MAX_LENGTH,
                     description:
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
+                },
+                removePendingCreations: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: MAX_LLM_ACTIONS_PER_BATCH,
+                    uniqueItems: true,
+                    items: { type: 'string', minLength: 1, maxLength: PENDING_CREATION_COMMAND_ID_MAX_LENGTH },
+                    description:
+                        'With refines only, list pending commandId values the musician explicitly asks to remove. Keep every other pending creation in the replacement.',
+                },
+                requiresConfirmation: {
+                    type: 'boolean',
+                    enum: [true],
+                    description:
+                        'For a single addMarker or addSection only, set true when the musician explicitly asks to review it before applying.',
                 },
                 constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
                 plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,
