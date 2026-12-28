@@ -51,9 +51,8 @@ type RenderAgentMeasurementWindowsResult =
  * Targets are resolved and every refusal is decided before anything renders.
  * The live revision is compared before and after each render; a mismatch, an
  * abort, or a failed render yields no render from the whole scope. Nothing is
- * retained here: the caller retains the renders once it has reported on them
- * (`retainAgentMeasurementRenders`), so a measurement that stops first leaves
- * the artifact store exactly as it found it.
+ * retained here or by the caller: nothing plays a project measurement, so the
+ * artifact store stays exactly as it was.
  */
 export async function renderAgentMeasurementWindows(
     input: RenderAgentMeasurementWindowsInput

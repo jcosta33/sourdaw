@@ -12,7 +12,6 @@ import { FADER_MAX_GAIN, formatGainDb } from '#/utils/audioLevelLaw';
 
 import { DevicePanelGallery } from './ControlGalleryDevicePanel';
 import { GallerySection } from './ControlGallerySection';
-import { DesignTokenGallery } from './ControlGalleryTokens';
 import { DawCompactCheckbox } from './DawCompactCheckbox';
 import { DawDisplaySurface } from './DawDisplaySurface';
 import { DawKeySlot } from './DawKeySlot';
@@ -22,6 +21,7 @@ import { DawPluginLed } from './DawPluginLed';
 import { DawPluginToggle } from './DawPluginToggle';
 import { DawSwatchRow } from './DawSwatchRow';
 import { DawTransportCluster } from './DawTransportCluster';
+import { DesignTokenGallery } from './DesignTokenGallery';
 import { DevicePresetSlot } from './DevicePresetSlot';
 import { Fader } from './Fader';
 import { LatchButton } from './LatchButton';
@@ -64,7 +64,7 @@ const KNOB_SIZES = ['sm', 'md', 'lg', 'xl', 'panel-xs', 'panel-sm', 'panel', 'pa
 const DEVICE_KNOB_TONES = ['gluten', 'fermenter', 'toaster'] as const;
 const PRESET_NAMES = ['Drum Bus', 'Vocal Glue', 'A preset with a name far too long for the slot'] as const;
 const BUTTON_VARIANTS = ['default', 'primary', 'ghost', 'destructive', 'ghost-danger', 'link'] as const;
-const BUTTON_SIZES = ['xs', 'sm', 'default', 'panel-sm', 'panel'] as const;
+const BUTTON_SIZES = ['xs', 'sm', 'bar', 'default', 'panel-sm', 'panel'] as const;
 const SLOT_CHOICES = ['Left', 'Centre', 'Right'] as const;
 const SWATCHES = [
     { value: 'var(--color-text-primary)', label: 'Text colour' },
@@ -308,6 +308,14 @@ function ButtonGallery(): ReactElement {
                         <Plus />
                     </Button>
                 ))}
+            </div>
+            <div role="group" aria-label="Bar keys" className="flex items-center gap-2">
+                <Button size="bar" aria-pressed={false}>
+                    bar off
+                </Button>
+                <Button size="bar" aria-pressed>
+                    bar on
+                </Button>
             </div>
             <p className="text-[11px] text-text-secondary">
                 A downloaded model stays in storage until you{' '}

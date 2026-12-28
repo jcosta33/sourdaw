@@ -100,6 +100,33 @@ describe('parseSampleManifest legato transitions', () => {
         ).toThrow(TypeError);
     });
 
+    it('keeps an authored microphone position on a transition and leaves an untagged one shared', () => {
+        const parsed = parseSampleManifest({
+            ...createValidManifest(),
+            micPositions: ['close', 'room'],
+            legatoTransitions: [
+                {
+                    file: 'slur/room-up-2-mf.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                    micId: 1,
+                },
+                {
+                    file: 'slur/shared-up-2-mf.wav',
+                    interval: 2,
+                    transitionType: 'slurred',
+                    dynamic: 'mf',
+                    crossfadeOutMs: 80,
+                },
+            ],
+        });
+
+        expect(parsed.legatoTransitions[0]?.micId).toBe(1);
+        expect(parsed.legatoTransitions[1]).not.toHaveProperty('micId');
+    });
+
     it.each([
         ['a zero interval, which is not a transition', { interval: 0 }],
         ['an interval no i8 lookup key could hold', { interval: 128 }],
@@ -111,6 +138,10 @@ describe('parseSampleManifest legato transitions', () => {
         ['a dynamic outside the six recorded layers', { dynamic: 'mff' }],
         ['an absolute sample path', { file: '/etc/passwd' }],
         ['a negative crossfade time', { crossfadeOutMs: -1 }],
+        ['a microphone position the manifest does not declare', { micId: 1 }],
+        ['a fractional microphone position', { micId: 0.5 }],
+        ['a negative microphone position', { micId: -1 }],
+        ['a null microphone position', { micId: null }],
         // The engine renders 1e6 and 1e9 identically, so a typo here is
         // invisible in the audio rather than obviously wrong.
         ['a crossfade time no legato gesture could take', { crossfadeOutMs: 1_000_000 }],

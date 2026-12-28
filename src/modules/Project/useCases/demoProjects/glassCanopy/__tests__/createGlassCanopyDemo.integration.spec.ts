@@ -21,9 +21,34 @@ import { arrangementStore } from '../../../../stores/arrangementStore';
 import { projectStore } from '../../../../stores/projectStore';
 
 import {
+    GLASS_CANOPY_EXPECTED_LEVAIN_CONTROLLERS,
+    GLASS_CANOPY_EXPECTED_LEVAIN_KEY_RANGES,
+    GLASS_CANOPY_EXPECTED_LEVAIN_SECTIONS,
+    GLASS_CANOPY_EXPECTED_THEME_BEND_AT_START,
+    GLASS_CANOPY_EXPECTED_THEME_BEND_NOTE_STARTS,
+    GLASS_CANOPY_EXPECTED_THEME_NOTE_PREFIX,
+    GLASS_CANOPY_EXPECTED_THEME_PITCH_BENDS,
+} from './glassCanopyExpectedExpression';
+import { GLASS_CANOPY_EXPECTED_SEND_MATRIX } from './glassCanopyExpectedRouting';
+import {
+    GLASS_CANOPY_EXPECTED_DEVICE_TYPES,
+    GLASS_CANOPY_EXPECTED_DRUM_PITCHES,
+    GLASS_CANOPY_EXPECTED_GLASS_BELLS_CHORUS,
+    GLASS_CANOPY_EXPECTED_SYNTH_PARAMETERS,
+} from './glassCanopyExpectedScoring';
+import {
     GLASS_CANOPY_EXPECTED_AUTOMATION,
     GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
 } from './glassCanopyExpectedState';
+import {
+    GLASS_CANOPY_EXPECTED_CHORD_CYCLE,
+    GLASS_CANOPY_EXPECTED_GROOVE_ASSIGNMENT,
+    GLASS_CANOPY_EXPECTED_MARKERS,
+    GLASS_CANOPY_EXPECTED_OUTPUT_BUS_BY_TRACK,
+    GLASS_CANOPY_EXPECTED_SECTIONS,
+    GLASS_CANOPY_EXPECTED_TRACK_NAMES,
+    GLASS_CANOPY_EXPECTED_VCA_NAMES,
+} from './glassCanopyExpectedStructure';
 import { loadGlassCanopyDemo } from './loadGlassCanopyDemo';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
@@ -56,23 +81,6 @@ function expectFourFourMeter(): void {
     ]);
 }
 
-const expectedLevainControllers = [
-    [11, 36, 0],
-    [1, 28, 0],
-    [11, 58, 32],
-    [1, 52, 32],
-    [11, 84, 96],
-    [1, 72, 96],
-    [11, 108, 160],
-    [1, 94, 160],
-    [11, 96, 224],
-    [1, 82, 224],
-    [11, 48, 272],
-    [1, 38, 272],
-    [11, 28, 332],
-    [1, 20, 332],
-];
-
 describe('createGlassCanopyDemo', () => {
     beforeAll(async () => {
         await loadGlassCanopyDemo();
@@ -86,97 +94,13 @@ describe('createGlassCanopyDemo', () => {
 
         const tracks = trackStore.value?.tracks ?? [];
         const trackByName = new Map(tracks.map((track) => [track.name, track]));
-        expect(tracks.map((track) => track.name)).toEqual([
-            'Master',
-            'Canopy Hall',
-            'Cathedral Air',
-            'Dotted Echo',
-            'Strings Bus',
-            'Winds Bus',
-            'Brass Bus',
-            'Colors Bus',
-            'Percussion Bus',
-            'Levain Strings',
-            'Violins I — Theme',
-            'Violins II — Ribbon Harmony',
-            'Violins I — High Canopy',
-            'Violins II — Inner Motion',
-            'Violas — Warm Sustains',
-            'Violas — Forest Pulse',
-            'Celli — Lyric Line',
-            'Celli — Pulsing Roots',
-            'Basses — Deep Foundation',
-            'Basses — Soft Steps',
-            'Woodwinds',
-            'Flute — Morning Calls',
-            'Oboe — Pastoral Answer',
-            'Clarinet — Woven Line',
-            'Bassoon — Woodland Bass',
-            'Brass',
-            'Horns — Open Sky',
-            'Trumpets — Sunlit Theme',
-            'Trombones — Warm Swell',
-            'Tuba — Deep Root',
-            'Keys & Colors',
-            'Grand Boule — Piano',
-            'Concert Harp',
-            'Celesta — Dew',
-            'Choir — Distant Canopy',
-            'Glass Bells',
-            'Pullman Organ — Halo',
-            'Orchestral Percussion',
-            'Timpani',
-            'Concert Bass Drum',
-            'Concert Snare',
-            'Suspended Cymbals',
-            'Glockenspiel & Triangle',
-            'Atmosphere',
-            'Forest Air',
-            'Strings VCA',
-            'Winds VCA',
-            'Brass VCA',
-            'Colors VCA',
-            'Percussion VCA',
-            'Atmosphere VCA',
-        ]);
+        expect(tracks.map((track) => track.name)).toEqual(GLASS_CANOPY_EXPECTED_TRACK_NAMES);
 
         const playableTracks = tracks.filter((track) => track.kind === 'midi');
         expect(playableTracks).toHaveLength(30);
-        const expectedOutputBusByTrack: Record<string, string> = {
-            'Violins I — Theme': 'Strings Bus',
-            'Violins II — Ribbon Harmony': 'Strings Bus',
-            'Violins I — High Canopy': 'Strings Bus',
-            'Violins II — Inner Motion': 'Strings Bus',
-            'Violas — Warm Sustains': 'Strings Bus',
-            'Violas — Forest Pulse': 'Strings Bus',
-            'Celli — Lyric Line': 'Strings Bus',
-            'Celli — Pulsing Roots': 'Strings Bus',
-            'Basses — Deep Foundation': 'Strings Bus',
-            'Basses — Soft Steps': 'Strings Bus',
-            'Flute — Morning Calls': 'Winds Bus',
-            'Oboe — Pastoral Answer': 'Winds Bus',
-            'Clarinet — Woven Line': 'Winds Bus',
-            'Bassoon — Woodland Bass': 'Winds Bus',
-            'Horns — Open Sky': 'Brass Bus',
-            'Trumpets — Sunlit Theme': 'Brass Bus',
-            'Trombones — Warm Swell': 'Brass Bus',
-            'Tuba — Deep Root': 'Brass Bus',
-            'Grand Boule — Piano': 'Colors Bus',
-            'Concert Harp': 'Colors Bus',
-            'Celesta — Dew': 'Colors Bus',
-            'Choir — Distant Canopy': 'Colors Bus',
-            'Glass Bells': 'Colors Bus',
-            'Pullman Organ — Halo': 'Colors Bus',
-            Timpani: 'Percussion Bus',
-            'Concert Bass Drum': 'Percussion Bus',
-            'Concert Snare': 'Percussion Bus',
-            'Suspended Cymbals': 'Percussion Bus',
-            'Glockenspiel & Triangle': 'Percussion Bus',
-            'Forest Air': 'Master',
-        };
         for (const track of playableTracks) {
             expect(track.muted, `${track.name}: playable track is unmuted`).toBe(false);
-            const expectedOutputBusName = expectedOutputBusByTrack[track.name];
+            const expectedOutputBusName = GLASS_CANOPY_EXPECTED_OUTPUT_BUS_BY_TRACK[track.name];
             assert.isDefined(expectedOutputBusName, `${track.name}: expected output bus`);
             const expectedOutputBus = trackByName.get(expectedOutputBusName);
             assert.isDefined(expectedOutputBus, expectedOutputBusName);
@@ -198,14 +122,7 @@ describe('createGlassCanopyDemo', () => {
         }
 
         const vcaTracks = tracks.filter((track) => track.kind === 'vca');
-        expect(vcaTracks.map((track) => track.name)).toEqual([
-            'Strings VCA',
-            'Winds VCA',
-            'Brass VCA',
-            'Colors VCA',
-            'Percussion VCA',
-            'Atmosphere VCA',
-        ]);
+        expect(vcaTracks.map((track) => track.name)).toEqual(GLASS_CANOPY_EXPECTED_VCA_NAMES);
         const vcaIds = new Set(vcaTracks.map((track) => track.id));
         const vcaMembership = tracks
             .filter((track) => track.vcaGroupId !== null && vcaIds.has(track.vcaGroupId))
@@ -215,23 +132,11 @@ describe('createGlassCanopyDemo', () => {
 
         expect(
             markerStore.value?.sections.map((section) => [section.name, section.startBeat, section.endBeat])
-        ).toEqual([
-            ['First Light', 0, 32],
-            ['Woven Branches', 32, 96],
-            ['Open Sky', 96, 160],
-            ['Sunlit Canopy', 160, 272],
-            ['Afterglow', 272, 336],
-        ]);
-        expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual([
-            ['Full Orchestra', 224],
-            ['Final Theme', 320],
-        ]);
-        const expectedChordCycle = [
-            [2, 'maj7'],
-            [11, 'min7'],
-            [7, 'maj7'],
-            [9, 'major'],
-        ] as const;
+        ).toEqual(GLASS_CANOPY_EXPECTED_SECTIONS);
+        expect(markerStore.value?.markers.map((marker) => [marker.name, marker.beat])).toEqual(
+            GLASS_CANOPY_EXPECTED_MARKERS
+        );
+        const expectedChordCycle = GLASS_CANOPY_EXPECTED_CHORD_CYCLE;
         const expectedChords = Array.from({ length: 84 }, (_, index) => {
             const [root, quality] = expectedChordCycle[index % expectedChordCycle.length]!;
             return [index * 4, root, quality, 4];
@@ -239,12 +144,7 @@ describe('createGlassCanopyDemo', () => {
         expect(
             chordTrackStore.value?.events.map((event) => [event.beat, event.root, event.quality, event.duration])
         ).toEqual(expectedChords);
-        expect(grooveTemplateStore.value?.assignments).toContainEqual({
-            consumerType: 'sequencer',
-            consumerId: 'project',
-            templateId: 'glass-canopy-breath',
-            amount: 0.16,
-        });
+        expect(grooveTemplateStore.value?.assignments).toContainEqual(GLASS_CANOPY_EXPECTED_GROOVE_ASSIGNMENT);
 
         const arrangementState = arrangementStore.value;
         const arrangement = arrangementState?.arrangements.find(
@@ -261,128 +161,7 @@ describe('createGlassCanopyDemo', () => {
         const tracks = trackStore.value?.tracks ?? [];
         const trackByName = new Map(tracks.map((track) => [track.name, track]));
 
-        const expectedLevainSections = [
-            [
-                'Violins I — Theme',
-                'violin-1',
-                {
-                    masterGain: 0.58,
-                    humanize: 0.34,
-                    vibratoDepth: 0.2,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Violins II — Ribbon Harmony',
-                'violin-2',
-                {
-                    masterGain: 0.52,
-                    humanize: 0.4,
-                    vibratoDepth: 0.16,
-                    legatoEnabled: 0,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Violins I — High Canopy',
-                'violin-1',
-                {
-                    masterGain: 0.42,
-                    humanize: 0.46,
-                    vibratoDepth: 0.24,
-                    legatoEnabled: 0,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Violins II — Inner Motion',
-                'violin-2',
-                {
-                    masterGain: 0.45,
-                    humanize: 0.3,
-                    vibratoDepth: 0.12,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Violas — Warm Sustains',
-                'viola',
-                {
-                    masterGain: 0.54,
-                    humanize: 0.38,
-                    vibratoDepth: 0.18,
-                    legatoEnabled: 0,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Violas — Forest Pulse',
-                'viola',
-                {
-                    masterGain: 0.44,
-                    humanize: 0.28,
-                    vibratoDepth: 0.1,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Celli — Lyric Line',
-                'cello',
-                {
-                    masterGain: 0.56,
-                    humanize: 0.36,
-                    vibratoDepth: 0.2,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Celli — Pulsing Roots',
-                'cello',
-                {
-                    masterGain: 0.46,
-                    humanize: 0.3,
-                    vibratoDepth: 0.1,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Basses — Deep Foundation',
-                'double-bass',
-                {
-                    masterGain: 0.58,
-                    humanize: 0.24,
-                    vibratoDepth: 0.08,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-            [
-                'Basses — Soft Steps',
-                'double-bass',
-                {
-                    masterGain: 0.42,
-                    humanize: 0.22,
-                    vibratoDepth: 0.06,
-                    legatoEnabled: 1,
-                    autoDivisi: 0,
-                    ensembleTiming: 1,
-                },
-            ],
-        ] as const;
+        const expectedLevainSections = GLASS_CANOPY_EXPECTED_LEVAIN_SECTIONS;
 
         for (const [trackName, instrumentId, parameterValues] of expectedLevainSections) {
             const track = trackByName.get(trackName);
@@ -402,16 +181,8 @@ describe('createGlassCanopyDemo', () => {
             expect(
                 controllers.map((event) => [event.controller, event.value, event.beat]),
                 `${trackName}: complete CC1/CC11 expression`
-            ).toEqual(expectedLevainControllers);
-            const range = (
-                {
-                    'violin-1': [55, 103],
-                    'violin-2': [55, 103],
-                    viola: [48, 93],
-                    cello: [36, 84],
-                    'double-bass': [28, 67],
-                } as const
-            )[instrumentId];
+            ).toEqual(GLASS_CANOPY_EXPECTED_LEVAIN_CONTROLLERS);
+            const range = GLASS_CANOPY_EXPECTED_LEVAIN_KEY_RANGES[instrumentId];
             assert.isDefined(range, `${trackName}: Levain key range`);
             const [minimumPitch, maximumPitch] = range;
             for (const note of absoluteNotes(track)) {
@@ -433,20 +204,9 @@ describe('createGlassCanopyDemo', () => {
         const theme = trackByName.get('Violins I — Theme');
         assert.isDefined(theme);
         const themeNotes = absoluteNotes(theme);
-        expect(themeNotes.slice(0, 12).map((note) => [note.absoluteStart, note.pitch])).toEqual([
-            [0, 74],
-            [1.5, 78],
-            [2.5, 81],
-            [4, 76],
-            [5, 74],
-            [6, 71],
-            [8, 74],
-            [9, 79],
-            [10, 83],
-            [12, 81],
-            [13, 78],
-            [14, 76],
-        ]);
+        expect(themeNotes.slice(0, 12).map((note) => [note.absoluteStart, note.pitch])).toEqual(
+            GLASS_CANOPY_EXPECTED_THEME_NOTE_PREFIX
+        );
         expect(themeNotes[0]?.duration).toBeGreaterThan(1.5);
         expect(themeNotes.some((note) => note.absoluteStart === 160)).toBe(true);
         expect(themeNotes.some((note) => note.absoluteStart === 320)).toBe(true);
@@ -456,16 +216,11 @@ describe('createGlassCanopyDemo', () => {
         assert.isDefined(themeClip);
         const themeControllers = midiStore.value?.ccByClipId[themeClip.id] ?? [];
         expect(themeControllers.map((event) => [event.controller, event.value, event.beat])).toEqual(
-            expectedLevainControllers
+            GLASS_CANOPY_EXPECTED_LEVAIN_CONTROLLERS
         );
-        expect(midiStore.value?.pitchBendByClipId[themeClip.id]?.map((event) => [event.value, event.beat])).toEqual([
-            [0, 0],
-            [350, 98.5],
-            [0, 99.5],
-            [-250, 225.5],
-            [0, 226.5],
-            [0, 332],
-        ]);
+        expect(midiStore.value?.pitchBendByClipId[themeClip.id]?.map((event) => [event.value, event.beat])).toEqual(
+            GLASS_CANOPY_EXPECTED_THEME_PITCH_BENDS
+        );
         for (const track of playableTracks) {
             for (const note of absoluteNotes(track)) {
                 expect(Object.hasOwn(note, 'pitchBend')).toBe(false);
@@ -482,7 +237,9 @@ describe('createGlassCanopyDemo', () => {
             ],
             frameAtBeat: themeFrameAtBeat,
         });
-        const themeBendNotes = themeNotes.filter((note) => [98.5, 225.5].includes(note.absoluteStart));
+        const themeBendNotes = themeNotes.filter((note) =>
+            GLASS_CANOPY_EXPECTED_THEME_BEND_NOTE_STARTS.includes(note.absoluteStart)
+        );
         expect(themeBendNotes).toHaveLength(2);
         expect(
             themeBendNotes.map(
@@ -495,51 +252,20 @@ describe('createGlassCanopyDemo', () => {
                         frameAtBeat: themeFrameAtBeat,
                     }).atStart?.pitchBend
             )
-        ).toEqual([350, -250]);
+        ).toEqual(GLASS_CANOPY_EXPECTED_THEME_BEND_AT_START);
     }, 60_000);
 
     it('scores the instruments, synth parameters and drum-kit pitches', () => {
         const tracks = trackStore.value?.tracks ?? [];
         const trackByName = new Map(tracks.map((track) => [track.name, track]));
 
-        const expectedDeviceTypes = {
-            'Flute — Morning Calls': 'builtin-synth',
-            'Oboe — Pastoral Answer': 'builtin-synth',
-            'Clarinet — Woven Line': 'builtin-synth',
-            'Bassoon — Woodland Bass': 'builtin-synth',
-            'Horns — Open Sky': 'builtin-synth',
-            'Trumpets — Sunlit Theme': 'builtin-synth',
-            'Trombones — Warm Swell': 'builtin-synth',
-            'Tuba — Deep Root': 'builtin-synth',
-            'Grand Boule — Piano': 'grand-boule',
-            'Concert Harp': 'builtin-synth',
-            'Celesta — Dew': 'fermenter',
-            'Choir — Distant Canopy': 'builtin-synth',
-            'Glass Bells': 'fermenter',
-            'Pullman Organ — Halo': 'fermenter',
-            Timpani: 'builtin-synth',
-            'Concert Bass Drum': 'builtin-drum-kit',
-            'Concert Snare': 'builtin-drum-kit',
-            'Suspended Cymbals': 'builtin-synth',
-            'Glockenspiel & Triangle': 'builtin-synth',
-            'Forest Air': 'fermenter',
-        } as const;
-        for (const [trackName, deviceType] of Object.entries(expectedDeviceTypes)) {
+        for (const [trackName, deviceType] of Object.entries(GLASS_CANOPY_EXPECTED_DEVICE_TYPES)) {
             expect(trackByName.get(trackName)?.devices[0]?.type, trackName).toBe(deviceType);
         }
 
         const glassDevices = trackByName.get('Glass Bells')?.devices;
         expect(glassDevices).toHaveLength(2);
-        expect(glassDevices?.[1]).toMatchObject({
-            type: 'builtin-chorus',
-            name: 'Glass Width',
-            parameterValues: {
-                'chorus-rate': 0.16,
-                'chorus-depth': 7,
-                'chorus-feedback': 0.18,
-                'chorus-mix': 0.28,
-            },
-        });
+        expect(glassDevices?.[1]).toMatchObject(GLASS_CANOPY_EXPECTED_GLASS_BELLS_CHORUS);
 
         for (const [trackName, parameterValues] of Object.entries(GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS)) {
             const track = trackByName.get(trackName);
@@ -547,64 +273,14 @@ describe('createGlassCanopyDemo', () => {
             expect(track.devices[0]?.parameterValues, trackName).toEqual(parameterValues);
         }
 
-        const expectedSynthParameters = {
-            'Flute — Morning Calls': {
-                waveform: 0,
-                attack: 0.08,
-                release: 0.45,
-                filterCutoff: 5200,
-                vibratoRate: 4.8,
-                vibratoDepth: 8,
-                gain: 0.3,
-            },
-            'Oboe — Pastoral Answer': { waveform: 1, attack: 0.06, release: 0.4, filterCutoff: 3200, gain: 0.26 },
-            'Clarinet — Woven Line': { waveform: 1, attack: 0.05, release: 0.35, filterCutoff: 2700, gain: 0.24 },
-            'Bassoon — Woodland Bass': { waveform: 2, attack: 0.09, release: 0.5, filterCutoff: 1500, gain: 0.25 },
-            'Horns — Open Sky': { waveform: 2, attack: 0.12, release: 0.65, filterCutoff: 2800, gain: 0.26 },
-            'Trumpets — Sunlit Theme': { waveform: 2, attack: 0.04, release: 0.4, filterCutoff: 3600, gain: 0.22 },
-            'Trombones — Warm Swell': { waveform: 2, attack: 0.1, release: 0.6, filterCutoff: 2300, gain: 0.24 },
-            'Tuba — Deep Root': { waveform: 1, attack: 0.08, release: 0.6, filterCutoff: 950, gain: 0.28 },
-            'Concert Harp': {
-                waveform: 0,
-                attack: 0.004,
-                decay: 0.8,
-                sustain: 0.12,
-                release: 1.2,
-                filterCutoff: 6500,
-                gain: 0.22,
-            },
-            'Choir — Distant Canopy': {
-                waveform: 1,
-                attack: 0.4,
-                release: 1.4,
-                filterCutoff: 2200,
-                detune: 8,
-                osc2Waveform: 0,
-                osc2Mix: 0.28,
-                osc2Detune: -8,
-                gain: 0.24,
-            },
-            Timpani: { waveform: 1, attack: 0.005, release: 1.2, filterCutoff: 1500, gain: 0.38 },
-            'Suspended Cymbals': {
-                waveform: 2,
-                attack: 0.01,
-                decay: 1.4,
-                sustain: 0.08,
-                release: 1.8,
-                filterCutoff: 8000,
-                filterResonance: 2,
-                noiseLevel: 0.7,
-                gain: 0.2,
-            },
-            'Glockenspiel & Triangle': { waveform: 0, attack: 0.002, release: 1.5, filterCutoff: 8000, gain: 0.2 },
-        } as const;
+        const expectedSynthParameters = GLASS_CANOPY_EXPECTED_SYNTH_PARAMETERS;
         for (const [trackName, parameterValues] of Object.entries(expectedSynthParameters)) {
             const track = trackByName.get(trackName);
             assert.isDefined(track, trackName);
             expect(track.devices[0]?.parameterValues, trackName).toMatchObject(parameterValues);
         }
 
-        const expectedDrumPitches = { 'Concert Bass Drum': 36, 'Concert Snare': 38 } as const;
+        const expectedDrumPitches = GLASS_CANOPY_EXPECTED_DRUM_PITCHES;
         for (const [trackName, expectedPitch] of Object.entries(expectedDrumPitches)) {
             const track = trackByName.get(trackName);
             assert.isDefined(track, trackName);
@@ -629,116 +305,7 @@ describe('createGlassCanopyDemo', () => {
         const tracks = trackStore.value?.tracks ?? [];
         const trackByName = new Map(tracks.map((track) => [track.name, track]));
 
-        const expectedSendMatrix: Record<string, readonly (readonly [string, number, boolean])[]> = {
-            'Violins I — Theme': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-                ['Dotted Echo', 0.18, false],
-            ],
-            'Violins II — Ribbon Harmony': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Violins I — High Canopy': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Violins II — Inner Motion': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Violas — Warm Sustains': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Violas — Forest Pulse': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Celli — Lyric Line': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Celli — Pulsing Roots': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Basses — Deep Foundation': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Basses — Soft Steps': [
-                ['Canopy Hall', 0.38, false],
-                ['Cathedral Air', 0.18, false],
-            ],
-            'Flute — Morning Calls': [
-                ['Canopy Hall', 0.32, false],
-                ['Cathedral Air', 0.16, false],
-                ['Dotted Echo', 0.2, false],
-            ],
-            'Oboe — Pastoral Answer': [
-                ['Canopy Hall', 0.32, false],
-                ['Cathedral Air', 0.16, false],
-                ['Dotted Echo', 0.16, false],
-            ],
-            'Clarinet — Woven Line': [
-                ['Canopy Hall', 0.32, false],
-                ['Cathedral Air', 0.16, false],
-            ],
-            'Bassoon — Woodland Bass': [
-                ['Canopy Hall', 0.32, false],
-                ['Cathedral Air', 0.16, false],
-            ],
-            'Horns — Open Sky': [
-                ['Canopy Hall', 0.3, false],
-                ['Cathedral Air', 0.2, false],
-            ],
-            'Trumpets — Sunlit Theme': [
-                ['Canopy Hall', 0.3, false],
-                ['Cathedral Air', 0.2, false],
-            ],
-            'Trombones — Warm Swell': [
-                ['Canopy Hall', 0.3, false],
-                ['Cathedral Air', 0.2, false],
-            ],
-            'Tuba — Deep Root': [
-                ['Canopy Hall', 0.3, false],
-                ['Cathedral Air', 0.2, false],
-            ],
-            'Grand Boule — Piano': [
-                ['Canopy Hall', 0.28, false],
-                ['Dotted Echo', 0.16, false],
-            ],
-            'Concert Harp': [
-                ['Canopy Hall', 0.28, false],
-                ['Dotted Echo', 0.16, false],
-            ],
-            'Celesta — Dew': [
-                ['Canopy Hall', 0.28, false],
-                ['Dotted Echo', 0.16, false],
-                ['Cathedral Air', 0.35, false],
-            ],
-            'Choir — Distant Canopy': [['Canopy Hall', 0.28, false]],
-            'Glass Bells': [
-                ['Canopy Hall', 0.28, false],
-                ['Dotted Echo', 0.16, false],
-                ['Cathedral Air', 0.35, false],
-            ],
-            'Pullman Organ — Halo': [
-                ['Canopy Hall', 0.28, false],
-                ['Cathedral Air', 0.35, false],
-            ],
-            Timpani: [['Canopy Hall', 0.18, false]],
-            'Concert Bass Drum': [['Canopy Hall', 0.18, false]],
-            'Concert Snare': [['Canopy Hall', 0.18, false]],
-            'Suspended Cymbals': [['Canopy Hall', 0.18, false]],
-            'Glockenspiel & Triangle': [['Canopy Hall', 0.18, false]],
-            'Forest Air': [
-                ['Canopy Hall', 0.5, false],
-                ['Cathedral Air', 0.35, false],
-                ['Dotted Echo', 0.15, false],
-            ],
-        };
+        const expectedSendMatrix = GLASS_CANOPY_EXPECTED_SEND_MATRIX;
         for (const track of tracks) {
             const expectedSends = (expectedSendMatrix[track.name] ?? []).map(([busName, level, preFader]) => {
                 const bus = trackByName.get(busName);

@@ -1,5 +1,5 @@
 import { expect, test } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_audio_status, open_tempo_popover, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -33,10 +33,12 @@ test.describe('Overlay close & dismiss', () => {
         const close = page.getByRole('button', { name: 'Close undo history' });
 
         await expect(close).toHaveCount(0);
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toBeVisible({ timeout: 5000 });
 
         // Close via the toggle (the inner Close button can be intercepted by overlays).
+        await open_audio_status(page);
         await toggle.click();
         await expect(close).toHaveCount(0);
     });
@@ -128,8 +130,8 @@ test.describe('Tempo editor controls', () => {
     });
 
     test('Tempo map toggle flips aria-expanded', async ({ page }) => {
-        const toggle = page.getByRole('button', { name: 'Toggle tempo map' });
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        const toggle = page.getByTestId('transport-tempo');
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
 
         await expect(toggle).toHaveAttribute('aria-expanded', 'false');
         await expect(dialog).toHaveCount(0);
@@ -141,6 +143,7 @@ test.describe('Tempo editor controls', () => {
     });
 
     test('Tap tempo button remains enabled across repeated taps', async ({ page }) => {
+        await open_tempo_popover(page);
         const tap = page.getByRole('button', { name: 'Tap tempo' });
         for (let i = 0; i < 4; i++) {
             await tap.click();

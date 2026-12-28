@@ -1,5 +1,22 @@
 import { makeKey } from './makeKey';
-import { activeRecording, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
+import {
+    type RecordingSession,
+    activeRecording,
+    pendingOwners,
+    pendingPoints,
+    touchActive,
+} from './recordingSessionState';
+
+function resetWholeDiscardedGesture(session: RecordingSession | undefined): void {
+    if (session === undefined) {
+        return;
+    }
+    session.lastValue = null;
+    session.recordingOwner = undefined;
+    session.touchGesture = undefined;
+    session.gestureBaseline = undefined;
+    session.gestureLaneSnapshot = undefined;
+}
 
 export function discardTouchAutomation(trackId: string, parameterId: string, recordingOwner?: symbol): void {
     const key = makeKey(trackId, parameterId);
@@ -17,10 +34,7 @@ export function discardTouchAutomation(trackId: string, parameterId: string, rec
         pendingPoints.set(key, []);
         pendingOwners.set(key, []);
         touchActive.delete(key);
-        if (session) {
-            session.lastValue = null;
-            session.recordingOwner = undefined;
-        }
+        resetWholeDiscardedGesture(session);
         return;
     }
 
@@ -45,10 +59,7 @@ export function discardTouchAutomation(trackId: string, parameterId: string, rec
         pendingPoints.set(key, []);
         pendingOwners.set(key, []);
         touchActive.delete(key);
-        if (session) {
-            session.lastValue = null;
-            session.recordingOwner = undefined;
-        }
+        resetWholeDiscardedGesture(session);
         return;
     }
 

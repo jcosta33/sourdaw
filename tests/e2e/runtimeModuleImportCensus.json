@@ -145,6 +145,18 @@
             "specifier": "/src/modules/CrdtDocument/useCases/runCrdtPersistenceOperation.ts"
         },
         {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/applyImportedProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/fileIO/buildProjectData.ts"
+        },
+        {
+            "file": "tests/e2e/crumbsProjectReplacement.spec.ts",
+            "specifier": "/src/modules/Project/useCases/projectPersistence/getProjectSnapshotKey.ts"
+        },
+        {
             "file": "tests/e2e/elasticTransientWorkerPerformance.spec.ts",
             "specifier": "/src/modules/Project/stores/projectStore.ts"
         },
@@ -353,6 +365,10 @@
             "specifier": "/src/modules/WorkspaceShell/stores/workspaceStore.ts"
         },
         {
+            "file": "tests/e2e/proofOutputGainAutomationOffline.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts"
+        },
+        {
             "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
             "specifier": "/src/modules/Arrangement/stores/takeLaneStore.ts"
         },
@@ -545,6 +561,10 @@
         {
             "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
             "specifier": "../../src/modules/Project/models/ProjectData"
+        },
+        {
+            "file": "tests/e2e/proofOutputGainAutomationOffline.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy"
         }
     ]
 }

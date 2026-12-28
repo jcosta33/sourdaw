@@ -110,7 +110,7 @@ export const PanelToggles = ({
         return (
             <CompactPanelPopover>
                 <div className="grid min-w-48 gap-1">
-                    <p className="px-1 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+                    <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
                         View
                     </p>
                     <Button
@@ -191,7 +191,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={trackListOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle track list"
                         aria-pressed={trackListOpen}
                         onClick={toggleTrackList}
@@ -206,7 +206,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={sidebarOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle browser"
                         aria-pressed={sidebarOpen}
                         onClick={toggleSidebar}
@@ -221,7 +221,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={inspectorOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle inspector"
                         aria-pressed={inspectorOpen}
                         onClick={toggleInspector}
@@ -237,7 +237,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={dualViewOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle Session + Arrangement View"
                         aria-pressed={dualViewOpen}
                         onClick={toggleDualView}
@@ -254,7 +254,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={mixerOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle bottom dock"
                         aria-pressed={mixerOpen}
                         onClick={toggleMixer}
@@ -270,7 +270,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={virtualKeyboardOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle virtual keyboard"
                         aria-pressed={virtualKeyboardOpen}
                         onClick={toggleVirtualKeyboard}
@@ -286,7 +286,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={chatPanelOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Toggle AI chat panel"
                         aria-pressed={chatPanelOpen}
                         onClick={toggleChatPanel}
@@ -301,7 +301,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant={aiState.isPanelOpen ? 'default' : 'ghost'}
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Generate"
                         aria-pressed={aiState.isPanelOpen}
                         onClick={toggleAiPanel}
@@ -318,7 +318,7 @@ export const PanelToggles = ({
                 <TooltipTrigger asChild>
                     <Button
                         variant="ghost"
-                        size="icon-sm"
+                        size="icon-xs"
                         aria-label="Open Preferences"
                         data-testid="toggle-preferences"
                         onClick={openPreferencesDialog}

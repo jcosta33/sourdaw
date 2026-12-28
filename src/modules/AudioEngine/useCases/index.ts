@@ -62,6 +62,7 @@ export { clearCachedAudioBuffers } from './clearCachedAudioBuffers';
 export { clearRuntimeCachedAudioBuffers } from './clearRuntimeCachedAudioBuffers';
 export { ensureCachedAudioBuffersDurable } from './ensureCachedAudioBuffersDurable';
 export { captureCachedAudioBuffersForExport } from './captureCachedAudioBuffersForExport';
+export { openCachedAudioBufferExport } from './openCachedAudioBufferExport';
 export { exportCachedAudioBuffers } from './exportCachedAudioBuffers';
 export { garbageCollectCachedAudioBuffersByAge } from './garbageCollectCachedAudioBuffersByAge';
 export { garbageCollectCachedAudioBuffersBySize } from './garbageCollectCachedAudioBuffersBySize';
@@ -100,11 +101,13 @@ export { startNoteExpression } from './noteExpression/startNoteExpression';
 
 export { buildDeviceChain } from './buildDeviceChain';
 export { buildLevainZoneTables } from './buildLevainZoneTables';
+export { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 export { getAgentBuiltinDeviceRuntimeManifest } from './getAgentBuiltinDeviceRuntimeManifest';
 export { resolveToasterPadBinding } from './resolveToasterPadBinding';
 
 export { decodeAudioFile } from './decodeAudioFile';
 export { decodeAudioFileBuffer } from './decodeAudioFileBuffer';
+export { decodePcm16Wav } from './decodePcm16Wav';
 export { discardDecodedAudioFile } from './discardDecodedAudioFile';
 export { discardDecodedAudioFileIfCurrent } from './discardDecodedAudioFileIfCurrent';
 
@@ -201,6 +204,7 @@ export { mirrorDeviceChainDelta } from './livePlayback/mirrorDeviceChainDelta';
 export { projectsToDifferentNativeBank } from './livePlayback/projectsToDifferentNativeBank';
 // Published because the transport has to know, before it can await anything, whether a play here is offered a session.
 export { clearParkedNativeClapAuxReturn } from './livePlayback/clearParkedNativeClapAuxReturn';
+export { captureLiveClapAuxReturnRemoval } from './livePlayback/requestLiveClapAuxReturnRemoval';
 export { nativeLiveGraphSessionOffered } from './livePlayback/nativeLiveGraphSessionOffered';
 export { nativeLiveGraphSessionSplice } from './livePlayback/nativeLiveGraphSessionSplice';
 export { recordNativeChainReleases } from './livePlayback/recordNativeChainReleases';

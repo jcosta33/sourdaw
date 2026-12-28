@@ -182,6 +182,7 @@ describe('measurePreviewUnit on cumulative prefixes', () => {
                 runId: RUN_ID,
                 readCreativeAuthority: () => undefined,
             },
+            audition: { batchContentHash: 'whole-batch-not-this-unit', pairsSharing: 1 },
         });
         if (result.status !== 'measured') {
             throw new Error(`The preview unit did not measure: ${JSON.stringify(result.failure)}`);

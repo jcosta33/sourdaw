@@ -22,10 +22,12 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         engineSampleRateOf: vi.fn((): number | null => null),
         acceptsSidechainInput: actual.acceptsSidechainInput,
@@ -178,6 +180,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         unwireSidechainRoute: vi.fn(),
         updateDeviceBypass: vi.fn(),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         updateMidiFxBypass: vi.fn(),
         updateMidiFxParam: vi.fn(),
         updateNativeLiveGraphSessionTransportMaps: vi.fn(),
@@ -258,6 +261,7 @@ vi.mock('#/modules/Arrangement/useCases', async () => {
         getEffectiveGain: vi.fn(),
         getGainAtBeat: vi.fn(),
         getHeldClips: actual.getHeldClips,
+        keptLinkedDeviceParameterValues: actual.keptLinkedDeviceParameterValues,
         getLastClipEndBeat: vi.fn(() => 0),
         getMarkerState: vi.fn(),
         getSynthParamsForTrack: vi.fn(),
@@ -301,7 +305,9 @@ vi.mock('#/modules/Automation/useCases', async () => {
         isExactAutomationLaneSnapshots: actual.isExactAutomationLaneSnapshots,
         isExactClipAutomationMoveSnapshots: actual.isExactClipAutomationMoveSnapshots,
         isRecordingAutomation: vi.fn(),
+        readActiveModulationValue: vi.fn(() => undefined),
         recordAutomationValue: vi.fn(),
+        releaseTouchAutomationForTrack: vi.fn(),
         removeAutomationLane: vi.fn(),
         removeAutomationLanesForTrack: vi.fn(),
         removeMapping: vi.fn(),

@@ -158,11 +158,9 @@ const HARNESS_PLUGIN_NAME = 'Sourdaw Harness Tone';
 const STREAM_ERROR_MARKER = '[AudioEngine] native engine streamError';
 
 /**
- * The status bar collapses its secondary readouts — "Out" among them — into a
- * Radix Popover behind `button[aria-label="More application status"]` at or
- * below `COMPACT_STATUS_BAR_MAX_WIDTH` (1199 px) in `StatusBar.tsx`, which is
- * why `packagedAppSession.ts` pins the renderer to the app's own default
- * window size before this file ever reads the footer.
+ * A narrow status bar hides latency, then the rate. Hidden elements keep their
+ * text, and `packagedAppSession.ts` pins the renderer to the app's own default
+ * window size, where both show.
  */
 const STATUS_BAR_SELECTOR = 'footer[aria-label="Application status"]';
 

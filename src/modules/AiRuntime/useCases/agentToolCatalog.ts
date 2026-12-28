@@ -56,7 +56,7 @@ import {
     RECIPE_EXPANSION_MAX_VALUES,
 } from '../models/RecipeExpansionLimits';
 import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
 import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
@@ -115,7 +115,7 @@ function getProjectQuerySchema(): ToolSchema {
     const queryTypes = getProjectProtocolContracts().query.operations.map((operation) => operation.name);
     return tool(
         PROJECT_QUERY_TOOL_NAME,
-        'Read bounded, revision-bearing project facts. For musical-content, filters must name one MIDI clip by stableId and a nonempty timeline range by startBeat and endBeat. Follow nextCursor with the same filters until null. Notes are stored-score evidence with separate projected timing and expression rows, not rendered audio. Query calls must be returned alone; use their receipts in a later planning turn.',
+        'Read bounded, revision-bearing project facts. For Yeast MIDI effects, query type object with filters kind yeast-processor and parentId set to the exact Yeast device ID; follow all pages to inspect the whole rack. Each row has its own query id: use processorId for processor commands and the parent device as deviceId, never the row id. Select exactly one device per command item and ask for clarification when the rack or processor is ambiguous. For musical-content, filters must name one MIDI clip by stableId and a nonempty timeline range by startBeat and endBeat. Follow nextCursor with the same filters until null. Notes are stored-score evidence with separate projected timing and expression rows, not rendered audio. Query calls must be returned alone; use their receipts in a later planning turn.',
         {
             type: { type: 'string', enum: queryTypes },
             filters: getSemanticProjectQueryFiltersSchema(),
@@ -433,6 +433,20 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                     maxLength: PROPOSAL_REFINES_MAX_LENGTH,
                     description:
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
+                },
+                removePendingCreations: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: MAX_LLM_ACTIONS_PER_BATCH,
+                    uniqueItems: true,
+                    items: { type: 'string', minLength: 1, maxLength: PENDING_CREATION_COMMAND_ID_MAX_LENGTH },
+                    description:
+                        'With refines only, list pending commandId values the musician explicitly asks to remove. Keep every other pending creation in the replacement.',
+                },
+                requiresConfirmation: {
+                    enum: [true],
+                    description:
+                        'For a single addMarker or addSection only, set true when the musician explicitly asks to review it before applying.',
                 },
                 constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
                 plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,

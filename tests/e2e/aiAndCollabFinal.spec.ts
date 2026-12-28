@@ -1,6 +1,6 @@
 import { probeBrowserWebGpuHardware } from './browserAiHardware';
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_from_template, launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -15,7 +15,7 @@ test.describe('Auto-scroll Toggle Deep', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
 
-        const auto_scroll = page.getByRole('button', { name: 'Auto-scroll follows playhead' });
+        const auto_scroll = page.getByRole('button', { name: 'Follow playhead' });
         await expect(auto_scroll).toHaveAttribute('aria-pressed', 'true');
 
         await auto_scroll.click();
@@ -121,7 +121,8 @@ test.describe('Undo History Panel Deep', () => {
         await add_track(page, 'MIDI');
         await page.waitForTimeout(300);
 
-        const toggle = page.getByRole('button', { name: /Toggle undo history panel/i });
+        const card = await open_audio_status(page);
+        const toggle = card.getByRole('button', { name: /Toggle undo history panel/i });
         await toggle.click();
 
         // The Close button only renders when the panel is open.

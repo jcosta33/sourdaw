@@ -26,9 +26,9 @@ function lookup<Type extends AppActionType>(action: ActionOf<Type>): AppAction {
  * through untouched, and fresh user actions never pass through this seam at
  * all — they dispatch directly — so every mint law keeps its exact
  * fresh-action behavior. `restoreClipLoop`'s `expected` snapshot is left
- * alone: the compare-and-swap guard reads only presence and enabled, and a
- * legacy expected snapshot must not conflict with a live anchor a later edit
- * minted.
+ * alone: with no captured loopOriginBeat it stays a legacy expected snapshot,
+ * and the guard skips anchor comparison so it cannot conflict with a live
+ * anchor a later edit minted.
  *
  * Keyless legacy `slipClipContent` payloads normalize the same way: a slip
  * inverse recorded before `rowLiftBeats` existed is a restoration, and the

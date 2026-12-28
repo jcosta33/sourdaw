@@ -181,19 +181,19 @@ use daw_engine::plugin_slot::{
     MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
 };
 use daw_engine::scheduler::{
-    precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
-    GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockBitcrusherBody, StockDelayBody, StockEqBody, StockFilterBody, StockGainBody,
-    TIMELINE_CHAIN_SLOT_BUDGET,
+    precedence_first, BuiltinEffectType, FermenterReading, FermenterTelemetry,
+    GrandBoulePreviewEvent, GraphCommand, GraphProgressSnapshot, GrinderModelUpdate, PluginCore,
+    ScoringReading, ScoringTelemetry, StockBitcrusherBody, StockDelayBody, StockEqBody,
+    StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
-    ClapAuxReturnRoute, ClapAuxReturnRoutes, ClipFade, ClipPassScope, ClipPlacement, ClipPlayback,
-    ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind, DeviceParam,
-    DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus, TimelineClip,
-    TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca, AUTOMATION_QUEUE_CAPACITY,
-    DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES, MAX_TIMELINE_TRACKS,
-    MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
+    ClapAuxReturnReadiness, ClapAuxReturnRoute, ClipFade, ClipPassScope, ClipPlacement,
+    ClipPlayback, ClipWindow, DetectorPort, DetectorRoute, DetectorSourceChannel, DeviceKind,
+    DeviceParam, DeviceParamTarget, InitialStripGates, RampShape, RouteTarget, TimelineBus,
+    TimelineClip, TimelineRtDiagnosticsSnapshot, TimelineTrack, TimelineVca,
+    AUTOMATION_QUEUE_CAPACITY, DEVICE_PARAM_QUEUE_CAPACITY, MAX_BUS_DEVICES, MAX_TIMELINE_BUSES,
+    MAX_TIMELINE_TRACKS, MAX_TIMELINE_VCAS, MAX_TRACK_CLIPS, MAX_TRACK_DEVICES, MAX_TRACK_SENDS,
 };
 use daw_engine::GraphBatchError;
 use daw_plugin_host::traits::Vst3LiveAudioPortId;
@@ -480,6 +480,14 @@ pub enum GraphCommandPayload {
     DisconnectClapAuxReturn {
         bus_id: Option<String>,
         engine_incarnation: Option<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    DisconnectLiveClapAuxReturn {
+        bus_id: String,
+        engine_incarnation: String,
+        connected_batch: u64,
+        #[serde(flatten)]
+        extra: serde_json::Map<String, Value>,
     },
     #[serde(rename_all = "camelCase")]
     ConnectClapDetector {
@@ -1870,6 +1878,13 @@ struct DeviceEntry {
     /// that registers the body moves it onto the ring and that is the last
     /// moment this thread holds it.
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    /// The meter and voice-count handle of the Fermenter body this device is,
+    /// and `None` for every other device.
+    ///
+    /// Carried for the same reason as [`Self::scoring_telemetry`]: the body is
+    /// moved onto the command ring at registration, so the registry keeps the
+    /// handle it can read while the audio thread writes it.
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 impl DeviceEntry {
@@ -2200,6 +2215,14 @@ fn prepare_native_grinders(
     Ok(receipts)
 }
 
+#[derive(Clone, Copy, Debug)]
+struct AdmittedClapAuxReturn {
+    route: ClapAuxReturnRoute,
+    connected_batch: u64,
+}
+
+type AdmittedClapAuxReturns = [Option<AdmittedClapAuxReturn>; 2];
+
 #[derive(Clone, Debug)]
 pub struct GraphRegistry {
     pub(crate) timeline_owner: Option<String>,
@@ -2208,7 +2231,7 @@ pub struct GraphRegistry {
     input_monitor_tracks: HashSet<usize>,
     devices: HashMap<String, DeviceEntry>,
     detector_route: Option<AdmittedDetectorRoute>,
-    clap_aux_returns: ClapAuxReturnRoutes,
+    clap_aux_returns: AdmittedClapAuxReturns,
     track_count: usize,
     bus_count: usize,
     next_node_id: usize,
@@ -2378,6 +2401,26 @@ impl GraphRegistry {
             .collect()
     }
 
+    /// What every Fermenter body this registry holds last rendered, keyed by
+    /// the device id the app knows it by.
+    ///
+    /// Keyed for every such device the registry knows, on whatever strip and
+    /// carried or not — the same law [`Self::scoring_readings`] states: the
+    /// renderer decides which readings it may trust from its own carried set,
+    /// and a map that dropped the uncarried ones would leave a missing entry
+    /// meaning either "no such device" or "not yours to read".
+    pub(crate) fn fermenter_readings(&self) -> BTreeMap<String, FermenterReading> {
+        self.devices
+            .iter()
+            .filter_map(|(device_id, entry)| {
+                entry
+                    .fermenter_telemetry
+                    .as_ref()
+                    .map(|telemetry| (device_id.clone(), telemetry.snapshot()))
+            })
+            .collect()
+    }
+
     fn allocate_node_id(&mut self) -> usize {
         let id = self.next_node_id;
         self.next_node_id += 1;
@@ -2466,6 +2509,7 @@ impl GraphRegistry {
                 .clap_aux_returns
                 .iter()
                 .flatten()
+                .map(|edge| edge.route)
                 .filter(|route| route.source_track_id == next_native)
             {
                 stack.push(StripOutput::Bus(route.bus_id));
@@ -2532,7 +2576,7 @@ impl GraphRegistry {
 
     pub(crate) fn clear_clap_aux_return_for_effect(&mut self, effect_id: usize) {
         for route in &mut self.clap_aux_returns {
-            if route.is_some_and(|route| route.source_effect_id == effect_id) {
+            if route.is_some_and(|edge| edge.route.source_effect_id == effect_id) {
                 *route = None;
             }
         }
@@ -3605,15 +3649,12 @@ fn name_ordered_keys(values: &HashMap<String, f64>) -> Vec<&str> {
 /// addressed commands, so what a key resolves to differs; the record is read
 /// and the values are checked the same way either side, and one collector is
 /// what keeps that one fact. Keys are read in name order
-/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw: gluten's
-/// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-/// (`vca.rs:159-169`), and neither is named by
-/// `BuiltinEffectType::patch_precedence`, so this route has no law to bring
-/// one ahead of the other. Name order is also the descriptor's order for
-/// that pair (`GlutenDescriptor.ts` lists `vcaCharacter` before `vcaType`),
-/// so reading keys this way makes `vca_type`'s preset win here exactly as it
-/// does on the web host, which applies a device's record in descriptor
-/// order.
+/// ([`name_ordered_keys`]) rather than the `HashMap`'s own draw, and the
+/// body's precedence law ([`BuiltinEffectType::patch_precedence`]) then leads
+/// the names it defines. Gluten's `vca_type` and `vca_character` both write
+/// the VCA's own `vca_k2` (`vca.rs:159-169`); `vca_type` leads the
+/// name-ordered remainder, so the explicit Color the patch saves after it
+/// wins here as it does on the web host.
 fn resolved_param_writes<T>(
     device: &DevicePayload,
     resolve: impl Fn(&str) -> Result<T, GraphRefusal>,
@@ -4324,15 +4365,17 @@ const CRUMBS_DEVICE_TYPE: &str = "builtin-crumbs";
 /// body is — an instrument is a `Generator`, whose output the chain sums in,
 /// and everything else an `Effect` that processes the signal in place.
 ///
-/// `scoring_telemetry` is a tuner body's reading handle, carried out to the
-/// registry entry because the core it was cloned from is moved onto the
-/// command ring in this same function. Every other device carries `None`.
+/// `scoring_telemetry` and `fermenter_telemetry` are a Tuner body's reading
+/// handle and a Fermenter body's meter handle, carried out to the registry
+/// entry because the core they were cloned from is moved onto the command ring
+/// in this same function. Every other device carries `None`.
 #[derive(Clone, Debug)]
 struct MappedDevice {
     effect_id: usize,
     origin: DeviceOrigin,
     chain_kind: DeviceKind,
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 /// What mapping a device reads from the batch around it and what it extends:
@@ -4416,6 +4459,7 @@ fn map_device(
             origin: DeviceOrigin::Hosted,
             chain_kind,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4478,6 +4522,7 @@ fn map_device(
             // (`run_device_chain`, `crates/daw-engine/src/timeline.rs:2954-2982`).
             chain_kind: DeviceKind::Generator,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4603,6 +4648,7 @@ fn map_device(
             )
         }
         BuiltinEffectType::Bacteria => {
+            const LINEAR_CROSSOVER_REVISION: &str = "linearCrossoverRevision";
             // Validated above: at most `MAX_BACTERIA_MOD_ASSIGNMENTS` rows,
             // every amount finite. Absent reads as empty, the same "nothing
             // committed yet" reading `device.parameter_values` gets from a
@@ -4616,10 +4662,20 @@ fn map_device(
                         .collect()
                 })
                 .unwrap_or_default();
+            let revision = match device.parameter_values.get(LINEAR_CROSSOVER_REVISION) {
+                Some(&2.0) => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Corrected,
+                _ => daw_dsp::bacteria::crossover::LinearCrossoverRevision::Legacy,
+            };
             resolved_param_writes(device, |key| builtin_named_parameter(key, &device.id)).map(
-                |patch| {
+                |mut patch| {
+                    patch.retain(|(name, _)| name.as_str() != Some(LINEAR_CROSSOVER_REVISION));
                     (
-                        PluginCore::bacteria_with_patch(sample_rate, &patch, &assignments),
+                        PluginCore::bacteria_with_patch_and_linear_revision(
+                            sample_rate,
+                            &patch,
+                            &assignments,
+                            revision,
+                        ),
                         Vec::new(),
                     )
                 },
@@ -4788,6 +4844,7 @@ fn map_device(
     // holds it: the registration below moves the body onto the ring, and
     // nothing control-side can reach into it afterwards.
     let scoring_telemetry = core.scoring_telemetry();
+    let fermenter_telemetry = core.fermenter_telemetry();
     ops.push(GraphCommand::AddDetachedEffect(
         effect_id,
         core,
@@ -4830,6 +4887,7 @@ fn map_device(
         origin: DeviceOrigin::Builtin(builtin),
         chain_kind: builtin_chain_kind(builtin),
         scoring_telemetry,
+        fermenter_telemetry,
     }))
 }
 
@@ -5138,6 +5196,7 @@ fn is_clap_aux_return_edit(command: &GraphCommandPayload) -> bool {
         command,
         GraphCommandPayload::ConnectClapAuxReturn { .. }
             | GraphCommandPayload::DisconnectClapAuxReturn { .. }
+            | GraphCommandPayload::DisconnectLiveClapAuxReturn { .. }
     )
 }
 
@@ -5391,7 +5450,7 @@ fn connect_clap_aux_return(
     source: &ClapAuxSourcePayload,
     registry: &GraphRegistry,
     hosted: &HostedInstances,
-) -> Result<ClapAuxReturnRoutes, GraphRefusal> {
+) -> Result<AdmittedClapAuxReturns, GraphRefusal> {
     let track = registry
         .strips
         .get(source_track_id)
@@ -5441,18 +5500,19 @@ fn connect_clap_aux_return(
     let mut routes = registry.clap_aux_returns;
     let destination = routes
         .iter()
-        .position(|route| route.is_some_and(|route| route.bus_id == candidate.bus_id))
+        .position(|route| route.is_some_and(|edge| edge.route.bus_id == candidate.bus_id))
         .or_else(|| routes.iter().position(Option::is_none))
         .ok_or(GraphRefusal::ClapAuxCapacity)?;
     for route in routes
         .iter()
         .flatten()
+        .map(|edge| edge.route)
         .filter(|route| route.bus_id != candidate.bus_id)
     {
-        if !candidate.shares_instrument_with(*route) {
+        if !candidate.shares_instrument_with(route) {
             return Err(GraphRefusal::ClapAuxCommonInstrument);
         }
-        if !candidate.has_distinct_destination_and_port(*route) {
+        if !candidate.has_distinct_destination_and_port(route) {
             return Err(GraphRefusal::ClapAuxDuplicatePort);
         }
     }
@@ -5462,8 +5522,46 @@ fn connect_clap_aux_return(
             strip_id: source_track_id.to_owned(),
         });
     }
-    routes[destination] = Some(candidate);
+    routes[destination] = Some(AdmittedClapAuxReturn {
+        route: candidate,
+        connected_batch: registry.batches_sent + 1,
+    });
     Ok(routes)
+}
+
+fn set_clap_aux_returns(
+    registry: &mut GraphRegistry,
+    ops: &mut Vec<GraphCommand>,
+    routes: AdmittedClapAuxReturns,
+) {
+    registry.clap_aux_returns = routes;
+    ops.push(GraphCommand::SetClapAuxReturns(
+        routes.map(|slot| slot.map(|edge| edge.route)),
+    ));
+}
+
+fn resolve_live_clap_return(
+    registry: &GraphRegistry,
+    bus_id: &str,
+    engine_incarnation: &str,
+    connected_batch: u64,
+) -> Result<(usize, usize), GraphRefusal> {
+    if registry.engine_incarnation().as_deref() != Some(engine_incarnation) {
+        return Err(GraphRefusal::ClapAuxUnavailable);
+    }
+    let bus = registry
+        .bus_native_id(bus_id)
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    let slot = registry
+        .clap_aux_returns
+        .iter()
+        .position(|slot| {
+            slot.is_some_and(|edge| {
+                edge.route.bus_id == bus && edge.connected_batch == connected_batch
+            })
+        })
+        .ok_or(GraphRefusal::ClapAuxUnavailable)?;
+    Ok((slot, bus))
 }
 
 fn connect_detector(
@@ -5667,6 +5765,7 @@ fn map_command(
                         strip_id: track_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -5805,6 +5904,7 @@ fn map_command(
                         strip_id: bus_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -5848,8 +5948,7 @@ fn map_command(
             }
             let routes =
                 connect_clap_aux_return(source_track_id, bus_id, source, registry, hosted)?;
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -5870,7 +5969,7 @@ fn map_command(
                         return Ok(());
                     };
                     for route in &mut routes {
-                        if route.is_some_and(|route| route.bus_id == native_id) {
+                        if route.is_some_and(|edge| edge.route.bus_id == native_id) {
                             *route = None;
                         }
                     }
@@ -5878,8 +5977,27 @@ fn map_command(
                 (None, None) if routes.iter().flatten().count() <= 1 => routes = [None; 2],
                 _ => return Err(GraphRefusal::ClapAuxDisconnectScope),
             }
-            registry.clap_aux_returns = routes;
-            ops.push(GraphCommand::SetClapAuxReturns(routes));
+            set_clap_aux_returns(registry, ops, routes);
+            Ok(())
+        }
+
+        GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        } => {
+            if hosted.law == HostedBindingLaw::Offline {
+                return Err(GraphRefusal::ClapAuxOffline);
+            }
+            if !extra.is_empty() {
+                return Err(GraphRefusal::ClapAuxDisconnectScope);
+            }
+            let (slot, _) =
+                resolve_live_clap_return(registry, bus_id, engine_incarnation, *connected_batch)?;
+            let mut routes = registry.clap_aux_returns;
+            routes[slot] = None;
+            set_clap_aux_returns(registry, ops, routes);
             Ok(())
         }
 
@@ -6179,6 +6297,7 @@ fn map_command(
                     strip_id: track_id.clone(),
                     origin: mapped.origin,
                     scoring_telemetry: mapped.scoring_telemetry,
+                    fermenter_telemetry: mapped.fermenter_telemetry,
                 },
             );
             registry
@@ -7849,6 +7968,23 @@ pub(super) async fn apply_live_batch(
         ));
     }
 
+    let rolling_aux = match batch.commands.first() {
+        Some(GraphCommandPayload::DisconnectLiveClapAuxReturn {
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+            extra,
+        }) => {
+            if !extra.is_empty() {
+                return result_json(&GraphApplyResultPayload::rejected(
+                    GraphRefusal::ClapAuxDisconnectScope.to_string(),
+                ));
+            }
+            Some((bus_id, engine_incarnation, *connected_batch))
+        }
+        _ => None,
+    };
+
     let vst3_setup = batch.commands.iter().find_map(|command| match command {
         GraphCommandPayload::ConnectVst3Detector { target, .. } => Some(target),
         _ => None,
@@ -7965,7 +8101,7 @@ pub(super) async fn apply_live_batch(
         }
     }
 
-    if preview_count == 0 {
+    if preview_count == 0 && rolling_aux.is_none() {
         if let Err(failure) = start_into_empty_slot(&state.engine, daw_engine::EngineHandle::new) {
             return match failure {
                 SlotStartFailure::Lock(cause) => Err(GraphRefusal::LockPoisoned {
@@ -8011,6 +8147,10 @@ pub(super) async fn apply_live_batch(
             return result_json(&GraphApplyResultPayload::rejected(
                 "engine-not-running: Grand Boule preview needs its live engine".into(),
             ));
+        } else if rolling_aux.is_some() {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
         }
         // `None` here falls through to the later `engine_guard` below, whose
         // "engine was released while this batch was admitted" refusal
@@ -8030,7 +8170,9 @@ pub(super) async fn apply_live_batch(
     // ahead of `working`'s clone below, so the batch fence that follows
     // inherits the count in the order the two fences take on the ring — the
     // registration first, then the batch it precedes.
-    let attached_crumbs_this_batch =
+    let attached_crumbs_this_batch = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crumbs::attach_dormant_crumbs(crumbs, &mut registry_guard, &state.engine) {
             Ok(report) => {
                 for (instance_id, reason) in report.refusals {
@@ -8044,15 +8186,20 @@ pub(super) async fn apply_live_batch(
                 eprintln!("[Crumbs] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
 
     // Read outside the engine lock, in the load path's order, and spent as both
     // the batch's reservation and the attach's limit.
-    let dormant_plugin_count = state
-        .plugins
-        .lock()
-        .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
-        .len();
+    let dormant_plugin_count = if rolling_aux.is_some() {
+        0
+    } else {
+        state
+            .plugins
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("plugins", &error))?
+            .len()
+    };
 
     // The instances a device may bind to, read here because this is the last
     // point before the batch is mapped. `attach_dormant_plugins` runs after the
@@ -8135,7 +8282,33 @@ pub(super) async fn apply_live_batch(
             ));
         }
     }
-    if has_aux_edit {
+    if let Some((bus_id, engine_incarnation, connected_batch)) = rolling_aux {
+        let position = engine.transport_position_snapshot();
+        if !position.playing || position.batches_applied != baseline_fence {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxRequiresPlaying.to_string(),
+            ));
+        }
+        let bus = match resolve_live_clap_return(
+            &registry_guard,
+            bus_id,
+            engine_incarnation,
+            connected_batch,
+        ) {
+            Ok((_, bus)) => bus,
+            Err(reason) => {
+                return result_json(&GraphApplyResultPayload::rejected(reason.to_string()))
+            }
+        };
+        if !position
+            .clap_aux_return_readiness
+            .contains(&Some((bus, ClapAuxReturnReadiness::Ready)))
+        {
+            return result_json(&GraphApplyResultPayload::rejected(
+                GraphRefusal::ClapAuxUnavailable.to_string(),
+            ));
+        }
+    } else if has_aux_edit {
         let position = engine.transport_position_snapshot();
         if position.playing || position.batches_applied != baseline_fence {
             return result_json(&GraphApplyResultPayload::rejected(
@@ -8446,14 +8619,17 @@ pub(super) async fn apply_live_batch(
     // — the same number the ledger stamped every write in it with.
     let admitted_batch = working.batches_sent;
     drop(engine_guard);
-    let attached_plugins =
+    let attached_plugins = if rolling_aux.is_some() {
+        Vec::new()
+    } else {
         match crate::commands::plugins::attach_dormant_plugins(state, dormant_plugin_count) {
             Ok(attached) => attached,
             Err(error) => {
                 eprintln!("[Plugin] dormant instances could not be attached: {error}");
                 Vec::new()
             }
-        };
+        }
+    };
     let attached_plugins: Vec<AttachedPluginPayload> = attached_plugins
         .into_iter()
         .map(|attached| AttachedPluginPayload {
@@ -11589,6 +11765,7 @@ mod tests {
                     strip_id: "t1".to_string(),
                     origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                     scoring_telemetry: None,
+                    fermenter_telemetry: None,
                 },
             );
         }
@@ -15028,6 +15205,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 
@@ -15128,6 +15306,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Fermenter),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15229,6 +15408,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::GrandBoule),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15325,6 +15505,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(builtin),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -15534,12 +15715,14 @@ mod tests {
         }
     }
 
-    /// A gluten batch routes `style`, `topology` and `amount` first, in that
-    /// order — `style` leads because the engine's style write also selects
-    /// the style's own topology, so the explicit `topology` behind it wins
-    /// (#4709) — whatever order the wire record draws — the same law
+    /// A gluten batch routes `style`, `topology`, `amount` and `vca_type`
+    /// first, in that order — `style` leads because the engine's style write
+    /// also selects the style's own topology, so the explicit `topology`
+    /// behind it wins (#4709), and `vca_type` leads the explicit
+    /// `vca_character` behind it so a Color turned after the type wins —
+    /// whatever order the wire record draws — the same law
     /// [`set_device_parameters_routes_a_fermenter_batch_through_active_layer_first`]
-    /// proves for the fermenter's own routing key, applied to gluten's three
+    /// proves for the fermenter's own routing key, applied to gluten's
     /// macros instead of one.
     #[test]
     fn set_device_parameters_routes_a_gluten_batch_macros_first() {
@@ -15553,14 +15736,18 @@ mod tests {
             "amount": 50.0,
             "style": 0.0,
             "topology": 0.0,
-            "ratio": 4.0
+            "ratio": 4.0,
+            "vca_character": 0.02,
+            "vca_type": 2.0
         });
         let expected = vec![
             gluten_write("style", 0.0),
             gluten_write("topology", 0.0),
             gluten_write("amount", 50.0),
+            gluten_write("vca_type", 2.0),
             gluten_write("ratio", 4.0),
             gluten_write("threshold", -18.0),
+            gluten_write("vca_character", 0.02),
         ];
 
         for draw in 0..DRAWS {
@@ -16020,6 +16207,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Hosted,
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -21259,6 +21447,69 @@ mod tests {
         );
     }
 
+    /// The registry keeps a meter handle for every Fermenter device it maps,
+    /// and for no other device.
+    ///
+    /// This is the seam the transport poll reads. Without an entry the panel
+    /// has nowhere to read the meter or voice count from at all, and an entry
+    /// for a body that publishes nothing would report a Fermenter on a strip
+    /// that carries none. A freshly mapped device reads silent because its
+    /// body has not rendered a block yet: what the map carries is what the
+    /// audio thread last published, never a value the mapper supplied for it.
+    #[test]
+    fn the_registry_holds_a_reading_handle_for_each_fermenter_device_and_no_other() {
+        let mut registry = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-ferm", "fermenter", json!({}))),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a fermenter device has a native body");
+
+        let readings = registry.fermenter_readings();
+        let reading = readings
+            .get("d-ferm")
+            .expect("the mapped fermenter device must hold a telemetry handle");
+        assert_eq!(reading.active_voices, 0);
+        assert_eq!(reading.peak_l, 0.0);
+        assert_eq!(reading.peak_r, 0.0);
+        assert!(reading.scope.iter().all(|sample| *sample == 0.0));
+        assert!(
+            registry.scoring_readings().is_empty(),
+            "a fermenter device published a tuner reading: {:?}",
+            registry.scoring_readings()
+        );
+
+        let mut gluten_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-glu", "gluten", json!({}))),
+            &mut gluten_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a gluten device has a native body");
+        assert!(
+            gluten_only.fermenter_readings().is_empty(),
+            "a strip carrying no fermenter published readings: {:?}",
+            gluten_only.fermenter_readings()
+        );
+
+        let mut tuner_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-tuner", "native-scoring", json!({}))),
+            &mut tuner_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoring device has a native body");
+        assert!(
+            tuner_only.fermenter_readings().is_empty(),
+            "a tuner device published fermenter readings: {:?}",
+            tuner_only.fermenter_readings()
+        );
+    }
+
     /// A contributing strip carrying one built-in device over `material`,
     /// rendered offline, built with `parameter_values` as its patch.
     ///
@@ -21423,19 +21674,15 @@ mod tests {
         );
     }
 
-    /// A gluten patch builds one compressor whatever order the record draws,
-    /// even for a pair `BuiltinEffectType::patch_precedence` names nothing
-    /// about.
+    /// A gluten patch plays the VCA Color the record saves whatever order the
+    /// record draws.
     ///
     /// `vca_character` and `vca_type` both write the VCA's own `vca_k2`
-    /// (`vca.rs:159-169`), and neither is one of `GLUTEN_MACRO_KEYS`'s three
-    /// names, so the precedence law has no say in which of the two lands
-    /// last. `resolved_param_writes` reads the record in name order
-    /// regardless, which is why every draw below renders the same samples,
-    /// and why the render matches `vca_type`'s preset rather than
-    /// `vca_character`'s own value: `vca_character` sorts before
-    /// `vca_type`, so the type preset is the one applied last, exactly as
-    /// `GlutenDescriptor.ts` orders the pair and the web host applies it.
+    /// (`vca.rs:159-169`). `vca_type` is one of `GLUTEN_MACRO_KEYS`, so the
+    /// precedence law lands it ahead of the explicit `vca_character` and the
+    /// Color turned after the type wins, as the web host's replay does;
+    /// `resolved_param_writes` reads the record in name order regardless,
+    /// which is why every draw below renders the same samples.
     #[test]
     fn a_gluten_patch_builds_one_compressor_whatever_order_the_record_draws() {
         const TOLERANCE: f32 = 1e-6;
@@ -21468,13 +21715,13 @@ mod tests {
         ));
 
         assert!(
-            (first - type_alone).abs() <= TOLERANCE,
-            "the type preset did not win over the character value: {first} vs {type_alone}"
+            (first - character_alone).abs() <= TOLERANCE,
+            "the explicit character did not win over the type preset: {first} vs {character_alone}"
         );
         assert!(
-            (first - character_alone).abs() > TOLERANCE,
-            "the character value alone settles at the same level as the type preset, so this \
-             spec cannot tell the two orders apart: {first} vs {character_alone}"
+            (first - type_alone).abs() > TOLERANCE,
+            "the type preset alone settles at the same level as the explicit character, so this \
+             spec cannot tell the two orders apart: {first} vs {type_alone}"
         );
     }
 
@@ -21949,6 +22196,31 @@ mod tests {
         );
     }
 
+    #[test]
+    fn bacteria_linear_revision_is_chosen_from_the_exact_raw_marker() {
+        let patch = |revision: Option<f64>| {
+            let mut values = json!({
+                "bandCount": 2.0,
+                "crossoverFreq1": 19726.0,
+                "crossoverMode": 1.0,
+                "globalRouting": 1.0,
+                "band0_solo": 1.0
+            });
+            if let Some(value) = revision {
+                values["linearCrossoverRevision"] = json!(value);
+            }
+            values
+        };
+        let legacy = render_bacteria_clip(patch(None));
+        let unknown = render_bacteria_clip(patch(Some(3.0)));
+        let rounds_to_two = render_bacteria_clip(patch(Some(2.00000001)));
+        let corrected = render_bacteria_clip(patch(Some(2.0)));
+        assert_eq!(legacy, unknown);
+        assert_eq!(legacy, rounds_to_two);
+        assert!(corrected.iter().any(|sample| sample.abs() > 0.01));
+        assert!(max_abs_difference(&legacy, &corrected) > 0.01);
+    }
+
     // ── Modulation-assignment table (#4685 slice 2) ─────────────────────────
 
     /// [`render_builtin_clip`] for a bacteria device that also carries a
@@ -22392,6 +22664,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Bacteria),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -22539,6 +22812,7 @@ mod tests {
                 strip_id: "t1".to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Gluten),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { useStore } from '#/infra/store/useStore';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -33,27 +33,7 @@ export type TimeSigEditTarget =
       };
 
 const defaultTimeSignatureMapState: TimeSignatureMapViewState = { changes: [] };
-const TIME_SIG_PANEL_WIDTH = 14 * 16;
-const VIEWPORT_EDGE_GAP = 12;
 const VALID_TIME_SIGNATURE_DENOMINATORS = [2, 4, 8, 16];
-
-export function computeFloatingPanelPosition(
-    triggerRect: DOMRect,
-    panelRect: DOMRect,
-    maxPanelWidth: number
-): { top: number; left: number } {
-    const panelWidth = Math.min(maxPanelWidth, window.innerWidth - VIEWPORT_EDGE_GAP * 2);
-    return {
-        top: Math.min(
-            Math.max(VIEWPORT_EDGE_GAP, triggerRect.bottom + 4),
-            Math.max(VIEWPORT_EDGE_GAP, window.innerHeight - panelRect.height - VIEWPORT_EDGE_GAP)
-        ),
-        left: Math.min(
-            Math.max(VIEWPORT_EDGE_GAP, triggerRect.left),
-            window.innerWidth - panelWidth - VIEWPORT_EDGE_GAP
-        ),
-    };
-}
 
 export const useTimeSignatureMapState = (): TimeSignatureMapViewState => {
     return useStore<TimeSignatureMapViewState>(timeSignatureMapStore, defaultTimeSignatureMapState);
@@ -118,48 +98,12 @@ function dispatchTimeSigCommit(target: TimeSigEditTarget | null, num: number, de
     void executeUserAppAction({ type: 'setTimeSignature', payload: { numerator: num, denominator: den } });
 }
 
-function useAnchoredFloatingPosition(isOpen: boolean, maxPanelWidth: number) {
-    const editorElementRef = useRef<HTMLDivElement | null>(null);
-    const panelElementRef = useRef<HTMLDivElement | null>(null);
-    const [position, setPosition] = useState({ top: 0, left: 0 });
-
-    const setEditorElement = (element: HTMLDivElement | null): void => {
-        editorElementRef.current = element;
-    };
-
-    const setPanelElement = (element: HTMLDivElement | null): void => {
-        panelElementRef.current = element;
-    };
-
-    useLayoutEffect(() => {
-        if (!isOpen) {
-            return undefined;
-        }
-        const updatePanelPosition = (): void => {
-            const triggerRect = editorElementRef.current?.getBoundingClientRect();
-            const panelRect = panelElementRef.current?.getBoundingClientRect();
-            if (!triggerRect || !panelRect) {
-                return;
-            }
-            const next = computeFloatingPanelPosition(triggerRect, panelRect, maxPanelWidth);
-            setPosition((previous) => (previous.top === next.top && previous.left === next.left ? previous : next));
-        };
-        updatePanelPosition();
-        window.addEventListener('resize', updatePanelPosition);
-        return () => window.removeEventListener('resize', updatePanelPosition);
-    }, [isOpen, maxPanelWidth]);
-
-    return { position, setEditorElement, setPanelElement };
-}
-
 export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateInput) => {
     const [editingTimeSig, setEditingTimeSig] = useState(false);
     const [timeSigEditTarget, setTimeSigEditTarget] = useState<TimeSigEditTarget | null>(null);
-    const {
-        position: timeSigPanelPosition,
-        setEditorElement: setTimeSigEditorElement,
-        setPanelElement: setTimeSigPanelElement,
-    } = useAnchoredFloatingPosition(editingTimeSig, TIME_SIG_PANEL_WIDTH);
+    // Leaving the popover and pressing its readout can both report one edit, and a
+    // cancelled edit still blurs as it closes. Only an open edit may write.
+    const openEditRef = useRef(false);
     const [numValue, setNumValue] = useState('');
     const [denValue, setDenValue] = useState('');
 
@@ -180,23 +124,27 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
         setNumValue(String(activeMeter.numerator));
         setDenValue(String(activeMeter.denominator));
         setTimeSigEditTarget(buildTimeSigEditTarget(activeMeter));
+        openEditRef.current = true;
         setEditingTimeSig(true);
     };
 
     const commitTimeSig = (): void => {
-        if (!input.hasTransportState) {
+        if (!openEditRef.current || !input.hasTransportState) {
             return;
         }
         const parsed = parseTimeSigValues(numValue, denValue);
         if (parsed === null) {
             return;
         }
+        // Closed before dispatch so the second report of the same close cannot write again.
+        openEditRef.current = false;
         dispatchTimeSigCommit(timeSigEditTarget, parsed.num, parsed.den);
         setEditingTimeSig(false);
         setTimeSigEditTarget(null);
     };
 
     const cancelTimeSigEdit = (): void => {
+        openEditRef.current = false;
         setEditingTimeSig(false);
         setTimeSigEditTarget(null);
     };
@@ -205,9 +153,6 @@ export const useTimeSignatureEditorState = (input: UseTimeSignatureEditorStateIn
         timeSignatureField: input.timeSignatureField,
         hasTransportState: input.hasTransportState,
         timeSigEditTarget,
-        setTimeSigEditorElement,
-        setTimeSigPanelElement,
-        timeSigPanelPosition,
         editingTimeSig,
         numValue,
         denValue,

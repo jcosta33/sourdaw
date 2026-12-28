@@ -253,6 +253,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/laneRemovalOwnershipStore.ts',
         'scripts/lintLedgerCrossing.ts',
         'scripts/pnpmModulesPreflight.ts',
+        'scripts/lintTargets.ts',
         ...prContractSources,
         'scripts/processSnapshot.ts',
         'scripts/pullRequestMutationLock.ts',
@@ -261,7 +262,6 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
         'scripts/recoverDeliveryLock.ts',
         'scripts/removeLane.ts',
         'scripts/resourceGuard.ts',
-        'scripts/resourceGuardAdmissionPriority.ts',
         'scripts/resourceGuardAdmissionRoot.ts',
         'scripts/resourceGuardBudgets.ts',
         'scripts/resourceGuardCgroup.ts',
@@ -359,6 +359,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'lane:publish': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/publishLane.ts',
+        'scripts/trustedLauncherBinding.ts',
         'scripts/pullRequestReadiness.ts',
         'scripts/sharedGitConfig.ts',
         'scripts/customLanePath.ts',
@@ -377,6 +378,7 @@ export const trustedDependencyGraphs: Record<TrustedGithubWriteCommand, readonly
     'lane:sync-parent': [
         'scripts/trustedGithubWriteBootstrap.ts',
         'scripts/syncParentLane.ts',
+        'scripts/trustedLauncherBinding.ts',
         'scripts/syncParentFailureAccounting.ts',
         'scripts/syncParentFailureManifest.ts',
         'scripts/publishLane.ts',

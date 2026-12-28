@@ -20,7 +20,31 @@ export type HeldSynthVoice = {
     params: ReturnType<BuiltinSynthVoicePort['getSynthParamsFromDevices']>;
     /** What this voice last read for each parameter, which it keeps where a loop wrap leaves no lane yet. */
     lastRead: Map<string, ReturnType<BuiltinSynthAutomation['readAtBeat']>>;
+    laneParams: ReadonlySet<string>;
+    lateLanes?: { params: Set<string>; eligibleLaneIds: ReadonlySet<string>; gateEndTime: number };
     advance: ReturnType<BuiltinSynthVoicePort['scheduleAutomatedNote']>['advance'];
 };
 
 export const heldSynthVoicesByTrack = new Map<string, HeldSynthVoice[]>();
+
+type MonitoredSynthVoice = {
+    trackId: string;
+    voice: HeldSynthVoice;
+    retireAutomation: ReturnType<BuiltinSynthVoicePort['scheduleAutomatedNote']>['retireAutomation'];
+};
+
+export const monitoredSynthVoices = new Set<MonitoredSynthVoice>();
+
+export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): MonitoredSynthVoice['retireAutomation'] {
+    const registration = { trackId: record.trackId, voice: record.voice, retireAutomation: record.retireAutomation };
+    monitoredSynthVoices.add(registration);
+    let retired = false;
+    return (audioTime) => {
+        if (retired) {
+            return false;
+        }
+        retired = true;
+        monitoredSynthVoices.delete(registration);
+        return registration.retireAutomation(audioTime);
+    };
+}

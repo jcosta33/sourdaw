@@ -1,6 +1,25 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearUndoHistory, executeAppAction, resetActionReplayAuthority } from '#/modules/Command/useCases';
+import {
+    captureProjectRevision,
+    createCrdtDoc,
+    registerCrdtStorageRuntime,
+    removeCrdtDoc,
+    resetCrdtProjectAuthority,
+} from '#/modules/CrdtDocument/useCases';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
+import { querySemanticProject } from '#/modules/Project/useCases';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
 import { type ToolSchema } from '../../../models/ToolDefinitions';
 import { generateAnthropicToolCalls } from '../../../repositories/cloudLlm/cloudInference/generateAnthropicToolCalls';
@@ -9,10 +28,18 @@ import {
     compileProviderAdapterInstallation,
     OPENAI_RESPONSES_ADAPTER_ID,
 } from '../../../repositories/providerAdapterRegistry';
+import {
+    configureAiWorkflowCommandPreflightFixture,
+    resetAiWorkflowCommandPreflightFixture,
+} from '../../__tests__/aiWorkflowCommandPreflightFixture';
+import { createTrack } from '../../__tests__/trackFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
+import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { getApplicationOwnedToolSchemas } from '../../getApplicationOwnedToolSchemas';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
+import { getProjectContext } from '../../getProjectContext';
+import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import {
     VIBE_BATCH_VALUE_CHOOSE_TOOL_NAME,
     VIBE_BATCH_VALUE_TOOLS,
@@ -289,6 +316,207 @@ beforeEach(() => {
 });
 
 describe('scripted provider protocol through the application-owned planning loop', () => {
+    it('reads a named rack through scripted provider transport and grounds its structured bypass', async () => {
+        configureAiWorkflowCommandPreflightFixture();
+        configureAutomergeStoragePort(null);
+        resetCrdtProjectAuthority('scripted-yeast');
+        removeCrdtDoc('root');
+        createCrdtDoc('root');
+        registerCrdtStorageRuntime();
+        clearHandlerRegistry();
+        registerSupportingServicePorts();
+        registerHandlerMap(getYeastHandlers());
+        clearUndoHistory();
+        resetActionReplayAuthority();
+        projectStore.set(structuredClone(defaultProjectStoreState));
+        try {
+            const tracks = ['a', 'b'].map((id) => {
+                const track = createTrack({ id: `track-${id}`, name: `Track ${id}`, gain: 1 });
+                track.devices = [
+                    { id: `device-${id}`, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+                ];
+                return track;
+            });
+            trackStore.set({ tracks, selectedTrackId: 'track-a', ghostClips: [] });
+            yeastStore.hydrate();
+            setActiveYeastDevice('device-a');
+            for (const deviceId of ['device-a', 'device-b']) {
+                await executeAppAction({
+                    type: 'addYeastProcessor',
+                    payload: { deviceId, processorId: 'same-id', type: 'arpeggiator', name: 'Arp' },
+                });
+            }
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: 'device-b', processorId: 'second-id', type: 'scale', name: 'Scale' },
+            });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const scopedQuery = {
+                type: 'object' as const,
+                filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                page: { limit: 1 },
+            };
+            const firstPage = querySemanticProject(scopedQuery);
+            if (!firstPage.nextCursor) {
+                throw new Error('Expected a second rack page');
+            }
+            const plan = {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: 'Bypass the named arp',
+                constraints: [],
+                scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            };
+            const scripted: ProviderCall[] = [
+                {
+                    id: 'rack-read',
+                    name: 'project.query',
+                    arguments: {
+                        type: 'object',
+                        filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                        page: { limit: 1 },
+                    },
+                },
+                {
+                    id: 'rack-read-next',
+                    name: 'project.query',
+                    arguments: {
+                        type: 'object',
+                        filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                        page: { limit: 1, cursor: firstPage.nextCursor },
+                    },
+                },
+                {
+                    id: 'command-schema',
+                    name: 'agent.catalog.discover',
+                    arguments: { category: 'command', names: ['setYeastProcessorBypass'] },
+                },
+                {
+                    id: 'rack-proposal',
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan,
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'bypass-arp',
+                                    name: 'setYeastProcessorBypass',
+                                    arguments: { processorId: 'same-id', bypassed: true },
+                                    selector: {
+                                        targetArgument: 'deviceId',
+                                        entity: 'device',
+                                        where: { type: 'yeast', trackId: 'track-b' },
+                                        quantity: { unit: 'targets', exactly: 1 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ];
+            const { requests, refusals } = installStrictResponses(
+                'openai-compatible',
+                scripted.map((call, index) => openAiResponse(call, index + 1))
+            );
+            const result = await runScriptedLoop({ transport: 'openai-compatible' });
+            expect(result.status).toBe('complete');
+            if (result.status !== 'complete') {
+                throw new Error(`Scripted loop failed: ${result.reason}`);
+            }
+            expect(refusals).toEqual([]);
+            expect(readOfferedToolNames('openai-compatible', requests[0]!)).toContain('project_query');
+            expect(readOfferedToolNames('openai-compatible', requests[1]!)).toContain('project_query');
+            expect(readOfferedToolNames('openai-compatible', requests[2]!)).toContain('agent_catalog_discover');
+            expect(readOfferedToolNames('openai-compatible', requests[3]!)).toContain('command_batch_propose');
+            expect(result.receipts).toEqual(
+                expect.arrayContaining([
+                    expect.objectContaining({
+                        callId: 'rack-read',
+                        status: 'success',
+                        data: expect.objectContaining({
+                            items: [expect.objectContaining({ parentId: 'device-b', processorId: 'same-id' })],
+                        }),
+                    }),
+                    expect.objectContaining({
+                        callId: 'rack-read-next',
+                        status: 'success',
+                        data: expect.objectContaining({
+                            items: [expect.objectContaining({ parentId: 'device-b', processorId: 'second-id' })],
+                            nextCursor: null,
+                        }),
+                    }),
+                    expect.objectContaining({ callId: 'command-schema', status: 'success' }),
+                ])
+            );
+            const rackReceipt = result.receipts.find((receipt) => receipt.callId === 'rack-read');
+            if (
+                !rackReceipt ||
+                !isRecord(rackReceipt.data) ||
+                !Array.isArray(rackReceipt.data.items) ||
+                !isRecord(rackReceipt.data.items[0])
+            ) {
+                throw new Error('Expected scoped rack receipt');
+            }
+            expect(rackReceipt.data.items[0].id).not.toBe('same-id');
+            expect(JSON.stringify(rackReceipt.data)).not.toContain('expectedBypassed');
+            expect(JSON.stringify(rackReceipt.data)).not.toContain('snapshot');
+            expect(JSON.stringify(result.receipts.find((receipt) => receipt.callId === 'command-schema'))).toContain(
+                'setYeastProcessorBypass'
+            );
+            expect(JSON.stringify(requests[3])).toContain('setYeastProcessorBypass');
+            const context = getProjectContext();
+            const revision = captureProjectRevision();
+            const compiled = compileArbitraryCommandList({ calls: result.toolCalls, context, revision });
+            if (compiled.status !== 'accepted' || !compiled.compilerEvidence) {
+                throw new Error(`Structured proposal did not compile: ${JSON.stringify(compiled)}`);
+            }
+            const grounded = groundCompiledCommandBatch({
+                prompt: 'Bypass the named arp',
+                toolCalls: compiled.compilerEvidence.commands,
+                context,
+                projectRevision: revision,
+                workflowCapabilityId: undefined,
+                compilerEvidence: compiled.compilerEvidence,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: null,
+            });
+            expect(grounded).toMatchObject({
+                status: 'grounded',
+                actions: [
+                    {
+                        type: 'setYeastProcessorBypass',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            bypassed: true,
+                            expectedBypassed: false,
+                        },
+                    },
+                ],
+            });
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+        } finally {
+            clearHandlerRegistry();
+            clearUndoHistory();
+            resetActionReplayAuthority();
+            resetAiWorkflowCommandPreflightFixture();
+            setActiveYeastDevice(null);
+            trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
+            projectStore.set(null);
+            configureAutomergeStoragePort(null);
+            removeCrdtDoc('root');
+        }
+    });
+
     // This exercises command-index discovery. Request-dependent measurement and recipe obligations
     // are intentionally outside this protocol fixture.
     it.each(['anthropic', 'openai-compatible'] as const)(
