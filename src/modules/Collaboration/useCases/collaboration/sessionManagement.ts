@@ -2,7 +2,7 @@ import { getHeads } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { cacheAudioBuffer, getAudioContext, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import { cacheAudioBuffer, decodePcm16Wav, getAudioContext, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { branchStore, MAIN_BRANCH_ID } from '#/modules/CrdtDocument/stores';
 import {
     setupProjectionBridge,
@@ -1134,7 +1134,11 @@ async function resolveAssetForClips(
             if (!isCurrentUncachedAssetClip(trackId, clipId, hash, bufferId)) {
                 continue;
             }
-            const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+            const pcm = await decodePcm16Wav(arrayBuffer, ctx, {
+                requireSampleRate: ctx.sampleRate,
+                shouldContinue: () => canSessionOwnerWrite(owner),
+            });
+            const audioBuffer = pcm ?? (await ctx.decodeAudioData(arrayBuffer));
             if (!canSessionOwnerWrite(owner)) {
                 return;
             }

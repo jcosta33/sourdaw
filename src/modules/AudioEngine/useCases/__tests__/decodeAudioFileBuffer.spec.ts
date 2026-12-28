@@ -96,6 +96,21 @@ describe('decodeAudioFileBuffer', () => {
         vi.unstubAllGlobals();
     });
 
+    it('decodes complete PCM16 at native rate and resamples only when needed', async () => {
+        const bytes = new Uint8Array(48);
+        bytes.set(makeWavHeader(44_100));
+        const view = new DataView(bytes.buffer);
+        view.setUint32(4, 40, true);
+        view.setUint32(40, 4, true);
+        view.setInt16(44, -32768, true);
+        view.setInt16(46, 20000, true);
+        const result = await decodeAudioFileBuffer(makeFile('audio.bin', bytes));
+        expect(result.sampleRate).toBe(48_000);
+        expect(result.length).toBe(2);
+        expect(mocks.decodeAudioData).not.toHaveBeenCalled();
+        expect(mocks.offlineDecodeAudioData).not.toHaveBeenCalled();
+    });
+
     it('returns the Web Audio result without writing it to the project cache', async () => {
         const webBuffer = { duration: 2, sampleRate: 48_000, length: 96_000, numberOfChannels: 2 } as AudioBuffer;
         mocks.decodeAudioData.mockResolvedValue(webBuffer);

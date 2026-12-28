@@ -9,6 +9,7 @@ import { wasmDecodedToAudioBuffer } from '../repositories/audioDecoding/wasmDeco
 
 import { AudioEngineToken } from './engineAccess/audioEngineToken';
 import { getDecodeContextForRate } from './getDecodeContextForRate';
+import { decodePcm16Wav } from './decodePcm16Wav';
 
 type DecodeAudioFileBufferOptions = {
     signal?: AbortSignal;
@@ -92,6 +93,11 @@ export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
             const targetSampleRate = ctx.sampleRate;
             const fileBytes = await file.arrayBuffer();
             assertNotAborted(options);
+
+            const pcm = await decodePcm16Wav(fileBytes, ctx, options);
+            if (pcm !== null) {
+                return resampleIfNeeded({ buffer: pcm, ctx, targetSampleRate, options });
+            }
 
             const decodeCtx = selectDecodeContext(ctx, fileBytes, targetSampleRate);
             let decoded: AudioBuffer | undefined;

@@ -1,14 +1,21 @@
 import { readFile } from 'node:fs/promises';
+import { env } from 'node:process';
 
 import { type Locator, type Page } from '@playwright/test';
+
+import { isBuiltE2eShardRun } from '../../scripts/e2eServerIdentity';
 
 import { expect, test } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
 import { installFilePickerCapture } from './exportFilePickerCapture';
 
 const EXPORT_COMPLETION_TIMEOUT_MS = 300_000;
+const HYDRATION_ENTRY = isBuiltE2eShardRun(env)
+    ? '/e2e/persisted-hydration.js'
+    : '/tests/e2e/persistedHydrationEntry.ts';
+type HydrationEntry = typeof import('./persistedHydrationEntry');
 
-type BitDepth = 24 | 32;
+type BitDepth = 16 | 24 | 32;
 type Dither = 'Repeatable' | 'Off';
 
 type ParsedWav = {
@@ -126,7 +133,8 @@ async function importToneOnNewTrack(
     expectedTrackCount: number,
     label: string,
     frequency: number,
-    amplitude: number
+    amplitude: number,
+    wav = buildToneWav(frequency, amplitude)
 ): Promise<void> {
     const modifier = process.platform === 'darwin' ? 'Meta' : 'Control';
     await page.keyboard.press(`${modifier}+k`);
@@ -145,7 +153,7 @@ async function importToneOnNewTrack(
     await fileChooser.setFiles({
         name: `${label}.wav`,
         mimeType: 'audio/wav',
-        buffer: buildToneWav(frequency, amplitude),
+        buffer: wav,
     });
 
     const timeline = page.getByLabel('Timeline editor surface');
@@ -164,7 +172,7 @@ async function openExportDialog(page: Page): Promise<Locator> {
     return dialog;
 }
 
-async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; dither: Dither }): Promise<void> {
+async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }): Promise<void> {
     await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
     await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
         'aria-checked',
@@ -172,10 +180,10 @@ async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; d
     );
     await expect(dialog.getByRole('checkbox', { name: /FLAC/i })).toHaveAttribute('aria-checked', 'false');
     await expect(dialog.getByRole('radio', { name: 'Whole project' })).toBeChecked();
-    await dialog.getByRole('button', { name: '44.1k', exact: true }).click();
+    await dialog.getByRole('button', { name: options.sampleRate === 48_000 ? '48.0k' : '44.1k', exact: true }).click();
     await dialog.getByRole('button', { name: `${options.bitDepth}-bit`, exact: true }).click();
     await dialog.getByRole('button', { name: 'As mixed', exact: true }).click();
-    if (options.bitDepth === 24) {
+    if (options.bitDepth !== 32) {
         await dialog.getByRole('button', { name: options.dither, exact: true }).click();
     }
     await dialog.getByLabel('Auto-detect').setChecked(false);
@@ -183,7 +191,7 @@ async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; d
     await expect(dialog.getByLabel('Tail seconds')).toHaveValue('0');
 }
 
-async function exportMixdown(page: Page, path: string, options: { bitDepth: BitDepth; dither: Dither }): Promise<void> {
+async function exportMixdown(page: Page, path: string, options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
         const dialog = await openExportDialog(page);
@@ -249,6 +257,92 @@ test.describe('repeatable offline mixdown PCM', () => {
             testInfo.outputPath('four-distinct-32-b.wav'),
             32
         );
+    });
+
+    test('PCM16 stereo import exports every sample exactly at unity', async ({ page }, testInfo) => {
+        test.setTimeout(600_000);
+        const frames = 96_000;
+        const dataLength = frames * 4;
+        const source = Buffer.alloc(44 + dataLength);
+        source.write('RIFF', 0);
+        source.writeUInt32LE(36 + dataLength, 4);
+        source.write('WAVEfmt ', 8);
+        source.writeUInt32LE(16, 16);
+        source.writeUInt16LE(1, 20);
+        source.writeUInt16LE(2, 22);
+        source.writeUInt32LE(48_000, 24);
+        source.writeUInt32LE(48_000 * 4, 28);
+        source.writeUInt16LE(4, 32);
+        source.writeUInt16LE(16, 34);
+        source.write('data', 36);
+        source.writeUInt32LE(dataLength, 40);
+        for (let frame = 0; frame < frames; frame += 1) {
+            source.writeInt16LE((frame % 65_536) - 32_768, 44 + frame * 4);
+            source.writeInt16LE(32_767 - (frame % 65_536), 46 + frame * 4);
+        }
+
+        await importToneOnNewTrack(page, 1, 'all-codes', 0, 0, source);
+        const imported = await page.evaluate(async (entry) => {
+            const { arrangement, audio }: HydrationEntry = await import(entry);
+            const clips = arrangement.trackStore.value?.tracks.flatMap((track) => track.clips) ?? [];
+            const id = clips[0]?.audioBufferId;
+            const buffer = id ? audio.getCachedAudioBuffer({ bufferId: id }) : undefined;
+            if (!buffer) {
+                throw new Error('Imported audio buffer is missing');
+            }
+            return {
+                channels: buffer.numberOfChannels,
+                rate: buffer.sampleRate,
+                length: buffer.length,
+                samples: [0, 52_768, 65_535, 95_999].map((frame) => [
+                    buffer.getChannelData(0)[frame],
+                    buffer.getChannelData(1)[frame],
+                ]),
+            };
+        }, HYDRATION_ENTRY);
+        expect(imported).toEqual({
+            channels: 2,
+            rate: 48_000,
+            length: frames,
+            samples: [0, 52_768, 65_535, 95_999].map((frame) => [
+                ((frame % 65_536) - 32_768) / 32_768,
+                (32_767 - (frame % 65_536)) / 32_768,
+            ]),
+        });
+        const dock = page.getByRole('button', { name: 'Toggle bottom dock' });
+        if ((await dock.getAttribute('aria-pressed')) !== 'true') {
+            await dock.click();
+        }
+        const mixerTab = page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name: 'Mixer', exact: true });
+        await mixerTab.click({ timeout: 15_000 });
+        const mixer = page.getByRole('region', { name: 'Mixer panel' });
+        await expect(mixer).toBeVisible({ timeout: 15_000 });
+        const trackGain = mixer.getByRole('row', { name: 'Audio 1 channel' }).getByRole('slider', { name: 'Audio 1 gain' });
+        const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' });
+        for (const [slider, title] of [[trackGain, 'Track'], [masterGain, 'Master']] as const) {
+            await slider.locator('[data-role="fader-cap"]').click({ button: 'right', timeout: 15_000 });
+            await page.getByRole('menuitem', { name: 'Enter Value' }).click();
+            const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
+            await prompt.getByRole('textbox', { name: `Enter ${title} Gain` }).fill('0 dB');
+            await prompt.getByRole('button', { name: 'Set Gain' }).click();
+            await expect(slider).toHaveAttribute('aria-valuenow', '1');
+        }
+        await page.getByRole('button', { name: 'Track options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Select master track' }).click();
+        const inspectorGain = page.getByTestId('inspector-track-gain').getByRole('slider');
+        await inspectorGain.dblclick();
+        await inspectorGain.getByRole('textbox').fill('100');
+        await inspectorGain.getByRole('textbox').press('Enter');
+        await expect(inspectorGain).toHaveAttribute('aria-valuenow', '100');
+        const outputPath = testInfo.outputPath('pcm16-roundtrip.wav');
+        await exportMixdown(page, outputPath, { bitDepth: 16, dither: 'Off', sampleRate: 48_000 });
+        const output = await readFile(outputPath);
+        const wav = parseWav(output);
+        expect(wav).toMatchObject({ audioFormat: 1, bitDepth: 16, channels: 2, sampleRate: 48_000, dataLength });
+        const actual = pcmData(output, wav);
+        const expected = source.subarray(44);
+        const firstMismatch = expected.findIndex((value, index) => actual[index] !== value);
+        expect(firstMismatch, `first mismatched byte ${firstMismatch}; expected ${expected[firstMismatch]}, actual ${actual[firstMismatch]}`).toBe(-1);
     });
 
     test('a single-track mixdown stays repeatable and carries audible signal', async ({ page }, testInfo) => {

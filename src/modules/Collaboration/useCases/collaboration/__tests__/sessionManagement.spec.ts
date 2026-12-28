@@ -345,7 +345,8 @@ vi.mock('#/modules/Project/stores', () => ({
     getSettledProjectIdentity: () => ({ projectId: projectMock.settledId }),
 }));
 
-vi.mock('#/modules/AudioEngine/useCases', () => ({
+vi.mock('#/modules/AudioEngine/useCases', async () => ({
+    decodePcm16Wav: (await import('#/modules/AudioEngine/useCases/decodePcm16Wav')).decodePcm16Wav,
     getAudioContext: audioEngineMock.getAudioContext,
     getCachedAudioBuffer: audioEngineMock.getCachedAudioBuffer,
     cacheAudioBuffer: audioEngineMock.cacheAudioBuffer,
