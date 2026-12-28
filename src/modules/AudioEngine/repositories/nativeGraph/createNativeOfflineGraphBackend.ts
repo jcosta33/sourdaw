@@ -73,7 +73,7 @@ import { deinterleaveStereoPcmInto, type PlanarStereo } from './deinterleaveSter
 import { isNativeOfflineRenderCancelled } from './isNativeOfflineRenderCancelled';
 import { isNativeOfflineRenderHeadPastCeiling } from './isNativeOfflineRenderHeadPastCeiling';
 import { type NativeGraphTransport } from './nativeGraphTransport';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES, NATIVE_OFFLINE_SECTION_FRAMES } from './nativeOfflineRenderFrames';
+import { NATIVE_OFFLINE_SECTION_FRAMES } from './nativeOfflineRenderFrames';
 import { nativeTimelineMaterialLeases } from './nativeTimelineMaterialLeases';
 import { readNativeStripReports } from './readNativeStripReports';
 import { registerNativeSampleBanks, type AcquireNativeSampleBank } from './registerNativeSampleBanks';
@@ -122,9 +122,11 @@ export type NativeOfflineGraphBackendDeps = Readonly<{
      */
     acquireNativeSampleBank?: AcquireNativeSampleBank;
     /**
-     * The host's single-reply frame bound. Production omits it and uses the
-     * native constant; a test lowers it to exercise the sectioned path without
-     * producing a ten-minute payload.
+     * The one-shot reply cutoff. Production omits it and uses one section
+     * (`NATIVE_OFFLINE_SECTION_FRAMES`): a programme at or below one section
+     * uses the one-shot command only when it prints no compensation head; every
+     * longer programme and every head-printing programme streams. A test sets
+     * it to exercise either path without a full-section payload.
      */
     oneShotFrameLimit?: number;
 }>;
@@ -156,8 +158,11 @@ export type NativeOfflineRenderOptions = Readonly<{
 /**
  * The buffer a streaming render fills directly: the export's destination
  * channel views and how many frames of the native render they receive. The
- * `AudioBuffer` behind them is the export's own output allocation; the native
- * backend holds no whole-programme planar or interleaved copy of it.
+ * `AudioBuffer` behind them scales with the output and is the export's own
+ * allocation. The shipped one-shot path takes only a no-printed-head render
+ * whose reply and backend scratch pair fit one section; the sectioned path
+ * holds one section per pull. Bounded export working memory beyond the
+ * destination remains #4634 and is not fixed here.
  */
 export type NativeOfflineRenderTarget = Readonly<{
     frameCount: number;
@@ -175,8 +180,11 @@ export type NativeOfflineGraphBackend = AudioGraphBackend &
          */
         render: (frames: number, options?: NativeOfflineRenderOptions) => Promise<PlanarStereo>;
         /**
-         * Render straight into a destination's channel views, bounded by the
-         * one-shot reply or one section per pull. `frames` is the whole native
+         * Render straight into a destination's channel views. The shipped
+         * cutoff lets one-shot hold at most a one-section reply and scratch
+         * pair, only for a no-printed-head render; every longer programme and
+         * every head-printing programme streams one bounded section per pull
+         * (see [`NativeOfflineRenderTarget`]). `frames` is the whole native
          * render span; `target.frameCount` frames are written starting at
          * `options.cropStartFrame`.
          */
@@ -283,7 +291,7 @@ function cancelOnAbort(input: {
 
 export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendDeps): NativeOfflineGraphBackend {
     const { sampleRate, transport, acquireNativeSampleBank } = deps;
-    const oneShotFrameLimit = deps.oneShotFrameLimit ?? NATIVE_OFFLINE_RENDER_MAX_FRAMES;
+    const oneShotFrameLimit = deps.oneShotFrameLimit ?? NATIVE_OFFLINE_SECTION_FRAMES;
 
     /** Every command accepted so far, in application order, wire-shaped. */
     let wireCommands: NativeGraphWireCommand[] = [];
@@ -308,13 +316,18 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
     /**
      * Fill the export destination straight from the native reply stream.
      *
-     * A short programme keeps the one-shot reply. A programme past
-     * [`NATIVE_OFFLINE_RENDER_MAX_FRAMES`] — or one whose trimmed head the
-     * one-shot reply refuses — begins a sectioned session and pulls one bounded
-     * section at a time. The section is deinterleaved into a scratch pair that
-     * grows no larger than the largest reply (one section), then copied into
-     * the destination channels at its offset; frames before the crop and after
-     * the output range are discarded in the same bounded pass.
+     * A programme at or below the one-shot cutoff (shipped: one section) that
+     * prints no compensation head keeps the one-shot reply: EngineFrameZero
+     * gives it head 0, and its returned reply and the backend's planar scratch
+     * pair fit one section. A programme past the cutoff — and every
+     * `printsCompensationHead` render — begins a sectioned session and pulls
+     * one bounded section at a time, consuming the head in bounded pieces. On
+     * that path the section is deinterleaved into a scratch pair that grows no
+     * larger than the largest reply (one section), then copied into the
+     * destination channels at its offset; frames before the crop and after the
+     * output range are discarded in the same bounded pass. The destination's
+     * `AudioBuffer` scales with the output; bounded export working memory
+     * beyond it remains #4634.
      */
     const renderInto = async (
         target: NativeOfflineRenderTarget,
@@ -385,25 +398,16 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
             };
 
             const streamSections = async (): Promise<void> => {
-                const begin = transport.beginGraphOffline;
-                const next = transport.nextGraphOfflineSection;
-                if (begin === undefined || next === undefined) {
-                    throw new Error(
-                        'this native host does not expose the sectioned offline render commands ' +
-                            '(begin_graph_offline, next_graph_offline_section), so its one-shot render ' +
-                            `cannot carry a ${String(frames)}-frame programme`
-                    );
-                }
-                await begin({
+                await transport.beginGraphOffline({
                     batch: { schemaVersion: 1, timelineLease: context.lease, commands: wireCommands },
                     frames,
                     sampleRate,
                     renderId,
-                    printsCompensationHead: options.printsCompensationHead ?? false,
+                    printsCompensationHead,
                 });
                 sectionedSession = true;
                 while (deliveredFrames < frames) {
-                    const bytes = await next({ renderId });
+                    const bytes = await transport.nextGraphOfflineSection({ renderId });
                     // A section wholly inside the printed compensation head
                     // carries no output frames yet: the head is consumed from
                     // the front of the programme in bounded pieces, so an
@@ -454,8 +458,9 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                 }
             };
 
+            const printsCompensationHead = options.printsCompensationHead ?? false;
             try {
-                if (frames > oneShotFrameLimit) {
+                if (frames > oneShotFrameLimit || printsCompensationHead) {
                     await streamSections();
                 } else {
                     try {
@@ -464,7 +469,7 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                             frames,
                             sampleRate,
                             renderId,
-                            printsCompensationHead: options.printsCompensationHead ?? false,
+                            printsCompensationHead,
                         });
                         const expectedBytes = frames * 2 * 4;
                         if (bytes.byteLength !== expectedBytes) {

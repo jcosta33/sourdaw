@@ -1,18 +1,25 @@
-//! The sectioned render's real retained memory, measured by a counting global
-//! allocator rather than read back from the session's own report.
+//! The sectioned render's fixed working memory and the shipped one-shot
+//! reply's worst case, measured by a counting global allocator rather than
+//! read back from the session's own report.
 //!
 //! One binary, one test, so the allocator sees only this process's work. A
-//! short and a four-times-longer empty-batch programme are begun and pulled
-//! to completion through the public `begin_graph_offline` /
-//! `next_graph_offline_section` entry points. The longer programme's peak
-//! growth over the shorter one must stay within the fixed section's budget: a
+//! short (`SECTION_FRAMES + 1`) and a long (`MAX_OFFLINE_RENDER_FRAMES + 1`,
+//! past the native one-shot ceiling) empty-batch programme are begun and
+//! pulled to completion through the public `begin_graph_offline` /
+//! `next_graph_offline_section` entry points. The long programme's peak growth
+//! over the short one must stay within the fixed section's budget: a
 //! whole-programme buffer or copy added anywhere in the session or its worker
 //! would scale with programme length and fail here even if the hand-written
-//! retained-memory report were left untouched.
+//! retained-memory report were left untouched. A one-shot phase renders
+//! exactly `SECTION_FRAMES` with `printsCompensationHead: false` through the
+//! public `render_graph_offline` command, holding its returned reply while
+//! peak and live growth are read, so the whole reply is in the measurement.
 //!
-//! The destination `AudioBuffer` of a real export still scales with the output
-//! length and is outside this measurement; what is measured is the native
-//! session, its worker, and the per-reply byte buffer.
+//! This measures the generic native session/worker path these public entry
+//! points exercise and the native one-shot render plus its returned reply. It
+//! does not measure hosted plugin internal allocations (the batches are
+//! empty), TypeScript scratch or reply handling, or the destination
+//! `AudioBuffer`, which scales with the output length.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -21,7 +28,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::json;
-use sourdaw_native::commands::graph::{begin_graph_offline, next_graph_offline_section};
+use sourdaw_native::commands::graph::{
+    begin_graph_offline, next_graph_offline_section, render_graph_offline,
+};
 use sourdaw_native::host::plugin_window::NoWindowHost;
 use sourdaw_native::host::ui_thread::UiThread;
 use sourdaw_native::state::AppState;
@@ -29,6 +38,9 @@ use sourdaw_native::state::AppState;
 /// Mirrors `OFFLINE_SECTION_FRAMES` in `commands/graph.rs`; the TypeScript
 /// mirror is pinned to the Rust declaration by `constants.spec.ts`.
 const SECTION_FRAMES: usize = 1_048_576;
+/// Mirrors `MAX_OFFLINE_RENDER_FRAMES` in `commands/graph.rs`, the native
+/// one-shot ceiling; the long sectioned programme must cross it.
+const ONE_SHOT_FRAME_LIMIT: usize = 48_000 * 600;
 const SAMPLE_RATE: f64 = 48_000.0;
 
 struct CountingAllocator;
@@ -87,8 +99,16 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 struct PhaseMemory {
     peak_growth: usize,
     live_growth: usize,
+    frames: usize,
     sections: usize,
     max_reply_frames: usize,
+}
+
+#[derive(Debug)]
+struct OneShotMemory {
+    peak_growth: usize,
+    live_growth: usize,
+    reply_frames: usize,
 }
 
 fn reset_peak_to_live() -> usize {
@@ -175,26 +195,93 @@ async fn measure_phase(label: &str, frames: u32) -> PhaseMemory {
     PhaseMemory {
         peak_growth: peak_growth_since(baseline),
         live_growth: live_growth_since(baseline),
+        frames: delivered,
         sections,
         max_reply_frames,
     }
 }
 
+/// Render one no-head one-shot programme, hold its whole returned reply, and
+/// read peak and live growth while it is still held.
+async fn measure_one_shot(label: &str, frames: u32) -> OneShotMemory {
+    let state = AppState::default();
+    let ui: Arc<dyn UiThread> = Arc::new(NoWindowHost);
+    let baseline = reset_peak_to_live();
+    let reply = render_graph_offline(
+        empty_batch(),
+        frames,
+        SAMPLE_RATE,
+        Some(format!("one-shot-memory-{label}")),
+        Some(false),
+        ui,
+        &state,
+    )
+    .await
+    .expect("the no-head one-shot renders");
+    let reply_frames = reply.len() / (2 * std::mem::size_of::<f32>());
+    let measured = OneShotMemory {
+        peak_growth: peak_growth_since(baseline),
+        live_growth: live_growth_since(baseline),
+        reply_frames,
+    };
+    assert_eq!(reply_frames, frames as usize);
+    assert!(
+        reply_frames <= SECTION_FRAMES,
+        "the one-shot reply must fit one section"
+    );
+    drop(reply);
+    measured
+}
+
 #[tokio::test(flavor = "current_thread")]
 async fn a_longer_sectioned_programme_retains_no_whole_programme_buffer() {
     let short_frames = SECTION_FRAMES + 1;
-    let long_frames = SECTION_FRAMES * 4 + 1;
+    let long_frames = ONE_SHOT_FRAME_LIMIT + 1;
 
-    // Warm up the process-wide allocation caches once, unmeasured, so the two
-    // measured phases start from the same populated world.
-    let _warmup = measure_phase("warmup", short_frames as u32).await;
+    // Warm up both allocation shapes once, unmeasured, so the measured phases
+    // start from populated allocation caches.
+    let _section_warmup = measure_phase("warmup", short_frames as u32).await;
+    let _one_shot_warmup = measure_one_shot("warmup", SECTION_FRAMES as u32).await;
 
     let short = measure_phase("short", short_frames as u32).await;
+    let one_shot = measure_one_shot("one-shot", SECTION_FRAMES as u32).await;
     let long = measure_phase("long", long_frames as u32).await;
 
     eprintln!("sectioned memory short: {short:?}");
+    eprintln!("sectioned memory one-shot: {one_shot:?}");
     eprintln!("sectioned memory long: {long:?}");
 
+    assert!(
+        long_frames > ONE_SHOT_FRAME_LIMIT,
+        "the long phase crosses the native one-shot ceiling"
+    );
+    assert_eq!(
+        short.frames, short_frames,
+        "the short phase renders its exact span"
+    );
+    assert_eq!(
+        long.frames, long_frames,
+        "the long phase renders its exact span"
+    );
+    assert_eq!(one_shot.reply_frames, SECTION_FRAMES);
+    assert!(
+        one_shot.live_growth >= SECTION_FRAMES * 2 * std::mem::size_of::<f32>(),
+        "the held one-shot reply is live during the measurement"
+    );
+    assert!(
+        one_shot.peak_growth >= one_shot.live_growth,
+        "the one-shot peak includes its live reply"
+    );
+    assert_eq!(
+        short.sections,
+        short_frames.div_ceil(SECTION_FRAMES),
+        "the short phase's exact pull count"
+    );
+    assert_eq!(
+        long.sections,
+        long_frames.div_ceil(SECTION_FRAMES),
+        "the long phase's exact pull count"
+    );
     assert_eq!(
         short.max_reply_frames, SECTION_FRAMES,
         "the short programme's replies reach one full section"
@@ -232,6 +319,23 @@ async fn a_longer_sectioned_programme_retains_no_whole_programme_buffer() {
         "the long programme retained {} extra live bytes after its worker released, \
          above the {} byte budget",
         long.live_growth,
+        slack,
+    );
+    assert!(
+        one_shot.peak_growth <= short.peak_growth + slack,
+        "the worst shipped one-shot at the cutoff peaked at {} bytes, above the sectioned \
+         short phase's {} bytes plus {} bytes of noise budget; lower the cutoff or route \
+         every export through sectioned begin/next if the one-shot path grows past that",
+        one_shot.peak_growth,
+        short.peak_growth,
+        slack,
+    );
+    assert!(
+        one_shot.live_growth <= section_stereo_bytes + slack,
+        "the held one-shot reply and its working allocation grew live by {} bytes, above \
+         its one-section reply of {} bytes plus {} bytes of noise budget",
+        one_shot.live_growth,
+        section_stereo_bytes,
         slack,
     );
 }

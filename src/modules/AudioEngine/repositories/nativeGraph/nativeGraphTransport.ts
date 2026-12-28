@@ -184,15 +184,14 @@ export type NativeGraphTransport = Readonly<{
     renderGraphOffline: (input: RenderGraphOfflineInput) => Promise<Uint8Array>;
     /**
      * `begin_graph_offline`: retain one renderer, scheduler and offline-plugin
-     * instance set for the whole programme. Missing on a native host older than
-     * the streaming render.
+     * instance set for the whole programme.
      */
-    beginGraphOffline?: (input: BeginGraphOfflineInput) => Promise<unknown>;
+    beginGraphOffline: (input: BeginGraphOfflineInput) => Promise<unknown>;
     /**
      * `next_graph_offline_section`: pull the next bounded section as
-     * interleaved stereo f32 LE bytes. Missing on an older native host.
+     * interleaved stereo f32 LE bytes.
      */
-    nextGraphOfflineSection?: (input: NextGraphOfflineSectionInput) => Promise<Uint8Array>;
+    nextGraphOfflineSection: (input: NextGraphOfflineSectionInput) => Promise<Uint8Array>;
     /**
      * `cancel_graph_offline`: stop the render started under `renderId`. A
      * transport without it renders every request to completion; the export

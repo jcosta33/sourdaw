@@ -79,15 +79,10 @@ const stubTransport: NativeGraphTransport = {
     commitLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     releaseLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     renderGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
-    mapGraphBatch: () => Promise.reject(new Error('the selection spec issues no command')),
-    applyGraphCommands: () => Promise.reject(new Error('the selection spec issues no command')),
-};
-
-/** A native host new enough to expose the sectioned render commands. */
-const sectionedTransport: NativeGraphTransport = {
-    ...stubTransport,
     beginGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
     nextGraphOfflineSection: () => Promise.reject(new Error('the selection spec issues no command')),
+    mapGraphBatch: () => Promise.reject(new Error('the selection spec issues no command')),
+    applyGraphCommands: () => Promise.reject(new Error('the selection spec issues no command')),
 };
 
 // Field-identical replica of Arrangement's TrackDummy fixture — foreign test
@@ -391,36 +386,20 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
     /**
      * The one-shot reply has an allocation bound, not a programme-length
      * ceiling: a longer export streams through the sectioned render session.
-     * Only the u32 frame count and an old host without those commands remain
-     * real native limits.
+     * The u32 wire frame count is the native selection gate's remaining limit.
      */
     describe('the native frame limits', () => {
         it('hands a programme past the one-shot bound to the native sectioned render', async () => {
-            mocks.availability = { available: true, transport: sectionedTransport };
-            const frameCount = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
-
-            const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
-
-            expect(selection).toEqual({ engine: 'native/offline', transport: sectionedTransport });
-        });
-
-        it('degrades a programme past the one-shot bound when the host has no sectioned commands', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const frameCount = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
 
             const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
 
-            expect(selection).toEqual({
-                engine: 'web-audio/offline',
-                reason:
-                    `the export needs the native sectioned render for ${frameCount} frames, and this native ` +
-                    'host does not provide begin_graph_offline and next_graph_offline_section',
-                degraded: true,
-            });
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
         });
 
         it('refuses a frame count past the wire u32, naming that real limit', async () => {
-            mocks.availability = { available: true, transport: sectionedTransport };
+            mocks.availability = { available: true, transport: stubTransport };
             const frameCount = 0x1_0000_0000;
 
             const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });

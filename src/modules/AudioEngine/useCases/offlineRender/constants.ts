@@ -111,8 +111,9 @@ export const YIELD_EVERY_N_NOTES = 200;
 /**
  * The most frames one single-reply native render accepts, and the section size
  * its streaming render carries — the native constants, re-exported here for the
- * offline render use cases that still name them. A programme longer than the
- * one-shot bound streams through the sectioned session; it is not refused.
+ * offline render use cases that still name them. The shipped backend uses the
+ * one-shot command only for a no-printed-head render within one section; every
+ * longer or head-printing programme streams and is never refused for length.
  */
 export {
     NATIVE_OFFLINE_RENDER_MAX_FRAMES,

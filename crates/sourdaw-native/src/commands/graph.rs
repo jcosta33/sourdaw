@@ -26819,4 +26819,25 @@ mod tests {
         assert_eq!(left[step_frame + 1_024], 0.5, "the step applied after it");
         assert_eq!(right[step_frame + 1_024], 0.25, "the step applied after it");
     }
+
+    /// A no-head request is the engine's frame zero and settles no
+    /// compensation head: the shipped one-shot path therefore renders exactly
+    /// its requested frames with no extra head span.
+    #[test]
+    fn a_no_head_request_is_engine_frame_zero_and_settles_no_head() {
+        assert_eq!(
+            OfflineRenderHead::from_request(None),
+            OfflineRenderHead::EngineFrameZero
+        );
+        assert_eq!(
+            OfflineRenderHead::from_request(Some(false)),
+            OfflineRenderHead::EngineFrameZero
+        );
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        assert_eq!(
+            settle_offline_head(&mut renderer, OfflineRenderHead::EngineFrameZero),
+            0,
+            "the engine-frame-zero arm renders no compensation head"
+        );
+    }
 }

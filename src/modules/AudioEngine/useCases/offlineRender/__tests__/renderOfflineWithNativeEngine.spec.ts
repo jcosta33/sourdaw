@@ -138,6 +138,8 @@ function capturingTransport(
         commitLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         releaseLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         renderGraphOffline: () => Promise.resolve(new Uint8Array(frames * 8)),
+        beginGraphOffline: () => Promise.reject(new Error('this spec renders no compensation head')),
+        nextGraphOfflineSection: () => Promise.reject(new Error('this spec renders no compensation head')),
         applyGraphCommands: () => Promise.reject(new Error('an export must never start the live engine')),
         mapGraphBatch: (input: MapGraphBatchInput) => {
             commands.push(...input.batch.commands);

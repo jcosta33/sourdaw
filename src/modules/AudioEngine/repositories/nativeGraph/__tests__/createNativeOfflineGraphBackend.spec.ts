@@ -101,6 +101,12 @@ function scriptedTransport(options?: {
             renders.push(input);
             return interleavedBytes(input.frames, (frame, channel) => (channel === 0 ? frame : -frame));
         },
+        async beginGraphOffline() {
+            throw new Error('the scripted spec uses the sectioned transport for sectioned renders');
+        },
+        async nextGraphOfflineSection() {
+            throw new Error('the scripted spec uses the sectioned transport for sectioned renders');
+        },
         async mapGraphBatch(input) {
             const refusal = options?.refuseMap?.(input);
             if (refusal !== undefined) {
@@ -972,6 +978,180 @@ describe('createNativeOfflineGraphBackend', () => {
             expect([...left.subarray(12)]).toEqual(new Array(8).fill(0));
             expect([...right.subarray(12)]).toEqual(new Array(8).fill(0));
             expect(transport.cancels).toEqual([]);
+        });
+
+        it('uses the one-shot command for a programme of exactly one section', async () => {
+            const result = interleavedBytes(NATIVE_OFFLINE_SECTION_FRAMES, (frame, channel) =>
+                channel === 0 ? frame : -frame
+            );
+            const transport = streamingTransport({
+                reply: () => new Uint8Array(0),
+                oneShot: () => Promise.resolve(result),
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const left = new Float32Array(NATIVE_OFFLINE_SECTION_FRAMES);
+            const right = new Float32Array(NATIVE_OFFLINE_SECTION_FRAMES);
+
+            await backend.renderInto(
+                { frameCount: NATIVE_OFFLINE_SECTION_FRAMES, left, right },
+                NATIVE_OFFLINE_SECTION_FRAMES
+            );
+
+            expect(transport.renders).toHaveLength(1);
+            expect(transport.begins).toEqual([]);
+            expect(transport.pulls).toEqual([]);
+            expect(left[0]).toBe(0);
+            expect(left[NATIVE_OFFLINE_SECTION_FRAMES - 1]).toBe(NATIVE_OFFLINE_SECTION_FRAMES - 1);
+            expect(right[NATIVE_OFFLINE_SECTION_FRAMES - 1]).toBe(-(NATIVE_OFFLINE_SECTION_FRAMES - 1));
+        });
+
+        it('uses a sectioned session at exactly one section when the render prints its compensation head', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 4;
+                    const count = Math.min(4, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = NATIVE_OFFLINE_SECTION_FRAMES;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames, {
+                printsCompensationHead: true,
+            });
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]).toMatchObject({ frames, printsCompensationHead: true });
+            expect(transport.pulls).toHaveLength(Math.ceil(frames / 4));
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('uses a sectioned session for a programme one frame past one section', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * NATIVE_OFFLINE_SECTION_FRAMES;
+                    const count = Math.min(NATIVE_OFFLINE_SECTION_FRAMES, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({ sampleRate: SAMPLE_RATE, transport });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = NATIVE_OFFLINE_SECTION_FRAMES + 1;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames);
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.begins[0]).toMatchObject({ frames });
+            expect(transport.pulls).toHaveLength(2);
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('lets a test lower the one-shot cutoff below the shipped one section', async () => {
+            const transport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * 4;
+                    const count = Math.min(4, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const backend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport,
+                oneShotFrameLimit: 10,
+            });
+            await backend.apply({ schemaVersion: 1, commands: [] });
+            const frames = 11;
+            const left = new Float32Array(frames);
+            const right = new Float32Array(frames);
+
+            await backend.renderInto({ frameCount: frames, left, right }, frames);
+
+            expect(transport.renders).toEqual([]);
+            expect(transport.begins).toHaveLength(1);
+            expect(transport.pulls).toHaveLength(3);
+            expect(left[frames - 1]).toBe(frames - 1);
+            expect(right[frames - 1]).toBe(frames - 1 + 1_000);
+        });
+
+        it('keeps Float32Array scratch within one section for one-shot at the cutoff and a long cropped sectioned render', async () => {
+            const section = NATIVE_OFFLINE_SECTION_FRAMES;
+            const oneShotReply = interleavedBytes(section, (frame, channel) => (channel === 0 ? frame : -frame));
+            const oneShotTransport = streamingTransport({
+                reply: () => new Uint8Array(0),
+                oneShot: () => Promise.resolve(oneShotReply),
+            });
+            const oneShotBackend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport: oneShotTransport,
+            });
+            await oneShotBackend.apply({ schemaVersion: 1, commands: [] });
+            const oneShotLeft = new Float32Array(section);
+            const oneShotRight = new Float32Array(section);
+
+            const frames = section * 2 + 17;
+            const longTransport = streamingTransport({
+                reply: (begin, index) => {
+                    const offset = index * section;
+                    const count = Math.min(section, begin.frames - offset);
+                    return interleavedBytes(count, (frame, channel) => offset + frame + (channel === 0 ? 0 : 1_000));
+                },
+            });
+            const longBackend = createNativeOfflineGraphBackend({
+                sampleRate: SAMPLE_RATE,
+                transport: longTransport,
+            });
+            await longBackend.apply({ schemaVersion: 1, commands: [] });
+            const cropStart = section + 123;
+            const targetFrames = 64;
+            const longLeft = new Float32Array(targetFrames);
+            const longRight = new Float32Array(targetFrames);
+
+            const OriginalFloat32Array = globalThis.Float32Array;
+            const allocations: number[] = [];
+            class ObservedFloat32Array extends OriginalFloat32Array {
+                constructor(
+                    ...args: [number] | [ArrayLike<number> | ArrayBufferLike] | [ArrayBufferLike, number?, number?]
+                ) {
+                    super(...(args as [number]));
+                    if (typeof args[0] === 'number') {
+                        allocations.push(args[0]);
+                    }
+                }
+            }
+            vi.stubGlobal('Float32Array', ObservedFloat32Array);
+            try {
+                await oneShotBackend.renderInto(
+                    { frameCount: section, left: oneShotLeft, right: oneShotRight },
+                    section
+                );
+                expect(allocations.length).toBeGreaterThan(0);
+                expect(Math.max(...allocations)).toBe(section);
+                expect(allocations.every((length) => length <= section)).toBe(true);
+                expect(allocations).not.toContain(section + 1);
+
+                allocations.length = 0;
+                await longBackend.renderInto({ frameCount: targetFrames, left: longLeft, right: longRight }, frames, {
+                    cropStartFrame: cropStart,
+                });
+                expect(allocations.length).toBeGreaterThan(0);
+                expect(Math.max(...allocations)).toBe(section);
+                expect(allocations.every((length) => length <= section)).toBe(true);
+                expect(allocations).not.toContain(frames);
+                expect(longLeft[0]).toBe(cropStart);
+                expect(longRight[0]).toBe(cropStart + 1_000);
+            } finally {
+                vi.unstubAllGlobals();
+            }
         });
 
         it('retries a one-shot head-past-ceiling refusal through the sectioned commands', async () => {

@@ -76,7 +76,6 @@ import { clipHasActiveGainEnvelope, type GainEnvelopeStoreState, type Track } fr
 import { hasPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 
 import { isKneadDevice } from '../../engine/KneadNode';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphTransport } from '../../repositories/nativeGraph/nativeGraphTransport';
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 import { nativeBuiltinBody } from '../livePlayback/nativeBuiltinBodies';
@@ -287,23 +286,13 @@ function modulationAndLayerGateReason(input: SelectOfflineRenderEngineInput): st
 const NATIVE_FRAME_COUNT_MAX = 0xffff_ffff;
 
 /**
- * The two native limits a frame count can still meet: the u32 the wire
- * carries, and — past the one-shot reply bound — a native host too old to
- * expose the sectioned render commands. A long programme is never refused for
- * its length alone.
+ * The native frame-count limit: the u32 the wire carries. The one-shot reply
+ * bound is an allocation bound, not a programme-length ceiling — a longer
+ * programme streams through the sectioned render.
  */
-function frameCountGateReason(frameCount: number, transport: NativeGraphTransport): string | null {
+function frameCountGateReason(frameCount: number): string | null {
     if (frameCount > NATIVE_FRAME_COUNT_MAX) {
         return `the export is ${frameCount} frames long, past the native renderer's u32 frame-count limit of ${NATIVE_FRAME_COUNT_MAX} frames`;
-    }
-    if (
-        frameCount > NATIVE_OFFLINE_RENDER_MAX_FRAMES &&
-        (transport.beginGraphOffline === undefined || transport.nextGraphOfflineSection === undefined)
-    ) {
-        return (
-            `the export needs the native sectioned render for ${frameCount} frames, and this native ` +
-            'host does not provide begin_graph_offline and next_graph_offline_section'
-        );
     }
     return null;
 }
@@ -437,7 +426,7 @@ export async function selectOfflineRenderEngine(
             degraded: availability.runtime === 'desktop',
         };
     }
-    const gate = frameCountGateReason(input.frameCount, availability.transport) ?? contentGateReason(input);
+    const gate = frameCountGateReason(input.frameCount) ?? contentGateReason(input);
     if (gate !== null) {
         return { engine: 'web-audio/offline', reason: gate, degraded: true };
     }

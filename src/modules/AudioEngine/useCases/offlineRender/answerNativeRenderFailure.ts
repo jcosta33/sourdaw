@@ -19,9 +19,10 @@ function nativeRenderFailure(
 
 /**
  * The answer to a failed native render. Every failure throws through
- * {@link nativeRenderFailure}: the backend already retries a compensation head
- * past the one-shot bound through the sectioned render, so a head refusal that
- * still reaches here is not a reason to fall back to another renderer.
+ * {@link nativeRenderFailure}: the backend sends every head-printing render
+ * through the sectioned render (and retries a direct one-shot head refusal), so
+ * a head refusal that still reaches here is not a reason to fall back to
+ * another renderer.
  */
 export function answerNativeRenderFailure(
     error: unknown,

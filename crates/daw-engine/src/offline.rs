@@ -43,6 +43,7 @@ pub const OFFLINE_BLOCK_FRAMES: usize = 512;
 pub struct OfflineRenderControl {
     cancelled: AtomicBool,
     rendered_frames: AtomicUsize,
+    rendered_frames_base: AtomicUsize,
 }
 
 impl OfflineRenderControl {
@@ -59,6 +60,19 @@ impl OfflineRenderControl {
     /// Frames rendered so far, published after each whole block.
     pub fn rendered_frames(&self) -> usize {
         self.rendered_frames.load(Ordering::Acquire)
+    }
+
+    /// Frames already rendered before the next controlled call, so a
+    /// sectioned render reports progress over the whole programme rather than
+    /// only the section in hand. Zero by default: a one-shot render is
+    /// unchanged.
+    pub fn set_rendered_frames_base(&self, frames: usize) {
+        self.rendered_frames_base.store(frames, Ordering::Release);
+        self.rendered_frames.store(frames, Ordering::Release);
+    }
+
+    fn rendered_frames_base(&self) -> usize {
+        self.rendered_frames_base.load(Ordering::Acquire)
     }
 }
 
@@ -365,12 +379,13 @@ impl OfflineRenderer {
         // tail is flushed identically offline and live.
         let _flush_denormals = FlushDenormals::engage();
         let frames = left.len();
+        let base = control.map_or(0, OfflineRenderControl::rendered_frames_base);
 
         let mut rendered = 0usize;
         while rendered < frames {
             if control.is_some_and(OfflineRenderControl::is_cancelled) {
                 return Some(OfflineRenderCancelled {
-                    rendered_frames: rendered,
+                    rendered_frames: base + rendered,
                 });
             }
             let block = (frames - rendered).min(block_frames);
@@ -383,7 +398,9 @@ impl OfflineRenderer {
             while self.retired_rx.pop().is_ok() {}
             rendered += block;
             if let Some(control) = control {
-                control.rendered_frames.store(rendered, Ordering::Release);
+                control
+                    .rendered_frames
+                    .store(base + rendered, Ordering::Release);
             }
         }
 
@@ -731,6 +748,34 @@ mod tests {
 
         assert_eq!(render(true), render(false));
         assert_eq!(control.rendered_frames(), 1500);
+    }
+
+    #[test]
+    fn a_controlled_render_reports_cumulative_frames_from_a_prior_section_base() {
+        let control = OfflineRenderControl::default();
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        control.set_rendered_frames_base(OFFLINE_BLOCK_FRAMES * 3);
+
+        renderer
+            .render_controlled(OFFLINE_BLOCK_FRAMES * 2, &control)
+            .expect("nothing cancelled it");
+        assert_eq!(
+            control.rendered_frames(),
+            OFFLINE_BLOCK_FRAMES * 5,
+            "a completed call adds its blocks to the prior base"
+        );
+
+        control.set_rendered_frames_base(OFFLINE_BLOCK_FRAMES * 5);
+        control.cancel();
+        let outcome = renderer.render_controlled(OFFLINE_BLOCK_FRAMES, &control);
+        assert_eq!(
+            outcome.map(|_| ()),
+            Err(OfflineRenderCancelled {
+                rendered_frames: OFFLINE_BLOCK_FRAMES * 5
+            }),
+            "a cancel reports the prior programme frames, not a zero local count"
+        );
+        assert_eq!(control.rendered_frames(), OFFLINE_BLOCK_FRAMES * 5);
     }
 
     struct PassThrough;

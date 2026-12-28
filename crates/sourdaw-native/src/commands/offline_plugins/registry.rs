@@ -294,6 +294,11 @@ impl OfflineRenders {
     pub(crate) fn in_flight(&self, render_id: &str) -> Option<Arc<OfflineRenderControl>> {
         self.in_flight.get(render_id).map(Arc::clone)
     }
+
+    #[cfg(test)]
+    pub(crate) fn holds_no_sessions_or_in_flight(&self) -> bool {
+        self.sessions.is_empty() && self.in_flight.is_empty()
+    }
 }
 
 /// One render's hold on its slot and its control: admitted, and registered

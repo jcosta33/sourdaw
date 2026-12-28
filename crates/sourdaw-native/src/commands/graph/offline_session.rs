@@ -36,6 +36,8 @@ pub(crate) struct SectionedOfflineRender {
     /// Raw frames still to render: the requested output plus the compensation
     /// head not yet consumed.
     raw_remaining: usize,
+    /// Raw frames rendered by prior sections, the base reported for the next.
+    raw_rendered: usize,
     /// Requested output frames not yet returned.
     output_remaining: usize,
     /// Master compensation head still to drop from the front of the raw span.
@@ -75,6 +77,7 @@ impl SectionedOfflineRender {
             plugins,
             render,
             raw_remaining: frames + head_frames,
+            raw_rendered: 0,
             output_remaining: frames,
             head_remaining: head_frames,
             #[cfg(test)]
@@ -117,6 +120,9 @@ impl SectionedOfflineRender {
         // section's audio is added to this one.
         self.left[..raw_frames].fill(0.0);
         self.right[..raw_frames].fill(0.0);
+        self.render
+            .control()
+            .set_rendered_frames_base(self.raw_rendered);
         let outcome = self.renderer.render_controlled_into(
             &mut self.left[..raw_frames],
             &mut self.right[..raw_frames],
@@ -128,6 +134,7 @@ impl SectionedOfflineRender {
         }
 
         self.raw_remaining -= raw_frames;
+        self.raw_rendered += raw_frames;
         let skipped = self.head_remaining.min(raw_frames);
         self.head_remaining -= skipped;
         let output_frames = raw_frames - skipped;
