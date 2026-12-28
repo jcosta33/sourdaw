@@ -2,9 +2,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
-import { type initializeTrackStripFromSnapshot } from '#/modules/AudioEngine/useCases';
+import {
+    engineParameterAdmissionRegistry,
+    type initializeTrackStripFromSnapshot,
+} from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
+import { readFermenterEngineParameterValues } from '#/modules/Fermenter/useCases';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type DeviceSnapshot } from '../../../models/DeviceSnapshot';
@@ -33,8 +37,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        isMidiTransformDevice: actual.isMidiTransformDevice,
-        hostsPadOutputs: actual.hostsPadOutputs,
+        ...actual,
         createRuntimeGraphTopologyFingerprint: (node: unknown) => JSON.stringify(node),
         deactivateTrackStrip: mocks.deactivateTrackStrip,
         getRuntimeGraphRevision: vi.fn(() => 4),
@@ -42,8 +45,6 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         initializeTrackStripFromSnapshot: mocks.initializeTrackStripFromSnapshot,
         resolveToasterPadBinding: vi.fn(() => undefined),
         updateDeviceParam: mocks.updateDeviceParam,
-        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
-        isDrumDevice: actual.isDrumDevice,
     };
 });
 
@@ -150,6 +151,8 @@ function validate(actionToValidate: LoadPresetAction, context?: HandlerValidatio
     return handlerValidate(actionToValidate, context ?? { actions: [actionToValidate], actionIndex: 0 });
 }
 
+engineParameterAdmissionRegistry.configure({ fermenter: readFermenterEngineParameterValues });
+
 describe('handleLoadPreset', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
@@ -207,6 +210,38 @@ describe('handleLoadPreset', () => {
         expect(mocks.applyDeviceChainRuntimeDelta.mock.invocationCallOrder[0]).toBeLessThan(
             mocks.updateDeviceParam.mock.invocationCallOrder[0]!
         );
+    });
+
+    it('replays a sparse Fermenter preset from the panel defaults', async () => {
+        const fermenterDevice: DeviceSnapshot = {
+            id: 'fermenter-device',
+            name: 'Fermenter',
+            type: 'fermenter',
+            bypassed: false,
+            parameterValues: {},
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValueOnce({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [oldDevice] }] })
+            .mockReturnValue({ tracks: [{ id: 'track-1', kind: 'midi', frozen: false, devices: [fermenterDevice] }] });
+
+        const result = await handleLoadPreset.execute(action({ devices: [fermenterDevice] }));
+        if (!result || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Preset load did not schedule a post-commit runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            expect(call[0]).toBe('track-1');
+            expect(call[1]).toBe('fermenter-device');
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('eqLowFreq')).toBe(100);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+        expect(replayed.get('delayTime')).toBe(375);
+        expect(replayed.get('ampRelease')).toBe(0.3);
+        expect(replayed.get('macro0')).toBe(0.5);
     });
 
     it('surfaces a rejected post-commit runtime receipt and does not apply parameters', async () => {

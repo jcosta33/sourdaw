@@ -1,4 +1,4 @@
-import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { engineParameterAdmissionRegistry, hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import {
     BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
     isCorrectedBacteriaLinearCrossoverRevision,
@@ -324,7 +324,7 @@ export const handleAddDevice = createHandler<'addDevice'>({
             }
             for (const [parameterId, value] of orderDeviceParametersForReplay(
                 committedDevice.type,
-                committedDevice.parameterValues
+                engineParameterAdmissionRegistry.resolve(committedDevice)
             )) {
                 updateDeviceParam(after.id, committedDevice.id, parameterId, value);
             }
