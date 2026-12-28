@@ -750,6 +750,34 @@ static PARAMETER_EVENTS_PENDING: AtomicBool = AtomicBool::new(false);
 
 fn signal_pending_parameter_events() {
     PARAMETER_EVENTS_PENDING.store(true, Ordering::Release);
+    #[cfg(test)]
+    PARAMETER_WAKE_OBSERVER.with(|observer| {
+        if let Some(count) = observer.get() {
+            observer.set(Some(count + 1));
+        }
+    });
+}
+
+#[cfg(test)]
+thread_local! {
+    static PARAMETER_WAKE_OBSERVER: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn count_parameter_event_wakes(run: impl FnOnce()) -> usize {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            PARAMETER_WAKE_OBSERVER.with(|observer| observer.set(None));
+        }
+    }
+
+    PARAMETER_WAKE_OBSERVER.with(|observer| {
+        assert!(observer.replace(Some(0)).is_none());
+    });
+    let _reset = Reset;
+    run();
+    PARAMETER_WAKE_OBSERVER.with(|observer| observer.get().unwrap())
 }
 
 /// Read and clear the hint. The drain thread's first question on every pass.
@@ -885,6 +913,17 @@ mod tests {
         queue.push_vst3_controller(PluginParameterEvent::gesture_begin(1), || {});
         assert_eq!(queue.vst3_owner_floor(), None);
         assert!(!queue.drain_vst3().unwrap().history_eligible);
+    }
+
+    #[test]
+    fn vst3_cut_terminal_word_rejects_floor_before_poison() {
+        let (queue, _) = PluginParameterEventQueue::vst3_with_processor_producer();
+        let clock = queue.vst3_clock.as_ref().unwrap();
+        clock.issued.store(VST3_ORDINAL_LIMIT, Ordering::SeqCst);
+        assert!(!clock.exhausted.load(Ordering::SeqCst));
+        assert_eq!(queue.vst3_owner_floor(), None);
+        assert!(!queue.drain_vst3().unwrap().history_eligible);
+        assert!(!clock.exhausted.load(Ordering::SeqCst));
     }
 
     #[test]

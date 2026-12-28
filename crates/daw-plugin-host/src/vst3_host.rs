@@ -1534,7 +1534,7 @@ mod tests {
 
     #[test]
     fn full_vst3_event_queue_wakes_consumer_when_handler_close_is_refused() {
-        use crate::parameter_events::take_pending_parameter_events_signal;
+        use crate::parameter_events::count_parameter_event_wakes;
 
         let state = Arc::new(Vst3HostState::default());
         let handler = Vst3ComponentHandler::new(Arc::clone(&state));
@@ -1542,14 +1542,12 @@ mod tests {
             // SAFETY: handler is live and the parameter identifier is a plain value.
             assert_eq!(unsafe { handler.beginEdit(id) }, kResultOk);
         }
-        assert!(take_pending_parameter_events_signal());
-        // SAFETY: handler is live and the parameter identifier is a plain value.
-        assert_eq!(unsafe { handler.endEdit(0) }, kResultOk);
+        let wakes = count_parameter_event_wakes(|| {
+            // SAFETY: handler is live and the parameter identifier is a plain value.
+            assert_eq!(unsafe { handler.endEdit(0) }, kResultOk);
+        });
         assert_eq!(state.parameter_event_queue().take_dropped(), 1);
-        assert!(
-            take_pending_parameter_events_signal(),
-            "a lost close must wake the drain"
-        );
+        assert_eq!(wakes, 1, "a lost close must wake the drain");
     }
 
     #[test]
