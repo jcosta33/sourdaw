@@ -485,6 +485,7 @@ describe('KneadProcessor message handling & process guards', () => {
         postedMessages.length = 0;
         legacyBinary = false;
         latencyFollowsShifts = false;
+        vi.stubGlobal('currentFrame', 0);
     });
 
     it('answers a report-latency request with null before an engine exists', async () => {
@@ -714,6 +715,115 @@ describe('KneadProcessor message handling & process guards', () => {
         renderQuantum(proc);
 
         expect(shiftCalls.at(-1)).toBe(4);
+    });
+
+    it('applies the clip state from the offline clock with no transport SAB', async () => {
+        const proc = await loadProcessor();
+        vi.stubGlobal('currentFrame', 60_000);
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+
+        sendMessage(proc, {
+            type: 'update-state',
+            clips: {
+                c1: {
+                    startBeat: 0,
+                    endBeat: 4,
+                    startSeconds: 0,
+                    startSongSeconds: 0,
+                    endSongSeconds: 3,
+                    blobs: [{ startTime: 1, endTime: 1.5, pitchCenterCents: 6200, originalPitchCenterCents: 6000 }],
+                },
+            },
+        });
+        sendMessage(proc, { type: 'offline-clock', offsetSeconds: 0 });
+
+        renderQuantum(proc);
+
+        // Frame 60,000 at 48 kHz is 1.25 s of song time, inside the blob.
+        expect(shiftCalls.at(-1)).toBe(2);
+    });
+
+    it('shifts the offline clock by the same anchor the clip scheduler uses', async () => {
+        const proc = await loadProcessor();
+        vi.stubGlobal('currentFrame', 48_000);
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        sendMessage(proc, {
+            type: 'update-state',
+            clips: {
+                c1: {
+                    startBeat: 0,
+                    endBeat: 4,
+                    startSeconds: 0,
+                    startSongSeconds: 0,
+                    endSongSeconds: 0.5,
+                    blobs: [{ startTime: 0, endTime: 0.5, pitchCenterCents: 6400, originalPitchCenterCents: 6000 }],
+                },
+            },
+        });
+        sendMessage(proc, { type: 'offline-clock', offsetSeconds: -0.75 });
+
+        renderQuantum(proc);
+
+        // 1 s of frame time with a -0.75 s offset is 0.25 s of song time. Without
+        // the offset the clip has already ended and the shift would be zero.
+        expect(shiftCalls.at(-1)).toBe(4);
+    });
+
+    it('scopes offline clips by song seconds and clears the shift after the last one', async () => {
+        const proc = await loadProcessor();
+        vi.stubGlobal('currentFrame', 72_000);
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        sendMessage(proc, {
+            type: 'update-state',
+            clips: {
+                first: {
+                    startBeat: 0,
+                    endBeat: 2,
+                    startSeconds: 0,
+                    startSongSeconds: 0,
+                    endSongSeconds: 1,
+                    blobs: [{ startTime: 0, endTime: 10, pitchCenterCents: 6100, originalPitchCenterCents: 6000 }],
+                },
+                second: {
+                    startBeat: 2,
+                    endBeat: 4,
+                    startSeconds: 1,
+                    startSongSeconds: 1.25,
+                    endSongSeconds: 2,
+                    blobs: [{ startTime: 0, endTime: 10, pitchCenterCents: 6500, originalPitchCenterCents: 6000 }],
+                },
+            },
+        });
+        sendMessage(proc, { type: 'offline-clock', offsetSeconds: 0 });
+
+        renderQuantum(proc);
+        expect(shiftCalls.at(-1)).toBe(5);
+
+        vi.stubGlobal('currentFrame', 144_000);
+        renderQuantum(proc);
+        expect(shiftCalls.at(-1)).toBe(0);
+    });
+
+    it('does not select an offline clip that has no song-time bounds', async () => {
+        const proc = await loadProcessor();
+        vi.stubGlobal('currentFrame', 48_000);
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        sendMessage(proc, {
+            type: 'update-state',
+            clips: {
+                c1: {
+                    startBeat: 0,
+                    endBeat: 4,
+                    startSeconds: 0,
+                    blobs: [{ startTime: 0, endTime: 10, pitchCenterCents: 6200, originalPitchCenterCents: 6000 }],
+                },
+            },
+        });
+        sendMessage(proc, { type: 'offline-clock', offsetSeconds: 0 });
+
+        renderQuantum(proc);
+
+        expect(shiftCalls.at(-1)).toBe(0);
     });
 
     it('faults and passthrough-copies when the WASM instance throws mid-process', async () => {
