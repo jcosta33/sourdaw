@@ -26,6 +26,8 @@ export type ArrangementDeviceAppAction =
               expectedFrozen?: boolean;
               /** Application-owned creation state, captured so redo does not revoice the device. */
               initialDeviceState?: DeviceStateChunkSnapshot;
+              /** Captured by the application when creating a Bacteria device. */
+              initialBacteriaLinearCrossoverRevision?: 2;
           };
       }
     | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
