@@ -207,6 +207,33 @@ describe('plugin editor open state', () => {
     });
 
     /**
+     * A's close report can lose to B's stale-record retirement in the native
+     * host and emit nothing, so a shown label can still name A while B is
+     * opening. If the OS closes B before B's answer arrives, this report is
+     * filed against the attempt but the shown-label guard ignores it because it
+     * names B, not A. The late answer is then the only evidence that B ended.
+     */
+    it('records the editor closed when the OS ends the window whose open answer is outstanding', async () => {
+        const arrival = Promise.withResolvers<PluginGuiInfo>();
+
+        await openPluginGui('inst-1');
+        expect(pluginGuiShownWindowLabels.get('inst-1')).toBe(openedGui.window_label);
+
+        mocks.openGuiRepo.mockReturnValueOnce(arrival.promise);
+        const reopening = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(2);
+        });
+
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: reopenedGui.window_label });
+        arrival.resolve(reopenedGui);
+        await reopening;
+
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+        expect(pluginGuiShownWindowLabels.get('inst-1')).toBeUndefined();
+    });
+
+    /**
      * A report for an older window can arrive after a newer editor is already
      * recorded; it must not take that live editor's open state.
      */

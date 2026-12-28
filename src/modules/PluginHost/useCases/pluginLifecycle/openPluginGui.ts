@@ -40,9 +40,9 @@ const ALREADY_OPEN_REFUSAL = 'Plugin GUI is already open';
  * host then refuses forever.
  *
  * An answer that names a window the OS reported closed while the answer was on
- * its way back describes an editor that is already gone; the report marks that
- * window ended and the answer is discarded. An answer for a different window is
- * the new editor and records normally.
+ * its way back describes an editor that is already gone. Recording the close
+ * here as well covers a report that could not record it while an older window
+ * label was still shown; an answer for a different window records normally.
  */
 export function openPluginGui(instanceId: string): Promise<void> {
     watchPluginGuiClosed();
@@ -53,8 +53,14 @@ export function openPluginGui(instanceId: string): Promise<void> {
         try {
             const info = await openPluginGuiRepo(instanceId);
             // An answer for a window whose OS close was reported while the answer
-            // was outstanding describes an editor that is already gone.
-            if (!(info.is_open && opening.closedWindowLabels.has(info.window_label))) {
+            // was outstanding describes an editor that is already gone. The report
+            // may have been ignored while an older shown label was still recorded,
+            // so the answer itself records the close.
+            const closedWhileOpening = info.is_open && opening.closedWindowLabels.has(info.window_label);
+            if (closedWhileOpening) {
+                recordPluginGuiState(instanceId, { isOpen: false });
+                pluginGuiShownWindowLabels.delete(instanceId);
+            } else {
                 // No window and no refusal to quote — a runtime with no native host
                 // answers this way, and "still closed" is the whole of what is known.
                 recordPluginGuiState(instanceId, { isOpen: info.is_open });
