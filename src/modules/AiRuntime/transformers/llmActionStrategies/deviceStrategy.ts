@@ -56,7 +56,7 @@ type DeviceStrategyInput = {
             name: string;
         }[];
         processors: readonly ({ id: string; bypassed: boolean } & Partial<{
-            type: YeastSnapshot['type'];
+            type: string;
             parameters: readonly { id: string; value: number; valuePresent: boolean }[];
         }>)[];
         grounding?: YeastGrounding;
@@ -144,7 +144,7 @@ function isYeastScalarArguments(args: Record<string, unknown>): args is YeastSca
 }
 
 function isMatchingHumanizerPreimage(
-    type: YeastSnapshot['type'] | undefined,
+    type: string | undefined,
     matches: readonly { snapshot: YeastSnapshot }[]
 ): boolean {
     if (type !== 'humanizer') {
@@ -154,7 +154,7 @@ function isMatchingHumanizerPreimage(
 }
 
 function validScalarValues(input: {
-    type: YeastSnapshot['type'];
+    type: string;
     args: YeastScalarArguments;
     control: { value: number; valuePresent: boolean };
     saved: YeastSnapshot | undefined;
