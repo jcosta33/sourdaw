@@ -435,6 +435,27 @@ describe('affected unit plan classification', () => {
         expect(calls.perPath).toEqual([]);
     });
 
+    it('refuses an added non-src input without a create-mode summary', async () => {
+        const input = 'electron/affectedUnitFixture.ts';
+        const { content, calls } = await planFor([change(input, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [input]: [SPEC_A] },
+            combined: [SPEC_A],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([
+            {
+                code: 'added-file-mode-unproven',
+                path: input,
+                detail: 'missing create mode 100644 or 100755 summary',
+            },
+        ]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
     it.each([
         ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
         ['src source', SOURCE],
