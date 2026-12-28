@@ -1313,19 +1313,19 @@ describe('stem import and starting mix workflow', () => {
         const setItem = Storage.prototype.setItem;
         const partKey = `sourdaw-agent-runs:run:${runId}`;
         const writes: string[] = [];
-        let firstCommit: ReturnType<typeof agentRunLifecycle.get> = null;
+        const observation: { firstCommit: ReturnType<typeof agentRunLifecycle.get> } = { firstCommit: null };
         let denied = false;
         const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
             if (key === partKey && value.includes('"status":"cancelled"')) {
                 writes.push(value);
-                if (firstCommit && value.includes('"phase":"waiting-for-approval"')) {
+                if (observation.firstCommit && value.includes('"phase":"waiting-for-approval"')) {
                     denied = true;
                     throw new Error('fixture redundant waiting-phase storage refusal');
                 }
             }
             setItem.call(this, key, value);
-            if (key === partKey && !firstCommit && value.includes('"status":"cancelled"')) {
-                firstCommit =
+            if (key === partKey && !observation.firstCommit && value.includes('"status":"cancelled"')) {
+                observation.firstCommit =
                     createAgentRunLocalStorage()
                         .get()
                         ?.runs.find((run) => run.runId === runId) ?? null;
@@ -1346,9 +1346,9 @@ describe('stem import and starting mix workflow', () => {
             const successor = getPendingActionConfirmation(result.confirmationId);
             expect(denied).toBe(false);
             expect(writes).toHaveLength(1);
-            expect(firstCommit?.phase).toBe('waiting-for-approval');
-            expect(firstCommit?.batches).toEqual(live?.batches);
-            expect(firstCommit?.plan).toEqual(live?.plan);
+            expect(observation.firstCommit?.phase).toBe('waiting-for-approval');
+            expect(observation.firstCommit?.batches).toEqual(live?.batches);
+            expect(observation.firstCommit?.plan).toEqual(live?.plan);
             expect(durable).toEqual(live);
             expect(getPendingActionConfirmation(id)).toMatchObject({
                 status: 'invalidated',
