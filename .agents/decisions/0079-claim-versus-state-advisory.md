@@ -41,18 +41,19 @@ enforced as a gate.
    `jev-1.16.0` (the current LTSafe model at this decision), and `TYPESAFE_API_KEY` sent as a Bearer
    token. Environment variables do not redirect the endpoint, swap the model or enable SDK
    logging. A response whose model is not the pinned model is an error. Tests use an injected fake
-   transport and make no live call. `--print-request` prints the request that would be sent without
-   reading the key or using the network.
+   transport and make no live call. `--print-request` prints the request body as pretty-printed
+   JSON without reading the key or using the network; the wire body is the same JSON serialized
+   compactly, and headers are not printed.
 5. The operator's `TYPESAFE_API_KEY` is exported from `~/.zshenv`. zsh reads that file for every
    invocation, including non-interactive `zsh -c`, while a plain non-interactive bash does not, so a
    missing-key report from plain bash reports the shell, not the key. The old
    `.env.sourdaw-semantic` file is absent. The key is never printed or committed. The invocation and
    this key-location fact live in the delivery reference and root AGENTS, where future sessions read
    them.
-6. A live check sends the message and state table to TypeSafe and spends input tokens against the
-   operator's account; output tokens are free. Any live call, including verification probes, needs
-   the owner's explicit spend approval before it runs. The message and state table go out verbatim:
-   callers must include no credentials or other secrets, and the tool does not screen them.
+6. A live check sends the trimmed message, state table and claims to TypeSafe and spends input
+   tokens against the operator's account; output tokens are free. Any live call, including
+   verification probes, needs the owner's explicit spend approval before it runs. That content goes
+   out without redaction or screening, so callers must include no credentials or other secrets.
 
 ## Consequences
 

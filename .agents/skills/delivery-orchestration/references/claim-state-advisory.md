@@ -12,10 +12,10 @@ update — makes claims about a state that has several enumerated cases. The cal
 the message makes. A claim that does not hold in every state reads low, pointing at wording to
 narrow or qualify. The check never blocks the message; you decide what to change.
 
-A live run sends `message` and `states` to TypeSafe and spends input tokens against the operator's
-account (output tokens are free). Do not start one without the spend approval the assignment
-requires. The message and state table go out verbatim, so include no credentials or other secrets;
-the tool does not screen them.
+A live run sends the trimmed `message`, `states` and `claims` to TypeSafe and spends input tokens
+against the operator's account (output tokens are free). Do not start one without the spend
+approval the assignment requires. That content goes out without redaction or screening, so include
+no credentials or other secrets.
 
 ## Input
 
@@ -55,14 +55,16 @@ it, so a missing-key report from plain bash is reporting the shell, not the key.
 key or print its value; the tool reads it from the environment and prints only the request body and
 readings.
 
-Inspect the exact request the tool would send, without a key or a network call:
+Inspect the request body the tool would send as pretty-printed JSON, without a key or a network
+call:
 
 ```sh
 pnpm claims:check --print-request path/to/claims.json
 ```
 
-`pnpm claims:check --help` prints the usage line. The endpoint and model are pinned in
-`scripts/claimStateCheck.ts`; `TYPESAFE_BASE_URL`, `TYPESAFE_DEFAULT_MODEL` and
+The preview shows the same JSON object that the wire body carries in compact form; headers and the
+key are not printed. `pnpm claims:check --help` prints the usage line. The endpoint and model are
+pinned in `scripts/claimStateCheck.ts`; `TYPESAFE_BASE_URL`, `TYPESAFE_DEFAULT_MODEL` and
 `TYPESAFE_LOG_LEVEL` do not change them. A response naming a model other than the pinned model is
 an error.
 

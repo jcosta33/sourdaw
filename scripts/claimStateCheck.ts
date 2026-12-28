@@ -5,10 +5,11 @@
  * The caller supplies the operator-facing message, the enumerated state table and the claims the
  * message makes. One Noul per claim asks TypeSafe's Jev whether that claim holds in every state
  * in the table. The readings are advice for the orchestrator: they never block dispatch and never
- * fail the run. Only invalid input or a provider/transport failure exits nonzero.
+ * fail the run. Invalid input exits 2; a missing key, provider/transport failure or malformed or
+ * mismatched response exits 1 with no reading.
  *
  *   zsh -c 'pnpm claims:check <input.json>'
- *   pnpm claims:check --print-request <input.json>   # exact request, no key, no network
+ *   pnpm claims:check --print-request <input.json>   # request preview, no key, no network
  */
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

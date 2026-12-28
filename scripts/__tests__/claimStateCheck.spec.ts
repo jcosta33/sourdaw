@@ -214,7 +214,7 @@ describe('claim-versus-state advisory', () => {
         expect(result.out).toContain('[unsettled p=0.3001] near_fails');
     });
 
-    it('prints the exact request with no key and no network call', async () => {
+    it('prints the same request JSON as the wire body with no key and no network call', async () => {
         const path = writeInput(JSON.stringify(sampleInput));
         const live = await run([path], { response: typeSafeResponse({ guards: 0.9, manifest: 0.9 }) });
         const preview = await run(['--print-request', path], { env: {} });
