@@ -1035,10 +1035,8 @@ describe('project export snapshot consistency integration', () => {
             }),
         }) as FileSystemWritableFileStream;
         const picker = deferred<FileSystemFileHandle>();
-        vi.stubGlobal(
-            'showSaveFilePicker',
-            vi.fn(() => picker.promise)
-        );
+        const showSaveFilePicker = vi.fn(() => picker.promise);
+        vi.stubGlobal('showSaveFilePicker', showSaveFilePicker);
 
         const exporting = exportProjectFile();
         await vi.waitFor(() => expect(showSaveFilePicker).toHaveBeenCalledOnce());
@@ -1072,10 +1070,8 @@ describe('project export snapshot consistency integration', () => {
             }),
         }) as FileSystemWritableFileStream;
         const picker = deferred<FileSystemFileHandle>();
-        vi.stubGlobal(
-            'showSaveFilePicker',
-            vi.fn(() => picker.promise)
-        );
+        const showSaveFilePicker = vi.fn(() => picker.promise);
+        vi.stubGlobal('showSaveFilePicker', showSaveFilePicker);
 
         const exporting = exportProjectFile();
         await vi.waitFor(() => expect(showSaveFilePicker).toHaveBeenCalledOnce());
