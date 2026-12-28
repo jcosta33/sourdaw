@@ -911,7 +911,7 @@ function playedLoudness(side: { buffer: AudioBuffer; gain: number }): number {
         duration: side.buffer.duration,
         getChannelData: (channel: number) => channels[channel],
     } as unknown as AudioBuffer);
-    if (loudness === null) {
+    if (typeof loudness !== 'number') {
         throw new Error('The played side has no finite loudness.');
     }
     return loudness;
@@ -1029,6 +1029,30 @@ describe('what a measured comparison can still play', () => {
         expect(resolveMeasuredPreviewAudition(input)).toEqual({
             status: 'unavailable',
             reason: 'Nothing to compare here: this part is silent or too quiet, before or after the change.',
+        });
+    });
+
+    it('explains when an audible whole range is too short to match', async () => {
+        engine.renderTrackSubgraphOffline
+            .mockReset()
+            .mockResolvedValueOnce(sineBuffer(0.5, 48_000, 0.1))
+            .mockResolvedValueOnce(sineBuffer(0.25, 48_000, 0.1));
+        const input = await proposeAuditionedDrums();
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
+        });
+    });
+
+    it('explains when an audible retained excerpt is too short to match', async () => {
+        const input = await proposeAuditionedDrums();
+
+        keepAsExcerpt(input, 0.1);
+
+        expect(resolveMeasuredPreviewAudition(input)).toEqual({
+            status: 'unavailable',
+            reason: 'Nothing to compare here: this part is too short to match its loudness.',
         });
     });
 

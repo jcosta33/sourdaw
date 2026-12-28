@@ -25,7 +25,7 @@ type KeptRender = {
     measured: AudioBuffer;
     buffer: AudioBuffer;
     firstFrame: number;
-    excerptLoudness: number | null;
+    excerptLoudness: AgentMeasurementArtifact['excerptLoudness'];
 };
 
 /** `preview` is null when one address is on both sides, which is one artifact. */
@@ -34,7 +34,7 @@ type KeptPair = { baseline: KeptRender; preview: KeptRender | null };
 /** One stored pair's artifacts, which are written and evicted together. */
 type StoredPair = { renderedAt: number; artifacts: AgentMeasurementArtifact[] };
 
-type ReadLoudness = (buffer: AudioBuffer) => number | null;
+type ReadLoudness = (buffer: AudioBuffer) => AgentMeasurementArtifact['excerptLoudness'];
 
 function frameBytes(buffer: AudioBuffer): number {
     return buffer.numberOfChannels * PCM_SAMPLE_BYTE_SIZE;

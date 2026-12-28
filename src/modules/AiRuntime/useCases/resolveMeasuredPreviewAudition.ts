@@ -113,7 +113,7 @@ function readHeardLoudness(
     }
     const baselineLufs = pair.baseline.excerptLoudness;
     const proposedLufs = pair.preview.excerptLoudness;
-    if (baselineLufs === null || proposedLufs === null) {
+    if (typeof baselineLufs !== 'number' || typeof proposedLufs !== 'number') {
         return null;
     }
     return { baselineLufs, proposedLufs };
@@ -122,6 +122,8 @@ function readHeardLoudness(
 const unavailable = (reason: string) => ({ status: 'unavailable' as const, reason });
 
 const NOTHING_TO_COMPARE = 'Nothing to compare here: this part is silent or too quiet, before or after the change.';
+const TOO_SHORT = 'Nothing to compare here: this part is too short to match its loudness.';
+const UNKNOWN_LOUDNESS = 'Nothing to compare here: loudness could not be measured for this part.';
 
 type AuditionInput = { confirmationId: string; targetId: string; selectedIntentGroupIds?: readonly string[] };
 type GoalState = NonNullable<ReturnType<typeof metricGoalStateCodec>>;
@@ -374,7 +376,14 @@ function resolveProof(proof: Proof, context: ProofContext) {
     }
     const heard = readHeardLoudness(pair, { baselineLufs, proposedLufs });
     if (heard === null) {
-        return unavailable(NOTHING_TO_COMPARE);
+        const values = [pair.baseline.excerptLoudness, pair.preview.excerptLoudness];
+        if (values.includes('too-short')) {
+            return unavailable(TOO_SHORT);
+        }
+        if (values.includes('silent')) {
+            return unavailable(NOTHING_TO_COMPARE);
+        }
+        return unavailable(UNKNOWN_LOUDNESS);
     }
     return matchedPair({
         baseline: pair.baseline,
@@ -397,7 +406,26 @@ function describeUnplayableTarget(proofs: readonly Proof[], context: ProofContex
     if (matchable) {
         return 'No audio is kept for this comparison. You can still confirm, or ask for the change again to hear it.';
     }
-    return NOTHING_TO_COMPARE;
+    const relevant = proofs.filter((proof) => proof.preview.batchContentHash === context.hash);
+    for (const proof of relevant) {
+        const audition = proof.preview.targets.find((target) => target.targetId === context.targetId)?.audition;
+        if (audition === undefined) {
+            continue;
+        }
+        const values = [audition.baselineIntegratedLoudness, audition.previewIntegratedLoudness];
+        if (values.some((value) => value.status === 'unavailable' && value.reason === 'too-short')) {
+            return TOO_SHORT;
+        }
+        if (
+            values.some(
+                (value) =>
+                    value.status === 'unavailable' && (value.reason === 'silent' || value.reason === 'below-gate')
+            )
+        ) {
+            return NOTHING_TO_COMPARE;
+        }
+    }
+    return UNKNOWN_LOUDNESS;
 }
 
 /** Resolve only canonical receipt-backed resources; caller figures and addresses are never inputs. */

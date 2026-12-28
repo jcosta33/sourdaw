@@ -19,7 +19,7 @@ export type AgentMeasurementArtifact = {
     readonly durationSeconds: number;
     readonly firstFrame: number;
     /** Integrated loudness of `buffer` when the pair is an excerpt, `null` if it has none or the pair is whole. */
-    readonly excerptLoudness: number | null;
+    readonly excerptLoudness: number | 'too-short' | 'silent' | 'unknown' | null;
     readonly byteSize: number;
     readonly buffer: AudioBuffer;
 };

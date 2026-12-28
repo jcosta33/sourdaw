@@ -337,8 +337,12 @@ describe('the loudest excerpt position', () => {
 
     it('scores the final legal window when it is off the step grid', () => {
         const samples = Float32Array.from({ length: 12 }, (_unused, frame) => {
-            if (frame === 6) return 0.7;
-            if (frame === 11) return 0.9;
+            if (frame === 6) {
+                return 0.7;
+            }
+            if (frame === 11) {
+                return 0.9;
+            }
             return 0;
         });
 
