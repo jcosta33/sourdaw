@@ -39,7 +39,9 @@ function createInternalReplayContract(actionType: InternalReplayActionType): Ses
  * A recorded automation pass begins its entry with this inverse; the owner keeps only the
  * pass whose undo restores exactly what it replaced.
  */
-function createEntryBeginningReplayContract(actionType: 'restoreAutomationLanePoints'): SessionActionContract {
+function createEntryBeginningReplayContract(
+    actionType: 'restoreAutomationLanePoints' | 'restoreSectionBeats'
+): SessionActionContract {
     return {
         ...createInternalReplayContract(actionType),
         validateEntry: (entry) => getHandlerByType(actionType)?.validateSessionEntry?.(entry) === true,
@@ -77,14 +79,16 @@ function createOwnerEntryReplayContract(
         | 'clearChordTrack'
         | 'commitRecording'
         | 'createPatternInstance'
-        | 'deleteTime'
         | 'detachPatternInstance'
-        | 'duplicateTimeRange'
         | 'editTempoMap'
         | 'humanizeNotes'
         | 'insertTime'
         | 'moveChordEvent'
+        | 'moveMarker'
+        | 'moveSection'
         | 'removeChordEvent'
+        | 'reorderSection'
+        | 'resizeSection'
         | 'reverseClip'
         | 'scaleVelocities'
         | 'toggleChordTrack'
@@ -104,7 +108,7 @@ function createOwnerEntryReplayContract(
 }
 
 function createReversibleReplayContract(
-    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setProjectTuning'
+    actionType: 'relinkClipAudioSources' | 'setClapAuxReturn' | 'setClipDenoiseAudio' | 'setProjectTuning'
 ): SessionActionContract {
     return {
         actionType,
@@ -160,6 +164,16 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
         createOwnerEntryReplayContract('toggleSoloSafe'),
         createInternalReplayContract('restoreLoopRegion'),
         createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
+function createMarkerAndSectionReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('moveMarker'),
+        createOwnerEntryReplayContract('moveSection'),
+        createOwnerEntryReplayContract('resizeSection'),
+        createOwnerEntryReplayContract('reorderSection'),
+        createEntryBeginningReplayContract('restoreSectionBeats'),
     ];
 }
 
@@ -254,17 +268,16 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('editTempoMap'),
         createReversibleReplayContract('relinkClipAudioSources'),
         createReversibleReplayContract('setClapAuxReturn'),
+        createReversibleReplayContract('setClipDenoiseAudio'),
         createReversibleReplayContract('setProjectTuning'),
         ...createVerticalZoomReplayContracts(),
         // Not agent commands, but a person's velocity transforms undo across a reload;
         // each handler's entry validator binds the result it wrote to the source it read.
         createOwnerEntryReplayContract('humanizeNotes'),
         createOwnerEntryReplayContract('scaleVelocities'),
-        // Not agent commands either: a person's time edits, chord-track edits, pattern instance edits, clip
+        // Not agent commands either: a person's time insertion, chord-track edits, pattern instance edits, clip
         // reversal and unfreeze undo across a reload through their own entry validators.
-        createOwnerEntryReplayContract('deleteTime'),
         createOwnerEntryReplayContract('insertTime'),
-        createOwnerEntryReplayContract('duplicateTimeRange'),
         createOwnerEntryReplayContract('clearChordTrack'),
         createOwnerEntryReplayContract('toggleChordTrack'),
         createOwnerEntryReplayContract('moveChordEvent'),
@@ -275,6 +288,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
         ...createLoopAndSoloSafeReplayContracts(),
+        ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),
         ...createTransportToggleReplayContracts(),
         ...createTransportRenderBranchAndPointReplayContracts(),

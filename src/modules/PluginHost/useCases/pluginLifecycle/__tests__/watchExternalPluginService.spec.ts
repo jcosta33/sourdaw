@@ -1,5 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -74,8 +74,17 @@ describe('watchExternalPluginService', () => {
 
     it('matches the shared Rust PROCESSING_START_REFUSED_REASON constant used by CLAP and VST3', () => {
         const traits = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/traits.rs'), 'utf8');
-        const clap = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/clap_wrapper.rs'), 'utf8');
-        const vst3 = readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper.rs'), 'utf8');
+        const clapRoot = resolve(process.cwd(), 'crates/daw-plugin-host/src/clap_wrapper');
+        const clap = [
+            readFileSync(resolve(process.cwd(), 'crates/daw-plugin-host/src/clap_wrapper.rs'), 'utf8'),
+            ...readdirSync(clapRoot, { withFileTypes: true })
+                .filter((entry) => entry.isFile() && entry.name.endsWith('.rs') && entry.name !== 'tests.rs')
+                .map((entry) => readFileSync(join(clapRoot, entry.name), 'utf8')),
+        ].join('\n');
+        const vst3 = readFileSync(
+            resolve(process.cwd(), 'crates/daw-plugin-host/src/vst3_wrapper/wrapper/refusal.rs'),
+            'utf8'
+        );
         const match = /pub const PROCESSING_START_REFUSED_REASON:\s*&str\s*=\s*"([^"]+)";/.exec(traits);
 
         expect(match?.[1]).toBe(REASON);

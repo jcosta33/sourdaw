@@ -206,4 +206,40 @@ describe('getFrozenTrackPrintedLatency', () => {
 
         expect(getFrozenTrackPrintedLatency('t1')).toBe(0);
     });
+
+    it('uses explicit LatencyCompensationInput tracks and deviceLatencyMs instead of live trackStore', () => {
+        // Live store has a different track list with 0 ms latency for t1.
+        trackStore.set({
+            tracks: [
+                makeTrack({
+                    id: 't1',
+                    kind: 'audio',
+                    devices: [],
+                }),
+            ],
+            selectedTrackId: null,
+        });
+
+        const capturedTrack = makeTrack({
+            id: 't1',
+            kind: 'audio',
+            devices: [
+                {
+                    id: 'dev-1',
+                    name: 'Latent',
+                    type: 'grinder',
+                    bypassed: false,
+                    parameterValues: {},
+                },
+            ],
+        });
+
+        expect(
+            getFrozenTrackPrintedLatency('t1', {
+                tracks: [capturedTrack],
+                routes: [],
+                deviceLatencyMs: new Map([['dev-1', 25]]),
+            })
+        ).toBeCloseTo(0.025, 10);
+    });
 });

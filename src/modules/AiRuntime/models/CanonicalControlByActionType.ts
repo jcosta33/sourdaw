@@ -176,6 +176,7 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     importMidiFile: ownControl,
     normalizeClip: ownControl,
     relinkClipAudioSources: ownControl,
+    setClipDenoiseAudio: ownControl,
     reverseClip: ownControl,
     restoreReversedClip: ownControl,
     glueClips: ownControl,

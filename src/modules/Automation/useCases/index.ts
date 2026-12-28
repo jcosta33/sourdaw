@@ -7,6 +7,7 @@ export { createAutomationLane } from './automation/createAutomationLane';
 export { setAutomationParameterRangeResolver } from './automation/automationParameterRangeDependencies';
 export { clipAutomationMoveStateMatches } from './automation/clipAutomationMoveStateMatches';
 export { cloneClipAutomationLanes } from './automation/cloneClipAutomationLanes';
+export { cloneTrackAutomationLanes } from './automation/cloneTrackAutomationLanes';
 export { duplicateClipAutomation } from './automation/duplicateClipAutomation';
 export { duplicateClipAutomationBatch } from './automation/duplicateClipAutomationBatch';
 export { getClipAutomationMoveState } from './automation/getClipAutomationMoveState';
@@ -84,3 +85,8 @@ export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationL
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
+
+export { readActiveModulationValue } from './modulation/readActiveModulationValue';
+export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
+export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';

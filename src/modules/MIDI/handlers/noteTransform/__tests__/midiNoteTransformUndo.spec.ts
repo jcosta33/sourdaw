@@ -619,21 +619,27 @@ describe('MIDI note transforms through AppAction execution', () => {
         }
     );
 
-    it.each(invalidMidiTargets)(
-        'refuses an atomic transform against a %s target before notes or undo change',
-        async (invalidTarget) => {
+    it.each(
+        atomicTransformCases.flatMap((testCase) =>
+            invalidMidiTargets.map((invalidTarget) => ({
+                ...testCase,
+                invalidTarget,
+            }))
+        )
+    )(
+        'refuses $name atomically against a $invalidTarget target with its clip reason before notes or undo change',
+        async (testCase) => {
             const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
             seedNotes(before);
-            setInvalidMidiTarget(invalidTarget);
+            setInvalidMidiTarget(testCase.invalidTarget);
 
-            const result = await executeAppActionBatch(
-                [{ type: 'setAllVelocities', payload: { clipId: CLIP_ID, velocity: 96 } }],
-                { requireCompensation: true }
-            );
+            const result = await executeAppActionBatch([structuredClone(testCase.action)], {
+                requireCompensation: true,
+            });
 
             expect(result).toEqual({
                 status: 'rejected',
-                reason: 'Action is not compensable inside an atomic batch: setAllVelocities',
+                reason: `Action conflicts with current project state: ${testCase.action.type}: Clip "${CLIP_ID}" is not a writable MIDI clip`,
                 actions: [],
             });
             expect(currentNotes()).toEqual(before);
@@ -641,6 +647,26 @@ describe('MIDI note transforms through AppAction execution', () => {
             expect(undoStore.value?.future).toEqual([]);
         }
     );
+
+    it('keeps a projected no-op atomic transform on a locked clip on the validation path', async () => {
+        const before = [atomicNote('a', 60, 0.125), atomicNote('b', 67, 1.25)];
+        seedNotes(before);
+        setInvalidMidiTarget('locked');
+
+        const result = await executeAppActionBatch(
+            [{ type: 'transposeNotes', payload: { clipId: CLIP_ID, semitones: 0 } }],
+            { requireCompensation: true }
+        );
+
+        expect(result).toEqual({
+            status: 'conflicted',
+            reason: `Action conflicts with current project state: transposeNotes: Clip "${CLIP_ID}" is not a writable MIDI clip`,
+            actions: [],
+        });
+        expect(currentNotes()).toEqual(before);
+        expect(undoStore.value?.past).toEqual([]);
+        expect(undoStore.value?.future).toEqual([]);
+    });
 
     it.each(
         atomicTransformCases.flatMap((testCase) =>

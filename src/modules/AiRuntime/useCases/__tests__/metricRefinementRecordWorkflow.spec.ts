@@ -26,7 +26,6 @@ import {
     configureMetricGoalProject,
     resetMetricGoalProject,
     metricGoalProviderPlan,
-    literalMetricIntakeTurn,
 } from './metricGoalWorkflowFixture';
 
 registerDeviceEnginePorts();
@@ -83,19 +82,9 @@ async function planLiteralRequest(input: LiteralRequest) {
         proposalArguments.refines = input.refines;
     }
     let turns = 0;
-    vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
+    vi.mocked(generateToolPlanningOutcome).mockImplementation(async () => {
         turns += 1;
         if (turns === 1) {
-            return {
-                status: 'complete',
-                toolCalls: literalMetricIntakeTurn(userMessage, schemas).map((call) => ({
-                    ...call,
-                    id: `${input.runId}-intake`,
-                })),
-                proposal: null,
-            };
-        }
-        if (turns === 2) {
             return {
                 status: 'complete',
                 toolCalls: [
@@ -108,7 +97,7 @@ async function planLiteralRequest(input: LiteralRequest) {
                 proposal: null,
             };
         }
-        if (turns === 3) {
+        if (turns === 2) {
             return {
                 status: 'complete',
                 toolCalls: [

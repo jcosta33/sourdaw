@@ -32,13 +32,6 @@ function getAutomationLaneValueRange(
     return lane;
 }
 
-function numbersMatch(valueRule: NumberValueRule, expected: number, asserted: number): boolean {
-    if (valueRule.match === 'exact') {
-        return Object.is(expected, asserted);
-    }
-    return Math.abs(expected - asserted) < 0.000_001;
-}
-
 function validatePlanCreatedClipSpan(argumentsRecord: Readonly<Record<string, unknown>>): string | null {
     const { startBeat, endBeat } = argumentsRecord;
     if (startBeat === undefined && endBeat === undefined) {
@@ -170,7 +163,6 @@ export const batchValidationHelpers = {
     getAutomationLaneValueRange,
     getCreatedObjectTypes,
     isSpentCreationBudgetReason,
-    numbersMatch,
     resolvePlanCreatedRideAlong,
     validatePlanCreatedClipSpan,
     validatePlanCreatedNotes,

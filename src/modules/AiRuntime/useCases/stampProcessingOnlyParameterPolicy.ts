@@ -208,6 +208,7 @@ const stampByActionType: Stamp = {
     importMidiFile: leaveUnstamped,
     normalizeClip: leaveUnstamped,
     relinkClipAudioSources: leaveUnstamped,
+    setClipDenoiseAudio: leaveUnstamped,
     reverseClip: leaveUnstamped,
     restoreReversedClip: leaveUnstamped,
     glueClips: leaveUnstamped,

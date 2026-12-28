@@ -1,6 +1,7 @@
 import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
+import { automationStore } from '#/modules/Automation/stores';
 import {
     addAutomationPoint,
     removeAutomationPoint,
@@ -64,9 +65,14 @@ vi.mock('#/utils/Styles/cn', () => ({
 }));
 
 vi.mock('../AutomationLaneHeader', () => ({
-    AutomationLaneHeader: (props: { currentValue: number | null }) => (
+    AutomationLaneHeader: (props: { currentValue: number | null; onCollapse?: () => void }) => (
         <div data-testid="lane-header" data-current-value={String(props.currentValue)}>
             Header
+            {props.onCollapse ? (
+                <button type="button" onClick={props.onCollapse}>
+                    collapse-lane
+                </button>
+            ) : null}
         </div>
     ),
 }));
@@ -206,6 +212,7 @@ describe('AutomationLaneRow', () => {
 
     afterEach(() => {
         playheadPositionRef.current = 0;
+        automationStore.set({ lanes: [] });
     });
 
     it('should render without crashing', () => {
@@ -216,6 +223,15 @@ describe('AutomationLaneRow', () => {
     it('should render lane header', () => {
         render(<AutomationLaneRow {...defaultProps} />);
         expect(screen.getByTestId('lane-header')).toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'collapse-lane' })).not.toBeInTheDocument();
+    });
+
+    it('should forward onCollapse to the lane header when provided', () => {
+        const onCollapse = vi.fn();
+        render(<AutomationLaneRow {...defaultProps} onCollapse={onCollapse} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'collapse-lane' }));
+        expect(onCollapse).toHaveBeenCalledTimes(1);
     });
 
     it('should render lane controls', () => {
@@ -266,6 +282,7 @@ describe('AutomationLaneRow', () => {
                 { beat: 4, value: 0.6, curve: 'linear', tension: 0 },
             ],
         };
+        automationStore.set({ lanes: [lane] });
         render(<AutomationLaneRow {...defaultProps} lane={lane} />);
 
         fireEvent.click(screen.getByText('close-lane'));
@@ -280,7 +297,10 @@ describe('AutomationLaneRow', () => {
         const [, undoFn, redoFn] = vi.mocked(pushUndoEntry).mock.calls[0]!;
 
         undoFn();
-        expect(restoreAutomationLanes).toHaveBeenCalledWith([lane]);
+        expect(restoreAutomationLanes).toHaveBeenCalledWith(
+            [expect.objectContaining({ id: 'lane-1', points: lane.points })],
+            ['lane-1']
+        );
 
         redoFn();
         expect(removeAutomationLane).toHaveBeenCalledTimes(2);

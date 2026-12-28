@@ -1,6 +1,6 @@
 import { expect, test } from './e2eTest';
 
-import type { AutomationLane } from '../../src/modules/Automation/models/Automation';
+import type { AutomationLane } from '#/modules/Automation/stores';
 
 /**
  * The built-in limiter's Auto Makeup switch, rendered in real Chromium.

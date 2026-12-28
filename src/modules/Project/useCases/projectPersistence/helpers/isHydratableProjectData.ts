@@ -411,7 +411,15 @@ function hasValidOptionalClipStringsAndFades(value: UnknownRecord): boolean {
     return (
         hasOptionalType({
             record: value,
-            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
+            keys: [
+                'bufferId',
+                'audioBufferId',
+                'originalAudioBufferId',
+                'denoisedAudioBufferId',
+                'assetHash',
+                'parentClipId',
+                'sourceScaleName',
+            ],
             type: 'string',
         }) && PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))
     );
@@ -872,25 +880,24 @@ function addTrackBufferReferences(census: AudioBufferReferenceCensus, tracks: re
         if (frozenBufferId) {
             census.frozenIds.add(frozenBufferId);
         }
-        for (const clip of [
-            ...track.clips,
-            ...(track.alternatives ?? []).flatMap((alternative) => alternative.clips),
-        ]) {
-            const bufferId = clip.bufferId ?? clip.audioBufferId;
-            if (bufferId) {
-                census.ordinaryIds.add(bufferId);
+        for (const clip of [...track.clips, ...(track.alternatives ?? []).flatMap((alt) => alt.clips)]) {
+            for (const id of [
+                clip.bufferId ?? clip.audioBufferId,
+                clip.originalAudioBufferId,
+                clip.denoisedAudioBufferId,
+            ]) {
+                if (id) {
+                    census.ordinaryIds.add(id);
+                }
             }
         }
     }
 }
 
-function collectAudioBufferReferences({
-    arrangements,
-    tracks,
-}: {
-    arrangements?: HydratableArrangementSnapshot[];
-    tracks: HydratableProjectTrack[];
-}): AudioBufferReferenceCensus {
+function collectAudioBufferReferences(
+    tracks: HydratableProjectTrack[],
+    arrangements?: HydratableArrangementSnapshot[]
+): AudioBufferReferenceCensus {
     const census: AudioBufferReferenceCensus = { frozenIds: new Set(), ordinaryIds: new Set() };
     addTrackBufferReferences(census, tracks);
     for (const arrangement of arrangements ?? []) {
@@ -1020,9 +1027,6 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.audioBuffers === undefined) {
         return true;
     }
-    const references = collectAudioBufferReferences({
-        arrangements: value.arrangements,
-        tracks: value.arrangement.tracks,
-    });
+    const references = collectAudioBufferReferences(value.arrangement.tracks, value.arrangements);
     return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
 }

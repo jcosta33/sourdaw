@@ -6,6 +6,7 @@ import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
 import { findBeatRangeRefusal } from './findTimeOperationRefusal';
+import { isMaterializedTimeOperationPayload, materializeTimeOperationReplayPlan } from './timeOperationReplayPlan';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
 import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
@@ -64,8 +65,17 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     admitForwardDispatch: admitWriteTargets(declareWriteTargets),
     // A range the operation rejects writes nothing, so it returns silently before protection is judged.
     isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
+    materializeCommandArgumentsAt: 'admission',
+    materializeCommandArguments: materializeTimeOperationReplayPlan,
+    validateMaterializedCommandArguments: (payload) => isMaterializedTimeOperationPayload('deleteTime', payload),
     execute: (action) => {
-        const result = deleteTime(action.payload.startBeat, action.payload.endBeat);
+        const { startBeat, endBeat, replayPlan } = action.payload;
+        let result: ReturnType<typeof deleteTime>;
+        if (replayPlan === undefined) {
+            result = deleteTime(startBeat, endBeat);
+        } else {
+            result = deleteTime(startBeat, endBeat, replayPlan);
+        }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a

@@ -8,7 +8,6 @@ import { removeTrackStrip } from '#/modules/AudioEngine/useCases';
 
 import {
     DRUMS_ID,
-    briefIntake,
     proposeBrief,
     requireOnlyProposedCard,
     resetVibeRunFixture,
@@ -241,7 +240,6 @@ function addGuitar(): void {
 /** Plans the request on the hosted chain, then confirms its brief on the local chain. */
 async function proposeDrums(prompt: string, requestedDescriptors: readonly string[]): Promise<Confirmation> {
     scriptPlanningTurns([
-        briefIntake,
         () => [
             {
                 id: 'brief-compile',

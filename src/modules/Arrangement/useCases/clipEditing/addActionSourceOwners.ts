@@ -344,6 +344,7 @@ const addActionSourceOwnersByActionType: {
     importMidiFile: addNoOwners,
     normalizeClip: addNoOwners,
     relinkClipAudioSources: addNoOwners,
+    setClipDenoiseAudio: addNoOwners,
     reverseClip: addNoOwners,
     restoreReversedClip: addNoOwners,
     glueClips: addNoOwners,

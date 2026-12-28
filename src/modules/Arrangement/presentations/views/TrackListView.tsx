@@ -314,7 +314,9 @@ export const TrackListView = ({
             <div
                 ref={scrollRef}
                 role="presentation"
-                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable] ${LIST_FOCUS_CLASS}`}
+                // The timeline's vertical scrollbar shows this list's offset too, so the rows take the whole
+                // width. Important, to win over `main.css`'s unlayered `scrollbar-width` rules.
+                className={`min-h-0 flex-[1_1_0px] overflow-y-auto overflow-x-hidden [scrollbar-width:none]! ${LIST_FOCUS_CLASS}`}
                 onScroll={handleScroll}
                 onKeyDown={(event) => {
                     if (!event.defaultPrevented) {

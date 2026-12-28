@@ -201,6 +201,7 @@ export const deviceChainProjectorByActionType: {
     importMidiFile: null,
     normalizeClip: null,
     relinkClipAudioSources: null,
+    setClipDenoiseAudio: null,
     reverseClip: null,
     restoreReversedClip: null,
     glueClips: null,

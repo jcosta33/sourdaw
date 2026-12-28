@@ -293,6 +293,7 @@ const relinkPrefixStepByActionType: {
     importMidiFile: keepTracks,
     normalizeClip: keepTracks,
     reverseClip: keepTracks,
+    setClipDenoiseAudio: keepTracks,
     restoreReversedClip: keepTracks,
     relinkClipAudioSources: sourceTracks,
     glueClips: keepTracks,

@@ -1,19 +1,13 @@
-import { type KeyboardEvent, type ReactElement } from 'react';
+import { type ReactElement } from 'react';
 
 import { AlertCircle } from 'lucide-react';
+
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 
 import { selectTrack } from '../../useCases/toggleTrackState/selectTrack';
 import { useTracks } from '../hooks/useTracks';
 
 import { TrackListBandKey } from './TrackListBandKey';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
-
-// Enter and Space press the key; they must not also reach the window shortcuts, where they run the transport.
-const claimPressKeys = (event: KeyboardEvent<HTMLButtonElement>): void => {
-    if (event.key === 'Enter' || event.key === ' ') {
-        event.stopPropagation();
-    }
-};
 
 type MasterFreezeAlertProps = {
     /** The alert went while it had the focus. */
@@ -42,7 +36,6 @@ export const MasterFreezeAlert = ({ onFocusLost }: MasterFreezeAlertProps): Reac
             data-testid="master-freeze-error-marker"
             tooltip={message}
             onClick={() => selectTrack(masterTrack.id)}
-            onKeyDown={claimPressKeys}
             onFocus={() => ownFocus(masterTrack.id)}
             onBlur={releaseFocusOnBlur}
         >

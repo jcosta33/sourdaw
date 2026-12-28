@@ -39,6 +39,7 @@ export const handleInvertNotes = createHandler<'invertNotes'>({
     },
     validate: (action, context) => findInvertNotesRefusal(action, context) === null,
     validationRefusalReason: findInvertNotesRefusal,
+    compensationRefusalReason: findInvertNotesRefusal,
     describe: (action, context) => prepareInvertNotes(action, context).description,
     isNoop: (action, context) => prepareInvertNotes(action, context).isNoop,
     validateSessionEntry: (entry) => {

@@ -1,6 +1,10 @@
 import { test, expect } from './e2eTest';
 import { launch_new_project, setupWorkspace } from './e2eUtils';
-import { openLoopStationWithStereoInput, waitForLoopStationInputFrames } from './loopStationAudioFixture';
+import {
+    LOOP_TRACK_NAME,
+    openLoopStationWithStereoInput,
+    waitForLoopStationInputFrames,
+} from './loopStationAudioFixture';
 
 import type { Page } from '@playwright/test';
 
@@ -21,12 +25,12 @@ async function openTab(page: Page, tabId: string): Promise<void> {
 
 async function recordFirstPass(page: Page): Promise<void> {
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Create loop slot row 1' }).first().click();
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1' });
+    await region.getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}` }).click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}` });
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await waitForLoopStationInputFrames(page);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('1L')).toBeVisible();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
 }
@@ -43,12 +47,12 @@ test.describe('Loop station slot buttons — stop/play/undo/clear per slot', () 
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
 
         // stopSlot maps playing -> stopped; the state label is the observable.
-        await region.getByRole('button', { name: 'Stop slot 1' }).click();
+        await region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}` }).click();
         await expect(region.getByText('Stop', { exact: true })).toBeVisible();
         await expect(region.getByText('Play', { exact: true })).toHaveCount(0);
 
         // triggerSlot maps stopped -> playing for a slot with content.
-        await region.getByRole('button', { name: 'Play slot 1' }).click();
+        await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}` }).click();
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
         await expect(region.getByText('Stop', { exact: true })).toHaveCount(0);
     });
@@ -56,11 +60,11 @@ test.describe('Loop station slot buttons — stop/play/undo/clear per slot', () 
     test('undoing the sole captured layer empties the slot and disables Play', async ({ page }) => {
         const region = page.getByRole('region', { name: 'Loop station' });
         await recordFirstPass(page);
-        const undo = region.getByRole('button', { name: 'Undo last layer on slot 1' });
+        const undo = region.getByRole('button', { name: `Undo last layer on slot 1 for ${LOOP_TRACK_NAME}` });
         await undo.click();
         await expect(region.getByText('Empty', { exact: true })).toBeVisible();
         await expect(region.getByText('0L')).toBeVisible();
-        await expect(region.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
+        await expect(region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}` })).toBeDisabled();
         await expect(undo).toBeDisabled();
     });
 
@@ -69,14 +73,16 @@ test.describe('Loop station slot buttons — stop/play/undo/clear per slot', () 
         await recordFirstPass(page);
         await expect(region.getByText('Play', { exact: true })).toBeVisible();
 
-        await region.getByRole('button', { name: 'Clear slot 1' }).click();
+        await region.getByRole('button', { name: `Clear slot 1 on ${LOOP_TRACK_NAME}` }).click();
         await expect(region.getByText('Empty', { exact: true })).toBeVisible();
         await expect(region.getByText('0L')).toBeVisible();
         await expect(region.getByText('1L')).toHaveCount(0);
 
         // clearSlot wipes layers[], so the layer-gated controls disable.
-        await expect(region.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
-        await expect(region.getByRole('button', { name: 'Undo last layer on slot 1' })).toBeDisabled();
+        await expect(region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}` })).toBeDisabled();
+        await expect(
+            region.getByRole('button', { name: `Undo last layer on slot 1 for ${LOOP_TRACK_NAME}` })
+        ).toBeDisabled();
     });
 });
 

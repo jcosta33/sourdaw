@@ -145,7 +145,6 @@ function DeviceHistoryHost() {
         <FloatingDevicePanel
             label="Sampler"
             labelColor="text-lit"
-            borderColor="border-lit"
             geometry={null}
             setGeometry={() => {}}
             otherSurfaceOwnsEscape={() => false}

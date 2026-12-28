@@ -177,6 +177,7 @@ export const clipSatelliteReplacementByActionType: {
     importMidiFile: noReplacements,
     normalizeClip: noReplacements,
     relinkClipAudioSources: noReplacements,
+    setClipDenoiseAudio: noReplacements,
     reverseClip: noReplacements,
     restoreReversedClip: noReplacements,
     glueClips: noReplacements,

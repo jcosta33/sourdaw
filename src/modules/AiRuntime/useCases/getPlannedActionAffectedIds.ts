@@ -336,6 +336,7 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     importMidiFile: unaffected,
     normalizeClip: unaffected,
     relinkClipAudioSources: unaffected,
+    setClipDenoiseAudio: unaffected,
     reverseClip: unaffected,
     restoreReversedClip: unaffected,
     glueClips: unaffected,
