@@ -20,6 +20,7 @@ import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore as undoStore
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     executeUserAppAction,
     redo,
     resetActionReplayAuthority,
@@ -69,6 +70,7 @@ import {
     readMapsAroundTimeEdit,
 } from '../../../__tests__/timeEditMapFixture';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type GlobalTimeReplayPlan } from '../../../models/GlobalTimeReplayPlan';
 import { createTake, createTakeLane, type Take, type TakeLane } from '../../../models/TakeLane';
 import { gainEnvelopeStore } from '../../../stores/gainEnvelopeStore';
 import { markerStore } from '../../../stores/markerStore';
@@ -297,6 +299,15 @@ async function removeTime(route: 'global' | 'selected', startBeat: number, endBe
     expect(undoStore.value?.past).toHaveLength(1);
 }
 
+function globalDeleteReplayPlan(startBeat: number, endBeat: number): GlobalTimeReplayPlan {
+    return {
+        version: 1,
+        operation: { type: 'delete', startBeat, endBeat },
+        clips: [],
+        midi: { version: 1, notes: [] },
+    };
+}
+
 async function peerComp(take: Take, startBeat: number, endBeat: number): Promise<void> {
     const history = undoStore.value;
     // Inbound document edits have no local undo entry, and the projection bridge
@@ -386,7 +397,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
     });
 
     it('persists a real Delete Time entry across fresh projection reset and replays all owners', async () => {
-        expect(isExecutableAppActionType('deleteTime')).toBe(false);
+        expect(isExecutableAppActionType('deleteTime')).toBe(true);
         hydrateProductionContracts();
         arrangeJoinedOwners();
         setWarpState('gone', {
@@ -1826,6 +1837,122 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         }
     );
 
+    it('selected-track executeAppAction keeps its history payload free of a global replay plan', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+        const original = durableOwners();
+        const unselectedBefore = structuredClone({
+            tracks: trackStore.value!.tracks.filter((track) => track.id !== 'track-1'),
+            midi: midiStore.value,
+        });
+
+        await executeAppAction({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action).toEqual({
+            type: 'deleteTime',
+            payload: { startBeat: 2, endBeat: 6, trackIds: ['track-1'] },
+        });
+        expect(entry.action.payload).not.toHaveProperty('replayPlan');
+        expect(trackStore.value?.tracks.filter((track) => track.id !== 'track-1')).toEqual(unselectedBefore.tracks);
+        expect(midiStore.value).toEqual(unselectedBefore.midi);
+
+        const deleted = durableOwners();
+        expect(deleted.tracks).not.toEqual(original.tracks);
+        await undo();
+        expectDurableOwners(original);
+        await redo();
+        expectDurableOwners(deleted);
+        expectAuthority();
+    });
+
+    it('refuses selected-track single dispatch carrying a global replay plan without writes or history', async () => {
+        hydrateProductionContracts();
+        arrangeComp(0, 10);
+        const originalState = structuredClone(trackStore.value);
+        const originalLane = structuredClone(takeLaneStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        await expect(
+            executeAppAction({
+                type: 'deleteTime',
+                payload: {
+                    startBeat: 2,
+                    endBeat: 6,
+                    trackIds: ['track-1'],
+                    replayPlan: globalDeleteReplayPlan(2, 6),
+                },
+            })
+        ).rejects.toThrow('Selected-track Delete Time cannot carry a global replay plan');
+        expect(trackStore.value).toEqual(originalState);
+        expect(takeLaneStore.value).toEqual(originalLane);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+    });
+
+    it('refuses selected-track batch validation carrying a global replay plan without writes or history', async () => {
+        hydrateProductionContracts();
+        arrangeComp(0, 10);
+        const originalState = structuredClone(trackStore.value);
+        const originalLane = structuredClone(takeLaneStore.value);
+        const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
+
+        const result = await executeAppActionBatch([
+            {
+                type: 'deleteTime',
+                payload: {
+                    startBeat: 2,
+                    endBeat: 6,
+                    trackIds: ['track-1'],
+                    replayPlan: globalDeleteReplayPlan(2, 6),
+                },
+            },
+        ]);
+        expect(result).toMatchObject({
+            status: 'conflicted',
+            reason: expect.stringContaining('Selected-track Delete Time cannot carry a global replay plan'),
+        });
+        expect(trackStore.value).toEqual(originalState);
+        expect(takeLaneStore.value).toEqual(originalLane);
+        expect(getCrdtDoc<Project>('root')).toEqual(originalDoc);
+        expect(undoStore.value?.past).toHaveLength(0);
+        expect(undoStore.value?.future).toHaveLength(0);
+        expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(0);
+    });
+
+    it('global deleteTime still materializes and records its replay plan', async () => {
+        hydrateProductionContracts();
+        arrangeJoinedOwners();
+
+        await executeAppAction({ type: 'deleteTime', payload: { startBeat: 2, endBeat: 6 } });
+
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action.type).toBe('deleteTime');
+        if (entry.action.type !== 'deleteTime') {
+            throw new Error('Expected deleteTime history');
+        }
+        const replayPlan = entry.action.payload.replayPlan;
+        expect(replayPlan).toMatchObject({
+            version: 1,
+            operation: { type: 'delete', startBeat: 2, endBeat: 6 },
+            midi: { version: 1 },
+        });
+        expect(Array.isArray(replayPlan?.clips)).toBe(true);
+    });
+
     it('persists selected-track deleteTimeRange across CRDT save/load and rehydration while leaving unselected peer tracks untouched', async () => {
         hydrateProductionContracts();
         arrangeJoinedOwners();
@@ -1851,6 +1978,12 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         const originalDoc = structuredClone(getCrdtDoc<Project>('root'));
 
         await deleteTimeRange(2, 6, ['track-1']);
+        const entry = undoStore.value?.past[0];
+        expect(entry?.kind).toBe('action');
+        if (entry?.kind !== 'action') {
+            throw new Error('Expected action history');
+        }
+        expect(entry.action.payload).not.toHaveProperty('replayPlan');
         await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
         flushAutomergeStorageWrites();
 

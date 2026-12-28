@@ -9,8 +9,9 @@ import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
 import { findBeatRangeRefusal } from './findTimeOperationRefusal';
+import { isMaterializedTimeOperationPayload, materializeTimeOperationReplayPlan } from './timeOperationReplayPlan';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
-import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
+import { findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -89,13 +90,32 @@ function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
     return { trackIds, clipIds: overlappingClipIds };
 }
 
+function findSelectedReplayPlanRefusal(action: DeleteTimeAction): string | null {
+    if (action.payload.trackIds !== undefined && action.payload.replayPlan !== undefined) {
+        return 'Selected-track Delete Time cannot carry a global replay plan';
+    }
+    return null;
+}
+
 function findRefusal(action: DeleteTimeAction): string | null {
     const { startBeat, endBeat, trackIds } = action.payload;
     return (
         findBeatRangeRefusal(startBeat, endBeat) ??
         findSelectedTrackIdsRefusal(trackIds) ??
+        findSelectedReplayPlanRefusal(action) ??
         findWriteProtectionRefusal(declareWriteTargets(action))
     );
+}
+
+function admitDeleteTimeForwardDispatch(action: DeleteTimeAction): string | null {
+    return findSelectedReplayPlanRefusal(action) ?? findWriteProtectionRefusal(declareWriteTargets(action));
+}
+
+function materializeDeleteTimeCommandArguments(action: DeleteTimeAction): void {
+    if (action.payload.trackIds !== undefined) {
+        return;
+    }
+    materializeTimeOperationReplayPlan(action);
 }
 
 export const handleDeleteTime = createHandler<'deleteTime'>({
@@ -104,18 +124,26 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
-    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    admitForwardDispatch: admitDeleteTimeForwardDispatch,
     // A range the operation rejects, or an empty selected-track list, writes nothing, so it returns silently before protection is judged.
     isNoop: (action) =>
         findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null ||
         (Array.isArray(action.payload.trackIds) && action.payload.trackIds.length === 0),
+    materializeCommandArgumentsAt: 'admission',
+    materializeCommandArguments: materializeDeleteTimeCommandArguments,
+    // Selected-track deletes are not serialized command envelopes today: their
+    // selected-range identities are not pinned for deterministic replay, so do
+    // not claim a global replay plan here.
+    validateMaterializedCommandArguments: (payload) => isMaterializedTimeOperationPayload('deleteTime', payload),
     execute: (action) => {
-        const { startBeat, endBeat, trackIds } = action.payload;
-        let result;
+        const { startBeat, endBeat, trackIds, replayPlan } = action.payload;
+        let result: ReturnType<typeof deleteTime> | ReturnType<typeof executeSelectedTimeRangeDeletion>;
         if (trackIds !== undefined) {
             result = executeSelectedTimeRangeDeletion({ startBeat, endBeat, trackIds });
-        } else {
+        } else if (replayPlan === undefined) {
             result = deleteTime(startBeat, endBeat);
+        } else {
+            result = deleteTime(startBeat, endBeat, replayPlan);
         }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
