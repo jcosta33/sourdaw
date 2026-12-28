@@ -636,14 +636,14 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AiRuntime/useCases/issueAgentCommandApprovalBinding.ts': 3,
         'src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts': 7,
         'src/modules/AiRuntime/useCases/prepareAgentRunPendingEffectContinuation.ts': 2,
-        // Count provenance: measured 10 — six `compileAgentRiskApproval`
-        // references (import identifier and path, two ReturnType projections and
-        // two calls), two `compilePartialCommandBatchAcceptance` (import and call)
-        // and two `compileSelectedSubset` (declaration and call). The
-        // `compilePendingActionCommandEnvelopes` is mentioned only in a comment
-        // recording why an original command's position is its action's.
-        // Re-proposal compiles command batches only; it reaches no device sink.
-        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 10,
+        // Isolated Command preview supplies the selection token; the partial compiler
+        // closes group dependencies and serializes a new envelope without a device write.
+        // Three matches: partial compiler import and call, plus subset helper definition.
+        'src/modules/AiRuntime/useCases/agentRequestOrchestration/compileSelectedReproposal.ts': 3,
+        // Eleven matches: six risk-approval references, two compileSelection uses,
+        // and the subset helper's import, path and call. Re-preview builds and validates
+        // Command envelopes; this use case reaches no device write sink.
+        'src/modules/AiRuntime/useCases/reproposePendingChatActions.ts': 11,
         'src/modules/AiRuntime/useCases/recordAgentRunPendingEffectContinuation.ts': 2,
         // Count provenance: 0 in code, was 2 — pure receipt projection moved to
         // projectAgentRunReceiptSaga (#3052), taking every

@@ -22,6 +22,7 @@ import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePre
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import { prepareRefreshedMetricProof } from './agentRequestOrchestration/prepareRefreshedMetricProof';
 import { proofRefreshStillCurrent } from './agentRequestOrchestration/proofRefreshStillCurrent';
+import { projectPreparedStemSubsetGoalState } from './agentRequestOrchestration/projectPreparedStemSubsetGoalState';
 import { readRePreviewedPlannedLines } from './agentRequestOrchestration/readRePreviewedPlannedLines';
 import { readVibeRunBriefDrift } from './agentRequestOrchestration/readVibeRunBriefDrift';
 import { reportRePreviewRefusal } from './agentRequestOrchestration/reportRePreviewRefusal';
@@ -226,13 +227,28 @@ function selectIncludedPlan(
  * Re-anchor a batch to the live project: refresh it onto the current revision, mint the exact
  * risk approval binding that revision earns, and read back the envelope the caller records.
  */
-function rebindToCurrentProject(workingBatch: WorkingBatch, metricGoalState: string | undefined) {
+function rebindToCurrentProject(
+    workingBatch: WorkingBatch,
+    metricGoalState: string | undefined,
+    preparedSource?: WorkingBatch
+) {
     const refreshed = refreshVersionedCommandBatchForApproval(workingBatch);
     if (refreshed.status === 'conflicted') {
         return { status: 'conflicted' as const, reason: refreshed.reason };
     }
     if (refreshed.status === 'rejected') {
         return { status: 'rejected' as const, reason: refreshed.reason };
+    }
+    const parsed = parseVersionedCommandBatchEnvelope(
+        refreshed.commandBatch.serialized,
+        refreshed.commandBatch.authority
+    );
+    if (parsed.status === 'invalid') {
+        return { status: 'rejected' as const, reason: parsed.reason };
+    }
+    let goalState = metricGoalStateCodec(metricGoalState);
+    if (preparedSource) {
+        goalState = projectPreparedStemSubsetGoalState(goalState, preparedSource, parsed.envelope);
     }
     let approval: ReturnType<typeof compileAgentRiskApproval>;
     try {
@@ -241,20 +257,13 @@ function rebindToCurrentProject(workingBatch: WorkingBatch, metricGoalState: str
             requireExplicitApproval: true,
             metricGoalState: JSON.stringify(
                 bindMetricGoalsToBatch({
-                    state: metricGoalStateCodec(metricGoalState),
+                    state: goalState,
                     commandBatch: refreshed.commandBatch,
                 })
             ),
         });
     } catch (error) {
         return { status: 'rejected' as const, reason: failureReason(error) };
-    }
-    const parsed = parseVersionedCommandBatchEnvelope(
-        refreshed.commandBatch.serialized,
-        refreshed.commandBatch.authority
-    );
-    if (parsed.status === 'invalid') {
-        return { status: 'rejected' as const, reason: parsed.reason };
     }
     return { status: 'rebound' as const, approval, parsed, refreshed };
 }
@@ -371,7 +380,11 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     }
     const { originalCommandIds, workingBatch, includedOriginalCommandIds, selectsSubset } = selection;
 
-    const rebound = rebindToCurrentProject(workingBatch, confirmation.approvalSnapshot.metricGoalState);
+    let preparedSource: WorkingBatch | undefined;
+    if (selectsSubset && holdsPreparedStemResources(confirmation.actions)) {
+        preparedSource = commandBatch;
+    }
+    const rebound = rebindToCurrentProject(workingBatch, confirmation.approvalSnapshot.metricGoalState, preparedSource);
     if (rebound.status !== 'rebound') {
         return rebound;
     }

@@ -907,6 +907,7 @@ describe('stem import and starting mix workflow', () => {
             .flatMap((action) => action.payload.stems)
             .reduce((sum, stem) => sum + stem.sourceBytes + stem.decodedBytes, 0);
         const revisionBeforeRepreview = captureProjectRevision();
+        const originalTracks = structuredClone(trackStore.value?.tracks);
         const sentinelRelease = vi.fn();
         expect(
             proposePendingActionConfirmation({
@@ -978,6 +979,22 @@ describe('stem import and starting mix workflow', () => {
             expect.anything()
         );
         expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+        const committedTracks = structuredClone(trackStore.value?.tracks);
+        expect(committedTracks?.find((track) => track.id === 'track-kept')?.clips[0]).toMatchObject({
+            id: 'clip-kept',
+            audioBufferId: 'buffer-kept',
+        });
+        expect(committedTracks?.find((track) => track.id === 'track-excluded')).toBeUndefined();
+        expect(committedTracks?.find((track) => track.id === 'track-guide')).toEqual(
+            originalTracks?.find((track) => track.id === 'track-guide')
+        );
+        expect(undoStore.value?.past).toHaveLength(1);
+        await undo();
+        expect(trackStore.value?.tracks).toEqual(originalTracks);
+        expect(undoStore.value?.future).toHaveLength(1);
+        await redo();
+        expect(trackStore.value?.tracks).toEqual(committedTracks);
+        expect(undoStore.value?.past).toHaveLength(1);
     });
 
     it('cancels only retained stems after a partial replacement', async () => {
