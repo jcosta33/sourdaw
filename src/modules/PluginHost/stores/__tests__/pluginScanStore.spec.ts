@@ -258,6 +258,20 @@ describe('pluginScanStore hydration', () => {
         expect(restored?.errors).toEqual([]);
     });
 
+    it.each([false, true])('only restores success for a fully decoded list (malformed %s)', async (malformed) => {
+        const restored = await launchWithStoredScanState(
+            JSON.stringify({
+                scannedPlugins: malformed ? [sample('a'), { id: 'broken' }] : [sample('a')],
+                scanComplete: true,
+                scanSucceeded: true,
+            })
+        );
+
+        expect(restored?.scannedPlugins).toEqual([sample('a')]);
+        expect(restored?.scanComplete).toBe(true);
+        expect(restored?.scanSucceeded).toBe(!malformed);
+    });
+
     it('should not restore granted plugin folders, whose authority is the native grant store', async () => {
         const restored = await launchWithStoredScanState(
             JSON.stringify({
