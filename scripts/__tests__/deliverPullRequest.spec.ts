@@ -1886,7 +1886,7 @@ describe('pull-request delivery', () => {
         expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
     });
 
-    it('refuses a changed main immediately before the merge request', () => {
+    it.each(['main', 'head'] as const)('refuses a changed %s immediately before the merge request', (changed) => {
         const requests: string[][] = [];
         const shell: ShellRunner = {
             capture: (_command, args) => {
@@ -1899,7 +1899,10 @@ describe('pull-request delivery', () => {
                         delete_branch_on_merge: false,
                     });
                 }
-                return liveTargetResponse('a'.repeat(40), 'c'.repeat(40));
+                return liveTargetResponse(
+                    changed === 'head' ? 'c'.repeat(40) : 'a'.repeat(40),
+                    changed === 'main' ? 'c'.repeat(40) : MEASURED_MAIN
+                );
             },
             run: () => expect.fail('unexpected write'),
         };
@@ -1914,22 +1917,15 @@ describe('pull-request delivery', () => {
         expect(requests.some((args) => args.includes('PUT'))).toBe(false);
     });
 
-    it('retains prepared receipt authority on late target drift and reuses it on retry', () => {
+    it('retains the journaled owner and prepared receipt on late target drift', { timeout: 30_000 }, async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-drift-lock-'));
+        initializeDeliveryLockRepository(root);
+        const restorePs = writeTrustedPsFixture(root);
         const head = 'a'.repeat(40);
-        const { port, calls, tracker, persistedReceiptAuthority } = fakePort({ dependentSets: [[], []] });
-        let merged = false;
+        const { port, calls, tracker, persistedReceiptAuthority, receipts } = fakePort({ dependentSets: [[], []] });
         fixtureHeadForPort.set(port, () => head);
-        port.pullRequest = () =>
-            pullRequest({
-                headRefOid: head,
-                ...(merged ? { state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID } : {}),
-            });
+        port.pullRequest = () => pullRequest({ headRefOid: head });
         port.liveDeliveryTarget = () => ({ head, main: MEASURED_MAIN });
-        const merge = () => {
-            merged = true;
-            calls.push(`merge:42:${head}`);
-        };
-        let absent = 0;
         const shell: ShellRunner = {
             capture: (_command, args) =>
                 args.includes('repos/jcosta33/sourdaw')
@@ -1944,20 +1940,65 @@ describe('pull-request delivery', () => {
         };
         port.merge = shellPort('jcosta33/sourdaw', shell, {
             mergeCapture: () => expect.fail('must not send PUT'),
-            markRemoteMutationAttempt: () => expect.fail('must not mark a mutation'),
         }).merge;
 
-        expect(() =>
-            deliverPullRequest(42, port, tracker, () => {
-                absent += 1;
-            })
-        ).toThrow('live delivery pair changed before merge');
-        expect(absent).toBe(0);
-        expect(persistedReceiptAuthority()?.phase).toBe('prepared');
-        port.merge = merge;
-        deliverPullRequest(42, port, tracker);
-        expect(calls.filter((call) => call === 'add-receipt:42')).toHaveLength(1);
-        expect(persistedReceiptAuthority()?.phase).toBe('terminal');
+        try {
+            await expect(
+                withPullRequestDeliveryLock(
+                    root,
+                    42,
+                    async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+                        const addReceipt = port.addDeliveryReceipt;
+                        port.addDeliveryReceipt = (number, body) => {
+                            markRemoteMutationAttempt();
+                            return addReceipt(number, body);
+                        };
+                        deliverPullRequest(42, port, tracker, markRemoteMutationKnownAbsent);
+                    }
+                )
+            ).rejects.toThrow('live delivery pair changed before merge');
+            const owner = readDeliveryLockOid(root, 42);
+            expect(readDeliveryLockOwner(root, 42)).toMatchObject({
+                number: 42,
+                mutation: { phase: 'remote-mutation-attempted', epoch: 1 },
+            });
+            expect(persistedReceiptAuthority()?.phase).toBe('prepared');
+            expect(receipts).toHaveLength(1);
+            expect(calls).not.toContain(`merge:42:${head}`);
+            await expect(withPullRequestDeliveryLock(root, 42, async () => undefined)).rejects.toThrow(
+                /already being delivered/
+            );
+            expect(readDeliveryLockOid(root, 42)).toBe(owner);
+        } finally {
+            restorePs();
+            removeTemporaryGitRepository(root);
+        }
+    });
+
+    it('rejects a cached stale proof for a newly observed main', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let observations = 0;
+        port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
+        port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: pair.main, paths: [] });
+        port.verifyStaleBaseSpecs = (pair, verified) => {
+            if (pair.main === newer) {
+                expect(verified?.has(`${MEASURED_MAIN}:head`)).toBe(true);
+                expect(verified?.has(`${newer}:head`)).toBe(false);
+            }
+            return {
+                status: pair.main === newer ? 'skipped-already-verified' : 'passed',
+                mainOid: pair.main,
+                mergeBase: 'merge-base',
+                specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
+            };
+        };
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+            'stale-base proof has a different main or lacks verification'
+        );
+        expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
     });
 
     it('refuses stale-base proof for a different main', () => {
