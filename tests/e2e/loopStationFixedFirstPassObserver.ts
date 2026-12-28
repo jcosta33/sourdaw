@@ -22,9 +22,16 @@ export async function attachFixedCaptureProbe(page: Page): Promise<void> {
     await page.evaluate(async () => {
         const {
             readRecordingPublication,
-            RECORDING_RING_CONTROL_INTS,
         }: typeof import('../../src/modules/AudioEngine/models/RecordingRingProtocol') =
             await import('/src/modules/AudioEngine/models/RecordingRingProtocol.ts');
+        const layout: typeof import('../../src/infra/audioWorklet/recordingRingLayout') =
+            await import('/src/infra/audioWorklet/recordingRingLayout.ts');
+        const controlInts: number = layout.RECORDING_RING_CONTROL_INTS;
+        if (!Number.isInteger(controlInts) || controlInts <= 0) {
+            throw new Error(
+                `Fixed first-pass witness needs a positive integer RECORDING_RING_CONTROL_INTS, received ${String(controlInts)}`
+            );
+        }
         const captures: CaptureProbe[] = [];
         (window as FixedPassWindow).__fixedCapture = { captures, finalized: null };
         const RealNode = window.AudioWorkletNode;
@@ -63,7 +70,7 @@ export async function attachFixedCaptureProbe(page: Page): Promise<void> {
                     apply(method, receiver, args) {
                         const message = args[0] as { type: string; sab?: unknown; endFrame?: number };
                         if (message.type === 'init' && message.sab instanceof SharedArrayBuffer) {
-                            control = new Int32Array(message.sab, 0, RECORDING_RING_CONTROL_INTS);
+                            control = new Int32Array(message.sab, 0, controlInts);
                         }
                         if (message.type === 'stop') {
                             capture.stops.push(message.endFrame);
@@ -145,8 +152,13 @@ export async function attachFixedOutputProbe(page: Page, trackId: string): Promi
         async ({ id, processor, inputLatency }) => {
             const { getAudioContext, getCompensationDelay }: typeof import('../../src/modules/AudioEngine/useCases') =
                 await import('/src/modules/AudioEngine/useCases/index.ts');
-            const { audioEngineInternals }: { audioEngineInternals: { monitorDimNode: GainNode } } =
+            const { Container }: typeof import('../../src/infra/di/Container') =
+                await import('/src/infra/di/Container.ts');
+            const {
+                AudioEngineInternalsToken,
+            }: typeof import('../../src/modules/AudioEngine/repositories/createWebAudioEngine') =
                 await import('/src/modules/AudioEngine/repositories/createWebAudioEngine.ts');
+            const audioEngineInternals = Container.get(AudioEngineInternalsToken);
             const context = getAudioContext();
             const rate = context.sampleRate;
             const capacity = Math.ceil(rate * 24);
