@@ -225,6 +225,34 @@ describe('handleWebMidiCC', () => {
         });
     });
 
+    it('preserves the active note’s pitchBendRangeSemitones when posting CC 74 slide', () => {
+        mpe_enabled.value = true;
+        const key = createWebMidiNoteKey(4, 60);
+        activeNotes.set(key, {
+            channel: 4,
+            note: 60,
+            trackId: 'track-a',
+            instrumentTrackId: 'track-a',
+            startTime: 0,
+            startBeat: 0,
+            pitchBend: 4096,
+            pitchBendRangeSemitones: 12,
+        });
+        channelToNote.set(4, key);
+        const fn = handleWebMidiCC._factory(make_dependencies());
+
+        fn(4, 74, 52);
+
+        expect(apply_note_expression).toHaveBeenCalledWith({
+            trackId: 'track-a',
+            note: 60,
+            channel: 4,
+            expression: { pitchBend: 4096, pressure: undefined, slide: 52 },
+            bendRangeSemitones: 12,
+            sampleFrame: LIVE_DISPATCH_FRAME,
+        });
+    });
+
     it('maps CC 7 (Channel Volume) to track gain normalized to 0..1', () => {
         // CC 7 is the standard Channel Volume controller. Max (127) is full gain 1.0.
         target_track_id.value = 'track-1';
