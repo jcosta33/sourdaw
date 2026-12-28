@@ -1,11 +1,14 @@
 #![allow(clippy::unwrap_used, reason = "tests assert by unwrapping")]
 
 use daw_dsp::primitives::time_stretch::{
-    BufferDirection, ChannelLayout, Discontinuity, DiscontinuityKind, DrainRequest, DrainStatus,
-    PlanGeneration, PlaybackRateRatio, PreparationRequest, ProcessReport, ProcessRequest,
-    RatioChange, StreamingTimeStretchProcessor, TimeStretchError, TimeStretchPreparer,
+    BufferDirection, BypassPolicy, ChannelLayout, ChannelSupport, Discontinuity, DiscontinuityKind,
+    DrainRequest, DrainStatus, PlanGeneration, PlaybackRateRatio, PreparationRequest,
+    ProcessReport, ProcessRequest, ProcessingClass, RatioChange, StreamingTimeStretchProcessor,
+    TimeStretchCapabilities, TimeStretchError, TimeStretchPreparer, TimeStretchTiming,
     WsolaPreparer, WsolaProcessor,
 };
+use std::fs;
+use std::path::{Path, PathBuf};
 
 #[cfg(debug_assertions)]
 #[global_allocator]
@@ -690,4 +693,921 @@ fn time_stretch_wsola_measure_canonical_attacks() {
         println!("WSOLA {speed}x position errors {errors:?}, max abs error {max_error} frames");
         assert!(max_error <= 240);
     }
+}
+
+const CLAIM_ONSET_FRAMES: usize = 96;
+const CLAIM_LENGTH_FRAMES: usize = 2048;
+const CLAIM_DECAY_FRAMES: f64 = 4096.0;
+
+fn source_clock_positions(
+    total_frames: usize,
+    initial_rate: f64,
+    changes: &[RatioChange],
+) -> Vec<f64> {
+    let mut clock = Vec::with_capacity(total_frames);
+    let mut position = 0.0_f64;
+    let mut current_rate = initial_rate;
+    let mut next_change = 0;
+    for frame in 0..total_frames {
+        if let Some(change) = changes.get(next_change) {
+            if change.output_frame_offset == frame {
+                current_rate = change.playback_rate_ratio.get();
+                next_change += 1;
+            }
+        }
+        clock.push(position);
+        position += current_rate;
+    }
+    clock
+}
+
+fn claim_output_range(clock: &[f64], onset: usize) -> std::ops::Range<usize> {
+    let start = clock
+        .iter()
+        .position(|&position| position >= onset as f64)
+        .expect("the source clock must reach the claim onset");
+    assert_eq!(
+        clock[start], onset as f64,
+        "this fixture must cross the onset at a whole source frame"
+    );
+    let end = clock[start..]
+        .iter()
+        .position(|&position| position - onset as f64 >= CLAIM_LENGTH_FRAMES as f64)
+        .map_or(clock.len(), |offset| start + offset);
+    start..end
+}
+
+fn abrupt_envelope_input(frames: usize, decaying: bool) -> Vec<f32> {
+    let mut input = vec![0.0_f32; frames];
+    for (frame, sample) in input.iter_mut().enumerate().skip(CLAIM_ONSET_FRAMES) {
+        let elapsed = (frame - CLAIM_ONSET_FRAMES) as f64;
+        *sample = if decaying {
+            (0.5 * (-elapsed / CLAIM_DECAY_FRAMES).exp()) as f32
+        } else {
+            0.5
+        };
+    }
+    input
+}
+
+fn expected_envelope_at_source(source_position: f64, decaying: bool) -> f64 {
+    if source_position < CLAIM_ONSET_FRAMES as f64 {
+        return 0.0;
+    }
+    if decaying {
+        0.5 * (-(source_position - CLAIM_ONSET_FRAMES as f64) / CLAIM_DECAY_FRAMES).exp()
+    } else {
+        0.5
+    }
+}
+
+fn rms(samples: &[f32]) -> f64 {
+    (samples
+        .iter()
+        .map(|&sample| {
+            let sample = f64::from(sample);
+            sample * sample
+        })
+        .sum::<f64>()
+        / samples.len() as f64)
+        .sqrt()
+}
+
+fn expected_envelope_rms(clock: &[f64], start: usize, end: usize, decaying: bool) -> f64 {
+    let energy: f64 = clock[start..end]
+        .iter()
+        .map(|&position| {
+            let amplitude = expected_envelope_at_source(position, decaying);
+            amplitude * amplitude
+        })
+        .sum();
+    (energy / (end - start) as f64).sqrt()
+}
+
+fn assert_claim_window_energy(
+    label: &str,
+    output: &[f32],
+    clock: &[f64],
+    claim_start: usize,
+    analysis_end: usize,
+    decaying: bool,
+) {
+    const WINDOW: usize = 512;
+    let mut ratios = Vec::new();
+    let mut start = claim_start;
+    while start + WINDOW <= analysis_end {
+        let end = start + WINDOW;
+        let expected = expected_envelope_rms(clock, start, end, decaying);
+        let actual = rms(&output[start..end]);
+        let ratio = actual / expected;
+        ratios.push((start, ratio));
+        assert!(
+            ratio >= 0.5 && ratio <= 1.5,
+            "WSOLA {label} claim window {start}..{end} RMS ratio {ratio:.3} outside 0.5..1.5 (actual {actual:.6}, expected {expected:.6})"
+        );
+        start += WINDOW;
+    }
+    assert!(
+        !ratios.is_empty(),
+        "WSOLA {label} must observe at least one full claim window"
+    );
+    let minimum = ratios
+        .iter()
+        .map(|(_, ratio)| *ratio)
+        .fold(f64::INFINITY, f64::min);
+    let maximum = ratios
+        .iter()
+        .map(|(_, ratio)| *ratio)
+        .fold(0.0_f64, f64::max);
+    println!(
+        "WSOLA {label} claim RMS ratios {minimum:.3}..{maximum:.3} over {} windows",
+        ratios.len()
+    );
+}
+
+#[test]
+fn time_stretch_wsola_claims_keep_rate_scaled_energy_without_gap_or_doubling() {
+    let frames = 8192;
+    for (name, decaying) in [("plateau", false), ("decaying", true)] {
+        for speed in [0.5_f64, 1.5, 2.0] {
+            let input = abrupt_envelope_input(frames, decaying);
+            let [output] = render(&mut prepare::<1>(speed), [&input], REGULAR, &[]);
+            let clock = source_clock_positions(output.len(), speed, &[]);
+            let claim = claim_output_range(&clock, CLAIM_ONSET_FRAMES);
+            let old_claim_end = claim.start + CLAIM_LENGTH_FRAMES;
+            let analysis_end = claim.end.max(old_claim_end).min(output.len());
+            assert_claim_window_energy(
+                &format!("{name} {speed}x"),
+                &output,
+                &clock,
+                claim.start,
+                analysis_end,
+                decaying,
+            );
+        }
+    }
+
+    for (name, decaying) in [("plateau", false), ("decaying", true)] {
+        let input = abrupt_envelope_input(frames, decaying);
+        let change = RatioChange {
+            output_frame_offset: 256,
+            playback_rate_ratio: rate(0.5),
+        };
+        let [output] = render(&mut prepare::<1>(2.0), [&input], REGULAR, &[change]);
+        let clock = source_clock_positions(output.len(), 2.0, &[change]);
+        let claim = claim_output_range(&clock, CLAIM_ONSET_FRAMES);
+        let old_claim_end = claim.start + CLAIM_LENGTH_FRAMES;
+        let analysis_end = claim.end.max(old_claim_end).min(output.len());
+        assert_claim_window_energy(
+            &format!("{name} 2x-to-0.5x ratio change"),
+            &output,
+            &clock,
+            claim.start,
+            analysis_end,
+            decaying,
+        );
+    }
+}
+
+fn window_tone_amplitude(samples: &[f32], frequency_hz: f64) -> f64 {
+    let omega = std::f64::consts::TAU * frequency_hz / f64::from(SAMPLE_RATE_HZ);
+    let (mut real, mut imaginary) = (0.0, 0.0);
+    for (frame, &sample) in samples.iter().enumerate() {
+        let (sine, cosine) = (omega * frame as f64).sin_cos();
+        real += f64::from(sample) * cosine;
+        imaginary += f64::from(sample) * sine;
+    }
+    2.0 * real.hypot(imaginary) / samples.len() as f64
+}
+
+#[test]
+fn time_stretch_wsola_long_tone_streams_keep_rms_and_pitch_after_history_wrap() {
+    const SILENCE: usize = 64;
+    const SEGMENT: usize = 4096;
+    const WINDOW: usize = 1024;
+    let frequencies = [440.0_f64, 880.0, 1320.0];
+    let amplitudes = [0.2_f32, 0.3, 0.4];
+    let frames = SILENCE + 3 * SEGMENT;
+    let mut input = vec![0.0_f32; frames];
+    for (segment, (frequency, amplitude)) in frequencies.iter().zip(amplitudes).enumerate() {
+        let start = SILENCE + segment * SEGMENT;
+        for offset in 0..SEGMENT {
+            let time = offset as f64 / f64::from(SAMPLE_RATE_HZ);
+            input[start + offset] =
+                (f64::from(amplitude) * (std::f64::consts::TAU * frequency * time).sin()) as f32;
+        }
+    }
+
+    for speed in [0.5_f64, 1.0, 1.5, 2.0] {
+        let [regular] = render(&mut prepare::<1>(speed), [&input], REGULAR, &[]);
+        let [irregular] = render(&mut prepare::<1>(speed), [&input], IRREGULAR, &[]);
+        assert_eq!(irregular, regular);
+        for segment in 1..3 {
+            let center = (SILENCE + segment * SEGMENT + SEGMENT / 2) as f64 / speed;
+            let start = center.round() as usize - WINDOW / 2;
+            let end = start + WINDOW;
+            assert!(
+                end <= regular.len(),
+                "WSOLA {speed}x rendered {} frames, too short for segment {segment} window {start}..{end}",
+                regular.len()
+            );
+            let window = &regular[start..end];
+            let expected_rms = f64::from(amplitudes[segment]) / 2.0_f64.sqrt();
+            let actual_rms = rms(window);
+            println!(
+                "WSOLA {speed}x wrapped segment {segment} window {start}..{end} RMS {actual_rms:.4} expected {expected_rms:.4}"
+            );
+            assert!(
+                (actual_rms - expected_rms).abs() <= expected_rms * 0.25,
+                "WSOLA {speed}x wrapped segment {segment} RMS {actual_rms:.4} outside 25% of {expected_rms:.4}"
+            );
+
+            let target = window_tone_amplitude(window, frequencies[segment]);
+            assert!(
+                target > expected_rms * 1.2,
+                "WSOLA {speed}x wrapped segment {segment} target amplitude {target:.4} too weak"
+            );
+            for (other, frequency) in frequencies.iter().enumerate() {
+                if other == segment {
+                    continue;
+                }
+                let leak = window_tone_amplitude(window, *frequency);
+                assert!(
+                    target > 4.0 * leak,
+                    "WSOLA {speed}x wrapped segment {segment} target {target:.4} does not dominate {frequency} Hz leak {leak:.4}"
+                );
+            }
+        }
+    }
+}
+
+fn collect_rust_sources(directory: &Path, files: &mut Vec<PathBuf>) {
+    let entries = match fs::read_dir(directory) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            collect_rust_sources(&path, files);
+        } else if path.extension().and_then(|extension| extension.to_str()) == Some("rs") {
+            files.push(path);
+        }
+    }
+}
+
+#[test]
+fn time_stretch_private_callers_zero() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let mut files = Vec::new();
+    for entry in fs::read_dir(root.join("crates")).unwrap() {
+        let source = entry.unwrap().path().join("src");
+        collect_rust_sources(&source, &mut files);
+    }
+    let source = root.join("src");
+    if source.is_dir() {
+        collect_rust_sources(&source, &mut files);
+    }
+
+    // Exclusions: the defining time-stretch module, its declaration in
+    // primitives/mod.rs, and every test file/directory under the scanned roots.
+    let defining_module = root.join("crates/daw-dsp/src/primitives/time_stretch");
+    let module_declaration = root.join("crates/daw-dsp/src/primitives/mod.rs");
+    files.retain(|path| {
+        !path.starts_with(&defining_module)
+            && path != &module_declaration
+            && !path
+                .components()
+                .any(|component| component.as_os_str() == "tests")
+            && !path
+                .file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.ends_with("_test.rs") || name.ends_with("_tests.rs"))
+    });
+
+    let forbidden = [
+        "crumbs::warp",
+        "warp::phase_vocoder",
+        "warp::repitch",
+        "warp::wsola",
+        "mod warp",
+        "PhaseVocoder",
+        "semitones_to_ratio",
+        "cents_to_ratio",
+        "ratio_to_semitones",
+        "bpm_match_ratio",
+        "WsolaPreparer",
+        "WsolaProcessor",
+        "StreamingTimeStretchProcessor",
+        "TimeStretchPreparer",
+        "time_stretch::",
+        "primitives::time_stretch",
+    ];
+    let mut violations = Vec::new();
+    for file in &files {
+        let text = fs::read_to_string(file).unwrap();
+        for pattern in forbidden {
+            if text.contains(pattern) {
+                violations.push(format!("{} matches {pattern:?}", file.display()));
+            }
+        }
+    }
+    assert!(
+        files
+            .iter()
+            .any(|path| path.ends_with("crates/daw-dsp/src/lib.rs")),
+        "the production Rust source scan must cover the daw-dsp crate"
+    );
+    assert!(
+        violations.is_empty(),
+        "production Rust must not reference removed Crumbs warp entry points or the time-stretch executor surface: {violations:#?}"
+    );
+}
+
+#[test]
+fn time_stretch_wsola_publishes_preparation_capabilities_and_timing() {
+    let processor = prepare::<1>(0.8);
+    let prepared = processor.prepared();
+    assert_eq!(
+        prepared.capabilities(),
+        TimeStretchCapabilities {
+            min_sample_rate_hz: 8_000,
+            max_sample_rate_hz: 192_000,
+            min_input_frames: 1,
+            max_input_frames: MAX_BLOCK,
+            min_output_frames: 1,
+            max_output_frames: MAX_BLOCK,
+            channel_support: ChannelSupport::MonoAndStereo,
+            min_playback_rate_ratio: rate(0.5),
+            max_playback_rate_ratio: rate(2.0),
+            processing_class: ProcessingClass::RealtimeStreaming,
+            bypass_policy: BypassPolicy::Unsupported,
+        }
+    );
+    assert_eq!(
+        prepared.processing_class(),
+        ProcessingClass::RealtimeStreaming
+    );
+    assert_eq!(prepared.bypass_policy(), BypassPolicy::Unsupported);
+    assert_eq!(
+        prepared.timing(),
+        TimeStretchTiming {
+            latency_frames: 1024,
+            tail_frames: 3072,
+        }
+    );
+    assert_eq!(prepared.channel_layout(), ChannelLayout::Mono);
+    assert_eq!(prepared.sample_rate_hz(), SAMPLE_RATE_HZ);
+    assert_eq!(prepared.initial_playback_rate_ratio(), rate(0.8));
+    assert_eq!(prepared.plan_generation(), generation());
+    assert_eq!(processor.prepared().capabilities(), prepared.capabilities());
+    assert_eq!(
+        prepare::<2>(1.0).prepared().channel_layout(),
+        ChannelLayout::Stereo
+    );
+}
+
+#[test]
+fn time_stretch_wsola_rejects_every_invalid_request_variant_before_mutation() {
+    let [input] = fixture::<1>(CHARACTERIZATION_INPUT);
+    let mut processor = prepare::<1>(0.8);
+    let mut output = [SENTINEL; 128];
+    let stale = PlanGeneration::new(2).unwrap();
+
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: stale,
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::StalePlan {
+            prepared: generation(),
+            requested: stale,
+        })
+    );
+    let invalid = processor.drain(DrainRequest {
+        output: &mut [&mut output],
+        plan_generation: stale,
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::StalePlan {
+            prepared: generation(),
+            requested: stale,
+        })
+    );
+    let invalid = processor.reset(Discontinuity {
+        kind: DiscontinuityKind::Seek,
+        next_source_frame: 0,
+        playback_rate_ratio: rate(1.0),
+        plan_generation: stale,
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::StalePlan {
+            prepared: generation(),
+            requested: stale,
+        })
+    );
+
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128], &input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedChannelCount {
+            requested: 2,
+            supported: ChannelSupport::MonoAndStereo,
+        })
+    );
+    let mut second_output = [SENTINEL; 128];
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output, &mut second_output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedChannelCount {
+            requested: 2,
+            supported: ChannelSupport::MonoAndStereo,
+        })
+    );
+    let invalid = processor.drain(DrainRequest {
+        output: &mut [&mut output, &mut second_output],
+        plan_generation: generation(),
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedChannelCount {
+            requested: 2,
+            supported: ChannelSupport::MonoAndStereo,
+        })
+    );
+
+    let mut stereo = prepare::<2>(0.8);
+    let mut stereo_left = [SENTINEL; 128];
+    let mut stereo_right = [SENTINEL; 128];
+    let short = &input[..127];
+    let invalid = stereo.process(ProcessRequest {
+        input: &[&input[..128], short],
+        output: &mut [&mut stereo_left, &mut stereo_right],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::MismatchedChannelFrames {
+            channel: 1,
+            expected: 128,
+            actual: 127,
+        })
+    );
+    let invalid = stereo.process(ProcessRequest {
+        input: &[&input[..128], &input[..128]],
+        output: &mut [&mut stereo_left[..127], &mut stereo_right],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::MismatchedChannelFrames {
+            channel: 1,
+            expected: 127,
+            actual: 128,
+        })
+    );
+
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output[..0]],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedFrameCount {
+            buffer: BufferDirection::Output,
+            requested: 0,
+            min: 1,
+            max: MAX_BLOCK,
+        })
+    );
+    let mut oversized = [SENTINEL; MAX_BLOCK + 1];
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut oversized],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedFrameCount {
+            buffer: BufferDirection::Output,
+            requested: MAX_BLOCK + 1,
+            min: 1,
+            max: MAX_BLOCK,
+        })
+    );
+    assert_eq!(oversized, [SENTINEL; MAX_BLOCK + 1]);
+
+    let empty: &[f32] = &[];
+    let invalid = processor.process(ProcessRequest {
+        input: &[empty],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedFrameCount {
+            buffer: BufferDirection::Input,
+            requested: 0,
+            min: 1,
+            max: MAX_BLOCK,
+        })
+    );
+
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[RatioChange {
+            output_frame_offset: 64,
+            playback_rate_ratio: rate(0.4),
+        }],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedPlaybackRateRatio {
+            requested: 0.4,
+            min: 0.5,
+            max: 2.0,
+        })
+    );
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[RatioChange {
+            output_frame_offset: 64,
+            playback_rate_ratio: rate(2.5),
+        }],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::UnsupportedPlaybackRateRatio {
+            requested: 2.5,
+            min: 0.5,
+            max: 2.0,
+        })
+    );
+
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[
+            RatioChange {
+                output_frame_offset: 64,
+                playback_rate_ratio: rate(1.0),
+            },
+            RatioChange {
+                output_frame_offset: 64,
+                playback_rate_ratio: rate(1.5),
+            },
+        ],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::InvalidRatioBoundary {
+            index: 1,
+            output_frame_offset: 64,
+            output_frame_count: 128,
+        })
+    );
+    let invalid = processor.process(ProcessRequest {
+        input: &[&input[..128]],
+        output: &mut [&mut output],
+        block_start_frame: 0,
+        plan_generation: generation(),
+        ratio_changes: &[
+            RatioChange {
+                output_frame_offset: 64,
+                playback_rate_ratio: rate(1.0),
+            },
+            RatioChange {
+                output_frame_offset: 32,
+                playback_rate_ratio: rate(1.5),
+            },
+        ],
+    });
+    assert_eq!(
+        invalid,
+        Err(TimeStretchError::InvalidRatioBoundary {
+            index: 1,
+            output_frame_offset: 32,
+            output_frame_count: 128,
+        })
+    );
+
+    assert_eq!(output, [SENTINEL; 128]);
+    assert_eq!(second_output, [SENTINEL; 128]);
+    assert_eq!(stereo_left, [SENTINEL; 128]);
+    assert_eq!(stereo_right, [SENTINEL; 128]);
+    assert_eq!(
+        render(&mut processor, [&input], IRREGULAR, &[]),
+        render(&mut prepare::<1>(0.8), [&input], REGULAR, &[])
+    );
+    assert_eq!(
+        render(&mut stereo, [&input, &input], IRREGULAR, &[]),
+        render(&mut prepare::<2>(0.8), [&input, &input], REGULAR, &[])
+    );
+}
+
+#[test]
+fn time_stretch_wsola_prepare_rejects_out_of_range_sample_rates_and_rates() {
+    let request = |sample_rate_hz: u32, playback_rate: f64| PreparationRequest {
+        sample_rate_hz,
+        max_input_frames: MAX_BLOCK,
+        max_output_frames: MAX_BLOCK,
+        channel_layout: ChannelLayout::Mono,
+        initial_playback_rate_ratio: rate(playback_rate),
+        plan_generation: generation(),
+    };
+    for sample_rate_hz in [7_999, 192_001] {
+        assert_eq!(
+            WsolaPreparer.prepare(request(sample_rate_hz, 0.8)).err(),
+            Some(TimeStretchError::UnsupportedSampleRate {
+                requested: sample_rate_hz,
+                min: 8_000,
+                max: 192_000,
+            })
+        );
+    }
+    for playback_rate in [0.4, 2.5] {
+        assert_eq!(
+            WsolaPreparer
+                .prepare(request(SAMPLE_RATE_HZ, playback_rate))
+                .err(),
+            Some(TimeStretchError::UnsupportedPlaybackRateRatio {
+                requested: playback_rate,
+                min: 0.5,
+                max: 2.0,
+            })
+        );
+    }
+}
+
+#[test]
+fn time_stretch_wsola_reset_clears_live_claims_and_a_complete_drain_blocks_process() {
+    let mut input = vec![0.0_f32; 2048];
+    for sample in input.iter_mut().skip(CLAIM_ONSET_FRAMES) {
+        *sample = 0.5;
+    }
+    let mut processor = prepare::<1>(1.0);
+    let mut output = [SENTINEL; 128];
+    let report = process(&mut processor, &[&input], &mut [&mut output], 0, &[]);
+    assert_eq!(
+        report,
+        ProcessReport {
+            consumed_frames: 1024,
+            produced_frames: 128,
+        }
+    );
+    assert!(output.iter().any(|sample| sample.abs() > 0.01));
+
+    let mut produced = 128;
+    loop {
+        output.fill(SENTINEL);
+        let status = drain(&mut processor, &mut [&mut output]);
+        assert!(status.produced_frames() <= 128);
+        produced += status.produced_frames();
+        assert!(produced <= 128 + 3072);
+        if status.is_complete() {
+            break;
+        }
+        assert!(status.produced_frames() > 0);
+    }
+    assert_eq!(produced, 1024);
+
+    output.fill(SENTINEL);
+    assert_eq!(
+        process(
+            &mut processor,
+            &[&input[1024..1152]],
+            &mut [&mut output],
+            1024,
+            &[],
+        ),
+        ProcessReport {
+            consumed_frames: 0,
+            produced_frames: 0,
+        }
+    );
+    assert_eq!(output, [SENTINEL; 128]);
+
+    processor
+        .reset(Discontinuity {
+            kind: DiscontinuityKind::Seek,
+            next_source_frame: 10_123,
+            playback_rate_ratio: rate(0.8),
+            plan_generation: generation(),
+        })
+        .unwrap();
+    let new_source = &input[211..];
+    assert_eq!(
+        render(&mut processor, [new_source], IRREGULAR, &[]),
+        render(&mut prepare::<1>(0.8), [new_source], REGULAR, &[])
+    );
+}
+
+#[test]
+fn time_stretch_wsola_stereo_hard_attacks_stay_in_their_own_channel() {
+    let frames = 4096;
+    let mut left = vec![0.0_f32; frames];
+    let mut right = vec![0.0_f32; frames];
+    for sample in &mut left[CLAIM_ONSET_FRAMES..608] {
+        *sample = 0.5;
+    }
+    for sample in &mut right[2048..3072] {
+        *sample = 0.25;
+    }
+    for speed in [0.5_f64, 1.0, 2.0] {
+        let [rendered_left, rendered_right] =
+            render(&mut prepare::<2>(speed), [&left, &right], IRREGULAR, &[]);
+        let clock = source_clock_positions(rendered_left.len(), speed, &[]);
+        let output_range = |source_start: usize, source_end: usize| {
+            let start = clock
+                .iter()
+                .position(|&position| position >= source_start as f64)
+                .unwrap();
+            let end = clock
+                .iter()
+                .position(|&position| position >= source_end as f64)
+                .unwrap_or(clock.len());
+            start..end
+        };
+        let left_active = output_range(CLAIM_ONSET_FRAMES + 32, 608 - 32);
+        let right_active = output_range(2048 + 32, 3072 - 32);
+        assert!(
+            rms(&rendered_left[left_active.clone()]) > 0.1,
+            "WSOLA {speed}x left attack lost"
+        );
+        assert!(
+            rendered_right[left_active]
+                .iter()
+                .all(|&sample| sample == 0.0),
+            "WSOLA {speed}x left attack leaked into right channel"
+        );
+        assert!(
+            rms(&rendered_right[right_active.clone()]) > 0.05,
+            "WSOLA {speed}x right attack lost"
+        );
+        assert!(
+            rendered_left[right_active]
+                .iter()
+                .all(|&sample| sample == 0.0),
+            "WSOLA {speed}x right attack leaked into left channel"
+        );
+    }
+}
+
+#[cfg(debug_assertions)]
+fn drive_without_alloc<const CHANNELS: usize>(
+    processor: &mut WsolaProcessor,
+    input: [&[f32]; CHANNELS],
+    changes: &[RatioChange],
+) -> bool {
+    let mut output = [[0.0_f32; 128]; CHANNELS];
+    let mut consumed = 0usize;
+    let mut produced = 0usize;
+    let mut heard = false;
+    while consumed < input[0].len() {
+        let input_end = (consumed + 128).min(input[0].len());
+        let output_end = produced + 128;
+        let fallback = RatioChange {
+            output_frame_offset: 0,
+            playback_rate_ratio: rate(1.0),
+        };
+        let mut events = [fallback; 2];
+        let mut event_count = 0;
+        for change in changes {
+            if change.output_frame_offset >= produced && change.output_frame_offset < output_end {
+                assert!(event_count < events.len());
+                events[event_count] = RatioChange {
+                    output_frame_offset: change.output_frame_offset - produced,
+                    ..*change
+                };
+                event_count += 1;
+            }
+        }
+        let input_slices = input.map(|channel| &channel[consumed..input_end]);
+        let mut output_slices: [&mut [f32]; CHANNELS] =
+            output.each_mut().map(|channel| &mut channel[..]);
+        let report = processor
+            .process(ProcessRequest {
+                input: &input_slices,
+                output: &mut output_slices,
+                block_start_frame: produced as u64,
+                plan_generation: generation(),
+                ratio_changes: &events[..event_count],
+            })
+            .unwrap();
+        assert!(report.consumed_frames <= input_end - consumed);
+        assert!(report.produced_frames <= 128);
+        assert!(report.consumed_frames > 0 || report.produced_frames > 0);
+        heard |= output.iter().any(|channel| {
+            channel[..report.produced_frames]
+                .iter()
+                .any(|sample| sample.abs() > 0.01)
+        });
+        consumed += report.consumed_frames;
+        produced += report.produced_frames;
+    }
+
+    let before_drain = produced;
+    let tail = processor.prepared().timing().tail_frames;
+    loop {
+        let mut output_slices: [&mut [f32]; CHANNELS] =
+            output.each_mut().map(|channel| &mut channel[..]);
+        let status = processor
+            .drain(DrainRequest {
+                output: &mut output_slices,
+                plan_generation: generation(),
+            })
+            .unwrap();
+        assert!(status.produced_frames() <= 128);
+        heard |= output.iter().any(|channel| {
+            channel[..status.produced_frames()]
+                .iter()
+                .any(|sample| sample.abs() > 0.01)
+        });
+        produced += status.produced_frames();
+        assert!(produced - before_drain <= tail);
+        if status.is_complete() {
+            break;
+        }
+        assert!(status.produced_frames() > 0);
+    }
+    heard
+}
+
+#[cfg(debug_assertions)]
+#[test]
+fn time_stretch_wsola_dense_stereo_and_ratio_events_allocate_nothing() {
+    let mut dense = vec![0.0_f32; 4096];
+    for onset in (64..dense.len()).step_by(65) {
+        dense[onset] = 0.5;
+    }
+    for speed in [0.5_f64, 1.5, 2.0] {
+        let mut processor = prepare::<1>(speed);
+        let heard =
+            assert_no_alloc::assert_no_alloc(|| drive_without_alloc(&mut processor, [&dense], &[]));
+        assert!(heard, "WSOLA {speed}x dense claims must produce audio");
+    }
+
+    let mut left = vec![0.0_f32; 2048];
+    for (frame, sample) in left.iter_mut().enumerate().skip(CLAIM_ONSET_FRAMES) {
+        *sample =
+            (0.5 * (-((frame - CLAIM_ONSET_FRAMES) as f64) / CLAIM_DECAY_FRAMES).exp()) as f32;
+    }
+    let right: Vec<f32> = left.iter().map(|sample| -sample).collect();
+    for speed in [0.5_f64, 1.5, 2.0] {
+        let mut processor = prepare::<2>(speed);
+        let heard = assert_no_alloc::assert_no_alloc(|| {
+            drive_without_alloc(&mut processor, [&left, &right], &[])
+        });
+        assert!(heard, "WSOLA {speed}x stereo claims must produce audio");
+    }
+
+    let change = RatioChange {
+        output_frame_offset: 256,
+        playback_rate_ratio: rate(2.0),
+    };
+    let mut processor = prepare::<1>(1.0);
+    let heard = assert_no_alloc::assert_no_alloc(|| {
+        drive_without_alloc(&mut processor, [&dense], &[change])
+    });
+    assert!(heard, "WSOLA ratio event must produce audio");
 }
