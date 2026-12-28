@@ -95,7 +95,7 @@ export function EmptyLibrary({ folderAvailable, onConnectFolder }: EmptyLibraryP
                     Connect Sample Folder
                 </LatchButton>
             ) : (
-                <p className="text-[11px] text-muted-foreground/60">Open the desktop app to connect a sample folder.</p>
+                <p className="text-[11px] text-muted-foreground">Open the desktop app to connect a sample folder.</p>
             )}
         </div>
     );

@@ -127,7 +127,7 @@ export const LibraryRootCard = ({
                         size="bare"
                         type="button"
                         aria-label={`Options for ${root.name}`}
-                        className={`absolute right-1.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground/60 pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
+                        className={`absolute right-1.5 top-1 size-6 rounded flex items-center justify-center text-muted-foreground pointer-events-none opacity-0 transition-opacity hover:bg-white/10 hover:text-foreground group-hover/root:pointer-events-auto group-hover/root:opacity-100 group-focus-within/root:pointer-events-auto group-focus-within/root:opacity-100 aria-expanded:pointer-events-auto aria-expanded:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100 ${FOCUS_ROW_CLASS_NAME}`}
                     >
                         <Ellipsis className="size-3.5" aria-hidden="true" />
                     </Button>
