@@ -4,6 +4,8 @@ const mocks = vi.hoisted(() => ({
     subscribe: vi.fn((_listener: (docId?: string, hint?: { readonly localSlots: readonly string[] }) => void) =>
         vi.fn()
     ),
+    subscribeRoot: vi.fn((_listener: () => void) => vi.fn()),
+    retire: vi.fn(),
     getDocument: vi.fn((_id: string) => undefined),
     captureRootIdentity: vi.fn(() => JSON.stringify({ rootIdentityEpoch: 0 })),
     toasterSweep: vi.fn(),
@@ -22,6 +24,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     DOC_PREFIX_ROOT: 'root',
     subscribeToCrdtChanges: mocks.subscribe,
+    subscribeToActiveRootInstallations: mocks.subscribeRoot,
     getCrdtDoc: mocks.getDocument,
     captureProjectRootIdentity: mocks.captureRootIdentity,
 }));
@@ -31,6 +34,7 @@ vi.mock('#/modules/Toaster/useCases', () => ({ reconcileToasterKitsFromProject: 
 vi.mock('#/modules/Levain/useCases', () => ({ reconcileLevainDeviceStatesFromProject: mocks.levainSweep }));
 vi.mock('#/modules/Crumbs/useCases', () => ({
     reconcileCrumbsDeviceStatesFromProject: mocks.crumbsSweep,
+    retireCrumbsProjectSessions: mocks.retire,
     configureCrumbsSampleProjectAccess: mocks.configureSampleAccess,
 }));
 vi.mock('#/modules/Grinder/useCases', () => ({
@@ -58,6 +62,7 @@ describe('initDeviceStateReconciliation', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.captureRootIdentity.mockReturnValue('root-0');
         stop = initDeviceStateReconciliation();
     });
 
@@ -102,7 +107,7 @@ describe('initDeviceStateReconciliation', () => {
         }
         expect(capture('missing-crumbs-device')).toBeNull();
         expect(mocks.getDocument).toHaveBeenCalledExactlyOnceWith('root');
-        expect(mocks.captureRootIdentity).not.toHaveBeenCalled();
+        expect(mocks.captureRootIdentity).toHaveBeenCalledOnce();
         const dispose = mocks.configureSampleAccess.mock.results.at(-1)?.value;
         if (!dispose) {
             throw new Error('Expected the sample access disposer');
@@ -110,6 +115,23 @@ describe('initDeviceStateReconciliation', () => {
         stop?.();
         stop = undefined;
         expect(dispose).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('retires sessions once per new root and disposes the installation listener', () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        const dispose = mocks.subscribeRoot.mock.results.at(-1)?.value;
+        if (!listener || !dispose) {
+            throw new Error('Expected the root installation subscription');
+        }
+        listener();
+        expect(mocks.retire).not.toHaveBeenCalled();
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        listener();
+        expect(mocks.retire).toHaveBeenCalledOnce();
+        stop?.();
+        stop = undefined;
+        expect(dispose).toHaveBeenCalledOnce();
     });
 
     it('registers and disposes the live sample subscription', () => {

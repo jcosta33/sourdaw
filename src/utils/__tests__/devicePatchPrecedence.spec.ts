@@ -42,6 +42,21 @@ describe('orderDeviceParametersForReplay', () => {
         ]);
     });
 
+    it('orders gluten vcaType before the Color it sets, even when the record lists Color first', () => {
+        const result = orderDeviceParametersForReplay('gluten', {
+            vcaCharacter: 0.02,
+            amount: 50,
+            vcaType: 2,
+            threshold: -18,
+        });
+        expect(result).toEqual([
+            ['amount', 50],
+            ['vcaType', 2],
+            ['vcaCharacter', 0.02],
+            ['threshold', -18],
+        ]);
+    });
+
     it('orders grinder parameters with neuralEnabled first', () => {
         const result = orderDeviceParametersForReplay('grinder', {
             drive: 0.8,
