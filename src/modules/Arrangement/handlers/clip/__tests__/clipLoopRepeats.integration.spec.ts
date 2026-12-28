@@ -937,25 +937,37 @@ describe('a looped clip repeats when its end is dragged out', () => {
             }
         });
 
-        it('refuses to step back over a stretch whose loop length was changed elsewhere', async () => {
-            await extendAudio();
-            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
-            const state = trackStore.value!;
-            trackStore.set({
-                ...state,
-                tracks: state.tracks.map((track) => ({
-                    ...track,
-                    clips: track.clips.map((clip) => ({ ...clip, loopLength: 1 })),
-                })),
-            });
-            flushAutomergeStorageWrites();
-            const diverged = readClip();
+        it.each([
+            { name: 'a repitch ratio', action: { type: 'setClipStretchRatio' as const, ratio: 0.5 } },
+            { name: 'fit to beats', action: { type: 'fitClipToBeats' as const, targetBeats: 9 } },
+        ])(
+            'restores stretch geometry through $name while an independent loop length stays changed',
+            async ({ action }) => {
+                const extended = await extendAudio();
+                if (action.type === 'setClipStretchRatio') {
+                    await run({ type: action.type, payload: { clipId: CLIP_ID, ratio: action.ratio } });
+                } else {
+                    await run({ type: action.type, payload: { clipId: CLIP_ID, targetBeats: action.targetBeats } });
+                }
+                const stretched = readClip();
+                const state = trackStore.value!;
+                trackStore.set({
+                    ...state,
+                    tracks: state.tracks.map((track) => ({
+                        ...track,
+                        clips: track.clips.map((clip) => ({ ...clip, loopLength: 1 })),
+                    })),
+                });
+                flushAutomergeStorageWrites();
 
-            await stepBack();
+                await stepBack();
+                expect(readClip()).toStrictEqual({ ...extended, loopLength: 1 });
 
-            expect(readClip()).toStrictEqual(diverged);
-            expect(mocks.notifyUser).toHaveBeenCalled();
-        });
+                await stepForward();
+                expect(readClip()).toStrictEqual({ ...stretched, loopLength: 1 });
+                expect(mocks.notifyUser).not.toHaveBeenCalled();
+            }
+        );
 
         it('steps back over a stretch after a move brought its anchor back a rounding step off', async () => {
             const start = 2 / 3;
