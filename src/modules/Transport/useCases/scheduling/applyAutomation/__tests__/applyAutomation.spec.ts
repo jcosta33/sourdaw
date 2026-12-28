@@ -1963,6 +1963,30 @@ describe('applyAutomation', () => {
         ];
         const HELD_POINTS = [{ beat: 4, value: 0.9 }];
 
+        it('keeps a suppressed fader lane from restoring over the material fader when a device has gain', () => {
+            const devices = [{ id: 'crust-id', type: 'crust', parameterValues: { gain: 0 } }];
+            const lanes = [
+                { id: 'lane-ramp', parameterId: 'gain', points: RAMP_POINTS },
+                {
+                    id: 'lane-held',
+                    parameterId: 'gain',
+                    points: [
+                        { beat: 0, value: 0.9 },
+                        { beat: 16, value: 0.9 },
+                    ],
+                },
+                { id: 'device', parameterId: 'crust-id:gain', points: RAMP_POINTS },
+            ];
+            seedDuplicateTrackLanes(devices, lanes);
+            voiceLaneCurves({ 'lane-ramp': () => 0.2, 'lane-held': () => 0.9, device: () => 0.3 });
+            applyAutomation(0);
+            vi.mocked(scheduleTrackGain).mockClear();
+            seedDuplicateTrackLanes(devices, [lanes[0]!, { ...lanes[1]!, points: HELD_POINTS }, lanes[2]!]);
+            applyAutomation(1);
+            expect(vi.mocked(scheduleTrackGain).mock.calls.map((call) => call[1])).toEqual([0.2]);
+            expect(updateDeviceParam).toHaveBeenCalledWith('track-1', 'crust-id', 'gain', expect.any(Number));
+        });
+
         it('gain: voices the earlier material lane and never the later single-point lane', () => {
             seedDuplicateTrackLanes(
                 [],

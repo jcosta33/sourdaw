@@ -8,10 +8,12 @@ import { FERMENTER_AUTOMATION_PARAM_IDS, isFermenterDevice } from '../../../engi
 import { GRAND_BOULE_AUTOMATION_PARAM_IDS, isGrandBouleDevice } from '../../../engine/GrandBouleNode';
 import { isGrinderDevice } from '../../../engine/GrinderNode';
 import { PROOF_CHAMBER_AUTOMATION_PARAM_IDS, isProofChamberDevice } from '../../../engine/ProofChamberNode';
+import { isProofDevice } from '../../../engine/ProofNode';
 import { TOASTER_AUTOMATION_PARAM_IDS, isToasterDevice } from '../../../engine/ToasterNode';
 import { isTransientShaperDevice, isTransientShaperParameter } from '../../../engine/TransientShaperNode';
 import { isCrustOfflineParameter } from '../../../models/CrustOfflineAutomation';
 import { isGrinderAudioParam } from '../../../models/GrinderRuntimeControl';
+import { PROOF_AUTOMATION_PARAM_IDS } from '../../../models/ProofAutomationParams';
 import { resolveDeviceCurveWriteTargets, resolveDeviceParamTargets } from '../../../services/deviceResolution';
 import { createOfflineDeviceNode } from '../../deviceNodeFactory';
 import { FaustDeviceStrategy } from '../../deviceStrategy/FaustDeviceStrategy';
@@ -91,6 +93,11 @@ const AUTOMATION_CAPABLE_NODES: ReadonlyArray<OfflineAutomationCapability> = [
     {
         accepts: isTransientShaperDevice,
         acceptsParameter: isTransientShaperParameter,
+        kind: 'segments',
+    },
+    {
+        accepts: isProofDevice,
+        acceptsParameter: (name) => Object.hasOwn(PROOF_AUTOMATION_PARAM_IDS, name),
         kind: 'segments',
     },
     { accepts: isGrinderDevice, acceptsParameter: isGrinderAudioParam, kind: 'audioParam' },
@@ -361,8 +368,9 @@ describe('offline device-param automation capability coverage', () => {
         // worklet scheduling path, so 109 covered pairs becomes 114.
         // Grinder's 11 contract-derived a-rate AudioParams now bind through its
         // node, so 137 covered pairs becomes 148.
-        // Crust Sat Mix adds one covered pair.
-        expect(census.verdicts).toBe(149);
+        // Proof output_gain now binds through its scheduled segment path, and
+        // Crust Sat Mix adds one covered pair, so 148 covered pairs becomes 150.
+        expect(census.verdicts).toBe(150);
         // Moving Grand Boule out of the device-level class removes its five
         // parameter pairs from that count.
         // 182 → 180: #2076 removed the bacteria `morphX`/`morphY` descriptor
@@ -376,13 +384,16 @@ describe('offline device-param automation capability coverage', () => {
         // Grinder's 39 automatable pairs leave the device-level class: 11 are
         // covered through its AudioParam contract and 28 carry parameter-level
         // rows, so 172 device-level pairs becomes 133.
-        // Crust's 14 automatable pairs also leave this class.
-        expect(census.deviceLevelExemptions).toBe(119);
+        // Proof's three automatable pairs leave that class too: output_gain is
+        // covered and two carry parameter-level rows. Crust's 14 automatable
+        // pairs also leave this class, so 133 becomes 116 (Proof -3, Crust -14).
+        expect(census.deviceLevelExemptions).toBe(116);
         // Dutch Oven's 21 named residuals now carry pinned additive ordinals.
         // Toaster swing remains in the distinct host note-timing route.
         // Grinder's 28 message-port parameters join that class: 2 + 28 = 30.
-        // Crust contributes 13 residual rows.
-        expect(census.parameterLevelExemptions).toBe(43);
+        // Proof adds two rows (input_gain, lim_ceiling) and Crust contributes
+        // 13 residual rows, so 30 becomes 45.
+        expect(census.parameterLevelExemptions).toBe(45);
 
         // (v) Every native factory now has a descriptor. This stays a separate
         // census class because an undescribed factory falls outside both the
@@ -417,6 +428,17 @@ describe('offline device-param automation capability coverage', () => {
         expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.fermenter ?? {}).sort()).toEqual([
             'activeLayer',
         ]);
+    });
+
+    it('binds Proof output_gain through its scheduled segment path', () => {
+        const census = walkNativeDspCensus();
+        expect(census.perDevice.get('proof')).toEqual({ covered: 1, exempt: 2, deviceLevel: false });
+        expect(census.coveredPairs).toContain('proof:output_gain');
+        expect(Object.keys(PARAMETER_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.proof ?? {}).sort()).toEqual([
+            'input_gain',
+            'lim_ceiling',
+        ]);
+        expect(DEVICE_LEVEL_OFFLINE_AUTOMATION_EXEMPTIONS.proof).toBeUndefined();
     });
 
     it('covers Crust Sat Mix while retaining individual reasons for its other automatable parameters', () => {
