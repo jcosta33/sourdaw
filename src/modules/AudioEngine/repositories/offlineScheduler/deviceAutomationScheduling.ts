@@ -264,6 +264,7 @@ function scheduleCurveWriteBinding(input: DeviceSchedulingContext & { binding: C
         }
         throw createExportError(refusal);
     }
+    const frameSchedule = scheduleFrame;
     // The lane's declared range runs before the device law, exactly
     // as it does for the other two kinds (#2538); `scheduleCurveWritePoints`
     // applies the device clamp to every emitted point. The slew is
@@ -313,7 +314,7 @@ function scheduleCurveWriteBinding(input: DeviceSchedulingContext & { binding: C
         ) {
             return;
         }
-        scheduleFrame(time, call);
+        frameSchedule(time, call);
     }
     // Collected, not applied — see `eventGroupsByKey` and the merge
     // pass in the scheduling entry. The write schedule the group resolves
