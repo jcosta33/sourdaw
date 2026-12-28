@@ -110,7 +110,7 @@ function firstRequest(requests: readonly CapturedRequest[]): CapturedRequest {
 function sentBody(request: CapturedRequest): string {
     const body = request.init.body;
     if (typeof body !== 'string') {
-        throw new Error('expected a serialized JSON request body');
+        throw new TypeError('expected a serialized JSON request body');
     }
     return body;
 }
