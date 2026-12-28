@@ -367,6 +367,7 @@ function prepareActionBatchCommands(input: {
         preparedActions.push({
             action: command.action,
             requestedAction: canonicalized.requestedAction,
+            recordedRedo,
             afterAbort: null,
             afterCommit: null,
             afterAmbiguousCommit: null,

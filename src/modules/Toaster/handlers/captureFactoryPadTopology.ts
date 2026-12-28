@@ -57,6 +57,11 @@ function sameRenameSet(required: readonly PadRename[], candidates: readonly PadR
     return requiredKeys.size === candidateKeys.size && [...requiredKeys].every((key) => candidateKeys.has(key));
 }
 
+function everyCandidateIsRequired(required: readonly PadRename[], candidates: readonly PadRename[]): boolean {
+    const requiredKeys = new Set(required.map(renameKey));
+    return candidates.every((candidate) => requiredKeys.has(renameKey(candidate)));
+}
+
 export function captureFactoryPadTopology(action: ToasterFactoryKitAction, context?: HandlerValidationContext) {
     if (!context) {
         return undefined;
@@ -85,5 +90,10 @@ export function captureFactoryPadTopology(action: ToasterFactoryKitAction, conte
             required.push({ trackId: child.id, expectedName: child.name, name: afterName });
         }
     }
-    return sameRenameSet(required, candidates) ? topology.matches : null;
+    // An inverse kit action may require restoring a pad whose preserved custom label already equals the
+    // target kit name; the forward batch recorded no rename for that child, so only undo may omit candidates.
+    const undo = context.replaysRecordedHistory === true && context.recordedRedo === undefined;
+    return (undo ? everyCandidateIsRequired(required, candidates) : sameRenameSet(required, candidates))
+        ? topology.matches
+        : null;
 }

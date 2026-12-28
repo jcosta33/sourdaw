@@ -111,7 +111,9 @@ setNotificationEventBus(
     createEventBus<{ 'ui.notify': NotifyPayload; 'ui.confirm': ConfirmPayload; 'ui.prompt': PromptPayload }>()
 );
 
-function seed808(scenario: 'normal' | 'custom' | 'incomplete' | 'non-generated' = 'normal') {
+function seed808(
+    scenario: 'normal' | 'custom' | 'incomplete' | 'non-generated' | 'wrong-kind' | 'misrouted' = 'normal'
+) {
     const source = getToasterPresetKit('808-classic');
     if (!source) {
         throw new Error('Missing 808 kit');
@@ -126,11 +128,11 @@ function seed808(scenario: 'normal' | 'custom' | 'incomplete' | 'non-generated' 
             ...createTrack({
                 id,
                 name: index === 5 && scenario === 'custom' ? 'My rim' : pad.name,
-                kind: 'midi',
+                kind: index === 5 && scenario === 'wrong-kind' ? 'audio' : 'midi',
                 withoutDefaultDevice: true,
             }),
             parentId: parent.id,
-            outputId: parent.id,
+            outputId: index === 5 && scenario === 'misrouted' ? 'master' : parent.id,
         };
     });
     if (scenario === 'incomplete') {
@@ -274,6 +276,73 @@ describe('factory kit pad track names', () => {
         }
         expect(result[5]?.name).toBe(scenario === 'custom' ? 'My rim' : 'Rim');
         expect(result[14]?.name).toBe(scenario === 'custom' ? target.pads[14]?.name : source.pads[14]?.name);
+    });
+
+    it('undoes and redoes a kit change when a preserved custom label equals the selected pad name', async () => {
+        const { source, children } = seed808();
+        const target = getToasterPresetKit('909-punchy');
+        const selectedName = target?.pads[5]?.name;
+        if (!target || selectedName === undefined) {
+            throw new Error('Missing 909 kit');
+        }
+        expect(source.pads[5]?.name).not.toBe(selectedName);
+        const state = trackStore.value;
+        const customChildId = children[5]?.id;
+        if (!state || !customChildId) {
+            throw new Error('Missing seeded tracks');
+        }
+        trackStore.set({
+            ...state,
+            tracks: state.tracks.map((track) =>
+                track.id === customChildId ? { ...track, name: selectedName } : track
+            ),
+        });
+        flushAutomergeStorageWrites();
+        const read = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+        const before = read();
+        if (!before) {
+            throw new Error('Missing raw tracks');
+        }
+        expect(trackStore.value?.tracks).toEqual(before);
+        expect(before.find((track) => track.id === customChildId)?.name).toBe(selectedName);
+        const identities = before.map((track) => getObjectId(track));
+        const routes = before.map((track) => [track.id, track.parentId, track.outputId]);
+
+        await selectToasterFactoryKit('toaster', '909-punchy');
+        const selected = read();
+        expect(selected?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
+        expect(selected?.filter((track) => track.parentId === 'drums').map((track) => track.name)).toEqual(
+            target.pads.map((pad) => pad.name)
+        );
+        expect(trackStore.value?.tracks).toEqual(selected);
+        const forwardHistory = undoHistoryStore.value?.past.length ?? 0;
+        expect(forwardHistory).toBeGreaterThan(0);
+
+        const undoResult = await undo();
+        expect(undoResult.headConsumed).toBe(true);
+        const undone = read();
+        expect(undone?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(source));
+        expect(undone?.filter((track) => track.parentId === 'drums').map((track) => track.name)).toEqual(
+            source.pads.map((pad, index) => (index === 5 ? selectedName : pad.name))
+        );
+        expect(undone?.find((track) => track.id === customChildId)?.name).toBe(selectedName);
+        expect(undone?.map((track) => [track.id, track.parentId, track.outputId])).toEqual(routes);
+        expect(undone?.map((track) => getObjectId(track))).toEqual(identities);
+        expect(trackStore.value?.tracks).toEqual(undone);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(undoHistoryStore.value?.future).toHaveLength(forwardHistory);
+
+        await redo();
+        const redone = read();
+        expect(redone?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
+        expect(redone?.filter((track) => track.parentId === 'drums').map((track) => track.name)).toEqual(
+            target.pads.map((pad) => pad.name)
+        );
+        expect(redone?.map((track) => [track.id, track.parentId, track.outputId])).toEqual(routes);
+        expect(redone?.map((track) => getObjectId(track))).toEqual(identities);
+        expect(trackStore.value?.tracks).toEqual(redone);
+        expect(undoHistoryStore.value?.past).toHaveLength(forwardHistory);
+        expect(undoHistoryStore.value?.future).toHaveLength(0);
     });
 
     it('does not overwrite a peer rename that reaches the raw document before the batch', async () => {
@@ -1377,4 +1446,53 @@ describe('factory kit pad track names', () => {
             false
         );
     });
+
+    it.each(['wrong-kind', 'misrouted'] as const)(
+        'changes the kit without rewriting generated pad children when one child is %s',
+        async (scenario) => {
+            const { children } = seed808(scenario);
+            const target = getToasterPresetKit('909-punchy');
+            if (!target) {
+                throw new Error('Missing kit');
+            }
+            const read = () => getCrdtDoc<{ tracks: TrackStoreState }>('root')?.tracks.tracks;
+            const before = read();
+            if (!before) {
+                throw new Error('Missing raw tracks');
+            }
+            const managedBefore = before.filter((track) => track.parentId === 'drums');
+            expect(managedBefore).toHaveLength(16);
+            expect(managedBefore.every((track) => isToasterPadTrackId(track.id))).toBe(true);
+            const exceptional = managedBefore[5];
+            if (scenario === 'wrong-kind') {
+                expect(exceptional?.kind).toBe('audio');
+                expect(managedBefore.filter((track) => track.kind !== 'midi')).toHaveLength(1);
+            } else {
+                expect(exceptional?.outputId).toBe('master');
+                expect(managedBefore.filter((track) => track.outputId !== 'drums')).toHaveLength(1);
+            }
+            const childrenSnapshot = JSON.parse(JSON.stringify(managedBefore));
+            const childIdentities = managedBefore.map((track) => getObjectId(track));
+
+            await selectToasterFactoryKit('toaster', '909-punchy');
+            const raw = read();
+            expect(raw?.[0]?.devices[0]?.deviceState).toEqual(toToasterKitState(target));
+            const managedAfter = raw?.filter((track) => track.parentId === 'drums') ?? [];
+            expect(managedAfter).toEqual(childrenSnapshot);
+            expect(managedAfter.map((track) => getObjectId(track))).toEqual(childIdentities);
+            expect(managedAfter.map((track) => [track.id, track.name, track.kind, track.outputId])).toEqual(
+                children.map((track) => [track.id, track.name, track.kind, track.outputId])
+            );
+            const historyEntries = [...(undoHistoryStore.value?.past ?? []), ...(undoHistoryStore.value?.future ?? [])];
+            expect(historyEntries.length).toBeGreaterThan(0);
+            for (const entry of historyEntries) {
+                if (entry.kind !== 'action') {
+                    continue;
+                }
+                expect(entry.action.type).not.toBe('renameTrack');
+                expect(entry.inverseAction?.type).not.toBe('renameTrack');
+                expect(entry.redoAction?.type).not.toBe('renameTrack');
+            }
+        }
+    );
 });

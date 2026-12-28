@@ -80,6 +80,7 @@ function validatedBatchRejection(input: {
             signal: input.options?.signal,
             // Only the undo and redo replays pass the history identities of the steps they replay.
             replaysRecordedHistory: input.options?.undoEntryIds !== undefined,
+            ...(prepared.recordedRedo === undefined ? {} : { recordedRedo: prepared.recordedRedo }),
         };
         if (prepared.handler.validate && !prepared.handler.validate(prepared.action, validationContext)) {
             return {
