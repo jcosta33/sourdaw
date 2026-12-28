@@ -101,16 +101,17 @@ import { nativeDeviceParameterLaw } from '../livePlayback/nativeDeviceParameterL
 import { admitNativeClipExpansion, MAX_NATIVE_TRACK_CLIPS } from './admitNativeClipExpansion';
 import { answerNativeRenderFailure } from './answerNativeRenderFailure';
 import { applyNativeOfflineBatches } from './applyNativeOfflineBatches';
+import { applyPrintedMasterGain } from './applyPrintedMasterGain';
 import { automationWriteCommand } from './automationWriteCommand';
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { checkCancel } from './checkCancel';
+import { createPrintedStereoBuffer } from './createPrintedStereoBuffer';
 import { deviceParameterOverlapReason } from './deviceParameterOverlapReason';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
 import { nativeOfflineDeviceEntries } from './nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from './nativeOfflineHostedDevice';
 import { nativeOfflineInstrumentSink } from './nativeOfflineInstrumentSink';
 import { nativeRefusedDeviceLane } from './nativeRefusedDeviceLane';
-import { applyPrintedMasterGain, createPrintedStereoBuffer } from './printedStereoBuffer';
 import { projectNativeOfflineMidiCommands } from './projectNativeOfflineMidiCommands';
 import { projectOfflineAudioClipPlaybacks } from './projectOfflineAudioClipPlaybacks';
 import { projectOfflineVcaAutomationCommands } from './projectOfflineVcaAutomationCommands';

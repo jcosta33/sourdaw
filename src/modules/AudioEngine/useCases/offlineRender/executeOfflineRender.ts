@@ -82,6 +82,46 @@ function createConfiguredOfflineBackend(params: {
     });
 }
 
+type WebAudioBackendSlot = { current: WebAudioOfflineBackend | undefined };
+
+async function renderWithWebAudioBackend(params: {
+    input: ReturnType<typeof captureOfflineRenderInput>;
+    plan: ReturnType<typeof resolveOfflineMixPlan>;
+    callbacks: Pick<OfflineRenderOptions, 'onProgress' | 'onWarning' | 'abortSignal'>;
+    abortSignal: AbortSignal | undefined;
+    cancellationSignal: AbortSignal | undefined;
+    refuseFailedFaustDevices: boolean;
+    backend: WebAudioBackendSlot;
+}): Promise<AudioBuffer> {
+    const { input, plan, callbacks, abortSignal, cancellationSignal, refuseFailedFaustDevices, backend } = params;
+    const { sampleRate } = input;
+    const offlineCtx = new OfflineAudioContext(2, plan.frameCount, sampleRate);
+    // Device construction and every track share this context’s frame scheduler.
+    const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
+    const masterGain = offlineCtx.createGain();
+    masterGain.gain.value = plan.masterGainValue;
+    masterGain.connect(offlineCtx.destination);
+    const webAudioBackend = createConfiguredOfflineBackend({
+        offlineCtx,
+        masterGain,
+        input,
+        onWarning: callbacks.onWarning,
+        cancellationSignal,
+        refuseFailedFaustDevices,
+    });
+    backend.current = webAudioBackend;
+    const graph = await buildOfflineWebAudioGraph({
+        input,
+        plan,
+        offlineCtx,
+        backend: webAudioBackend,
+        masterNode: masterGain,
+        onWarning: callbacks.onWarning,
+        abortSignal,
+    });
+    return scheduleOfflineMix({ input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks });
+}
+
 /**
  * Admission, capture and teardown share one uninterrupted lock ownership boundary, except that a
  * musician's export which finds an agent render, a measurement or a section render, holding the lock
@@ -107,7 +147,7 @@ export async function executeOfflineRender(
     const { abortSignal: callerSignal } = options;
     // The backend's device map is the scheduler's read model and the sole disposal root.
     // Assign it before any Web Audio preparation can yield or fail.
-    let backend: WebAudioOfflineBackend | undefined;
+    const backend: WebAudioBackendSlot = { current: undefined };
     try {
         const abortSignal =
             holder === 'musician-export' ? callerSignal : withPreemption(preemption.signal, callerSignal);
@@ -119,7 +159,7 @@ export async function executeOfflineRender(
         // Instrument setup stops at an export cancel or at this render's own stop, whichever comes first.
         const cancellationSignal = combineSignals(scopeSignal, abortSignal);
         const input = await resolveCapturedRenderLatency(capture());
-        const { sampleRate, historyFrameCount, outputFrameCount } = input;
+        const { historyFrameCount, outputFrameCount } = input;
         // A musician's export is the file they hear, so it prints the compensation every strip is held
         // by from the head and keeps its length (#7312). An agent render keeps the base span it measures.
         const plan = resolveOfflineMixPlan(input, callbacks.onWarning, {
@@ -132,30 +172,15 @@ export async function executeOfflineRender(
             plan
         );
         if (!buffer) {
-            const offlineCtx = new OfflineAudioContext(2, plan.frameCount, sampleRate);
-            // Device construction and every track share this context’s frame scheduler.
-            const scheduleFrame = makeOfflineFrameScheduler(offlineCtx);
-            const masterGain = offlineCtx.createGain();
-            masterGain.gain.value = plan.masterGainValue;
-            masterGain.connect(offlineCtx.destination);
-            backend = createConfiguredOfflineBackend({
-                offlineCtx,
-                masterGain,
-                input,
-                onWarning: callbacks.onWarning,
-                cancellationSignal,
-                refuseFailedFaustDevices: holder === 'musician-export',
-            });
-            const graph = await buildOfflineWebAudioGraph({
+            buffer = await renderWithWebAudioBackend({
                 input,
                 plan,
-                offlineCtx,
-                backend,
-                masterNode: masterGain,
-                onWarning: callbacks.onWarning,
+                callbacks,
                 abortSignal,
+                cancellationSignal,
+                refuseFailedFaustDevices: holder === 'musician-export',
+                backend,
             });
-            buffer = await scheduleOfflineMix({ input, plan, graph, offlineCtx, masterGain, scheduleFrame, callbacks });
         }
         callbacks.onProgress?.(1);
         // The printed head and dynamics warmup sit between the history and the window, so all three leave together.
@@ -186,7 +211,7 @@ export async function executeOfflineRender(
         if (holder === 'musician-export') {
             endExportCancellationScope();
         }
-        backend?.dispose();
+        backend.current?.dispose();
         releaseLock();
     }
 }

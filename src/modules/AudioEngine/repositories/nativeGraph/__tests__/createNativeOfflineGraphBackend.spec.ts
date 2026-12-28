@@ -975,8 +975,8 @@ describe('createNativeOfflineGraphBackend', () => {
             expect([...right.subarray(0, 12)]).toEqual(Array.from({ length: 12 }, (_unused, frame) => frame + 1_009));
             // The destination's tail is not a staging area: only the output
             // window is written.
-            expect([...left.subarray(12)]).toEqual(new Array(8).fill(0));
-            expect([...right.subarray(12)]).toEqual(new Array(8).fill(0));
+            expect([...left.subarray(12)]).toEqual(Array.from({ length: 8 }, () => 0));
+            expect([...right.subarray(12)]).toEqual(Array.from({ length: 8 }, () => 0));
             expect(transport.cancels).toEqual([]);
         });
 

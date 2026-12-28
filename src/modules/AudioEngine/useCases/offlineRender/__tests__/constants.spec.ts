@@ -5,12 +5,10 @@ import { fileURLToPath } from 'node:url';
 import { describe, it, expect } from 'vitest';
 
 import {
-    MIN_RENDER_TIMEOUT_MS,
     NATIVE_OFFLINE_RENDER_MAX_FRAMES,
     NATIVE_OFFLINE_SECTION_FRAMES,
-    RENDER_TIMEOUT_MULTIPLIER,
-    YIELD_EVERY_N_NOTES,
-} from '../constants';
+} from '../../../repositories/nativeGraph/nativeOfflineRenderFrames';
+import { MIN_RENDER_TIMEOUT_MS, RENDER_TIMEOUT_MULTIPLIER, YIELD_EVERY_N_NOTES } from '../constants';
 
 const REPO_ROOT = resolve(fileURLToPath(import.meta.url), '../../../../../../../');
 

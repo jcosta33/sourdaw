@@ -35,10 +35,10 @@ import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/st
 import { type TransportState } from '#/modules/Transport/stores';
 
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../../renderOffline';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../constants';
 import { nativeOfflineDeviceEntries } from '../nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
 import { readScannedPluginKind } from '../readScannedPluginKind';
