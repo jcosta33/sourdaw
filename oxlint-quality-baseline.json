@@ -4741,9 +4741,6 @@
         }
     },
     "src/modules/Arrangement/repositories/presets/__tests__/faustRegistrationScan.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
@@ -14749,11 +14746,6 @@
     "src/modules/Transport/useCases/__tests__/setMasterGain.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 6
-        }
-    },
-    "src/modules/Transport/useCases/__tests__/setTimeSignature.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 4
         }
     },
     "src/modules/Transport/useCases/createMusicalPositionProjector.ts": {
