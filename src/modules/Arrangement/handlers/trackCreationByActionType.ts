@@ -245,6 +245,8 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     restoreClipLoopLength: 'none',
     createGrooveTemplate: 'none',
     renameGrooveTemplate: 'none',
+    editMixerSnapshot: 'none',
+    applyMixerSnapshot: 'none',
     restoreGrooveTemplateName: 'none',
     deleteGrooveTemplate: 'none',
     restoreDeletedGrooveTemplate: 'none',

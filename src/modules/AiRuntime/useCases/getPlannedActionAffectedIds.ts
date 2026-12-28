@@ -405,6 +405,8 @@ const affectedIdsByActionType: { readonly [Type in AppActionType]: AffectedIdRea
     restoreClipLoopLength: unaffected,
     createGrooveTemplate: unaffected,
     renameGrooveTemplate: unaffected,
+    editMixerSnapshot: unaffected,
+    applyMixerSnapshot: unaffected,
     restoreGrooveTemplateName: unaffected,
     deleteGrooveTemplate: unaffected,
     restoreDeletedGrooveTemplate: unaffected,

@@ -166,10 +166,23 @@ describe('nativeLiveGraphSessionSplice', () => {
             {
                 kind: 'insert-device',
                 trackId: 'audio-1',
-                device: { ...builtin, parameterValues: { engine: 2 } },
+                device: {
+                    ...builtin,
+                    parameterValues: expect.objectContaining({
+                        engine: 2,
+                        eq_low_freq: 100,
+                        eq_high_freq: 8000,
+                        delay_time: 375,
+                    }),
+                },
                 index: 1,
             },
         ]);
+        const inserted = apply.mock.calls[0]?.[0].commands[0];
+        if (!inserted || inserted.kind !== 'insert-device') {
+            throw new Error('Expected the Fermenter to be inserted');
+        }
+        expect(inserted.device.parameterValues).not.toHaveProperty('oscEngine');
     });
 
     /**

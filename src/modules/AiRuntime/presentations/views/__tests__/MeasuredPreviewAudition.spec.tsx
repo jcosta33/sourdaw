@@ -3,7 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { MeasuredPreviewAudition } from '../MeasuredPreviewAudition';
 
-const mocks = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn(), selections: [] as readonly string[][] }));
+const mocks = vi.hoisted(() => ({
+    start: vi.fn(),
+    stop: vi.fn(),
+    selections: [] as readonly string[][],
+    excerptSeconds: null as number | null,
+    /** Targets listed after Drums: a playable one has no reason. */
+    otherTargets: [] as readonly { targetId: string; targetName: string; reason: string | null }[],
+}));
 vi.mock('../../../useCases/startMeasuredPreviewAudition', () => ({
     startMeasuredPreviewAudition: mocks.start,
 }));
@@ -29,8 +36,17 @@ vi.mock('../../../useCases/getMeasuredPreviewAuditionView', () => ({
                     baselineLufs: -10,
                     proposalLufs: -16,
                     matchedLufs: -16,
+                    excerptSeconds: mocks.excerptSeconds,
                     reason: available ? null : 'Re-preview the selected actions to obtain their exact measured audio.',
                 },
+                ...mocks.otherTargets.map((target) => ({
+                    ...target,
+                    available: target.reason === null,
+                    baselineLufs: -12,
+                    proposalLufs: -12,
+                    matchedLufs: -12,
+                    excerptSeconds: null,
+                })),
             ],
         };
     },
@@ -42,6 +58,8 @@ describe('connected measured audition controls', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.selections = [];
+        mocks.excerptSeconds = null;
+        mocks.otherTargets = [];
         mocks.start.mockResolvedValue({ status: 'playing' });
         mocks.stop.mockResolvedValue({ status: 'stopped' });
     });
@@ -69,6 +87,41 @@ describe('connected measured audition controls', () => {
             selectedIntentGroupIds: ['gain', 'trim'],
             surface: 'chat',
         });
+    });
+
+    it('plays the chosen target, and shows why an unplayable one cannot be heard', async () => {
+        mocks.otherTargets = [
+            { targetId: 'bass', targetName: 'Bass', reason: 'This part is silent.' },
+            { targetId: 'keys', targetName: 'Keys', reason: null },
+        ];
+        render(<MeasuredPreviewAudition {...input} />);
+        const target = screen.getByRole('combobox', { name: 'Audition target' });
+
+        fireEvent.change(target, { target: { value: 'bass' } });
+
+        expect(screen.getByText('This part is silent.')).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Baseline' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Proposal' })).toBeDisabled();
+
+        fireEvent.change(target, { target: { value: 'keys' } });
+        await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Proposal' })));
+
+        expect(screen.queryByText('This part is silent.')).toBeNull();
+        expect(mocks.start).toHaveBeenCalledExactlyOnceWith({
+            confirmationId: 'pending',
+            targetId: 'keys',
+            side: 'preview',
+            selectedIntentGroupIds: ['gain', 'trim'],
+            surface: 'chat',
+        });
+    });
+
+    it('says how much of the measured part an excerpt plays, and nothing when it plays all of it', () => {
+        const view = render(<MeasuredPreviewAudition {...input} />);
+        expect(screen.queryByText(/^Plays the loudest/u)).toBeNull();
+        mocks.excerptSeconds = 42.6;
+        view.rerender(<MeasuredPreviewAudition {...input} selectedIntentGroupIds={['gain', 'trim']} />);
+        expect(screen.getByText('Plays the loudest 43 seconds of the measured part')).toBeInTheDocument();
     });
 
     it('disables stale full-batch PCM after its caller selects only a subset', () => {

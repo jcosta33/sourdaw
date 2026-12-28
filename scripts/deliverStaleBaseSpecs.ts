@@ -1,10 +1,22 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, statSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
-import { fail } from './prContract.ts';
+import { isLintSourcePath } from './lintTargets.ts';
+import { canonicalPath, fail } from './prContract.ts';
+import { parseWorktrees } from './removeLane.ts';
+import { artifactStorageRootFor, type StorageRootFilesystem } from './resourceGuardDisk.ts';
+
+export const MERGED_TREE_TYPECHECK_SCRIPTS = [
+    'typecheck',
+    'typecheck:test',
+    'typecheck:scripts',
+    'typecheck:e2e',
+    'typecheck:electron',
+] as const;
+
+export type MergedTreeTypecheckScript = (typeof MERGED_TREE_TYPECHECK_SCRIPTS)[number];
 
 const UNIT_SPEC_PATTERN = /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
 const E2E_SPEC_PATTERN = /\.e2e\.spec\./u;
@@ -43,9 +55,22 @@ export function isRunnableVitestUnitSpec(repoPath: string): boolean {
 }
 
 export type StaleBaseSpecPlan =
-    | { status: 'current-base'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'no-specs'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'run'; mainOid: string; mergeBase: string; specs: readonly string[] };
+    | {
+          status: 'current-base';
+          mainOid: string;
+          mergeBase: string;
+          specs: readonly string[];
+          lintFiles: readonly string[];
+          typecheckScripts: readonly MergedTreeTypecheckScript[];
+      }
+    | {
+          status: 'run';
+          mainOid: string;
+          mergeBase: string;
+          specs: readonly string[];
+          lintFiles: readonly string[];
+          typecheckScripts: readonly MergedTreeTypecheckScript[];
+      };
 
 export function planStaleBaseSpecCheck(
     gitCapture: (args: string[]) => string,
@@ -55,21 +80,27 @@ export function planStaleBaseSpecCheck(
     const mainOid = gitCapture(['rev-parse', '--verify', `${mainRef}^{commit}`]).trim();
     const mergeBase = gitCapture(['merge-base', mainOid, headRefOid]).trim();
     if (mergeBase === mainOid) {
-        return { status: 'current-base', mainOid, mergeBase, specs: [] };
+        return { status: 'current-base', mainOid, mergeBase, specs: [], lintFiles: [], typecheckScripts: [] };
     }
 
     // Do not trim NUL-delimited output; trailing NUL belongs to the diff stream.
     const rawChanged = gitCapture(['diff', '--name-only', '-z', '--diff-filter=ACMR', mergeBase, headRefOid]);
-    const matched = rawChanged.split('\0').filter((entry) => entry.length > 0 && isRunnableVitestUnitSpec(entry));
-    const specs = [...new Set(matched)].sort();
-    if (specs.length === 0) {
-        return { status: 'no-specs', mainOid, mergeBase, specs: [] };
-    }
-    return { status: 'run', mainOid, mergeBase, specs };
+    const changed = rawChanged.split('\0').filter((entry) => entry.length > 0);
+    const specs = [...new Set(changed.filter((entry) => isRunnableVitestUnitSpec(entry)))].sort();
+    const lintFiles = [...new Set(changed.filter((entry) => isLintSourcePath(entry)))].sort();
+    return {
+        status: 'run',
+        mainOid,
+        mergeBase,
+        specs,
+        lintFiles,
+        typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
+    };
 }
 
 export type StaleBaseSpecRunResult =
-    { status: 'passed' } | { status: 'install-failed' | 'specs-failed'; detail: string };
+    | { status: 'passed' }
+    | { status: 'install-failed' | 'specs-failed' | 'typecheck-failed' | 'lint-failed'; detail: string };
 
 export type StaleBaseSpecRunContext = {
     worktreeDir: string;
@@ -77,14 +108,29 @@ export type StaleBaseSpecRunContext = {
     specs: readonly string[];
 };
 
+export type StaleBaseCheckRunContext = StaleBaseSpecRunContext & {
+    lintFiles: readonly string[];
+    typecheckScripts: readonly MergedTreeTypecheckScript[];
+};
+
 export type StaleBaseSpecVerification =
-    | { status: 'skipped-current-base'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'skipped-no-specs'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'skipped-already-verified'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'passed'; mainOid: string; mergeBase: string; specs: readonly string[] }
-    | { status: 'merge-conflict'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string }
-    | { status: 'install-failed'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string }
-    | { status: 'specs-failed'; mainOid: string; mergeBase: string; specs: readonly string[]; detail: string };
+    | {
+          status: 'skipped-current-base' | 'skipped-already-verified' | 'passed';
+          mainOid: string;
+          mergeBase: string;
+          specs: readonly string[];
+          lintFiles: readonly string[];
+          typecheckScripts: readonly MergedTreeTypecheckScript[];
+      }
+    | {
+          status: 'merge-conflict' | 'install-failed' | 'specs-failed' | 'typecheck-failed' | 'lint-failed';
+          mainOid: string;
+          mergeBase: string;
+          specs: readonly string[];
+          lintFiles: readonly string[];
+          typecheckScripts: readonly MergedTreeTypecheckScript[];
+          detail: string;
+      };
 
 export type VerifyStaleBaseSpecsOptions = {
     primaryRoot: string;
@@ -92,7 +138,8 @@ export type VerifyStaleBaseSpecsOptions = {
     headRefOid: string;
     alreadyVerified?: ReadonlySet<string>;
     gitCapture?: (args: string[]) => string;
-    runSpecs?: (context: StaleBaseSpecRunContext) => StaleBaseSpecRunResult;
+    runChecks?: (context: StaleBaseCheckRunContext) => StaleBaseSpecRunResult;
+    storageFilesystem?: StorageRootFilesystem;
 };
 
 type StaleBaseSpecPort = {
@@ -137,9 +184,20 @@ function captureGit(cwd: string, args: string[]): string {
     return result.stdout;
 }
 
+function safePathArgument(path: string): string {
+    return path.startsWith('-') ? `./${path}` : path;
+}
+
 export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
-    const safeSpecs = specs.map((spec) => (spec.startsWith('-') ? `./${spec}` : spec));
-    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...specs.map(safePathArgument)];
+}
+
+export function buildGuardedTypecheckArgs(guardScript: string, script: MergedTreeTypecheckScript): string[] {
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', script];
+}
+
+export function buildGuardedLintArgs(guardScript: string, files: readonly string[]): string[] {
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'lint', '--', ...files.map(safePathArgument)];
 }
 
 export function buildGuardedSpecsEnv(
@@ -167,11 +225,13 @@ export type GuardedSpawnRunner = (
     options: { cwd: string; encoding: 'utf8'; shell: false; maxBuffer: number; env?: NodeJS.ProcessEnv }
 ) => GuardedSpawnResult;
 
-export function runGuardedSpecs(
+type GuardedInstallResult = { status: 'passed' } | { status: 'install-failed'; detail: string };
+
+function runGuardedInstall(
+    guardScript: string,
     context: StaleBaseSpecRunContext,
-    spawn: GuardedSpawnRunner = spawnSync
-): StaleBaseSpecRunResult {
-    const guardScript = join(import.meta.dirname, 'resourceGuard.ts');
+    spawn: GuardedSpawnRunner
+): GuardedInstallResult {
     const installResult = spawn(
         process.execPath,
         [guardScript, '--profile', 'focused', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile'],
@@ -190,7 +250,14 @@ export function runGuardedSpecs(
             ),
         };
     }
+    return { status: 'passed' };
+}
 
+function runGuardedVitest(
+    guardScript: string,
+    context: StaleBaseSpecRunContext,
+    spawn: GuardedSpawnRunner
+): StaleBaseSpecRunResult {
     const vitestResult = spawn(process.execPath, buildGuardedVitestArgs(guardScript, context.specs), {
         cwd: context.worktreeDir,
         encoding: 'utf8',
@@ -214,17 +281,206 @@ export function runGuardedSpecs(
     return { status: 'passed' };
 }
 
-function cleanupTempWorktree(primaryRoot: string, tempParent: string, worktreeDir: string): void {
-    const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
+export function runGuardedSpecs(
+    context: StaleBaseSpecRunContext,
+    spawn: GuardedSpawnRunner = spawnSync
+): StaleBaseSpecRunResult {
+    const guardScript = join(import.meta.dirname, 'resourceGuard.ts');
+    const install = runGuardedInstall(guardScript, context, spawn);
+    if (install.status !== 'passed') {
+        return install;
+    }
+    return runGuardedVitest(guardScript, context, spawn);
+}
+
+export function runGuardedMergedTreeChecks(
+    context: StaleBaseCheckRunContext,
+    spawn: GuardedSpawnRunner = spawnSync
+): StaleBaseSpecRunResult {
+    const guardScript = join(import.meta.dirname, 'resourceGuard.ts');
+    const install = runGuardedInstall(guardScript, context, spawn);
+    if (install.status !== 'passed') {
+        return install;
+    }
+
+    const env = buildGuardedSpecsEnv();
+    for (const script of context.typecheckScripts) {
+        const typecheckResult = spawn(process.execPath, buildGuardedTypecheckArgs(guardScript, script), {
+            cwd: context.worktreeDir,
+            encoding: 'utf8',
+            shell: false,
+            maxBuffer: MAX_BUFFER_BYTES,
+            env,
+        });
+        if (typecheckResult.error !== undefined) {
+            return { status: 'typecheck-failed', detail: `${script}: ${typecheckResult.error.message}` };
+        }
+        if (typecheckResult.status !== 0) {
+            return {
+                status: 'typecheck-failed',
+                detail: summarizeOutput(
+                    typecheckResult.stderr,
+                    typecheckResult.stdout,
+                    `pnpm ${script} exited ${typecheckResult.status ?? 'signal'}`
+                ),
+            };
+        }
+    }
+
+    if (context.lintFiles.length > 0) {
+        const lintResult = spawn(process.execPath, buildGuardedLintArgs(guardScript, context.lintFiles), {
+            cwd: context.worktreeDir,
+            encoding: 'utf8',
+            shell: false,
+            maxBuffer: MAX_BUFFER_BYTES,
+            env,
+        });
+        if (lintResult.error !== undefined) {
+            return { status: 'lint-failed', detail: lintResult.error.message };
+        }
+        if (lintResult.status !== 0) {
+            return {
+                status: 'lint-failed',
+                detail: summarizeOutput(
+                    lintResult.stderr,
+                    lintResult.stdout,
+                    `pnpm lint exited ${lintResult.status ?? 'signal'}`
+                ),
+            };
+        }
+    }
+
+    if (context.specs.length === 0) {
+        return { status: 'passed' };
+    }
+    return runGuardedVitest(guardScript, context, spawn);
+}
+
+type DirectoryIdentity = { dev: bigint; ino: bigint };
+
+function directoryIdentity(path: string): DirectoryIdentity {
+    const entry = lstatSync(path, { bigint: true });
+    if (!entry.isDirectory()) {
+        throw new Error(`stale-base scratch is not a real directory: ${path}`);
+    }
+    return { dev: entry.dev, ino: entry.ino };
+}
+
+function sameDirectory(path: string, identity: DirectoryIdentity): boolean {
     try {
-        rmSync(tempParent, { recursive: true, force: true, maxRetries: 3, retryDelay: 20 });
+        const current = directoryIdentity(path);
+        return current.dev === identity.dev && current.ino === identity.ino;
+    } catch {
+        return false;
+    }
+}
+
+type ScratchCustody = {
+    primaryRoot: string;
+    storage: string;
+    storageIdentity: DirectoryIdentity;
+    filesystem: StorageRootFilesystem | undefined;
+    tempParent: string;
+    parentIdentity: DirectoryIdentity;
+    worktreeDir: string;
+    registration?: { identity: DirectoryIdentity; head: string };
+};
+
+function matchingScratchWorktrees(custody: ScratchCustody) {
+    const target = canonicalPath(custody.worktreeDir, realpathSync);
+    return parseWorktrees(captureGit(custody.primaryRoot, ['worktree', 'list', '--porcelain', '-z'])).filter(
+        (entry) => canonicalPath(entry.path, realpathSync) === target
+    );
+}
+
+function cleanupTempWorktree(custody: ScratchCustody): void {
+    const { primaryRoot, storage, storageIdentity, filesystem, tempParent, parentIdentity, worktreeDir } = custody;
+    try {
+        if (
+            artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem) !== storage ||
+            !sameDirectory(storage, storageIdentity) ||
+            !sameDirectory(tempParent, parentIdentity)
+        ) {
+            throw new Error('scratch identity is uncertain');
+        }
+        const matches = matchingScratchWorktrees(custody);
+        if (custody.registration === undefined) {
+            if (matches.length > 0) {
+                throw new Error('scratch registration is uncertain');
+            }
+            rmdirSync(tempParent);
+            return;
+        }
+        if (
+            !sameDirectory(worktreeDir, custody.registration.identity) ||
+            matches.length !== 1 ||
+            !matches[0]?.detached ||
+            matches[0].locked ||
+            matches[0].head !== custody.registration.head
+        ) {
+            throw new Error('scratch worktree registration is uncertain');
+        }
+        const removeResult = spawnGit(primaryRoot, ['worktree', 'remove', '--force', worktreeDir]);
+        if (removeResult.error !== undefined) {
+            throw removeResult.error;
+        }
+        if (removeResult.status !== 0) {
+            throw new Error(summarizeOutput(removeResult.stderr, removeResult.stdout, 'git worktree remove failed'));
+        }
+        if (matchingScratchWorktrees(custody).length > 0 || !sameDirectory(tempParent, parentIdentity)) {
+            throw new Error('scratch removal could not be confirmed');
+        }
+        rmdirSync(tempParent);
     } catch (error) {
         const detail = error instanceof Error ? error.message : String(error);
-        process.stderr.write(`warning: failed to remove stale-base temp directory ${tempParent}: ${detail}\n`);
+        process.stderr.write(`warning: retained stale-base scratch ${tempParent}: ${detail}\n`);
     }
-    if (removeResult.error !== undefined || removeResult.status !== 0) {
-        spawnGit(primaryRoot, ['worktree', 'prune']);
+}
+
+function addScratchWorktree(custody: ScratchCustody, mainOid: string): void {
+    const { primaryRoot, storage, storageIdentity, tempParent, parentIdentity, worktreeDir } = custody;
+    if (
+        artifactStorageRootFor(primaryRoot, 'stale-base-checks', custody.filesystem) !== storage ||
+        !sameDirectory(storage, storageIdentity) ||
+        !sameDirectory(tempParent, parentIdentity) ||
+        parentIdentity.dev !== statSync(primaryRoot, { bigint: true }).dev
+    ) {
+        throw new Error(`stale-base scratch custody changed: ${tempParent}`);
     }
+    captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, mainOid]);
+    const worktreeIdentity = directoryIdentity(worktreeDir);
+    const matches = matchingScratchWorktrees(custody);
+    if (
+        worktreeIdentity.dev !== parentIdentity.dev ||
+        matches.length !== 1 ||
+        !matches[0]?.detached ||
+        matches[0].locked ||
+        matches[0].head !== mainOid
+    ) {
+        throw new Error(`stale-base scratch registration is uncertain: ${worktreeDir}`);
+    }
+    custody.registration = { identity: worktreeIdentity, head: mainOid };
+}
+
+function allocateScratchWorktree(primaryRoot: string, filesystem: StorageRootFilesystem | undefined): ScratchCustody {
+    const storage = artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem);
+    mkdirSync(storage, { recursive: true, mode: 0o700 });
+    if (artifactStorageRootFor(primaryRoot, 'stale-base-checks', filesystem) !== storage) {
+        throw new Error(`stale-base scratch storage changed: ${storage}`);
+    }
+    const storageIdentity = directoryIdentity(storage);
+    const tempParent = mkdtempSync(join(storage, TEMP_DIR_PREFIX));
+    const parentIdentity = directoryIdentity(tempParent);
+    const worktreeDir = join(tempParent, 'worktree');
+    return {
+        primaryRoot,
+        storage,
+        storageIdentity,
+        filesystem,
+        tempParent,
+        parentIdentity,
+        worktreeDir,
+    };
 }
 
 export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions): StaleBaseSpecVerification {
@@ -232,10 +488,14 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
     const gitCapture = options.gitCapture ?? ((args) => captureGit(primaryRoot, args));
     const plan = planStaleBaseSpecCheck(gitCapture, mainRef, headRefOid);
     if (plan.status === 'current-base') {
-        return { status: 'skipped-current-base', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: [] };
-    }
-    if (plan.status === 'no-specs') {
-        return { status: 'skipped-no-specs', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: [] };
+        return {
+            status: 'skipped-current-base',
+            mainOid: plan.mainOid,
+            mergeBase: plan.mergeBase,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        };
     }
 
     const pairKey = `${plan.mainOid}:${headRefOid}`;
@@ -245,13 +505,15 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
             mainOid: plan.mainOid,
             mergeBase: plan.mergeBase,
             specs: plan.specs,
+            lintFiles: plan.lintFiles,
+            typecheckScripts: plan.typecheckScripts,
         };
     }
 
-    const tempParent = mkdtempSync(join(tmpdir(), TEMP_DIR_PREFIX));
-    const worktreeDir = join(tempParent, 'worktree');
+    const custody = allocateScratchWorktree(primaryRoot, options.storageFilesystem);
+    const { worktreeDir } = custody;
     try {
-        captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, plan.mainOid]);
+        addScratchWorktree(custody, plan.mainOid);
         const mergeResult = spawnGit(worktreeDir, [
             '-c',
             'user.name=sourdaw-delivery-check',
@@ -271,6 +533,8 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
                 mainOid: plan.mainOid,
                 mergeBase: plan.mergeBase,
                 specs: plan.specs,
+                lintFiles: plan.lintFiles,
+                typecheckScripts: plan.typecheckScripts,
                 detail: summarizeOutput(
                     mergeResult.stderr,
                     mergeResult.stdout,
@@ -279,20 +543,35 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
             };
         }
 
-        const runner = options.runSpecs ?? runGuardedSpecs;
-        const runResult = runner({ worktreeDir, primaryRoot, specs: plan.specs });
+        const runner = options.runChecks ?? runGuardedMergedTreeChecks;
+        const runResult = runner({
+            worktreeDir,
+            primaryRoot,
+            specs: plan.specs,
+            lintFiles: plan.lintFiles,
+            typecheckScripts: plan.typecheckScripts,
+        });
         if (runResult.status === 'passed') {
-            return { status: 'passed', mainOid: plan.mainOid, mergeBase: plan.mergeBase, specs: plan.specs };
+            return {
+                status: 'passed',
+                mainOid: plan.mainOid,
+                mergeBase: plan.mergeBase,
+                specs: plan.specs,
+                lintFiles: plan.lintFiles,
+                typecheckScripts: plan.typecheckScripts,
+            };
         }
         return {
             status: runResult.status,
             mainOid: plan.mainOid,
             mergeBase: plan.mergeBase,
             specs: plan.specs,
+            lintFiles: plan.lintFiles,
+            typecheckScripts: plan.typecheckScripts,
             detail: runResult.detail,
         };
     } finally {
-        cleanupTempWorktree(primaryRoot, tempParent, worktreeDir);
+        cleanupTempWorktree(custody);
     }
 }
 
@@ -304,10 +583,15 @@ function formatSpecList(specs: readonly string[]): string {
     return `${visible} (+${specs.length - REFUSAL_SPEC_LIMIT} more)`;
 }
 
-const FAILURE_REASON_LABELS: Record<'merge-conflict' | 'install-failed' | 'specs-failed', string> = {
+const FAILURE_REASON_LABELS: Record<
+    'merge-conflict' | 'install-failed' | 'specs-failed' | 'typecheck-failed' | 'lint-failed',
+    string
+> = {
     'merge-conflict': 'conflicted while merging onto current origin/main',
     'install-failed': 'failed offline dependency install on merged origin/main',
     'specs-failed': 'failed Vitest spec verification on merged origin/main',
+    'typecheck-failed': 'failed TypeScript verification on merged origin/main',
+    'lint-failed': 'failed changed-file lint verification on merged origin/main',
 };
 
 export function validateStaleBaseSpecs(
@@ -318,24 +602,26 @@ export function validateStaleBaseSpecs(
     const result = port.verifyStaleBaseSpecs(pullRequest.headRefOid, verifiedPairs);
     switch (result.status) {
         case 'skipped-current-base':
-        case 'skipped-no-specs':
         case 'skipped-already-verified':
             return;
         case 'passed':
             verifiedPairs?.add(`${result.mainOid}:${pullRequest.headRefOid}`);
             port.log(
-                `stale-base spec guard passed (${result.specs.length} spec(s) against origin/main ${result.mainOid.slice(0, 10)})`
+                `stale-base spec guard passed (${result.specs.length} spec(s), ${result.lintFiles.length} lint file(s), ` +
+                    `${result.typecheckScripts.length} typecheck(s) against origin/main ${result.mainOid.slice(0, 10)})`
             );
             return;
         case 'merge-conflict':
         case 'install-failed':
         case 'specs-failed':
+        case 'typecheck-failed':
+        case 'lint-failed':
             fail(
                 `PR #${pullRequest.number} stale-base spec guard ${FAILURE_REASON_LABELS[result.status]} ` +
                     `(origin/main ${result.mainOid}, merge-base ${result.mergeBase}, ` +
                     `specs: ${formatSpecList(result.specs)}). ` +
                     `Detail: ${result.detail}\n` +
-                    'Merge current origin/main into the lane, repair the failing spec(s), and publish a fresh head.'
+                    'Merge current origin/main into the lane, repair the failing check(s), and publish a fresh head.'
             );
     }
 }
