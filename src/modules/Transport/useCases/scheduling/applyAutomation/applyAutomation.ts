@@ -293,6 +293,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // param that is both automated and modulated combines onto the value
     // automation actually applied rather than a separately recomputed one.
     clearAppliedAutomationBases();
+    automationState.deliveredLanes.clear();
     // This tick's device-family read beat per track, handed to
     // applyModulationToEngine so indexAutomatedBases gates and reads on the
     // same compensated clock this pass does (#4684) instead of the raw
@@ -767,6 +768,12 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     deviceType: device.type,
                     paramId,
                     value: smoothed,
+                });
+                automationState.deliveredLanes.set(lane.id, {
+                    trackId: lane.trackId,
+                    deviceId: device.id,
+                    paramId,
+                    value: delivered,
                 });
                 // Record the applied value even when the dispatch below
                 // is suppressed as sub-epsilon — the engine still holds this

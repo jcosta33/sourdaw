@@ -37,6 +37,7 @@ export const automationState: {
      * fight the UI by rewriting the base every tick.
      */
     drivingLanes: Map<string, NonNullable<typeof automationStore.value>['lanes'][number]>;
+    deliveredLanes: Map<string, { trackId: string; deviceId: string; paramId: string; value: number }>;
 } = {
     pluginParamSlew: new Map<string, Map<string, number>>(),
     trackIndex: new Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>(),
@@ -46,4 +47,5 @@ export const automationState: {
     schedulerGeneration: undefined,
     lastTrackStoreState: undefined,
     drivingLanes: new Map(),
+    deliveredLanes: new Map(),
 };

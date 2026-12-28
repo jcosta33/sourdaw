@@ -10,16 +10,13 @@ import { automationState } from './automationState';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceReadBeatByTrack } from './deviceReadBeatByTrack';
-import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 
 export function readOwnedAppliedAutomationValue(
     trackId: string,
     deviceId: string,
     paramId: string
 ): number | undefined {
-    const delivered = readAppliedAutomationValue(deviceId, paramId)?.value;
     if (
-        delivered === undefined ||
         automationState.rootIdentity !== captureProjectRootIdentity() ||
         automationState.schedulerGeneration !== schedulerSession.generation
     ) {
@@ -29,19 +26,21 @@ export function readOwnedAppliedAutomationValue(
     if (!track || track.automationMode === 'off') {
         return undefined;
     }
-    if (hasCurrentTarget(track, deviceId, paramId)) {
-        return delivered;
-    }
-    return undefined;
+    return readCurrentTarget(track, deviceId, paramId);
 }
 
-function hasCurrentTarget(
+function readCurrentTarget(
     track: NonNullable<typeof trackStore.value>['tracks'][number],
     deviceId: string,
     paramId: string
-): boolean {
+): number | undefined {
+    let value: number | undefined;
     for (const lane of automationStore.value?.lanes ?? []) {
         if (!isCurrentDriver(lane, track, track.id)) {
+            continue;
+        }
+        const receipt = automationState.deliveredLanes.get(lane.id);
+        if (!receipt || receipt.trackId !== track.id || receipt.deviceId !== deviceId || receipt.paramId !== paramId) {
             continue;
         }
         const index = resolveDeviceAutomationTargetIndex(
@@ -55,10 +54,10 @@ function hasCurrentTarget(
         }
         const owner = resolveEligibleDeviceWriteTarget(deviceId);
         if (owner.status === 'eligible' && owner.trackId === track.id) {
-            return true;
+            value = receipt.value;
         }
     }
-    return false;
+    return value;
 }
 
 function isCurrentDriver(

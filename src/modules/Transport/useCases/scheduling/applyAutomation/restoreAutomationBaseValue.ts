@@ -1,6 +1,8 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { keptLinkedDeviceParameterValues, quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
+    holdWebFallbackDeviceParam,
+    isDeviceCarriedByNativeSession,
     scheduleSendAutomation,
     scheduleTrackGain,
     scheduleTrackPan,
@@ -224,12 +226,30 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             }
             return;
         }
-        const runtimeWriter = deviceRuntimeParameterWriters.read('restoreAutomationBaseValue', device.type);
-        if (runtimeWriter !== null) {
-            runtimeWriter.write({ deviceId: device.id, paramId, value: delivered });
-            return;
+        function restoreLeaf(): void {
+            const active = input.linkedRelease?.readValue(device.id, paramId);
+            const value = active?.value ?? delivered;
+            const runtimeWriter = deviceRuntimeParameterWriters.read('restoreAutomationBaseValue', device.type);
+            if (active && isDeviceCarriedByNativeSession(targetOwner.trackId, device.id, 'signal-path')) {
+                holdWebFallbackDeviceParam(
+                    targetOwner.trackId,
+                    device.id,
+                    runtimeWriter?.engineParameterName(paramId) ?? paramId,
+                    value
+                );
+                return;
+            }
+            if (runtimeWriter !== null) {
+                runtimeWriter.write({ deviceId: device.id, paramId, value });
+                return;
+            }
+            updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, value);
         }
-        updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, delivered);
+        if (input.linkedRelease) {
+            input.linkedRelease.defer(restoreLeaf);
+        } else {
+            restoreLeaf();
+        }
         return;
     }
 

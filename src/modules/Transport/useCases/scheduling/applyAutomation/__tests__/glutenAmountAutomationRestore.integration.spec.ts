@@ -383,6 +383,49 @@ describe('Gluten Amount automation release', () => {
         });
     }
 
+    it('hands a released duplicate Threshold driver back to the surviving flat lane', () => {
+        configureModulation();
+        const earlier = {
+            ...lane('threshold', -12, -60, 0),
+            points: [
+                { id: 'earlier-start', beat: 0, value: -12, curve: 'step' as const, tension: 0 },
+                { id: 'earlier-end', beat: 4, value: -12, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('threshold', -28, -60, 0),
+            id: 'lane-legacy-threshold',
+            parameterId: 'gluten:threshold',
+            points: [
+                { id: 'later-start', beat: 0, value: -28, curve: 'step' as const, tension: 0 },
+                { id: 'later-end', beat: 4, value: -28, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        automationStore.set({ lanes: [earlier, later] });
+        applyAutomation(1);
+        setAmountModulator();
+        applyModulationToEngine(1, epoch, appliedAutomationBases);
+        automationStore.set({ lanes: [earlier, { ...later, enabled: false }] });
+        updateModulator('lfo-amount', { enabled: false });
+        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        applyAutomation(1);
+        applyAutomation(1);
+        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+    });
+
+    it('hands a removed duplicate driver back without an Amount release', () => {
+        const earlier = lane('threshold', -12, -60, 0);
+        const later = { ...lane('threshold', -28, -60, 0), id: 'legacy', parameterId: 'gluten:threshold' };
+        automationStore.set({ lanes: [earlier, later] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier] });
+        applyAutomation(1);
+        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        applyAutomation(1);
+        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+    });
+
     it('returns Amount to the still-driving flat automation after modulation releases', () => {
         configureModulation();
         automationStore.set({ lanes: [lane('amount', 40, 0, 100)] });
