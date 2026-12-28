@@ -2371,7 +2371,11 @@ describe('project directory save and cold Recent open', () => {
     it('restores saved CLAP detector intent and its history when the plug-in is absent', async () => {
         const runtime = await createSavedDirectoryProject();
         const { createStereoPanner, createAnalyser, createChannelSplitter } = createMockAudioContext();
-        Object.assign(runtime.audio.audioEngine.context, { createStereoPanner, createAnalyser, createChannelSplitter });
+        Object.assign(runtime.audio.readAudioEngine().context, {
+            createStereoPanner,
+            createAnalyser,
+            createChannelSplitter,
+        });
         vi.stubGlobal(
             'AudioWorkletNode',
             class extends AudioWorkletNode {
