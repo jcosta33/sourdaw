@@ -72,7 +72,9 @@ function canPlaceReturnPoint(
     if (wouldLowerBezierCeiling(lane, baseline, returnPoint)) {
         return false;
     }
-    return !wouldDisturbSmoothNeighbour(lane.points, returnPoint);
+    const finalBaselinePoint = baseline.at(-1);
+    const terminalBaselineSmoothBeat = finalBaselinePoint?.curve === 'smooth' ? finalBaselinePoint.beat : undefined;
+    return !wouldDisturbSmoothNeighbour(lane.points, returnPoint, terminalBaselineSmoothBeat);
 }
 
 function sameControlPoint(left: AutomationPoint['cp1'], right: AutomationPoint['cp1']): boolean {
@@ -175,26 +177,51 @@ function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBea
 function matchActualToExpected(
     actualAtBeat: readonly AutomationPoint[],
     expectedAtBeat: readonly AutomationPoint[]
-): { matchedExpected: Set<number>; matchedActual: boolean[] } {
+): { matchedExpected: Set<number>; matchedActual: boolean[]; matchedExpectedIndex: number[] } {
     const matchedExpected = new Set<number>();
+    const matchedExpectedIndex: number[] = [];
     const matchedActual = actualAtBeat.map((actualPoint) => {
         const expectedIndex = expectedAtBeat.findIndex(
             (candidate, index) => !matchedExpected.has(index) && samePoint(actualPoint, candidate)
         );
         if (expectedIndex === -1) {
+            matchedExpectedIndex.push(-1);
             return false;
         }
         matchedExpected.add(expectedIndex);
+        matchedExpectedIndex.push(expectedIndex);
         return true;
     });
-    return { matchedExpected, matchedActual };
+    return { matchedExpected, matchedActual, matchedExpectedIndex };
 }
 
 function correlatesWithPeerEdit(peer: AutomationPoint, baseline: AutomationPoint): boolean {
     if (peer.id !== undefined && baseline.id !== undefined && peer.id === baseline.id) {
         return true;
     }
+    if (peer.id === undefined && baseline.id === undefined) {
+        // Without ids, an unchanged shape carries the slot across a move.
+        return samePointShape(peer, baseline);
+    }
     return peer.id !== baseline.id && peer.beat === baseline.beat && samePointShape(peer, baseline);
+}
+
+function missingBaselineSlotForPeer(
+    peer: AutomationPoint,
+    missingBaselineSlots: readonly AutomationPoint[],
+    changed: ReadonlySet<AutomationPoint>
+): AutomationPoint | undefined {
+    const correlated = missingBaselineSlots.find(
+        (candidate) => !changed.has(candidate) && correlatesWithPeerEdit(peer, candidate)
+    );
+    if (correlated !== undefined || peer.id !== undefined) {
+        return correlated;
+    }
+    // An id-less same-beat value edit has no shape left to match; its beat and
+    // order are the only identity left.
+    return missingBaselineSlots.find(
+        (candidate) => !changed.has(candidate) && candidate.id === undefined && candidate.beat === peer.beat
+    );
 }
 
 function peerChangedBaselineSlots(
@@ -209,9 +236,7 @@ function peerChangedBaselineSlots(
         if (matchedActual[index] === true) {
             continue;
         }
-        const slot = missingBaselineSlots.find(
-            (candidate) => !changed.has(candidate) && correlatesWithPeerEdit(peer, candidate)
-        );
+        const slot = missingBaselineSlotForPeer(peer, missingBaselineSlots, changed);
         if (slot !== undefined) {
             changed.add(slot);
         }
@@ -238,42 +263,115 @@ function baselineWithoutPeerRemovals(
     return remaining.filter((point) => !changedBaselineSlots.has(point));
 }
 
+function expectedBaselineAnchor(
+    expectedPoint: AutomationPoint | undefined,
+    baselineAtBeat: readonly AutomationPoint[]
+): number {
+    if (expectedPoint === undefined) {
+        return -1;
+    }
+    return baselineAtBeat.findIndex((candidate) => samePoint(candidate, expectedPoint));
+}
+
+function peerBaselineAnchor(peer: AutomationPoint, baselineAtBeat: readonly AutomationPoint[]): number {
+    return baselineAtBeat.findIndex((candidate) => correlatesWithPeerEdit(peer, candidate));
+}
+
+function appendBaselineSlotsBefore(
+    reconciled: AutomationPoint[],
+    emitted: Set<AutomationPoint>,
+    baselineAtBeat: readonly AutomationPoint[],
+    remaining: ReadonlySet<AutomationPoint>,
+    beforeIndex: number
+): void {
+    for (const [index, point] of baselineAtBeat.entries()) {
+        if (index >= beforeIndex) {
+            return;
+        }
+        if (remaining.has(point) && !emitted.has(point)) {
+            reconciled.push(point);
+            emitted.add(point);
+        }
+    }
+}
+
+function appendPeerPoint(
+    peer: AutomationPoint,
+    reconciled: AutomationPoint[],
+    emitted: Set<AutomationPoint>,
+    baselineAtBeat: readonly AutomationPoint[],
+    remaining: ReadonlySet<AutomationPoint>
+): void {
+    const anchor = peerBaselineAnchor(peer, baselineAtBeat);
+    if (anchor >= 0) {
+        appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, anchor);
+    }
+    reconciled.push(peer);
+}
+
+function appendMatchedPoint(
+    expectedIndex: number,
+    expectedAtBeat: readonly AutomationPoint[],
+    reconciled: AutomationPoint[],
+    emitted: Set<AutomationPoint>,
+    baselineAtBeat: readonly AutomationPoint[],
+    remaining: ReadonlySet<AutomationPoint>
+): void {
+    const expectedPoint = expectedIndex >= 0 ? expectedAtBeat[expectedIndex] : undefined;
+    const anchor = expectedBaselineAnchor(expectedPoint, baselineAtBeat);
+    if (anchor < 0) {
+        return;
+    }
+    const baselinePoint = baselineAtBeat[anchor];
+    if (baselinePoint === undefined || !remaining.has(baselinePoint) || emitted.has(baselinePoint)) {
+        return;
+    }
+    appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, anchor);
+    reconciled.push(baselinePoint);
+    emitted.add(baselinePoint);
+}
+
 function reconcilePointsAtBeat(
     actualAtBeat: readonly AutomationPoint[],
     expectedAtBeat: readonly AutomationPoint[],
     baselineAtBeat: readonly AutomationPoint[],
     changedBaselineSlots: ReadonlySet<AutomationPoint>
 ): AutomationPoint[] {
-    if (samePoints(actualAtBeat, expectedAtBeat)) {
-        return baselineAtBeat.filter((point) => !changedBaselineSlots.has(point));
-    }
-
-    // A peer can add or change a point while the gesture has displaced other
-    // baseline slots at the same beat. Start from the baseline slots, remove
-    // only the baseline points the peer actually changed or deleted, and keep
-    // the unmatched actual points in their own order.
-    const { matchedExpected, matchedActual } = matchActualToExpected(actualAtBeat, expectedAtBeat);
+    const { matchedExpected, matchedActual, matchedExpectedIndex } = matchActualToExpected(
+        actualAtBeat,
+        expectedAtBeat
+    );
     const baselineRemaining = baselineWithoutPeerRemovals(
         baselineAtBeat,
         expectedAtBeat,
         matchedExpected,
         changedBaselineSlots
     );
+    if (samePoints(actualAtBeat, expectedAtBeat)) {
+        return [...baselineRemaining];
+    }
+
+    // Walk the actual beat order, replacing matched gesture points with their
+    // baseline slots, inserting missing baseline slots at their baseline
+    // anchors, and keeping peer points where the peer put them.
+    const remaining = new Set(baselineRemaining);
+    const emitted = new Set<AutomationPoint>();
     const reconciled: AutomationPoint[] = [];
-    let baselinePlaced = false;
     for (const [index, actualPoint] of actualAtBeat.entries()) {
-        if (matchedActual[index] !== true) {
-            reconciled.push(actualPoint);
-            continue;
-        }
-        if (!baselinePlaced) {
-            reconciled.push(...baselineRemaining);
-            baselinePlaced = true;
+        if (matchedActual[index] === true) {
+            appendMatchedPoint(
+                matchedExpectedIndex[index] ?? -1,
+                expectedAtBeat,
+                reconciled,
+                emitted,
+                baselineAtBeat,
+                remaining
+            );
+        } else {
+            appendPeerPoint(actualPoint, reconciled, emitted, baselineAtBeat, remaining);
         }
     }
-    if (!baselinePlaced) {
-        return [...baselineRemaining, ...actualAtBeat];
-    }
+    appendBaselineSlotsBefore(reconciled, emitted, baselineAtBeat, remaining, baselineAtBeat.length);
     return reconciled;
 }
 
@@ -295,7 +393,7 @@ function reconcileGestureTail(
     const actualByBeat = pointsByBeat(actualTail);
     const expectedByBeat = pointsByBeat(expectedTail);
     const baselineByBeat = pointsByBeat(baselineTail);
-    const changedBaselineSlots = peerChangedBaselineSlots(actualTail, expectedTail, baselineTail);
+    const changedBaselineSlots = peerChangedBaselineSlots(lane.points, expected, baseline);
     const tailBeats = new Set([...actualByBeat.keys(), ...expectedByBeat.keys(), ...baselineByBeat.keys()]);
 
     const reconciledTail: AutomationPoint[] = [];

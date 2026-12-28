@@ -413,4 +413,39 @@ describe('recorded automation ride project authority and guarded action history'
 
         expect(automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points).toEqual(released);
     });
+
+    it('finalizes a Touch gesture armed after Latch when a committed switch goes to Read', async () => {
+        const track = createTrack({
+            id: 'recording-track',
+            name: 'Ride',
+            kind: 'audio',
+            withoutDefaultDevice: true,
+        });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'latch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
+        automationStore.set({ lanes: structuredClone([rideLane]) });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+
+        startAutomationRecording();
+        recordAutomationValue('recording-track', 'gain', 0.4, 1);
+        await executeAppAction({
+            type: 'setAutomationMode',
+            payload: { trackId: 'recording-track', mode: 'touch', expectedMode: 'latch' },
+        });
+        recordAutomationValue('recording-track', 'gain', 0.8, 2);
+        await executeAppAction({
+            type: 'setAutomationMode',
+            payload: { trackId: 'recording-track', mode: 'read', expectedMode: 'touch' },
+        });
+
+        const key = makeKey('recording-track', 'gain');
+        expect(activeRecording.get(key)?.lastValue).toBeNull();
+        expect(activeRecording.get(key)?.touchGesture).toBeUndefined();
+        expect(pendingPoints.get(key)).toHaveLength(0);
+        expect(touchActive.has(key)).toBe(false);
+    });
 });

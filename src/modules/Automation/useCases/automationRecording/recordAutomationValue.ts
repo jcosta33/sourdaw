@@ -17,8 +17,8 @@ import {
     touchActive,
 } from './recordingSessionState';
 
-function captureGestureBaseline(session: RecordingSession, mode: string, key: string): void {
-    if (mode !== 'touch' || touchActive.has(key)) {
+function captureGestureBaseline(session: RecordingSession, mode: string): void {
+    if (mode !== 'touch' || session.touchGesture === true) {
         return;
     }
 
@@ -81,7 +81,7 @@ export function recordAutomationValue(
 
     // A loop wrap flushes this gesture's earlier lap into the lane, so the
     // return must sample the curve the gesture began from.
-    captureGestureBaseline(session, track.automationMode, key);
+    captureGestureBaseline(session, track.automationMode);
 
     // A loop wrap ends the pass. Every pass used to accumulate into one buffer,
     // which made it non-monotonic in beat the moment the playhead jumped back:

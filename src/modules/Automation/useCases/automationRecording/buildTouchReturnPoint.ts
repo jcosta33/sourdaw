@@ -60,16 +60,18 @@ type ReturnSegment = {
 };
 
 function returnFromSegment({ lanePoints, start, next, returnBeat }: ReturnSegment): AutomationPoint | null {
-    if (start.curve === 'smooth') {
-        return null;
-    }
-
     let candidate: AutomationPoint;
     if (returnBeat === start.beat) {
+        if (start.curve === 'smooth' && next !== undefined && next.beat > start.beat) {
+            return null;
+        }
         candidate = pointWithShape(start, returnBeat, start.value);
     } else if (next === undefined) {
         candidate = { beat: returnBeat, value: start.value, curve: 'linear', tension: 0 };
     } else {
+        if (start.curve === 'smooth') {
+            return null;
+        }
         const continued = continueInsideSegment(lanePoints, start, next, returnBeat);
         if (continued === null) {
             return null;

@@ -35,6 +35,16 @@ describe('buildTouchReturnPoint', () => {
         });
     });
 
+    it('holds the last old point value after a final smooth point', () => {
+        const oldLane = [point(0, 0.2), point(4, 0.8, 'smooth')];
+        expect(buildTouchReturnPoint(oldLane, 6)).toEqual({
+            beat: 6,
+            value: 0.8,
+            curve: 'linear',
+            tension: 0,
+        });
+    });
+
     it('re-anchors a linear segment on the value its old line reaches there', () => {
         const oldLane = [point(0, 0.2), point(12, 0.8)];
         const returned = buildTouchReturnPoint(oldLane, 3);
@@ -124,7 +134,12 @@ describe('buildTouchReturnPoint', () => {
         expect(buildTouchReturnPoint([point(0, 0.2), last], 4)).toEqual(last);
     });
 
-    it('declines a return that would disturb a smooth segment', () => {
+    it('keeps a final smooth point when the return lands exactly on it', () => {
+        const last = point(4, 0.8, 'smooth');
+        expect(buildTouchReturnPoint([point(0, 0.2), last], 4)).toEqual(last);
+    });
+
+    it('declines a smooth interior return including an exact landing', () => {
         const smoothAtStart: AutomationPoint = { ...point(0, 0.2, 'smooth'), tension: 0.2 };
         expect(buildTouchReturnPoint([smoothAtStart, point(12, 0.8)], 3)).toBeNull();
         expect(buildTouchReturnPoint([smoothAtStart, point(12, 0.8)], 0)).toBeNull();
@@ -252,6 +267,26 @@ describe('buildTouchReturnPoint', () => {
 
         const recordedLane = [...oldLane.slice(0, 2), point(6, 0.4), ...oldLane.slice(2)];
         expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(false);
+    });
+
+    it('allows a terminal smooth return to resume the old hold', () => {
+        const oldLane = [point(0, 0.2), point(4, 0.8, 'smooth')];
+        const candidate = buildTouchReturnPoint(oldLane, 5)!;
+        const recordedLane = [...oldLane, point(5, 0.1)];
+
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate)).toBe(true);
+        expect(wouldDisturbSmoothNeighbour(recordedLane, candidate, 4)).toBe(false);
+    });
+
+    it('declines a return after an effective smooth point at the insertion beat', () => {
+        const lane: AutomationPoint[] = [
+            point(0, 0.2),
+            point(4, 0.5),
+            { ...point(4, 0.6, 'smooth'), tension: 0 },
+            point(8, 0.8),
+        ];
+        expect(wouldDisturbSmoothNeighbour(lane, point(4, 0.4))).toBe(true);
+        expect(wouldDisturbSmoothNeighbour(lane, point(5, 0.7))).toBe(true);
     });
 
     it('ignores a smooth point shadowed by a tied point at the same beat', () => {
