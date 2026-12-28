@@ -288,6 +288,38 @@ function isYeastSavedProcessor(value: unknown): boolean {
     );
 }
 
+function hasValidYeastArpShape(param: Record<string, unknown>): boolean {
+    return (
+        hasExactKeys(param, ['processorId', 'steps']) ||
+        (hasExactKeys(param, ['deviceId', 'processorId', 'steps', 'expectedSteps']) &&
+            isNonEmptyString(param.deviceId) &&
+            Array.isArray(param.expectedSteps) &&
+            param.expectedSteps.length > 0 &&
+            param.expectedSteps.length <= 32 &&
+            param.expectedSteps.every(isYeastArpStep))
+    );
+}
+
+function hasValidYeastScalarShape(param: Record<string, unknown>): boolean {
+    return (
+        hasExactKeys(param, ['processorId', 'paramId', 'value']) ||
+        (hasExactKeys(param, ['deviceId', 'processorId', 'paramId', 'value', 'expectedValuePresent']) &&
+            isNonEmptyString(param.deviceId) &&
+            param.expectedValuePresent === false) ||
+        (hasExactKeys(param, [
+            'deviceId',
+            'processorId',
+            'paramId',
+            'value',
+            'expectedValuePresent',
+            'expectedValue',
+        ]) &&
+            isNonEmptyString(param.deviceId) &&
+            param.expectedValuePresent === true &&
+            isNumber(param.expectedValue))
+    );
+}
+
 function hasValidPunchInBeat(param: unknown): param is PayloadOf<'setPunchIn'> {
     return (
         isObj(param) &&
@@ -908,33 +940,13 @@ const validators = {
     // (same treatment as selectTake's expectedSelectedTakeId).
     setYeastProcessorParam: (param): param is PayloadOf<'setYeastProcessorParam'> =>
         isObj(param) &&
-        (hasExactKeys(param, ['processorId', 'paramId', 'value']) ||
-            (hasExactKeys(param, ['deviceId', 'processorId', 'paramId', 'value', 'expectedValuePresent']) &&
-                isNonEmptyString(param.deviceId) &&
-                param.expectedValuePresent === false) ||
-            (hasExactKeys(param, [
-                'deviceId',
-                'processorId',
-                'paramId',
-                'value',
-                'expectedValuePresent',
-                'expectedValue',
-            ]) &&
-                isNonEmptyString(param.deviceId) &&
-                param.expectedValuePresent === true &&
-                isNumber(param.expectedValue))) &&
+        hasValidYeastScalarShape(param) &&
         isNonEmptyString(param.processorId) &&
         isNonEmptyString(param.paramId) &&
         isNumber(param.value),
     setYeastArpPattern: (param): param is PayloadOf<'setYeastArpPattern'> =>
         isObj(param) &&
-        (hasExactKeys(param, ['processorId', 'steps']) ||
-            (hasExactKeys(param, ['deviceId', 'processorId', 'steps', 'expectedSteps']) &&
-                isNonEmptyString(param.deviceId) &&
-                Array.isArray(param.expectedSteps) &&
-                param.expectedSteps.length > 0 &&
-                param.expectedSteps.length <= 32 &&
-                param.expectedSteps.every(isYeastArpStep))) &&
+        hasValidYeastArpShape(param) &&
         isNonEmptyString(param.processorId) &&
         Array.isArray(param.steps) &&
         param.steps.length > 0 &&

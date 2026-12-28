@@ -246,6 +246,24 @@ function validateDeclaredDependencies(
     return keys;
 }
 
+function hasInvalidYeastRack(
+    step: Extract<TransformStep, { kind: 'emit' }>,
+    state: WalkState,
+    values: Record<string, unknown>
+): boolean {
+    if (!isYeastProcessorActionType(step.operation)) {
+        return false;
+    }
+    const deviceId = values.deviceId;
+    const prior = state.commands.find((command) => command.stepId === step.id);
+    return (
+        typeof deviceId !== 'string' ||
+        !deviceId.trim() ||
+        deviceId.startsWith('$') ||
+        (prior !== undefined && prior.arguments.deviceId !== deviceId)
+    );
+}
+
 function emitStep(
     step: Extract<TransformStep, { kind: 'emit' }>,
     state: WalkState,
@@ -274,17 +292,8 @@ function emitStep(
     if (isFailure(rendered)) {
         return rendered;
     }
-    if (isYeastProcessorActionType(step.operation)) {
-        const deviceId = rendered.values.deviceId;
-        const prior = state.commands.find((command) => command.stepId === step.id);
-        if (
-            typeof deviceId !== 'string' ||
-            !deviceId.trim() ||
-            deviceId.startsWith('$') ||
-            (prior && prior.arguments.deviceId !== deviceId)
-        ) {
-            return failed(`step "${step.id}" must resolve one Yeast rack`);
-        }
+    if (hasInvalidYeastRack(step, state, rendered.values)) {
+        return failed(`step "${step.id}" must resolve one Yeast rack`);
     }
     const key = commandKey(step.id, state.iterationPath);
     state.commands.push({
