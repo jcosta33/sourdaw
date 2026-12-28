@@ -804,10 +804,7 @@ describe('YeastPanel', () => {
                 ...longer,
                 processors: longer.processors.map((processor) => ({
                     ...processor,
-                    params: withArpPatternParams({ mode: 7 }, [
-                        defaultStep(),
-                        { ...defaultStep(), active: false },
-                    ]),
+                    params: withArpPatternParams({ mode: 7 }, [defaultStep(), { ...defaultStep(), active: false }]),
                 })),
             };
             view.rerender(<YeastPanel />);
