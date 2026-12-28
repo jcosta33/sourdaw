@@ -82,7 +82,7 @@ export function scheduleMetronome(
             (eventSchedulingAnchor ?? nowTime) +
             secondsBetweenBeats(tempoChanges, accumulatedPosition, beat, transport.tempo);
 
-        if (editCutoff !== undefined && time <= editCutoff) {
+        if (editCutoff !== undefined && time < editCutoff) {
             continue;
         }
 

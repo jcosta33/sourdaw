@@ -90,9 +90,11 @@ export function createScheduledSources({
 
     function stopAll(editCutoff?: number): void {
         const now = editCutoff ?? readContext().currentTime;
-        for (const node of [...scheduledNodes]) {
+        let retained = 0;
+        for (const node of scheduledNodes) {
             const clickStart = clickStartTimes.get(node);
             if (editCutoff !== undefined && clickStart !== undefined && clickStart <= editCutoff) {
+                scheduledNodes[retained++] = node;
                 continue;
             }
             try {
@@ -100,8 +102,9 @@ export function createScheduledSources({
             } catch {
                 // ignore
             }
-            untrack(node);
+            clickStartTimes.delete(node);
         }
+        scheduledNodes.length = retained;
     }
 
     return {

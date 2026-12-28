@@ -491,9 +491,10 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
             const accents = audibleClicks.get(frame) ?? [];
             audibleClicks.set(frame, [...accents, accent]);
         });
-        vi.mocked(stopAllScheduled).mockImplementation(() => {
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            const cutoffFrame = Math.round((cutoff ?? ctxTime.now) * audioContextStub.sampleRate);
             for (const frame of audibleClicks.keys()) {
-                if (frame > currentFrame()) {
+                if (cutoff === undefined || frame > cutoffFrame) {
                     audibleClicks.delete(frame);
                 }
             }
@@ -525,10 +526,55 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
             await runTick(worker, 1200 / audioContextStub.sampleRate);
 
             expect(currentFrame()).toBe(26400);
+            expect(stopAllScheduled).toHaveBeenCalledWith(ctxTime.now);
             expect([...audibleClicks]).toEqual([
                 [4800, [false]],
                 [28800, [true]],
             ]);
+        } finally {
+            scheduleClickSpy.mockReset();
+            vi.mocked(stopAllScheduled).mockReset();
+        }
+    });
+
+    it.each([false, true])('keeps one click at the edit frame when previously scheduled is %s', async (preposted) => {
+        const audibleClicks = new Map<number, boolean[]>();
+        scheduleClickSpy.mockImplementation((time, accent) => {
+            const frame = Math.round(time * audioContextStub.sampleRate);
+            audibleClicks.set(frame, [...(audibleClicks.get(frame) ?? []), accent]);
+        });
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            const cutoffFrame = Math.round((cutoff ?? ctxTime.now) * audioContextStub.sampleRate);
+            for (const frame of audibleClicks.keys()) {
+                if (cutoff === undefined || frame > cutoffFrame) {
+                    audibleClicks.delete(frame);
+                }
+            }
+        });
+        const loop = playingState({
+            playheadPosition: 3,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 6,
+            metronomeEnabled: preposted,
+        });
+        transportStoreState.value = loop;
+
+        try {
+            startPlayheadScheduler();
+            const worker = schedulerWorker();
+            for (let tick = 0; tick < 7; tick++) {
+                await runTick(worker, 3000 / audioContextStub.sampleRate);
+            }
+            expect(Math.round(ctxTime.now * audioContextStub.sampleRate)).toBe(21000);
+            expect(audibleClicks.get(24000)).toEqual(preposted ? [true] : undefined);
+
+            transportStoreState.value = { ...loop, isLooping: false, metronomeEnabled: true };
+            await runTick(worker, 3000 / audioContextStub.sampleRate);
+
+            expect(Math.round(ctxTime.now * audioContextStub.sampleRate)).toBe(24000);
+            expect(stopAllScheduled).toHaveBeenCalledWith(24000 / audioContextStub.sampleRate);
+            expect(audibleClicks.get(24000)).toEqual([true]);
         } finally {
             scheduleClickSpy.mockReset();
             vi.mocked(stopAllScheduled).mockReset();

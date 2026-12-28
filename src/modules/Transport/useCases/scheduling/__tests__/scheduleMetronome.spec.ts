@@ -292,6 +292,17 @@ describe('scheduleMetronome', () => {
             expect(mockScheduleClick).not.toHaveBeenCalled();
         });
 
+        it.each([undefined, 20])('excludes a generated beat equal to loopEnd with anchor %s', (anchor) => {
+            timeSignatureMapStore.value = {
+                changes: [{ id: 'meter', beat: 1.002, numerator: 3, denominator: 4 }],
+            };
+            const loop = { ...loopOn, loopEnd: 8.002 };
+
+            scheduleMetronome(7.99, loop.loopEnd, 7.99, loop, anchor);
+
+            expect(mockScheduleClick).not.toHaveBeenCalled();
+        });
+
         it.each([undefined, 20])('still clicks a beat just below loopEnd with anchor %s', (anchor) => {
             // The next double above 3: beat 3 is strictly inside the pass.
             const loopEnd = 3 + 2 ** -51;

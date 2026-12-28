@@ -171,7 +171,7 @@ export function getMetricalBeatsBetween(
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        if (ordinal * segment.beatUnit < beforeBeat - segment.startBeat) {
+        if (beat < beforeBeat && ordinal * segment.beatUnit < beforeBeat - segment.startBeat) {
             beats.push(beat);
         }
         ordinal++;
