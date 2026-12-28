@@ -522,7 +522,7 @@ function captureInsertTakeReKeyTransitions(
             sourceClips.push(...collected.sourceClips);
         }
     }
-    const sourceClipCollections: TakeReKeySourceClipCollection[] =
+    const sourceClipCollections: readonly TakeReKeySourceClipCollection[] =
         timeOperationAlternativeOwners.collectSourceClipCollections(
             owners.filter((owner) => windowsByTrackId.has(owner.id))
         );

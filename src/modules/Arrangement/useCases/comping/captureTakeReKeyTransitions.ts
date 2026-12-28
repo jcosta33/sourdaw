@@ -13,6 +13,7 @@ import { liveTempoTimeline } from '../liveTempoTimeline';
 
 import { boundMidiTakeSourceAtDeletedSpan } from './boundMidiTakeSourceAtDeletedSpan';
 import { captureTakeSource } from './captureTakeSource';
+import { mapBaseGapAudioSourceTiles } from './mapBaseGapAudioSourceTiles';
 import { prepareMidiTakeSourceCapture } from './prepareMidiTakeSourceCapture';
 import { relocateMidiTakeSource } from './relocateMidiTakeSource';
 import { resolveCompingProgramme } from './resolveCompingProgramme';
@@ -637,7 +638,12 @@ function captureCollectionBaseGapSources(
     collectionClips: readonly Clip[]
 ): void {
     const effectiveRegions = resolveEffectiveCompRegions(lane, collectionClips);
-    for (const fragment of resolveCompingProgramme(lane.trackId, collectionClips, { lanes: [lane] }, timeline)) {
+    for (const fragment of resolveCompingProgramme(
+        lane.trackId,
+        collectionClips.slice(),
+        { lanes: [lane] },
+        timeline
+    )) {
         if (
             fragment.type !== 'audio' ||
             !transformed.has(fragment.id) ||
@@ -684,36 +690,7 @@ function captureBaseGapSources(
     for (const collectionClips of collections) {
         captureCollectionBaseGapSources(captureContext, collectionClips);
     }
-    const mapped: AudioSourceTile[] = [];
-    for (const tile of tiles) {
-        if (!transformed.has(tile.clipId)) {
-            mapped.push(tile);
-            continue;
-        }
-        for (const window of windows) {
-            if (window.sourceClipId !== tile.clipId) {
-                continue;
-            }
-            const start = Math.max(tile.startBeat, window.sourceStartBeat);
-            const end = Math.min(tile.endBeat, window.sourceEndBeat);
-            if (start >= end) {
-                continue;
-            }
-            const delta = window.targetStartBeat - window.sourceStartBeat;
-            mapped.push({
-                clipId: window.targetClipId,
-                startBeat: start + delta,
-                endBeat: end + delta,
-                audioSource: {
-                    ...tile.audioSource,
-                    startBeat: tile.audioSource.startBeat + delta,
-                    loopOriginBeat: tile.audioSource.loopOriginBeat + delta,
-                    audioLoopPassOriginBeat: tile.audioSource.audioLoopPassOriginBeat + delta,
-                },
-            });
-        }
-    }
-    mapped.sort((a, b) => a.clipId.localeCompare(b.clipId) || a.startBeat - b.startBeat);
+    const mapped = mapBaseGapAudioSourceTiles(tiles, windows, transformed);
     return mapped.length > 0 || lane.baseGapAudioSources !== undefined ? mapped : undefined;
 }
 
