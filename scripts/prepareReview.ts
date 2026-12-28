@@ -643,13 +643,8 @@ export function shellPort(session: GhSession, cwd: string = process.cwd()): Prep
                     }),
                 { policyPin: reviewPolicyPin(primaryRoot, session) }
             ),
-        generalReviewPolicy: (baseSha) => {
-            const pin = spawnCapture('git', ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], {
-                cwd: primaryRoot,
-                env: session.env,
-            });
-            return readGeneralReviewPolicy(primaryRoot, baseSha, pin, spawnCapture);
-        },
+        generalReviewPolicy: (baseSha) =>
+            readGeneralReviewPolicy(primaryRoot, baseSha, reviewPolicyPin(primaryRoot, session), spawnCapture),
         diff: (baseSha, headSha) =>
             spawnCaptureBytes('git', reviewDiffGitArgs(baseSha, headSha), {
                 cwd: primaryRoot,

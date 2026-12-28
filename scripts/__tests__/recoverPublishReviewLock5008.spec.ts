@@ -32,7 +32,6 @@ import {
 import { readPullRequestReviewState } from '../pullRequestReviewState.ts';
 import { runRecoverPublishReviewLockCli } from '../recoverPublishReviewLock.ts';
 import { numstatFromPatch } from '../reviewDiffSummary.ts';
-import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
 import {
     appendReviewDossierEvents,
     assembleReviewDossier,
@@ -40,6 +39,7 @@ import {
     serializeReviewDossier,
 } from '../reviewDossier.ts';
 import { deliveryAuthorization, publishedFindings, publishedReviewId } from '../reviewDossierViews.ts';
+import { reviewDiffGitArgs } from '../reviewGitDiff.ts';
 import { recordedPublicationReplay } from '../reviewPublicationBinding.ts';
 import { inspectReviewPublicationRemote } from '../reviewPublicationRemoteInspection.ts';
 import { REVIEW_ROUND_FREEZE_THRESHOLD } from '../reviewRoundEscalation.ts';
@@ -365,29 +365,39 @@ function publicationPort(root: string, gh: (args: string[]) => string): PublishR
     // The live comparison the production port reads from git objects: the fetched base and head,
     // their merge base, and the same patch the bundle's diff.patch was written from.
     const livePatch = () => readFileSync(join(bundlePath(root), 'diff.patch'));
-    const captureBytes: typeof spawnCaptureBytes = (command, args, options) => {
-        if (args[0] === 'diff') {
-            expect(command).toBe('git');
-            expect(args).toEqual(reviewDiffGitArgs(base, head));
-            expect(options).toEqual({ cwd: root, env: session.env, maxBufferBytes: 512 * 1024 * 1024 });
-            return livePatch();
-        }
-
-        expect(command).toBe('git');
+    const expectVerificationOptions = (options: Parameters<typeof spawnCaptureBytes>[2]) => {
         expect(options?.cwd).toBe(root);
         expect(options?.env).toEqual(session.env);
         expect(options?.maxBufferBytes).toBe(512 * 1024 * 1024);
         expect(Object.keys(options ?? {}).sort()).toEqual(['cwd', 'env', 'input', 'maxBufferBytes']);
-        if (args[0] === 'cat-file') {
-            expect(args).toEqual(['cat-file', '--batch']);
-            expect(options?.input).toMatch(/^(?:[0-9a-f]{40}\n)+$/u);
-            return spawnCaptureBytes(command, args, options);
-        }
-
+    };
+    const captureReviewDiff: typeof spawnCaptureBytes = (command, args, options) => {
+        expect(command).toBe('git');
+        expect(args).toEqual(reviewDiffGitArgs(base, head));
+        expect(options).toEqual({ cwd: root, env: session.env, maxBufferBytes: 512 * 1024 * 1024 });
+        return livePatch();
+    };
+    const captureCatFile: typeof spawnCaptureBytes = (command, args, options) => {
+        expect(args).toEqual(['cat-file', '--batch']);
+        expect(options?.input).toMatch(/^(?:[0-9a-f]{40}\n)+$/u);
+        return spawnCaptureBytes(command, args, options);
+    };
+    const captureRange: typeof spawnCaptureBytes = (command, args, options) => {
         expect(args.slice(0, 3)).toEqual(['-c', 'core.commitGraph=false', expect.any(String)]);
         expect(['rev-list', 'merge-base', 'ls-tree', 'rev-parse', 'diff']).toContain(args[2]);
         expect(options?.input).toBeUndefined();
         return spawnCaptureBytes(command, args, options);
+    };
+    const captureVerification: typeof spawnCaptureBytes = (command, args, options) => {
+        expect(command).toBe('git');
+        expectVerificationOptions(options);
+        return args[0] === 'cat-file' ? captureCatFile(command, args, options) : captureRange(command, args, options);
+    };
+    const captureBytes: typeof spawnCaptureBytes = (command, args, options) => {
+        if (args[0] === 'diff') {
+            return captureReviewDiff(command, args, options);
+        }
+        return captureVerification(command, args, options);
     };
     const port = shellPort(
         session,
