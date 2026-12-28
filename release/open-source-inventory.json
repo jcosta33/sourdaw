@@ -2167,6 +2167,11 @@
         },
         {
             "surface": "project-source",
+            "file": "scripts/claimStateCheck.ts",
+            "value": "https://api.typesafe.ai/v1/systemone"
+        },
+        {
+            "surface": "project-source",
             "file": "scripts/cleanupLanes.ts",
             "value": "https://github.com/jcosta33/sourdaw.git"
         },
