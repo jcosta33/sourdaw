@@ -12,6 +12,7 @@
 import { MAX_GUARDED_ZIP_BYTES, ZipArchiveError } from '#/infra/archive/extractGuardedZip';
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
+import { MODEL_RELEASE_ADMISSION } from '#/infra/release/modelReleaseAdmission';
 
 import { type ModelDownloadProgressPayload } from '../models/ModelDownloadProgress';
 import { updateModelStatus } from '../stores/modelRegistryStore';
@@ -101,6 +102,9 @@ export const downloadModel = inject({
     ({ logger, getStorageStatus, modelStorageWorkerBridge, requestPersistentStorage }) =>
         async function downloadModel({ spec, onProgress, signal }: DownloadModelInput): DownloadModelOutput {
             const { modelId, family, redirectPolicy, url, sha256, sizeBytes } = spec;
+            if (family === 'ddsp' && !MODEL_RELEASE_ADMISSION.ddsp) {
+                throw new Error('DDSP model artifacts are not admitted in this release');
+            }
             const fetchRedirect = redirectPolicy ?? (family === 'ddsp' ? 'reject' : 'follow');
 
             updateModelStatus(modelId, { status: 'downloading', downloadProgress: 0 });

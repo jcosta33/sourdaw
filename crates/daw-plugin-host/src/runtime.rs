@@ -52,11 +52,11 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
-    /// True when a CLAP runtime has its own state restore callback.
-    pub fn supports_clap_state_restore(&self) -> bool {
+    /// Whether a successful state restore can establish a hosted reload receipt.
+    pub fn supports_hosted_reload_state_restore(&self) -> bool {
         match self {
             Self::Clap(plugin) => plugin.supports_state_restore(),
-            Self::Vst3(_) => false,
+            Self::Vst3(_) => true,
         }
     }
 

@@ -279,6 +279,30 @@ describe('scheduleMetronome', () => {
             expect(mockScheduleClick).toHaveBeenNthCalledWith(2, expect.closeTo(origin + 0.55, 8), false, 0.5);
         });
 
+        it.each([undefined, 20])('leaves an off-grid incoming seam silent with anchor %s', (anchor) => {
+            timeSignatureMapStore.value = {
+                changes: [{ id: 'meter', beat: 0.36, numerator: 3, denominator: 4 }],
+            };
+            const loop = { ...loopOn, loopStart: 0.5, loopEnd: 1.36 };
+
+            scheduleMetronome(1.3, loop.loopEnd, 1.3, loop, anchor);
+            resetMetronomeBeat(loop.loopStart);
+            scheduleMetronome(loop.loopStart, 0.58, 0.44, loop, anchor);
+
+            expect(mockScheduleClick).not.toHaveBeenCalled();
+        });
+
+        it.each([undefined, 20])('excludes a generated beat equal to loopEnd with anchor %s', (anchor) => {
+            timeSignatureMapStore.value = {
+                changes: [{ id: 'meter', beat: 1.002, numerator: 3, denominator: 4 }],
+            };
+            const loop = { ...loopOn, loopEnd: 8.002 };
+
+            scheduleMetronome(7.99, loop.loopEnd, 7.99, loop, anchor);
+
+            expect(mockScheduleClick).not.toHaveBeenCalled();
+        });
+
         it.each([undefined, 20])('still clicks a beat just below loopEnd with anchor %s', (anchor) => {
             // The next double above 3: beat 3 is strictly inside the pass.
             const loopEnd = 3 + 2 ** -51;
@@ -289,6 +313,24 @@ describe('scheduleMetronome', () => {
             expect(mockScheduleClick).toHaveBeenCalledTimes(1);
             expect(mockScheduleClick).toHaveBeenNthCalledWith(1, expect.closeTo((anchor ?? 0) + 0.05, 8), false, 0.5);
         });
+
+        it.each([undefined, 20])(
+            'keeps a fractional-grid click one representable beat inside the loop with anchor %s',
+            (anchor) => {
+                timeSignatureMapStore.value = {
+                    changes: [{ id: 'meter', beat: 1.002, numerator: 3, denominator: 4 }],
+                };
+                const loop = { ...loopOn, loopEnd: 3.0020000000000002 };
+
+                scheduleMetronome(2.99, loop.loopEnd, 2.99, loop, anchor);
+
+                expect(mockScheduleClick).toHaveBeenCalledExactlyOnceWith(
+                    expect.closeTo((anchor ?? 0) + 0.006, 9),
+                    false,
+                    0.5
+                );
+            }
+        );
 
         it.each([undefined, 20])('includes the endpoint when looping is off with anchor %s', (anchor) => {
             scheduleMetronome(3.75, 4.1, 3.9, { ...loopOn, isLooping: false }, anchor);

@@ -2,15 +2,19 @@ import { createExportError } from '../../errors/ExportError';
 import { isNativeOfflineRenderCancelled } from '../../repositories/nativeGraph/isNativeOfflineRenderCancelled';
 import { isNativeOfflineRenderHeadPastCeiling } from '../../repositories/nativeGraph/isNativeOfflineRenderHeadPastCeiling';
 
-import { checkCancel } from './checkCancel';
+import { checkCancel, type CheckCancelOptions } from './checkCancel';
 
 /**
  * What a failed native render throws: the export's own `Export cancelled` when
- * this export's cancel stopped it — the flag or signal `checkCancel` reads, or
- * the native side's own cancelled refusal — and the failure itself otherwise.
+ * this export's cancel stopped it — the flag (when read) or signal `checkCancel`
+ * reads, or the native side's own cancelled refusal — and the failure otherwise.
  */
-function nativeRenderFailure(error: unknown, abortSignal: AbortSignal | undefined): unknown {
-    checkCancel(abortSignal);
+function nativeRenderFailure(
+    error: unknown,
+    abortSignal: AbortSignal | undefined,
+    cancelOptions?: CheckCancelOptions
+): unknown {
+    checkCancel(abortSignal, cancelOptions);
     return isNativeOfflineRenderCancelled(error) ? createExportError('Export cancelled', error) : error;
 }
 
@@ -23,12 +27,13 @@ function nativeRenderFailure(error: unknown, abortSignal: AbortSignal | undefine
  */
 export function answerNativeRenderFailure(
     error: unknown,
-    abortSignal: AbortSignal | undefined
+    abortSignal: AbortSignal | undefined,
+    cancelOptions?: CheckCancelOptions
 ): Readonly<{ outcome: 'declined'; reason: string }> {
     if (!isNativeOfflineRenderHeadPastCeiling(error)) {
-        throw nativeRenderFailure(error, abortSignal);
+        throw nativeRenderFailure(error, abortSignal, cancelOptions);
     }
-    checkCancel(abortSignal);
+    checkCancel(abortSignal, cancelOptions);
     return {
         outcome: 'declined',
         reason: "its printed compensation head takes it past the native render's frame ceiling",
