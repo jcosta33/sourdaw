@@ -144,8 +144,7 @@ function testFermenterAdmission(
         fmLevel3: 0.5,
         fmLevel4: 0.3,
         macro0: 0.5,
-        ampRelease: 0.3,
-        ...(device.deviceState === undefined ? {} : { ampRelease: 5 }),
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
         ...device.parameterValues,
     };
 }

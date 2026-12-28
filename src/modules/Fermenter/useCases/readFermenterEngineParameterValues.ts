@@ -11,8 +11,9 @@ type FermenterProjectDevice = {
  * may hold only the values that differ from the panel defaults.
  */
 export function readFermenterEngineParameterValues(device: FermenterProjectDevice): Readonly<Record<string, number>> {
+    const parameterValues = device.parameterValues ?? {};
     const patch = readFermenterPatchFromProjectDevice({
-        parameterValues: { ...device.parameterValues },
+        parameterValues,
         deviceState: device.deviceState,
     });
 

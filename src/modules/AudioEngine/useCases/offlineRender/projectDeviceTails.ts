@@ -3,8 +3,8 @@ import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } fr
 import { isBuiltinSynthDevice } from '../../models/NoteInputKindByDeviceType';
 import { isEngineHostedPluginDeviceType } from '../../repositories/deviceStrategy/isEngineHostedPluginDeviceType';
 import { type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
-
 import { engineParameterAdmissionRegistry } from '../engineParameterAdmissionRegistry';
+
 import { type HostedTailSamplesByInstanceId, readHostedPluginTail } from './hostedPluginTail';
 
 type DeviceChainEntry = {
@@ -178,10 +178,10 @@ export function projectDeviceTails({
 }: ProjectDeviceTailsInput) {
     const projected = devices.map((device) => {
         const admittedParameterValues = engineParameterAdmissionRegistry.resolve(device);
-        const resolvedDevice: DeviceChainEntry =
-            admittedParameterValues === device.parameterValues
-                ? device
-                : { ...device, parameterValues: { ...admittedParameterValues } };
+        let resolvedDevice: DeviceChainEntry = device;
+        if (admittedParameterValues !== device.parameterValues) {
+            resolvedDevice = { ...device, parameterValues: admittedParameterValues };
+        }
         return {
             id: resolvedDevice.id,
             type: resolvedDevice.type,

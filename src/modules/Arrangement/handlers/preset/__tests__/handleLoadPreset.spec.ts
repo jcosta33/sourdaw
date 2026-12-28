@@ -157,9 +157,8 @@ function testFermenterAdmission(
         eqLowFreq: 100,
         eqHighFreq: 8000,
         delayTime: 375,
-        ampRelease: 0.3,
         macro0: 0.5,
-        ...(device.deviceState === undefined ? {} : { ampRelease: 5 }),
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
         ...device.parameterValues,
     };
 }
