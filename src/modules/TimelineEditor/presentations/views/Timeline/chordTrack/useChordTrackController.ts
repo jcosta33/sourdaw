@@ -510,7 +510,7 @@ const removeChord = (context: ChordTrackActionContext, event: ChordTrackEvent): 
                 }
             },
             onApplied: (didCommit) => {
-                context.restoreAddFocusRef.current = byKey;
+                context.restoreAddFocusRef.current = byKey && !isChordRowGone();
                 context.closeContextMenu(false);
                 if (didCommit) {
                     context.setActionStatus(text);
