@@ -2682,6 +2682,42 @@ describe('Darwin cohort lane activity proof', () => {
         });
     });
 
+    it('proves inactivity when a clean targeted scan covers a live cohort member omitted by the broad catalog', () => {
+        withDarwinPlatform(() => {
+            const holder = 900090;
+            const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const rows = [identityRow(process.pid), identityRow(holder)].join('\n');
+            const census = cohortShell({
+                identities: () => rows,
+                broad: () => catalog,
+                targeted: () => entry(holder),
+            });
+            expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+            expect(census.broadCalls()).toBe(1);
+            expect(census.lsofCalls()).toBe(2);
+            expect(census.selections()).toEqual([String(holder)]);
+            expect(census.identitySamples()).toBe(3);
+        });
+    });
+
+    it('keeps a same-birth cohort member unresolved when the excluded inspector reuses its PID', () => {
+        withDarwinPlatform(() => {
+            const holder = 910001;
+            const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const rows = [identityRow(process.pid), identityRow(holder)].join('\n');
+            const census = cohortShell({
+                identities: () => rows,
+                broad: () => catalog,
+                targeted: () => entry(holder),
+            });
+            expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+            expect(census.broadCalls()).toBe(1);
+            expect(census.lsofCalls()).toBe(2);
+            expect(census.selections()).toEqual([String(holder)]);
+            expect(census.identitySamples()).toBe(3);
+        });
+    });
+
     it('keeps a missing cohort member unresolved when its liveness probe fails with EPERM', () => {
         withDarwinPlatform(() => {
             const member = 900088;
