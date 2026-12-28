@@ -89,7 +89,7 @@ Most parameters can be **automated** — given a value that changes over time, d
 automation lane. Availability is decided per parameter, and the automation lane picker is the
 authority: only parameters it offers enabled can be added as lanes, while parameters known to be
 unavailable may appear there disabled with the reason. The exclusions are not only discrete switches
-such as algorithm and filter-shape selectors and metering mode; some continuous controls cannot be
+such as algorithm and filter-shape selectors; some continuous controls cannot be
 automated either. Proof's **Lookahead** is a continuous control (0.5 to 10 ms) that appears there
 disabled: changing it changes the processing latency, and Sourdaw cannot align that automation yet.
 
