@@ -1480,6 +1480,9 @@ fn gluten_bypass_does_not_allocate() {
                 block * BLOCK,
             );
         }
+        // SAFETY: `process` returns the output-left buffer, allocated at 4096
+        // samples in `GlutenInstance::new` and never resized; `BLOCK` (128) is
+        // within it and nothing touches the instance until the read finishes.
         let warmup = unsafe { read_output(instance.process(BLOCK as u32), BLOCK) };
         assert_all_finite(&warmup, "gluten bypass warm-up");
     }
