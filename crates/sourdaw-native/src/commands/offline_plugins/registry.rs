@@ -152,6 +152,15 @@ impl OfflineRenders {
         for control in &self.admitted {
             control.cancel();
         }
+        self.cancel_sessions();
+    }
+
+    /// Cancel the retained sectioned sessions, and only them: a renderer
+    /// replacement loses every render id the old renderer held, so its idle
+    /// workers must be woken to release their renderers, plugins and admission
+    /// slots. Admission stays open — this is not quit's `cancel_all`, whose
+    /// closed gate must remain exactly its own.
+    pub(crate) fn cancel_sessions(&mut self) {
         for session in self.sessions.values() {
             session.control.cancel();
             session.request_cancel();

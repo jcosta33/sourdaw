@@ -863,6 +863,17 @@ fn render_frames<Ui: UiThread + 'static>(
     )
 }
 
+fn decode_stereo_frames(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
+    let frames = bytes.len() / 8;
+    let mut left = Vec::with_capacity(frames);
+    let mut right = Vec::with_capacity(frames);
+    for frame in bytes.as_chunks::<8>().0 {
+        left.push(f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]));
+        right.push(f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]));
+    }
+    (left, right)
+}
+
 fn render_frames_from<Ui: UiThread + 'static>(
     batch: Value,
     frames: u32,
@@ -872,6 +883,19 @@ fn render_frames_from<Ui: UiThread + 'static>(
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
+    render_frames_stereo_from(batch, frames, head, state, ui, seams, render_id)
+        .map(|(left, _)| left)
+}
+
+fn render_frames_stereo_from<Ui: UiThread + 'static>(
+    batch: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: Option<&str>,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     block_on_test(render_graph_offline_with(
         batch,
         OfflineRenderRequest {
@@ -885,13 +909,7 @@ fn render_frames_from<Ui: UiThread + 'static>(
         seams,
     ))
     .map_err(|refusal| refusal.to_string())
-    .map(|bytes| {
-        let (frames, _) = bytes.as_chunks::<8>();
-        frames
-            .iter()
-            .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
-            .collect()
-    })
+    .map(|bytes| decode_stereo_frames(&bytes))
 }
 
 static SECTIONED_RENDER_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
@@ -940,6 +958,21 @@ fn render_sectioned_frames_from<Ui: UiThread + 'static>(
     seams: &OfflinePluginSeams,
     render_id: &str,
 ) -> Result<Vec<f32>, String> {
+    render_sectioned_frames_stereo_from(batch_json, frames, head, state, ui, seams, render_id)
+        .map(|(left, _)| left)
+}
+
+/// Pull a sectioned render's whole stereo pair. An empty section is progress
+/// while the compensation head is still being consumed.
+fn render_sectioned_frames_stereo_from<Ui: UiThread + 'static>(
+    batch_json: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: &str,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     request_sectioned(batch_json, frames, head, render_id, state, ui, seams)?;
     block_on_test(async {
         let expected = frames as usize * 2 * 4;
@@ -949,11 +982,7 @@ fn render_sectioned_frames_from<Ui: UiThread + 'static>(
                 &next_graph_offline_section(render_id.to_string(), state).await?,
             );
         }
-        let (sections, _) = bytes.as_chunks::<8>();
-        Ok(sections
-            .iter()
-            .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
-            .collect())
+        Ok(decode_stereo_frames(&bytes))
     })
 }
 
@@ -6173,15 +6202,33 @@ fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(f
     let (state, _live) = state_with_live_fx(&fx, format);
     let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
+    // A stereo-distinct impulse, so the right channel cannot pass by copying
+    // the left: the effect's per-channel law must print each independently.
+    {
+        let mut samples = state.timeline_samples.lock().expect("samples");
+        samples.insert(
+            "sectioned-stereo-impulse".to_string(),
+            TimelineSample {
+                left: vec![1.0, 0.0, 0.0, 0.0].into(),
+                right: vec![-0.5, 0.0, 0.0, 0.0].into(),
+                sample_rate: EXPORT_RATE as f32,
+            },
+        );
+    }
     let batch_json = batch(vec![
         strip("t1", json!([fx_device()])),
-        clip("t1", "impulse", SECTIONED_IMPULSE_FRAME, 4),
+        clip("t1", "sectioned-stereo-impulse", SECTIONED_IMPULSE_FRAME, 4),
     ]);
 
-    // What the impulse track must print, before and after a trimmed head.
-    let mut dry = vec![0.0f32; SECTIONED_EFFECT_FRAMES + LATENCY_FRAMES];
-    dry[SECTIONED_IMPULSE_FRAME] = 1.0;
-    let raw = through_the_effect(&dry, |_| LIVE_GAIN as f32);
+    // What the impulse track must print in each channel, before and after a
+    // trimmed head. The fixture's effect is per-channel: y[n] = g*(x[n-L] +
+    // 0.5*x[n-L-E]), so the right impulse's -0.5 is the analytic expectation.
+    let mut dry_left = vec![0.0f32; SECTIONED_EFFECT_FRAMES + LATENCY_FRAMES];
+    let mut dry_right = vec![0.0f32; SECTIONED_EFFECT_FRAMES + LATENCY_FRAMES];
+    dry_left[SECTIONED_IMPULSE_FRAME] = 1.0;
+    dry_right[SECTIONED_IMPULSE_FRAME] = -0.5;
+    let raw_left = through_the_effect(&dry_left, |_| LIVE_GAIN as f32);
+    let raw_right = through_the_effect(&dry_right, |_| LIVE_GAIN as f32);
     assert!(
         SECTIONED_IMPULSE_FRAME + LATENCY_FRAMES + ECHO_FRAMES > OFFLINE_SECTION_FRAMES,
         "the echo must land in the next section"
@@ -6195,7 +6242,7 @@ fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(f
             OfflineRenderHead::EngineFrameZero => "untrimmed",
             OfflineRenderHead::MasterCompensationTrimmed => "trimmed",
         };
-        let one_shot = render_frames_from(
+        let (one_left, one_right) = render_frames_stereo_from(
             batch_json.clone(),
             SECTIONED_EFFECT_FRAMES as u32,
             head,
@@ -6205,7 +6252,7 @@ fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(f
             None,
         )
         .expect("the one-shot print renders");
-        let sectioned = render_sectioned_frames_from(
+        let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
             batch_json.clone(),
             SECTIONED_EFFECT_FRAMES as u32,
             head,
@@ -6216,15 +6263,24 @@ fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(f
         )
         .expect("the sectioned print renders");
 
-        assert_eq!(sectioned.len(), SECTIONED_EFFECT_FRAMES);
-        assert_frames_equal(&sectioned, &one_shot);
-        let expected = match head {
-            OfflineRenderHead::EngineFrameZero => &raw[..SECTIONED_EFFECT_FRAMES],
+        assert_eq!(sectioned_left.len(), SECTIONED_EFFECT_FRAMES);
+        assert_eq!(sectioned_right.len(), SECTIONED_EFFECT_FRAMES);
+        assert_frames_equal(&sectioned_left, &one_left);
+        assert_frames_equal(&sectioned_right, &one_right);
+        let expected_left = match head {
+            OfflineRenderHead::EngineFrameZero => &raw_left[..SECTIONED_EFFECT_FRAMES],
             OfflineRenderHead::MasterCompensationTrimmed => {
-                &raw[LATENCY_FRAMES..LATENCY_FRAMES + SECTIONED_EFFECT_FRAMES]
+                &raw_left[LATENCY_FRAMES..LATENCY_FRAMES + SECTIONED_EFFECT_FRAMES]
             }
         };
-        assert_frames_equal(&sectioned, expected);
+        let expected_right = match head {
+            OfflineRenderHead::EngineFrameZero => &raw_right[..SECTIONED_EFFECT_FRAMES],
+            OfflineRenderHead::MasterCompensationTrimmed => {
+                &raw_right[LATENCY_FRAMES..LATENCY_FRAMES + SECTIONED_EFFECT_FRAMES]
+            }
+        };
+        assert_frames_equal(&sectioned_left, expected_left);
+        assert_frames_equal(&sectioned_right, expected_right);
     }
 }
 
@@ -6257,7 +6313,7 @@ fn a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(forma
         ]),
     ]);
 
-    let one_shot = render_frames_from(
+    let (one_left, one_right) = render_frames_stereo_from(
         batch_json.clone(),
         FRAMES as u32,
         OfflineRenderHead::EngineFrameZero,
@@ -6267,7 +6323,7 @@ fn a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(forma
         None,
     )
     .expect("the one-shot print renders");
-    let sectioned = render_sectioned_frames_from(
+    let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
         batch_json,
         FRAMES as u32,
         OfflineRenderHead::EngineFrameZero,
@@ -6278,12 +6334,14 @@ fn a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(forma
     )
     .expect("the sectioned print renders");
 
-    assert_frames_equal(&sectioned, &one_shot);
+    assert_frames_equal(&sectioned_left, &one_left);
+    assert_frames_equal(&sectioned_right, &one_right);
     let mut expected = vec![0.0f32; FRAMES];
     expected[NOTE_ON..NOTE_OFF].fill(instrument_level(format, 127));
-    assert_frames_equal(&sectioned, &expected);
+    assert_frames_equal(&sectioned_left, &expected);
+    assert_frames_equal(&sectioned_right, &expected);
     assert_ne!(
-        sectioned[OFFLINE_SECTION_FRAMES], 0.0,
+        sectioned_left[OFFLINE_SECTION_FRAMES], 0.0,
         "the held note sounds across the section boundary"
     );
 }
@@ -6296,6 +6354,68 @@ fn a_sectioned_clap_hosted_instrument_print_holds_a_note_across_the_boundary() {
 #[test]
 fn a_sectioned_vst3_hosted_instrument_print_holds_a_note_across_the_boundary() {
     a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(Format::Vst3);
+}
+
+/// A hosted instrument holding one note across four full sections and into a
+/// fifth: the note-on is inside the first section, the note-off inside the
+/// fifth, so every pull continues the same held state and prints the same
+/// level in both channels as one-shot.
+fn a_sectioned_hosted_instrument_holds_a_note_across_four_sections_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-instrument-four-{format:?}"));
+    let (state, _live) = state_with_live_instrument(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let seams = fx.seams();
+    const NOTE_ON: usize = 1_024;
+    const NOTE_OFF: usize = OFFLINE_SECTION_FRAMES * 4 + 2_048;
+    const FRAMES: usize = OFFLINE_SECTION_FRAMES * 4 + 4_096;
+    let batch_json = batch(vec![
+        strip("t1", json!([fx_device()])),
+        schedule_notes(vec![
+            note(NOTE_ON, 60, 127, true),
+            note(NOTE_OFF, 60, 127, false),
+        ]),
+    ]);
+
+    let (one_left, one_right) = render_frames_stereo_from(
+        batch_json.clone(),
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        None,
+    )
+    .expect("the one-shot print renders");
+    let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
+        batch_json,
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        &sectioned_render_id("instrument-four"),
+    )
+    .expect("the four-section print renders");
+
+    assert_frames_equal(&sectioned_left, &one_left);
+    assert_frames_equal(&sectioned_right, &one_right);
+    let mut expected = vec![0.0f32; FRAMES];
+    expected[NOTE_ON..NOTE_OFF].fill(instrument_level(format, 127));
+    assert_frames_equal(&sectioned_left, &expected);
+    assert_frames_equal(&sectioned_right, &expected);
+    for section in 1..=4 {
+        assert_ne!(
+            sectioned_left[OFFLINE_SECTION_FRAMES * section],
+            0.0,
+            "the held note sounds into section {}",
+            section + 1
+        );
+    }
+}
+
+#[test]
+fn a_sectioned_clap_instrument_holds_a_note_across_four_sections() {
+    a_sectioned_hosted_instrument_holds_a_note_across_four_sections_in(Format::Clap);
 }
 
 /// A sectioned render that reaches its last frame leaves every instance in the
@@ -6669,6 +6789,79 @@ fn quit_cancels_an_idle_sectioned_render_and_waits_for_its_plugin_to_release() {
     watch.assert_every_instance_left_processing();
     watch.assert_every_instance_torn_down_on(&ui);
     assert_eq!(ui.tasks_run(), 2);
+}
+
+/// A renderer replacement loses every render id the old renderer held. Each
+/// retained sectioned session must be cancelled by the actual replacement
+/// path, release its worker's renderer, plugin instance and admission slot,
+/// and leave admission open: twice over, so both slots are recovered and a
+/// fresh-id begin still succeeds.
+fn a_renderer_replacement_cancels_retained_sectioned_sessions_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-replacement-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let frames = (OFFLINE_SECTION_FRAMES + 1) as u32;
+
+    for cycle in 0..2 {
+        let render_id = sectioned_render_id(&format!("replacement-{cycle}"));
+        request_sectioned(
+            batch(impulse_track(json!([fx_device()]))),
+            frames,
+            OfflineRenderHead::EngineFrameZero,
+            &render_id,
+            &state,
+            &ui,
+            &seams,
+        )
+        .expect("the session begins under the old renderer");
+        {
+            let renders = state.offline_renders.lock().expect("renders");
+            assert!(renders.session(&render_id).is_some());
+            assert!(renders.in_flight(&render_id).is_some());
+        }
+
+        let generation = state.begin_renderer_session();
+        assert!(
+            generation > cycle as u64,
+            "each replacement advances the generation"
+        );
+        wait_until_render_released(&state, &render_id);
+    }
+
+    let fresh_id = sectioned_render_id("replacement-fresh");
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &fresh_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("a fresh-id begin succeeds after both replacements recovered their slots");
+    cancel_graph_offline(fresh_id.clone(), &state).expect("the fresh cancel lands");
+    wait_until_render_released(&state, &fresh_id);
+
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        6,
+        "three constructions and three releases, all on the UI thread"
+    );
+}
+
+#[test]
+fn a_renderer_replacement_cancels_a_clap_sectioned_session_and_frees_its_slot() {
+    a_renderer_replacement_cancels_retained_sectioned_sessions_in(Format::Clap);
+}
+
+#[test]
+fn a_renderer_replacement_cancels_a_vst3_sectioned_session_and_frees_its_slot() {
+    a_renderer_replacement_cancels_retained_sectioned_sessions_in(Format::Vst3);
 }
 
 /// A session past the one-shot reply ceiling begins under the sectioned path;

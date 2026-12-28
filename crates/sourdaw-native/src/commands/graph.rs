@@ -273,6 +273,10 @@ pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
 /// keeps every block boundary, and therefore the rendered output, identical
 /// to a one-shot render of the same programme.
 pub(crate) const OFFLINE_SECTION_FRAMES: usize = 1_048_576;
+const _: () = assert!(
+    OFFLINE_SECTION_FRAMES % daw_engine::offline::OFFLINE_BLOCK_FRAMES == 0,
+    "a section must end on an offline block boundary"
+);
 
 /// The text a trimmed render starts with when its requested frames fit the
 /// ceiling but the master's compensation head rendered ahead of them does not.
@@ -26650,5 +26654,169 @@ mod tests {
             left[section_frames..].iter().any(|sample| *sample != 0.0),
             "the effect's tail rings on past the section boundary"
         );
+    }
+
+    /// A plugin that records the `num_samples` of every block handed to it.
+    struct BlockProbe {
+        blocks: Arc<Mutex<Vec<usize>>>,
+    }
+
+    impl daw_engine::plugin_slot::NativePlugin for BlockProbe {
+        fn process_audio(&mut self, _left: &mut [f32], _right: &mut [f32], num_samples: usize) {
+            self.blocks
+                .lock()
+                .expect("only the render thread writes")
+                .push(num_samples);
+        }
+
+        fn name(&self) -> &str {
+            "block-probe"
+        }
+
+        fn as_any(&self) -> &dyn std::any::Any {
+            self
+        }
+
+        fn as_any_mut(&mut self) -> &mut dyn std::any::Any {
+            self
+        }
+    }
+
+    /// Drive one renderer through `render_controlled_into` in the named calls
+    /// and answer the block sizes its plugin saw.
+    fn probe_block_sequence(total: usize, chunks: &[usize]) -> Vec<usize> {
+        let blocks = Arc::new(Mutex::new(Vec::new()));
+        let mut renderer = OfflineRenderer::new(48_000.0, 4);
+        renderer
+            .push(GraphCommand::AddPlugin(
+                3,
+                Box::new(BlockProbe {
+                    blocks: Arc::clone(&blocks),
+                }),
+                None,
+            ))
+            .expect("the probe fits");
+        renderer
+            .push(GraphCommand::SetTransportPlayback {
+                is_playing: true,
+                song_pos_seconds: 0.0,
+            })
+            .expect("the transport fits");
+
+        let control = daw_engine::offline::OfflineRenderControl::default();
+        let mut left = vec![0.0f32; total];
+        let mut right = vec![0.0f32; total];
+        let mut offset = 0;
+        for &chunk in chunks {
+            left[offset..offset + chunk].fill(0.0);
+            right[offset..offset + chunk].fill(0.0);
+            renderer
+                .render_controlled_into(
+                    &mut left[offset..offset + chunk],
+                    &mut right[offset..offset + chunk],
+                    &control,
+                )
+                .expect("the probe control is never cancelled");
+            offset += chunk;
+        }
+        assert_eq!(offset, total, "the chunks cover the programme");
+        let seen = blocks.lock().expect("the render returned").clone();
+        seen
+    }
+
+    /// The session's control seam, `render_controlled_into`, hands the graph
+    /// the same block grain in section-sized calls as in one whole-programme
+    /// call: every block is 512 frames, the final partial block is 265, and a
+    /// section boundary never splits or resumes a block.
+    #[test]
+    fn sectioned_control_calls_hand_the_graph_the_same_block_sequence_as_one_call() {
+        let total = OFFLINE_SECTION_FRAMES * 2 + 777;
+        let mut expected = vec![daw_engine::offline::OFFLINE_BLOCK_FRAMES; total / 512];
+        let final_partial = total % 512;
+        expected.push(final_partial);
+        assert_eq!(final_partial, 265, "the programme ends on a partial block");
+
+        let one_shot = probe_block_sequence(total, &[total]);
+        let sectioned = probe_block_sequence(
+            total,
+            &[
+                OFFLINE_SECTION_FRAMES,
+                OFFLINE_SECTION_FRAMES,
+                total - 2 * OFFLINE_SECTION_FRAMES,
+            ],
+        );
+
+        assert_eq!(one_shot, expected);
+        assert_eq!(sectioned, one_shot);
+    }
+
+    /// An automation write late in the second section lands identically in
+    /// the one-shot and sectioned prints: the sustained material keeps unity
+    /// through the first section, and the fader's step to 0.5 applies in the
+    /// second without the section boundary resetting or losing the lane.
+    #[test]
+    fn a_fader_step_crossing_a_section_boundary_lands_identically() {
+        let state = AppState::default();
+        let frames = OFFLINE_SECTION_FRAMES + 4_096;
+        let step_frame = OFFLINE_SECTION_FRAMES + 1_024;
+        let mut bytes = Vec::with_capacity(frames * 2 * 4);
+        for _ in 0..frames {
+            bytes.extend_from_slice(&1.0f32.to_le_bytes());
+            bytes.extend_from_slice(&0.5f32.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            "src-section-fader".to_string(),
+            48_000.0,
+            2,
+            bytes,
+            &state,
+        ))
+        .expect("register the sustained stereo sample");
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [
+                track_strip("t1"),
+                clip_of_frames("t1", "c1", "src-section-fader", frames),
+                {
+                    "kind": "write-parameter",
+                    "target": { "kind": "track-fader", "trackId": "t1" },
+                    "write": {
+                        "shape": "step",
+                        "value": 0.5,
+                        "time": step_frame as f64 / 48_000.0
+                    }
+                }
+            ]
+        });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the fader step must land identically through the section boundary",
+        );
+        let (left, right) = decode_interleaved_stereo(&sectioned);
+        assert_eq!(left[OFFLINE_SECTION_FRAMES], 1.0, "unity before the step");
+        assert_eq!(right[OFFLINE_SECTION_FRAMES], 0.5, "unity before the step");
+        assert_eq!(left[step_frame + 1_024], 0.5, "the step applied after it");
+        assert_eq!(right[step_frame + 1_024], 0.25, "the step applied after it");
     }
 }
