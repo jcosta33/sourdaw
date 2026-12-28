@@ -671,21 +671,11 @@ function clonePreviewValue<Value>(value: Value): Value {
     return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
-function clonePreviewDocuments(
-    sourceDocuments: ReadonlyMap<string, Doc<AutomergeStorageMutableDoc>>
-): Map<string, Doc<AutomergeStorageMutableDoc>> {
-    const documents = new Map(sourceDocuments);
-    for (const [docId, document] of documents) {
-        documents.set(docId, clone(document));
-    }
-    return documents;
-}
-
 export function createAutomergeStoragePreview(
     sourceDocuments: ReadonlyMap<string, Doc<AutomergeStorageMutableDoc>>
 ): AutomergeStoragePreview {
     const context: AutomergeStoragePreviewContext = {
-        documents: clonePreviewDocuments(sourceDocuments),
+        documents: new Map([...sourceDocuments].map(([docId, document]) => [docId, clone(document)])),
         values: new Map(),
         metadata: new Map(),
         released: false,
@@ -1166,7 +1156,7 @@ function flushMatchingAutomergeStorageWrites(
     const groups = new Map<string, Map<object, ClaimedAutomergeStorageWrite[]>>();
     const claims: ClaimedAutomergeStorageWrite[] = [];
 
-    const selectedWrites = Array.from(pendingAutomergeStorageWrites).filter(
+    const selectedWrites = [...pendingAutomergeStorageWrites].filter(
         (pending) => matches(pending) && !openAutomergeStorageCommitOwners.has(pending.commitOwner)
     );
     const port = getAutomergeStoragePort();
