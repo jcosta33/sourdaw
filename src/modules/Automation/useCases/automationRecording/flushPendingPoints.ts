@@ -140,6 +140,36 @@ function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBea
     });
 }
 
+function reconcilePointsAtBeat(
+    actualAtBeat: readonly AutomationPoint[],
+    expectedAtBeat: readonly AutomationPoint[],
+    baselineAtBeat: readonly AutomationPoint[]
+): AutomationPoint[] {
+    if (samePoints(actualAtBeat, expectedAtBeat)) {
+        return [...baselineAtBeat];
+    }
+
+    // An unchanged expected point still stands for the gesture's version of a
+    // baseline slot at this beat; an unmatched actual point is a peer's change.
+    const matchedExpected = new Set<number>();
+    const reconciled: AutomationPoint[] = [];
+    for (const actualPoint of actualAtBeat) {
+        const expectedIndex = expectedAtBeat.findIndex(
+            (candidate, index) => !matchedExpected.has(index) && samePoint(actualPoint, candidate)
+        );
+        if (expectedIndex === -1) {
+            reconciled.push(actualPoint);
+            continue;
+        }
+        matchedExpected.add(expectedIndex);
+        const baselinePoint = baselineAtBeat[expectedIndex];
+        if (baselinePoint !== undefined) {
+            reconciled.push(baselinePoint);
+        }
+    }
+    return reconciled;
+}
+
 function reconcileGestureTail(
     session: RecordingSession,
     lane: AutomationLane,
@@ -164,8 +194,7 @@ function reconcileGestureTail(
     for (const beat of [...tailBeats].sort((left, right) => left - right)) {
         const actualAtBeat = actualByBeat.get(beat) ?? [];
         const expectedAtBeat = expectedByBeat.get(beat) ?? [];
-        const source = samePoints(actualAtBeat, expectedAtBeat) ? (baselineByBeat.get(beat) ?? []) : actualAtBeat;
-        reconciledTail.push(...source);
+        reconciledTail.push(...reconcilePointsAtBeat(actualAtBeat, expectedAtBeat, baselineByBeat.get(beat) ?? []));
     }
     if (samePoints(actualTail, reconciledTail)) {
         return;
