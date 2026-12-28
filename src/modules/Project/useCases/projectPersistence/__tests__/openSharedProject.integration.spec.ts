@@ -1355,6 +1355,31 @@ describe('openSharedProject', () => {
         expect(mocks.confirmUser).not.toHaveBeenCalled();
     });
 
+    it('finishes hydrating and clears loading when the join is withdrawn after the switch', async () => {
+        const { document, hostId } = await createHostThenOwn();
+        let wanted = true;
+        let sawHostWhileLoading = false;
+        const stopWatching = runtime.projectStores.projectStore.subscribe((state) => {
+            if (state?.loading && state.projectId === hostId) {
+                sawHostWhileLoading = true;
+                wanted = false;
+            }
+        });
+
+        let outcome: Awaited<ReturnType<typeof join>>;
+        try {
+            outcome = await join(document, () => wanted);
+        } finally {
+            stopWatching();
+        }
+
+        expect(sawHostWhileLoading).toBe(true);
+        expect(outcome).toBe('opened');
+        expect(openName()).toBe('Host');
+        expect(trackNames()).toContain('Host track');
+        expect(runtime.projectStores.projectStore.value?.loading).toBe(false);
+    });
+
     it("keeps a take that is still recording in the joiner's own saved project", async () => {
         const { document, ownKey } = await createHostThenOwn();
         openMidiTake();

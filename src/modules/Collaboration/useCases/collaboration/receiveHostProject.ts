@@ -200,13 +200,11 @@ async function startLiveSession(join: HostProjectJoin): Promise<void> {
  * Say that the open project was replaced, however the join ends. Runs inside
  * the go-live lifecycle step, so a Leave queued behind it speaks second.
  */
-function reportOpenedProject(join: HostProjectJoin, shared: OpenedShared, received: Doc<unknown>): void {
+function reportOpenedProject(shared: OpenedShared, received: Doc<unknown>): void {
     if (!isOpenProject(received)) {
         return;
     }
-    if (isCurrent(join)) {
-        runtime.state.openedSharedProject = shared;
-    }
+    runtime.state.openedSharedProject = shared;
     announceOpenedProject(shared);
 }
 
@@ -218,7 +216,7 @@ function goLive(join: HostProjectJoin, shared: OpenedShared | null, received: Do
             await startLiveSession(join);
         } finally {
             if (shared) {
-                reportOpenedProject(join, shared, received);
+                reportOpenedProject(shared, received);
             }
         }
     });
@@ -232,7 +230,7 @@ async function openHostProject(join: HostProjectJoin, received: Doc<unknown>): P
     });
     if (join.departedWhileOpening !== null && isCurrent(join)) {
         if ((outcome === 'opened' || outcome === 'opened-without-saving') && isOpenProject(received)) {
-            reportOpenedProject(join, { ownProjectSaved: outcome === 'opened' }, received);
+            reportOpenedProject({ ownProjectSaved: outcome === 'opened' }, received);
         }
         await endJoinAfterHostLoss(join);
         return null;

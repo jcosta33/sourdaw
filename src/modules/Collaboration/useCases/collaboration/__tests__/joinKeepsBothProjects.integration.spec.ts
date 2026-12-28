@@ -19,6 +19,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
     beginBranchSession,
     createCrdtDoc,
+    endBranchSession,
     getCrdtDoc,
     hasCrdtDoc,
     mutateCrdtDoc,
@@ -500,6 +501,53 @@ describe('joining with a project already open', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
     });
 
+    it('keeps the own-project notice when a second join starts before the first reports the switch', async () => {
+        createHost(clone(hostProject));
+        const { answer } = await switchWithoutAnswering();
+
+        await join();
+        currentConnection().callbacks.onConnected('host-peer');
+        answer();
+        await untilLive();
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(entered, 'info'));
+        vi.mocked(notifyUser).mockClear();
+
+        await leaveSession();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'You left the session. "Night Drive" is still open here. Your own project is in Recent.',
+            'info'
+        );
+    });
+
+    it('keeps the own-project notice when a superseding join starts during the next join cleanup', async () => {
+        createHost(clone(hostProject));
+        await connect();
+        await untilLive();
+        const restoring = Promise.withResolvers<void>();
+        vi.mocked(endBranchSession).mockImplementationOnce(async () => {
+            await restoring.promise;
+            return 'restored';
+        });
+
+        const second = join();
+        await vi.waitFor(() => expect(endBranchSession).toHaveBeenCalled());
+        const third = join();
+        restoring.resolve();
+        await expect(second).rejects.toThrow('Join attempt was superseded');
+        await third;
+        currentConnection().callbacks.onConnected('host-peer');
+        await untilLive();
+        vi.mocked(notifyUser).mockClear();
+
+        await leaveSession();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'You left the session. "Night Drive" is still open here. Your own project is in Recent.',
+            'info'
+        );
+    });
+
     it('finishes opening before ending when the host leaves during opening', async () => {
         createHost(clone(hostProject));
         const { answer } = await switchWithoutAnswering();
@@ -651,6 +699,15 @@ describe('joining with a project already open', () => {
             'You left the session. "Night Drive" is still open here.',
             'info'
         );
+    });
+
+    it('leaves no opened-project notice when the opener stays in the current project', async () => {
+        createHost(clone(hostProject));
+        opener.outcome = 'stayed';
+        await connect();
+        await vi.waitFor(() => expect(collaborationStore.value?.isEnabled).toBe(false));
+
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
     });
 
     it('opens a project that shares a first change but has another project ID', async () => {
