@@ -5,6 +5,7 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 import { openPluginGui as openPluginGuiRepo } from '../../../repositories/pluginBridge/openPluginGui';
 import { defaultPluginGuiState, pluginGuiStore } from '../../../stores/pluginGuiStore';
 import * as subject from '../openPluginGui';
+import { pluginGuiOpenAttempts, pluginGuiShownWindowLabels } from '../pluginGuiState';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../../../repositories/pluginBridge/openPluginGui', () => ({ openPluginGui: vi.fn() }));
@@ -16,6 +17,8 @@ describe('openPluginGui', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pluginGuiStore.set(defaultPluginGuiState);
+        pluginGuiOpenAttempts.clear();
+        pluginGuiShownWindowLabels.clear();
     });
 
     it('should export openPluginGui', () => {
@@ -75,6 +78,7 @@ describe('openPluginGui', () => {
                 is_open: isOpen,
                 width: 0,
                 height: 0,
+                window_label: 'window-1',
             });
         }
 

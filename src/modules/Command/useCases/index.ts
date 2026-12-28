@@ -53,6 +53,7 @@ export { getExecutableAppActionProviderSchema } from './getExecutableAppActionPr
 export { getExecutableAppActionGroundingCatalog } from './getExecutableAppActionGroundingCatalog';
 export { getExecutableAppActionGroundingRules } from './getExecutableAppActionGroundingRules';
 export { getExecutableCommandRegistrations } from './getExecutableCommandRegistrations';
+export { getInternalUndoSessionReplayContracts } from './getInternalUndoSessionReplayContracts';
 export { getExecutableAppActionEffect } from './executableAppActionEffects';
 export { keepsPerformance } from './keepsPerformance';
 export { isExecutableAppActionType } from './executableAppActionRegistry';
@@ -62,6 +63,7 @@ export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSem
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 export { parseVersionedCommandEnvelope } from './parseVersionedCommandEnvelope';
 export { parseVersionedCommandBatchEnvelope } from './parseVersionedCommandBatchEnvelope';
+export { parseProviderVersionedCommandBatchEnvelope } from './parseProviderVersionedCommandBatchEnvelope';
 export { resolveVersionedCommandBatchBindings } from './resolveVersionedCommandBatchBindings';
 export { migrateLegacyAppActionToVersionedCommandEnvelope } from './migrateLegacyAppActionToVersionedCommandEnvelope';
 export { requiresAppActionConfirmation } from './requiresAppActionConfirmation';
@@ -141,3 +143,5 @@ export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
 // 0011 Wave 3.
 
 export { commitRedoInverseCapture } from './commitRedoInverseCapture';
+export { isYeastProcessorActionType } from './isYeastProcessorActionType';
+export { createYeastProcessorApplicationId } from './yeastProcessorApplicationId';

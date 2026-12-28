@@ -16,12 +16,9 @@ import {
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
     assertRequiredRepository,
-    assertTrustedExecutingBlob,
     authenticateOrchestratorSession,
     authenticatePublishingAuthor,
     isAuthorBotNodeId,
-    githubAuthorizationGitEnv,
-    originMainBlob,
     parseGraphqlResponse,
     parseJson,
     removalLockPid,
@@ -101,6 +98,7 @@ import {
 } from './stackedLanes.ts';
 import { assertValidTestInstructions } from './testInstructionValidation.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
+import { bindPublishLauncher } from './trustedLauncherBinding.ts';
 
 export { canonicalPath, containsPath };
 
@@ -160,7 +158,7 @@ function normalizeAuthorModel(token: string): string {
     return normalized;
 }
 
-type TrustedPublishRuntime = {
+export type TrustedPublishRuntime = {
     primaryRoot: string;
     commonDir: string;
     gitPath: string;
@@ -2672,24 +2670,9 @@ export function parsePublishWorktrees(value: string): PublishWorktree[] {
 }
 
 function trustedPublicationContext() {
-    const executingFile = fileURLToPath(import.meta.url);
     const cwd = process.cwd();
     const runtime = trustedPublishRuntime();
-    const authorizationEnv = githubAuthorizationGitEnv();
-    if (realpathSync(cwd) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:publish must be launched from the protected primary checkout');
-    }
-    const executingBlob = originMainBlob(
-        'scripts/publishLane.ts',
-        cwd,
-        authorizationEnv,
-        runtime.gitPath,
-        runtime.originCommit
-    );
-    if (executingBlob === undefined) {
-        fail('lane:publish source is unavailable at the trusted execution pin');
-    }
-    assertTrustedExecutingBlob('scripts/publishLane.ts', executingFile, executingBlob);
+    const authorizationEnv = bindPublishLauncher(runtime);
     const primaryRoot = resolvePrimaryRoot(
         (_command, commandArgs, directory) =>
             spawnCapture(runtime.gitPath, commandArgs, { cwd: directory, env: authorizationEnv }),

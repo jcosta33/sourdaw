@@ -8,6 +8,10 @@ import { type GlobalTimeReplayPlan } from '../models/GlobalTimeReplayPlan';
 
 import {
     type ClipAutomationLaneActionSnapshot,
+    type ClipGainEnvelopePointAdditionPayload,
+    type ClipGainEnvelopePointRemovalPayload,
+    type ClipGainEnvelopeSetPayload,
+    type ClipPlacementExpectation,
     type ClipShiftSnapshot,
     type GeneratedMidiStateGuard,
     type MidiClipGlueActionSnapshot,
@@ -18,7 +22,6 @@ import {
 import {
     type ClipAutomationLaneSnapshot,
     type ClipSatelliteEntrySnapshot,
-    type ClipSatelliteGainEnvelopeSnapshot,
     type ClipSatelliteWarpStateSnapshot,
     type ClipSplitActionSnapshot,
     type ClipStateSnapshot,
@@ -373,6 +376,7 @@ export type ArrangementClipAppAction =
                * means the discard records nothing and the redo restores nothing.
                */
               retiredTakeLanes?: RetiredTakeLaneSnapshot[];
+              expectedPlacements?: readonly ClipPlacementExpectation[];
           };
       }
     | {
@@ -416,15 +420,16 @@ export type ArrangementClipAppAction =
            *  pre-gesture positions of every ripple-shifted neighbor. Emitted only
            *  by the `moveClips` handler — not invoked directly. */
           type: 'restoreClipMoves';
-          payload: { movedClips: readonly ClipMoveTarget[]; neighborShifts: readonly ClipShiftSnapshot[] };
+          payload: {
+              movedClips: readonly ClipMoveTarget[];
+              neighborShifts: readonly ClipShiftSnapshot[];
+              expectedPlacements?: readonly ClipPlacementExpectation[];
+          };
       }
-    | { type: 'setClipGainEnvelope'; payload: { clipId: string; envelope: ClipSatelliteGainEnvelopeSnapshot | null } }
+    | { type: 'setClipGainEnvelope'; payload: ClipGainEnvelopeSetPayload }
     | { type: 'toggleClipGainEnvelope'; payload: { clipId: string; expectedEnabled?: boolean } }
-    | {
-          type: 'addGainEnvelopePoint';
-          payload: { clipId: string; beatOffset: number; gainDb: number; pointId?: string };
-      }
-    | { type: 'removeGainEnvelopePoint'; payload: { clipId: string; pointId: string } }
+    | { type: 'addGainEnvelopePoint'; payload: ClipGainEnvelopePointAdditionPayload }
+    | { type: 'removeGainEnvelopePoint'; payload: ClipGainEnvelopePointRemovalPayload }
     | { type: 'resetClipGainEnvelope'; payload: { clipId: string } }
     | { type: 'copyClip'; payload?: undefined }
     | { type: 'cutClip'; payload?: undefined }
@@ -698,11 +703,12 @@ export type ArrangementClipAppAction =
                   /**
                    * The loop anchor the captured clip carried (#5198). Absent
                    * on legacy entries, which decode and behave exactly as
-                   * before. The compare-and-swap guard reads only present and
-                   * enabled: the anchor is inert while the loop is off, and a
-                   * legacy expected snapshot must not conflict with a live
-                   * anchor a later edit minted. `null` rides on entries whose
-                   * captured clip carried none.
+                   * before: the guard treats it as legacy and does not compare
+                   * the anchor. Newly recorded expected snapshots carry the
+                   * post-action anchor — an enable's restamp at the clip's
+                   * startBeat, or a disable's retained anchor — and the guard
+                   * compares it with the live anchor. `null` rides on entries
+                   * whose captured clip carried none.
                    */
                   loopOriginBeat?: number | null;
               };

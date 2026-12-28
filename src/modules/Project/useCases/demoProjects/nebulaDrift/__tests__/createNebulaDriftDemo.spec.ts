@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -11,7 +11,8 @@ import { demo5_NebulaDrift } from '../createNebulaDriftDemo';
  * (addDeviceToStrip / ensureTrackStrip / waitForDevices) and worklet `?worker&url`
  * modules that need a live AudioContext, so it cannot be invoked end-to-end under
  * jsdom. The regression below therefore guards the one piece of baked data the fix
- * corrects — the Grain Haze freeze state — by reading the demo source module.
+ * corrects — the Grain Haze freeze state — by reading the demo's production source
+ * closure: every non-test module directly under `nebulaDrift/`.
  *
  * The bug: the demo set
  *   tGrainHaze.freezeState = { status: 'frozen', frozenBufferId: 'demo-grain-haze-frozen' }
@@ -23,10 +24,11 @@ import { demo5_NebulaDrift } from '../createNebulaDriftDemo';
  * warning and dropped Grain Haze to silence. Shipping the track unfrozen makes the
  * export schedule its live clips instead.
  */
-const demoSource = readFileSync(
-    join(dirname(fileURLToPath(import.meta.url)), '..', 'createNebulaDriftDemo.ts'),
-    'utf8'
-);
+const demoDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
+const demoFiles = readdirSync(demoDirectory)
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
+    .sort();
+const demoSource = demoFiles.map((file) => readFileSync(join(demoDirectory, file), 'utf8')).join('\n');
 
 describe('createNebulaDriftDemo', () => {
     it('exports demo5_NebulaDrift', () => {

@@ -290,7 +290,7 @@ function parseOriginalReproposalBatch(confirmation: PendingAppActionConfirmation
         return { status: 'rejected' as const, reason: parsedOriginal.reason };
     }
     const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
-        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
+        operations: parsedOriginal.envelope.commands,
     });
     if (retiredCommandRefusal !== null) {
         return { status: 'rejected' as const, reason: retiredCommandRefusal };

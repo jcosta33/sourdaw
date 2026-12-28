@@ -14,6 +14,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
 
 export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>({
     // Conflicts when the live processor no longer matches `expectedProcessor`
@@ -57,6 +58,7 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         const rack = resolveNoopProcessorRack(action.payload, context);
         return rack ? findRackProcessor(rack, action.payload.processorId) === undefined : false;
     },
+    canReapplyAfterDivergence: hasStructuralCompensationProof,
     describe: (action, context) => {
         const rack = resolveDescribedProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
@@ -82,6 +84,9 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
                     rack
                 ),
             };
+        }
+        if (inverseAction) {
+            rememberStructuralInverse(action, inverseAction, context);
         }
         return {
             label: 'Remove Yeast processor',

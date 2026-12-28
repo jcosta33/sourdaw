@@ -78,12 +78,14 @@ function createManifest({
     articulationId = 0,
     files,
     instrumentId = 'violin-1',
+    legatoTransitions = [],
     micId = 0,
     micPositions = ['close'],
 }: {
     articulationId?: number;
     files: string[];
     instrumentId?: InstrumentId;
+    legatoTransitions?: SampleManifest['legatoTransitions'];
     micId?: number;
     micPositions?: readonly MicPositionType[];
 }): SampleManifest {
@@ -99,7 +101,21 @@ function createManifest({
                 zones: files.map((file) => ({ ...createZone(file), micId })),
             },
         ],
-        legatoTransitions: [],
+        legatoTransitions,
+    };
+}
+
+function createTransition(
+    file: string,
+    overrides: Partial<SampleManifest['legatoTransitions'][number]> = {}
+): SampleManifest['legatoTransitions'][number] {
+    return {
+        file,
+        interval: 2,
+        transitionType: 'slurred',
+        dynamic: 'mf',
+        crossfadeOutMs: 40,
+        ...overrides,
     };
 }
 
@@ -191,6 +207,63 @@ describe('createDecodedBankResource', () => {
         const bank = await loadBank(resource);
 
         expect(bank.micPositions).toEqual(['close', null]);
+    });
+
+    it('keeps transitions only for loaded playable microphones and fetches only their files', async () => {
+        const manifest = createManifest({
+            files: ['close.wav'],
+            micPositions: ['close', 'room'],
+            legatoTransitions: [
+                createTransition('close-slur.wav', { micId: 0 }),
+                createTransition('room-slur.wav', { micId: 1 }),
+                createTransition('shared-slur.wav'),
+            ],
+        });
+        const loadSample = vi.fn().mockResolvedValue(createSample(1));
+        const resource = createDecodedBankResource({
+            loadManifest: vi.fn().mockResolvedValue(manifest),
+            loadSample,
+            maxConcurrentSampleLoads: 1,
+        });
+
+        const bank = await loadBank(resource);
+
+        expect(bank.legatoTransitions.map((transition) => transition.file)).toEqual([
+            'close-slur.wav',
+            'shared-slur.wav',
+        ]);
+        expect(loadSample.mock.calls.map(([url]) => url)).toEqual([
+            '/samples/levain/violin-1/close.wav',
+            '/samples/levain/violin-1/close-slur.wav',
+            '/samples/levain/violin-1/shared-slur.wav',
+        ]);
+        expect(bank.samples.has('room-slur.wav')).toBe(false);
+    });
+
+    it('drops a transition for a microphone the maxMics cap excludes, without fetching it', async () => {
+        const manifest = createManifest({
+            files: ['close.wav'],
+            micPositions: ['close', 'room'],
+            legatoTransitions: [
+                createTransition('close-slur.wav', { micId: 0 }),
+                createTransition('room-slur.wav', { micId: 1 }),
+                createTransition('shared-slur.wav'),
+            ],
+        });
+        const loadSample = vi.fn().mockResolvedValue(createSample(1));
+        const resource = createDecodedBankResource({
+            loadManifest: vi.fn().mockResolvedValue(manifest),
+            loadSample,
+            maxConcurrentSampleLoads: 1,
+        });
+
+        const bank = await loadBank(resource, { ...DEFAULT_INPUT, lod: { maxMics: 1, maxRoundRobins: 0 } });
+
+        expect(bank.legatoTransitions.map((transition) => transition.file)).toEqual([
+            'close-slur.wav',
+            'shared-slur.wav',
+        ]);
+        expect(loadSample.mock.calls.map(([url]) => url)).not.toContain('/samples/levain/violin-1/room-slur.wav');
     });
 
     it('keeps a playable mic at engine index 1 without exposing absent mic 0', async () => {

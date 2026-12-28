@@ -75,6 +75,7 @@ function createCapturedDeviceReplayContract(
 /** A forward command whose own handler validates the whole undo entry it recorded. */
 function createOwnerEntryReplayContract(
     actionType:
+        | 'addGainEnvelopePoint'
         | 'appendOverdubControllers'
         | 'clearChordTrack'
         | 'commitRecording'
@@ -87,11 +88,15 @@ function createOwnerEntryReplayContract(
         | 'moveMarker'
         | 'moveSection'
         | 'removeChordEvent'
+        | 'removeGainEnvelopePoint'
         | 'reorderSection'
+        | 'resetClipGainEnvelope'
         | 'resizeSection'
         | 'reverseClip'
         | 'scaleVelocities'
+        | 'setClipGainEnvelope'
         | 'toggleChordTrack'
+        | 'toggleClipGainEnvelope'
         | 'unfreezeTrack'
         | 'updateChordEvent'
         | 'zoomTracksVertical'
@@ -164,6 +169,21 @@ function createLoopAndSoloSafeReplayContracts(): readonly SessionActionContract[
         createOwnerEntryReplayContract('toggleSoloSafe'),
         createInternalReplayContract('restoreLoopRegion'),
         createInternalReplayContract('restoreSoloSafe'),
+    ];
+}
+
+/**
+ * Not executable commands: the clip gain-envelope editor writes local actions whose guarded
+ * entries must hydrate through their owner validators. The five types also cover every inverse
+ * and redo action those entries can carry.
+ */
+function createGainEnvelopeReplayContracts(): readonly SessionActionContract[] {
+    return [
+        createOwnerEntryReplayContract('setClipGainEnvelope'),
+        createOwnerEntryReplayContract('addGainEnvelopePoint'),
+        createOwnerEntryReplayContract('removeGainEnvelopePoint'),
+        createOwnerEntryReplayContract('resetClipGainEnvelope'),
+        createOwnerEntryReplayContract('toggleClipGainEnvelope'),
     ];
 }
 
@@ -287,6 +307,7 @@ export function getInternalUndoSessionReplayContracts(): readonly SessionActionC
         createOwnerEntryReplayContract('detachPatternInstance'),
         createOwnerEntryReplayContract('reverseClip'),
         createOwnerEntryReplayContract('unfreezeTrack'),
+        ...createGainEnvelopeReplayContracts(),
         ...createLoopAndSoloSafeReplayContracts(),
         ...createMarkerAndSectionReplayContracts(),
         ...createTransportBarsReplayContracts(),

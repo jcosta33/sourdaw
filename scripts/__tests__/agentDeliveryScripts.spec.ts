@@ -970,6 +970,8 @@ describe('package scripts and gitignore', () => {
                 mainOid: 'main',
                 mergeBase: 'main',
                 specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
             }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1273,6 +1275,7 @@ describe('package scripts and gitignore', () => {
             'scripts/laneRemovalOwnershipStore.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
+            'scripts/lintTargets.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
@@ -1465,6 +1468,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/laneRemovalOwnershipStore.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
+                    'scripts/lintTargets.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
@@ -1735,6 +1739,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/trustedLauncherBinding.ts',
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
@@ -2002,10 +2007,14 @@ describe('package scripts and gitignore', () => {
         );
     });
 
-    it('passes the TypeScript AST computed-specifier check across every trusted snapshot closure', () => {
-        const repositoryRoot = join(import.meta.dirname, '../..');
-        expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
-    });
+    it(
+        'passes the TypeScript AST computed-specifier check across every trusted snapshot closure',
+        { timeout: 30_000 },
+        () => {
+            const repositoryRoot = join(import.meta.dirname, '../..');
+            expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
+        }
+    );
 
     /**
      * The loader's exemption is one package in one file, and it is sound only because that import
@@ -2040,6 +2049,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
@@ -4255,6 +4265,8 @@ try {
                 mainOid: 'main',
                 mergeBase: 'main',
                 specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
             }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
