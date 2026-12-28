@@ -621,7 +621,11 @@ fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
     .unwrap();
     let (wrapper, fixture) = recv.recv().unwrap();
     let mut runtime: HostedRuntime = wrapper.into();
-    let stream = HostedVst3Stream::new(runtime.parameter_event_queue().unwrap()).unwrap();
+    let stream = HostedVst3Stream::new(
+        runtime.parameter_event_queue().unwrap(),
+        Arc::clone(&state.hosted_document_revision),
+    )
+    .unwrap();
     let no_ui =
         inspect_fresh_vst3_on_ui_thread(&NoWindowHost, &mut runtime, stream.clone(), &old, &state)
             .unwrap();

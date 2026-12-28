@@ -310,9 +310,9 @@ pub(crate) async fn load_plugin_under_runtime_gate(
             return None;
         }
         let vst3_stream = if matches!(backend, super::plugin_types::HostBackend::Vst3) {
-            wrapper
-                .parameter_event_queue()
-                .and_then(HostedVst3Stream::new)
+            wrapper.parameter_event_queue().and_then(|queue| {
+                HostedVst3Stream::new(queue, Arc::clone(&state.hosted_document_revision))
+            })
         } else {
             None
         };

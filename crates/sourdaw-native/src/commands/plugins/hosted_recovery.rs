@@ -650,7 +650,10 @@ mod tests {
                 accepted_state_sha256: Some("accepted".into()),
             }),
             is_vst3: true,
-            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+            vst3_stream: HostedVst3Stream::new(
+                Arc::clone(&queue),
+                Arc::clone(&state.hosted_document_revision),
+            ),
         }));
         let wrapper = ClapWrapper::new_engine_owned_command_fixture("inert", Vec::new(), false);
         let mut runtime = SharedHostedPlugin::new(wrapper.into());

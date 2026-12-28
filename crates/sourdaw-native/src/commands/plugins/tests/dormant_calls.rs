@@ -500,7 +500,11 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     state
         .set_hosted_plugin_document(Some(document.clone()))
         .unwrap();
-    let stream = crate::host::hosted_reload::HostedVst3Stream::new(queue).unwrap();
+    let stream = crate::host::hosted_reload::HostedVst3Stream::new(
+        queue,
+        Arc::clone(&state.hosted_document_revision),
+    )
+    .unwrap();
     let fence = Arc::clone(&stream.write_fence);
     let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
         owner: document.clone(),

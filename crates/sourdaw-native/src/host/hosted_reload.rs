@@ -58,70 +58,14 @@ pub(crate) struct HostedReloadIdentity {
     pub accepted_state_sha256: Option<String>,
 }
 
-const VST3_WRITE_LIMIT: usize = usize::MAX / 2;
-
 pub(crate) fn hosted_document_cut(revision: &AtomicUsize) -> Option<usize> {
     let revision = revision.load(Ordering::SeqCst);
     (revision < usize::MAX - 3 && revision % 2 == 0).then_some(revision)
 }
 
-#[derive(Default)]
-pub(crate) struct Vst3ValidityFence {
-    issued: AtomicUsize,
-    settled: AtomicUsize,
-}
-
-pub(crate) struct Vst3ValidityTurn<'a>(&'a Vst3ValidityFence);
-
-impl Drop for Vst3ValidityTurn<'_> {
-    fn drop(&mut self) {
-        self.0.settled.fetch_add(1, Ordering::SeqCst);
-    }
-}
-
-impl Vst3ValidityFence {
-    #[cfg(test)]
-    pub(crate) fn terminal_fixture() -> Self {
-        Self {
-            issued: AtomicUsize::new(VST3_WRITE_LIMIT),
-            settled: AtomicUsize::new(VST3_WRITE_LIMIT),
-        }
-    }
-
-    pub fn enter(&self) -> Option<Vst3ValidityTurn<'_>> {
-        if self.issued.load(Ordering::SeqCst) >= VST3_WRITE_LIMIT {
-            return None;
-        }
-        self.issued.fetch_add(1, Ordering::SeqCst);
-        Some(Vst3ValidityTurn(self))
-    }
-
-    pub fn quiescent_cut(&self) -> Option<usize> {
-        // An issuance between these samples changes the second; later changes require a recheck.
-        let settled = self.settled.load(Ordering::SeqCst);
-        let issued = self.issued.load(Ordering::SeqCst);
-        (settled == issued && issued < VST3_WRITE_LIMIT).then_some(issued)
-    }
-}
-
-#[derive(Default)]
-pub(crate) struct Vst3WriteFence {
-    writes: Vst3ValidityFence,
-    pub lifecycle: Vst3ValidityFence,
-    pub transfer: Vst3ValidityFence,
-}
-
-pub(crate) type Vst3WriteTurn<'a> = Vst3ValidityTurn<'a>;
-
-impl Vst3WriteFence {
-    pub fn enter(&self) -> Option<Vst3WriteTurn<'_>> {
-        self.writes.enter()
-    }
-
-    pub fn quiescent_cut(&self) -> Option<usize> {
-        self.writes.quiescent_cut()
-    }
-}
+#[cfg(test)]
+pub(crate) use daw_plugin_host::vst3_wrapper::Vst3ValidityFence;
+pub(crate) use daw_plugin_host::vst3_wrapper::{Vst3WriteFence, Vst3WriteTurn};
 
 #[derive(Clone)]
 pub(crate) struct Vst3Baseline {
@@ -159,18 +103,23 @@ pub(crate) struct HostedVst3Stream {
     pub id: String,
     pub floor: usize,
     pub queue: Arc<PluginParameterEventQueue>,
+    pub document_revision: Arc<AtomicUsize>,
     pub write_fence: Arc<Vst3WriteFence>,
     baseline: Option<Arc<Vst3Baseline>>,
     pub readonly_coverage: Option<Vst3ReadonlyCoverage>,
 }
 
 impl HostedVst3Stream {
-    pub fn new(queue: Arc<PluginParameterEventQueue>) -> Option<Self> {
+    pub fn new(
+        queue: Arc<PluginParameterEventQueue>,
+        document_revision: Arc<AtomicUsize>,
+    ) -> Option<Self> {
         let floor = queue.vst3_owner_floor()?;
         Some(Self {
             id: Uuid::new_v4().to_string(),
             floor,
             queue,
+            document_revision,
             write_fence: Arc::new(Vst3WriteFence::default()),
             baseline: None,
             readonly_coverage: None,
@@ -201,6 +150,7 @@ impl HostedVst3Stream {
             && self.queue.vst3_quiescent_cut() == Some(baseline.source_cut)
             && self.write_fence.quiescent_cut() == Some(baseline.write_cut)
             && self.write_fence.lifecycle.quiescent_cut() == Some(baseline.lifecycle_cut)
+            && Arc::ptr_eq(&self.document_revision, &baseline.document_revision)
             && hosted_document_cut(&baseline.document_revision) == Some(baseline.document_cut)
             && self.queue.vst3_roster_revision() == Some(baseline.roster_revision)
             && baseline.report_witness.cut() == Some(baseline.report_cut)
@@ -252,6 +202,7 @@ impl HostedVst3Stream {
                 || self.queue.vst3_roster_revision() != Some(roster)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
                 || self.write_fence.lifecycle.quiescent_cut() != Some(baseline.lifecycle_cut)
+                || !Arc::ptr_eq(&self.document_revision, &baseline.document_revision)
                 || hosted_document_cut(&baseline.document_revision) != Some(baseline.document_cut)
                 || self.write_fence.transfer.quiescent_cut() != Some(transfer_cut)
                 || !baseline.report_witness.same_queue(witness)
@@ -303,6 +254,7 @@ impl HostedVst3Stream {
                 || ui_registration_revision() != Some(baseline.ui_revision)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
                 || self.write_fence.lifecycle.quiescent_cut() != Some(baseline.lifecycle_cut)
+                || !Arc::ptr_eq(&self.document_revision, &baseline.document_revision)
                 || hosted_document_cut(&baseline.document_revision) != Some(baseline.document_cut)
                 || self.write_fence.transfer.quiescent_cut() != Some(coverage.transfer_cut)
                 || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
@@ -347,6 +299,7 @@ impl HostedVst3Stream {
             id: Uuid::new_v4().to_string(),
             floor: self.queue.vst3_owner_floor()?,
             queue: Arc::clone(&self.queue),
+            document_revision: Arc::clone(&self.document_revision),
             write_fence: Arc::clone(&self.write_fence),
             baseline: None,
             readonly_coverage: None,

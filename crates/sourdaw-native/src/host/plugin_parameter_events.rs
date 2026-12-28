@@ -1202,7 +1202,11 @@ mod tests {
         let host = wrapper.host_state();
         let mut plugin: HostedRuntime = wrapper.into();
         let queue = plugin.parameter_event_queue().unwrap();
-        let mut stream = HostedVst3Stream::new(Arc::clone(&queue)).unwrap();
+        let mut stream = HostedVst3Stream::new(
+            Arc::clone(&queue),
+            Arc::clone(&state.hosted_document_revision),
+        )
+        .unwrap();
         let (_, _, baseline) =
             inspect_fresh_vst3_on_ui_thread(&*ui, &mut plugin, stream.clone(), &document, &state)
                 .unwrap()
@@ -1538,7 +1542,11 @@ mod tests {
         let (wrapper, fixture, gain, meter) = rx.recv().unwrap();
         let host = wrapper.host_state();
         let queue = wrapper.parameter_event_queue();
-        let stream = HostedVst3Stream::new(Arc::clone(&queue)).unwrap();
+        let stream = HostedVst3Stream::new(
+            Arc::clone(&queue),
+            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        )
+        .unwrap();
         let fence = Arc::clone(&stream.write_fence);
         let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
             owner: HostedPluginDocument {
@@ -1722,7 +1730,10 @@ mod tests {
         );
         let foreign_queue =
             daw_plugin_host::vst3_host::Vst3HostState::default().parameter_event_queue();
-        receipt.lock().unwrap().vst3_stream = HostedVst3Stream::new(foreign_queue);
+        receipt.lock().unwrap().vst3_stream = HostedVst3Stream::new(
+            foreign_queue,
+            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        );
         fixture.report_gain_correction(0.33);
         slot.process_audio(&mut left, &mut right, 16);
         let (answered, mismatched) = flush_pending_parameters(&instances);
@@ -1772,7 +1783,10 @@ mod tests {
             },
             adoption: None,
             is_vst3: true,
-            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+            vst3_stream: HostedVst3Stream::new(
+                Arc::clone(&queue),
+                Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            ),
         }));
         let (instances, _, _) = instance_map(fixture_wrapper());
         let mut owner = SharedHostedPlugin::new(fixture_wrapper().into());
@@ -1864,7 +1878,10 @@ mod tests {
             },
             adoption: None,
             is_vst3: true,
-            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+            vst3_stream: HostedVst3Stream::new(
+                Arc::clone(&queue),
+                Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+            ),
         }));
         let (instances, _, _) = instance_map(fixture_wrapper());
         let mut runtime = SharedHostedPlugin::new(fixture_wrapper().into());
@@ -1881,7 +1898,10 @@ mod tests {
         let mut owner = receipt.lock().unwrap();
         let sink = Arc::new(RecordingEventSink::default());
         owner.owner.document_id = "new".into();
-        owner.vst3_stream = HostedVst3Stream::new(Arc::clone(&queue));
+        owner.vst3_stream = HostedVst3Stream::new(
+            Arc::clone(&queue),
+            Arc::new(std::sync::atomic::AtomicUsize::new(0)),
+        );
         let expected_stream = owner.vst3_stream.as_ref().unwrap().id.clone();
         host.record_parameter_edit(4, 0.9);
         drop(owner);
