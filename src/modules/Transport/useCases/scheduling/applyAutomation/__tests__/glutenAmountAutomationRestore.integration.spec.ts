@@ -167,6 +167,31 @@ describe('Gluten Amount automation release', () => {
         });
     }
 
+    it('restores linked controls when Amount loses its last point', () => {
+        const amount = lane('amount', 80, 0, 100);
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [amount, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [{ ...amount, points: [] }, threshold] });
+        applyAutomation(1);
+        applyAutomation(1);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['threshold', -12]]), 5);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+    });
+
+    it('restores linked controls when Amount follower loses its source material', () => {
+        const source = { ...lane('source', 80, 0, 100), enabled: false };
+        const amount = { ...lane('amount', 0, 0, 100), points: [], linkedLaneId: source.id };
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [source, amount, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [{ ...source, points: [] }, amount, threshold] });
+        applyAutomation(1);
+        applyAutomation(1);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['threshold', -12]]), 5);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+    });
+
     it('restores explicit threshold and ratio after Amount stops driving', () => {
         const expected = render(baseline);
         expect(render(baseline)).toBeCloseTo(expected, 5);
