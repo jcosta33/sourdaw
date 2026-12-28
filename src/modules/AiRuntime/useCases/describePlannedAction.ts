@@ -159,10 +159,14 @@ function describeYeastProcessorAction(action: YeastProcessorAction, context: Pro
         return `${describeYeastChange(action)} on Yeast rack (${deviceId}), processor (${processorId})`;
     }
     const { track, device } = owner[0];
-    const processorName =
-        action.type === 'addYeastProcessor'
-            ? action.payload.name
-            : readYeastDeviceControls(deviceId)?.processors.find((processor) => processor.id === processorId)?.name;
+    let processorName;
+    if (action.type === 'addYeastProcessor') {
+        processorName = action.payload.name;
+    } else {
+        processorName = readYeastDeviceControls(deviceId)?.processors.find(
+            (processor) => processor.id === processorId
+        )?.name;
+    }
     const processor = processorName ? `processor "${processorName}" (${processorId})` : `processor (${processorId})`;
     return `${describeYeastChange(action)} — ${processor}, rack "${device.name ?? device.type}" (${deviceId}) on track "${track.name}" (${track.id})`;
 }
