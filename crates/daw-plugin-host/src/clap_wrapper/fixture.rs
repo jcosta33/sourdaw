@@ -127,7 +127,9 @@ mod flush_witness {
     unsafe fn observations<'a>(plugin: *const clap_plugin) -> &'a Observations {
         // SAFETY: the fixture owns plugin_data until destroy and each callback
         // receives the live plugin pointer.
-        unsafe { &*((*plugin).plugin_data as *const Observations) }
+        let data = unsafe { (*plugin).plugin_data } as *const Observations;
+        // SAFETY: install stored a live boxed Observations at this pointer.
+        unsafe { &*data }
     }
     unsafe fn emit(plugin: *const clap_plugin, output: *const clap_output_events) {
         // SAFETY: observations belongs to this live fixture instance.
@@ -153,7 +155,11 @@ mod flush_witness {
             value: if pending == 1 { 0.75 } else { 0.25 },
         };
         // SAFETY: the host lends this event list for the duration of the callback.
-        let accepted = unsafe { ((*output).try_push.unwrap())(output, &event.header) };
+        let push = unsafe { (*output).try_push };
+        assert!(push.is_some(), "host output list has no push callback");
+        let Some(push) = push else { return };
+        // SAFETY: the callback belongs to this live list and the event outlives the call.
+        let accepted = unsafe { push(output, &event.header) };
         if !accepted {
             observations[4].store(pending, Ordering::Release);
         }
@@ -167,6 +173,7 @@ mod flush_witness {
         let observations = unsafe { observations(plugin) };
         observations[0].fetch_add(1, Ordering::Relaxed);
         observations[1].store(label(), Ordering::Relaxed);
+        // SAFETY: CLAP supplied the live plugin and output list for this call.
         unsafe { emit(plugin, output) };
     }
     unsafe extern "C" fn activate(plugin: *const clap_plugin, _: f64, _: u32, _: u32) -> bool {
@@ -184,15 +191,19 @@ mod flush_witness {
         // SAFETY: CLAP supplies the live fixture pointer and process list.
         let observations = unsafe { observations(plugin) };
         observations[3].fetch_add(1, Ordering::Relaxed);
-        unsafe { emit(plugin, (*data).out_events) };
+        // SAFETY: the host lends the process data for this callback.
+        let output = unsafe { (*data).out_events };
+        // SAFETY: the process output list and fixture plugin are live for this call.
+        unsafe { emit(plugin, output) };
         CLAP_PROCESS_CONTINUE
     }
     unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
-        // SAFETY: this callback runs exactly once for the two allocations below.
-        unsafe {
-            drop(Box::from_raw((*plugin).plugin_data as *mut Observations));
-            drop(Box::from_raw(plugin as *mut clap_plugin));
-        }
+        // SAFETY: this callback receives the live fixture plugin.
+        let data = unsafe { (*plugin).plugin_data } as *mut Observations;
+        // SAFETY: install allocated this data and destroy runs once.
+        drop(unsafe { Box::from_raw(data) });
+        // SAFETY: install allocated this plugin and destroy runs once.
+        drop(unsafe { Box::from_raw(plugin as *mut clap_plugin) });
     }
     static PARAMS: clap_plugin_params = clap_plugin_params {
         count: None,
@@ -245,18 +256,32 @@ mod flush_witness {
     pub(super) fn restart(wrapper: &super::ClapWrapper) {
         assert_installed(wrapper);
         let host = &*wrapper._host;
+        let restart = host.request_restart;
+        assert!(restart.is_some(), "host has no restart callback");
+        let Some(restart) = restart else { return };
         // SAFETY: this descriptor and its callback state belong to the live wrapper.
-        unsafe { (host.request_restart.unwrap())(host) };
+        unsafe { restart(host) };
     }
     pub(super) fn request(wrapper: &super::ClapWrapper) {
         assert_installed(wrapper);
-        // SAFETY: this descriptor and its callback state are owned by the live wrapper.
-        unsafe {
-            let host = &*wrapper._host;
-            let params = (host.get_extension.unwrap())(host, CLAP_EXT_PARAMS.as_ptr())
-                .cast::<clap_host_params>();
-            ((*params).request_flush.unwrap())(host);
-        }
+        let host = &*wrapper._host;
+        let get_extension = host.get_extension;
+        assert!(get_extension.is_some(), "host has no extension callback");
+        let Some(get_extension) = get_extension else {
+            return;
+        };
+        // SAFETY: this descriptor and its callback state belong to the live wrapper.
+        let params =
+            unsafe { get_extension(host, CLAP_EXT_PARAMS.as_ptr()) }.cast::<clap_host_params>();
+        assert!(!params.is_null());
+        // SAFETY: the host returned its live params extension for this identifier.
+        let request_flush = unsafe { (*params).request_flush };
+        assert!(request_flush.is_some(), "host params has no flush callback");
+        let Some(request_flush) = request_flush else {
+            return;
+        };
+        // SAFETY: this callback belongs to the live host descriptor.
+        unsafe { request_flush(host) };
     }
 }
 
