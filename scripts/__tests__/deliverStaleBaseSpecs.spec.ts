@@ -322,9 +322,10 @@ describe('runGuardedSpecs', () => {
         const calls: string[][] = [];
         const result = runGuardedSpecs({ ...context, specs }, (_command, args) => {
             calls.push([...args]);
-            return calls.length === 3
-                ? { status: 1, stdout: '', stderr: 'failure' }
-                : { status: 0, stdout: '', stderr: '' };
+            if (calls.length === 3) {
+                return { status: 1, stdout: '', stderr: 'failure' };
+            }
+            return { status: 0, stdout: '', stderr: '' };
         });
         expect(calls).toHaveLength(3);
         expect(calls[1]?.slice(-1)).toEqual([long]);
@@ -793,6 +794,46 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 });
 
 describe('validateStaleBaseSpecs', () => {
+    it('refuses and leaves the pair uncached when the first long group fails', () => {
+        const long = 'src/modules/AiRuntime/__tests__/agentSystemAcceptance.spec.ts';
+        const ordinary = 'src/ordinary.spec.ts';
+        const specs = [ordinary, long];
+        const mainOid = 'a'.repeat(40);
+        const headOid = 'b'.repeat(40);
+        const verified = new Set<string>();
+        const calls: string[][] = [];
+
+        expect(() =>
+            validateStaleBaseSpecs(
+                { number: 6182, headRefOid: headOid },
+                {
+                    verifyStaleBaseSpecs: () => ({
+                        mainOid,
+                        mergeBase: 'c'.repeat(40),
+                        specs,
+                        ...runGuardedSpecs(
+                            { worktreeDir: '/tmp/detached-worktree', primaryRoot: '/primary', specs },
+                            (_command, args) => {
+                                calls.push([...args]);
+                                if (calls.length === 1) {
+                                    return { status: 0, stdout: '', stderr: '' };
+                                }
+                                return { status: 1, stdout: '', stderr: 'first group failed' };
+                            }
+                        ),
+                    }),
+                    log: () => undefined,
+                },
+                verified
+            )
+        ).toThrow(`group 1/2 (${long}): first group failed`);
+        expect(calls).toHaveLength(2);
+        expect(calls[0]).toContain('--frozen-lockfile');
+        expect(calls[1]?.slice(-1)).toEqual([long]);
+        expect(calls[1]).not.toContain(ordinary);
+        expect(verified.has(`${mainOid}:${headOid}`)).toBe(false);
+    });
+
     it('records verified pairs on pass and logs a concise summary', () => {
         const logs: string[] = [];
         const verified = new Set<string>();
