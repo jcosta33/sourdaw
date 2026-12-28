@@ -29,9 +29,9 @@ import {
     type StaleBaseSpecRunResult,
     type StaleBaseSpecVerification,
 } from '../deliverStaleBaseSpecs.ts';
+import { parseWorktrees } from '../removeLane.ts';
 import { resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
 import { artifactStorageRootFor } from '../resourceGuardDisk.ts';
-import { parseWorktrees } from '../removeLane.ts';
 
 const HERMETIC_GIT_ENV = {
     ...process.env,

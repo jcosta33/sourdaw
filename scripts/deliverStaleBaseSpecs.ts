@@ -4,8 +4,8 @@ import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
 import { canonicalPath, fail } from './prContract.ts';
-import { artifactStorageRootFor, type StorageRootFilesystem } from './resourceGuardDisk.ts';
 import { parseWorktrees } from './removeLane.ts';
+import { artifactStorageRootFor, type StorageRootFilesystem } from './resourceGuardDisk.ts';
 
 const UNIT_SPEC_PATTERN = /\.(?:spec|test)\.(?:[cm]?[jt]sx?)$/u;
 const E2E_SPEC_PATTERN = /\.e2e\.spec\./u;
@@ -265,7 +265,7 @@ function cleanupTempWorktree(custody: ScratchCustody): void {
         }
         const matches = matchingScratchWorktrees(custody);
         if (custody.registration === undefined) {
-            if (matches.length !== 0) {
+            if (matches.length > 0) {
                 throw new Error('scratch registration is uncertain');
             }
             rmdirSync(tempParent);
@@ -287,7 +287,7 @@ function cleanupTempWorktree(custody: ScratchCustody): void {
         if (removeResult.status !== 0) {
             throw new Error(summarizeOutput(removeResult.stderr, removeResult.stdout, 'git worktree remove failed'));
         }
-        if (matchingScratchWorktrees(custody).length !== 0 || !sameDirectory(tempParent, parentIdentity)) {
+        if (matchingScratchWorktrees(custody).length > 0 || !sameDirectory(tempParent, parentIdentity)) {
             throw new Error('scratch removal could not be confirmed');
         }
         rmdirSync(tempParent);
@@ -295,6 +295,31 @@ function cleanupTempWorktree(custody: ScratchCustody): void {
         const detail = error instanceof Error ? error.message : String(error);
         process.stderr.write(`warning: retained stale-base scratch ${tempParent}: ${detail}\n`);
     }
+}
+
+function addScratchWorktree(custody: ScratchCustody, mainOid: string): void {
+    const { primaryRoot, storage, storageIdentity, tempParent, parentIdentity, worktreeDir } = custody;
+    if (
+        artifactStorageRootFor(primaryRoot, 'stale-base-checks', custody.filesystem) !== storage ||
+        !sameDirectory(storage, storageIdentity) ||
+        !sameDirectory(tempParent, parentIdentity) ||
+        parentIdentity.dev !== statSync(primaryRoot, { bigint: true }).dev
+    ) {
+        throw new Error(`stale-base scratch custody changed: ${tempParent}`);
+    }
+    captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, mainOid]);
+    const worktreeIdentity = directoryIdentity(worktreeDir);
+    const matches = matchingScratchWorktrees(custody);
+    if (
+        worktreeIdentity.dev !== parentIdentity.dev ||
+        matches.length !== 1 ||
+        !matches[0]?.detached ||
+        matches[0].locked ||
+        matches[0].head !== mainOid
+    ) {
+        throw new Error(`stale-base scratch registration is uncertain: ${worktreeDir}`);
+    }
+    custody.registration = { identity: worktreeIdentity, head: mainOid };
 }
 
 export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions): StaleBaseSpecVerification {
@@ -337,27 +362,7 @@ export function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOpti
         worktreeDir,
     };
     try {
-        if (
-            artifactStorageRootFor(primaryRoot, 'stale-base-checks', options.storageFilesystem) !== storage ||
-            !sameDirectory(storage, storageIdentity) ||
-            !sameDirectory(tempParent, parentIdentity) ||
-            parentIdentity.dev !== statSync(primaryRoot, { bigint: true }).dev
-        ) {
-            throw new Error(`stale-base scratch custody changed: ${tempParent}`);
-        }
-        captureGit(primaryRoot, ['worktree', 'add', '--detach', worktreeDir, plan.mainOid]);
-        const worktreeIdentity = directoryIdentity(worktreeDir);
-        const matches = matchingScratchWorktrees(custody);
-        if (
-            worktreeIdentity.dev !== parentIdentity.dev ||
-            matches.length !== 1 ||
-            !matches[0]?.detached ||
-            matches[0].locked ||
-            matches[0].head !== plan.mainOid
-        ) {
-            throw new Error(`stale-base scratch registration is uncertain: ${worktreeDir}`);
-        }
-        custody.registration = { identity: worktreeIdentity, head: plan.mainOid };
+        addScratchWorktree(custody, plan.mainOid);
         const mergeResult = spawnGit(worktreeDir, [
             '-c',
             'user.name=sourdaw-delivery-check',
