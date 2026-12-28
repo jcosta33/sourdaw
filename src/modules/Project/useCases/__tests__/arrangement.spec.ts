@@ -306,6 +306,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         isRecordingAutomation: vi.fn(),
         readActiveModulationValue: vi.fn(() => undefined),
         recordAutomationValue: vi.fn(),
+        releaseTouchAutomationForTrack: vi.fn(),
         removeAutomationLane: vi.fn(),
         removeAutomationLanesForTrack: vi.fn(),
         removeMapping: vi.fn(),

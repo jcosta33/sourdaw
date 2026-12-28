@@ -188,6 +188,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/laneRemovalOwnershipStore.ts',
     'scripts/laneStackForkMarkers.ts',
     'scripts/lintLedgerCrossing.ts',
+    'scripts/lintTargets.ts',
     'scripts/migrateTrackerStatus.ts',
     'scripts/migrateTrackerStatusArgs.ts',
     'scripts/trackerActiveClaimMigration.ts',

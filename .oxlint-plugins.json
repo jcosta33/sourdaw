@@ -530,7 +530,6 @@
                 "src/modules/Bacteria/presentations/components/SpectrumAnalyzer.tsx",
                 "src/modules/Bacteria/presentations/components/StepSequencerEditor.tsx",
                 "src/modules/Bacteria/presentations/components/WaveshaperEditor.tsx",
-                "src/modules/Bacteria/presentations/views/BacteriaPanel.tsx",
                 "src/modules/BrowserAi/presentations/views/CapabilityReportPanel.tsx",
                 "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",
                 "src/modules/BrowserAi/repositories/ddspGenerationStorageSupport.ts",

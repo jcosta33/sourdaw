@@ -230,14 +230,15 @@ Automation lanes do not always use the label the panel prints. Where they differ
 | Bias | Tube Bias |
 
 > [!WARNING]
-> **Not yet active.** Most Grinder changes you make by hand are not recorded in the history panel
+> **Limited coverage.** Most Grinder changes you make by hand are not recorded in the history panel
 > and cannot be undone. Turning any knob except **Gain**, switching the voice-switch, amp, cabinet,
 > routing, or neural chips, loading a preset other than **Rectifier Heavy**, and recalling a
 > snapshot all apply immediately and persist. Duplicate the track before you experiment.
 >
-> Three recorded paths are undoable in the project and in the sound: the always-visible **Gain**
-> knob, loading **Rectifier Heavy** from **Presets**, and committing a microphone drag in **Speaker
-> field**. Parameter changes requested through the assistant are recorded too.
+> The recorded direct changes are the always-visible **Gain** knob, loading **Rectifier Heavy** from
+> **Presets**, committing a microphone drag in **Speaker field**, and moving a pedal left or right
+> in the reorder strip. Each is undoable in the project and in the sound. Parameter changes
+> requested through the assistant are recorded too.
 >
 > The panel reads project parameters back whenever they change, so a recorded change — from the
 > assistant or from undo — updates the controls. Grinder keeps no separate panel-only copy of those

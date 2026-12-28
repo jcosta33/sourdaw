@@ -53,6 +53,7 @@ import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAct
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { type transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
+import { isYeastProcessorType, isYeastSavedProcessor } from '../validators/validateYeastProcessorSnapshot';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
@@ -165,24 +166,6 @@ function isUniqueNonEmptyStringArray(value: unknown): value is string[] {
     return new Set(value).size === value.length;
 }
 
-const YEAST_PROCESSOR_TYPES = new Set([
-    'arpeggiator',
-    'chord',
-    'chordMemory',
-    'scale',
-    'harmonizer',
-    'repeater',
-    'velocity',
-    'humanizer',
-    'filter',
-    'transposer',
-    'groove',
-    'ccGenerator',
-    'euclidean',
-    'markov',
-    'mutation',
-]);
-
 const YEAST_STEP_TYPES = new Set(['note', 'rest', 'tie', 'chord', 'random']);
 const YEAST_NOTE_SELECTOR_TYPES = new Set(['next', 'previous', 'index', 'random', 'lowest', 'highest']);
 
@@ -226,6 +209,38 @@ function isYeastArpStep(value: unknown): boolean {
         isInRange(value.probability, 0, 1) &&
         isInRange(value.ratchet, 1, 4) &&
         Number.isInteger(value.ratchet)
+    );
+}
+
+function hasValidYeastArpShape(param: Record<string, unknown>): boolean {
+    return (
+        hasExactKeys(param, ['processorId', 'steps']) ||
+        (hasExactKeys(param, ['deviceId', 'processorId', 'steps', 'expectedSteps']) &&
+            isNonEmptyString(param.deviceId) &&
+            Array.isArray(param.expectedSteps) &&
+            param.expectedSteps.length > 0 &&
+            param.expectedSteps.length <= 32 &&
+            param.expectedSteps.every(isYeastArpStep))
+    );
+}
+
+function hasValidYeastScalarShape(param: Record<string, unknown>): boolean {
+    return (
+        hasExactKeys(param, ['processorId', 'paramId', 'value']) ||
+        (hasExactKeys(param, ['deviceId', 'processorId', 'paramId', 'value', 'expectedValuePresent']) &&
+            isNonEmptyString(param.deviceId) &&
+            param.expectedValuePresent === false) ||
+        (hasExactKeys(param, [
+            'deviceId',
+            'processorId',
+            'paramId',
+            'value',
+            'expectedValuePresent',
+            'expectedValue',
+        ]) &&
+            isNonEmptyString(param.deviceId) &&
+            param.expectedValuePresent === true &&
+            isNumber(param.expectedValue))
     );
 }
 
@@ -790,13 +805,13 @@ const remainingValidators = {
     // (same treatment as selectTake's expectedSelectedTakeId).
     setYeastProcessorParam: (param): param is PayloadOf<'setYeastProcessorParam'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'paramId', 'value']) &&
+        hasValidYeastScalarShape(param) &&
         isNonEmptyString(param.processorId) &&
         isNonEmptyString(param.paramId) &&
         isNumber(param.value),
     setYeastArpPattern: (param): param is PayloadOf<'setYeastArpPattern'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'steps']) &&
+        hasValidYeastArpShape(param) &&
         isNonEmptyString(param.processorId) &&
         Array.isArray(param.steps) &&
         param.steps.length > 0 &&
@@ -804,21 +819,36 @@ const remainingValidators = {
         param.steps.every(isYeastArpStep),
     setYeastProcessorBypass: (param): param is PayloadOf<'setYeastProcessorBypass'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'bypassed']) &&
+        (hasExactKeys(param, ['processorId', 'bypassed']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'bypassed', 'expectedBypassed']) &&
+                isNonEmptyString(param.deviceId) &&
+                typeof param.expectedBypassed === 'boolean')) &&
         isNonEmptyString(param.processorId) &&
         typeof param.bypassed === 'boolean',
     addYeastProcessor: (param): param is PayloadOf<'addYeastProcessor'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'type', 'name']) &&
+        (hasExactKeys(param, ['processorId', 'type', 'name']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'type', 'name']) && isNonEmptyString(param.deviceId))) &&
         isNonEmptyString(param.processorId) &&
-        isString(param.type) &&
-        YEAST_PROCESSOR_TYPES.has(param.type) &&
+        isYeastProcessorType(param.type) &&
         isNonEmptyString(param.name),
     removeYeastProcessor: (param): param is PayloadOf<'removeYeastProcessor'> =>
-        isObj(param) && hasExactKeys(param, ['processorId']) && isNonEmptyString(param.processorId),
+        isObj(param) &&
+        isNonEmptyString(param.processorId) &&
+        (hasExactKeys(param, ['processorId']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'expectedProcessor', 'expectedIndex']) &&
+                isNonEmptyString(param.deviceId) &&
+                isYeastSavedProcessor(param.expectedProcessor) &&
+                isObj(param.expectedProcessor) &&
+                param.expectedProcessor.id === param.processorId &&
+                isNonNegativeNumber(param.expectedIndex) &&
+                Number.isInteger(param.expectedIndex))),
     reorderYeastProcessor: (param): param is PayloadOf<'reorderYeastProcessor'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'toIndex']) &&
+        (hasExactKeys(param, ['processorId', 'toIndex']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'toIndex', 'expectedOrder']) &&
+                isNonEmptyString(param.deviceId) &&
+                isNonEmptyStringArray(param.expectedOrder))) &&
         isNonEmptyString(param.processorId) &&
         isNonNegativeNumber(param.toIndex) &&
         Number.isInteger(param.toIndex),
