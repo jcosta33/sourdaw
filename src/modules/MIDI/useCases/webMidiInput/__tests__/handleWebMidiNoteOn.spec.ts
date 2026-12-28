@@ -1499,7 +1499,6 @@ describe('handleWebMidiNoteOn', () => {
                 memberExpressionState.clear();
             }
         });
-
     });
 
     it('schedules a builtin synth note and stores the oscillator for later release', async () => {
