@@ -14,6 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type DeviceStateChunk, type Track } from '#/modules/Arrangement/stores';
@@ -190,6 +191,10 @@ beforeEach(() => {
 
 describe('mirrorDeviceChainDelta', () => {
     describe('rolling Gluten insertion', () => {
+        beforeEach(() => {
+            registerCompoundModulationRestore();
+        });
+
         it.each(['applied', 'refused'] as const)(
             'holds one ordered compound batch until the insert is %s',
             async (outcome) => {
