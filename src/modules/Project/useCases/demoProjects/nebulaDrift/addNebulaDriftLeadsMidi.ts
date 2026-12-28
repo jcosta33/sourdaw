@@ -141,7 +141,7 @@ function createReeseBassNotes(): MidiNote[] {
     const notes: MidiNote[] = [];
     const bassRoots = [A2, A2, E3, A2, G2, A2, D3, E3]; // harmonic foundation
     let bi = 0;
-    for (let b = S.build1; b < TB; b += 2) {
+    for (let b: number = S.build1; b < TB; b += 2) {
         const step = Math.floor(b / 2) % 8;
         const root = bassRoots[step] ?? A2;
         // Vary duration more: longer sustained notes and short staccato

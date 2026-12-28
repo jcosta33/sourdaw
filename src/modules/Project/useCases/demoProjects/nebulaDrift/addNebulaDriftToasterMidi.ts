@@ -76,7 +76,7 @@ function addToasterIntroNotes(session: ToasterSession): void {
 }
 
 function addToasterThudNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         const sparse = b >= S.breakdown && b < S.final;
         // Deep thud — very sparse, like a distant heartbeat (not a kick pattern)
@@ -87,7 +87,7 @@ function addToasterThudNotes(session: ToasterSession): void {
 }
 
 function addToasterShimmerNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         // Metallic shimmer — irregular placements
         if (b % 12 === 4 || (intense && b % 8 === 6)) {
@@ -97,7 +97,7 @@ function addToasterShimmerNotes(session: ToasterSession): void {
 }
 
 function addToasterClickNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         const sparse = b >= S.breakdown && b < S.final;
         // Subtle clicking texture — very quiet, like distant rain
@@ -110,7 +110,7 @@ function addToasterClickNotes(session: ToasterSession): void {
 }
 
 function addToasterWashNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         // Cymbal wash — long, at section transitions and sparse moments
         if (b === S.peak || b === S.breakdown || b === S.final) {
@@ -123,7 +123,7 @@ function addToasterWashNotes(session: ToasterSession): void {
 }
 
 function addToasterSubNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         // Sub rumble — only at peak, very occasional
         if (intense && b % 24 === 0) {
@@ -133,7 +133,7 @@ function addToasterSubNotes(session: ToasterSession): void {
 }
 
 function addToasterSnapNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         const sparse = b >= S.breakdown && b < S.final;
         // Finger snap — scattered, human feel
@@ -144,7 +144,7 @@ function addToasterSnapNotes(session: ToasterSession): void {
 }
 
 function addToasterPingNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const sparse = b >= S.breakdown && b < S.final;
         // Resonant ping — very rare, like sonar
         if (b % 40 === 20 && !sparse) {
@@ -154,7 +154,7 @@ function addToasterPingNotes(session: ToasterSession): void {
 }
 
 function addToasterGhostNotes(session: ToasterSession): void {
-    for (let b = S.build1; b < TB; b += 4) {
+    for (let b: number = S.build1; b < TB; b += 4) {
         const intense = b >= S.peak && b < S.breakdown;
         // Ghost percussion — barely audible textural layer
         if (intense && b % 6 === 3) {
@@ -181,13 +181,13 @@ function addToasterTextureNotes(session: ToasterSession): void {
 function addToasterPeakNotes(session: ToasterSession): void {
     // Peak drum groove — transform Toaster from texture to rhythm (beats 148–232).
     // Kick 4-on-floor, snare backbeat (2, 4), hat eighth shimmer.
-    for (let b = S.peak; b < S.breakdown; b++) {
+    for (let b: number = S.peak; b < S.breakdown; b++) {
         session.pushToast(0, b, 92 + ((b & 3) === 0 ? 8 : 0), 0.18); // kick every beat, accent on downbeat
     }
-    for (let b = S.peak + 1; b < S.breakdown; b += 2) {
+    for (let b: number = S.peak + 1; b < S.breakdown; b += 2) {
         session.pushToast(1, b, 82 + ((b & 3) === 3 ? 6 : 0), 0.12); // snare on 2 and 4 (odd beats)
     }
-    for (let b = S.peak; b < S.breakdown; b += 0.5) {
+    for (let b: number = S.peak; b < S.breakdown; b += 0.5) {
         const isOffbeat = (b * 2) % 2 === 1;
         session.pushToast(2, b, isOffbeat ? 46 : 58, 0.06); // eighth-note hat; offbeats quieter
     }
