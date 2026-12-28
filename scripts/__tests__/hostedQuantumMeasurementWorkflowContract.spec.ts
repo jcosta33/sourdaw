@@ -225,12 +225,115 @@ const SOURCE_WORKING_DIRECTORY_STEPS = [
 
 const ROOT_WORKING_DIRECTORY_STEPS = [
     'Checkout workflow control',
+    'Checkout WASM freshness control',
     'Checkout source head',
     'Set up pnpm',
     'Set up Node',
     'Restore pinned Rust toolchain',
     'Upload qualified artifact',
 ] as const;
+
+describe('WASM freshness shell selection', () => {
+    it.each(['Resolve pinned WASM toolchain', 'Verify WASM artifact freshness'])(
+        '%s uses the source checker when present and fails closed',
+        (step) => {
+            const workspace = createTemporaryDirectory('freshness-selector');
+            const source = join(workspace, 'source');
+            const control = join(workspace, 'control');
+            const fallback = join(workspace, 'freshness-control/scripts');
+            mkdirSync(source);
+            mkdirSync(control);
+            mkdirSync(fallback, { recursive: true });
+            const calls = join(workspace, 'calls');
+            writeFileSync(
+                join(fallback, 'wasmFreshness.ts'),
+                "require('node:fs').appendFileSync(process.env.CALLS, 'fallback\\n');\n"
+            );
+            for (const root of [source, control, join(workspace, 'freshness-control')]) {
+                runGit(root, 'init', '--quiet');
+                runGit(root, 'config', 'user.name', 'Fixture');
+                runGit(root, 'config', 'user.email', 'fixture@example.invalid');
+                writeFileSync(join(root, 'tracked'), 'fixture');
+                runGit(root, 'add', '.');
+                runGit(root, 'commit', '--quiet', '-m', 'baseline');
+            }
+            const base = runGit(control, 'rev-parse', 'HEAD');
+            let head = runGit(source, 'rev-parse', 'HEAD');
+            let workflowHead = runGit(join(workspace, 'freshness-control'), 'rev-parse', 'HEAD');
+            const env = { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: workflowHead, CALLS: calls };
+            expect(runStep(workflow, step, source, { ...env, WORKFLOW_SHA: base }).status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            writeFileSync(join(workspace, 'freshness-control', 'untracked'), 'dirty');
+            expect(runStep(workflow, step, source, env).status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            rmSync(join(workspace, 'freshness-control', 'untracked'));
+            writeFileSync(join(source, 'untracked'), 'dirty');
+            const dirtyFallback = runStep(workflow, step, source, env);
+            expect(dirtyFallback.stderr).toContain('WASM freshness source checkout must be clean');
+            expect(dirtyFallback.status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            rmSync(join(source, 'untracked'));
+            for (const [key, diagnostic] of [
+                ['BASE_SHA', 'Base control checkout does not match event base'],
+                ['HEAD_SHA', 'Source checkout does not match event head'],
+            ] as const) {
+                const wrong = runStep(workflow, step, source, { ...env, [key]: '0'.repeat(40) });
+                expect(wrong.status).not.toBe(0);
+                expect(wrong.stderr).toContain(diagnostic);
+                expect(existsSync(calls)).toBe(false);
+            }
+            expect(runStep(workflow, step, source, env).status).toBe(0);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            rmSync(join(fallback, 'wasmFreshness.ts'));
+            runGit(join(workspace, 'freshness-control'), 'add', '-A');
+            runGit(join(workspace, 'freshness-control'), 'commit', '--quiet', '-m', 'remove checker');
+            workflowHead = runGit(join(workspace, 'freshness-control'), 'rev-parse', 'HEAD');
+            env.WORKFLOW_SHA = workflowHead;
+            const missing = runStep(workflow, step, source, env);
+            expect(missing.status).not.toBe(0);
+            expect(missing.stderr).toContain(`WASM freshness checker missing from workflow revision ${workflowHead}`);
+
+            mkdirSync(join(source, 'scripts'));
+            writeFileSync(
+                join(source, 'scripts/wasmFreshness.ts'),
+                "require('node:fs').appendFileSync(process.env.CALLS, 'source\\n');\n"
+            );
+            runGit(source, 'add', '.');
+            runGit(source, 'commit', '--quiet', '-m', 'source checker');
+            head = runGit(source, 'rev-parse', 'HEAD');
+            for (const [key, diagnostic] of [
+                ['BASE_SHA', 'Base control checkout does not match event base'],
+                ['HEAD_SHA', 'Source checkout does not match event head'],
+            ] as const) {
+                const wrong = runStep(workflow, step, source, { ...env, HEAD_SHA: head, [key]: '0'.repeat(40) });
+                expect(wrong.status).not.toBe(0);
+                expect(wrong.stderr).toContain(diagnostic);
+                expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            }
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head, WORKFLOW_SHA: base }).status).not.toBe(0);
+            writeFileSync(join(workspace, 'freshness-control', 'untracked'), 'dirty');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
+            rmSync(join(workspace, 'freshness-control', 'untracked'));
+            writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'dirty');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
+            writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'fixture');
+            writeFileSync(join(source, 'untracked'), 'dirty');
+            const dirtySource = runStep(workflow, step, source, { ...env, HEAD_SHA: head });
+            expect(dirtySource.stderr).toContain('WASM freshness source checkout must be clean');
+            expect(dirtySource.status).not.toBe(0);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            rmSync(join(source, 'untracked'));
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(0);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\nsource\n');
+            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
+            runGit(source, 'add', '-A');
+            runGit(source, 'commit', '--quiet', '-m', 'failing checker');
+            head = runGit(source, 'rev-parse', 'HEAD');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(23);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\nsource\n');
+        }
+    );
+});
 
 describe('hosted quantum measurement workflow contract', () => {
     it('qualifies a complete exact-head browser measurement on an unprivileged standard runner', () => {
@@ -307,13 +410,13 @@ describe('hosted quantum measurement workflow contract', () => {
         const integrityOnly = structuredClone(workflow);
         namedStep(integrityOnly, 'Verify WASM artifact freshness').run = 'pnpm wasm:verify';
         expect(() => assertHostedQuantumMeasurementWorkflow(integrityOnly)).toThrow(
-            'pinned git-derived WASM rebuild-and-compare freshness admission'
+            'exact WASM freshness check selector'
         );
 
         const wrongBase = structuredClone(workflow);
         record(namedStep(wrongBase, 'Verify WASM artifact freshness').env).BASE_SHA = '${{ github.sha }}';
         expect(() => assertHostedQuantumMeasurementWorkflow(wrongBase)).toThrow(
-            'exact PR base and head for the WASM freshness admission'
+            'exact revisions for WASM freshness admission'
         );
 
         const unpinnedToolchain = structuredClone(workflow);
@@ -654,6 +757,7 @@ function nativeBytes(platform) {
     return bytes;
 }
 
+if (process.platform !== 'win32') process.umask(0o022);
 const { setupPnpm } = await import(pathToFileURL(${JSON.stringify(scriptPath)}).href);
 const result = setupPnpm({
     workspace: ${JSON.stringify(workspace)},
