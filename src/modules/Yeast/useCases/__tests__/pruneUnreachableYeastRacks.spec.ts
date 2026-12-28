@@ -197,13 +197,15 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
         expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
     });
 
-    it('keeps the rack while a callback entry can restore the removed device, then prunes it after the callback is discarded', async () => {
+    it('keeps the rack through undo and redo of a Bounce In Place-style callback, then prunes it after the callback is discarded', async () => {
         const before = trackStore.value;
         if (!before) {
             throw new Error('Expected a hydrated track store');
         }
         const tracksBefore = before.tracks;
         const tracksAfter = before.tracks.map((track) => (track.id === TRACK_ID ? { ...track, devices: [] } : track));
+        // Bounce In Place replaces a track's devices and files this callback from afterCommit;
+        // its undo restores the captured tracks, including the track's Yeast device.
         trackStore.set({ ...before, tracks: tracksAfter });
         pushUndoEntry(
             'Bounce Track',

@@ -18,6 +18,16 @@ export function isRecord(value: unknown): value is MutableRecord {
     return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
+export function compareEntityKeys(left: string, right: string): number {
+    if (left < right) {
+        return -1;
+    }
+    if (left > right) {
+        return 1;
+    }
+    return 0;
+}
+
 function normalizeProcessor(value: unknown): YeastProcessorInfo | null {
     if (
         !isRecord(value) ||
