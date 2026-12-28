@@ -4,6 +4,7 @@ import { isRecord } from '#/utils/structuralEquality';
 import { modulationStore } from '../../stores/modulationStore';
 import { type ModulatorPatch, updateModulator } from '../../useCases/modulation/updateModulator';
 
+import { isUpdateModulatorSessionEntry } from './isModulationSessionEntries';
 import {
     modulatorMatchesExpectedPatch,
     patchAlreadyMatchesModulator,
@@ -93,5 +94,6 @@ export const handleUpdateModulator = createHandler<'updateModulator'>({
             },
         };
     },
+    validateSessionEntry: isUpdateModulatorSessionEntry,
     undoable: true,
 });

@@ -3,6 +3,8 @@ import { createHandler } from '#/utils/createHandler';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { setTrackStoreState } from '../../useCases/setTrackStoreState';
 
+import { isRenameTrackAlternativeSessionEntry } from './isTrackAlternativeSessionEntries';
+
 function findRenameRefusal(action: {
     payload: { trackId: string; alternativeId: string; name: string; expectedName?: string };
 }): string | null {
@@ -98,5 +100,6 @@ export const handleRenameTrackAlternative = createHandler<'renameTrackAlternativ
             },
         };
     },
+    validateSessionEntry: isRenameTrackAlternativeSessionEntry,
     undoable: true,
 });
