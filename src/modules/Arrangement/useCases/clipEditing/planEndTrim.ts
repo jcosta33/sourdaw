@@ -90,8 +90,8 @@ function loopFieldsOf(clip: Clip, fields: ClipLoopFieldsSnapshot): boolean {
     return true;
 }
 
-function recordedFieldsOf(clip: Clip, fields: ClipLoopFieldsSnapshot): Clip | null {
-    const held: Clip = { ...clip };
+function recordedFieldsOf(clip: Clip, endBeat: number, fields: ClipLoopFieldsSnapshot): Clip | null {
+    const held: Clip = { ...clip, endBeat };
     for (const key of ['loopLength', 'loopOriginBeat'] as const) {
         const value = fields[key];
         if (value === undefined) {
@@ -124,7 +124,7 @@ function isRecordedLoopWrite(clip: Clip, newEndBeat: number, recorded: RecordedL
         return true;
     }
 
-    const predecessor = recordedFieldsOf({ ...clip, endBeat: newEndBeat }, recorded.to);
+    const predecessor = recordedFieldsOf(clip, newEndBeat, recorded.to);
     if (!predecessor) {
         return false;
     }

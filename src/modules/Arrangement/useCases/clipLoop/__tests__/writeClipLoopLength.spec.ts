@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
-
 import { writeClipLoopLength } from '../writeClipLoopLength';
 
 describe('writeClipLoopLength', () => {

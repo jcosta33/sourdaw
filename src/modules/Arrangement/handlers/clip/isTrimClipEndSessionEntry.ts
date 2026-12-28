@@ -1,4 +1,4 @@
-import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
@@ -7,11 +7,18 @@ const PAYLOAD_KEYS = ['clipId', 'newEndBeat', 'expectedEndBeat', 'loopChange'] a
 const LOOP_CHANGE_KEYS = ['from', 'to'] as const;
 const SNAPSHOT_KEYS = ['loopLength', 'loopOriginBeat'] as const;
 
+type LoopFieldKey = (typeof SNAPSHOT_KEYS)[number];
 type TrimClipEndPayload = {
     clipId: string;
     newEndBeat: number;
     expectedEndBeat?: number;
     loopChange?: { from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot };
+};
+type TrimClipEndAction = Extract<AppAction, { type: 'trimClipEnd' }>;
+type TrimClipEndTransition = {
+    action: TrimClipEndPayload;
+    inverse: TrimClipEndPayload;
+    redo: TrimClipEndPayload;
 };
 
 function isNonEmptyString(value: unknown): value is string {
@@ -49,11 +56,35 @@ function isLoopFieldsSnapshot(value: unknown): value is ClipLoopFieldsSnapshot {
     return true;
 }
 
+function hasSameLoopFieldKeys(from: ClipLoopFieldsSnapshot, to: ClipLoopFieldsSnapshot): boolean {
+    const fromKeys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(from, key));
+    const toKeys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(to, key));
+    return fromKeys.length > 0 && fromKeys.length === toKeys.length && fromKeys.every((key) => toKeys.includes(key));
+}
+
+function hasAnchorOnlyChange(from: ClipLoopFieldsSnapshot): boolean {
+    return Object.hasOwn(from, 'loopOriginBeat') && !Object.hasOwn(from, 'loopLength');
+}
+
+function addsLoopField(key: LoopFieldKey, from: number | null | undefined, to: number | null | undefined): boolean {
+    if (from !== null) {
+        return false;
+    }
+    return key === 'loopLength' ? isFiniteNumber(to) && to > 0 : isFiniteNumber(to);
+}
+
+function removesLoopField(key: LoopFieldKey, from: number | null | undefined, to: number | null | undefined): boolean {
+    if (to !== null) {
+        return false;
+    }
+    return key === 'loopLength' ? isFiniteNumber(from) && from > 0 : isFiniteNumber(from);
+}
+
 /**
  * The end trim writes a loop field only by adding a length it played or an audio
  * head anchor, so its recorded change is a null-to-value transition (or the
- * reverse on undo). An anchor change always travels with the length that made
- * the trim write the loop at all.
+ * reverse on undo). Every field moves the same way, and an anchor change always
+ * travels with the length that made the trim write the loop at all.
  */
 function isLoopChange(value: unknown): value is {
     from: ClipLoopFieldsSnapshot;
@@ -65,41 +96,14 @@ function isLoopChange(value: unknown): value is {
     if (!isLoopFieldsSnapshot(value.from) || !isLoopFieldsSnapshot(value.to)) {
         return false;
     }
-    const fromKeys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(value.from, key));
-    if (fromKeys.length === 0) {
+    if (!hasSameLoopFieldKeys(value.from, value.to) || hasAnchorOnlyChange(value.from)) {
         return false;
     }
-    const toHasSameKeys = SNAPSHOT_KEYS.every((key) => Object.hasOwn(value.from, key) === Object.hasOwn(value.to, key));
-    if (!toHasSameKeys || (fromKeys.includes('loopOriginBeat') && !fromKeys.includes('loopLength'))) {
-        return false;
-    }
-    let adds = 0;
-    let removes = 0;
-    for (const key of fromKeys) {
-        const from = value.from[key];
-        const to = value.to[key];
-        if (Object.is(from, to)) {
-            return false;
-        }
-        if (key === 'loopLength') {
-            const addsLength = from === null && isFiniteNumber(to) && to > 0;
-            const removesLength = isFiniteNumber(from) && from > 0 && to === null;
-            if (!addsLength && !removesLength) {
-                return false;
-            }
-            adds += addsLength ? 1 : 0;
-            removes += removesLength ? 1 : 0;
-            continue;
-        }
-        const addsAnchor = from === null && isFiniteNumber(to);
-        const removesAnchor = isFiniteNumber(from) && to === null;
-        if (!addsAnchor && !removesAnchor) {
-            return false;
-        }
-        adds += addsAnchor ? 1 : 0;
-        removes += removesAnchor ? 1 : 0;
-    }
-    return adds === 0 || removes === 0;
+    const keys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(value.from, key));
+    return (
+        keys.every((key) => addsLoopField(key, value.from[key], value.to[key])) ||
+        keys.every((key) => removesLoopField(key, value.from[key], value.to[key]))
+    );
 }
 
 function isTrimClipEndPayload(value: unknown, allowLoopChange: boolean): value is TrimClipEndPayload {
@@ -122,25 +126,16 @@ function isTrimClipEndPayload(value: unknown, allowLoopChange: boolean): value i
     return true;
 }
 
-/**
- * A fresh trim records no loop fields: its inverse and redo capture the loop
- * change together, mirrored. Entries from before that capture carry none and
- * remain valid. The live trim law still checks the played length, which the
- * entry alone cannot prove.
- */
-export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boolean {
-    const inverseAction = entry.inverseAction;
-    const redoAction = entry.redoAction;
-    if (
-        entry.action.type !== 'trimClipEnd' ||
-        inverseAction === null ||
-        inverseAction.type !== 'trimClipEnd' ||
-        redoAction === undefined ||
-        redoAction.type !== 'trimClipEnd'
-    ) {
-        return false;
+function isTrimClipEndAction(action: AppAction | null | undefined): action is TrimClipEndAction {
+    return action?.type === 'trimClipEnd';
+}
+
+function readTrimClipEndTransition(entry: HandlerSessionActionEntry): TrimClipEndTransition | null {
+    const { action, inverseAction, redoAction } = entry;
+    if (!isTrimClipEndAction(action) || !isTrimClipEndAction(inverseAction) || !isTrimClipEndAction(redoAction)) {
+        return null;
     }
-    const actionPayload = entry.action.payload;
+    const actionPayload = action.payload;
     const inversePayload = inverseAction.payload;
     const redoPayload = redoAction.payload;
     if (
@@ -148,27 +143,50 @@ export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boo
         !isTrimClipEndPayload(inversePayload, true) ||
         !isTrimClipEndPayload(redoPayload, true)
     ) {
-        return false;
+        return null;
     }
-    const action = actionPayload;
-    const inverse = inversePayload;
-    const redo = redoPayload;
-    if (inverse.clipId !== action.clipId || redo.clipId !== action.clipId) {
-        return false;
-    }
+    return { action: actionPayload, inverse: inversePayload, redo: redoPayload };
+}
+
+function readLoopChangeState(inverse: TrimClipEndPayload, redo: TrimClipEndPayload): 'none' | 'valid' | 'invalid' {
     const inverseChange = inverse.loopChange;
     const redoChange = redo.loopChange;
     if (inverseChange === undefined && redoChange === undefined) {
-        return true;
+        return 'none';
     }
     if (inverseChange === undefined || redoChange === undefined) {
+        return 'invalid';
+    }
+    return valuesEqual(inverseChange.from, redoChange.to) && valuesEqual(inverseChange.to, redoChange.from)
+        ? 'valid'
+        : 'invalid';
+}
+
+function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTransition): boolean {
+    if (inverse.clipId !== action.clipId || redo.clipId !== action.clipId) {
         return false;
     }
+    const loopChangeState = readLoopChangeState(inverse, redo);
+    if (loopChangeState === 'invalid') {
+        return false;
+    }
+    if (loopChangeState === 'none') {
+        return true;
+    }
     return (
-        valuesEqual(inverseChange.from, redoChange.to) &&
-        valuesEqual(inverseChange.to, redoChange.from) &&
         redo.newEndBeat === action.newEndBeat &&
         inverse.newEndBeat === redo.expectedEndBeat &&
         inverse.expectedEndBeat === redo.newEndBeat
     );
+}
+
+/**
+ * A fresh trim records no loop fields: its inverse and redo capture the loop
+ * change together, mirrored. Entries from before that capture carry none and
+ * remain valid. The live trim law still checks the played length, which the
+ * entry alone cannot prove.
+ */
+export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    const transition = readTrimClipEndTransition(entry);
+    return transition !== null && isTrimClipEndTransitionValid(transition);
 }
