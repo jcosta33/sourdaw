@@ -115,6 +115,23 @@ function readParameter(value: unknown): ScannedPluginParameter | null {
     return parameter;
 }
 
+function restorePluginMetadata(
+    plugin: ScannedPlugin,
+    parameters: ScannedPluginParameter[] | undefined,
+    parameterMetadataReason: string | null,
+    capabilityMetadataReason: string | null
+): void {
+    if (parameters !== undefined) {
+        plugin.parameters = parameters;
+    }
+    if (parameterMetadataReason !== null) {
+        plugin.parameter_metadata_reason = parameterMetadataReason;
+    }
+    if (capabilityMetadataReason !== null) {
+        plugin.capability_metadata_reason = capabilityMetadataReason;
+    }
+}
+
 /**
  * Rebuild a stored plugin field by field.
  *
@@ -179,15 +196,7 @@ function readScannedPlugin(value: unknown): ScannedPlugin | null {
         num_parameters: value.num_parameters,
         has_custom_ui: value.has_custom_ui,
     };
-    if (parameters !== undefined) {
-        plugin.parameters = parameters;
-    }
-    if (parameterMetadataReason !== null) {
-        plugin.parameter_metadata_reason = parameterMetadataReason;
-    }
-    if (capabilityMetadataReason !== null) {
-        plugin.capability_metadata_reason = capabilityMetadataReason;
-    }
+    restorePluginMetadata(plugin, parameters, parameterMetadataReason, capabilityMetadataReason);
     return plugin;
 }
 
