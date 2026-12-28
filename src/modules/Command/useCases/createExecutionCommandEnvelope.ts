@@ -470,8 +470,12 @@ function getPayloadRecord(action: AppAction): Readonly<Record<string, unknown>> 
 function withCompiledMintedIds(
     operation: string,
     argumentsValue: Readonly<Record<string, unknown>>,
-    assigned: readonly CommandApplicationAssignedId[]
+    assigned: readonly CommandApplicationAssignedId[],
+    source: string
 ): readonly CommandApplicationAssignedId[] {
+    if (operation === 'addYeastProcessor' && source !== 'prompt') {
+        return assigned;
+    }
     const minted = readHandlerMintedApplicationIds(operation, argumentsValue).filter(
         (entry) => !assigned.some((existing) => existing.argument === entry.argument)
     );
@@ -494,7 +498,8 @@ export function createExecutionCommandEnvelope(input: CreateExecutionCommandEnve
         applicationAssignedIds: withCompiledMintedIds(
             materialized.action.type,
             argumentsValue,
-            identityMaterialized.applicationAssignedIds
+            identityMaterialized.applicationAssignedIds,
+            source
         ),
         availableDeviceVersions: commandDeviceVersionsPort.capture({
             argumentsValue,
