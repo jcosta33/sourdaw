@@ -1,3 +1,5 @@
+import { getConflicts } from '@automerge/automerge';
+
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
 import { sanitizeMixerSnapshotState, type MixerSnapshotState } from '../models/MixerSnapshotState';
@@ -15,6 +17,11 @@ function isSnapshotDocument(value: unknown): value is SnapshotDocument {
     return isRecord(value) && value.schemaVersion === 1 && isRecord(value.snapshots);
 }
 
+// Automerge reserves `__proto__` as a map key; JSON string encoding is reversible for every ID.
+function entityKey(id: string): string {
+    return JSON.stringify(id);
+}
+
 function isCanonicalDocument(value: unknown): boolean {
     if (!isSnapshotDocument(value) || Object.keys(value).length !== 2) {
         return false;
@@ -24,7 +31,11 @@ function isCanonicalDocument(value: unknown): boolean {
             return false;
         }
         const decoded = sanitizeMixerSnapshotState({ snapshots: [entity.value] }).snapshots[0];
-        return decoded?.id === id && canonicalJson(decoded) === canonicalJson(entity.value);
+        return (
+            decoded !== undefined &&
+            entityKey(decoded.id) === id &&
+            canonicalJson(decoded) === canonicalJson(entity.value)
+        );
     });
 }
 
@@ -38,7 +49,10 @@ function encode(state: MixerSnapshotState): SnapshotDocument {
     return {
         schemaVersion: 1,
         snapshots: Object.fromEntries(
-            state.snapshots.map((snapshot) => [snapshot.id, { deleted: false, value: structuredClone(snapshot) }])
+            state.snapshots.map((snapshot) => [
+                entityKey(snapshot.id),
+                { deleted: false, value: structuredClone(snapshot) },
+            ])
         ),
     };
 }
@@ -55,7 +69,11 @@ function decode(value: unknown): MixerSnapshotState {
         return sanitizeMixerSnapshotState(value);
     }
     const snapshots = Object.entries(value.snapshots).flatMap(([id, entity]) =>
-        isRecord(entity) && entity.deleted === false && isRecord(entity.value) && entity.value.id === id
+        isRecord(entity) &&
+        entity.deleted === false &&
+        isRecord(entity.value) &&
+        typeof entity.value.id === 'string' &&
+        entityKey(entity.value.id) === id
             ? [entity.value]
             : []
     );
@@ -81,13 +99,24 @@ function canonicalJson(value: unknown): string {
     });
 }
 
+function assertLossless(value: unknown): void {
+    assertSupported(value);
+    if (isCanonicalDocument(value)) {
+        return;
+    }
+    if (canonicalJson(value) === canonicalJson(sanitizeMixerSnapshotState(value))) {
+        return;
+    }
+    throw new Error('Invalid mixer snapshot CRDT conflict or data; refusing to discard project data');
+}
+
 function reconcile(values: readonly unknown[]): SnapshotDocument {
-    const result: SnapshotDocument = { schemaVersion: 1, snapshots: {} };
+    const entities = new Map<string, Entity>();
     for (const raw of values) {
-        assertSupported(raw);
+        assertLossless(raw);
         const source = isSnapshotDocument(raw) ? raw : encode(sanitizeMixerSnapshotState(raw));
         for (const [id, incoming] of Object.entries(source.snapshots)) {
-            const existing = result.snapshots[id];
+            const existing = entities.get(id);
             if (existing?.deleted === true) {
                 continue;
             }
@@ -96,22 +125,22 @@ function reconcile(values: readonly unknown[]): SnapshotDocument {
                 incoming.deleted === true ||
                 compare(canonicalJson(incoming.value), canonicalJson(existing.value)) > 0
             ) {
-                result.snapshots[id] = structuredClone(incoming);
+                entities.set(id, structuredClone(incoming));
             }
         }
     }
-    return result;
+    return { schemaVersion: 1, snapshots: Object.fromEntries(entities) };
 }
 
 function sync(current: Record<string, Entity>, state: MixerSnapshotState): void {
-    const desired = new Map(state.snapshots.map((snapshot) => [snapshot.id, snapshot]));
+    const desired = new Map(state.snapshots.map((snapshot) => [entityKey(snapshot.id), snapshot]));
     for (const [id, entity] of Object.entries(current)) {
         if (!desired.has(id) && isRecord(entity) && entity.deleted !== true) {
             entity.deleted = true;
         }
     }
     for (const [id, snapshot] of desired) {
-        const entity = current[id];
+        const entity = Object.hasOwn(current, id) ? current[id] : undefined;
         if (!isRecord(entity) || !isRecord(entity.value)) {
             current[id] = { deleted: false, value: structuredClone(snapshot) };
             continue;
@@ -145,6 +174,16 @@ export function createMixerSnapshotAutomergeStorage() {
             return { snapshots: [] };
         },
         ownsCrdtEncoding: isCanonicalDocument,
+        validateBeforeMutation: ({ doc, key }) => {
+            const conflicts = getConflicts(doc, key);
+            if (conflicts) {
+                for (const raw of Object.values(conflicts)) {
+                    assertLossless(raw);
+                }
+            } else if (Object.hasOwn(doc, key)) {
+                assertLossless(doc[key]);
+            }
+        },
         resolveCrdtConflicts: (values) => {
             conflict = reconcile(values);
             return decode(conflict);

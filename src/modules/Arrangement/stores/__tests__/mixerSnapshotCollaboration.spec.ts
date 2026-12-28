@@ -1,10 +1,11 @@
-import { change, clone, from, merge, type Doc } from '@automerge/automerge';
+import { change, clone, from, getConflicts, merge, type Doc } from '@automerge/automerge';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
     configureAutomergeStoragePort,
     createAutomergeStoragePreview,
     flushAutomergeStorageWrites,
+    runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { type MixerSnapshot } from '../../models/MixerSnapshotTypes';
@@ -113,5 +114,40 @@ describe('mixer snapshot CRDT authority', () => {
         storage.set({ snapshots: [...storage.get()!.snapshots, snapshot('later')] });
         flushAutomergeStorageWrites();
         expect(read(current.getDoc()).map((value) => value.id)).toEqual(['later', 'left', 'right']);
+    });
+    it.each(['constructor', 'toString', '__proto__'])(
+        'persists accepted ID %s across conflicting first writes and a later edit',
+        (id) => {
+            const base = from<Root>({});
+            const left = write(clone(base), () => [snapshot(id)]);
+            const right = write(clone(base), () => [snapshot('other')]);
+            const merged = merge(left, right);
+            expect(read(merged).map((value) => value.id)).toContain(id);
+            const updated = write(merged, (values) =>
+                values.map((value) => (value.id === id ? { ...value, name: 'updated' } : value))
+            );
+            expect(read(updated)).toContainEqual({ ...snapshot(id), name: 'updated' });
+            expect(read(updated)).toContainEqual(snapshot('other'));
+        }
+    );
+
+    it('refuses a malformed conflicting entity without collapsing the root or losing its raw value', () => {
+        const base = from<Root>({});
+        const left = write(clone(base), () => [snapshot('valid')]);
+        const right = change(clone(base), (draft) => {
+            draft.mixerSnapshots = { schemaVersion: 1, snapshots: { bad: null } };
+        });
+        const current = peer(merge(left, right));
+        configureAutomergeStoragePort(current.port);
+        const storage = createMixerSnapshotAutomergeStorage();
+        expect(() => storage.hydrate?.()).toThrow('Invalid mixer snapshot CRDT conflict');
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({ snapshots: [snapshot('new')] });
+        });
+        expect(() => transaction.commit()).toThrow('Invalid mixer snapshot CRDT conflict');
+        transaction.abort();
+        const conflicts = getConflicts(current.getDoc(), 'mixerSnapshots');
+        expect(Object.values(conflicts ?? {})).toContainEqual({ schemaVersion: 1, snapshots: { bad: null } });
+        expect(Object.values(conflicts ?? {})).toHaveLength(2);
     });
 });
