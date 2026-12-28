@@ -6,6 +6,11 @@ import { compRegionInterval } from '../../useCases/comping/compRegionInterval';
 import { takeLaneSelection } from '../../useCases/comping/takeLaneSelection';
 
 type SelectTakeAction = Extract<AppAction, { type: 'selectTake' }>;
+type SelectTakeSessionPayloads = {
+    readonly action: SelectTakeAction['payload'];
+    readonly inverse: SelectTakeAction['payload'];
+    readonly redo: SelectTakeAction['payload'];
+};
 
 function resolveSelection(action: SelectTakeAction, context?: HandlerValidationContext) {
     const state = takeLaneStore.value;
@@ -52,20 +57,34 @@ function hasValidReplayTakeSets(
     );
 }
 
-function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
+function readSelectTakeSessionPayloads(entry: HandlerSessionActionEntry): SelectTakeSessionPayloads | null {
     if (
         !isSelectTakeAction(entry.action) ||
         !isSelectTakeAction(entry.inverseAction) ||
         !isSelectTakeAction(entry.redoAction)
     ) {
+        return null;
+    }
+    if (
+        entry.action.payload.takeId === null ||
+        entry.inverseAction.payload.expectedLaneId === undefined ||
+        entry.redoAction.payload.expectedLaneId === undefined
+    ) {
+        return null;
+    }
+    return {
+        action: entry.action.payload,
+        inverse: entry.inverseAction.payload,
+        redo: entry.redoAction.payload,
+    };
+}
+
+function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
+    const payloads = readSelectTakeSessionPayloads(entry);
+    if (payloads === null) {
         return false;
     }
-    const action = entry.action.payload;
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
-    if (action.takeId === null || inverse.expectedLaneId === undefined || redo.expectedLaneId === undefined) {
-        return false;
-    }
+    const { action, inverse, redo } = payloads;
     if (!hasValidReplayTakeSets(action, inverse, redo)) {
         return false;
     }
