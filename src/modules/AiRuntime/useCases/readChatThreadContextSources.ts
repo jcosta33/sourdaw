@@ -9,6 +9,7 @@ import { type ThreadContextSources } from '../transformers/buildThreadContext';
 
 import { readConfirmationBatchId } from './agentRequestOrchestration/readConfirmationBatchId';
 import { readMetricCreativeAuthorityIds } from './readMetricCreativeAuthorityIds';
+import { readPendingCreationRows } from './readPendingCreationRows';
 
 function groupIdsOf(entries: ReadonlyArray<{ groupId?: string }>): ReadonlySet<string> {
     return new Set(entries.flatMap((entry) => (entry.groupId === undefined ? [] : [entry.groupId])));
@@ -21,6 +22,8 @@ function readThreadConfirmations(confirmationId?: string): ThreadContextSources[
     return matching.map((confirmation) => ({
         ...confirmation,
         batchId: readConfirmationBatchId(confirmation),
+        pendingCreationRows:
+            confirmation.status === 'proposed' ? readPendingCreationRows(confirmation.approvalSnapshot) : [],
         creativeAuthorityIds: readMetricCreativeAuthorityIds(confirmation.approvalSnapshot.metricGoalState),
     }));
 }

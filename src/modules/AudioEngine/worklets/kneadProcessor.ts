@@ -208,18 +208,19 @@ class KneadProcessor extends AudioWorkletProcessor {
         const input = inputs[0];
         const output = outputs[0];
 
-        if (!this._ready || this._faulted || !input || !output || input.length === 0 || output.length === 0) {
+        if (!this._ready || this._faulted || !output || output.length === 0) {
             if (input && output) {
                 this._passthrough(input, output);
             }
             return true;
         }
 
-        const in0 = input[0];
-        if (!in0) {
+        const in0 = input?.[0];
+        const disconnected = !input || input.length === 0;
+        const frames = in0?.length ?? output[0]?.length;
+        if ((!in0 && !disconnected) || frames === undefined) {
             return true;
         }
-        const frames = in0.length;
 
         // Resolve current temporal position
         let currentShiftSemitones = 0;
@@ -338,8 +339,15 @@ class KneadProcessor extends AudioWorkletProcessor {
             const inputLeftPtr = inst.get_input_left_ptr();
             const inputRightPtr = inst.get_input_right_ptr();
 
-            this._inLeftView.get(mem, inputLeftPtr, frames).set(in0);
-            this._inRightView.get(mem, inputRightPtr, frames).set(input[1] ?? in0);
+            const leftInput = this._inLeftView.get(mem, inputLeftPtr, frames);
+            const rightInput = this._inRightView.get(mem, inputRightPtr, frames);
+            if (in0) {
+                leftInput.set(in0);
+                rightInput.set(input?.[1] ?? in0);
+            } else {
+                leftInput.fill(0);
+                rightInput.fill(0);
+            }
 
             const resultPtr = inst.process(frames);
 
@@ -364,7 +372,13 @@ class KneadProcessor extends AudioWorkletProcessor {
             // dry path stays bit-exact. Any ramp still in flight falls through
             // to the crossfade below, which needs the wet buffers.
             if (this._bypassed && this._bypassRamp >= 1) {
-                this._passthrough(input, output);
+                if (input && input.length > 0) {
+                    this._passthrough(input, output);
+                } else {
+                    for (let channel = 0; channel < output.length; channel++) {
+                        output[channel]?.fill(0);
+                    }
+                }
                 return true;
             }
 
@@ -409,17 +423,19 @@ class KneadProcessor extends AudioWorkletProcessor {
                 const dryGain = Math.sin((this._bypassRamp * Math.PI) / 2);
                 const wetGain = Math.cos((this._bypassRamp * Math.PI) / 2);
                 if (out0) {
-                    out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (input[0]?.[frame] ?? 0) * dryGain;
+                    out0[frame] = (wasmOutL[frame] ?? 0) * wetGain + (in0?.[frame] ?? 0) * dryGain;
                 }
                 if (out1) {
-                    const dryRight = input[1]?.[frame] ?? input[0]?.[frame] ?? 0;
+                    const dryRight = input?.[1]?.[frame] ?? in0?.[frame] ?? 0;
                     out1[frame] = (wasmOutR[frame] ?? 0) * wetGain + dryRight * dryGain;
                 }
             }
         } catch {
             this._faulted = true;
             reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
-            this._passthrough(input, output);
+            if (input) {
+                this._passthrough(input, output);
+            }
         }
 
         return true;

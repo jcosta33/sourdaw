@@ -7,6 +7,7 @@ import { resampleAudioBuffer } from '../repositories/audioDecoding/resampleAudio
 import { decodeAudioBytesWasm } from '../repositories/audioDecoding/wasmDecoding/decodeAudioBytesWasm';
 import { wasmDecodedToAudioBuffer } from '../repositories/audioDecoding/wasmDecoding/wasmDecodedToAudioBuffer';
 
+import { decodePcm16Wav } from './decodePcm16Wav';
 import { AudioEngineToken } from './engineAccess/audioEngineToken';
 import { getDecodeContextForRate } from './getDecodeContextForRate';
 
@@ -92,6 +93,13 @@ export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
             const targetSampleRate = ctx.sampleRate;
             const fileBytes = await file.arrayBuffer();
             assertNotAborted(options);
+
+            const pcm = decodePcm16Wav(fileBytes, ctx, options);
+            if (pcm !== null) {
+                const buffer = await pcm;
+                assertNotAborted(options);
+                return buffer;
+            }
 
             const decodeCtx = selectDecodeContext(ctx, fileBytes, targetSampleRate);
             let decoded: AudioBuffer | undefined;
