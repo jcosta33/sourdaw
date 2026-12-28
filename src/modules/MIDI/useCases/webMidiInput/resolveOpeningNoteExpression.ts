@@ -20,9 +20,8 @@ type ResolveOpeningNoteExpressionInput = {
  * Finalize the opening pitch bend on `noteData` and return any detune in cents
  * for the built-in oscillator.
  *
- * A centered (`0`) onset member bend is cleared so the voice falls back to the
- * zone master wheel without persisting a spurious zero bend, whether the
- * centered value arrived with the note-on or through a later admitted change.
+ * A centered (`0`) member opening pitch bend is cleared so the voice falls back
+ * to the zone master wheel without persisting a spurious zero bend.
  */
 export function resolveOpeningNoteExpression({
     noteData,
