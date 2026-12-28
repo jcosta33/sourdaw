@@ -14,6 +14,11 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     executeAppActionBatch: vi.fn(() => Promise.reject(new Error('the drop is only read here'))),
 }));
 
+vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
+    captureProjectTransitionAuthority: () => ({ isCurrent: () => true }),
+}));
+
 const RENDER = JSON.stringify({ name: 'Take', bufferId: 'buffer-1', durationSeconds: 2 });
 
 const Timeline = (): ReactElement => {

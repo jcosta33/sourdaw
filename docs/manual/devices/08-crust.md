@@ -149,10 +149,9 @@ frequencies.
 | Loudness | Integrated LUFS against the Target, plus **ST**, **MOM**, and **LRA** |
 | **TP max** | Held true-peak maximum, with **Clear** or **Clip** |
 
-**TP Max** is the held true-peak maximum. Despite
-the names, **ST Max**, **MOM Max**, and **GR Max** are the live short-term, momentary, and
-gain-reduction readings — they are not held maxima. **Integrated** and **LRA** are the live
-loudness values.
+**TP Max** is the held true-peak maximum. **ST Live**, **MOM Live**, and **GR Live** show
+the current short-term loudness, momentary loudness, and gain reduction. They change as audio
+plays. **Integrated** and **LRA** are the live loudness values.
 
 ## Presets
 

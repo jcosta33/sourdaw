@@ -226,9 +226,10 @@ export async function createProofNode(
             // Built once, outside the interval, since it retains the last
             // consistent snapshot to hand back on retry exhaustion (audit RT-2).
             // It returns null until a read has validated a snapshot from a
-            // settled (positive, even) generation: a fresh zero-filled slot, or
-            // a first read that loses its race to a stalled writer, is not a
-            // measurement. After that it keeps the last validated snapshot.
+            // settled nonzero generation. Zero is accepted after a validated
+            // publish because the counter can wrap. A fresh zero-filled slot or
+            // a first read that loses its race to a stalled writer is not a
+            // measurement. On retry exhaustion it keeps the last validated snapshot.
             const readMeter = createSettledTelemetryReader({ slot, project: projectProofMeter });
             pollInterval = setInterval(() => {
                 if (!meterCallback) {

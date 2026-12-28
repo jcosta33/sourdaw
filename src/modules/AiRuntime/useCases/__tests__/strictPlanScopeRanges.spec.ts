@@ -92,6 +92,8 @@ function proposalArguments(scope: { targetRanges: unknown; protectedRanges: unkn
         list: null,
         compiledCallIds: null,
         refines: null,
+        removePendingCreations: null,
+        requiresConfirmation: null,
         constraints: null,
         plan: {
             semantic: { classification: 'simple', uncertainty: ['not certain'] },
