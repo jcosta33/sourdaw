@@ -172,8 +172,11 @@ describe('rebaseRackWriteIntents', () => {
         );
 
         // Both writes survive: the active write keeps its own addition rather than replacing the device write's.
-        expect(rebased[1]?.kind).toBe('active');
-        expect(rebased[1]?.processors.map((entry) => entry.id).sort()).toEqual(['added', 'b1', 'later']);
+        const active = rebased[1];
+        if (active?.kind !== 'active') {
+            throw new Error('Expected the rebase to keep the active intent');
+        }
+        expect(active.processors.map((entry) => entry.id).sort()).toEqual(['added', 'b1', 'later']);
     });
 
     it('rebases an active intent over a peer edit made to its device', () => {
