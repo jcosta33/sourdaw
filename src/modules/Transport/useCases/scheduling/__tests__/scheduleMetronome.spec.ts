@@ -314,6 +314,24 @@ describe('scheduleMetronome', () => {
             expect(mockScheduleClick).toHaveBeenNthCalledWith(1, expect.closeTo((anchor ?? 0) + 0.05, 8), false, 0.5);
         });
 
+        it.each([undefined, 20])(
+            'keeps a fractional-grid click one representable beat inside the loop with anchor %s',
+            (anchor) => {
+                timeSignatureMapStore.value = {
+                    changes: [{ id: 'meter', beat: 1.002, numerator: 3, denominator: 4 }],
+                };
+                const loop = { ...loopOn, loopEnd: 3.0020000000000002 };
+
+                scheduleMetronome(2.99, loop.loopEnd, 2.99, loop, anchor);
+
+                expect(mockScheduleClick).toHaveBeenCalledExactlyOnceWith(
+                    expect.closeTo((anchor ?? 0) + 0.006, 9),
+                    false,
+                    0.5
+                );
+            }
+        );
+
         it.each([undefined, 20])('includes the endpoint when looping is off with anchor %s', (anchor) => {
             scheduleMetronome(3.75, 4.1, 3.9, { ...loopOn, isLooping: false }, anchor);
 

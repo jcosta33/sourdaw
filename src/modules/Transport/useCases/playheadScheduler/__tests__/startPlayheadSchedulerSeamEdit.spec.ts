@@ -581,6 +581,45 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
         }
     });
 
+    it('keeps the started click when enabling the loop causes a late wrap', async () => {
+        const downbeatAt = 24000 / audioContextStub.sampleRate;
+        let downbeatStopped = false;
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            if (cutoff === undefined || cutoff < downbeatAt) {
+                downbeatStopped = true;
+            }
+        });
+        const straight = playingState({
+            playheadPosition: 3,
+            isLooping: false,
+            loopStart: 1,
+            loopEnd: 4,
+            metronomeEnabled: true,
+        });
+        transportStoreState.value = straight;
+
+        try {
+            startPlayheadScheduler();
+            const worker = schedulerWorker();
+            for (let tick = 0; tick < 7; tick++) {
+                await runTick(worker, 3000 / audioContextStub.sampleRate);
+            }
+
+            expect(ctxTime.now).toBe(21000 / audioContextStub.sampleRate);
+            expect(scheduleClickSpy).toHaveBeenCalledWith(downbeatAt, true, 0.5);
+            expect(downbeatStopped).toBe(false);
+
+            transportStoreState.value = { ...straight, isLooping: true };
+            await runTick(worker, 3750 / audioContextStub.sampleRate);
+
+            expect(ctxTime.now).toBe(24750 / audioContextStub.sampleRate);
+            expect(applyModulationSpy).toHaveBeenLastCalledWith(1.03125);
+            expect(downbeatStopped).toBe(false);
+        } finally {
+            vi.mocked(stopAllScheduled).mockReset();
+        }
+    });
+
     it('forgets a held synth voice when an edit tears down the scheduled sources', async () => {
         midiStoreState.value = { notesByClipId: {}, probabilitySeed: 1 };
         transportStoreState.value = playingState();

@@ -135,6 +135,27 @@ export function getTimeSignatureSegmentAtBeat(
  * function agrees exists. Where a change lands the grid restarts, because the
  * change opens a bar there.
  */
+function decimalCoordinate(value: number): { coefficient: bigint; exponent: number } {
+    const [mantissa, exponentText] = value.toExponential().split('e');
+    const [whole, fraction = ''] = mantissa!.split('.');
+    return { coefficient: BigInt(whole! + fraction), exponent: Number(exponentText) - fraction.length };
+}
+
+function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number): bigint | null {
+    if (!Number.isFinite(beforeBeat) || !Number.isSafeInteger(segment.denominator) || segment.denominator <= 0) {
+        return null;
+    }
+    const origin = decimalCoordinate(segment.startBeat);
+    const end = decimalCoordinate(beforeBeat);
+    const exponent = Math.min(origin.exponent, end.exponent, 0);
+    const originInteger = origin.coefficient * 10n ** BigInt(origin.exponent - exponent);
+    const endInteger = end.coefficient * 10n ** BigInt(end.exponent - exponent);
+    const numerator = (endInteger - originInteger) * BigInt(segment.denominator);
+    const denominator = 4n * 10n ** BigInt(-exponent);
+    const quotient = numerator / denominator;
+    return numerator % denominator > 0n ? quotient + 1n : quotient;
+}
+
 export function getMetricalBeatsBetween(
     changes: readonly TimeSignatureChange[],
     fromBeat: number,
@@ -153,6 +174,7 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
+    let excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat);
     let ordinal = Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON);
     let beat = segment.startBeat + ordinal * segment.beatUnit;
 
@@ -165,13 +187,18 @@ export function getMetricalBeatsBetween(
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
+            excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat);
             ordinal = 0;
             beat = segment.startBeat;
         }
         if (!Number.isFinite(beat) || beat > toBeat + GRID_EPSILON) {
             break;
         }
-        if (beat < beforeBeat && ordinal * segment.beatUnit < beforeBeat - segment.startBeat) {
+        const beforeNominalEnd =
+            excludedOrdinal === null
+                ? ordinal * segment.beatUnit < beforeBeat - segment.startBeat
+                : BigInt(ordinal) < excludedOrdinal;
+        if (beat < beforeBeat && beforeNominalEnd) {
             beats.push(beat);
         }
         ordinal++;

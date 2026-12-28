@@ -418,7 +418,9 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     schedulerSession.lastScheduledBeat = current.loopStart;
     state.tickStartPosition = current.loopStart;
     resetMetronomeBeat(state.newPosition);
-    stopAllScheduled();
+    if (!state.reemitAfterEdit) {
+        stopAllScheduled();
+    }
     forgetHeldNoteExpression();
     forgetHeldSynthVoices();
     discardStaleStoredMoves();
