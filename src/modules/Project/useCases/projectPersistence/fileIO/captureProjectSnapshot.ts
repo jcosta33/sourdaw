@@ -22,7 +22,7 @@ import {
 import { readPersistedClapAuxReturn } from '#/modules/Routing/stores';
 import { getAllSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
-import { readCommittedLoopStation } from '#/utils/loopStationProjectData';
+import { readCommittedLoopStation, type CommittedLoopStation } from '#/utils/loopStationProjectData';
 
 import {
     CANONICAL_PROJECT_ID_VERSION,
@@ -221,7 +221,8 @@ function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRout
  * and every arrangement, including non-active ones). */
 function collectReferencedBufferIds(
     tracks: TrackStoreState,
-    arrangements: ArrangementStoreState['arrangements']
+    arrangements: ArrangementStoreState['arrangements'],
+    loopStation: CommittedLoopStation
 ): Pick<ProjectSnapshot, 'audioBufferIds' | 'freezeOnlyBufferIds'> {
     const allBufferIds = new Set<string>();
     const frozenBufferIds = new Set<string>();
@@ -246,7 +247,6 @@ function collectReferencedBufferIds(
             ordinaryBufferIds.add(id);
         }
     }
-    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
     for (const slot of loopStation.slots) {
         allBufferIds.add(slot.audioBufferId);
         ordinaryBufferIds.add(slot.audioBufferId);
@@ -257,8 +257,7 @@ function collectReferencedBufferIds(
     };
 }
 
-function readCommittedLoopMedia(): Pick<ProjectData, 'loopStation'> {
-    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
+function readCommittedLoopMedia(loopStation: CommittedLoopStation): Pick<ProjectData, 'loopStation'> {
     return loopStation.slots.length > 0 ? { loopStation } : {};
 }
 
@@ -389,7 +388,8 @@ function serializeStoredArrangement(snapshot: ArrangementSnapshot): NonNullable<
 function serializeProjectData(
     sources: ProjectSources,
     arrangements: ArrangementStoreState['arrangements'],
-    preparedRevision: string | undefined
+    preparedRevision: string | undefined,
+    loopStation: CommittedLoopStation
 ): ProjectData {
     const { tracks, transport, automation, midi, project, arrState } = sources;
     const { version, ...routing } = serializeProjectRouting();
@@ -453,7 +453,7 @@ function serializeProjectData(
         timeSignatureMap: readTimeSignatureMap(),
         markers: readMarkers(),
         midiLearn: readMidiLearn(),
-        ...readCommittedLoopMedia(),
+        ...readCommittedLoopMedia(loopStation),
         takeLanes: readTakeLanes(),
         ...routing,
         arrangements: arrangements.map(serializeStoredArrangement),
@@ -492,8 +492,9 @@ export function captureProjectSnapshot({
     }
 
     const arrangements = readArrangements(sources.arrState, readLiveActiveArrangement);
-    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements);
-    const data = serializeProjectData(sources, arrangements, preparedRevision);
+    const loopStation = readCommittedLoopStation(getCrdtDoc(DOC_PREFIX_ROOT)?.loopStation);
+    const bufferIds = collectReferencedBufferIds(sources.tracks, arrangements, loopStation);
+    const data = serializeProjectData(sources, arrangements, preparedRevision, loopStation);
     return {
         data: structuredClone(data),
         snapshotRevision,

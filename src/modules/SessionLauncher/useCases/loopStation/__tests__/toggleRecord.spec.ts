@@ -726,7 +726,7 @@ describe('Loop Station first-pass Record', () => {
             expect(readSlot('slot-a')).toMatchObject({ state: 'playing', audioBufferId: 'base' });
             live.isSounding.mockReturnValue(true);
             expect(input.handle.stop).toHaveBeenCalledExactlyOnceWith();
-            expect(live.replaceBuffer).not.toHaveBeenCalled();
+            expect(live.prepareBufferReplacement).not.toHaveBeenCalled();
             toggleRecord('slot-a', 0);
             expect(startCapture).toHaveBeenCalledTimes(1);
 
@@ -752,7 +752,7 @@ describe('Loop Station first-pass Record', () => {
             expect(mixed?.getChannelData(1)[12]).toBeCloseTo(-0.2);
             expect(snapshot.getChannelData(0)).toEqual(base.getChannelData(0));
             expect(snapshot.getChannelData(1)).toEqual(base.getChannelData(1));
-            expect(live.replaceBuffer).toHaveBeenCalledExactlyOnceWith(mixed);
+            expect(live.prepareBufferReplacement).toHaveBeenCalledExactlyOnceWith(mixed);
 
             await changeLoopHistory('slot-a', 'undo');
             expect(readSlot('slot-a')?.layers).toEqual(preDubLayers);
@@ -845,7 +845,7 @@ describe('Loop Station first-pass Record', () => {
         await vi.waitFor(() => expect(input.handle.dispose).toHaveBeenCalledTimes(1));
         expect(readSlot('slot-a')).toMatchObject({ audioBufferId: 'base', state: 'playing' });
         expect(audio.buffers.get('base')).toBe(base);
-        expect(live.replaceBuffer).not.toHaveBeenCalled();
+        expect(live.prepareBufferReplacement).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledTimes(1);
         expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledTimes(1);

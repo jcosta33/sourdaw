@@ -244,7 +244,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     const publication = { holdTransferred: false };
     let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
     const snapshotHold = openCachedAudioBufferHold();
-    const snapshotId = pass.bufferId;
+    const snapshotId = `${layerId}-before`;
     try {
         snapshotHold.retain(snapshotId);
         holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
@@ -268,12 +268,14 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                     return;
                 }
                 publication.holdTransferred = true;
+                snapshotHold.retain(pass.bufferId);
+                holdAudioBufferForSession({ buffer: snapshot, bufferId: pass.bufferId });
                 const previousHold = pass.owner.cacheHold;
                 pass.owner.cacheHold = hold;
                 pass.owner.bufferId = layerId;
                 const oldHistory = pass.owner.history;
                 pass.owner.history = {
-                    bufferId: snapshotId,
+                    bufferId: pass.bufferId,
                     cacheHold: snapshotHold,
                     layers: slot.layers,
                     direction: 'undo',
