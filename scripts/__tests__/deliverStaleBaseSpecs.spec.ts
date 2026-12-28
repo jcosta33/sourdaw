@@ -104,6 +104,7 @@ describe('buildGuardedVitestArgs', () => {
             'exec',
             'vitest',
             'run',
+            '--maxWorkers=1',
             'src/modules/Audio/foo.spec.ts',
         ]);
 
@@ -113,9 +114,36 @@ describe('buildGuardedVitestArgs', () => {
         expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(3072 * 1024 ** 2);
     });
 
+    it('preserves operand order and the focused multi-spec budget', () => {
+        const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', [
+            'src/first.spec.ts',
+            '-edge.spec.ts',
+            'src/last.test.ts',
+        ]);
+        expect(argv).toEqual([
+            '/repo/scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--',
+            'pnpm',
+            'exec',
+            'vitest',
+            'run',
+            '--maxWorkers=1',
+            'src/first.spec.ts',
+            './-edge.spec.ts',
+            'src/last.test.ts',
+        ]);
+
+        const separatorIndex = argv.indexOf('--');
+        const command = argv[separatorIndex + 1] ?? '';
+        const args = argv.slice(separatorIndex + 2);
+        expect(resolveDefaultMaxRssBytes({ profile: 'focused', command, args })).toBe(7680 * 1024 ** 2);
+    });
+
     it('prefixes leading-dash spec paths with ./ without inserting -- after run', () => {
         const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', ['-edge.spec.ts']);
-        expect(argv.slice(-2)).toEqual(['run', './-edge.spec.ts']);
+        expect(argv.slice(-3)).toEqual(['run', '--maxWorkers=1', './-edge.spec.ts']);
         const runIndex = argv.indexOf('run');
         expect(argv.slice(runIndex + 1)).not.toContain('--');
     });

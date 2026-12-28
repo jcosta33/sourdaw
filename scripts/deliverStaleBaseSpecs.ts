@@ -139,7 +139,7 @@ function captureGit(cwd: string, args: string[]): string {
 
 export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
     const safeSpecs = specs.map((spec) => (spec.startsWith('-') ? `./${spec}` : spec));
-    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', ...safeSpecs];
 }
 
 export function buildGuardedSpecsEnv(
