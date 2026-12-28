@@ -12,7 +12,7 @@
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
         "public/wasm/daw-dsp/daw_dsp.js": "sha256:b9cc0aac0e6212a55ec2ce0871a66e57057d54f686fcdca42aded38ccf0c3fc1",
-        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:ae04a41d804e46ba4dd12feec6dca83229a9bbb0bd25e4f5d11e3ccca1088ea9",
+        "public/wasm/daw-dsp/daw_dsp_bg.wasm": "sha256:dae6c845e9606368aec1ca1bd7326fcb6387a55e734383575eac6ea45ed09aed",
         "public/wasm/daw-dsp/daw_dsp.d.ts": "sha256:91137baf3e61c09670fc613e1481ea060363c93f160fd22bb843ed181f91348f",
         "public/wasm/daw-dsp/daw_dsp_bg.wasm.d.ts": "sha256:a0aefe696cf8c4d119ec5563b6b6d10a1c804fb10d82cc2d071c899354e7a54f",
         "public/wasm/daw-dsp/package.json": "sha256:5df9d10b0daf51d4985be434196e5155efb7343d9103cd60726c44020bd9749b",
@@ -51,7 +51,7 @@
       "schemaHash": "4c88d8bf264fd984",
       "artifacts": {
         "public/wasm/daw-wasm-decoder/daw_wasm_decoder.js": "sha256:d4d91ddb74c518bce08c31d86342b25048dee6bec39aa79321c4229a31c74342",
-        "public/wasm/daw-wasm-decoder/daw_wasm_decoder_bg.wasm": "sha256:6b018f8ec6f5e01472ff83699be4cf8900c38bc18cc67e82cfc6d2e2d87ffb74",
+        "public/wasm/daw-wasm-decoder/daw_wasm_decoder_bg.wasm": "sha256:c29cdd146b047b669654012a2655962329df2cdefd94adea7c97e0b262f71e65",
         "public/wasm/daw-wasm-decoder/package.json": "sha256:5bf650d9099e150c37833850de4d4451cc438e1acbb0efae7a9c36db0209d2e3"
       }
     }
