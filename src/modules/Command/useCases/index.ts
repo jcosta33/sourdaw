@@ -61,7 +61,10 @@ export { registerProductionCommandHandlers } from './registerProductionCommandHa
 export { getVersionedCommandSemanticFingerprint } from './getVersionedCommandSemanticFingerprint';
 export { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
 export { parseVersionedCommandEnvelope } from './parseVersionedCommandEnvelope';
-export { parseVersionedCommandBatchEnvelope } from './parseVersionedCommandBatchEnvelope';
+export {
+    parseVersionedCommandBatchEnvelope,
+    parseProviderVersionedCommandBatchEnvelope,
+} from './parseVersionedCommandBatchEnvelope';
 export { resolveVersionedCommandBatchBindings } from './resolveVersionedCommandBatchBindings';
 export { migrateLegacyAppActionToVersionedCommandEnvelope } from './migrateLegacyAppActionToVersionedCommandEnvelope';
 export { requiresAppActionConfirmation } from './requiresAppActionConfirmation';

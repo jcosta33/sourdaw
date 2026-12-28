@@ -1,4 +1,4 @@
-import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { isProviderWithheldAppActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
 import { isRuntimeActionType } from '../models/RuntimeAction';
 
@@ -68,5 +68,13 @@ export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefus
         }
     }
 
-    return formatRetiredRuntimeActionRefusal(types);
+    const retired = formatRetiredRuntimeActionRefusal(types);
+    if (retired !== null) {
+        return retired;
+    }
+    const withheld = [...new Set(types.filter(isProviderWithheldAppActionType))];
+    if (withheld.length === 0) {
+        return null;
+    }
+    return `This proposal contains actions currently withheld from AI proposals: ${withheld.join(', ')}.`;
 }

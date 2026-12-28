@@ -14,7 +14,10 @@ import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
-import { parseVersionedCommandBatchEnvelope } from '../parseVersionedCommandBatchEnvelope';
+import {
+    parseProviderVersionedCommandBatchEnvelope,
+    parseVersionedCommandBatchEnvelope,
+} from '../parseVersionedCommandBatchEnvelope';
 import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope';
 import { resolveVersionedCommandBatchBindings } from '../resolveVersionedCommandBatchBindings';
 import { serializeVersionedCommandBatchEnvelope } from '../serializeVersionedCommandBatchEnvelope';
@@ -161,6 +164,30 @@ describe('command batch contract', () => {
 
     afterEach(() => {
         clearHandlerRegistry();
+    });
+
+    it('keeps local decoding while refusing a well-formed withheld command at the provider entry', () => {
+        const entry = actionCommand({
+            action: {
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+            },
+            commandId: GAIN_COMMAND_ID,
+        });
+        const compiled = compileVersionedCommandBatchEnvelope({
+            runId: 'baseline-run',
+            batchId: 'baseline-batch',
+            projectId: 'project-1',
+            baseRevision: 'revision-1',
+            intent: 'Baseline',
+            commands: [JSON.stringify(entry)],
+        });
+        expect(parseVersionedCommandBatchEnvelope(compiled.serialized).status).toBe('valid');
+        expect(parseProviderVersionedCommandBatchEnvelope(compiled.serialized)).toEqual({
+            status: 'invalid',
+            reason: 'Command operation is withheld from provider input: setYeastProcessorBypass',
+        });
+        expect(parseProviderVersionedCommandBatchEnvelope(JSON.stringify(batch())).status).toBe('valid');
     });
 
     it('accepts one complete schema-versioned ordered batch', () => {

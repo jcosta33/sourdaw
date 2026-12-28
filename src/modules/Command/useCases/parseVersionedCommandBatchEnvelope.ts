@@ -19,6 +19,7 @@ import { getBatchCreatedTargetIndex } from './getBatchCreatedTargetIndex';
 import { getBatchLocalDependentTargetIds } from './getBatchLocalDependentTargetIds';
 import { getVersionedCommandBatchEffects } from './getVersionedCommandBatchEffects';
 import { getVersionedCommandTargetReferences } from './getVersionedCommandTargetReferences';
+import { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
 import { parseVersionedCommandEnvelope } from './parseVersionedCommandEnvelope';
 
 type ParseVersionedCommandBatchEnvelopeResult =
@@ -840,4 +841,22 @@ export function parseVersionedCommandBatchEnvelope(
             budgets,
         },
     };
+}
+
+/** Provider and external-client entry: persisted local batches use the general parser. */
+export function parseProviderVersionedCommandBatchEnvelope(
+    serialized: string
+): ParseVersionedCommandBatchEnvelopeResult {
+    const parsed = parseVersionedCommandBatchEnvelope(serialized);
+    if (parsed.status === 'invalid') {
+        return parsed;
+    }
+    const withheld = parsed.envelope.commands.find((command) => isProviderWithheldAppActionType(command.operation));
+    if (withheld) {
+        return {
+            status: 'invalid',
+            reason: `Command operation is withheld from provider input: ${withheld.operation}`,
+        };
+    }
+    return parsed;
 }

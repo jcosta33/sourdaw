@@ -6,7 +6,7 @@ import {
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
+import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
     compileVersionedCommandBatchEnvelope,
@@ -37,6 +37,7 @@ import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
+import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
 import {
@@ -189,6 +190,9 @@ function buildCommandEnvelope(action: AppAction, projectRevision: string) {
         typeof action.payload.trackId === 'string'
     ) {
         objectReferences.push({ argument: 'trackId', id: action.payload.trackId, scope: 'stable' });
+    }
+    if (action.type === 'setYeastProcessorBypass') {
+        objectReferences.push({ argument: 'processorId', id: action.payload.processorId, scope: 'stable' });
     }
     const parameterUnits: Array<{ argument: string; unit: 'linear-gain' }> = [];
     if (action.type === 'setTrackGain') {
@@ -745,6 +749,60 @@ describe('confirming stored proposals with retired runtime actions', () => {
 
         expect(result).toEqual({ status: 'executed' });
         expect(executeRemoveCompRegion).not.toHaveBeenCalled();
+    });
+
+    it('refuses withheld actions in each pending approval source', () => {
+        const action = { type: 'setYeastProcessorBypass' };
+        const reason = 'This proposal contains actions currently withheld from AI proposals: setYeastProcessorBypass.';
+        expect(readRetiredRuntimeActionRefusal({ actions: [action] })).toBe(reason);
+        expect(readRetiredRuntimeActionRefusal({ approvalActions: [action] })).toBe(reason);
+        expect(readRetiredRuntimeActionRefusal({ operationTypes: [action.type] })).toBe(reason);
+        expect(readRetiredRuntimeActionRefusal({ operationTypes: ['setTrackGain'] })).toBeNull();
+        expect(readRetiredRuntimeActionRefusal({ operationTypes: ['setProductionBrief'] })).toBeNull();
+    });
+
+    it('refuses an old pending card containing a withheld action before handler or undo history', async () => {
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+        } as const;
+        const executeYeast = vi.fn();
+        registerHandlerMap({
+            setYeastProcessorBypass: {
+                execute: executeYeast,
+                describe: () => ({ label: 'Bypass', inverseAction: null }),
+                undoable: true,
+            },
+        });
+        setupCompiledProposal({ id: 'confirm-withheld', declaredActions: [action] });
+        const history = structuredClone(undoHistoryStore.value);
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-withheld' });
+        expect(result).toEqual({
+            status: 'failed',
+            reason: 'This proposal contains actions currently withheld from AI proposals: setYeastProcessorBypass.',
+        });
+        expect(executeYeast).not.toHaveBeenCalled();
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('refuses a withheld operation in the batch even when declared actions are allowed', async () => {
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+        } as const;
+        setupCompiledProposal({
+            id: 'confirm-withheld-batch',
+            declaredActions: [SET_GAIN_ACTION],
+            batchActions: [action],
+        });
+        const history = structuredClone(undoHistoryStore.value);
+        const result = await confirmPendingChatActions({ confirmationId: 'confirm-withheld-batch' });
+        expect(result).toEqual({
+            status: 'failed',
+            reason: 'This proposal contains actions currently withheld from AI proposals: setYeastProcessorBypass.',
+        });
+        expect(executeSetTrackGain).not.toHaveBeenCalled();
+        expect(undoHistoryStore.value).toEqual(history);
     });
 
     it('still confirms and executes a valid runtime action', async () => {
