@@ -47,6 +47,7 @@ import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
+import { retireZeroSpanDuplicate } from './retireZeroSpanDuplicate';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
 
@@ -469,35 +470,17 @@ export function applyAutomation(currentBeat: number): Set<string> {
         // held value once (the #4741 entry law) instead of gliding from stale
         // state.
         if (zeroSpanDuplicateLaneIds.has(lane.id)) {
-            const wasDriving = automationState.drivingLanes.delete(lane.id);
-            automationState.pluginParamSlew.delete(lane.id);
-            if (!wasDriving || !readsCompensatedClock) {
-                continue;
-            }
-            const index = resolveDeviceAutomationTargetIndex(
-                lane.parameterId,
-                track.devices,
-                deviceAcceptsAutomationParameter
-            );
-            const paramId = getDeviceAutomationParameterId(lane.parameterId);
-            const device = track.devices[index];
-            if (device && paramId) {
-                deferLinkedRestore(() => {
-                    if (!readAppliedAutomationValue(device.id, paramId)) {
-                        return;
-                    }
-                    restoreAutomationBaseValue({
-                        lane,
-                        track,
-                        landTime: now + compensationFor(lane.trackId),
-                        linkedRelease: {
-                            defer: (restore) => restore(),
-                            recordModulation: recordLinkedModulation,
-                            readValue: (deviceId, parameterId) => readLinkedValue(lane.trackId, deviceId, parameterId),
-                        },
-                    });
-                });
-            }
+            retireZeroSpanDuplicate({
+                lane,
+                track,
+                readsCompensatedClock,
+                landTime: () => now + compensationFor(lane.trackId),
+                linkedRelease: {
+                    defer: deferLinkedRestore,
+                    recordModulation: recordLinkedModulation,
+                    readValue: (deviceId, parameterId) => readLinkedValue(lane.trackId, deviceId, parameterId),
+                },
+            });
             continue;
         }
 
