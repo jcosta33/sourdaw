@@ -334,10 +334,12 @@ describe('affected unit execution', () => {
             },
         ];
 
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writeSpec(root, BETA);
+
         for (const testCase of malformedCases) {
-            const { root, head } = temporaryGitRoot();
-            writeSpec(root, ALPHA);
-            writeSpec(root, BETA);
+            rmSync(join(root, PLAN_FILE_NAME), { force: true });
             testCase.write(root, head);
             const { runner, calls } = createRunner();
 
