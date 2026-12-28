@@ -70,10 +70,13 @@ export const handleDuplicateTimeRange = createHandler<'duplicateTimeRange'>({
     validateMaterializedCommandArguments: (payload) =>
         isMaterializedTimeOperationPayload('duplicateTimeRange', payload),
     execute: (action) => {
-        const result =
-            action.payload.replayPlan === undefined
-                ? duplicateTimeRange(action.payload.startBeat, action.payload.endBeat)
-                : duplicateTimeRange(action.payload.startBeat, action.payload.endBeat, action.payload.replayPlan);
+        const { startBeat, endBeat, replayPlan } = action.payload;
+        let result: ReturnType<typeof duplicateTimeRange>;
+        if (replayPlan === undefined) {
+            result = duplicateTimeRange(startBeat, endBeat);
+        } else {
+            result = duplicateTimeRange(startBeat, endBeat, replayPlan);
+        }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a

@@ -18,7 +18,6 @@ import {
 import {
     type ClipReplayIdentity,
     type ExecuteGlobalTimeOperationInput,
-    type GlobalTimeOperation,
     type GlobalTimeReplayPlan,
     type GlobalTimeResult,
     type RejectedGlobalTimeResult,
@@ -308,11 +307,9 @@ function runGlobalTimeOperation(
     };
 }
 
-export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInput): GlobalTimeResult {
-    return runGlobalTimeOperation(input, 'execute');
-}
-
-/** Plans the identities a time edit would mint without writing project state. */
-export function prepareGlobalTimeOperationReplayPlan(operation: GlobalTimeOperation): GlobalTimeReplayPlan | null {
-    return runGlobalTimeOperation({ operation }, 'prepare').replayPlan;
+export function executeGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: 'execute' | 'prepare' = 'execute'
+): GlobalTimeResult {
+    return runGlobalTimeOperation(input, phase);
 }

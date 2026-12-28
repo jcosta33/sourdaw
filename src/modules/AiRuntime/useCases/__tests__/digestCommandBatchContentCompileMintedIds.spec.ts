@@ -4,23 +4,23 @@ import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDis
 import { trackStore, type Clip, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, setTimeOperationDependencies } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
+import { automationStore } from '#/modules/Automation/stores';
 import {
     isValidAutomationTimeStateRestorePlan,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
 } from '#/modules/Automation/useCases';
-import { automationStore } from '#/modules/Automation/stores';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     migrateLegacyAppActionToVersionedCommandEnvelope,
     parseVersionedCommandBatchEnvelope,
 } from '#/modules/Command/useCases';
+import { midiStore } from '#/modules/MIDI/stores';
 import {
     isValidMidiTimeStateRestorePlan,
     prepareMidiGlobalTimeTransaction,
     prepareMidiTimeStateRestore,
 } from '#/modules/MIDI/useCases';
-import { midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import {
     isValidTimelineMapStateRestorePlan,

@@ -108,7 +108,7 @@ describe('spanned timeline edits', () => {
             resolveRange: (range) => {
                 const { startBeat, endBeat } = range;
                 if (typeof startBeat !== 'number' || typeof endBeat !== 'number') {
-                    throw new Error('Expected a beat range');
+                    throw new TypeError('Expected a beat range');
                 }
                 return { startBeat, endBeat };
             },

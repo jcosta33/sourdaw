@@ -79,17 +79,14 @@ const SEED_NOTES = [
 ] as const;
 
 function createdClipIds(): string[] {
-    return (trackStore.value?.tracks ?? [])
-        .flatMap((track) => track.clips)
-        .map((clip) => clip.id)
-        .filter((id) => id !== 'clip-1')
-        .toSorted();
+    const clips = (trackStore.value?.tracks ?? []).flatMap((track) => track.clips);
+    const ids = clips.map((clip) => clip.id);
+    return ids.filter((id) => id !== 'clip-1').toSorted();
 }
 
 function noteIds(): string[] {
-    return Object.values(midiStore.value.notesByClipId)
-        .flatMap((notes) => notes.map((note) => note.id))
-        .toSorted();
+    const ids = Object.values(midiStore.value.notesByClipId).flatMap((notes) => notes.map((note) => note.id));
+    return ids.toSorted();
 }
 
 function installEnvelopePorts(key: string, baseRevision: string): void {
@@ -225,7 +222,7 @@ function seedProject(
         ghostClips: [],
     });
     midiStore.set({
-        notesByClipId: options.withNotes ? { 'clip-1': SEED_NOTES.map((note) => ({ ...note })) } : {},
+        notesByClipId: options.withNotes ? { 'clip-1': structuredClone([...SEED_NOTES]) } : {},
         ccByClipId: {},
         pitchBendByClipId: {},
         migratedAbsoluteNoteClipIds: options.withNotes ? ['clip-1'] : [],

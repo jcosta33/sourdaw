@@ -1,8 +1,8 @@
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
-import { prepareGlobalTimeOperationReplayPlan } from '../../useCases/timeOperations/executeGlobalTimeOperation';
 import { type GlobalTimeOperation } from '../../useCases/timeOperations/globalTimeOperationInput';
+import { prepareGlobalTimeOperationReplayPlan } from '../../useCases/timeOperations/prepareGlobalTimeOperationReplayPlan';
 
 export type MaterializedTimeOperationActionType = 'deleteTime' | 'duplicateTimeRange';
 

@@ -67,12 +67,9 @@ vi.mock('../../../stores/markerStore', async (importOriginal) => {
 });
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
-import {
-    executeGlobalTimeOperation,
-    prepareGlobalTimeOperationReplayPlan,
-    UnrecoveredGlobalTimeStateError,
-} from '../executeGlobalTimeOperation';
+import { executeGlobalTimeOperation, UnrecoveredGlobalTimeStateError } from '../executeGlobalTimeOperation';
 import { executeUndoableInsertTime } from '../executeUndoableInsertTime';
+import { prepareGlobalTimeOperationReplayPlan } from '../prepareGlobalTimeOperationReplayPlan';
 import { prepareTimeOperationStateRestore } from '../prepareTimeOperationStateRestore';
 import { setTimeOperationDependencies } from '../timeOperationDependencies';
 import { timeOperationStateCodec } from '../timeOperationStateCodec';

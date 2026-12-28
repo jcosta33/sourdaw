@@ -1698,7 +1698,7 @@ const EXPECTED_COMMANDS = [
     expectedCommand(
         'deleteTime',
         'Delete a span of project time, closing the gap so everything after it moves earlier. Clip and MIDI content inside the span is shortened or discarded, and project timing is adjusted around the gap.',
-        { range: { ...TIME_RANGE_PROPERTY } },
+        { range: TIME_RANGE_PROPERTY },
         ['range'],
         'authority-sensitive',
         true
@@ -1706,7 +1706,7 @@ const EXPECTED_COMMANDS = [
     expectedCommand(
         'duplicateTimeRange',
         'Duplicate a span of project time immediately after itself, so everything after it moves later by the span length. Clip and MIDI content in the span is copied into the new span.',
-        { range: { ...TIME_RANGE_PROPERTY } },
+        { range: TIME_RANGE_PROPERTY },
         ['range'],
         'authority-sensitive',
         true
