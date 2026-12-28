@@ -1122,6 +1122,8 @@ export const useTimelineInteractions = (canvasRef: React.RefObject<HTMLCanvasEle
 
             if (clip?.type === 'midi') {
                 // R-A11: Toggle inline editing on double click
+                selectTrack(hit.trackId);
+                selectClip(hit.clipId);
                 toggleInlineEditing(hit.clipId);
                 showBottomDockEditor();
             } else {
