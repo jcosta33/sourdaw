@@ -59,6 +59,8 @@ export type EngineTransportPosition = {
     /** The native default input served a block for the installed monitor graph. */
     inputMonitorReady?: boolean;
     clapAuxReturnReadiness?: Readonly<Partial<Record<string, ClapAuxReturnReadiness>>>;
+    /** The native snapshot explicitly supplied every return, including an empty table. */
+    clapAuxReturnReadinessComplete?: true;
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;
