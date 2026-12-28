@@ -634,9 +634,6 @@ describe('factory kit pad track names', () => {
         const preview = createAutomergeStoragePreview(new Map([['root', doc]]));
         const action = { type: 'renameTrack', payload: { trackId: 'preview', expectedName: 'A', name: 'B' } } as const;
         const handler = getArrangementHandlers().renameTrack;
-        if (!handler) {
-            throw new Error('Missing rename handler');
-        }
         try {
             preview.scope(() => {
                 const context = { actions: [action], actionIndex: 0, executionMode: 'isolated-preview' } as const;

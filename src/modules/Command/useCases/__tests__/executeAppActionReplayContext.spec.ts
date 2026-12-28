@@ -239,7 +239,7 @@ describe('telling a handler a dispatch replays recorded history', () => {
                 describe: () => ({ label: 'Set tool', inverseAction: undoAction }),
                 validate: (_candidate, context) => {
                     validateContexts.push(context);
-                    if (context?.recordedRedo) {
+                    if (context.recordedRedo) {
                         redoCurrentFlags.push(context.recordedRedo.isCurrent());
                     }
                     return true;

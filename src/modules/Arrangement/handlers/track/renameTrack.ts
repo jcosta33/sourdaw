@@ -127,6 +127,7 @@ export const handleRenameTrack = createHandler<'renameTrack'>({
                     : undefined,
         };
     },
+    previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     undoable: true,
 });

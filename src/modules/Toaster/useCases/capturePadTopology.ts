@@ -36,8 +36,12 @@ function isManaged(trackId: string, deviceId: string, tracks: readonly unknown[]
     );
 }
 
+function isUnknownArray(value: unknown): value is readonly unknown[] {
+    return Array.isArray(value);
+}
+
 function readTracks(document: Readonly<Record<string, unknown>>): readonly unknown[] | null {
-    if (!isRecord(document.tracks) || !Array.isArray(document.tracks.tracks)) {
+    if (!isRecord(document.tracks) || !isUnknownArray(document.tracks.tracks)) {
         return null;
     }
     return document.tracks.tracks;

@@ -118,7 +118,7 @@ function writeKitChunk(
                     deviceValidation.beforeMutation?.(document) ??
                     (topology(document) ? null : 'Toaster pad topology changed'),
                 validateDocument: (document: Readonly<Record<string, unknown>>) =>
-                    deviceValidation.validateDocument?.(document) ??
+                    deviceValidation.validateDocument(document) ??
                     (topology(document) ? null : 'Toaster pad topology changed'),
             };
         }

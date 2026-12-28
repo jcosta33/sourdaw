@@ -4,8 +4,6 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
 import { flushAutomergeStorageWrites } from '#/infra/store/storage/createAutomergeStorage';
-import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import {
     createCrdtDoc,
     getCrdtDoc,
@@ -14,6 +12,10 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
+
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
+import { setArrangementEventBus } from '../../../useCases/arrangementEventBus';
+import { createTrack } from '../../../useCases/createTrack';
 
 import { captureTrackNameGuard } from '../guardTrackName';
 
