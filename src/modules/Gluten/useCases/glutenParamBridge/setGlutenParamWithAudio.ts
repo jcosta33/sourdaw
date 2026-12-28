@@ -71,7 +71,11 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
             continue;
         }
         setGlutenParam(deviceId, move.paramId, resting.panel);
-        bridgeDeps.updateDeviceParam(target.trackId, target.deviceId, move.paramId, resting.encoded);
+        previewParam(parameterKey(deviceId, move.paramId), {
+            deviceId,
+            key: move.paramId,
+            value: resting.encoded,
+        });
     }
 }
 

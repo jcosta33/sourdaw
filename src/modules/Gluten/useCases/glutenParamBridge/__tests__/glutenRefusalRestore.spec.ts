@@ -1,10 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const mocks = vi.hoisted(() => ({
-    executeUserAppAction: vi.fn<() => Promise<void>>(),
-    updateDeviceParam: vi.fn(),
-    trackStoreValue: { value: null as unknown },
-}));
+const mocks = vi.hoisted(() => {
+    const trackStoreValue: { value: unknown } = { value: null };
+    return {
+        executeUserAppAction: vi.fn<() => Promise<void>>(),
+        updateDeviceParam: vi.fn(),
+        trackStoreValue,
+    };
+});
 
 vi.mock('#/modules/Command/useCases', () => ({
     executeUserAppAction: mocks.executeUserAppAction,
