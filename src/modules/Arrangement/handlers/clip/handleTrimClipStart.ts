@@ -112,12 +112,44 @@ function executeCapturedAudioTrim(alpha: TrimClipStartAction, audio: AudioTrimCa
     return { status: 'written', commitValidation: proof };
 }
 
-/** The anchor the trim writes: the exact one a recorded redo carries, else the request's own. */
-function writtenAnchor(payload: TrimClipStartAction['payload']): number | null | undefined {
-    return payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
+/** The anchor the trim writes: the exact one a recorded leg carries, else the request's own. */
+function writtenAnchor(
+    alpha: TrimClipStartAction,
+    context: HandlerValidationContext | undefined
+): number | null | undefined {
+    const { payload } = alpha;
+    const anchor = payload.appliedLoopOriginBeat === undefined ? payload.loopOriginBeat : payload.appliedLoopOriginBeat;
+    const recorded = context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined;
+    if (anchor !== undefined || !recorded) {
+        return anchor;
+    }
+    let clip: Clip | undefined;
+    try {
+        clip = getTrackStoreState()
+            ?.tracks.flatMap((track) => track.clips)
+            .find((candidate) => candidate.id === payload.clipId);
+    } catch {
+        return anchor;
+    }
+    if (
+        !clip ||
+        clip.type !== 'midi' ||
+        clip.loopEnabled !== true ||
+        clip.loopOriginBeat !== undefined ||
+        payload.newStartBeat >= clip.startBeat
+    ) {
+        return anchor;
+    }
+    // Redo does not pass through the undo seam's legacy-anchor normalization:
+    // keep an old leftward replay on the pre-change anchorless law instead of
+    // the fresh left-reveal mint (#8996).
+    return null;
 }
 
-function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
+function executeFreshTrim(
+    alpha: TrimClipStartAction,
+    context: HandlerValidationContext | undefined
+): HandlerExecutionResult {
     let capturesMidi =
         Object.hasOwn(alpha.payload, 'audioOffsetBeats') ||
         Object.hasOwn(alpha.payload, 'midiOffsetBeats') ||
@@ -137,7 +169,7 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
             trimClipStart(
                 alpha.payload.clipId,
                 alpha.payload.newStartBeat,
-                writtenAnchor(alpha.payload),
+                writtenAnchor(alpha, context),
                 alpha.payload.audioOffsetBeats,
                 alpha.payload.midiOffsetBeats
             )
@@ -149,7 +181,7 @@ function executeFreshTrim(alpha: TrimClipStartAction): HandlerExecutionResult {
     const didWrite = trimClipStart(
         alpha.payload.clipId,
         alpha.payload.newStartBeat,
-        writtenAnchor(alpha.payload),
+        writtenAnchor(alpha, context),
         alpha.payload.audioOffsetBeats,
         alpha.payload.midiOffsetBeats,
         coordinates
@@ -280,7 +312,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
             holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId, context))),
     validateSessionEntry: (entry) =>
         audioClipStartTrimState.isSessionEntry(entry) && rowReplay.validateSessionEntry(entry),
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         if (
             hasExpectation(alpha.payload) &&
             !holdsExpectedState(alpha.payload, readPlannedClip(alpha.payload.clipId))
@@ -297,7 +329,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
         if (audio) {
             return executeCapturedAudioTrim(alpha, audio);
         }
-        return executeFreshTrim(alpha);
+        return executeFreshTrim(alpha, context);
     },
     describe: (alpha, context?: HandlerValidationContext) => {
         const label = 'Trim clip start';
