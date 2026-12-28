@@ -446,6 +446,8 @@ const notesProjectionByActionType: {
     restoreClipLoopLength: noNotesProjection,
     createGrooveTemplate: noNotesProjection,
     renameGrooveTemplate: noNotesProjection,
+    editMixerSnapshot: noNotesProjection,
+    applyMixerSnapshot: noNotesProjection,
     restoreGrooveTemplateName: noNotesProjection,
     deleteGrooveTemplate: noNotesProjection,
     restoreDeletedGrooveTemplate: noNotesProjection,

@@ -40,6 +40,8 @@ import { handleSetDeviceParameter } from '../handlers/device/handleSetDevicePara
 import { handleSetDeviceState } from '../handlers/device/handleSetDeviceState';
 import { handleSetExternalPluginState } from '../handlers/device/handleSetExternalPluginState';
 import { handleSetSend } from '../handlers/device/handleSetSend';
+import { handleApplyMixerSnapshot } from '../handlers/mixerSnapshot/handleApplyMixerSnapshot';
+import { handleEditMixerSnapshot } from '../handlers/mixerSnapshot/handleEditMixerSnapshot';
 import { handleAddMarker } from '../handlers/marker/handleAddMarker';
 import { handleAddSection } from '../handlers/marker/handleAddSection';
 import { handleMoveMarker } from '../handlers/marker/handleMoveMarker';
@@ -181,6 +183,8 @@ export function getArrangementHandlers() {
         clearSolos: handleClearSolos,
         restoreSoloSafe: handleRestoreSoloSafe,
         restoreTrackSoloStates: handleRestoreTrackSoloStates,
+        editMixerSnapshot: handleEditMixerSnapshot,
+        applyMixerSnapshot: handleApplyMixerSnapshot,
         restoreTrackDisabled: handleRestoreTrackDisabled,
         restoreMidiOutput: handleRestoreMidiOutput,
         restoreTrackInput: handleRestoreTrackInput,

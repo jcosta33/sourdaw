@@ -328,6 +328,8 @@ export const macroReplayPayloadResetByActionType: {
     restoreClipLoopLength: keepRecordedPayload,
     createGrooveTemplate: keepRecordedPayload,
     renameGrooveTemplate: keepRecordedPayload,
+    editMixerSnapshot: keepRecordedPayload,
+    applyMixerSnapshot: keepRecordedPayload,
     restoreGrooveTemplateName: keepRecordedPayload,
     deleteGrooveTemplate: keepRecordedPayload,
     restoreDeletedGrooveTemplate: keepRecordedPayload,

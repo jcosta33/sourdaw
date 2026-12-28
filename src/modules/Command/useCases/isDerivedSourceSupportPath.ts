@@ -259,6 +259,8 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     restoreClipLoopLength: noSupportPath,
     createGrooveTemplate: noSupportPath,
     renameGrooveTemplate: noSupportPath,
+    editMixerSnapshot: noSupportPath,
+    applyMixerSnapshot: noSupportPath,
     restoreGrooveTemplateName: noSupportPath,
     deleteGrooveTemplate: noSupportPath,
     restoreDeletedGrooveTemplate: noSupportPath,

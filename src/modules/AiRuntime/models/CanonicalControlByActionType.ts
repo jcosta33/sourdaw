@@ -245,6 +245,8 @@ export const canonicalControlByActionType: { readonly [Type in AppActionType]: C
     restoreClipLoopLength: ownControl,
     createGrooveTemplate: ownControl,
     renameGrooveTemplate: ownControl,
+    editMixerSnapshot: ownControl,
+    applyMixerSnapshot: ownControl,
     restoreGrooveTemplateName: ownControl,
     deleteGrooveTemplate: ownControl,
     restoreDeletedGrooveTemplate: ownControl,
