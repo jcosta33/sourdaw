@@ -1,5 +1,4 @@
 import { type Track } from '#/modules/Arrangement/stores';
-import { modulationStore } from '#/modules/Automation/stores';
 
 import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
 import {
@@ -14,6 +13,7 @@ import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNati
 
 import { affectsTrack } from './affectsTrack';
 import { buildNativeSubgraphGraphCommands } from './buildNativeSubgraphGraphCommands';
+import { captureOfflineRenderSessionSource } from './captureOfflineRenderSessionSource';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
 import { type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
 import { type captureSubgraphRenderInput } from './captureSubgraphRenderInput';
@@ -36,6 +36,7 @@ import { type OfflineRenderGateModulator, selectOfflineRenderEngine } from './se
 import { type OfflineScheduleTally } from './types';
 
 type CapturedSubgraphInput = Awaited<ReturnType<typeof captureSubgraphRenderInput>>['captured'];
+type NativeScheduling = NonNullable<Parameters<typeof renderOfflineWithNativeEngine>[0]['captured']>['scheduling'];
 
 type RenderNativeSubgraphOfflineInput = Readonly<{
     targetTrackId: string;
@@ -80,7 +81,7 @@ type ExecuteNativeSubgraphInput = Readonly<{
     nativeTracks: readonly Track[];
     graphCommands: SubgraphGraphCommands;
     nativeDevices: Map<string, AudioGraphDevice>;
-    scheduling: ReturnType<typeof captureOfflineSchedulingInput>;
+    scheduling: NativeScheduling;
     contributors: SubgraphContributors;
     frameCount: number;
 }>;
@@ -104,12 +105,14 @@ function buildNativeSubgraphTracks(input: RenderNativeSubgraphOfflineInput): Tra
     });
 }
 
-function resolveSubgraphScheduling(
-    input: RenderNativeSubgraphOfflineInput
-): ReturnType<typeof captureOfflineSchedulingInput> {
-    let base: ReturnType<typeof captureOfflineSchedulingInput>;
+function resolveSubgraphScheduling(input: RenderNativeSubgraphOfflineInput): NativeScheduling {
+    let base: NativeScheduling;
     if (input.capturedInput === null) {
-        base = captureOfflineSchedulingInput(input.renderTracks, input.source?.project);
+        const session = input.source?.session ?? captureOfflineRenderSessionSource();
+        base = {
+            ...captureOfflineSchedulingInput(input.renderTracks, input.source?.project),
+            modulators: session.modulators,
+        };
     } else {
         base = input.capturedInput.scheduling;
     }
@@ -173,9 +176,11 @@ function isAutomatedMapping(mapping: unknown, automatedIds: ReadonlySet<string>)
     return typeof targetId === 'string' && automatedIds.has(targetId);
 }
 
-function selectSubgraphGateModulators(input: RenderNativeSubgraphOfflineInput): OfflineRenderGateModulator[] {
+function selectSubgraphGateModulators(
+    input: RenderNativeSubgraphOfflineInput,
+    modulators: NativeScheduling['modulators']
+): OfflineRenderGateModulator[] {
     const automatedIds = automatedSubgraphTrackIds(input);
-    const modulators = input.capturedInput?.scheduling.modulators ?? modulationStore.value?.modulators ?? [];
     const enabledModulators = modulators.filter((modulator) => modulator.enabled);
     const scopedModulators = enabledModulators.map((modulator) => ({
         name: modulator.name,
@@ -408,7 +413,7 @@ export async function renderNativeSubgraphOffline(
         scheduledTracks: nativeTracks,
         gainEnvelopes: scheduling.gainEnvelopes,
         sidechainRoutes: input.latency.routes,
-        modulators: selectSubgraphGateModulators(input),
+        modulators: selectSubgraphGateModulators(input, scheduling.modulators),
         adjustmentLayers: selectSubgraphGateLayers(input),
         projectTrackIds: input.projectTracks.map((track) => track.id),
         projectTracks: input.projectTracks,
