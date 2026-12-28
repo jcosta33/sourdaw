@@ -231,6 +231,10 @@ const LIVE_DISPATCH_FRAME = 96_128;
 describe('handleWebMidiNoteOn', () => {
     beforeEach(() => {
         onset_reader.read = null;
+        setGestureClockSource({
+            getAudioTimeSeconds: () => audio_clock.currentTime,
+            readNativeCursorBeats: () => null,
+        });
         resetLiveInputDispatchFrameFloor();
         activeNotes.clear();
         channelToNote.clear();
@@ -1241,19 +1245,16 @@ describe('handleWebMidiNoteOn', () => {
 
     it('reads onset at the compensated dispatch frame without changing recording placement', async () => {
         const previous = transportStore.value;
+        const previousClock = { ...playheadClockRef };
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
         playheadClockRef.beat = 4;
         playheadClockRef.audioTimeSeconds = 1.9;
         playheadClockRef.hold = null;
         playheadClockRef.pendingLoopSeam = null;
-        setGestureClockSource({
-            getAudioTimeSeconds: () => audio_clock.currentTime,
-            readNativeCursorBeats: () => null,
-        });
         const stored = getSynthParamsFromDevices([]);
         const read = vi.fn((beat: number) => ({ ...stored, filterCutoff: beat < 4.15 ? 1000 : 9000 }));
         onset_reader.read = read;
-        const schedule = vi.fn(() => null);
+        const schedule = vi.fn((..._args: Parameters<typeof scheduleNote>) => null);
         ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
         const fn = handleWebMidiNoteOn._factory(
             make_dependencies({
@@ -1294,6 +1295,7 @@ describe('handleWebMidiNoteOn', () => {
             expect(schedule.mock.calls[0]![6]).toBe(stored);
         } finally {
             transportStore.set(previous);
+            Object.assign(playheadClockRef, previousClock);
         }
     });
 
