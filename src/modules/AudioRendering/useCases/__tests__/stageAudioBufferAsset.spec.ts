@@ -33,7 +33,7 @@ describe('cached audio staging', () => {
         try {
             const buffer = { length: 134217714, numberOfChannels: 1 } as AudioBuffer;
             const staged = await stageAudioBufferAsset(buffer, 'large');
-            expect(staged?.warning).toContain('cannot be transferred');
+            expect(staged?.warning).toContain('portable project export');
             expect(staged?.getRefusal()).toBeNull();
             collaborationStore.set({ ...collaborationStore.value!, isEnabled: true });
             configureCollaborationAssetOwner({ captureOwnerId: () => 'replacement-staging-test' });

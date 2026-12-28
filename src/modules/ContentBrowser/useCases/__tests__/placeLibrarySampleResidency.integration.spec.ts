@@ -194,7 +194,7 @@ function expectOriginalPcm(original: AudioBuffer, bufferId = BUFFER_ID): void {
     }
 }
 
-function expectStagedOriginal(bytes: ArrayBuffer, original: AudioBuffer): void {
+function expectStagedOriginal(bytes: ArrayBuffer, expected: readonly (readonly number[])[]): void {
     const view = new DataView(bytes);
     const text = (offset: number, length: number) => new TextDecoder().decode(new Uint8Array(bytes, offset, length));
     expect(text(0, 4)).toBe('RIFF');
@@ -212,7 +212,7 @@ function expectStagedOriginal(bytes: ArrayBuffer, original: AudioBuffer): void {
     for (let frame = 0; frame < 7; frame += 1) {
         for (let channel = 0; channel < 2; channel += 1) {
             const encoded = view.getFloat32(58 + (frame * 2 + channel) * 4, true);
-            expect(encoded).toBe(original.getChannelData(channel)[frame]);
+            expect(encoded).toBe(expected[channel]![frame]);
         }
     }
 }
@@ -380,6 +380,9 @@ describe('imported sample placement after real cache eviction', () => {
         'places the exact %s original as one real Undo/Redo unit',
         async (source) => {
             const original = originalPcm();
+            original.copyToChannel(new Float32Array([2, -1.5, 2 ** -24]), 0);
+            original.copyToChannel(new Float32Array([-1.5, 2, -(2 ** -24)]), 1);
+            const expected = Array.from({ length: 2 }, (_, channel) => Array.from(original.getChannelData(channel)));
             const transfer = getAssetTransfer();
             if (!transfer) {
                 throw new Error('Expected actual asset transfer');
@@ -421,7 +424,7 @@ describe('imported sample placement after real cache eviction', () => {
                 throw new Error('Expected actual encoded staging bytes');
             }
             const stagedBytes = await stagedBlob.arrayBuffer();
-            expectStagedOriginal(stagedBytes, original);
+            expectStagedOriginal(stagedBytes, expected);
             const expectedHash = `sha256:${createHash('sha256').update(new Uint8Array(stagedBytes)).digest('hex')}`;
             expect(placed[0]).toMatchObject({
                 trackId: 'target',

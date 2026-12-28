@@ -19,7 +19,7 @@ export type StagedAudioBufferAsset = {
 };
 
 const SOLO_WARNING =
-    'This clip will be saved exactly, but its audio exceeds the 512 MiB limit and cannot be transferred to collaborators later.';
+    'The original can be kept in this project, but exceeds the current 512 MiB limit for collaboration and portable project export.';
 
 /**
  * Encode an `AudioBuffer` to WAV bytes and stage them with the collaboration
