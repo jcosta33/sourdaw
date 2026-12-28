@@ -806,7 +806,7 @@ describe('useTimelineInteractions', () => {
             ]);
         });
 
-        it('clears the previewed loopOriginBeat when dragging an unanchored looped MIDI clip right then back left of its start', () => {
+        it('previews the loopOriginBeat a right drag and a leftward reveal mint for an unanchored looped MIDI clip', () => {
             const clip = {
                 id: 'clip-back-left',
                 trackId: 'track-1',
@@ -821,8 +821,7 @@ describe('useTimelineInteractions', () => {
             const [rightPos, leftPos] = dragLeftEdge(clip, [], [9, 2]);
 
             expect(rightPos?.loopOriginBeat).toBe(4);
-            expect(leftPos).toBeDefined();
-            expect(Object.hasOwn(leftPos!, 'loopOriginBeat')).toBe(false);
+            expect(leftPos).toMatchObject({ startBeat: 2, loopOriginBeat: 4 });
         });
 
         it('preserves an already-anchored looped MIDI clip loopOriginBeat during trim-start drag', () => {
@@ -2004,8 +2003,8 @@ describe('useTimelineInteractions', () => {
         mocks.getTrackAtY.mockReturnValue({ index: 0 });
         mocks.buildTimelineRenderModel.mockReturnValue({
             tracks: [
-                { id: 't1', height: 100, clips: [{ id: 'c1', startBeat: 8, endBeat: 16 }] },
-                { id: 't2', height: 100, clips: [] },
+                { id: 't1', kind: 'midi', height: 100, clips: [{ id: 'c1', startBeat: 8, endBeat: 16 }] },
+                { id: 't2', kind: 'midi', height: 100, clips: [] },
             ],
             tempo: 120,
         });
