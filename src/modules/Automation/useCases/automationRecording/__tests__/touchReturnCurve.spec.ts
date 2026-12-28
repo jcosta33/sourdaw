@@ -490,6 +490,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             }),
         });
         const peerTarget = getAutomationValueAtBeat(LANE_ID, 9);
+        expect(peerTarget).not.toBeNull();
 
         releaseTouchAutomation(TRACK_ID, 'gain');
 
@@ -695,6 +696,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
             }),
         });
         const peerTarget = getAutomationValueAtBeat(LANE_ID, 9);
+        expect(peerTarget).not.toBeNull();
 
         releaseTouchAutomation(TRACK_ID, 'gain');
 
