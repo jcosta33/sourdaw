@@ -2707,8 +2707,9 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'satEnabled',
                 'truePeak',
             ],
-            // The radiation card's Lid binding is followed through the panel actions.
-            // The other mix controls use separate setters and the mic is a selector.
+            // Lid range attribution is static; the rendered panel test checks its action path.
+            // The shipped masterGain knob has max={2}, the #1474 shape, but its
+            // parameter id lives in the setter name and remains uncovered.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
         });
     });
