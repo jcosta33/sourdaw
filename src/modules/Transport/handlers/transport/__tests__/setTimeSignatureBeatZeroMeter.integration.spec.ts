@@ -414,7 +414,7 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
         expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
     });
 
-    it('records a grouped toggleLoop inverse against the aligned beat-0 meter and replays it', async () => {
+    it('rejects a grouped toggleLoop as a singleton action without writing the meter or loop', async () => {
         seedProject(4, 4, NEBULA_DRIFT_CHANGES);
 
         const result = await executeAppActionBatch(
@@ -422,21 +422,15 @@ describe('setTimeSignature updates a beat-0 meter event to the new project start
             { groupId: 'grouped-meter-toggle-loop' }
         );
 
-        expect(result.status).toBe('committed');
-        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
-        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
-        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
-
-        await undo();
-
+        expect(result.status).toBe('rejected');
+        if (result.status !== 'rejected') {
+            throw new Error('Expected the grouped toggleLoop to be rejected as a singleton action');
+        }
+        expect(result.reason).toContain('Action must execute as a singleton batch: toggleLoop');
         expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 0, isLooping: false });
         expect(baseMeter()).toEqual({ numerator: 4, denominator: 4 });
         expect(liveChanges()).toEqual(NEBULA_DRIFT_CHANGES);
-
-        await redo();
-
-        expect(loopTriple()).toEqual({ loopStart: 0, loopEnd: 3, isLooping: true });
-        expect(baseMeter()).toEqual({ numerator: 3, denominator: 4 });
-        expect(liveChanges()).toEqual(ALIGNED_NEBULA_DRIFT_CHANGES);
+        expect(readPersistedChanges()).toEqual(NEBULA_DRIFT_CHANGES);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
     });
 });
