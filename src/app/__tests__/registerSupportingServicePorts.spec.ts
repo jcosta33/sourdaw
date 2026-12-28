@@ -44,6 +44,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -65,6 +66,7 @@ async function loadFreshModules() {
         import('#/modules/MIDI/stores'),
         import('#/modules/Onboarding/useCases'),
         import('#/modules/Project/useCases'),
+        import('#/modules/Project/ports'),
         import('#/modules/SampleLibrary/useCases'),
         import('#/modules/SampleLibrary/stores'),
         import('../registerSupportingServicePorts'),
@@ -90,6 +92,7 @@ async function loadFreshModules() {
         midiStores,
         onboarding,
         project,
+        projectPorts,
         sampleLibrary,
         sampleLibraryStores,
         app,
@@ -127,6 +130,10 @@ describe('registerSupportingServicePorts before registration', () => {
             ['captureCaller', () => modules.transportPorts.loopStationCapturePort.read('captureCaller')],
         ];
 
+        expect(() => modules.projectPorts.yeastScalarReadPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+
         for (const [caller, read] of reads) {
             expect(read).toThrow(
                 new RegExp(
@@ -140,6 +147,10 @@ describe('registerSupportingServicePorts before registration', () => {
 describe('registerSupportingServicePorts after registration', () => {
     beforeEach(() => {
         modules.app.registerSupportingServicePorts();
+    });
+
+    it('registers the Yeast scalar reader', () => {
+        expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
     });
 
     it('registers Arrangement operations and the active root witness for Knead', () => {

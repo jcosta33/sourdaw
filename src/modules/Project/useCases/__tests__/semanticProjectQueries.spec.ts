@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
@@ -41,6 +42,8 @@ import {
     projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
     defaultTransportState,
     tempoMapStore,
@@ -48,6 +51,7 @@ import {
     transportStore,
 } from '#/modules/Transport/stores';
 
+import { yeastScalarReadPort } from '../../ports/yeastScalarReadPort';
 import { createDefaultProductionBrief } from '../../models/ProductionBrief';
 import { CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
@@ -58,6 +62,14 @@ import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInpu
 import { resolveMusicalContentReadScope } from '../resolveMusicalContentReadScope';
 import { semanticProjectIndex } from '../semanticProjectIndex';
 import { querySemanticProject } from '../semanticProjectQueries';
+
+vi.mock('#/modules/Yeast/engine/yeastRuntime', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Yeast/engine/yeastRuntime')>()),
+    setYeastRuntimeProjection: vi.fn(),
+    applyYeastRuntimeProjection: vi.fn(() => Promise.resolve()),
+    getYeastRuntimeStatus: () => 'ready',
+    getYeastRuntimeError: () => undefined,
+}));
 
 const SEMANTIC_PROJECT_ID = '405e744b-dead-843a-9395-86fdcd66368c';
 const SECOND_PROJECT_ID = '405e744b-dead-843a-9395-86fdcd66368d';
@@ -273,6 +285,115 @@ describe('semantic project queries', () => {
         await indexedDb?.dispose();
         indexedDb = null;
         vi.unstubAllGlobals();
+    });
+
+    it('reads and pages the exact saved Yeast rack without following selection', async () => {
+        registerSupportingServicePorts();
+        registerCrdtStorageRuntime();
+        registerHandlerMap(getYeastHandlers());
+        const tracks = ['a', 'b'].map((id) => {
+            const track = createTrack({ id: `track-${id}`, name: id, kind: 'midi', withoutDefaultDevice: true });
+            track.devices = [
+                { id: `device-${id}`, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+            ];
+            return track;
+        });
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks, selectedTrackId: 'track-a' });
+        yeastStore.hydrate();
+        setActiveYeastDevice('device-a');
+        for (const deviceId of ['device-a', 'device-b']) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId, processorId: 'duplicate', type: 'chord', name: 'Chord' },
+            });
+        }
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { deviceId: 'device-b', processorId: 'second', type: 'filter', name: 'X'.repeat(2100) },
+        });
+        const input = {
+            type: 'object',
+            filters: { kind: 'yeast-processor', parentId: 'device-b' },
+            page: { limit: 1 },
+        };
+        const parsed = parseSemanticProjectQueryInput(input);
+        expect(parsed.status).toBe('valid');
+        if (parsed.status !== 'valid') throw new Error('Expected valid scoped query');
+        const first = querySemanticProject(parsed.input);
+        expect(first.items).toHaveLength(1);
+        expect(first.items[0]).toMatchObject({
+            parentId: 'device-b',
+            trackId: 'track-b',
+            processorId: 'duplicate',
+            processorType: 'chord',
+            rackIndex: 0,
+        });
+        expect(first.nextCursor).toBeTruthy();
+        const second = querySemanticProject({ ...parsed.input, page: { limit: 1, cursor: first.nextCursor! } });
+        expect(second.items[0]).toMatchObject({ processorId: 'second', rackIndex: 1, name: 'X'.repeat(2048) });
+        expect(second.warnings).toContain('item.name text was truncated.');
+        const active = querySemanticProject({
+            type: 'object',
+            filters: { kind: 'yeast-processor', parentId: 'device-a' },
+        });
+        expect(active.items[0]).toMatchObject({ processorId: 'duplicate', trackId: 'track-a' });
+        expect(active.items[0]?.id).not.toBe(first.items[0]?.id);
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'duplicate', paramId: 'strum_ms', value: 42 },
+        });
+        const fresh = querySemanticProject(parsed.input);
+        expect(fresh.items[0]?.parameters).toEqual(
+            expect.arrayContaining([expect.objectContaining({ id: 'strum_ms', value: 42, valuePresent: true })])
+        );
+        expect(
+            querySemanticProject({ type: 'object', filters: { kind: 'yeast-processor', parentId: 'device-a' } }).items
+        ).toEqual(active.items);
+        expect(trackStore.value?.selectedTrackId).toBe('track-a');
+        expect(() => querySemanticProject({ ...parsed.input, page: { limit: 1, cursor: first.nextCursor! } })).toThrow(
+            'Invalid or stale semantic query cursor'
+        );
+        setActiveYeastDevice(null);
+    });
+
+    it('refuses mismatched and overlong Yeast identities without emitting aliases', () => {
+        const track = createTrack({ id: 'track-port', name: 'Port', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [{ id: 'device-port', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }];
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track] });
+        const processor = (id: string) => ({ id, type: 'chord', name: 'Chord', bypassed: false, parameters: [] });
+        yeastScalarReadPort.configure(() => null);
+        const unavailableQuery = {
+            type: 'object' as const,
+            filters: { kind: 'yeast-processor', parentId: 'device-port' },
+        };
+        expect(querySemanticProject(unavailableQuery).items).toEqual([]);
+        yeastScalarReadPort.configure(() => ({ deviceId: 'other-device', processors: [processor('wrong')] }));
+        const query = { type: 'object' as const, filters: { kind: 'yeast-processor', parentId: 'device-port' } };
+        expect(querySemanticProject(query).items).toEqual([]);
+        const nonYeastTrack = {
+            ...track,
+            devices: [{ id: 'ordinary', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} }],
+        };
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [nonYeastTrack] });
+        yeastScalarReadPort.configure(() => {
+            throw new Error('A non-Yeast device must not read the Yeast port');
+        });
+        expect(
+            querySemanticProject({ type: 'object', filters: { kind: 'yeast-processor', parentId: 'ordinary' } }).items
+        ).toEqual([]);
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track] });
+        yeastScalarReadPort.configure(() => ({
+            deviceId: 'device-port',
+            processors: [processor('x'.repeat(300) + 'a'), processor('x'.repeat(300) + 'b'), processor('safe')],
+        }));
+        const result = querySemanticProject(query);
+        expect(result.items.map((item) => item.processorId)).toEqual(['safe']);
+        expect(result.warnings).toContain(
+            'Some Yeast processor identities exceed semantic query limits and are unavailable.'
+        );
+        expect(
+            querySemanticProject({ type: 'object', filters: { kind: 'yeast-processor', parentId: 'missing' } }).items
+        ).toEqual([]);
     });
 
     it('retires note selection across a real root replacement and restoration', () => {
