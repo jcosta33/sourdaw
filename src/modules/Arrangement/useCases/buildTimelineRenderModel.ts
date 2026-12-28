@@ -14,7 +14,6 @@ import {
 import { getTimeSignatureAtBeat } from '#/modules/Transport/useCases';
 import { shiftLoopOrigin } from '#/utils/clipLoopOrigin';
 
-import { type TakeLane } from '../models/TakeLane';
 import {
     type TimelineRenderModel,
     type TrackRenderModel,
@@ -22,7 +21,6 @@ import {
     type AudioWaveformProgrammePart,
 } from '../models/TimelineRenderModel';
 import { getTimelineTrackHeight, getVariationLaneCount } from '../models/TimelineTrackExtent';
-import { type Clip } from '../models/Track';
 import { getAlternativeClips } from '../models/TrackAlternativeClips';
 import { activeRecordingRef } from '../stores/activeRecordingRef';
 import { clipDragPreviewRef } from '../stores/clipDragPreviewRef';
@@ -39,8 +37,8 @@ import { audioProgrammePart } from './audioProgrammePart';
 import { captureWaveformTimeline } from './captureWaveformTimeline';
 import { relocateAudioSourceTimeFields } from './clip/relocateAudioSourceTimeFields';
 import { prepareAudioClipSlip } from './clipEditing/prepareAudioClipSlip';
+import { hasAudibleCompProgramme } from './comping/hasAudibleCompProgramme';
 import { resolveCompingProgramme } from './comping/resolveCompingProgramme';
-import { resolveEffectiveCompRegions } from './comping/resolveEffectiveCompRegions';
 import { projectInlineAutomationLanes } from './projectInlineAutomationLanes';
 import { projectMidiNotes } from './projectMidiNotes';
 import { readInlineAutomationSnapshot } from './readInlineAutomationSnapshot';
@@ -49,17 +47,6 @@ import { readShowHiddenTracks } from './timelineEditing/readShowHiddenTracks';
 
 function defaultViewportWidth(): number {
     return typeof window !== 'undefined' ? window.innerWidth : 1920;
-}
-
-function hasAudibleCompProgramme(compLane: TakeLane | undefined, clips: readonly Clip[]): boolean {
-    if (!compLane) {
-        return false;
-    }
-    return (
-        compLane.activeCompRegions.length > 0 ||
-        (compLane.baseGapAudioSources?.length ?? 0) > 0 ||
-        resolveEffectiveCompRegions(compLane, clips).length > 0
-    );
 }
 
 // §143.1 — During recording, buildTimelineRenderModel is called on every
