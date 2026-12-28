@@ -355,6 +355,72 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(projected).toEqual(fermenter.mapFermenterPatchToDspPatch({ patch: values }));
     });
 
+    it("admits Fermenter's complete panel defaults for the engine", () => {
+        const { audioEngine, fermenter } = modules;
+        const parameterValues = {};
+
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
+            type: 'fermenter',
+            parameterValues,
+        });
+
+        expect(admitted).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
+        expect(admitted).toMatchObject({
+            eqLowFreq: 100,
+            eqHighFreq: 8000,
+            delayTime: 375,
+            delayFeedback: 0.35,
+            chorusRate: 1.2,
+            chorusDepth: 0.4,
+            phaserRate: 0.5,
+            compThreshold: -20,
+            unisonDetune: 15,
+            unisonSpread: 0.7,
+            ksBrightness: 0.7,
+            fmRatio1: 1,
+            fmRatio2: 2,
+            fmRatio3: 3,
+            fmRatio4: 4,
+            fmLevel1: 1,
+            fmLevel2: 0.8,
+            fmLevel3: 0.5,
+            fmLevel4: 0.3,
+        });
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'Fermenter',
+                parameterValues: { eqLowFreq: 240, filterCutoff: 700 },
+            })
+        ).toMatchObject({ eqLowFreq: 240, filterCutoff: 700, eqHighFreq: 8000 });
+    });
+
+    it('keeps the parameterValues identity for a device type with no admission', () => {
+        const { audioEngine } = modules;
+        const parameterValues = { cutoff: 2400 };
+
+        expect(audioEngine.engineParameterAdmissionRegistry.resolve({ type: 'grand-boule', parameterValues })).toBe(
+            parameterValues
+        );
+    });
+
+    it('refuses a configure call that names the same device type in two letter cases', () => {
+        const { audioEngine, fermenter } = modules;
+        const admission = fermenter.readFermenterEngineParameterValues;
+
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: admission,
+                Fermenter: admission,
+            })
+        ).toThrow(/'Fermenter' and 'fermenter'.*same device type 'fermenter'/);
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'fermenter',
+                parameterValues: {},
+            })
+        ).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
+    });
+
     it("answers Fermenter's automation writer with Fermenter's runtime write and engine names", () => {
         const { transport, fermenter } = modules;
         const writer = transport.deviceRuntimeParameterWriters.read('spec', 'fermenter');
@@ -718,6 +784,11 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
             modules.bacteria.resolveNativeBacteriaModAssignments
         );
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: () => ({}),
+            })
+        ).toThrow(/admission for 'fermenter' differs/);
     });
 
     it('refuses a MIDI, panic, swing, attachment or model registration that differs from the registered one', () => {

@@ -16,6 +16,10 @@ same route.
 
 [Commands and flags](references/commands.md) includes maintenance, recovery and closure.
 
+[Claim-versus-state advisory](references/claim-state-advisory.md) checks an operator-facing
+message's claims across an enumerated state table before dispatch; its readings are advice, never
+a gate.
+
 ### Protected primary package route
 
 Run these commands from the protected primary checkout:

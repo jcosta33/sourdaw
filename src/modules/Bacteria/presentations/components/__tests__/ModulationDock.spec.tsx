@@ -126,6 +126,49 @@ describe('ModulationDock — assignment display', () => {
         const row = screen.getByText('filterCutoff').parentElement!;
         expect(within(row).getByText('-25%')).toBeTruthy();
     });
+
+    it('shows a stored assignment target with the name the add flow offers', () => {
+        const patch: BacteriaPatch = {
+            ...DEFAULT_PATCH,
+            bandCount: 3,
+            modAssignments: [{ sourceId: 'lfo2', targetParam: 'band1_filterCutoff', amount: 0.5, bipolar: true }],
+        };
+        render(
+            <ModulationDock
+                patch={patch}
+                modValues={Array.from({ length: 9 }, () => 0)}
+                onAssignmentAdd={vi.fn()}
+                onAssignmentRemove={vi.fn()}
+            />
+        );
+
+        const row = screen.getByRole('button', { name: '×' }).parentElement!;
+        expect(within(row).getByText('Band 2 Cutoff')).toBeTruthy();
+        expect(within(row).queryByText('band1_filterCutoff')).toBeNull();
+        expect(within(row).getByText('LFO 2')).toBeTruthy();
+        expect(within(row).getByText('+50%')).toBeTruthy();
+        expect(screen.getByRole('option', { name: 'Band 2 Cutoff' })).toBeTruthy();
+    });
+
+    it('keeps a stored assignment readable after its band becomes inactive', () => {
+        const patch: BacteriaPatch = {
+            ...DEFAULT_PATCH,
+            bandCount: 2,
+            modAssignments: [{ sourceId: 'lfo1', targetParam: 'band2_filterCutoff', amount: -0.25, bipolar: true }],
+        };
+        render(
+            <ModulationDock
+                patch={patch}
+                modValues={Array.from({ length: 9 }, () => 0)}
+                onAssignmentAdd={vi.fn()}
+                onAssignmentRemove={vi.fn()}
+            />
+        );
+
+        const row = screen.getByRole('button', { name: '×' }).parentElement!;
+        expect(within(row).getByText('Band 3 Cutoff')).toBeTruthy();
+        expect(within(row).queryByText('band2_filterCutoff')).toBeNull();
+    });
 });
 
 describe('ModulationDock — add flow', () => {

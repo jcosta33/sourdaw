@@ -3,11 +3,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 
 import { fromCrumbsDeviceState, type CrumbsDevicePlayback } from '../models/CrumbsDeviceState';
 import { crumbsStore, setActiveSample } from '../stores/crumbsStore';
-import {
-    beginCrumbsPairedReconcile,
-    endCrumbsPairedReconcile,
-    hasUnsettledCrumbsPairedReconcile,
-} from '../stores/sampleLoadGate';
+import { beginCrumbsPairedReconcile } from '../stores/sampleLoadGate';
 
 import { replayCrumbsDeviceStateCommit } from './crumbsDeviceStateMirror';
 import { loadSampleFromPath } from './loadSample';
@@ -155,9 +151,7 @@ export function reconcileCrumbsDeviceStateFromProject(deviceId: string): void {
     // it with a single store write, replays the persistence comparison against
     // the settled store, and commits (#4764).
     const prePairSample = state.activeSample;
-    if (sampleChanged) {
-        beginCrumbsPairedReconcile(deviceId);
-    }
+    const releasePair = sampleChanged ? beginCrumbsPairedReconcile(deviceId) : null;
     if (modeChanged) {
         void switchCrumbsMode(deviceId, playback.mode);
     }
@@ -167,8 +161,7 @@ export function reconcileCrumbsDeviceStateFromProject(deviceId: string): void {
                 logger.warn(`[Crumbs] could not reconcile sample "${filePath}" for ${deviceId}: ${String(error)}`);
             })
             .finally(() => {
-                endCrumbsPairedReconcile(deviceId);
-                if (hasUnsettledCrumbsPairedReconcile(deviceId)) {
+                if (!releasePair?.()) {
                     // A younger paired reconcile still holds the mirror; its
                     // own release replays for the device.
                     return;

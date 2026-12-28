@@ -12,6 +12,7 @@ import {
 } from '../../../models/LoopAudioScheduleState';
 import { type SourceWithFade } from '../../../models/SourceWithFade';
 import { type TransportState } from '../../../models/TransportState';
+import { scheduledAudioPartKeys } from '../../scheduling/scheduledAudioPartKeys';
 
 import { type createLoopAudioPasses } from './createLoopAudioPasses';
 
@@ -142,7 +143,7 @@ function reconcileCurrent(
         passRuntime.retireSource(source);
         pass.sources.splice(index, 1);
         if (source.scheduledAudioKey) {
-            pass.audio.delete(source.scheduledAudioKey);
+            scheduledAudioPartKeys.forgetScheduledAudioKey(pass.audio, source.scheduledAudioKey);
         }
         if (source.scheduledFrozenKey) {
             pass.frozen.delete(source.scheduledFrozenKey);
@@ -201,7 +202,7 @@ function reconcileInputs(state: LoopAudioScheduleState, runtime: Runtime, passRu
                 passRuntime.retireSource(source);
                 pass.sources.splice(sourceIndex, 1);
                 if (source.scheduledAudioKey) {
-                    pass.audio.delete(source.scheduledAudioKey);
+                    scheduledAudioPartKeys.forgetScheduledAudioKey(pass.audio, source.scheduledAudioKey);
                 }
                 if (source.scheduledFrozenKey) {
                     pass.frozen.delete(source.scheduledFrozenKey);

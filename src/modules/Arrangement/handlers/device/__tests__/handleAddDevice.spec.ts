@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import { engineParameterAdmissionRegistry } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 
@@ -59,6 +60,21 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
     application: 'discharged',
     reason: 'Live runtime already matches the authoritative final device chain for track t1',
 };
+
+function testFermenterAdmission(
+    device: Parameters<typeof engineParameterAdmissionRegistry.resolve>[0]
+): Readonly<Record<string, number>> {
+    return {
+        eqLowFreq: 100,
+        eqHighFreq: 8000,
+        delayTime: 375,
+        macro0: 0.5,
+        ampRelease: device.deviceState === undefined ? 0.3 : 5,
+        ...device.parameterValues,
+    };
+}
+
+engineParameterAdmissionRegistry.configure({ fermenter: testFermenterAdmission });
 
 describe('handleAddDevice', () => {
     beforeEach(() => {
@@ -259,6 +275,97 @@ describe('handleAddDevice', () => {
         );
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
         expect(handleAddDevice.requiresAbortCompensation).toBe(false);
+    });
+
+    it('replays the current project device after a later parameter write in the same batch', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: {},
+        };
+        const currentDevice = {
+            ...committedDevice,
+            parameterValues: { ampRelease: 1.2 },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [currentDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(1.2);
+        expect(replayed.get('eqLowFreq')).toBe(100);
+    });
+
+    it('replays a deferred sparse Fermenter from the panel defaults', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: {},
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [committedDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('eqLowFreq')).toBe(100);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
+        expect(replayed.get('macro0')).toBe(0.5);
+    });
+
+    it('replays a Fermenter snapshot and stored override from the whole device', async () => {
+        const committedDevice = {
+            id: 'device-1',
+            type: 'fermenter',
+            parameterValues: { eqLowFreq: 240 },
+            deviceState: { version: 1, data: { patch: { version: 1 } } },
+        };
+        mocks.getTrackStoreState
+            .mockReturnValueOnce({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] })
+            .mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [committedDevice] }] });
+        mocks.writeDeviceToProject.mockReturnValue(committedDevice);
+
+        const result = handleAddDevice.execute({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'fermenter', deviceId: 'device-1' },
+        });
+        if (!result || result instanceof Promise || result.status !== 'written' || !result.afterCommit) {
+            throw new Error('Expected a deferred runtime effect');
+        }
+        await result.afterCommit();
+
+        const replayed = new Map<string, number>();
+        for (const call of mocks.updateDeviceParam.mock.calls) {
+            replayed.set(call[2], call[3]);
+        }
+        expect(replayed.get('ampRelease')).toBe(5);
+        expect(replayed.get('eqLowFreq')).toBe(240);
+        expect(replayed.get('eqHighFreq')).toBe(8000);
     });
 
     it('commits a normal folder device without a live-strip runtime delta', async () => {
@@ -592,7 +699,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
     });
 
@@ -617,7 +724,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
@@ -652,7 +759,7 @@ describe('handleAddDevice', () => {
         ).resolves.toBeUndefined();
 
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).not.toHaveBeenCalled();
     });
 
@@ -678,7 +785,268 @@ describe('handleAddDevice', () => {
 
         expect(undoStore.value?.past).toHaveLength(1);
         expect(mocks.applyDeviceChainRuntimeDelta).toHaveBeenCalledOnce();
-        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(3);
+        expect(mocks.getTrackStoreState).toHaveBeenCalledTimes(4);
         expect(mocks.updateDeviceParam).toHaveBeenCalledWith('t1', 'device-1', 'threshold', -12);
+    });
+
+    it('guards redoAction with track chain and freeze state so diverged redo conflicts', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        } as const;
+
+        const desc = handleAddDevice.describe(action);
+
+        expect(desc.redoAction).toEqual({
+            type: 'addDevice',
+            payload: {
+                trackId: 't1',
+                deviceType: 'builtin-eq',
+                deviceId: 'd-new',
+                expectedDeviceIds: ['d-existing'],
+                expectedFrozen: false,
+            },
+        });
+        if (desc.redoAction?.type !== 'addDevice') {
+            throw new Error('Expected guarded addDevice redoAction');
+        }
+
+        // Collaborator freezes the track or alters the device chain before redo
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: true, devices: [{ id: 'd-existing' }] }],
+        });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-collab' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+        expect(handleAddDevice.execute(desc.redoAction)).toEqual({ status: 'conflict' });
+        expect(mocks.writeDeviceToProject).not.toHaveBeenCalled();
+    });
+
+    it('guards inverseAction with expectedFrozen and returns conflict when guarded writeDeviceToProject returns null', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+
+        const desc = handleAddDevice.describe({
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'removeDevice',
+            payload: {
+                deviceId: 'd-new',
+                expectedTrackId: 't1',
+                expectedDeviceIds: [],
+                expectedFrozen: false,
+            },
+        });
+
+        // Guarded addDevice (expectedDeviceIds / expectedFrozen / afterDeviceId) whose writer returns null
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'vca', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        mocks.writeDeviceToProject.mockReturnValue(null);
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    expectedDeviceIds: ['d-existing'],
+                    expectedFrozen: false,
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+
+        expect(
+            handleAddDevice.execute({
+                type: 'addDevice',
+                payload: {
+                    trackId: 't1',
+                    deviceType: 'builtin-eq',
+                    deviceId: 'd-new',
+                    afterDeviceId: 'd-existing',
+                },
+            })
+        ).toEqual({ status: 'conflict' });
+    });
+
+    it('rejects unguarded pre-PR addDevice session entries and accepts guarded ones', () => {
+        expect(handleAddDevice.validateSessionEntry).toBeDefined();
+
+        // Pre-PR unguarded persisted entry: no expectedDeviceIds / expectedFrozen / redoAction
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action: {
+                    type: 'addDevice',
+                    payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+                },
+                inverseAction: {
+                    type: 'removeDevice',
+                    payload: { deviceId: 'd-new' },
+                },
+            })
+        ).toBe(false);
+
+        // Guarded entry produced by describe() + execute()
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        };
+        const desc = handleAddDevice.describe(action);
+        mocks.writeDeviceToProject.mockReturnValue({
+            id: 'd-new',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-new' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction ?? null,
+                redoAction: desc.redoAction,
+            })
+        ).toBe(true);
+
+        // Mismatched expectedFrozen between inverse and redo
+        if (desc.redoAction?.type !== 'addDevice') {
+            throw new Error('Expected guarded addDevice redoAction');
+        }
+        expect(
+            handleAddDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction ?? null,
+                redoAction: {
+                    ...desc.redoAction,
+                    payload: { ...desc.redoAction.payload, expectedFrozen: true },
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('rejects tampered freeze guards and device chains in recorded addDevice session entries', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'builtin-eq', deviceId: 'd-new' },
+        };
+        const desc = handleAddDevice.describe(action);
+        const inverseAction = desc.inverseAction;
+        const redoAction = desc.redoAction;
+        if (inverseAction?.type !== 'removeDevice' || redoAction?.type !== 'addDevice') {
+            throw new Error('Expected a guarded addDevice record');
+        }
+        mocks.writeDeviceToProject.mockReturnValue({
+            id: 'd-new',
+            type: 'builtin-eq',
+            name: 'EQ',
+            bypassed: false,
+            parameterValues: {},
+        });
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    kind: 'audio',
+                    frozen: false,
+                    devices: [{ id: 'd-existing' }, { id: 'd-new' }],
+                },
+            ],
+        });
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+
+        const validEntry = {
+            action,
+            inverseAction,
+            redoAction,
+        };
+        expect(handleAddDevice.validateSessionEntry?.(validEntry)).toBe(true);
+
+        const withoutInverseFrozen = structuredClone(validEntry);
+        delete withoutInverseFrozen.inverseAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutInverseFrozen)).toBe(false);
+
+        const withoutRedoFrozen = structuredClone(validEntry);
+        delete withoutRedoFrozen.redoAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutRedoFrozen)).toBe(false);
+
+        const withoutBothFrozen = structuredClone(validEntry);
+        delete withoutBothFrozen.inverseAction.payload.expectedFrozen;
+        delete withoutBothFrozen.redoAction.payload.expectedFrozen;
+        expect(handleAddDevice.validateSessionEntry?.(withoutBothFrozen)).toBe(false);
+
+        const differentRedoChain = structuredClone(validEntry);
+        differentRedoChain.redoAction.payload.expectedDeviceIds = ['d-other'];
+        expect(handleAddDevice.validateSessionEntry?.(differentRedoChain)).toBe(false);
+
+        const differentInverseChain = structuredClone(validEntry);
+        differentInverseChain.inverseAction.payload.expectedDeviceIds = ['d-other', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(differentInverseChain)).toBe(false);
+
+        const inverseMissingAdded = structuredClone(validEntry);
+        inverseMissingAdded.inverseAction.payload.expectedDeviceIds = ['d-existing'];
+        expect(handleAddDevice.validateSessionEntry?.(inverseMissingAdded)).toBe(false);
+
+        const inverseDuplicatedAdded = structuredClone(validEntry);
+        inverseDuplicatedAdded.inverseAction.payload.expectedDeviceIds = ['d-existing', 'd-new', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(inverseDuplicatedAdded)).toBe(false);
+
+        const redoAlreadyHasAdded = structuredClone(validEntry);
+        redoAlreadyHasAdded.redoAction.payload.expectedDeviceIds = ['d-existing', 'd-new'];
+        expect(handleAddDevice.validateSessionEntry?.(redoAlreadyHasAdded)).toBe(false);
+
+        const forwardChainMismatch = structuredClone(validEntry);
+        forwardChainMismatch.action.payload.expectedDeviceIds = ['d-existing', 'd-extra'];
+        expect(handleAddDevice.validateSessionEntry?.(forwardChainMismatch)).toBe(false);
+
+        const forwardFrozenMismatch = structuredClone(validEntry);
+        forwardFrozenMismatch.action.payload.expectedFrozen = true;
+        expect(handleAddDevice.validateSessionEntry?.(forwardFrozenMismatch)).toBe(false);
+
+        const guardedForward = structuredClone(validEntry);
+        guardedForward.action.payload.expectedDeviceIds = ['d-existing'];
+        guardedForward.action.payload.expectedFrozen = false;
+        expect(handleAddDevice.validateSessionEntry?.(guardedForward)).toBe(true);
+
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', kind: 'audio', frozen: false, devices: [{ id: 'd-existing' }] }],
+        });
+        expect(handleAddDevice.execute(redoAction)).toMatchObject({ status: 'written' });
     });
 });

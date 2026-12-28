@@ -7,6 +7,7 @@ import { type StemImportRole } from '../models/StemImportRole';
 import {
     type ClipAutomationLaneSnapshot,
     type ClipSatelliteEntrySnapshot,
+    type ClipSatelliteGainEnvelopeSnapshot,
     type ClipStateSnapshot,
 } from './arrangementClipStateSnapshots';
 
@@ -21,6 +22,29 @@ export type ClipShiftSnapshot = {
     readonly clipId: string;
     readonly origStartBeat: number;
     readonly origEndBeat: number;
+};
+/** A clip's expected placement in a guarded replay. */
+export type ClipPlacementExpectation = {
+    readonly clipId: string;
+    readonly trackId: string;
+    readonly startBeat: number;
+    readonly endBeat: number;
+};
+export type ClipGainEnvelopeSetPayload = {
+    clipId: string;
+    envelope: ClipSatelliteGainEnvelopeSnapshot | null;
+    expectedEnvelope?: ClipSatelliteGainEnvelopeSnapshot | null;
+};
+export type ClipGainEnvelopePointAdditionPayload = {
+    clipId: string;
+    beatOffset: number;
+    gainDb: number;
+    pointId?: string;
+};
+export type ClipGainEnvelopePointRemovalPayload = {
+    clipId: string;
+    pointId: string;
+    expectedPoint?: { readonly id: string; readonly beatOffset: number; readonly gainDb: number };
 };
 export type ClipAutomationLaneActionSnapshot = {
     readonly id: string;

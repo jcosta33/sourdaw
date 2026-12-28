@@ -5,7 +5,7 @@ import { withoutInvokePrefix } from './withoutInvokePrefix';
 
 export async function openPluginGui(instanceId: string): Promise<PluginGuiInfo> {
     if (!isDesktopRuntime()) {
-        return { has_gui: false, is_open: false, width: 0, height: 0 };
+        return { has_gui: false, is_open: false, width: 0, height: 0, window_label: '' };
     }
     try {
         return (await desktopInvoke('open_plugin_gui', { instanceId })) as PluginGuiInfo;

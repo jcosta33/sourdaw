@@ -2,40 +2,36 @@ import { type ExecutableAppActionDescriptor } from './sharedDescriptorParts';
 
 const NO_MUTATION_IDENTITY = [] as const;
 const YEAST_PROCESSOR_IDENTITY = [
-    { arguments: [{ argument: 'processorId' }], resourceFamily: 'yeast-processor' },
+    { arguments: [{ argument: 'deviceId' }, { argument: 'processorId' }], resourceFamily: 'yeast-processor' },
 ] as const;
 
-/** Yeast MIDI effect rack edits; the rack's processors are addressed by their own ids, never by a track. */
+/** Yeast MIDI effect edits address an exact rack and processor. */
 export const yeastProcessorDescriptors = [
     {
         actionType: 'setYeastProcessorParam',
         risk: 'bounded-reversible',
         description: 'Set one parameter of one Yeast MIDI effect processor.',
-        // Withheld from provider offers and from provider-authored command lists until #8481 grounds it: the
-        // handler edits the active Yeast rack and the request names no device, so an agent call could write
-        // another track's Yeast. Kept executable for the panel, undo and stored commands.
-        discoverability: 'withheld',
         intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
                 paramId: { type: 'string', description: 'Parameter name on that processor' },
                 value: { type: 'number', description: 'New parameter value' },
             },
-            required: ['processorId', 'paramId', 'value'],
+            required: ['deviceId', 'processorId', 'paramId', 'value'],
         },
     },
     {
         actionType: 'setYeastArpPattern',
         risk: 'bounded-reversible',
         description: "Replace one Yeast arpeggiator's custom step pattern.",
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 processorId: { type: 'string', description: 'Existing Yeast arpeggiator processor ID' },
                 steps: {
                     type: 'array',
@@ -80,36 +76,33 @@ export const yeastProcessorDescriptors = [
                     description: 'Full step list, one object per step',
                 },
             },
-            required: ['processorId', 'steps'],
+            required: ['deviceId', 'processorId', 'steps'],
         },
     },
     {
         actionType: 'setYeastProcessorBypass',
         risk: 'bounded-reversible',
         description: 'Bypass or re-enable one Yeast MIDI effect processor.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
                 bypassed: { type: 'boolean', description: 'true=bypass, false=enable' },
             },
-            required: ['processorId', 'bypassed'],
+            required: ['deviceId', 'processorId', 'bypassed'],
         },
     },
     {
         actionType: 'addYeastProcessor',
         risk: 'broad-reversible',
         description: 'Add one Yeast MIDI effect processor to the rack.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
-                processorId: { type: 'string', description: 'New processor ID' },
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 type: {
                     type: 'string',
                     enum: [
@@ -133,45 +126,46 @@ export const yeastProcessorDescriptors = [
                 },
                 name: { type: 'string', description: 'Display name for the new processor' },
             },
-            required: ['processorId', 'type', 'name'],
+            required: ['deviceId', 'type', 'name'],
         },
     },
     {
         actionType: 'removeYeastProcessor',
         risk: 'destructive-reversible',
         description: 'Remove one Yeast MIDI effect processor from the rack.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
             },
-            required: ['processorId'],
+            required: ['deviceId', 'processorId'],
         },
     },
     {
         actionType: 'reorderYeastProcessor',
         risk: 'bounded-reversible',
         description: 'Move one Yeast MIDI effect processor to a new chain position.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
+                deviceId: { type: 'string', description: 'Existing Yeast device ID' },
                 processorId: { type: 'string', description: 'Existing Yeast processor ID' },
                 toIndex: { type: 'integer', description: 'Zero-based chain position to move it to' },
             },
-            required: ['processorId', 'toIndex'],
+            required: ['deviceId', 'processorId', 'toIndex'],
         },
     },
 ] as const satisfies readonly ExecutableAppActionDescriptor[];
 
 export const yeastProcessorMutationIdentityRulesByType = {
     setYeastProcessorParam: [
-        { arguments: [{ argument: 'processorId' }, { argument: 'paramId' }], resourceFamily: 'yeast-processor' },
+        {
+            arguments: [{ argument: 'deviceId' }, { argument: 'processorId' }, { argument: 'paramId' }],
+            resourceFamily: 'yeast-processor',
+        },
     ],
     setYeastArpPattern: YEAST_PROCESSOR_IDENTITY,
     setYeastProcessorBypass: YEAST_PROCESSOR_IDENTITY,
