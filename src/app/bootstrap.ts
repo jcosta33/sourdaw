@@ -138,7 +138,7 @@ import {
     repairRuntimeGraphFromProject,
     forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
@@ -311,6 +311,8 @@ function configureProjectTimeAndIdentity(): void {
 }
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
         teardownYeastRuntime();
@@ -332,6 +334,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
+        stopWindowVisibility();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();

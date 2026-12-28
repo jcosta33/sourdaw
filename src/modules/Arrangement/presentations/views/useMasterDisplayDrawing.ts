@@ -4,6 +4,7 @@ import { type RefObject, useEffect, useId, useRef } from 'react';
 
 import { useThemeRevision } from '#/components/useThemeRevision';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
+import { isWindowHidden } from '#/utils/DOM/windowVisibility';
 
 import { getMasterBars, getMasterBarsKeyLeft, type MasterKeyBox } from './masterBars';
 import { createMasterDisplayCanvas, type MasterDisplayCanvas } from './masterDisplayCanvas';
@@ -108,7 +109,7 @@ export function useMasterDisplayDrawing(drawing: MasterDisplayDrawing): void {
             frames.step(frameTime, {
                 isSelected: isSelectedRef.current,
                 prefersReducedMotion: reducedMotion.matches,
-                isHidden: document.hidden,
+                isHidden: isWindowHidden(),
             });
         });
 
