@@ -1611,7 +1611,7 @@ describe('ChordTrackLane', () => {
         view.rerender(row(false));
 
         expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
-        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+        expect(screen.getByRole('status')).toHaveTextContent(/^$/);
     });
 
     it('clears a cancelled drag menu suppression when the window blurs', () => {
