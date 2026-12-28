@@ -164,8 +164,8 @@ describe('device edits on an imported track before first Play', () => {
                 .getTrackStrip(track.id)
                 ?.deviceNodes.find((device) => device.deviceId === deviceId);
             expect(node).toBeDefined();
-            if (!node) {
-                throw new Error('Expected Bacteria node');
+            if (!node?.parameterIds) {
+                throw new Error('Expected Bacteria node with parameter IDs');
             }
             const beforeIds = Array.from(node.parameterIds);
             expect(beforeIds.includes('linearCrossoverRevision')).toBe(!legacy);
