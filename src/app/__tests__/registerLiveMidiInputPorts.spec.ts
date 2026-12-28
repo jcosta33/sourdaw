@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const audioContext = vi.hoisted(() => ({ currentTime: 0 }));
 const nativeCursor = vi.hoisted(() => ({ beats: null as number | null }));
 const admissionPortFills = vi.hoisted(() => [] as unknown[]);
+const synthOnsetPortFills = vi.hoisted(() => [] as unknown[]);
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -20,6 +21,9 @@ vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
 }));
 vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
+    setLiveSynthOnsetPort: (port: unknown) => {
+        synthOnsetPortFills.push(port);
+    },
     setRecordingMidiAdmissionPort: (port: unknown) => {
         admissionPortFills.push(port);
     },
@@ -27,13 +31,14 @@ vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
 
 async function loadFreshModules() {
     vi.resetModules();
-    const [registrar, arrangement, transportStores] = await Promise.all([
+    const [registrar, arrangement, transportStores, transport] = await Promise.all([
         import('../registerLiveMidiInputPorts'),
         import('#/modules/Arrangement/useCases'),
         import('#/modules/Transport/stores'),
+        import('#/modules/Transport/useCases'),
     ]);
     preparePlayingTransport(transportStores);
-    return { registrar, arrangement, transportStores };
+    return { registrar, arrangement, transportStores, transport };
 }
 
 // A parked transport answers from its own store and never reads the clock source.
@@ -57,6 +62,7 @@ describe('registerLiveMidiInputPorts', () => {
         audioContext.currentTime = 0;
         nativeCursor.beats = null;
         admissionPortFills.length = 0;
+        synthOnsetPortFills.length = 0;
         modules = await loadFreshModules();
     });
 
@@ -79,6 +85,12 @@ describe('registerLiveMidiInputPorts', () => {
         nativeCursor.beats = 12.25;
 
         expect(modules.transportStores.captureGestureClock().beat).toBe(12.25);
+    });
+
+    it('binds the Transport synth onset preparation', () => {
+        modules.registrar.registerLiveMidiInputPorts();
+
+        expect(synthOnsetPortFills).toEqual([modules.transport.prepareLiveSynthOnset]);
     });
 
     it('fills the recording admission port with the Arrangement admission functions', () => {

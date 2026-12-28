@@ -11,9 +11,9 @@ import {
     takeOwnsRecordingRoot,
 } from '#/modules/Arrangement/useCases';
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
-import { setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
+import { setLiveSynthOnsetPort, setRecordingMidiAdmissionPort } from '#/modules/MIDI/useCases';
 import { setGestureClockSource } from '#/modules/Transport/stores';
-import { readNativeEngineCursorBeats } from '#/modules/Transport/useCases';
+import { prepareLiveSynthOnset, readNativeEngineCursorBeats } from '#/modules/Transport/useCases';
 
 /**
  * Live MIDI input starts before bootstrap settles, so a note can arrive first.
@@ -40,6 +40,7 @@ export function registerLiveMidiInputPorts(): void {
         recordingMidiSourceBeatAt,
         isRecordingMidiInputExcluded,
     });
+    setLiveSynthOnsetPort(prepareLiveSynthOnset);
     setGestureClockSource({
         getAudioTimeSeconds: () => getAudioContext().currentTime,
         readNativeCursorBeats: () => readNativeEngineCursorBeats(),

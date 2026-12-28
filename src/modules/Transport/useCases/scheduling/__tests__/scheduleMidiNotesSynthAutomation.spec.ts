@@ -31,6 +31,7 @@ import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayhea
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
 import { createSynthVoiceReader, createWindowProjections, readSynthOnsetParams } from '../createSynthAutomationWindow';
+import { prepareLiveSynthOnset } from '../prepareLiveSynthOnset';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
@@ -374,6 +375,29 @@ afterEach(() => {
 });
 
 describe('synth automation at an admitted frame', () => {
+    it('prepares live onset values for the selected builtin receiver', () => {
+        modulationStore.set({ modulators: [] });
+        const device = trackStore.value!.tracks[0]!.devices[0]!;
+        const params = getSynthParamsFromDevices([device]);
+        const prepare = () => prepareLiveSynthOnset('track-1', 'synth-1', params);
+
+        expect(prepare()?.(1)?.filterCutoff).toBe(1000);
+        expect(params.filterCutoff).toBe(3000);
+        expect(prepareLiveSynthOnset('missing', 'synth-1', params)).toBeNull();
+        expect(prepareLiveSynthOnset('track-1', 'missing', params)).toBeNull();
+        setTrack(midiTrack({ devices: [synthDevice({ type: 'other' })] }));
+        expect(prepare()).toBeNull();
+        setTrack(midiTrack({ devices: [synthDevice({ bypassed: true })] }));
+        expect(prepare()).toBeNull();
+        setTrack(midiTrack());
+        setLanes();
+        expect(prepare()).toBeNull();
+        setLanes(lane({ enabled: false }));
+        expect(prepare()?.(1) ?? null).toBeNull();
+        setLanes(lane({ points: [] }));
+        expect(prepare()?.(1) ?? null).toBeNull();
+    });
+
     it('prepares ephemeral onset values only for eligible parameters', () => {
         const track = trackStore.value!.tracks[0]!;
         const device = track.devices[0]!;
@@ -462,6 +486,10 @@ describe('synth automation at an admitted frame', () => {
         try {
             const withoutLane = readCutoff([]);
             expect(withoutLane.value).toBeCloseTo(4998, 6);
+            expect(prepareLiveSynthOnset('track-1', 'synth-1', withoutLane.params)?.(1.5)?.filterCutoff).toBeCloseTo(
+                4998,
+                6
+            );
             const withLane = readCutoff([cutoffLane]);
             expect(withLane.value).toBeCloseTo(2998, 6);
             expect(withLane.read('filterCutoff', 4.5)).toBe(20000);
