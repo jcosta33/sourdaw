@@ -58,6 +58,9 @@ let setParamShouldThrow = false;
 let freeShouldThrow = false;
 
 class FermenterInstanceMock {
+    active_voices(): number {
+        return 0;
+    }
     constructor() {
         constructCalls++;
     }

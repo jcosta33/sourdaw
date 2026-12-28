@@ -136,7 +136,11 @@ class BacteriaProcessor extends AudioWorkletProcessor {
 
     constructor(...args: unknown[]) {
         super();
-        let wasmModule = resolveProcessorWasmModule(args[0]);
+        const options = args[0];
+        const processorOptions =
+            isRecord(options) && isRecord(options.processorOptions) ? options.processorOptions : null;
+        const correctedLinearCrossover = processorOptions?.correctedLinearCrossover === true;
+        let wasmModule = resolveProcessorWasmModule(options);
         this.port.onmessage = (event: MessageEvent<unknown>) => {
             const msg = event.data;
             try {
@@ -150,7 +154,7 @@ class BacteriaProcessor extends AudioWorkletProcessor {
                     if (!wasmModule) {
                         throw new TypeError('BacteriaProcessor requires a compiled WASM module');
                     }
-                    this._initWasm(wasmModule);
+                    this._initWasm(wasmModule, correctedLinearCrossover);
                     wasmModule = null;
                 } else if (msg.type === 'reset' && this._instance !== null && !this._faulted) {
                     this._instance.reset();
@@ -355,10 +359,14 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         }
     }
 
-    _initWasm(wasmModule: WebAssembly.Module): void {
+    _initWasm(wasmModule: WebAssembly.Module, correctedLinearCrossover: boolean): void {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
-        this._instance = new BacteriaInstance(sampleRate);
+        if (correctedLinearCrossover) {
+            this._instance = BacteriaInstance.with_corrected_linear_crossover(sampleRate);
+        } else {
+            this._instance = new BacteriaInstance(sampleRate);
+        }
         this._ready = true;
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency_samples() });
     }
@@ -398,13 +406,13 @@ class BacteriaProcessor extends AudioWorkletProcessor {
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
-        if (!this._ready || this._faulted) {
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
@@ -413,6 +421,10 @@ class BacteriaProcessor extends AudioWorkletProcessor {
         const out0 = output[0];
         const out1 = output[1];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;

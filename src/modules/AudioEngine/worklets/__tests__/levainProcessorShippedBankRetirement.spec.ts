@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { installWorkletGlobals, makeChannels } from '../../testing/wasmViewGrowthHarness';
 
+import { descriptorChunkFixture } from './levainZoneDescriptorFixture';
 import { stageAndCommitBank, WIDE_ZONE } from './levainZoneTableHarness';
 
 type LevainProcessorLike = {
@@ -20,7 +21,7 @@ const wasmBytes = readFileSync(resolve(process.cwd(), 'public/wasm/daw-dsp/daw_d
 const wasmModule = new WebAssembly.Module(wasmBytes);
 
 function send(processor: LevainProcessorLike, data: unknown): void {
-    processor.port.onmessage?.({ data });
+    processor.port.onmessage?.({ data: descriptorChunkFixture(data) });
 }
 
 function posted(processor: LevainProcessorLike): { type?: string; loadToken?: number; done?: boolean }[] {
@@ -45,7 +46,7 @@ function stageBank(
         channels: 1,
         sampleRate: 48_000,
     });
-    send(processor, { type: 'sampleChunk', loadToken, sampleId: 0, data });
+    send(processor, { type: 'sampleChunk', loadToken, sampleId: 0, floatOffset: 0, data });
     send(processor, { type: 'sealSample', loadToken, sampleId: 0 });
     send(processor, {
         type: 'addZone',
@@ -174,6 +175,7 @@ async function renderStolenAttack(incomingPcm: number): Promise<Float32Array> {
         type: 'sampleChunk',
         loadToken: 1,
         sampleId: 1,
+        floatOffset: 0,
         data: new Float32Array(SAMPLE_FRAMES).fill(incomingPcm),
     });
     send(processor, { type: 'sealSample', loadToken: 1, sampleId: 1 });

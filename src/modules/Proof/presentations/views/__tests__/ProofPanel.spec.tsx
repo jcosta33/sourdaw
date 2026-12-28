@@ -1,7 +1,7 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 
-import { defaultTrackState, persistDeviceParam, trackStore } from '#/modules/Arrangement/stores';
+import { defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { executeUserAppAction } from '#/modules/Command/useCases';
@@ -42,6 +42,10 @@ const { persistDevicePatchMock, persistedProjectPatches } = vi.hoisted(() => {
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        setTrackVcaMultiplier: vi.fn(),
+        isNativeProgrammeOutputOwned: () => false,
+        requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -113,6 +117,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -183,13 +188,11 @@ vi.mock('../../../useCases/prepareProofPatchSelection', () => ({
     prepareProofPatchSelection: vi.fn(() => () => undefined),
 }));
 
-// persistDeviceParam writes into the Arrangement track store; isolate this view
-// test from that cross-module write. resolveEligibleDeviceWriteTarget quarantines
+// resolveEligibleDeviceWriteTarget quarantines
 // device writes for missing/ineligible owners — open the gate for the panel's
 // synthetic devices, which have no real track owner in this isolated view test.
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/stores')>()),
-    persistDeviceParam: vi.fn(),
     resolveEligibleDeviceWriteTarget: vi.fn((deviceId: string) => ({
         status: 'eligible' as const,
         trackId: 'track-1',
@@ -427,6 +430,36 @@ describe('ProofPanel', () => {
             'aria-labelledby',
             'a-chain-order-label'
         );
+    });
+
+    it('keeps stage navigation in signal order independently of bypass and ceiling', async () => {
+        const patch = getProofState(DEVICE_ID).patch;
+        seedState({ patch: { ...patch, chainOrder: [0, 2, 1, 3, 4], limCeiling: -3 } });
+        const { unmount } = renderProofPanel();
+
+        const stages = screen.getByRole('group', { name: 'Processing stages in signal order' });
+        expect(
+            within(stages)
+                .getAllByRole('button')
+                .map((button) => button.textContent)
+        ).toEqual(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        expect(screen.getByRole('slider', { name: /^Master limiter ceiling$/ })).toHaveAttribute('aria-valuenow', '-3');
+        const bypass = screen.getByRole('button', { name: 'Dynamics module' });
+        await act(async () => {
+            fireEvent.click(bypass);
+        });
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => {
+            fireEvent.click(within(stages).getByRole('button', { name: 'Dynamics' }));
+        });
+        expect(screen.getByRole('region', { name: 'Dynamics controls' })).toBeInTheDocument();
+        expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
+        expect(within(stages).getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        expect(within(stages).getAllByRole('button', { pressed: true })).toHaveLength(1);
+        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
+        expect(ceiling).toBeInTheDocument();
+        expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+        unmount();
     });
 
     it('renders the panel for the given device without crashing', () => {
@@ -1376,7 +1409,7 @@ describe('ProofPanel', () => {
 
         renderProofPanel();
 
-        // Clicking the compare chip must route through setProofParam (engine) and
+        // Clicking the compare chip routes through the engine operation and
         // setProofAbBypass (store) — the prior implementation poked proofStore.set
         // inline from view code.
         fireEvent.click(screen.getByText('B / wet'));
@@ -1596,6 +1629,24 @@ describe('ProofPanel', () => {
         const bridge = makeBridge();
         bridges.set(DEVICE_ID, bridge);
         seedState({ abBypass: false });
+        trackStore.set({
+            ...defaultTrackState,
+            tracks: [
+                {
+                    ...createTrack({ id: 'track-1', name: 'Proof track', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: DEVICE_ID,
+                            type: 'proof',
+                            name: 'Proof',
+                            bypassed: false,
+                            parameterValues: { input_gain: 2 },
+                        },
+                    ],
+                },
+            ],
+        });
+        const projectBefore = structuredClone(trackStore.value);
 
         renderProofPanel();
         fireEvent.click(screen.getByText('B / wet'));
@@ -1604,8 +1655,15 @@ describe('ProofPanel', () => {
         // bypassed Proof chain on the next project load.
         expect(deviceWrites(DEVICE_ID)).toContainEqual(['ab_bypass', 1]);
         expect(getProofState(DEVICE_ID).abBypass).toBe(true);
-        expect(vi.mocked(persistDeviceParam)).not.toHaveBeenCalled();
         expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(screen.getByText('A / dry')).toBeInTheDocument();
+        expect(trackStore.value).toEqual(projectBefore);
+        fireEvent.click(screen.getByText('A / dry'));
+        expect(deviceWrites(DEVICE_ID)).toContainEqual(['ab_bypass', 0]);
+        expect(screen.getByText('B / wet')).toBeInTheDocument();
+        expect(getProofState(DEVICE_ID).abBypass).toBe(false);
+        expect(persistDevicePatchMock).not.toHaveBeenCalled();
+        expect(trackStore.value).toEqual(projectBefore);
     });
 
     it('moves linked imager bands by an offset instead of flattening the preset', () => {

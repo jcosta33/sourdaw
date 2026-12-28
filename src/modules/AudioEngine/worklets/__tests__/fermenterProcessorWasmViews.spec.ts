@@ -53,6 +53,9 @@ function seedGrownBuffer(): void {
 }
 
 class FermenterInstanceMock {
+    active_voices(): number {
+        return 0;
+    }
     note_on(): void {}
     note_off(): void {}
     set_param(): void {}

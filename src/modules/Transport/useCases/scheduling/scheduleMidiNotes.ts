@@ -1,5 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
-import { trackStore } from '#/modules/Arrangement/stores';
+import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { getSynthParamsForTrack } from '#/modules/Arrangement/useCases';
 import {
     applyNoteExpression,
@@ -47,7 +47,6 @@ import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 import { MAX_MIDI_DATA_7BIT, PITCH_BEND_MAX, PITCH_BEND_MIN } from '#/utils/midiData';
 import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toasterNoteProjection';
 import { getToasterSwingOffsetBeats } from '#/utils/toasterSwingProjection';
-import { applyTrackMidiFx } from '#/utils/trackMidiFx/applyTrackMidiFx';
 
 import { BEAT_EPSILON, beatToSamples, samplesToBeat } from '../../models/TempoMap';
 import { type TransportState } from '../../models/TransportState';
@@ -69,6 +68,7 @@ import {
 import { tempoMapStore } from '../../stores/tempoMapStore';
 import { schedulerSession } from '../playheadScheduler/schedulerSession';
 
+import { createSynthAutomationWindow } from './createSynthAutomationWindow';
 import { detachSoundingNoteExpression } from './detachSoundingNoteExpression';
 import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getScheduledMidiNoteIndex';
 import { holdNoteExpression } from './holdNoteExpression';
@@ -89,12 +89,26 @@ import { scheduleFrozenTrack } from './scheduleFrozenTrack';
 import { scheduleStoredControllers } from './scheduleStoredControllers';
 import { selectMidiNotesForLoopWindow } from './selectMidiNotesForLoopWindow';
 import { takeHeldNoteExpression } from './takeHeldNoteExpression';
+import { trackMidiFxWindow } from './trackMidiFxPassCache';
 
 import type { PreparedInitialMidiWindow } from './prepareInitialMidiWindow';
 import type { LiveYeastNote } from './processLiveYeastTrackBlock';
 import type { SchedulerCancellation } from './schedulerCancellation';
 
 type NoteReceivingInstrumentKind = NonNullable<ReturnType<typeof classifyNoteReceivingDevice>>;
+
+function collectEnabledBusIds(tracks: readonly Track[]): ReadonlySet<string> {
+    return new Set(
+        tracks.filter((candidate) => candidate.kind === 'bus' && !candidate.disabled).map((candidate) => candidate.id)
+    );
+}
+
+function shouldWithholdTrackMidi(track: Track, busTrackIds: ReadonlySet<string>): boolean {
+    if (track.disabled) {
+        return true;
+    }
+    return track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId));
+}
 
 // A Toaster child's notes go to its parent's kit, whatever else the parent's
 // chain holds; only this parent arm looks for a toaster outside the receiver.
@@ -483,6 +497,7 @@ export async function scheduleMidiNotes(
     eventSchedulingAnchor = initialSchedulingAnchor,
     onTrackComplete?: (trackId: string) => void
 ): Promise<void> {
+    const midiFxWindow = trackMidiFxWindow(fromBeat, toBeat);
     const isCurrent = () => (cancellation?.isCurrent() ?? true) && (preparedInitialWindow?.isCurrent() ?? true);
     if (preparedInitialWindow && !isCurrent()) {
         return;
@@ -543,9 +558,7 @@ export async function scheduleMidiNotes(
     // post-fader send dies with the mute and a send to a bus that no longer
     // exists reaches nothing, so both stay skipped, as the audio twin skips
     // them.
-    const busTrackIds = new Set(
-        tracks.filter((candidate) => candidate.kind === 'bus').map((candidate) => candidate.id)
-    );
+    const busTrackIds = collectEnabledBusIds(tracks);
     // The devices a relocating window restored, so the sweep after the tracks
     // lifts only what no track restored.
     const restoredStoredControllerDevices = new Set<string>();
@@ -748,6 +761,18 @@ export async function scheduleMidiNotes(
         }
     };
     carrySoundingNotes();
+    const synthAutomation = createSynthAutomationWindow({
+        voice,
+        tracks,
+        lanes: automationLanes,
+        fromBeat,
+        toBeat,
+        eventSchedulingAnchor,
+        sampleFrameAtBeatOnTrack,
+        beatAtFrameOnTrack,
+    });
+    // Before any track is skipped: a muted, gapped or frozen track still has its voices sounding.
+    synthAutomation.advanceHeldVoices(isCurrent);
     for (const track of tracks) {
         if (!isCurrent()) {
             return;
@@ -765,7 +790,7 @@ export async function scheduleMidiNotes(
                 onTrackComplete?.(track.id);
             }
         };
-        if (track.muted && !track.sends.some((send) => send.preFader && busTrackIds.has(send.busId))) {
+        if (shouldWithholdTrackMidi(track, busTrackIds)) {
             noteStoredControllersTrackMuteWithheld(track.id);
             completeTrack();
             continue;
@@ -1032,13 +1057,13 @@ export async function scheduleMidiNotes(
                     : loopPassGrid.firstPassStartBeat + iter * loopLen;
                 const yeastRouteId = `live-yeast:${track.id}:${clip.id}:${absoluteOccurrenceIndex}`;
                 const applyPassMidiFx = (passNotes: readonly ScheduledMidiNote[]) =>
-                    applyTrackMidiFx({
-                        midiFx: track.midiFx,
-                        notes: passNotes,
+                    midiFxWindow({
+                        track,
                         clip,
-                        projectProbabilitySeed: midiState.probabilitySeed,
+                        midiState,
+                        notes: passNotes,
                         absoluteOccurrenceIndex,
-                        selectProbability: shouldPlayMidiEvent,
+                        relativeOccurrenceIndex: frozenSource ? iter : undefined,
                     });
                 let iterNotes: readonly (LiveYeastNote &
                     Pick<ScheduledMidiNote, 'expression'> & { recordedOwnBendBeat?: number })[];
@@ -1443,17 +1468,21 @@ export async function scheduleMidiNotes(
                             // bends by the depth the note was recorded at
                             // (audit MD-8).
                             const mpe = resolveScheduledMpeParams(note);
-                            const synthVoice = voice.scheduleNote(
+                            const synthSettings = synthParams!;
+                            const synthVoice = synthAutomation.startNote({
+                                track,
+                                startBeat: noteStartBeat,
+                                endBeat: noteEndBeat,
                                 ctx,
-                                strip.gainNode,
+                                destination: strip.gainNode,
                                 pitch,
-                                time,
+                                startTime: time,
                                 duration,
-                                projectedNote.velocity,
-                                synthParams!,
+                                velocity: projectedNote.velocity,
+                                params: synthSettings,
                                 mpe,
-                                noteGain
-                            );
+                                clipGain: noteGain,
+                            });
                             // Built-in synth and kit voices are bare
                             // oscillators; nothing else holds their handle, so
                             // without this a stop or a panic leaves them ringing

@@ -51,6 +51,7 @@ import { LfoSection } from '../components/LfoSection';
 import { MacroMatrixEditor } from '../components/MacroMatrixEditor';
 import { MacroStrip } from '../components/MacroStrip';
 import { ModulationSection } from '../components/ModulationSection';
+import { NoiseSection } from '../components/NoiseSection';
 import { OscillatorSection } from '../components/OscillatorSection';
 import { Oscilloscope } from '../components/Oscilloscope';
 import { OutputMeter } from '../components/OutputMeter';
@@ -61,6 +62,7 @@ import { SpectrumAnalyzer } from '../components/SpectrumAnalyzer';
 import { UnisonSection } from '../components/UnisonSection';
 import { WarpSection } from '../components/WarpSection';
 import { XYPad } from '../components/XYPad';
+import { useFermenterActiveVoiceCount } from '../hooks/useFermenterTelemetry';
 
 import { TransformPad } from './TransformPad';
 
@@ -157,6 +159,32 @@ function renderEngineControls(patch: FermenterPatch, onParam: (key: string, valu
     );
 }
 
+function ResponsiveOutputTrace({ deviceId }: { deviceId: string }): ReactElement {
+    const containerRef = useRef<HTMLDivElement>(null);
+    const [width, setWidth] = useState(360);
+
+    useEffect(() => {
+        const container = containerRef.current;
+        if (!container) {
+            return undefined;
+        }
+        const observer = new ResizeObserver(([entry]) => {
+            const measuredWidth = Math.floor(entry?.contentRect.width ?? 0);
+            if (measuredWidth > 0) {
+                setWidth(Math.min(measuredWidth, 1200));
+            }
+        });
+        observer.observe(container);
+        return () => observer.disconnect();
+    }, []);
+
+    return (
+        <div ref={containerRef} className="min-w-0 [&>canvas]:max-w-full">
+            <Oscilloscope deviceId={deviceId} width={width} height={96} />
+        </div>
+    );
+}
+
 function SectionContent({
     section,
     deviceId,
@@ -214,28 +242,35 @@ function SectionContent({
 
     if (section === 'osc') {
         return (
-            <Row align="start" wrap gap={4}>
+            <div className="grid min-w-0 grid-cols-1 gap-3 @min-[32rem]/inspector:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)]">
                 <OscillatorSection
                     rotaryKnob={MidiLearnRotaryKnob}
+                    activeLayer={patch.activeLayer}
+                    numLayers={patch.numLayers}
                     engine={patch.oscEngine}
                     waveform={patch.oscWaveform}
                     level={patch.oscLevel}
                     coarse={patch.oscCoarse}
                     fine={patch.oscFine}
                     pulseWidth={patch.pulseWidth}
-                    noiseLevel={patch.noiseLevel}
-                    noiseColor={patch.noiseColor}
                     onEngineChange={(value) => onParam('oscEngine', value)}
                     onWaveformChange={(value) => onParam('oscWaveform', value)}
                     onLevelChange={(value) => onParam('oscLevel', value)}
                     onCoarseChange={(value) => onParam('oscCoarse', value)}
                     onFineChange={(value) => onParam('oscFine', value)}
                     onPulseWidthChange={(value) => onParam('pulseWidth', value)}
-                    onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
-                    onNoiseColorChange={(value) => onParam('noiseColor', value)}
                 />
-                <div className="border-l border-border/15 pl-4">{renderEngineControls(patch, onParam)}</div>
-                <div className="border-l border-border/15 pl-4">
+                <Stack gap={2} className="min-w-0 border-t border-border/15 pt-2">
+                    {renderEngineControls(patch, onParam)}
+                    <NoiseSection
+                        rotaryKnob={MidiLearnRotaryKnob}
+                        noiseLevel={patch.noiseLevel}
+                        noiseColor={patch.noiseColor}
+                        onNoiseLevelChange={(value) => onParam('noiseLevel', value)}
+                        onNoiseColorChange={(value) => onParam('noiseColor', value)}
+                    />
+                </Stack>
+                <div className="min-w-0 border-t border-border/15 pt-2 @min-[32rem]/inspector:col-span-2">
                     <WarpSection
                         warpMode={patch.warpMode}
                         warpAmount={patch.warpAmount}
@@ -245,7 +280,7 @@ function SectionContent({
                         onParam={onParam}
                     />
                 </div>
-            </Row>
+            </div>
         );
     }
 
@@ -381,6 +416,11 @@ function SectionContent({
     );
 }
 
+function ActiveVoiceCount({ deviceId }: { deviceId: string }) {
+    const count = useFermenterActiveVoiceCount(deviceId);
+    return <span>{count === undefined ? 'Voices unavailable' : `${count} ${count === 1 ? 'voice' : 'voices'}`}</span>;
+}
+
 export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     const projectDevice = useStoreSelector(trackStore, (state) =>
         (state?.tracks ?? []).flatMap((track) => track.devices).find((device) => device.id === deviceId)
@@ -393,19 +433,9 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
         hydrateFermenterFromProject(deviceId);
     }, [deviceId, projectParameterValues, projectDeviceState]);
 
-    const { patch, activeVoices } = useStoreSelector(
+    const patch = useStoreSelector(
         fermenterStore,
-        (state: Record<string, FermenterState> | null) => {
-            const s = state ? state[deviceId] : null;
-            if (!s) {
-                return getFermenterState(deviceId);
-            }
-            return {
-                patch: s.patch,
-                activeVoices: s.activeVoices,
-            };
-        },
-        (a, b) => a.patch === b.patch && a.activeVoices === b.activeVoices
+        (state: Record<string, FermenterState> | null) => state?.[deviceId]?.patch ?? getFermenterState(deviceId).patch
     );
 
     // User patches come from the TanStack Query cache — never a render-body
@@ -669,7 +699,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
     }
 
     return (
-        <Stack className="fermenter-faceplate @container/fermenter h-full min-h-0 min-w-0">
+        <Stack className="fermenter-faceplate h-full min-h-0 min-w-0">
             <Row
                 role="group"
                 aria-label="Current patch"
@@ -703,7 +733,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     }
                                 }}
                                 placeholder="Name…"
-                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[10px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus/70"
+                                className="fermenter-window h-6 w-24 min-w-0 px-2 text-[11px] outline-none focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-border-focus"
                                 autoFocus
                             />
                             <Button variant="ghost" size="icon-sm" onClick={handleSave} aria-label="Save preset">
@@ -761,7 +791,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 </Row>
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="default"
                     size="xs"
                     aria-controls={presetsId}
                     onClick={() => {
@@ -782,7 +812,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                 as="section"
                 aria-label="Fermenter editor controls"
                 tabIndex={0}
-                className="block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
+                className="@container/editor block flex-1 overflow-x-hidden overflow-y-auto overscroll-contain px-2 pb-2 focus-visible:outline-1 focus-visible:-outline-offset-1 focus-visible:outline-border-focus"
             >
                 <Row align="center" wrap gap={1} className="py-1">
                     <SectionNav
@@ -793,12 +823,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                     />
                 </Row>
 
-                <div className="grid grid-cols-1 items-start gap-2 @min-[54rem]/fermenter:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)]">
+                <div className="grid grid-cols-1 items-stretch gap-2 @min-[42rem]/editor:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)] @min-[68rem]/editor:grid-cols-[minmax(0,1.7fr)_minmax(0,0.73fr)_minmax(0,1fr)]">
                     <Stack
                         as="section"
                         aria-label="Fermenter inspector"
                         gap={2}
-                        className="fermenter-window min-w-0 p-2"
+                        className="fermenter-window @container/inspector min-w-0 p-2 @min-[42rem]/editor:col-span-2 @min-[68rem]/editor:col-span-1"
                     >
                         <div
                             role="tabpanel"
@@ -825,14 +855,12 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                             <Row align="center" justify="between" wrap gap={1}>
                                 <h3 className="text-xs font-semibold text-foreground">Output</h3>
                                 <Row align="center" gap={2} className="text-[10px] text-muted-foreground">
-                                    <Cpu className="size-3" />
-                                    <span>{activeVoices} voices</span>
+                                    <Cpu aria-hidden="true" className="size-3" />
+                                    <ActiveVoiceCount deviceId={deviceId} />
                                     <OutputMeter deviceId={deviceId} height={18} />
                                 </Row>
                             </Row>
-                            <div className="[&>canvas]:max-w-full">
-                                <Oscilloscope deviceId={deviceId} width={360} height={96} />
-                            </div>
+                            <ResponsiveOutputTrace deviceId={deviceId} />
                         </Stack>
                     </Stack>
 
@@ -867,7 +895,7 @@ export const FermenterPanel = ({ deviceId }: { deviceId: string }): ReactElement
                                     size={152}
                                 />
                             </Row>
-                            <MacroStrip compact values={patch.macros} onChange={setMacro} />
+                            <MacroStrip compact values={patch.macros} onChange={setMacro} revealKey={modified} />
                             <MacroMatrixEditor mappings={patch.macroMappings} onChange={setMacroMappings} />
                         </Stack>
                     </Stack>

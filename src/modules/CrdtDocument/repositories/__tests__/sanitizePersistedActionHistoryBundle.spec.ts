@@ -1,20 +1,18 @@
 import { describe, expect, it, vi } from 'vitest';
 
-const { mockLoad, mockLoadIncremental, mockSave, mockChange, mockSanitize, mockCompare } = vi.hoisted(() => ({
+const { mockLoad, mockSave, mockChange, mockSanitize, mockCompare } = vi.hoisted(() => ({
     mockLoad: vi.fn(),
-    mockLoadIncremental: vi.fn(),
     mockSave: vi.fn(() => new Uint8Array([99])),
     mockChange: vi.fn((doc: unknown, fn: (draft: unknown) => void) => {
         fn(doc);
         return doc;
     }),
     mockSanitize: vi.fn(),
-    mockCompare: vi.fn(() => 0),
+    mockCompare: vi.fn((left: string, right: string) => left.localeCompare(right)),
 }));
 
 vi.mock('@automerge/automerge', () => ({
     load: mockLoad,
-    loadIncremental: mockLoadIncremental,
     save: mockSave,
     change: mockChange,
 }));
@@ -72,20 +70,19 @@ describe('sanitizePersistedActionHistoryBundle', () => {
         expect(mockChange).toHaveBeenCalledTimes(1);
     });
 
-    it('folds incremental snapshots into the document before checking action history', () => {
+    it('folds incremental snapshots in sorted key order before checking action history', () => {
         const bundle = makeBundle([
             ['doc-1', new Uint8Array([1])],
             ['doc-1:incremental:2', new Uint8Array([2])],
             ['doc-1:incremental:1', new Uint8Array([3])],
         ]);
-        const docAfterLoad = { actionHistory: undefined };
-        const docAfterIncremental = { actionHistory: undefined };
-        mockLoad.mockReturnValue(docAfterLoad);
-        mockLoadIncremental.mockReturnValue(docAfterIncremental);
+        mockLoad.mockClear();
+        mockLoad.mockReturnValue({ actionHistory: undefined });
 
         sanitizePersistedActionHistoryBundle({ bundle });
 
-        expect(mockLoadIncremental).toHaveBeenCalledTimes(2);
+        expect(mockLoad).toHaveBeenCalledTimes(1);
+        expect(mockLoad).toHaveBeenCalledWith(new Uint8Array([1, 3, 2]));
     });
 
     it('deletes incremental keys when the document is changed', () => {
@@ -97,7 +94,6 @@ describe('sanitizePersistedActionHistoryBundle', () => {
         const cleanHistory = { entries: [] };
         const doc = { actionHistory: dirtyHistory };
         mockLoad.mockReturnValue(doc);
-        mockLoadIncremental.mockReturnValue(doc);
         mockSanitize.mockReturnValue(cleanHistory);
 
         const result = sanitizePersistedActionHistoryBundle({ bundle });
@@ -122,5 +118,100 @@ describe('sanitizePersistedActionHistoryBundle', () => {
         expect(result.changed).toBe(true);
         // doc-1 was changed, doc-2 was not
         expect(result.bundle.get('doc-1')).toEqual(new Uint8Array([99]));
+    });
+
+    it('isolates corrupt non-root base and incremental records while keeping changed false when healthy docs are unchanged', () => {
+        const rootBytes = new Uint8Array([1]);
+        const badBase = new Uint8Array([9, 9]);
+        const badInc = new Uint8Array([8, 8]);
+        const bundle = makeBundle([
+            ['root', rootBytes],
+            ['branch_bad', badBase],
+            ['branch_bad:incremental:1-0', badInc],
+        ]);
+        mockLoad.mockImplementation((bytes: Uint8Array) => {
+            if (bytes[0] === 9) {
+                throw new Error('corrupt base');
+            }
+            return { actionHistory: undefined };
+        });
+
+        const result = sanitizePersistedActionHistoryBundle({ bundle });
+
+        expect(result.changed).toBe(false);
+        expect(result.bundle).toEqual(new Map([['root', rootBytes]]));
+        expect(result.unreadableRecords).toEqual(
+            new Map([
+                ['branch_bad', badBase],
+                ['branch_bad:incremental:1-0', badInc],
+            ])
+        );
+        expect(result.unreadableDocuments).toEqual([
+            {
+                docId: 'branch_bad',
+                keys: ['branch_bad', 'branch_bad:incremental:1-0'],
+                reason: 'corrupt-document',
+            },
+        ]);
+    });
+
+    it('isolates corrupt non-root incrementals together with their base document', () => {
+        const rootBytes = new Uint8Array([1]);
+        const baseBytes = new Uint8Array([2]);
+        const badInc = new Uint8Array([3]);
+        const bundle = makeBundle([
+            ['root', rootBytes],
+            ['branch_inc', baseBytes],
+            ['branch_inc:incremental:1-0', badInc],
+        ]);
+        mockLoad.mockImplementation((bytes: Uint8Array) => {
+            if (bytes.length === 2 && bytes[0] === 2 && bytes[1] === 3) {
+                throw new Error('corrupt incremental');
+            }
+            return { actionHistory: undefined };
+        });
+
+        const result = sanitizePersistedActionHistoryBundle({ bundle });
+
+        expect(result.changed).toBe(false);
+        expect(result.bundle).toEqual(new Map([['root', rootBytes]]));
+        expect(result.unreadableDocuments).toEqual([
+            {
+                docId: 'branch_inc',
+                keys: ['branch_inc', 'branch_inc:incremental:1-0'],
+                reason: 'corrupt-document',
+            },
+        ]);
+    });
+
+    it('isolates orphan non-root incrementals and still throws for corrupt or orphan root records', () => {
+        const orphanBundle = makeBundle([
+            ['root', new Uint8Array([1])],
+            ['branch_orphan:incremental:1-0', new Uint8Array([2])],
+        ]);
+        mockLoad.mockReturnValue({ actionHistory: undefined });
+
+        const orphanResult = sanitizePersistedActionHistoryBundle({ bundle: orphanBundle });
+        expect(orphanResult.bundle).toEqual(new Map([['root', new Uint8Array([1])]]));
+        expect(orphanResult.unreadableDocuments).toEqual([
+            {
+                docId: 'branch_orphan',
+                keys: ['branch_orphan:incremental:1-0'],
+                reason: 'orphan-incremental',
+            },
+        ]);
+
+        mockLoad.mockImplementationOnce(() => {
+            throw new Error('corrupt root');
+        });
+        expect(() =>
+            sanitizePersistedActionHistoryBundle({ bundle: makeBundle([['root', new Uint8Array([9])]]) })
+        ).toThrow('corrupt root');
+
+        expect(() =>
+            sanitizePersistedActionHistoryBundle({
+                bundle: makeBundle([['root:incremental:1-0', new Uint8Array([9])]]),
+            })
+        ).toThrow('missing base document root');
     });
 });

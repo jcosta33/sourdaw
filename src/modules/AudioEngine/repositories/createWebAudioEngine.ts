@@ -18,6 +18,7 @@ import { createSendRouting } from './webAudioEngine/createSendRouting';
 import { createSidechainRouting } from './webAudioEngine/createSidechainRouting';
 import { createStripDeviceOperations } from './webAudioEngine/createStripDeviceOperations';
 import { createToasterPadRouting, type ToasterPadRoute } from './webAudioEngine/createToasterPadRouting';
+import { createTrackSpectrumTaps } from './webAudioEngine/createTrackSpectrumTaps';
 import { createTrackStrips } from './webAudioEngine/createTrackStrips';
 import { createTransportClock } from './webAudioEngine/createTransportClock';
 
@@ -78,13 +79,16 @@ export type WebAudioEngineInternals = {
  * is read only after composition returns. The AudioContext opens inside the
  * lifecycle unit, before any other unit builds a node.
  */
-export function composeWebAudioEngine(providedContext?: AudioContext): {
+export function composeWebAudioEngine(
+    isFaustModule: (deviceType: string) => boolean,
+    providedContext?: AudioContext
+): {
     engine: AudioEngine;
     internals: WebAudioEngineInternals;
 } {
     const runtimeGraph = createRuntimeGraphRevision();
     const deviceReadinessDiagnostics = createDeviceReadinessDiagnostics();
-    const deviceCollaborators = createEngineDeviceCollaborators();
+    const deviceCollaborators = createEngineDeviceCollaborators(isFaustModule);
     const transportClock = createTransportClock({ readSampleRate: () => lifecycle.context().sampleRate });
     const lifecycle = createEngineLifecycle({
         providedContext,
@@ -159,6 +163,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
     const toasterPads = createToasterPadRouting({ readTrackStrip });
     const sidechains = createSidechainRouting({ readContext, isFallback, readTrackStrip, mutateRuntimeGraph });
 
+    const spectrumTaps = createTrackSpectrumTaps({ lifecycle, getTrackStrip: readTrackStrip });
     const strips = createTrackStrips({
         lifecycle,
         runtimeGraph,
@@ -169,9 +174,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         deviceCollaborators: deviceCollaborators.collaborators,
         readTransportBuffer: transportClock.sharedBuffer,
         getAdjustmentBusForTrack: (trackId) => adjustmentRuntime.getBusInputForTrack(trackId),
-        ensureTrackStripThroughEngine: (trackId) => {
-            engine.ensureTrackStrip(trackId);
-        },
+        onTrackStripRemoved: (trackId) => spectrumTaps.remove(trackId),
     });
     const { trackNodes, busNodes } = strips;
 
@@ -223,11 +226,11 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         deviceReadinessDiagnostics,
     });
 
-    function stopAllScheduled(): void {
+    function stopAllScheduled(editCutoff?: number): void {
         if (isFallback()) {
             return;
         }
-        scheduledSources.stopAll();
+        scheduledSources.stopAll(editCutoff);
         devices.releaseHeldNotes();
     }
 
@@ -263,6 +266,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
                     ...sidechains.resetEffects(),
                     ...sends.resetEffects(),
                     ...toasterPads.resetEffects(),
+                    () => spectrumTaps.clear(),
                     ...Array.from(busNodes.values(), (node) => () => node.dispose()),
                     ...Array.from(trackNodes.values(), (node) => () => node.dispose()),
                     () => {
@@ -298,6 +302,7 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
             return lifecycle.context();
         },
         set context(context: AudioContext) {
+            spectrumTaps.clear();
             output?.invalidate();
             lifecycle.replaceContext(context);
         },
@@ -312,6 +317,9 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         },
         get masterAnalyserRight() {
             return lifecycle.master().analyserRight;
+        },
+        get masterSpectrumAnalyser() {
+            return lifecycle.master().spectrumAnalyser;
         },
         get auditionMainOutput() {
             if (readContext() !== outputContext) {
@@ -388,14 +396,24 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         removeTrackStrip: strips.removeTrackStrip,
         deactivateTrackStrip: strips.deactivateTrackStrip,
         getTrackStrip: strips.getTrackStrip,
+        getTrackSpectrumAnalyser: spectrumTaps.get,
         setTrackGain: strips.setTrackGain,
+        setTrackVcaMultiplier: strips.setTrackVcaMultiplier,
         setTrackPan: strips.setTrackPan,
         scheduleTrackGain: strips.scheduleTrackGain,
+        scheduleTrackVcaMultiplier: strips.scheduleTrackVcaMultiplier,
         scheduleTrackPan: strips.scheduleTrackPan,
         cancelTrackAutomationRamps: strips.cancelTrackAutomationRamps,
         setTrackMute: strips.setTrackMute,
         setNativeCarriedTracks: strips.setNativeCarriedTracks,
-        setTrackSoloGate: strips.setTrackSoloGate,
+        setTrackSoloGate: (trackId, gated, options) => {
+            const wasSoloGated = strips.getTrackStrip(trackId)?.soloGated ?? false;
+            strips.setTrackSoloGate(trackId, gated, options?.directOutputMuted ?? false);
+            sends.setTrackAllowedSendBusIds(trackId, options?.allowedSendBusIds ?? null, {
+                snapCloseImmediate: wasSoloGated && !gated,
+                deferOpenToLanding: !wasSoloGated && gated,
+            });
+        },
         getTrackPeakLevel: strips.getTrackPeakLevel,
         ensureBusStrip: strips.ensureBusStrip,
         removeBusStrip: strips.removeBusStrip,
@@ -432,6 +450,28 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         removeSend: sends.removeSend,
         wireSidechainRoute: sidechains.wireRoute,
         refreshSidechainAlignment: sidechains.refreshAlignment,
+        refreshRouteDelays: (resolve) => {
+            if (isFallback()) {
+                return;
+            }
+            const { outputDelaySeconds, sendDelaySeconds, crossfade } = resolve({
+                sampleRate: readContext().sampleRate,
+            });
+            for (const [trackId, trackNode] of trackNodes) {
+                trackNode.setOutputRouteDelay(outputDelaySeconds(trackId, trackNode.strip.nativeCarried), {
+                    crossfade,
+                });
+            }
+            for (const send of sends.sendNodes.values()) {
+                const nativeCarried = trackNodes.get(send.sourceTrackId)?.strip.nativeCarried ?? false;
+                sends.setSendRouteDelay(
+                    send.sourceTrackId,
+                    send.busId,
+                    sendDelaySeconds(send.sourceTrackId, send.busId, nativeCarried),
+                    { crossfade }
+                );
+            }
+        },
         unwireSidechainRoute: sidechains.unwireRoute,
 
         scheduleOscillator: (frequency, startTime, duration, gain = 0.3) =>
@@ -452,6 +492,15 @@ export function composeWebAudioEngine(providedContext?: AudioContext): {
         },
         resetAdjustmentLayers: () => adjustmentRuntime.reset(),
         listLiveAdjustmentBusKeys: () => adjustmentRuntime.listLiveBusKeys(),
+        listLiveTrackStripIds: () => Array.from(trackNodes.keys()),
+        listLiveBusStripIds: () => Array.from(busNodes.keys()),
+        listLiveSendEdges: () =>
+            Array.from(sends.sendNodes.values(), ({ sourceTrackId, busId }) => ({ sourceTrackId, busId })),
+        listLiveSidechainEdges: () => sidechains.listConnections(),
+        getToasterPadBinding: (trackId) => {
+            const route = toasterPads.routes.get(trackId);
+            return route ? { toasterParentTrackId: route.toasterParentTrackId, padIndex: route.padIndex } : undefined;
+        },
     };
 
     /**

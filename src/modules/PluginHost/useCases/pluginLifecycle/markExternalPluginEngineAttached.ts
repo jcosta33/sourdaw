@@ -5,6 +5,7 @@ import {
 } from '../../stores/externalPluginActivationStore';
 import { markExternalPluginParameterSnapshotAttached } from '../../stores/externalPluginParameterStore';
 
+import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 
 type MarkExternalPluginEngineAttachedInput = {
@@ -39,15 +40,16 @@ export function markExternalPluginEngineAttached({ instanceId }: MarkExternalPlu
         if (entry?.status !== 'active' || entry.message === undefined) {
             return current;
         }
-        // The out-of-service message the host raised for this instance outlives
+        // The out-of-service message (or collaborator-update notice) outlives
         // the attach: each change is published once, so it is not republished.
-        const serviceMessage = externalPluginServiceMessages.get(instanceId);
-        if (entry.message === serviceMessage) {
+        const fallbackMessage =
+            externalPluginServiceMessages.get(instanceId) ?? externalPluginRemoteStateMessages.get(instanceId)?.message;
+        if (entry.message === fallbackMessage) {
             return current;
         }
         const slot: ExternalPluginActivationStatus = { status: 'active' };
-        if (serviceMessage !== undefined) {
-            slot.message = serviceMessage;
+        if (fallbackMessage !== undefined) {
+            slot.message = fallbackMessage;
         }
         return {
             ...current,

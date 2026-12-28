@@ -28,7 +28,8 @@ import {
     type CleanupInstallationPort,
     type CleanupRuntimeBinding,
 } from '../installCleanupLanes.ts';
-import { snapshotImportSpecifiers, trustedLocalImportClosure } from '../trustedGithubWriteBootstrap.ts';
+import { snapshotImportSpecifiers } from '../trustedGithubWriteBootstrap.ts';
+import { trustedLocalImportClosure } from '../trustedLocalImportClosure.ts';
 
 /** Mirrors `launchctl print`: top-level fields one tab deep, nested sections deeper with their own `state`. */
 function printed(fields: { state?: string; pid?: string; runs: string; exit: string }): string {

@@ -11,6 +11,7 @@ import { clearUndoHistory, executeAppAction, isAppActionCommittedError } from '#
 import { createTrack } from '../../../models/Track';
 import { trackStore } from '../../../stores/trackStore';
 import { type DeviceChainRuntimeDeltaSuperseded } from '../../../useCases/device/applyDeviceChainRuntimeDelta';
+import { hostedPluginProjectIdentity } from '../../../useCases/hostedPluginProjectIdentity';
 import { handleLoadExternalPlugin } from '../handleLoadExternalPlugin';
 
 const mocks = vi.hoisted(() => ({
@@ -68,6 +69,7 @@ function configureStoragePort(onMutate: () => void): void {
 
 describe('handleLoadExternalPlugin command path', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         fillActionDispatchRegisteredPorts();
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);

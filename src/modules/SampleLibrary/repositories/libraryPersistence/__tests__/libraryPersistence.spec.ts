@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
+import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { isDesktopRuntime } from '#/utils/desktopBridge';
 import { notifyUser } from '#/utils/Notification/notifyUser';
@@ -155,7 +156,7 @@ function createPersistenceDb({ roots = [], handles = [], samples = [], abortWrit
                     if (shouldAbortWrites && mode === 'readwrite') {
                         return;
                     }
-                    queueMicrotask(() => {
+                    setImmediate(() => {
                         if (mode === 'readwrite') {
                             for (const name of ['roots', 'handles', 'samples'] as const) {
                                 stores[name].rows.clear();
@@ -240,6 +241,34 @@ describe('Library Persistence', () => {
         injectDependencies(notifyUser, { eventBus: mockNotificationEventBus });
         localStorage.clear();
         vi.clearAllMocks();
+    });
+
+    it.each([
+        ['roots', persistLibraryRoots],
+        ['samples', persistSamples],
+    ])('reports unexpected %s abort cleanup failures without replacing the write failure', async (_name, persist) => {
+        const writeError = new Error('write failed');
+        const abortError = new Error('abort failed');
+        const warn = vi.spyOn(logger, 'warn');
+        const logError = vi.spyOn(logger, 'error');
+        const db = {
+            transaction: () => ({
+                objectStore: () => {
+                    throw writeError;
+                },
+                abort: () => {
+                    throw abortError;
+                },
+            }),
+            close: vi.fn(),
+        };
+        vi.spyOn(helpers, 'openDb').mockResolvedValue(db as unknown as IDBDatabase);
+        mockLibraryStore.value = createLibraryState();
+
+        await expect(persist()).resolves.toBe(false);
+        expect(warn).toHaveBeenCalledWith('[libraryPersistence] Could not abort storage write', { error: abortError });
+        expect(logError).toHaveBeenCalledWith(writeError);
+        expect(db.close).toHaveBeenCalledOnce();
     });
 
     describe('persistLibraryRoots', () => {
@@ -328,15 +357,13 @@ describe('Library Persistence', () => {
                 handles: handleStore,
             };
 
-            // Fire oncomplete as soon as the reconcile attaches its handler, so
-            // the awaited completion Promise resolves regardless of microtask
-            // ordering.
+            // Complete on the next task, after the reconcile request microtasks.
             let completeCb: (() => void) | undefined;
             const tx = {
                 objectStore: (name: string) => stores[name],
                 set oncomplete(cb: () => void) {
                     completeCb = cb;
-                    queueMicrotask(() => completeCb?.());
+                    setImmediate(() => completeCb?.());
                 },
                 set onerror(_cb: () => void) {
                     /* unused in the success path */

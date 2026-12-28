@@ -1,7 +1,12 @@
 import { createStore } from '#/infra/store/createStore';
 import { type ReadableStore } from '#/infra/store/types';
 
-export type FermenterTelemetry = Readonly<{ peakL: number; peakR: number; scopeBuffer: Float32Array }>;
+export type FermenterTelemetry = Readonly<{
+    peakL: number;
+    peakR: number;
+    scopeBuffer: Float32Array;
+    activeVoices?: number | undefined;
+}>;
 type TelemetryInstances = Readonly<Record<string, FermenterTelemetry>>;
 
 const store = createStore<TelemetryInstances>({ initialData: {} });
@@ -17,6 +22,7 @@ export const fermenterTelemetry: ReadableStore<TelemetryInstances> = {
 };
 
 const queue = new Map<string, FermenterTelemetry>();
+const owners = new Map<string, object>();
 let rafId: number | null = null;
 
 function flushTelemetry(): void {
@@ -30,8 +36,8 @@ function flushTelemetry(): void {
 }
 
 // The runtime supplies an already-copied scope buffer; retain its reference without copying.
-export function setFermenterTelemetry(deviceId: string, peakL: number, peakR: number, scopeBuffer: Float32Array): void {
-    queue.set(deviceId, { peakL, peakR, scopeBuffer });
+function setFermenterTelemetry(deviceId: string, telemetry: FermenterTelemetry): void {
+    queue.set(deviceId, telemetry);
     if (rafId === null) {
         if (typeof requestAnimationFrame !== 'undefined') {
             rafId = requestAnimationFrame(flushTelemetry);
@@ -41,7 +47,48 @@ export function setFermenterTelemetry(deviceId: string, peakL: number, peakR: nu
     }
 }
 
+export function selectFermenterActiveVoiceCount(
+    state: Readonly<Record<string, FermenterTelemetry>> | null,
+    deviceId: string
+): number | undefined {
+    return state?.[deviceId]?.activeVoices;
+}
+
+export function acquireFermenterTelemetry(deviceId: string): {
+    publish: (telemetry: FermenterTelemetry) => void;
+    release: () => void;
+} {
+    const owner = {};
+    owners.set(deviceId, owner);
+    queue.delete(deviceId);
+    function clear(): void {
+        const instances = store.value;
+        if (instances === null || !Object.hasOwn(instances, deviceId)) {
+            return;
+        }
+        const { [deviceId]: _removed, ...rest } = instances;
+        store.set(rest);
+    }
+    clear();
+    return {
+        publish: (telemetry) => {
+            if (owners.get(deviceId) === owner) {
+                setFermenterTelemetry(deviceId, telemetry);
+            }
+        },
+        release: () => {
+            if (owners.get(deviceId) !== owner) {
+                return;
+            }
+            owners.delete(deviceId);
+            queue.delete(deviceId);
+            clear();
+        },
+    };
+}
+
 export function resetFermenterTelemetry(): void {
+    owners.clear();
     queue.clear();
     store.set({});
 }

@@ -62,26 +62,25 @@ export function rippleMoveClip({ trackId, clipId, newStartBeat, clipDuration, pl
                     }
                     const closesGap = gapCloseSet.has(clip.id);
                     const opensDestination = destOpenSet.has(clip.id);
-                    let delta = 0;
-                    if (closesGap) {
-                        delta -= clipDuration;
-                    }
-                    if (opensDestination) {
-                        delta += clipDuration;
-                    }
-                    if (delta === 0) {
+                    if (closesGap === opensDestination) {
                         return clip;
                     }
-                    collateralDeltas.set(clip.id, delta);
+                    const delta = closesGap ? -clipDuration : clipDuration;
+                    const nextStartBeat = Math.max(0, clip.startBeat + delta);
+                    const appliedDelta = nextStartBeat - clip.startBeat;
+                    if (appliedDelta === 0) {
+                        return clip;
+                    }
+                    collateralDeltas.set(clip.id, appliedDelta);
                     return {
                         ...clip,
-                        startBeat: clip.startBeat + delta,
-                        endBeat: clip.endBeat + delta,
+                        startBeat: nextStartBeat,
+                        endBeat: clip.endBeat + appliedDelta,
                         // A collateral shift relocates the clip without touching
                         // its content offset; the loop anchor moves with it so
                         // the shift cannot re-roll which passes sound (#4988).
-                        ...shiftLoopOriginEntry(clip, delta),
-                        ...relocateAudioSourceTimeFields(clip, delta),
+                        ...shiftLoopOriginEntry(clip, appliedDelta),
+                        ...relocateAudioSourceTimeFields(clip, appliedDelta),
                     };
                 }),
             };

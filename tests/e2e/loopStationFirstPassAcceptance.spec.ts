@@ -1,6 +1,7 @@
 import { expect, test } from './e2eTest';
 import {
     FIXTURE_INPUT_LATENCY_SECONDS,
+    LOOP_TRACK_NAME,
     openLoopStationWithStereoInput,
     type FixtureMarker,
     type MarkerInputWindow,
@@ -17,8 +18,32 @@ import {
     installPunchRecordingBackingObserver,
 } from './punchRecordingBackingObserver';
 
-import type { RecordingAcquireDiagnostic } from '../../src/modules/AudioEngine/models/RecordingRingChunk';
 import type { Page } from '@playwright/test';
+
+type RecordingPublicationSnapshot = {
+    sequenceBefore: number | null;
+    sequenceAfter: number | null;
+    countLow: number | null;
+    countHigh: number | null;
+    frameLow: number | null;
+    frameHigh: number | null;
+    framePresent: number | null;
+    correctedQuanta: number | null;
+    sampleCount: number | null;
+};
+
+type RecordingReadDiagnostic = { snapshot: RecordingPublicationSnapshot | null; predicate: string | null };
+
+type RecordingAcquireDiagnostic = {
+    stage: 'preflight' | 'before-copy' | 'after-copy';
+    predicate: string | null;
+    before: RecordingReadDiagnostic;
+    after: RecordingReadDiagnostic | null;
+    readFrom: number;
+    ringSize: number;
+    beforeCount: number | null;
+    afterCount: number | null;
+};
 
 type RingReceipt = {
     diagnostic: RecordingAcquireDiagnostic;
@@ -43,17 +68,8 @@ type CaptureProbe = {
     };
 };
 type SharedTap = { pcm: Float32Array; stamps: Int32Array };
-type TerminalMonitorRead = {
-    frame: number;
-    channel: 0 | 1;
-    primaryStamp: number;
-    independentStamp: number;
-    sample: number;
-};
-type TerminalMonitorWitness = {
-    read: (frame: number, channel: 0 | 1) => number;
-    fallback: { count: number; first: TerminalMonitorRead | null; last: TerminalMonitorRead | null };
-};
+type TerminalMonitor = ReturnType<typeof import('./loopStationTerminalMonitorWitness').createTerminalMonitorWitness>;
+type TerminalMonitorWitness = ReturnType<TerminalMonitor['connect']>;
 type TerminalBaseChannel = { pcm: Float32Array; dryPeak: number; gain: number; gainFrame: number | null };
 type TerminalBase = {
     frame: number;
@@ -67,6 +83,7 @@ type LoopWitness = Omit<LoopReplayWitness, 'captures'> & {
     terminalMonitor?: TerminalMonitorWitness;
     terminalBase?: TerminalBase;
     snapshotThreeBeatTap?: (frame: number) => ReturnType<ThreeBeatWitness['snapshot']>;
+    threeBeatStartupProgress?: () => ReturnType<ThreeBeatWitness['startupProgress']>;
     captures: CaptureProbe[];
     stops: number[];
     previewReports: {
@@ -79,7 +96,22 @@ type LoopWitness = Omit<LoopReplayWitness, 'captures'> & {
     }[];
 };
 
-type WitnessWindow = Window & { __firstPassWitness?: LoopWitness };
+type LatencyReceipt = { frame: number; input: number; base: number; output: number; track: number };
+type OnsetReceipt = {
+    buffers: AudioBuffer[];
+    expectedFrames: number | null;
+    starts: { requestedSeconds: number; beforeFrame: number; afterFrame: number; buffer: AudioBuffer }[];
+    setup: LatencyReceipt;
+    beforeRecord: LatencyReceipt | null;
+    recorderStart: LatencyReceipt | null;
+    readLatency: () => LatencyReceipt;
+};
+type WitnessWindow = Window & {
+    __transportStartupStatus?: 'pending' | 'ok' | 'setup-failed';
+    __firstPassWitness?: LoopWitness;
+    __onsetReceipt?: OnsetReceipt;
+    __readTransportStartup?: () => unknown;
+};
 
 async function attachAudioWitness(
     page: Page,
@@ -125,6 +157,13 @@ async function attachAudioWitness(
                     stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
                 };
             }
+            let terminal: TerminalMonitor | null = null;
+            if (useSharedTap === 'terminal') {
+                const modulePath = '/tests/e2e/loopStationTerminalMonitorWitness.ts';
+                const { createTerminalMonitorWitness }: typeof import('./loopStationTerminalMonitorWitness') =
+                    await import(modulePath);
+                terminal = createTerminalMonitorWitness(capacity);
+            }
             // The witnesses date their quanta with the production frame clock, never a copy of it.
             const frameClockUrl = new URL('/src/infra/audioWorklet/workletFrameClock.ts', location.href).href;
             const moduleUrl = URL.createObjectURL(
@@ -137,9 +176,13 @@ async function attachAudioWitness(
                 constructor({ processorOptions }) {
                     super();
                     this.shared = processorOptions.shared;
-                    this.callbacks = processorOptions.callbacks
-                        ? new LoopStationTapCallbacks(processorOptions.callbacks)
-                        : null;
+                    if (processorOptions.terminalCallbacks) {
+                        this.callbacks = new LoopStationTerminalTapCallbacks(processorOptions.terminalCallbacks);
+                    } else {
+                        this.callbacks = processorOptions.callbacks
+                            ? new LoopStationTapCallbacks(processorOptions.callbacks)
+                            : null;
+                    }
                     this.clock = createWorkletFrameClock();
                 }
                 process(inputs, [[silence]]) {
@@ -172,34 +215,9 @@ async function attachAudioWitness(
             }
             registerProcessor('loop-station-test-tap', LoopStationTestTap);
 
-            class LoopStationTerminalMonitor extends AudioWorkletProcessor {
-                constructor({ processorOptions }) {
-                    super();
-                    this.ring = processorOptions;
-                    this.clock = createWorkletFrameClock();
-                }
-                process(inputs, [[silence]]) {
-                    const blockStart = advanceWorkletFrameClock(this.clock, currentFrame, silence.length);
-                    const left = inputs[0]?.[0];
-                    const right = inputs[0]?.[1];
-                    if (!left || !right || left.length !== silence.length || right.length !== silence.length) {
-                        return true;
-                    }
-                    const { pcm, stamps } = this.ring;
-                    for (let i = 0; i < silence.length; i++) {
-                        const frame = blockStart + i;
-                        const slot = frame % stamps.length;
-                        Atomics.store(stamps, slot, 0);
-                        pcm[slot * 2] = left[i];
-                        pcm[slot * 2 + 1] = right[i];
-                        Atomics.store(stamps, slot, frame + 1);
-                    }
-                    return true;
-                }
-            }
-            registerProcessor('loop-station-terminal-monitor', LoopStationTerminalMonitor);
         `,
                         threeBeat?.workletSource ?? '',
+                        terminal?.workletSource ?? '',
                     ],
                     { type: 'text/javascript' }
                 )
@@ -215,17 +233,19 @@ async function attachAudioWitness(
                 outputChannelCount: [1],
                 channelCount: 2,
                 channelCountMode: 'explicit',
-                processorOptions: { shared, callbacks: threeBeat?.primaryCallbacks },
+                processorOptions: {
+                    shared,
+                    callbacks: threeBeat?.primaryCallbacks,
+                    terminalCallbacks: terminal?.primaryCallbacks,
+                },
             });
             const silentPull = context.createGain();
             silentPull.gain.value = 0;
             tap.connect(silentPull).connect(context.destination);
             audioEngineInternals.monitorDimNode.connect(tap, 0, 0);
             (window as MarkerInputWindow).__loopStationMarkerInput?.signal.connect(tap, 0, 2);
-            let terminalMonitor: TerminalMonitorWitness | undefined;
-            if (shared && useSharedTap === 'terminal') {
-                terminalMonitor = attachTerminalMonitor(shared);
-            }
+            const terminalMonitor =
+                shared && terminal ? terminal.connect(context, audioEngineInternals.monitorDimNode, shared) : undefined;
             threeBeat?.connectMirror(context, audioEngineInternals.monitorDimNode);
             const rate = context.sampleRate;
             const latencySeconds = {
@@ -234,11 +254,46 @@ async function attachAudioWitness(
                 output: context.outputLatency,
                 track: getCompensationDelay(id),
             };
+            const readLatency = (): LatencyReceipt => ({
+                frame: Math.round(context.currentTime * rate),
+                input: inputLatency,
+                base: context.baseLatency,
+                output: context.outputLatency,
+                track: getCompensationDelay(id),
+            });
+            let onset: OnsetReceipt | undefined;
+            if (useSharedTap === 'three-beat-evidence') {
+                onset = {
+                    buffers: [],
+                    expectedFrames: null,
+                    starts: [],
+                    setup: { frame: Math.round(context.currentTime * rate), ...latencySeconds },
+                    beforeRecord: null,
+                    recorderStart: null,
+                    readLatency,
+                };
+            }
+            (window as WitnessWindow).__onsetReceipt = onset;
+            if (onset) {
+                const createBuffer = context.createBuffer.bind(context);
+                context.createBuffer = (...args) => {
+                    const buffer = createBuffer(...args);
+                    if (
+                        buffer.numberOfChannels === 2 &&
+                        buffer.sampleRate === rate &&
+                        buffer.length === onset.expectedFrames
+                    ) {
+                        onset.buffers.push(buffer);
+                    }
+                    return buffer;
+                };
+            }
             let frontier = 0;
             const witness: LoopWitness = {
                 shared,
                 terminalMonitor,
                 snapshotThreeBeatTap: shared && threeBeat ? threeBeat.snapshot.bind(null, shared) : undefined,
+                threeBeatStartupProgress: threeBeat?.startupProgress,
                 blocks: new Map(),
                 captures: [],
                 launches: [],
@@ -334,6 +389,9 @@ async function attachAudioWitness(
                                 }
                             }
                             if (probe.ringReceipt && message?.type === 'start') {
+                                if (onset) {
+                                    onset.recorderStart = readLatency();
+                                }
                                 probe.ringReceipt.start = message;
                             }
                             if (probe.ringReceipt && message?.type === 'stop') {
@@ -446,6 +504,18 @@ async function attachAudioWitness(
                         frames: this.buffer.length,
                         channels: this.buffer.numberOfChannels,
                     });
+                    if (onset) {
+                        const buffer = this.buffer;
+                        const beforeFrame = Math.round(context.currentTime * rate);
+                        Reflect.apply(realStart, this, args);
+                        onset.starts.push({
+                            requestedSeconds: when,
+                            beforeFrame,
+                            afterFrame: Math.round(context.currentTime * rate),
+                            buffer,
+                        });
+                        return;
+                    }
                 }
                 Reflect.apply(realStart, this, args);
             };
@@ -455,48 +525,6 @@ async function attachAudioWitness(
                 }
                 Reflect.apply(realStop, this, args);
             };
-
-            function attachTerminalMonitor(primary: SharedTap): TerminalMonitorWitness {
-                const capacity = primary.stamps.length - 1;
-                const pcm = new Float32Array(new SharedArrayBuffer(capacity * 2 * Float32Array.BYTES_PER_ELEMENT));
-                const stamps = new Int32Array(new SharedArrayBuffer(capacity * Int32Array.BYTES_PER_ELEMENT));
-                const node = new AudioWorkletNode(context, 'loop-station-terminal-monitor', {
-                    numberOfInputs: 1,
-                    numberOfOutputs: 1,
-                    outputChannelCount: [1],
-                    channelCount: 2,
-                    channelCountMode: 'explicit',
-                    processorOptions: { pcm, stamps },
-                });
-                const monitorPull = context.createGain();
-                monitorPull.gain.value = 0;
-                node.connect(monitorPull).connect(context.destination);
-                audioEngineInternals.monitorDimNode.connect(node, 0, 0);
-                const fallback: TerminalMonitorWitness['fallback'] = { count: 0, first: null, last: null };
-                return { read, fallback };
-
-                function read(frame: number, channel: 0 | 1): number {
-                    const index = frame % capacity;
-                    const expectedStamp = frame + 1;
-                    const primaryStamp = Atomics.load(primary.stamps, index + 1);
-                    if (primaryStamp === expectedStamp) {
-                        return primary.pcm[index * 6 + channel];
-                    }
-
-                    const independentStamp = Atomics.load(stamps, index);
-                    const sample = pcm[index * 2 + channel];
-                    if (independentStamp !== expectedStamp || Atomics.load(stamps, index) !== expectedStamp) {
-                        throw new Error(
-                            `Missing rendered monitor sample at frame ${frame} on channel ${channel} (primary stamp ${primaryStamp}, independent stamp ${independentStamp})`
-                        );
-                    }
-                    const observation = { frame, channel, primaryStamp, independentStamp, sample };
-                    fallback.count++;
-                    fallback.first ??= observation;
-                    fallback.last = observation;
-                    return sample;
-                }
-            }
         },
         { id: trackId, inputLatency, useSharedTap }
     );
@@ -556,8 +584,11 @@ test('captures stereo input and repeats the compensated first pass at measured o
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await expect
@@ -565,7 +596,7 @@ test('captures stereo input and repeats the compensated first pass at measured o
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
         .toBeGreaterThanOrEqual(2 * 65_673);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect(region.getByText('1L', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
@@ -585,11 +616,11 @@ test('captures stereo input and repeats the compensated first pass at measured o
     expect(backingReads.reads.length).toBeGreaterThanOrEqual(3);
     expect(guardedWorkerRequests()).toBeGreaterThan(0);
 
-    await region.getByRole('button', { name: 'Stop slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
     const silence = await observeStopSilence(page);
     expect(silence.peak).toBe(0);
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     const replay = await observeLoop(page, 1);
     await testInfo.attach('measured-browser-loop-frames', {
         body: JSON.stringify(
@@ -618,21 +649,132 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     await page.evaluate(async () => {
         const { executeAppAction }: typeof import('../../src/modules/Command/useCases') =
             await import('/src/modules/Command/useCases/index.ts');
+        const installTransportStartup = async (): Promise<void> => {
+            const [{ getSchedulerSessionDiagnostics, getSchedulerTimingDiagnostics }, { getAudioContext }] =
+                await Promise.all([
+                    import('/src/modules/Transport/useCases/index.ts'),
+                    import('/src/modules/AudioEngine/useCases/index.ts'),
+                ]);
+            (window as WitnessWindow).__readTransportStartup = () => {
+                const context = getAudioContext();
+                const sink = 'sinkId' in context ? context.sinkId : undefined;
+                const witness = (window as WitnessWindow).__firstPassWitness;
+                const { workerPresent, generation } = getSchedulerSessionDiagnostics();
+                const timing = getSchedulerTimingDiagnostics();
+                let sinkCategory = 'unavailable';
+                if (typeof sink === 'string') {
+                    sinkCategory = sink === '' ? 'default' : 'explicit device';
+                } else if (typeof sink === 'object' && sink !== null && 'type' in sink && sink.type === 'none') {
+                    sinkCategory = 'silent';
+                }
+                return {
+                    context: {
+                        state: context.state,
+                        currentTime: context.currentTime,
+                        sink: sinkCategory,
+                    },
+                    render: {
+                        primaryFrontier: witness?.outputFrames() ?? null,
+                        mirror: witness?.threeBeatStartupProgress?.() ?? null,
+                    },
+                    scheduler: {
+                        workerPresent,
+                        generation,
+                        timing: {
+                            messagesReceived: timing.messagesReceived,
+                            lastSequence: timing.lastSequence,
+                            sequenceGaps: timing.sequenceGaps,
+                            ticksSettled: timing.ticksSettled,
+                            ticksSkippedInFlight: timing.ticksSkippedInFlight,
+                            ticksSkippedBehindOverrun: timing.ticksSkippedBehindOverrun,
+                        },
+                    },
+                };
+            };
+            (window as WitnessWindow).__transportStartupStatus = 'ok';
+        };
+        (window as WitnessWindow).__transportStartupStatus = 'pending';
+        void installTransportStartup().catch(() => {
+            (window as WitnessWindow).__transportStartupStatus = 'setup-failed';
+        });
         await executeAppAction({ type: 'setTimeSignature', payload: { numerator: 3, denominator: 4 } });
         await executeAppAction({ type: 'setTempo', payload: { bpm: 60 } });
     });
 
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
+    const readStartupSample = () =>
+        page.evaluate(async () => {
+            const { playheadClockRef, transportStore }: typeof import('../../src/modules/Transport/stores') =
+                await import('/src/modules/Transport/stores/index.ts');
+            let diagnostics: unknown = null;
+            let diagnosticStatus: 'pending' | 'ok' | 'setup-failed' | 'read-failed' =
+                (window as WitnessWindow).__transportStartupStatus ?? 'pending';
+            try {
+                diagnostics = (window as WitnessWindow).__readTransportStartup?.() ?? null;
+            } catch {
+                diagnosticStatus = 'read-failed';
+            }
+            const transport = transportStore.value;
+            return {
+                monotonicMs: performance.now(),
+                clock: {
+                    beat: playheadClockRef.beat,
+                    audioTimeSeconds: playheadClockRef.audioTimeSeconds,
+                    generation: playheadClockRef.generation,
+                    hold: playheadClockRef.hold,
+                },
+                transport: {
+                    isPlaying: transport?.isPlaying ?? null,
+                    playheadPosition: transport?.playheadPosition ?? null,
+                },
+                diagnostics,
+                diagnosticStatus,
+                unavailable: ['raw producer count', 'resume verdict', 'strip result'],
+            };
+        });
+    type StartupSample = Awaited<ReturnType<typeof readStartupSample>>;
+    const beforeStartup = await readStartupSample().catch(() => null);
     await page.getByTestId('transport-play').click();
+    let first: StartupSample | null = null;
+    let last: StartupSample | null = null;
+    let lastWithDiagnostics: StartupSample | null = null;
+    try {
+        await expect
+            .poll(async () => {
+                const current = await readStartupSample();
+                first ??= current;
+                last = current;
+                if (current.diagnostics !== null) {
+                    lastWithDiagnostics = current;
+                }
+                return current.clock.beat;
+            })
+            .toBeGreaterThan(0.2);
+    } catch (error) {
+        try {
+            await testInfo.attach('transport-startup-failure.json', {
+                body: JSON.stringify({ before: beforeStartup, first, last, lastWithDiagnostics }),
+                contentType: 'application/json',
+            });
+        } catch {
+            testInfo.annotations.push({
+                type: 'incomplete-diagnostics',
+                description: 'Transport startup failure attachment could not be retained.',
+            });
+        }
+        throw error;
+    }
     const readAnchor = () =>
         page.evaluate(async () => {
             const { playheadClockRef }: typeof import('../../src/modules/Transport/stores') =
                 await import('/src/modules/Transport/stores/index.ts');
             return { beat: playheadClockRef.beat, seconds: playheadClockRef.audioTimeSeconds };
         });
-    await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(0.2);
     const expected = await page.evaluate(async () => {
         const { getAudioContext }: typeof import('../../src/modules/AudioEngine/useCases') =
             await import('/src/modules/AudioEngine/useCases/index.ts');
@@ -657,17 +799,23 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             { frame: end + Math.round(0.25 * rate), left: -0.39, right: -0.25 },
         ];
         fixture.schedule(markers);
+        const onset = (window as WitnessWindow).__onsetReceipt;
+        if (onset) {
+            onset.expectedFrames = period;
+            onset.beforeRecord = onset.readLatency();
+        }
         return { start, end, startBeat, period, rate, markers };
     });
-
     try {
         await record.click();
         await expect(region.getByText('Record queued', { exact: true })).toBeVisible();
-        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+        await expect(
+            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeDisabled();
         await expect(region.getByText('Rec', { exact: true })).toBeVisible();
         await expect.poll(async () => (await readAnchor()).beat).toBeGreaterThan(expected.startBeat + 0.8);
         expect((await readAnchor()).beat).toBeLessThan(expected.startBeat + 3);
-        await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+        await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
         await expect(region.getByText('Finish queued', { exact: true })).toBeVisible();
         await expect(region.getByText('Ready', { exact: true })).toBeVisible();
     } catch (error) {
@@ -712,7 +860,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
     }
     expect(await page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.launches.length)).toBe(0);
 
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     await expect
         .poll(
@@ -782,17 +930,109 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             return spans;
         }
 
+        function onsetEvidence() {
+            try {
+                const onset = (window as WitnessWindow).__onsetReceipt;
+                if (!onset) {
+                    return { status: 'missing' as const };
+                }
+                const started = onset.starts.at(0);
+                const candidates = onset.buffers.filter((buffer) => buffer !== started?.buffer);
+                function spans(buffer: AudioBuffer) {
+                    if (buffer.numberOfChannels !== 2 || buffer.length !== period || buffer.sampleRate !== rate) {
+                        return {
+                            status: 'unexpected-shape' as const,
+                            channels: buffer.numberOfChannels,
+                            frames: buffer.length,
+                            rate: buffer.sampleRate,
+                        };
+                    }
+                    const left = buffer.getChannelData(0);
+                    const right = buffer.getChannelData(1);
+                    const found: { from: number; until: number; left: number; right: number }[] = [];
+                    let span: (typeof found)[number] | undefined;
+                    for (let frame = 0; frame < period; frame++) {
+                        const leftSample = left[frame] ?? 0;
+                        const rightSample = right[frame] ?? 0;
+                        if (Math.abs(leftSample) < 0.001 && Math.abs(rightSample) < 0.001) {
+                            span = undefined;
+                            continue;
+                        }
+                        if (!span) {
+                            span = { from: frame, until: frame, left: leftSample, right: rightSample };
+                            found.push(span);
+                        }
+                        span.until = frame + 1;
+                    }
+                    return { status: 'available' as const, spans: found };
+                }
+                const candidate = candidates.at(0);
+                let rawReadCandidate:
+                    | { status: 'unique-shape-candidate'; pcm: ReturnType<typeof spans> }
+                    | { status: 'source-missing' | 'ambiguous' | 'missing'; count: number };
+                if (!started) {
+                    rawReadCandidate = { status: 'source-missing', count: candidates.length };
+                } else if (candidates.length === 1 && candidate) {
+                    rawReadCandidate = { status: 'unique-shape-candidate', pcm: spans(candidate) };
+                } else if (candidates.length > 0) {
+                    rawReadCandidate = { status: 'ambiguous', count: candidates.length };
+                } else {
+                    rawReadCandidate = { status: 'missing', count: 0 };
+                }
+                let source: {
+                    requestedSeconds: number;
+                    beforeFrame: number;
+                    afterFrame: number;
+                    pcm: ReturnType<typeof spans>;
+                } | null = null;
+                if (started) {
+                    source = {
+                        requestedSeconds: started.requestedSeconds,
+                        beforeFrame: started.beforeFrame,
+                        afterFrame: started.afterFrame,
+                        pcm: spans(started.buffer),
+                    };
+                }
+                return {
+                    status: 'available' as const,
+                    setup: onset.setup,
+                    beforeRecord: onset.beforeRecord,
+                    recorderStart: onset.recorderStart,
+                    source,
+                    rawReadCandidate,
+                };
+            } catch (error) {
+                return { status: 'unavailable' as const, reason: String(error) };
+            }
+        }
+        const onset = onsetEvidence();
         try {
+            const reference = scan(4, start - rate, end + rate);
+            const input = scan(2, start - rate, end);
+            const output = scan(0, launch.frame, launch.frame + 2 * period);
+            let nativeFrameClock: ReturnType<typeof snapshot>['nativeFrameClock'] | null = null;
+            let nativeFrameClockError: string | null = null;
+            try {
+                const first = output.at(0);
+                if (first) {
+                    nativeFrameClock = snapshot(first.from).nativeFrameClock;
+                }
+            } catch (error) {
+                nativeFrameClockError = String(error);
+            }
             return {
                 measured: {
+                    onset,
+                    nativeFrameClock,
+                    nativeFrameClockError,
                     launch,
                     finalized: witness.finalized,
                     actual: capture.readFrames(),
                     stoppedSamples: capture.stoppedSamples,
                     offset: witness.offsetFrames,
-                    reference: scan(4, start - rate, end + rate),
-                    input: scan(2, start - rate, end),
-                    output: scan(0, launch.frame, launch.frame + 2 * period),
+                    reference,
+                    input,
+                    output,
                 },
             };
         } catch (error) {
@@ -807,6 +1047,7 @@ test('queues a three-beat first pass, then plays its exact compensated stereo in
             return {
                 gap: {
                     message,
+                    onset,
                     scan: { path: path[channel], channelOffset: channel, from, until, frontier, capacity },
                     frame,
                     expectedStamp: frame + 1,
@@ -896,8 +1137,11 @@ test('Record starts a real overdub on the sounding loop', async ({ page }) => {
     const trackId = await openLoopStationWithStereoInput(page);
     await attachAudioWitness(page, trackId);
     const region = page.getByRole('region', { name: 'Loop station' });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await expect
@@ -905,7 +1149,7 @@ test('Record starts a real overdub on the sounding loop', async ({ page }) => {
             page.evaluate(() => (window as WitnessWindow).__firstPassWitness?.captures[0]?.readFrames()?.count ?? 0)
         )
         .toBeGreaterThanOrEqual(2 * 65_673);
-    await region.getByRole('button', { name: 'Finish slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
     const first = await observeLoop(page, 0);
     expect(first.passes[0]?.[0]?.gain).toBeGreaterThan(0.1);
@@ -1061,9 +1305,12 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const trackId = await openLoopStationWithStereoInput(page, { markers: true });
     await attachAudioWitness(page, trackId, 'terminal');
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
 
@@ -1143,7 +1390,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     const mixed = await readWitnessLaunch(page, 1);
     await waitForWitnessFrame(page, mixed.frame + 2 * mixed.frames);
 
-    const cancel = region.getByRole('button', { name: 'Stop slot 1', exact: true });
+    const cancel = region.getByRole('button', { name: `Stop slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
     await record.click();
     await expect(region.getByText('Dub', { exact: true })).toBeVisible();
     await expect
@@ -1167,11 +1414,11 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
     await cancel.click();
     await expect(region.getByText('2L', { exact: true })).toBeVisible();
     await expect(region.getByText('Stop', { exact: true })).toBeVisible();
-    await region.getByRole('button', { name: 'Play slot 1', exact: true }).click();
+    await region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true }).click();
     const replay = await readWitnessLaunch(page, 2);
     await waitForWitnessFrame(page, replay.frame + replay.frames);
 
-    const result = await page.evaluate(
+    const comparison = page.evaluate(
         ({ base, mixed, replay, program }) => {
             const witness = (window as WitnessWindow).__firstPassWitness;
             const capture = witness?.captures[1];
@@ -1205,6 +1452,7 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
             const firstFull = program.firstWrap;
             const fullEnd = firstFull + 2 * period;
             const afterMix = [mixed.frame, mixed.frame + period, replay.frame];
+            monitor.beginComparison(afterMix[0], afterMix[1], afterMix[2], period);
             const channels = ([0, 1] as const).map((channel) => {
                 const inputLane = channel === 0 ? 2 : 3;
                 const { pcm: dryCycle, dryPeak, gain } = archived.channels[channel];
@@ -1220,12 +1468,12 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
                     const initial = first - period >= program.alignedStart ? wet(first - period) : 0;
                     const final = first + 2 * period < inputEnd ? wet(first + 2 * period) : 0;
                     const expected = ((dry + initial) * 0.5 + wet(first)) * 0.5 + wet(first + period) + final;
-                    const mixedSample = read(afterMix[0] + phase, channel);
+                    const mixedSample = monitor.readFirstRepeat(afterMix[0] + phase, channel, phase);
                     modelError = Math.max(modelError, Math.abs(mixedSample - expected));
                     for (const frame of afterMix.slice(1)) {
                         stickyPlaybackError = Math.max(
                             stickyPlaybackError,
-                            Math.abs(read(frame + phase, channel) - mixedSample)
+                            Math.abs(monitor.readComparedRepeat(frame + phase, channel, phase) - mixedSample)
                         );
                     }
                 }
@@ -1274,6 +1522,23 @@ test('commits two complete stereo overdubs with feedback and preserves the mix a
         { base, mixed, replay, program }
     );
 
+    const result = await comparison.catch(async (error: unknown) => {
+        try {
+            const receipt = await page.evaluate(() =>
+                (window as WitnessWindow).__firstPassWitness?.terminalMonitor?.stampGap()
+            );
+            if (receipt) {
+                await testInfo.attach('terminal-monitor-stamp-gap', {
+                    body: JSON.stringify(receipt, null, 2),
+                    contentType: 'application/json',
+                });
+            }
+        } catch {
+            throw error;
+        }
+        throw error;
+    });
+
     await testInfo.attach('measured-loop-overdub-frames', {
         body: JSON.stringify({ base, mixed, replay, program, cancelledInput, result }, null, 2),
         contentType: 'application/json',
@@ -1301,9 +1566,12 @@ test('sounds stereo overdub and feedback on each next repetition before Finish',
     const trackId = await openLoopStationWithStereoInput(page, { markers: true, inputLatencySeconds: inputLatency });
     await attachAudioWitness(page, trackId, true, inputLatency);
     const region = page.getByRole('region', { name: 'Loop station' });
-    const record = region.getByRole('button', { name: 'Record or overdub slot 1', exact: true });
-    const finish = region.getByRole('button', { name: 'Finish slot 1', exact: true });
-    await region.getByRole('button', { name: 'Create loop slot row 1', exact: true }).first().click();
+    const record = region.getByRole('button', { name: `Record or overdub slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    const finish = region.getByRole('button', { name: `Finish slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
+    await region
+        .getByRole('button', { name: `Create loop slot row 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        .first()
+        .click();
     await record.click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     const baseMarkerEnd = await page.evaluate(() => {

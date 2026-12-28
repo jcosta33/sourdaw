@@ -16,8 +16,9 @@ lucide icons; `components.json`), `layout/` holds layout primitives behind a bar
 - Style `ui/` primitives through CVA variants. Do not pile Tailwind utilities onto
   `Button`, `Input`, or other `ui/` primitives at the call site. Add a variant or a
   named wrapper instead of `className="h-8 px-3 …"`.
-- A device's stylesheet lives in `src/styles/utilities/modules/*.css`, one per styled device, never
-  beside the component.
+- A device's surface styles live in `src/styles/main.css` as `<device>-faceplate`,
+  `<device>-window` and, where the editor has tabs, `<device>-tab-active`, never beside the
+  component.
 - Colocate every component's spec in its `__tests__/`.
 - Generated shadcn components go under `ui/`; `components.json` aliases resolve there and to
   `src/utils`.

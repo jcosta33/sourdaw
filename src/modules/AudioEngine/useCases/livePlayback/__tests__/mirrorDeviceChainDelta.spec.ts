@@ -14,6 +14,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { trackStore, type Device, type DeviceStateChunk, type Track } from '#/modules/Arrangement/stores';
@@ -28,6 +29,7 @@ import {
 import { stoppedEngineTransportPosition } from '../../../models/EngineTransportPosition';
 import { noteLiveMidiControl } from '../../../services/liveMidiControlLatch';
 import { updateDeviceParam } from '../../deviceControls/updateDeviceParam';
+import { updateDeviceParameters } from '../../deviceControls/updateDeviceParameters';
 import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { resetAudioGraph } from '../../engineAccess/resetAudioGraph';
 import { mirrorDeviceChainDelta } from '../mirrorDeviceChainDelta';
@@ -188,6 +190,93 @@ beforeEach(() => {
 });
 
 describe('mirrorDeviceChainDelta', () => {
+    describe('rolling Gluten insertion', () => {
+        beforeEach(() => {
+            registerCompoundModulationRestore();
+        });
+
+        it.each(['applied', 'refused'] as const)(
+            'holds one ordered compound batch until the insert is %s',
+            async (outcome) => {
+                const before = track([]);
+                const gluten = device('gluten', {
+                    type: 'gluten',
+                    parameterValues: { amount: 50, threshold: -18, ratio: 4 },
+                });
+                const after = track([gluten]);
+                const previousProject = trackStore.value;
+                const previousCarriers = nativeLiveGraphSession.carriedStripIds;
+                nativeLiveGraphSession.carriedStripIds = new Set([after.id]);
+                nativeLiveGraphSession.nativeChainByStripId = new Map([[after.id, []]]);
+                trackStore.set({ tracks: [after], selectedTrackId: after.id, ghostClips: [] });
+                const entered = Promise.withResolvers<AudioGraphCommandBatch>();
+                const reply = Promise.withResolvers<AudioGraphApplyResult>();
+                apply.mockImplementationOnce((batch) => {
+                    entered.resolve(batch);
+                    return reply.promise;
+                });
+                const web = vi.spyOn(readAudioEngine(), 'updateDeviceParam');
+                const insert = mirrorDeviceChainDelta({ before, after });
+                try {
+                    expect((await entered.promise).commands).toEqual([
+                        expect.objectContaining({
+                            kind: 'insert-device',
+                            trackId: after.id,
+                            index: 0,
+                            device: expect.objectContaining({
+                                id: gluten.id,
+                                parameterValues: expect.objectContaining({ amount: 50, threshold: -18, ratio: 4 }),
+                            }),
+                        }),
+                    ]);
+                    updateDeviceParameters(after.id, gluten.id, [
+                        ['amount', 25],
+                        ['threshold', -20],
+                        ['ratio', 3],
+                    ]);
+                    expect(web.mock.calls).toEqual([
+                        [after.id, gluten.id, 'amount', 25],
+                        [after.id, gluten.id, 'threshold', -20],
+                        [after.id, gluten.id, 'ratio', 3],
+                    ]);
+                    expect(apply).toHaveBeenCalledTimes(1);
+                    let insertResult: AudioGraphApplyResult = {
+                        acceptance: 'rejected',
+                        application: 'not-applied',
+                        reason: 'chain busy',
+                    };
+                    if (outcome === 'applied') {
+                        insertResult = {
+                            ...APPLIED,
+                            reports: [{ kind: 'track', id: after.id, deviceIds: [gluten.id] }],
+                        };
+                    }
+                    reply.resolve(insertResult);
+                    await insert;
+                    await nativeLiveGraphSession.pending;
+                    const writes = apply.mock.calls.flatMap(([batch]) =>
+                        batch.commands.filter((command) => command.kind === 'set-device-parameters')
+                    );
+                    const expectedWrites: AudioGraphCommand[] = [];
+                    if (outcome === 'applied') {
+                        expectedWrites.push({
+                            kind: 'set-device-parameters',
+                            target: { trackId: after.id, deviceId: gluten.id },
+                            values: { amount: 25, threshold: -20, ratio: 3 },
+                        });
+                    }
+                    expect(writes).toEqual(expectedWrites);
+                } finally {
+                    reply.resolve(APPLIED);
+                    await insert;
+                    web.mockRestore();
+                    trackStore.set(previousProject);
+                    nativeLiveGraphSession.carriedStripIds = previousCarriers;
+                }
+            }
+        );
+    });
+
     describe('rolling stock Gain insertion', () => {
         const tone = device('tone', {
             type: 'external-plugin',
@@ -1302,7 +1391,10 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 12,
             positionSeconds: 4.5,
         });
-        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({ positionSeconds: 4.5 });
+        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+            positionSeconds: 4.5,
+            loopWraps: 0,
+        });
     });
 
     // A device type this session's registry has no native body for — never
@@ -1344,7 +1436,10 @@ describe('mirrorDeviceChainDelta', () => {
             provenAfterBatch: 12,
             positionSeconds: 4.5,
         });
-        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({ positionSeconds: 4.5 });
+        expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
+            positionSeconds: 4.5,
+            loopWraps: 0,
+        });
     });
 
     /**
@@ -1396,6 +1491,7 @@ describe('mirrorDeviceChainDelta', () => {
 
             expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
                 positionSeconds: 2,
+                loopWraps: 0,
             });
         } finally {
             nativeLiveMidiWriter.pass = null;

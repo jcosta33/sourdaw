@@ -3,7 +3,6 @@ import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAct
 
 import { type SectionPlanningSignature } from './llmActionBridgeContracts';
 import { normalizeMarkerName } from './llmActionStrategies/bridgeArgumentGuards';
-import { normalizeVcaGroupName } from './llmActionStrategies/masterVcaStrategy';
 
 type ActionOf<Type extends RuntimeActionType> = Extract<RuntimeAction, { type: Type }>;
 type MutationKeyLookup = {
@@ -40,13 +39,6 @@ export function getClipAutomationLaneIds(context: ProjectContext, clipId: string
     return (context.automationLanes ?? []).filter((lane) => lane.clipId === clipId).map((lane) => lane.id);
 }
 
-function getExistingVcaMembershipCollectionKeys(context: ProjectContext, trackIds: readonly string[]): string[] {
-    const affectedTrackIds = new Set(trackIds);
-    return (context.vcaGroups ?? [])
-        .filter((group) => group.trackIds.some((trackId) => affectedTrackIds.has(trackId)))
-        .map((group) => `vca-members:${group.id}`);
-}
-
 function noKeys(): string[] {
     return [];
 }
@@ -70,28 +62,8 @@ function renameSectionKeys(
     return keys;
 }
 
-function createVcaGroupKeys(action: ActionOf<'createVcaGroup'>, context: ProjectContext): string[] {
-    return [
-        'vca-group-rows',
-        `vca-name:${normalizeVcaGroupName(action.payload.name)}`,
-        ...action.payload.trackIds.map((trackId) => `vca-membership:${trackId}`),
-        ...getExistingVcaMembershipCollectionKeys(context, action.payload.trackIds),
-    ];
-}
-
-function assignToVcaKeys(action: ActionOf<'assignToVca'>, context: ProjectContext): string[] {
-    return [
-        `vca-membership:${action.payload.trackId}`,
-        `vca-members:${action.payload.vcaGroupId}`,
-        ...getExistingVcaMembershipCollectionKeys(context, [action.payload.trackId]),
-    ];
-}
-
-function removeFromVcaKeys(action: ActionOf<'removeFromVca'>, context: ProjectContext): string[] {
-    return [
-        `vca-membership:${action.payload.trackId}`,
-        ...getExistingVcaMembershipCollectionKeys(context, [action.payload.trackId]),
-    ];
+function setTrackVcaKeys(action: ActionOf<'setTrackVca'>): string[] {
+    return [`vca-membership:${action.payload.trackId}`];
 }
 
 function automationLanePointsKeys(
@@ -322,12 +294,10 @@ const mutationKeysByActionType: MutationKeyLookup = {
     addChordEvent: noKeys,
     addNotes: noKeys,
     addYeastProcessor: noKeys,
-    assignToVca: assignToVcaKeys,
     clearChordTrack: noKeys,
     connectPush: noKeys,
     addAdjustmentRegion: noKeys,
     createPatternInstance: noKeys,
-    createVcaGroup: createVcaGroupKeys,
     deleteMacro: noKeys,
     deleteTrackTemplate: noKeys,
     detachPatternInstance: noKeys,
@@ -339,12 +309,11 @@ const mutationKeysByActionType: MutationKeyLookup = {
     previousSetlistItem: noKeys,
     quantizeTransients: noKeys,
     redo: noKeys,
-    removeFromVca: removeFromVcaKeys,
     removeYeastProcessor: noKeys,
     reorderYeastProcessor: noKeys,
     saveTrackTemplate: noKeys,
     setControlSurface: noKeys,
-    setVcaGain: (action) => [`vca-gain:${action.payload.vcaGroupId}`],
+    setTrackVca: setTrackVcaKeys,
     setYeastArpPattern: noKeys,
     setYeastProcessorBypass: noKeys,
     setYeastProcessorParam: noKeys,

@@ -8,6 +8,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getTrackStoreState: vi.fn(),
     renameTrack: vi.fn(),
     setTrackColor: vi.fn(),
+    setTrackStoreState: vi.fn(),
     groupTracks: vi.fn(),
 }));
 

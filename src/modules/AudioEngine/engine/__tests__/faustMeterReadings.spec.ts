@@ -17,7 +17,7 @@ vi.mock('../../useCases/deviceResolvers/createFaustDeviceNode', () => ({
 }));
 
 import { asAudioNode, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
-import { registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
+import { isFaustModule as matchesFaustModule, registerBuiltinFaustDSP } from '#/modules/PluginHost/useCases';
 
 import { type BuiltinDeviceNode } from '../../models/AudioEngineState';
 import { getFaustMeterReading } from '../../useCases/engineAccess/getFaustMeterReading';
@@ -75,7 +75,7 @@ async function createFaustDevice(deviceId: string, onLoaded: OnLoadedMock = vi.f
         },
     });
 
-    const descriptor = findWasmDescriptor(DEVICE_TYPE);
+    const descriptor = findWasmDescriptor(DEVICE_TYPE, matchesFaustModule);
     if (!descriptor) {
         throw new Error(`no wasm descriptor matches ${DEVICE_TYPE}`);
     }

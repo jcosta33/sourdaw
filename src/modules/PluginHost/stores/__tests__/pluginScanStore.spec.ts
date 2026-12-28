@@ -243,6 +243,19 @@ describe('pluginScanStore hydration', () => {
         expect(restored?.notices).toEqual([]);
     });
 
+    it('ignores temporary success evidence on hydration', async () => {
+        const restored = await launchWithStoredScanState(
+            JSON.stringify({
+                scannedPlugins: [sample('a'), { id: 'broken' }],
+                scanComplete: false,
+                scanSucceeded: true,
+            })
+        );
+        expect(restored?.scannedPlugins).toEqual([sample('a')]);
+        expect(restored?.scanComplete).toBe(false);
+        expect(restored).not.toHaveProperty('scanSucceeded');
+    });
+
     it('should not restore granted plugin folders, whose authority is the native grant store', async () => {
         const restored = await launchWithStoredScanState(
             JSON.stringify({

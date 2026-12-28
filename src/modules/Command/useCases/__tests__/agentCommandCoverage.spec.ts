@@ -6,7 +6,7 @@ import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
 import { getAutomationHandlers } from '#/modules/Automation/useCases';
 import { getDrumPreviewBranchHandlers } from '#/modules/CrdtDocument/useCases';
-import { getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
+import { getChordTrackHandlers, getMidiGrooveHandlers, getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { getProjectHandlers } from '#/modules/Project/useCases';
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
@@ -46,6 +46,7 @@ function buildActionTypeOwnerMap(): Map<string, RegisteringFactory> {
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
         ],
         ['MIDI', 'getMidiNoteTransformHandlers', getMidiNoteTransformHandlers()],
+        ['MIDI', 'getChordTrackHandlers', getChordTrackHandlers()],
         ['MIDI', 'getMidiGrooveHandlers', getMidiGrooveHandlers()],
         ['Project', 'getProjectHandlers', getProjectHandlers()],
         ['Transport', 'getTransportHandlers', getTransportHandlers()],
@@ -203,14 +204,35 @@ describe('runtime action census', () => {
         expect(run).toThrowError(/selectTrack: recorded more than once/);
     });
 
-    it('gives every interim record the value-grounding packet and every record a reason', () => {
+    it('gives every record a reason and cites, for each interim edit, the packet it waits on', () => {
+        const packetByActionType: Record<string, string> = {};
         for (const record of getLiveAccounting()) {
             expect(record.reason.length).toBeGreaterThan(0);
             expect(record.actionTypes.length).toBeGreaterThan(0);
             if (record.kind === 'interim-unsupported') {
-                expect(record.packet).toBe('#7980');
+                for (const actionType of record.actionTypes) {
+                    packetByActionType[actionType] = record.packet;
+                }
             }
         }
+
+        expect(packetByActionType).toEqual({
+            clearChordTrack: '#8043',
+            createPatternInstance: '#8043',
+            deleteTime: '#8054',
+            detachPatternInstance: '#8043',
+            duplicateTimeRange: '#8054',
+            humanizeNotes: '#7980',
+            insertTime: '#8054',
+            reverseClip: '#8043',
+            scaleVelocities: '#7980',
+            setCountInBars: '#7980',
+            setPreRollBars: '#7980',
+            toggleChordTrack: '#8043',
+            toggleCountIn: '#7980',
+            togglePreRoll: '#7980',
+            unfreezeTrack: '#8043',
+        });
     });
 
     it('holds exactly the edits that wait on value and time-phrase grounding as interim', () => {
@@ -219,8 +241,6 @@ describe('runtime action census', () => {
             .flatMap((record) => record.actionTypes);
 
         expect([...interim].sort()).toEqual([
-            'addChordEvent',
-            'addTimeSignatureChange',
             'clearChordTrack',
             'createPatternInstance',
             'deleteTime',
@@ -228,7 +248,6 @@ describe('runtime action census', () => {
             'duplicateTimeRange',
             'humanizeNotes',
             'insertTime',
-            'removeTimeSignatureChange',
             'reverseClip',
             'scaleVelocities',
             'setCountInBars',
@@ -250,6 +269,7 @@ describe('agent command ledger coverage', () => {
             getAutomationHandlers(),
             getDrumPreviewBranchHandlers({ canMutateBranchMetadata: () => true }),
             getMidiNoteTransformHandlers(),
+            getChordTrackHandlers(),
             getMidiGrooveHandlers(),
             getProjectHandlers(),
             getTransportHandlers(),

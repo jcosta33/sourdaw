@@ -11,6 +11,7 @@ import { resolveToasterPadIndex, TOASTER_NEUTRAL_MIDI_NOTE } from '#/utils/toast
 
 import { type midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { resolveDeviceNode } from './resolveDeviceNode';
+import { velocityCalibration } from './velocityCalibration';
 
 /**
  * Length for a Yeast-generated note that reports no lifetime of its own, on a
@@ -108,7 +109,13 @@ function voiceWorkletSynth(input: VoiceYeastNoteOnInput, device: Device): void {
     }
     if (liveNoteControls.controlsKey === 'grandBouleControls') {
         const control = deviceNode?.grandBouleControls;
-        const scaledVelocity = liveNoteControls.scaleVelocity(velocity);
+        let calibratedVelocity: number | null = null;
+        if (control?.ready && deviceNode) {
+            calibratedVelocity = velocityCalibration
+                .read('voiceYeastNoteOn')
+                .calibratedVelocity(deviceNode.deviceId, velocity);
+        }
+        const scaledVelocity = calibratedVelocity ?? liveNoteControls.scaleVelocity(velocity);
         if (control) {
             capture(
                 () => control.noteOn(note, scaledVelocity, sampleFrame, channel),

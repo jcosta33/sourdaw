@@ -5,6 +5,7 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { projectDeviceChainAction } from '../DeviceChainActionProjection';
 import { deviceChainProjectorByActionType } from '../DeviceChainProjectorByActionType';
+import { BACTERIA_DESCRIPTOR } from '../PluginDescriptors/BacteriaDescriptor';
 import { createTrack, type Device } from '../Track';
 
 describe('projectDeviceChainAction', () => {
@@ -219,6 +220,22 @@ describe('projectDeviceChainAction', () => {
             expect(projectDeviceChainAction('track-1', chain, action, [])).toBeNull();
             expect(chain).toEqual(originalChain);
         }
+    });
+
+    it('projects recorded Bacteria creation values without filling an absent revision', () => {
+        const legacy = {
+            type: 'addDevice',
+            payload: { trackId: 't', deviceId: 'b', deviceType: 'bacteria' },
+        } satisfies AppAction;
+        const current = {
+            ...legacy,
+            payload: { ...legacy.payload, initialBacteriaLinearCrossoverRevision: 2 },
+        } satisfies AppAction;
+        const oldDevice = projectDeviceChainAction('t', [], legacy, [BACTERIA_DESCRIPTOR])?.[0];
+        const newDevice = projectDeviceChainAction('t', [], current, [BACTERIA_DESCRIPTOR])?.[0];
+        expect(oldDevice?.parameterValues).not.toHaveProperty('linearCrossoverRevision');
+        expect(newDevice?.parameterValues.linearCrossoverRevision).toBe(2);
+        expect(newDevice?.parameterValues.mix).toBe(oldDevice?.parameterValues.mix);
     });
 
     it('projects a factory kit after a captured Toaster insertion', () => {

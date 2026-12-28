@@ -11,10 +11,27 @@
 //! The candidate paths the walk reports are still names: the scan helper opens
 //! a plugin by path, because the formats' loaders take one.
 
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fmt;
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
+
+/// Platform identity of an opened directory (`dev` + `ino` on unix,
+/// volume serial + file index on Windows), used to verify a directory
+/// opened later is still the one that was authorized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct DirectoryIdentity {
+    device: u64,
+    file: u64,
+}
+
+/// Platform identity of a directory entry (`dev` + `ino` on unix,
+/// volume serial + file index on Windows), read without following links.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct EntryIdentity {
+    device: u64,
+    file: u64,
+}
 
 /// Why a directory could not be pinned.
 #[derive(Debug)]
@@ -26,7 +43,8 @@ pub enum PinRefusal {
     /// Nothing exists at the path.
     NotFound,
     /// The directory opened is not the one the path named when the decision
-    /// was made: a component above it resolved somewhere else.
+    /// was made: a component above it resolved somewhere else, or another
+    /// directory now sits at that path.
     Moved,
     /// The path is not absolute, or holds a `.` or `..` component.
     NotCanonical,
@@ -47,7 +65,7 @@ impl fmt::Display for PinRefusal {
 }
 
 /// What a directory entry is, read without following it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntryKind {
     Directory,
     Link,
@@ -79,11 +97,109 @@ impl PinnedDirectory {
     pub fn path(&self) -> &Path {
         &self.path
     }
+
+    /// Open `path` without following any link, requiring the opened directory
+    /// to carry `expected` as its platform identity.
+    pub fn open_with_identity(
+        path: &Path,
+        expected: DirectoryIdentity,
+    ) -> Result<Self, PinRefusal> {
+        let directory = Self::open(path)?;
+        let actual = directory.identity().map_err(PinRefusal::Io)?;
+        if actual != expected {
+            return Err(PinRefusal::Moved);
+        }
+        Ok(directory)
+    }
+
+    /// Verify that `name` under this directory is still an entry of kind
+    /// `expected_kind` with platform identity `expected_identity`, without
+    /// following links.
+    pub fn verify_entry(
+        &self,
+        name: &OsStr,
+        expected_kind: EntryKind,
+        expected_identity: EntryIdentity,
+    ) -> Result<(), PinRefusal> {
+        let (actual_kind, actual_identity) = self.inspect_entry(name)?;
+        if actual_kind == EntryKind::Link {
+            return Err(PinRefusal::Link);
+        }
+        if actual_kind != expected_kind {
+            return Err(if expected_kind == EntryKind::Directory {
+                PinRefusal::NotADirectory
+            } else {
+                PinRefusal::Moved
+            });
+        }
+        if actual_identity != expected_identity {
+            return Err(PinRefusal::Moved);
+        }
+        Ok(())
+    }
+
+    /// Walk `relative` component by component from this directory without
+    /// following any link, verifying every intermediate component is a
+    /// non-link directory and the final component is not a link.
+    pub fn verify_relative_non_link_path(&self, relative: &Path) -> Result<(), PinRefusal> {
+        let mut components = relative.components().peekable();
+        if components.peek().is_none() {
+            return Err(PinRefusal::NotCanonical);
+        }
+        let mut owned_current: Option<PinnedDirectory> = None;
+        while let Some(component) = components.next() {
+            let Component::Normal(name) = component else {
+                return Err(PinRefusal::NotCanonical);
+            };
+            let current = owned_current.as_ref().unwrap_or(self);
+            if components.peek().is_some() {
+                owned_current = Some(current.open_child_named(name)?);
+            } else {
+                let (kind, _) = current.inspect_entry(name)?;
+                if kind == EntryKind::Link {
+                    return Err(PinRefusal::Link);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Verify `relative` with [`Self::verify_relative_non_link_path`], treating
+    /// an absent intermediate directory or absent final entry (`NotFound`) as
+    /// `Ok(())` while refusing links, non-canonical paths, non-directory
+    /// intermediates, and I/O errors.
+    pub fn verify_optional_relative_non_link_path(
+        &self,
+        relative: &Path,
+    ) -> Result<(), PinRefusal> {
+        match self.verify_relative_non_link_path(relative) {
+            Ok(()) | Err(PinRefusal::NotFound) => Ok(()),
+            Err(refusal) => Err(refusal),
+        }
+    }
+}
+
+fn single_normal_component(name: &OsStr) -> Result<(), PinRefusal> {
+    if name.is_empty() {
+        return Err(PinRefusal::NotCanonical);
+    }
+    let bytes = name.as_encoded_bytes();
+    if bytes.contains(&b'/') || bytes.contains(&b'\\') {
+        return Err(PinRefusal::NotCanonical);
+    }
+    let mut components = Path::new(name).components();
+    match (components.next(), components.next()) {
+        (Some(Component::Normal(component)), None) if component == name => Ok(()),
+        _ => Err(PinRefusal::NotCanonical),
+    }
 }
 
 #[cfg(unix)]
 mod platform {
-    use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
+    use super::{
+        single_normal_component, DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal,
+        PinnedDirectory, PinnedEntry,
+    };
     use std::ffi::{CStr, CString, OsStr};
     use std::io;
     use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd};
@@ -114,6 +230,22 @@ mod platform {
             })
         }
 
+        /// Platform identity (`dev` + `ino`) of this open directory handle.
+        pub fn identity(&self) -> io::Result<DirectoryIdentity> {
+            // SAFETY: an all-zero `stat` is a valid value for `fstat` to fill.
+            let mut status: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `self.handle` is an open descriptor owned here and `status`
+            // is a writable `stat`.
+            let result = unsafe { libc::fstat(self.handle.as_raw_fd(), &mut status) };
+            if result != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(DirectoryIdentity {
+                device: status.st_dev as u64,
+                file: status.st_ino as u64,
+            })
+        }
+
         /// Every entry except `.` and `..`, read from the open directory one at
         /// a time.
         pub fn entries(&self) -> io::Result<Entries<'_>> {
@@ -125,10 +257,54 @@ mod platform {
 
         /// Open a directory entry relative to this directory, refusing a link.
         pub fn open_child(&self, entry: &PinnedEntry) -> Result<Self, PinRefusal> {
+            self.open_child_named(&entry.name)
+        }
+
+        /// Open a named child directory relative to this directory, refusing a link.
+        pub fn open_child_named(&self, name: &OsStr) -> Result<Self, PinRefusal> {
+            single_normal_component(name)?;
             Ok(Self {
-                path: self.path.join(&entry.name),
-                handle: open_directory_at(&self.handle, &entry.name)?,
+                path: self.path.join(name),
+                handle: open_directory_at(&self.handle, name)?,
             })
+        }
+
+        /// Inspect a named entry relative to this directory without following links.
+        pub fn inspect_entry(
+            &self,
+            name: &OsStr,
+        ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+            single_normal_component(name)?;
+            let name = c_name(name).map_err(PinRefusal::Io)?;
+            // SAFETY: an all-zero `stat` is a valid value for `fstatat` to fill.
+            let mut status: libc::stat = unsafe { std::mem::zeroed() };
+            // SAFETY: `self.handle` is open, `name` is NUL-terminated and
+            // `status` is a writable `stat`.
+            let result = unsafe {
+                libc::fstatat(
+                    self.handle.as_raw_fd(),
+                    name.as_ptr(),
+                    &mut status,
+                    libc::AT_SYMLINK_NOFOLLOW,
+                )
+            };
+            if result != 0 {
+                let error = io::Error::last_os_error();
+                return Err(match error.raw_os_error() {
+                    Some(libc::ENOENT) => PinRefusal::NotFound,
+                    _ => PinRefusal::Io(error),
+                });
+            }
+            let kind = match status.st_mode & libc::S_IFMT {
+                libc::S_IFLNK => EntryKind::Link,
+                libc::S_IFDIR => EntryKind::Directory,
+                _ => EntryKind::Other,
+            };
+            let identity = EntryIdentity {
+                device: status.st_dev as u64,
+                file: status.st_ino as u64,
+            };
+            Ok((kind, identity))
         }
     }
 
@@ -295,7 +471,10 @@ mod platform {
 
 #[cfg(windows)]
 mod platform {
-    use super::{EntryKind, PinRefusal, PinnedDirectory, PinnedEntry};
+    use super::{
+        single_normal_component, DirectoryIdentity, EntryIdentity, EntryKind, PinRefusal,
+        PinnedDirectory, PinnedEntry,
+    };
     use std::collections::VecDeque;
     use std::ffi::{c_void, OsStr, OsString};
     use std::fs::{File, OpenOptions};
@@ -321,6 +500,8 @@ mod platform {
     const NAME_SURROGATE_BIT: u32 = 0x2000_0000;
     const FILE_FULL_DIRECTORY_INFO: i32 = 14;
     const FILE_FULL_DIRECTORY_RESTART_INFO: i32 = 15;
+    const FILE_ATTRIBUTE_TAG_INFO: i32 = 9;
+    const ERROR_DIRECTORY: i32 = 267;
     const VOLUME_NAME_DOS: u32 = 0;
     const ERROR_NO_MORE_FILES: i32 = 18;
     const LISTING_BUFFER_WORDS: usize = 8 * 1024;
@@ -365,10 +546,51 @@ mod platform {
         information: usize,
     }
 
+    #[repr(C)]
+    #[derive(Default)]
+    #[allow(dead_code)]
+    struct FileTime {
+        low_date_time: u32,
+        high_date_time: u32,
+    }
+
+    #[repr(C)]
+    #[derive(Default)]
+    #[allow(dead_code)]
+    struct ByHandleFileInformation {
+        file_attributes: u32,
+        creation_time: FileTime,
+        last_access_time: FileTime,
+        last_write_time: FileTime,
+        volume_serial_number: u32,
+        file_size_high: u32,
+        file_size_low: u32,
+        number_of_links: u32,
+        file_index_high: u32,
+        file_index_low: u32,
+    }
+
+    const _: () = assert!(std::mem::size_of::<ByHandleFileInformation>() == 52);
+    const _: () = assert!(std::mem::align_of::<ByHandleFileInformation>() == 4);
+
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileAttributeTagInfo {
+        file_attributes: u32,
+        reparse_tag: u32,
+    }
+
+    const _: () = assert!(std::mem::size_of::<FileAttributeTagInfo>() == 8);
+    const _: () = assert!(std::mem::align_of::<FileAttributeTagInfo>() == 4);
+
     // The calls the standard library does not expose. Declared here rather
     // than through the `windows` bindings, which this crate does not depend on.
     #[link(name = "kernel32")]
     extern "system" {
+        fn GetFileInformationByHandle(
+            file: RawHandle,
+            file_information: *mut ByHandleFileInformation,
+        ) -> i32;
         fn GetFileInformationByHandleEx(
             file: RawHandle,
             information_class: i32,
@@ -429,6 +651,22 @@ mod platform {
             })
         }
 
+        /// Platform identity (volume serial + file index) of this open
+        /// directory handle.
+        pub fn identity(&self) -> io::Result<DirectoryIdentity> {
+            let mut info = ByHandleFileInformation::default();
+            // SAFETY: `self.handle` is an open handle owned here and `info` is
+            // a live, writable `ByHandleFileInformation`.
+            let ok = unsafe { GetFileInformationByHandle(self.handle.as_raw_handle(), &mut info) };
+            if ok == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(DirectoryIdentity {
+                device: u64::from(info.volume_serial_number),
+                file: (u64::from(info.file_index_high) << 32) | u64::from(info.file_index_low),
+            })
+        }
+
         /// Every entry except `.` and `..`, read from the open handle one
         /// listing buffer at a time.
         pub fn entries(&self) -> io::Result<Entries<'_>> {
@@ -444,12 +682,66 @@ mod platform {
         /// Open a listed entry relative to this directory's handle, so no
         /// path above it is resolved again; a link is refused, not followed.
         pub fn open_child(&self, entry: &PinnedEntry) -> Result<Self, PinRefusal> {
-            let file = open_relative(&self.handle, &entry.name).map_err(PinRefusal::Io)?;
+            self.open_child_named(&entry.name)
+        }
+
+        /// Open a named child directory relative to this directory's handle, so
+        /// no path above it is resolved again; a link is refused, not followed.
+        pub fn open_child_named(&self, name: &OsStr) -> Result<Self, PinRefusal> {
+            single_normal_component(name)?;
+            let file = match open_relative(&self.handle, name) {
+                Ok(file) => file,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                    return Err(PinRefusal::NotFound);
+                }
+                Err(error) if error.raw_os_error() == Some(ERROR_DIRECTORY) => {
+                    return match self.inspect_entry(name) {
+                        Ok((EntryKind::Link, _)) => Err(PinRefusal::Link),
+                        _ => Err(PinRefusal::NotADirectory),
+                    };
+                }
+                Err(error) => return Err(PinRefusal::Io(error)),
+            };
             check_is_plain_directory(&file)?;
             Ok(Self {
-                path: self.path.join(&entry.name),
+                path: self.path.join(name),
                 handle: OwnedHandle::from(file),
             })
+        }
+
+        /// Inspect a named entry relative to this directory without following links.
+        pub fn inspect_entry(
+            &self,
+            name: &OsStr,
+        ) -> Result<(EntryKind, EntryIdentity), PinRefusal> {
+            single_normal_component(name)?;
+            let file = open_relative_with_options(
+                &self.handle,
+                name,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_SYNCHRONOUS_IO_NONALERT
+                    | FILE_OPEN_FOR_BACKUP_INTENT
+                    | FILE_OPEN_REPARSE_POINT,
+            )
+            .map_err(|error| match error.kind() {
+                io::ErrorKind::NotFound => PinRefusal::NotFound,
+                _ => PinRefusal::Io(error),
+            })?;
+
+            let kind = file_entry_kind(&file)?;
+
+            let mut info = ByHandleFileInformation::default();
+            // SAFETY: `file` is an open handle owned here and `info` is a live,
+            // writable `ByHandleFileInformation`.
+            let info_ok = unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) };
+            if info_ok == 0 {
+                return Err(PinRefusal::Io(io::Error::last_os_error()));
+            }
+            let identity = EntryIdentity {
+                device: u64::from(info.volume_serial_number),
+                file: (u64::from(info.file_index_high) << 32) | u64::from(info.file_index_low),
+            };
+            Ok((kind, identity))
         }
     }
 
@@ -519,6 +811,26 @@ mod platform {
     }
 
     fn open_relative(parent: &OwnedHandle, name: &OsStr) -> io::Result<File> {
+        open_relative_with_options(
+            parent,
+            name,
+            DIRECTORY_ACCESS,
+            FILE_DIRECTORY_FILE
+                | FILE_SYNCHRONOUS_IO_NONALERT
+                | FILE_OPEN_FOR_BACKUP_INTENT
+                | FILE_OPEN_REPARSE_POINT,
+        )
+    }
+
+    fn open_relative_with_options(
+        parent: &OwnedHandle,
+        name: &OsStr,
+        desired_access: u32,
+        create_options: u32,
+    ) -> io::Result<File> {
+        if name.is_empty() {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput));
+        }
         let name: Vec<u16> = name.encode_wide().collect();
         let name_bytes = u16::try_from(name.len() * 2)
             .map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
@@ -546,17 +858,14 @@ mod platform {
         let status = unsafe {
             NtCreateFile(
                 &mut handle,
-                DIRECTORY_ACCESS,
+                desired_access,
                 &attributes,
                 &mut io_status,
                 std::ptr::null(),
                 0,
                 FILE_SHARE_ALL,
                 FILE_OPEN,
-                FILE_DIRECTORY_FILE
-                    | FILE_SYNCHRONOUS_IO_NONALERT
-                    | FILE_OPEN_FOR_BACKUP_INTENT
-                    | FILE_OPEN_REPARSE_POINT,
+                create_options,
                 std::ptr::null(),
                 0,
             )
@@ -570,15 +879,43 @@ mod platform {
         Ok(File::from(unsafe { OwnedHandle::from_raw_handle(handle) }))
     }
 
-    fn check_is_plain_directory(file: &File) -> Result<(), PinRefusal> {
+    fn file_entry_kind(file: &File) -> Result<EntryKind, PinRefusal> {
+        let mut tag_info = FileAttributeTagInfo::default();
+        // SAFETY: `file` is an open handle owned here and `tag_info` is a live,
+        // writable `FileAttributeTagInfo`.
+        let tag_ok = unsafe {
+            GetFileInformationByHandleEx(
+                file.as_raw_handle(),
+                FILE_ATTRIBUTE_TAG_INFO,
+                (&mut tag_info as *mut FileAttributeTagInfo).cast(),
+                std::mem::size_of::<FileAttributeTagInfo>() as u32,
+            )
+        };
+        if tag_ok == 0 {
+            return Err(PinRefusal::Io(io::Error::last_os_error()));
+        }
+
         let metadata = file.metadata().map_err(PinRefusal::Io)?;
-        if metadata.file_type().is_symlink() {
-            return Err(PinRefusal::Link);
+        Ok(
+            if metadata.file_type().is_symlink()
+                || (tag_info.file_attributes & FILE_ATTRIBUTE_REPARSE_POINT != 0
+                    && tag_info.reparse_tag & NAME_SURROGATE_BIT != 0)
+            {
+                EntryKind::Link
+            } else if tag_info.file_attributes & FILE_ATTRIBUTE_DIRECTORY != 0 {
+                EntryKind::Directory
+            } else {
+                EntryKind::Other
+            },
+        )
+    }
+
+    fn check_is_plain_directory(file: &File) -> Result<(), PinRefusal> {
+        match file_entry_kind(file)? {
+            EntryKind::Directory => Ok(()),
+            EntryKind::Link => Err(PinRefusal::Link),
+            EntryKind::Other => Err(PinRefusal::NotADirectory),
         }
-        if !metadata.is_dir() {
-            return Err(PinRefusal::NotADirectory);
-        }
-        Ok(())
     }
 
     /// The handle's path in the form `fs::canonicalize` produces.
@@ -665,5 +1002,276 @@ mod platform {
             io::ErrorKind::InvalidData,
             "directory listing record runs past its buffer",
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn unique_temp_root(test_name: &str) -> PathBuf {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("system clock should be after unix epoch")
+            .as_nanos();
+        let path = std::env::temp_dir().join(format!(
+            "sourdaw-pinned-directory-{test_name}-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&path).expect("temp root created");
+        std::fs::canonicalize(&path).expect("temp root canonicalized")
+    }
+
+    #[test]
+    fn open_with_identity_succeeds_for_the_same_directory() {
+        let temp = unique_temp_root("same-dir");
+        let root = temp.join("root");
+        std::fs::create_dir(&root).expect("root created");
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        let expected = dir.identity().expect("identity reads");
+        drop(dir);
+
+        let reopened = PinnedDirectory::open_with_identity(&root, expected);
+        let is_same = reopened
+            .as_ref()
+            .is_ok_and(|opened| opened.identity().ok() == Some(expected));
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(is_same, "{reopened:?}");
+    }
+
+    #[test]
+    fn open_with_identity_refuses_a_different_real_directory_renamed_into_place() {
+        let temp = unique_temp_root("replaced-dir");
+        let root = temp.join("root");
+        let replacement = temp.join("replacement");
+        std::fs::create_dir(&root).expect("root created");
+        std::fs::create_dir(&replacement).expect("replacement created");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        let expected = dir.identity().expect("identity reads");
+        drop(dir);
+
+        std::fs::rename(&root, temp.join("moved")).expect("root moved aside");
+        std::fs::rename(&replacement, &root).expect("replacement moved into place");
+
+        let reopened = PinnedDirectory::open_with_identity(&root, expected);
+        let _ = std::fs::remove_dir_all(&temp);
+
+        assert!(matches!(reopened, Err(PinRefusal::Moved)), "{reopened:?}");
+    }
+
+    #[test]
+    fn inspect_and_verify_entry_distinguish_match_replacement_wrong_kind_missing_and_link() {
+        let temp = unique_temp_root("verify-entry");
+        let root = temp.join("root");
+        let outside = temp.join("outside");
+        std::fs::create_dir(&root).expect("root created");
+        std::fs::create_dir(&outside).expect("outside created");
+        std::fs::write(root.join("plugin.clap"), b"v1").expect("plugin written");
+        std::fs::create_dir(root.join("bundle.clap")).expect("bundle dir created");
+        std::fs::write(outside.join("replacement.clap"), b"v2").expect("replacement written");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        let (file_kind, file_id) = dir
+            .inspect_entry(std::ffi::OsStr::new("plugin.clap"))
+            .expect("file inspects");
+        assert_eq!(file_kind, EntryKind::Other);
+        let (dir_kind, dir_id) = dir
+            .inspect_entry(std::ffi::OsStr::new("bundle.clap"))
+            .expect("bundle inspects");
+        assert_eq!(dir_kind, EntryKind::Directory);
+
+        assert!(dir
+            .verify_entry(std::ffi::OsStr::new("plugin.clap"), file_kind, file_id)
+            .is_ok());
+        assert!(matches!(
+            dir.verify_entry(
+                std::ffi::OsStr::new("plugin.clap"),
+                EntryKind::Directory,
+                file_id
+            ),
+            Err(PinRefusal::NotADirectory)
+        ));
+        assert!(matches!(
+            dir.verify_entry(
+                std::ffi::OsStr::new("bundle.clap"),
+                EntryKind::Other,
+                dir_id
+            ),
+            Err(PinRefusal::Moved)
+        ));
+        assert!(matches!(
+            dir.verify_entry(
+                std::ffi::OsStr::new("missing.clap"),
+                EntryKind::Other,
+                file_id
+            ),
+            Err(PinRefusal::NotFound)
+        ));
+
+        std::fs::rename(outside.join("replacement.clap"), root.join("plugin.clap"))
+            .expect("replacement renamed");
+        assert!(matches!(
+            dir.verify_entry(std::ffi::OsStr::new("plugin.clap"), file_kind, file_id),
+            Err(PinRefusal::Moved)
+        ));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(root.join("plugin.clap")).expect("file removed");
+            std::os::unix::fs::symlink(outside.join("target"), root.join("plugin.clap"))
+                .expect("symlink created");
+            let (link_kind, _) = dir
+                .inspect_entry(std::ffi::OsStr::new("plugin.clap"))
+                .expect("symlink inspects");
+            assert_eq!(link_kind, EntryKind::Link);
+            assert!(matches!(
+                dir.verify_entry(std::ffi::OsStr::new("plugin.clap"), file_kind, file_id),
+                Err(PinRefusal::Link)
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn verify_relative_non_link_path_accepts_plain_nested_file_and_refuses_links_and_non_canonical()
+    {
+        let temp = unique_temp_root("verify-rel-path");
+        let root = temp.join("root");
+        let nested = root.join("Contents").join("MacOS");
+        let outside = temp.join("outside");
+        std::fs::create_dir_all(&nested).expect("nested created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        std::fs::write(nested.join("Plugin"), b"module").expect("module written");
+        std::fs::write(outside.join("Planted"), b"planted").expect("planted written");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        assert!(dir
+            .verify_relative_non_link_path(Path::new("Contents/MacOS/Plugin"))
+            .is_ok());
+        assert!(matches!(
+            dir.verify_relative_non_link_path(Path::new("")),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_relative_non_link_path(Path::new("Contents/../Contents/MacOS/Plugin")),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_relative_non_link_path(Path::new("/abs/Plugin")),
+            Err(PinRefusal::NotCanonical)
+        ));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(nested.join("Plugin")).expect("module removed");
+            std::os::unix::fs::symlink(outside.join("Planted"), nested.join("Plugin"))
+                .expect("module symlinked");
+            assert!(matches!(
+                dir.verify_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+
+            std::fs::remove_dir_all(root.join("Contents")).expect("Contents removed");
+            std::os::unix::fs::symlink(&outside, root.join("Contents"))
+                .expect("Contents symlinked");
+            assert!(matches!(
+                dir.verify_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn open_child_named_and_inspect_entry_refuse_non_single_component_names() {
+        let temp = unique_temp_root("single-component");
+        let root = temp.join("root");
+        std::fs::create_dir_all(root.join("sub").join("child")).expect("tree created");
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+
+        for bad in ["", ".", "..", "sub/child", r"sub\child"] {
+            let name = std::ffi::OsStr::new(bad);
+            assert!(
+                matches!(dir.open_child_named(name), Err(PinRefusal::NotCanonical)),
+                "open_child_named should refuse {bad:?}"
+            );
+            assert!(
+                matches!(dir.inspect_entry(name), Err(PinRefusal::NotCanonical)),
+                "inspect_entry should refuse {bad:?}"
+            );
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn verify_optional_relative_non_link_path_allows_missing_and_non_links_and_refuses_links_and_dangling_links(
+    ) {
+        let temp = unique_temp_root("verify-optional-rel-path");
+        let root = temp.join("root");
+        let nested = root.join("Contents").join("MacOS");
+        let outside = temp.join("outside");
+        std::fs::create_dir_all(&nested).expect("nested created");
+        std::fs::create_dir_all(&outside).expect("outside created");
+        std::fs::write(nested.join("Plugin"), b"module").expect("module written");
+        std::fs::write(outside.join("Planted"), b"planted").expect("planted written");
+
+        let dir = PinnedDirectory::open(&root).expect("root opens");
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Absent/MacOS/Plugin"))
+            .is_ok());
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Missing"))
+            .is_ok());
+        assert!(dir
+            .verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin"))
+            .is_ok());
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new("")),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new(
+                "Contents/../Contents/MacOS/Plugin"
+            )),
+            Err(PinRefusal::NotCanonical)
+        ));
+        assert!(matches!(
+            dir.verify_optional_relative_non_link_path(Path::new("/abs/Plugin")),
+            Err(PinRefusal::NotCanonical)
+        ));
+
+        #[cfg(unix)]
+        {
+            std::fs::remove_file(nested.join("Plugin")).expect("module removed");
+            std::os::unix::fs::symlink(outside.join("Planted"), nested.join("Plugin"))
+                .expect("module symlinked");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+
+            std::fs::remove_file(nested.join("Plugin")).expect("symlink removed");
+            std::os::unix::fs::symlink(outside.join("DoesNotExist"), nested.join("Plugin"))
+                .expect("dangling symlink created");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+
+            std::fs::remove_dir_all(root.join("Contents")).expect("Contents removed");
+            std::os::unix::fs::symlink(&outside, root.join("Contents"))
+                .expect("Contents symlinked");
+            assert!(matches!(
+                dir.verify_optional_relative_non_link_path(Path::new("Contents/MacOS/Plugin")),
+                Err(PinRefusal::Link)
+            ));
+        }
+
+        let _ = std::fs::remove_dir_all(&temp);
     }
 }

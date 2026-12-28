@@ -2,6 +2,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { valuesEqual } from '#/utils/structuralEquality';
 
+import { composeAddedDeviceParameterValues, resolveAddedDeviceInternalParameters } from './AddedDeviceParameterValues';
 import {
     projectCapturedDevicePatch,
     projectCapturedDevicePatchScoped,
@@ -10,22 +11,23 @@ import {
 import { clampDeviceParameterValue } from './DeviceParameterLaw';
 import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState, type DevicePatchStateFieldScope } from './DevicePatchState';
+import { applyLinkedParameterWrites, planLinkedParameterWrites } from './LinkedParameterWrites';
 import { type Device } from './Track';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
 
 function createProjectedDevice(
     deviceId: string,
-    { deviceType, initialDeviceState }: AddDeviceAction['payload'],
+    { deviceType, initialDeviceState, initialBacteriaLinearCrossoverRevision }: AddDeviceAction['payload'],
     plugins: readonly PluginDescriptor[]
 ): Device {
     const plugin = plugins.find(
         (candidate) => candidate.id === deviceType || candidate.name.toLowerCase() === deviceType.toLowerCase()
     );
-    const parameterValues = Object.fromEntries<number>(Object.entries(plugin?.internalParameterValues ?? {}));
-    for (const parameter of plugin?.parameters ?? []) {
-        parameterValues[parameter.id] = parameter.value;
-    }
+    const parameterValues = composeAddedDeviceParameterValues(
+        plugin,
+        resolveAddedDeviceInternalParameters(plugin, initialBacteriaLinearCrossoverRevision)
+    );
     const device: Device = {
         id: deviceId,
         name: plugin?.name ?? deviceType,
@@ -175,10 +177,19 @@ export function projectDeviceWrite(
         device.deviceState = structuredClone(action.payload.state);
         return;
     }
-    const { paramId, value, deleteParameter } = action.payload;
+    const { paramId, value, deleteParameter, linkedValues } = action.payload;
+    const clamped = clampDeviceParameterValue({ deviceType: device.type, paramId, value });
+    const linked = planLinkedParameterWrites({
+        device,
+        paramId,
+        value: clamped,
+        deleteParameter,
+        replay: linkedValues,
+    });
     if (deleteParameter) {
         delete device.parameterValues[paramId];
-        return;
+    } else {
+        device.parameterValues[paramId] = clamped;
     }
-    device.parameterValues[paramId] = clampDeviceParameterValue({ deviceType: device.type, paramId, value });
+    applyLinkedParameterWrites(device.parameterValues, linked);
 }

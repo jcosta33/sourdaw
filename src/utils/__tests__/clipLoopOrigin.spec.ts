@@ -4,6 +4,7 @@ import {
     CLIP_LOOP_WINDOW_BEAT_TOLERANCE,
     isBeatInClipLoopWindow,
     resolveClipLoopOriginAdvance,
+    resolveClipLoopPassGrid,
     resolveLoopAnchoredStartBeat,
     resolveLoopedOffsetBeats,
 } from '../clipLoopOrigin';
@@ -149,6 +150,48 @@ describe('isBeatInClipLoopWindow', () => {
         expect(isBeatInClipLoopWindow({ ...ANCHORED_CLIP, relativeBeat: 3 - 1e-3 })).toBe(true);
     });
 
+    it('admits the head and excludes the region end for a -1e-10 sub-tolerance trim', () => {
+        const subToleranceClip = {
+            startBeat: 2 - 1e-10,
+            loopOriginBeat: 0,
+            loopLengthBeats: 2,
+            loopEnabled: true,
+        } as const;
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 0 })).toBe(true);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 })).toBe(false);
+        expect(isBeatInClipLoopWindow({ ...subToleranceClip, relativeBeat: 1e-10 - 5e-13 })).toBe(false);
+    });
+
+    it('excludes candidates within CLIP_LOOP_WINDOW_BEAT_TOLERANCE below the entry ceiling across anchored, unanchored, and positive-trim clips', () => {
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 0,
+                loopOriginBeat: undefined,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: 1.9999999995,
+            })
+        ).toBe(false);
+        expect(
+            isBeatInClipLoopWindow({
+                startBeat: 2 + 1e-10,
+                loopOriginBeat: 0,
+                loopLengthBeats: 2,
+                loopEnabled: true,
+                relativeBeat: -6e-10,
+            })
+        ).toBe(false);
+    });
+
     it('admits everything below the loop length for a clip without an anchor', () => {
         const legacy = { startBeat: 1, loopOriginBeat: undefined, loopLengthBeats: 4, loopEnabled: true } as const;
         expect(isBeatInClipLoopWindow({ ...legacy, relativeBeat: -10 })).toBe(true);
@@ -202,5 +245,37 @@ describe('resolveLoopedOffsetBeats', () => {
 
     it('stores a negative zero offset as zero', () => {
         expect(Object.is(resolveLoopedOffsetBeats({ ...input, offsetBeats: -0 }), 0)).toBe(true);
+    });
+});
+
+describe('resolveClipLoopPassGrid', () => {
+    // Anchored at beat 0, so a head `headSteps` past it enters the first loop part-way.
+    const passesOf = (step: number, headSteps: number, loopSteps: number, endSteps: number) =>
+        resolveClipLoopPassGrid({
+            startBeat: headSteps * step,
+            endBeat: endSteps * step,
+            loopOriginBeat: 0,
+            loopEnabled: true,
+            loopLengthBeats: loopSteps * step,
+            iterationCount: 1,
+        }).passCount;
+
+    it('adds no pass to a mid-loop head whose clip ends on a loop seam of a triplet grid', () => {
+        const mismatches: Array<{ headSteps: number; loopSteps: number; loops: number; counted: number }> = [];
+        for (let loopSteps = 2; loopSteps <= 7; loopSteps++) {
+            for (let headSteps = 1; headSteps < loopSteps; headSteps++) {
+                for (let loops = 2; loops <= 8; loops++) {
+                    const counted = passesOf(1 / 3, headSteps, loopSteps, loops * loopSteps);
+                    if (counted !== loops) {
+                        mismatches.push({ headSteps, loopSteps, loops, counted });
+                    }
+                }
+            }
+        }
+        expect(mismatches).toEqual([]);
+    });
+
+    it('keeps a real partial last pass after a mid-loop head', () => {
+        expect(passesOf(1 / 3, 1, 5, 16)).toBe(4);
     });
 });

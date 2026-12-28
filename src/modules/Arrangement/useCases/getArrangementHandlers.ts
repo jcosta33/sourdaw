@@ -12,6 +12,11 @@ import { handleRemoveGainEnvelopePoint } from '../handlers/clipGainEnvelope/hand
 import { handleResetClipGainEnvelope } from '../handlers/clipGainEnvelope/handleResetClipGainEnvelope';
 import { handleSetClipGainEnvelope } from '../handlers/clipGainEnvelope/handleSetClipGainEnvelope';
 import { handleToggleClipGainEnvelope } from '../handlers/clipGainEnvelope/handleToggleClipGainEnvelope';
+import {
+    handleElasticAddMarker,
+    handleElasticRemoveMarker,
+    handleElasticToggleMarkerLock,
+} from '../handlers/clipStretch/handleElasticMarkerEdits';
 import { handleEnableWarping } from '../handlers/clipStretch/handleEnableWarping';
 import { handleFitClipToBeats } from '../handlers/clipStretch/handleFitClipToBeats';
 import { handleRestoreClipStretchState } from '../handlers/clipStretch/handleRestoreClipStretchState';
@@ -124,11 +129,7 @@ import { handleDeleteTrackAlternative } from '../handlers/trackAlternative/handl
 import { handleRenameTrackAlternative } from '../handlers/trackAlternative/handleRenameTrackAlternative';
 import { handleRestoreTrackAlternativeState } from '../handlers/trackAlternative/handleRestoreTrackAlternativeState';
 import { handleSwitchTrackAlternative } from '../handlers/trackAlternative/handleSwitchTrackAlternative';
-import { handleAssignToVca } from '../handlers/vca/handleAssignToVca';
-import { handleCreateVcaGroup } from '../handlers/vca/handleCreateVcaGroup';
-import { handleRemoveFromVca } from '../handlers/vca/handleRemoveFromVca';
-import { handleRestoreLegacyVcaState } from '../handlers/vca/handleRestoreLegacyVcaState';
-import { handleSetVcaGain } from '../handlers/vca/handleSetVcaGain';
+import { handleSetTrackVca } from '../handlers/vca/handleSetTrackVca';
 
 /**
  * Merges Arrangement handler maps for Command. Does **not** call `createHandler` here.
@@ -230,13 +231,12 @@ export function getArrangementHandlers() {
         saveTrackTemplate: handleSaveTrackTemplate,
         loadTrackTemplate: handleLoadTrackTemplate,
         deleteTrackTemplate: handleDeleteTrackTemplate,
-        createVcaGroup: handleCreateVcaGroup,
-        assignToVca: handleAssignToVca,
-        removeFromVca: handleRemoveFromVca,
-        setVcaGain: handleSetVcaGain,
-        restoreLegacyVcaState: handleRestoreLegacyVcaState,
+        setTrackVca: handleSetTrackVca,
         enableWarping: handleEnableWarping,
         setClipWarpState: handleSetClipWarpState,
+        elasticAddMarker: handleElasticAddMarker,
+        elasticRemoveMarker: handleElasticRemoveMarker,
+        elasticToggleMarkerLock: handleElasticToggleMarkerLock,
         setClipStretchMode: handleSetClipStretchMode,
         setClipStretchRatio: handleSetClipStretchRatio,
         restoreClipStretchState: handleRestoreClipStretchState,

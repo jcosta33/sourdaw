@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { fetchWasmModule } from '#/infra/audioWorklet/workletInitShared';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 
 import {
     NO_IMMEDIATE_FRAME,
@@ -283,7 +284,7 @@ describe('Transient Shaper registry promotion lifecycle', () => {
         const { engineDeviceCollaborators } = await import('../../useCases/engineDeviceCollaborators');
         const loaded = vi.fn();
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), emitDeviceLoaded: loaded });
-        const descriptor = findWasmDescriptor('transient-shaper');
+        const descriptor = findWasmDescriptor('transient-shaper', matchesFaustModule);
         if (!descriptor) {
             throw new Error('No real registry descriptor');
         }

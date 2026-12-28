@@ -15,7 +15,10 @@ const mocks = vi.hoisted(() => ({
     leaveSession: vi.fn(),
     loggerWarn: vi.fn(),
     clipboardWriteText: vi.fn(),
+    notifyUser: vi.fn(),
 }));
+
+vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 
 vi.mock('#/infra/store/useStore', () => ({
     useStore: mocks.useStore,
@@ -74,6 +77,7 @@ describe('CollaborationPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mocks.useStore.mockImplementation((_store, defaultValue) => defaultValue);
+        mocks.clipboardWriteText.mockResolvedValue(undefined);
         mocks.createSession.mockResolvedValue('session-id');
         mocks.joinSession.mockResolvedValue('answer');
         mocks.leaveSession.mockResolvedValue(undefined);
@@ -348,6 +352,27 @@ describe('CollaborationPanel', () => {
             expect(mocks.clipboardWriteText).toHaveBeenCalledWith('invite-copy');
         });
 
+        it('waits for invite clipboard fulfillment and reports denial', async () => {
+            const pending = Promise.withResolvers<void>();
+            mocks.clipboardWriteText.mockReturnValueOnce(pending.promise);
+            mocks.generateInvite.mockResolvedValue('invite-copy');
+            setState({ isEnabled: true, isHost: true });
+            render(<CollaborationPanel />);
+            await act(async () => {
+                fireEvent.click(screen.getByRole('button', { name: /Copy Invite/i }));
+            });
+            fireEvent.click(screen.getByRole('button', { name: 'Copy invite code' }));
+            expect(mocks.clipboardWriteText).toHaveBeenCalledWith('invite-copy');
+            expect(screen.queryByRole('button', { name: 'Copied invite code' })).not.toBeInTheDocument();
+            await act(async () => {
+                const error = new Error('secret');
+                pending.reject(error);
+                await expect(pending.promise).rejects.toBe(error);
+            });
+            expect(mocks.notifyUser).toHaveBeenCalledWith('Could not copy to the clipboard.', 'error');
+            expect(screen.queryByRole('button', { name: 'Copied invite code' })).not.toBeInTheDocument();
+        });
+
         it('reverts the copied indicator after the timeout, clearing any prior timer on rapid re-clicks', async () => {
             vi.useFakeTimers();
             mocks.generateInvite.mockResolvedValue('invite-copy');
@@ -454,9 +479,16 @@ describe('CollaborationPanel', () => {
             const answerCopyButton = screen
                 .getByText('answer-xyz')
                 .parentElement!.parentElement!.querySelector('button')!;
+            const pending = Promise.withResolvers<void>();
+            mocks.clipboardWriteText.mockReturnValueOnce(pending.promise);
             fireEvent.click(answerCopyButton);
-
             expect(mocks.clipboardWriteText).toHaveBeenCalledWith('answer-xyz');
+            expect(screen.queryByRole('button', { name: 'Copied invite code' })).not.toBeInTheDocument();
+            await act(async () => {
+                pending.resolve();
+                await pending.promise;
+            });
+            expect(screen.getByRole('button', { name: 'Copied invite code' })).toBeInTheDocument();
         });
 
         it('uses a custom join name when provided', async () => {

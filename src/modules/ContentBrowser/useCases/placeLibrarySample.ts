@@ -12,7 +12,7 @@ import {
     openCachedAudioBufferHold,
     restoreUnpinnedAudioBuffersFromIdb,
 } from '#/modules/AudioEngine/useCases';
-import { getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 import { executeAppActionBatch } from '#/modules/Command/useCases';
 import {
     ensureFactorySampleBuffer,
@@ -69,6 +69,10 @@ type PreparedSample = {
     durationBeats: number;
     assetHash?: string;
     assetLeaseId?: string;
+    getAssetRefusal?: () => string | null;
+    releaseAsset?: () => void;
+    promoteAsset?: () => boolean;
+    assetWarning?: string;
     decodedAudioBufferId?: string;
     rememberRawFileBinding?: () => Promise<boolean>;
 };
@@ -98,7 +102,11 @@ function beatsForSeconds(seconds: number, timing: SampleDragTiming | undefined, 
 
 function releasePrepared(prepared: PreparedSample, assetTransfer: AssetTransfer): void {
     if (prepared.assetLeaseId) {
-        assetTransfer?.releaseStagedAsset(prepared.assetLeaseId);
+        if (prepared.releaseAsset) {
+            prepared.releaseAsset();
+        } else {
+            assetTransfer?.releaseStagedAsset(prepared.assetLeaseId);
+        }
     }
     if (prepared.decodedAudioBufferId) {
         discardDecodedAudioFileIfCurrent(prepared.decodedAudioBufferId, prepared.audioBuffer);
@@ -132,10 +140,19 @@ async function prepareCachedSample(
                 durationBeats,
                 assetHash: staged?.hash,
                 assetLeaseId: staged?.leaseId,
+                getAssetRefusal: staged?.getRefusal,
+                releaseAsset: staged?.release,
+                promoteAsset: staged?.promote,
+                assetWarning: staged?.warning,
             },
         };
-    } catch {
-        notifyIfCurrent(authority, `Failed to import "${sample.name}" — asset registration failed`);
+    } catch (error) {
+        notifyIfCurrent(
+            authority,
+            error instanceof SharedAssetSizeError
+                ? error.message
+                : `Failed to import "${sample.name}" — asset registration failed`
+        );
         return ABANDONED;
     }
 }
@@ -184,7 +201,7 @@ async function decodeLibraryFile(
     hold: AudioHold
 ): Promise<PreparedSample | null> {
     try {
-        const result = await decodeAudioFile(file, hold);
+        const result = await decodeAudioFile(file, hold, { shouldContinue: () => authority.isCurrent() });
         return {
             audioBuffer: result.buffer,
             audioBufferId: result.id,
@@ -342,7 +359,12 @@ async function promoteCommittedSample(
     if (!prepared.assetLeaseId) {
         return;
     }
-    const promoted = assetTransfer?.promoteStagedAsset(prepared.assetLeaseId) === true;
+    let promoted: boolean;
+    if (prepared.promoteAsset) {
+        promoted = prepared.promoteAsset();
+    } else {
+        promoted = assetTransfer?.promoteStagedAsset(prepared.assetLeaseId) === true;
+    }
     const fullyCommitted = batchResult?.status === 'committed' || batchResult?.status === 'committed-with-warning';
     if (promoted && prepared.rememberRawFileBinding && fullyCommitted && authority.isCurrent()) {
         await prepared.rememberRawFileBinding().catch(() => false);
@@ -380,7 +402,19 @@ async function commitPreparedPlacement(
     if (!targetPlan) {
         return null;
     }
+    let assetRefusalReported = false;
     const canCommit = () => {
+        if (!authority.isCurrent()) {
+            return false;
+        }
+        const refusal = prepared.getAssetRefusal?.();
+        if (refusal) {
+            if (!assetRefusalReported) {
+                notifyIfCurrent(authority, refusal);
+                assetRefusalReported = true;
+            }
+            return false;
+        }
         if (!confirmPreparedSampleSource(prepared, authority, sample.name)) {
             return false;
         }
@@ -411,6 +445,15 @@ async function commitPreparedPlacement(
  * failure there explains itself and leaves the project untouched. A staged
  * asset is promoted once on commit and released on every other path.
  */
+function notifyPreparedWarning(prepared: PreparedSample, authority: Authority): void {
+    if (!authority.isCurrent()) {
+        return;
+    }
+    if (prepared.assetWarning) {
+        notifyUser(prepared.assetWarning, 'warning');
+    }
+}
+
 export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promise<void> {
     const { sample, authority, readTempo } = input;
     if (sample.timing?.mode === 'sync' && isDesktopRuntime()) {
@@ -444,6 +487,7 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
         }
         const preparedSample = preparation.prepared;
         prepared = preparedSample;
+        notifyPreparedWarning(preparedSample, authority);
         const batchResult = await commitPreparedPlacement(input, preparedSample);
         if (!retainedCreation(batchResult)) {
             releasePrepared(preparedSample, assetTransfer);

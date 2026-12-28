@@ -1,5 +1,10 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { renderHook, act } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+
+import { resolveToken } from '#/utils/UI/resolveToken';
 
 import { ROW_HEIGHT, getPianoRollRowTop } from '../../helpers/pianoRollConstants';
 import { usePianoRollRenderer } from '../usePianoRollRenderer';
@@ -49,6 +54,63 @@ vi.mock('#/utils/UI/resolveToken', () => ({
 
 type RendererDeps = Parameters<typeof usePianoRollRenderer>[0];
 
+type PianoRollTestTokenName =
+    | '--color-bg-overlay'
+    | '--color-bg-panel'
+    | '--color-piano-roll-grid-subdivision'
+    | '--color-piano-roll-grid-black-key'
+    | '--color-piano-roll-grid-beat'
+    | '--color-piano-roll-grid-row'
+    | '--color-piano-roll-grid-c-row'
+    | '--color-piano-roll-grid-bar';
+
+const tokenSource = readFileSync(resolve(process.cwd(), 'src/styles/tokens.css'), 'utf8');
+const uncommentedTokenSource = tokenSource.replaceAll(/\/\*[\s\S]*?\*\//gu, '');
+
+const readTokenDeclarations = (blockPattern: RegExp): Record<string, string> => {
+    const block = blockPattern.exec(uncommentedTokenSource)?.[1] ?? '';
+    const declarations: Record<string, string> = {};
+    for (const match of block.matchAll(/^\s*(--[\w-]+)\s*:\s*([^;]+);/gm)) {
+        const name = match[1];
+        const value = match[2];
+        if (name === undefined || value === undefined) {
+            throw new Error('Expected a complete design token declaration');
+        }
+        declarations[name] = value.trim();
+    }
+    return declarations;
+};
+
+const darkTokenDeclarations = readTokenDeclarations(/^@theme\s*\{([^}]*)\}/mu);
+const lightTokenDeclarations = readTokenDeclarations(/^:root\.light\s*\{([^}]*)\}/mu);
+
+const resolveDeclaredToken = (declarations: Record<string, string>, name: string): string => {
+    let value = declarations[name] ?? darkTokenDeclarations[name];
+    while (value !== undefined) {
+        const alias = /^var\(\s*(--[\w-]+)\s*\)$/.exec(value.trim())?.[1];
+        if (alias === undefined) {
+            return value.trim();
+        }
+        value = declarations[alias] ?? darkTokenDeclarations[alias];
+    }
+    throw new Error(`Token ${name} is not declared in src/styles/tokens.css`);
+};
+
+const readPianoRollTestTokens = (declarations: Record<string, string>): Record<PianoRollTestTokenName, string> => ({
+    '--color-bg-overlay': resolveDeclaredToken(declarations, '--color-bg-overlay'),
+    '--color-bg-panel': resolveDeclaredToken(declarations, '--color-bg-panel'),
+    '--color-piano-roll-grid-subdivision': resolveDeclaredToken(declarations, '--color-piano-roll-grid-subdivision'),
+    '--color-piano-roll-grid-black-key': resolveDeclaredToken(declarations, '--color-piano-roll-grid-black-key'),
+    '--color-piano-roll-grid-beat': resolveDeclaredToken(declarations, '--color-piano-roll-grid-beat'),
+    '--color-piano-roll-grid-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-row'),
+    '--color-piano-roll-grid-c-row': resolveDeclaredToken(declarations, '--color-piano-roll-grid-c-row'),
+    '--color-piano-roll-grid-bar': resolveDeclaredToken(declarations, '--color-piano-roll-grid-bar'),
+});
+
+const lightPianoRollTestTokens = readPianoRollTestTokens(lightTokenDeclarations);
+const darkPianoRollTestTokens = readPianoRollTestTokens(darkTokenDeclarations);
+const isPianoRollTestToken = (token: string): token is PianoRollTestTokenName => token in lightPianoRollTestTokens;
+
 // ── Geometry ─────────────────────────────────────────────────────────────
 // chromatic + unfolded → 128 rows, pitches 127..0 top-to-bottom.
 // The canvas covers the viewport, so its width comes from the scroll
@@ -88,22 +150,6 @@ const runTick = (): void => {
     });
 };
 
-class OffscreenCanvasStub {
-    width: number;
-    height: number;
-
-    constructor(width: number, height: number) {
-        this.width = width;
-        this.height = height;
-    }
-
-    getContext(): CanvasRenderingContext2D | null {
-        // The jsdom test setup routes every '2d' request to a shared stub, so
-        // the offscreen grid shares the recorded context with the main canvas.
-        return document.createElement('canvas').getContext('2d');
-    }
-}
-
 const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
     canvasRef: { current: document.createElement('canvas') },
     scrollRef: scrollContainer(),
@@ -129,7 +175,8 @@ const buildDeps = (overrides: Partial<RendererDeps> = {}): RendererDeps => ({
 });
 
 describe('usePianoRollRenderer', () => {
-    // The shared 2d context stub from setupTests — same object for every canvas.
+    // The shared 2d context stub from setupTests — same object for every canvas,
+    // so the grid canvas and the main canvas record into it alike.
     const ctx = document.createElement('canvas').getContext('2d')!;
 
     beforeEach(() => {
@@ -140,12 +187,12 @@ describe('usePianoRollRenderer', () => {
             return rafQueue.length;
         });
         vi.stubGlobal('cancelAnimationFrame', cancelRaf);
-        vi.stubGlobal('OffscreenCanvas', OffscreenCanvasStub);
         mocks.midiState = { notesByClipId: {} };
         mocks.trackState = { tracks: [] };
     });
 
     afterEach(() => {
+        vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
     });
@@ -161,6 +208,147 @@ describe('usePianoRollRenderer', () => {
         expect(canvas.height).toBe(2070);
         expect(canvas.style.width).toBe(`${VIEWPORT_W}px`);
         expect(canvas.style.height).toBe('');
+    });
+
+    const captureDrawnGrid = () => {
+        type Stroke = { style: string; from: [number, number]; to: [number, number] };
+        const strokes: Stroke[] = [];
+        let path: Array<[number, number]> = [];
+        vi.spyOn(ctx, 'beginPath').mockImplementation(() => {
+            path = [];
+        });
+        vi.spyOn(ctx, 'moveTo').mockImplementation((x, y) => {
+            path = [[x, y]];
+        });
+        vi.spyOn(ctx, 'lineTo').mockImplementation((x, y) => {
+            path.push([x, y]);
+        });
+        vi.spyOn(ctx, 'stroke').mockImplementation(() => {
+            const from = path[0];
+            const to = path[1];
+            const style = ctx.strokeStyle;
+            if (from !== undefined && to !== undefined && typeof style === 'string') {
+                strokes.push({ style, from, to });
+            }
+        });
+        const rowFills: Array<{ y: number; style: string }> = [];
+        vi.spyOn(ctx, 'fillRect').mockImplementation((_x, y, width, height) => {
+            const style = ctx.fillStyle;
+            if (width === VIEWPORT_W * 2 && height === ROW_HEIGHT && typeof style === 'string') {
+                rowFills.push({ y, style });
+            }
+        });
+
+        const deps = buildDeps({ beatWidth: 40, gridSnap: 0.25 });
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+
+        const noteAreaHeight = 128 * ROW_HEIGHT;
+        const verticalGrid = strokes.filter(
+            (stroke) => stroke.from[0] === stroke.to[0] && stroke.from[1] === 0 && stroke.to[1] === noteAreaHeight
+        );
+        const horizontalGrid = strokes.filter(
+            (stroke) => stroke.from[1] === stroke.to[1] && stroke.from[0] === 0 && stroke.to[0] === VIEWPORT_W * 2
+        );
+        return {
+            lineAtX: (x: number): string | undefined => verticalGrid.find((stroke) => stroke.from[0] === x)?.style,
+            stylesAtY: (y: number): string[] =>
+                horizontalGrid.filter((stroke) => stroke.from[1] === y).map((stroke) => stroke.style),
+            rowFills,
+        };
+    };
+
+    it('gives light piano-roll grid ink enough token-composite contrast to distinguish subdivisions, beats and pitch rows', () => {
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            isPianoRollTestToken(token) ? lightPianoRollTestTokens[token] : fallback
+        );
+        const drawn = captureDrawnGrid();
+
+        const subdivisionStyle = drawn.lineAtX(10);
+        const beatStyle = drawn.lineAtX(40);
+        const barStyle = drawn.lineAtX(160);
+        const rowStyle = drawn.stylesAtY(16)[0];
+        const cRowStyle = drawn.stylesAtY(128).at(-1);
+
+        const parseColor = (value: string | undefined): { rgb: [number, number, number]; alpha: number } => {
+            const hex = /^#([\da-f]{2})([\da-f]{2})([\da-f]{2})$/i.exec(value ?? '');
+            if (hex !== null) {
+                return {
+                    rgb: [Number.parseInt(hex[1]!, 16), Number.parseInt(hex[2]!, 16), Number.parseInt(hex[3]!, 16)],
+                    alpha: 1,
+                };
+            }
+            const match = /^rgba?\(\s*([\d.]+),\s*([\d.]+),\s*([\d.]+)(?:,\s*([\d.]+))?\s*\)$/.exec(value ?? '');
+            if (match === null) {
+                throw new Error(`Expected a hex/rgb/rgba grid colour, got ${String(value)}`);
+            }
+            return {
+                rgb: [Number(match[1]), Number(match[2]), Number(match[3])],
+                alpha: match[4] === undefined ? 1 : Number(match[4]),
+            };
+        };
+        const luminance = (rgb: [number, number, number]): number => {
+            const channel = (value: number): number => {
+                const normalized = value / 255;
+                return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+            };
+            return 0.2126 * channel(rgb[0]) + 0.7152 * channel(rgb[1]) + 0.0722 * channel(rgb[2]);
+        };
+        const background = parseColor(lightPianoRollTestTokens['--color-bg-overlay']).rgb;
+        // WCAG contrast after compositing a drawn token's alpha onto the light overlay
+        // token. This is a token-composite oracle; the real-browser probe measures the
+        // anti-aliased pixels that Chromium actually paints.
+        const tokenCompositeContrast = (style: string | undefined): number => {
+            const { rgb, alpha } = parseColor(style);
+            const composited = rgb.map((value, index) =>
+                Math.round(alpha * value + (1 - alpha) * background[index]!)
+            ) as [number, number, number];
+            const lighter = Math.max(luminance(composited), luminance(background));
+            const darker = Math.min(luminance(composited), luminance(background));
+            return (lighter + 0.05) / (darker + 0.05);
+        };
+
+        const subdivisionContrast = tokenCompositeContrast(subdivisionStyle);
+        const rowContrast = tokenCompositeContrast(rowStyle);
+        const beatContrast = tokenCompositeContrast(beatStyle);
+        const cRowContrast = tokenCompositeContrast(cRowStyle);
+        const barContrast = tokenCompositeContrast(barStyle);
+        expect(subdivisionContrast).toBeGreaterThanOrEqual(1.8);
+        expect(rowContrast).toBeGreaterThanOrEqual(2);
+        expect(beatContrast).toBeGreaterThanOrEqual(2.5);
+        expect(cRowContrast).toBeGreaterThanOrEqual(3);
+        expect(barContrast).toBeGreaterThanOrEqual(3.5);
+        expect(rowContrast).toBeGreaterThan(subdivisionContrast);
+        expect(beatContrast).toBeGreaterThan(rowContrast);
+        expect(cRowContrast).toBeGreaterThan(beatContrast);
+        expect(barContrast).toBeGreaterThan(cRowContrast);
+        // Pitch 126 (F#) is the first black-key row (row 1 -> y 16); pitch 125 (F)
+        // is a white-key row (row 2 -> y 32) and must have no row fill.
+        const blackKeyRowFill = drawn.rowFills.find((fill) => fill.y === 16)?.style;
+        expect(blackKeyRowFill).toBe(lightPianoRollTestTokens['--color-piano-roll-grid-black-key']);
+        expect(tokenCompositeContrast(blackKeyRowFill)).toBeGreaterThan(1.08);
+        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
+    });
+
+    it('keeps the prior dark piano-roll grid alphas as rendered ink when resolveToken uses its fallback', () => {
+        // Supplying the fallback path is the point: the rendered grid ink must equal
+        // the pre-existing dark alphas from tokens.css, not light-theme ink.
+        vi.mocked(resolveToken).mockImplementation((_token, fallback) => fallback);
+        const drawn = captureDrawnGrid();
+
+        // The production fallback literals are written without spaces, while tokens.css
+        // writes the same rgba colour with spaces; compare the normalized colour strings.
+        const withoutWhitespace = (value: string | undefined): string | undefined => value?.replaceAll(/\s+/gu, '');
+        const expectDarkInk = (actual: string | undefined, token: PianoRollTestTokenName): void => {
+            expect(withoutWhitespace(actual)).toBe(withoutWhitespace(darkPianoRollTestTokens[token]));
+        };
+        expectDarkInk(drawn.lineAtX(10), '--color-piano-roll-grid-subdivision');
+        expectDarkInk(drawn.lineAtX(40), '--color-piano-roll-grid-beat');
+        expectDarkInk(drawn.lineAtX(160), '--color-piano-roll-grid-bar');
+        expectDarkInk(drawn.stylesAtY(16)[0], '--color-piano-roll-grid-row');
+        expectDarkInk(drawn.stylesAtY(128).at(-1), '--color-piano-roll-grid-c-row');
+        expectDarkInk(drawn.rowFills.find((fill) => fill.y === 16)?.style, '--color-piano-roll-grid-black-key');
+        expect(drawn.rowFills.find((fill) => fill.y === 32)).toBeUndefined();
     });
 
     it('paints the live lasso in the scrolled note frame until the path is cleared', () => {
@@ -430,6 +618,80 @@ describe('usePianoRollRenderer', () => {
         // Nothing changed → dirty checks all false → no second blit
         runTick();
         expect(drawImage).toHaveBeenCalledTimes(1);
+    });
+
+    it('repaints the cached grid bar labels in the app sans font once fonts finish loading', () => {
+        let sansFamily = "'First Sans', sans-serif";
+        vi.mocked(resolveToken).mockImplementation((token, fallback) =>
+            token === '--font-sans' ? sansFamily : fallback
+        );
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const deps = buildDeps();
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(ctx.font).toContain('First Sans');
+
+        sansFamily = "'Later Sans', sans-serif";
+        ctx.font = '';
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+        runTick();
+
+        expect(ctx.font).toContain('Later Sans');
+        Reflect.deleteProperty(document, 'fonts');
+    });
+
+    const gridCanvases = () => document.querySelectorAll<HTMLCanvasElement>('canvas[aria-hidden="true"]');
+
+    it('keeps one hidden grid canvas across grid rebuilds and removes it on unmount', () => {
+        const drawImage = vi.spyOn(ctx, 'drawImage');
+        let deps = buildDeps();
+        const { rerender, unmount } = renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        expect(gridCanvases()).toHaveLength(1);
+        const grid = gridCanvases()[0]!;
+        expect(grid.style.display).toBe('none');
+        expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 2070]);
+
+        deps = { ...deps, rowHeight: 8 };
+        rerender();
+        runTick();
+
+        expect(gridCanvases()).toHaveLength(1);
+        expect(gridCanvases()[0]).toBe(grid);
+        expect(drawImage.mock.calls.at(-1)?.[0]).toBe(grid);
+        expect([grid.width, grid.height]).toEqual([VIEWPORT_W * 2, 1046]);
+
+        unmount();
+
+        expect(gridCanvases()).toHaveLength(0);
+    });
+
+    it('rebuilds the grid on the same canvas when a font arrives', () => {
+        const fonts = Object.assign(new EventTarget(), { status: 'loaded', ready: Promise.resolve() });
+        Object.defineProperty(document, 'fonts', { configurable: true, value: fonts });
+        const fillRect = vi.spyOn(ctx, 'fillRect');
+        const rebuilds = (): number =>
+            fillRect.mock.calls.filter((call) => call[2] === VIEWPORT_W * 2 && call[3] === 2070).length;
+        const deps = buildDeps();
+        renderHook(() => usePianoRollRenderer(deps));
+        runTick();
+        const grid = gridCanvases()[0];
+        expect(grid).toBeDefined();
+        expect(rebuilds()).toBe(1);
+
+        act(() => {
+            fonts.dispatchEvent(new Event('loadingdone'));
+        });
+        runTick();
+
+        expect(rebuilds()).toBe(2);
+        expect(gridCanvases()).toHaveLength(1);
+        expect(gridCanvases()[0]).toBe(grid);
+        Reflect.deleteProperty(document, 'fonts');
     });
 
     it('the returned draw() invalidates the sentinels so the next tick repaints', () => {

@@ -10,6 +10,8 @@ import {
     type GrowableMemory,
 } from '../../testing/wasmViewGrowthHarness';
 
+import { expectFaultContinuity, expectMonoProcessing } from './effectContinuityHarness';
+
 // BacteriaProcessor message handling (init/init-sab/param, PARAM_MAP mapping,
 // latency-change reporting), process() guard/passthrough/fault paths, and the
 // 8-block metering cadence that blits band-level telemetry into the SAB.
@@ -39,8 +41,15 @@ let latencyFollowsParams = false;
 let inputDb = -12;
 let outputDb = -6;
 let processShouldThrow = false;
+const constructorChoices: Array<{ choice: string; sampleRate: number }> = [];
 
 class BacteriaInstanceMock {
+    constructor(sampleRate: number, choice = 'legacy') {
+        constructorChoices.push({ choice, sampleRate });
+    }
+    static with_corrected_linear_crossover(sampleRate: number): BacteriaInstanceMock {
+        return new BacteriaInstanceMock(sampleRate, 'corrected');
+    }
     set_param(name: string, value: number): void {
         paramCalls.push({ name, value });
         // Touching `oversampling` changes latency to exercise the latency-changed path.
@@ -79,12 +88,13 @@ class BacteriaInstanceMock {
         if (processShouldThrow) {
             throw new Error('wasm trap');
         }
-        // Echo left input to both output windows so we can assert wiring.
+        // Echo each input independently so a duplicated output fails the stereo check.
         const left = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const right = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         const inLeft = new RealFloat32Array(memory.buffer, IN_LEFT_PTR, frames);
+        const inRight = new RealFloat32Array(memory.buffer, IN_RIGHT_PTR, frames);
         left.set(inLeft);
-        right.set(inLeft);
+        right.set(inRight);
         // Seed a 6-element band-level array with distinct linear amplitudes.
         const bands = new RealFloat32Array(memory.buffer, BAND_PTR, 6);
         for (let i = 0; i < 6; i++) {
@@ -101,13 +111,13 @@ vi.mock('../../wasm/daw_dsp.js', () => ({
 
 const MINIMAL_WASM_MODULE = new WebAssembly.Module(new Uint8Array([0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00]));
 
-async function loadProcessor(): Promise<BacteriaProcessorLike> {
+async function loadProcessor(correctedLinearCrossover: unknown = false): Promise<BacteriaProcessorLike> {
     await import('../bacteriaProcessor');
     const Ctor = registry.get('bacteria-processor');
     if (!Ctor) {
         throw new Error('bacteria-processor was not registered');
     }
-    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE } });
+    return new Ctor({ processorOptions: { wasmModule: MINIMAL_WASM_MODULE, correctedLinearCrossover } });
 }
 
 function send(proc: BacteriaProcessorLike, data: unknown): void {
@@ -159,12 +169,27 @@ function resetRecording(): void {
     inputDb = -12;
     outputDb = -6;
     processShouldThrow = false;
+    constructorChoices.length = 0;
 }
 
 describe('BacteriaProcessor message handling', () => {
     beforeEach(() => {
         resetGrowableMemory(memory, HEAP_BYTES);
         resetRecording();
+    });
+
+    it('constructs the selected engine at init before processing and ignores non-boolean flags', async () => {
+        for (const flag of [true, false, 2, undefined]) {
+            const proc = await loadProcessor(flag);
+            send(proc, { type: 'init' });
+            send(proc, { type: 'init' });
+        }
+        expect(constructorChoices).toEqual([
+            { choice: 'corrected', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+            { choice: 'legacy', sampleRate: 48000 },
+        ]);
     });
 
     it('posts ready with the initial latency on init and ignores a second init', async () => {
@@ -433,13 +458,12 @@ describe('BacteriaProcessor process & telemetry', () => {
         }
     });
 
-    it('returns early when input has fewer than 2 channels', async () => {
+    it('returns early when disconnected', async () => {
         const proc = await loadProcessor();
         send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         resetRecording();
         const output = stereo(FRAMES, 0);
-        // Mono input (< 2 channels).
-        proc.process([[new Float32Array(FRAMES).fill(0.5)]], [output]);
+        proc.process([[]], [output]);
         for (const sample of output[0]!) {
             expect(sample).toBe(0);
         }
@@ -496,14 +520,45 @@ describe('BacteriaProcessor process & telemetry', () => {
         resetRecording();
         const output = stereo(FRAMES, 0);
         // Two-channel input whose right channel is undefined → synthesized from
-        // the left channel via `input[1] ?? in0`. (input.length >= 2 clears the
-        // channel-count guard, and the absent channel exercises the fallback.)
+        // the left channel via `input[1] ?? in0`.
         proc.process([[new Float32Array(FRAMES).fill(0.25), undefined] as unknown as Float32Array[]], [output]);
         for (const sample of output[0]!) {
             expect(sample).toBeCloseTo(0.25, 6);
         }
         for (const sample of output[1]!) {
             expect(sample).toBeCloseTo(0.25, 6);
+        }
+    });
+
+    it('processes a single connected channel as dual mono', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const left = new Float32Array(memory.buffer, IN_LEFT_PTR, 128);
+        const right = new Float32Array(memory.buffer, IN_RIGHT_PTR, 128);
+        const process = vi.spyOn(BacteriaInstanceMock.prototype, 'process');
+        try {
+            expectMonoProcessing(proc, left, right);
+            expect(process).toHaveBeenCalledTimes(3);
+        } finally {
+            process.mockRestore();
+        }
+    });
+
+    it('keeps passing fresh dry blocks after one terminal fault without re-entering WASM', async () => {
+        const proc = await loadProcessor();
+        send(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const process = vi.spyOn(BacteriaInstanceMock.prototype, 'process');
+        try {
+            expectFaultContinuity(proc, (enabled) => {
+                processShouldThrow = enabled;
+            });
+            expect(process).toHaveBeenCalledTimes(1);
+            const errors = vi
+                .mocked(proc.port.postMessage)
+                .mock.calls.filter(([message]) => (message as { type?: string }).type === 'error');
+            expect(errors).toHaveLength(1);
+        } finally {
+            process.mockRestore();
         }
     });
 
@@ -536,8 +591,7 @@ describe('BacteriaProcessor process & telemetry', () => {
         proc.process([stereo(FRAMES, 0.4)], [stereo(FRAMES, 0)]);
         processShouldThrow = false;
 
-        // After fault, process returns early (not ready path does not passthrough
-        // in bacteria — it just returns true). Params are also dropped now.
+        // Faulted processors also drop parameter changes.
         const callsBefore = paramCalls.length;
         send(proc, { type: 'param', name: 'threshold', value: 0.5 });
         expect(paramCalls.length).toBe(callsBefore);

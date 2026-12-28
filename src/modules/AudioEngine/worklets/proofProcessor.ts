@@ -17,6 +17,12 @@ import {
 
 import { createLatencyReport, isLatencyReportRequest } from '../models/OfflineLatencyReport';
 import {
+    isProofAutomationParamId,
+    isProofAutomationSegments,
+    proofAutomationValueAtFrame,
+    type ProofAutomationSegment,
+} from '../models/ProofAutomationParams';
+import {
     applyProofParam,
     isProofRuntimeParameterId,
     normalizeProofParameter,
@@ -43,10 +49,18 @@ type ProofMsg =
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'param'; name: string; value: number }
+    | { type: 'paramAutomation'; paramId: number; segments: ProofAutomationSegment[] }
     | { type: 'reorder'; order: [number, number, number, number, number] }
     | { type: 'reset_integrated' };
 type UnknownRecord = Record<string, unknown>;
 const MAX_RUNTIME_ID_LENGTH = 128;
+
+type ProofParamAutomationSchedule = {
+    paramId: number;
+    segments: ProofAutomationSegment[];
+    segmentIndex: number;
+    lastValue: number | undefined;
+};
 
 /**
  * Telemetry slot geometry, mirroring `engine/telemetryAllocator.ts`. The slot
@@ -155,6 +169,7 @@ class ProofProcessor extends AudioWorkletProcessor {
     _fallbackControlGeneration: number | null = null;
     _fallbackControlTarget: { trackId: string; deviceId: string; parameterIds: readonly string[] } | null = null;
     _lastFallbackControlSequence = 0;
+    _paramAutomation: ProofParamAutomationSchedule[] = [];
     // Cached WASM linear-memory views — reused across render quanta so process()
     // performs no per-block Float32Array allocation (audit RT-1); each revalidates
     // on a memory.grow() buffer-identity change (audit RT-7). See wasmView.ts.
@@ -314,7 +329,11 @@ class ProofProcessor extends AudioWorkletProcessor {
                 only(msg, ['schemaVersion', 'command', 'target', 'correlation', 'scheduling']) &&
                 validIdentity('reset-integrated')
             ) {
-                this._lastFallbackControlSequence = correlation!.controlSequence as number;
+                const controlSequence = correlation?.controlSequence;
+                if (typeof controlSequence !== 'number') {
+                    return;
+                }
+                this._lastFallbackControlSequence = controlSequence;
                 inst.reset_integrated();
                 return;
             }
@@ -324,7 +343,11 @@ class ProofProcessor extends AudioWorkletProcessor {
                 order &&
                 validIdentity('reorder-modules')
             ) {
-                this._lastFallbackControlSequence = correlation!.controlSequence as number;
+                const controlSequence = correlation?.controlSequence;
+                if (typeof controlSequence !== 'number') {
+                    return;
+                }
+                this._lastFallbackControlSequence = controlSequence;
                 inst.reorder(order[0], order[1], order[2], order[3], order[4]);
                 return;
             }
@@ -380,6 +403,14 @@ class ProofProcessor extends AudioWorkletProcessor {
                 }
                 break;
             }
+            case 'paramAutomation': {
+                const paramId = msg.paramId;
+                const segments = msg.segments;
+                if (isProofAutomationParamId(paramId) && isProofAutomationSegments(segments)) {
+                    this._setParamAutomation(paramId, segments);
+                }
+                break;
+            }
             case 'reorder': {
                 // Same shape check the live namespace applies. Indexing an
                 // `order` that is missing, null or not an array threw a
@@ -402,6 +433,47 @@ class ProofProcessor extends AudioWorkletProcessor {
         }
     }
 
+    _setParamAutomation(paramId: number, segments: ProofAutomationSegment[]): void {
+        const schedule: ProofParamAutomationSchedule = {
+            paramId,
+            segments,
+            segmentIndex: 0,
+            lastValue: undefined,
+        };
+        const existingIndex = this._paramAutomation.findIndex((candidate) => candidate.paramId === paramId);
+        if (existingIndex >= 0) {
+            this._paramAutomation[existingIndex] = schedule;
+        } else {
+            this._paramAutomation.push(schedule);
+        }
+    }
+
+    _applyParamAutomation(frame: number): void {
+        const inst = this._instance;
+        if (!inst) {
+            return;
+        }
+        for (let scheduleIndex = 0; scheduleIndex < this._paramAutomation.length; scheduleIndex++) {
+            const schedule = this._paramAutomation[scheduleIndex];
+            if (!schedule) {
+                continue;
+            }
+            let segment = schedule.segments[schedule.segmentIndex];
+            while (segment && schedule.segmentIndex < schedule.segments.length - 1 && frame >= segment.endFrame) {
+                schedule.segmentIndex += 1;
+                segment = schedule.segments[schedule.segmentIndex];
+            }
+            if (!segment || frame < segment.startFrame) {
+                continue;
+            }
+            const value = proofAutomationValueAtFrame(segment, frame);
+            if (value !== schedule.lastValue) {
+                inst.set_param_by_id(schedule.paramId, value);
+                schedule.lastValue = value;
+            }
+        }
+    }
+
     _passthrough(input: Float32Array[], output: Float32Array[]): void {
         const in0 = input[0];
         const in1 = input[1] ?? in0;
@@ -415,19 +487,23 @@ class ProofProcessor extends AudioWorkletProcessor {
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
         advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
-        if (!this._ready || this._faulted) {
+        if (!this._ready) {
             return true;
         }
 
         const input = inputs[0];
         const output = outputs[0];
-        if (!input || input.length < 2 || !output || output.length < 2) {
+        if (!input || !output || output.length < 2) {
             return true;
         }
 
         const in0 = input[0];
         const out0 = output[0];
         if (!in0 || !out0) {
+            return true;
+        }
+        if (this._faulted) {
+            this._passthrough(input, output);
             return true;
         }
         const frames = out0.length;
@@ -438,6 +514,8 @@ class ProofProcessor extends AudioWorkletProcessor {
             if (!inst || !mem) {
                 return true;
             }
+
+            this._applyParamAutomation(this._clock.frame);
 
             const inLeftPtr = inst.get_input_left_ptr();
             const inRightPtr = inst.get_input_right_ptr();

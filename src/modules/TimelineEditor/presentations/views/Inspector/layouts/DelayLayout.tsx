@@ -37,33 +37,39 @@ const DelayLayout = ({ device, trackId, parameters }: DeviceLayoutProps): ReactE
 
     return (
         <Stack gap={3}>
-            <SectionHeader title="Echo Pattern" />
-            <FitWidth fallbackWidth={240}>
-                {(width) => (
-                    <DelayTaps
-                        time={pv['delay-time'] ?? 250}
-                        feedback={pv['delay-feedback'] ?? 0.4}
-                        mix={pv['delay-mix'] ?? 0.3}
-                        width={width}
-                        height={60}
-                        onParamChange={change}
-                    />
-                )}
-            </FitWidth>
-            <SectionHeader title="Controls" />
-            <ParamCardGrid>
-                {filterParams(parameters, ['delay-time', 'delay-feedback']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            <ParamCardGrid>
-                {filterParams(parameters, ['delay-lowcut', 'delay-highcut']).map((param) => (
-                    <Param key={param.id} param={param} device={device} trackId={trackId} />
-                ))}
-            </ParamCardGrid>
-            {filterParams(parameters, ['delay-mix']).map((param) => (
-                <Param key={param.id} param={param} device={device} trackId={trackId} />
-            ))}
+            <div>
+                <SectionHeader title="Echo Pattern" />
+                <FitWidth fallbackWidth={240}>
+                    {(width) => (
+                        <DelayTaps
+                            time={pv['delay-time'] ?? 250}
+                            feedback={pv['delay-feedback'] ?? 0.4}
+                            mix={pv['delay-mix'] ?? 0.3}
+                            width={width}
+                            height={60}
+                            onParamChange={change}
+                        />
+                    )}
+                </FitWidth>
+            </div>
+            <div>
+                <SectionHeader title="Controls" />
+                <Stack gap={3}>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['delay-time', 'delay-feedback']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    <ParamCardGrid>
+                        {filterParams(parameters, ['delay-lowcut', 'delay-highcut']).map((param) => (
+                            <Param key={param.id} param={param} device={device} trackId={trackId} />
+                        ))}
+                    </ParamCardGrid>
+                    {filterParams(parameters, ['delay-mix']).map((param) => (
+                        <Param key={param.id} param={param} device={device} trackId={trackId} />
+                    ))}
+                </Stack>
+            </div>
         </Stack>
     );
 };

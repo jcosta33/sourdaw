@@ -1,6 +1,6 @@
 import { commitRedoInverseCapture } from '#/modules/Command/useCases';
 import { createHandler } from '#/utils/createHandler';
-import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { type AppAction, type HandlerNoopContext, type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { type GeneratedMidiStateGuard } from '../../events/arrangementClipSnapshots';
 import { resolveEligibleClipWriteTarget } from '../../stores/resolveEligibleClipWriteTarget';
@@ -9,9 +9,11 @@ import { prepareDuplicateClipTargetId } from '../../useCases/clip/prepareDuplica
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isDuplicateClipAtSessionEntry } from '../validateCreationSessionEntries';
 
+import { clipIdExists } from './clipIdExists';
 import { createdClipMidiCapture } from './createdClipMidiCapture';
 import { prepareCreatedClipRedoGuard } from './prepareCreatedClipRedoGuard';
 import { stampCreatedClipStateGuard } from './stampCreatedClipStateGuard';
+import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type DuplicateClipAtAction = Extract<AppAction, { type: 'duplicateClipAt' }>;
 
@@ -74,12 +76,76 @@ function batchMembersAreIndependent(action: DuplicateClipAtAction, context: Hand
     );
 }
 
+function findDestinationProtectionRefusal(action: DuplicateClipAtAction): string | null {
+    return findWriteProtectionRefusal({ trackIds: [action.payload.destinationTrackId] });
+}
+
+function isDuplicateClipAtNoop(action: DuplicateClipAtAction, context?: HandlerNoopContext): boolean {
+    if (context?.replaysRecordedHistory === true) {
+        return false;
+    }
+    if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+        return true;
+    }
+    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+    if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+        return true;
+    }
+    if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
+        return true;
+    }
+    const targetClipId = action.payload.targetClipId;
+    if (targetClipId === undefined) {
+        return false;
+    }
+    return (
+        targetClipId.length === 0 ||
+        clipIdExists(targetClipId) ||
+        resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
+    );
+}
+
+function findDuplicateAtExecutionConflict(
+    action: DuplicateClipAtAction,
+    targetClipId: string
+): { status: 'conflict'; reason?: string } | null {
+    if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+        return { status: 'conflict' };
+    }
+    const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
+    if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
+        return { status: 'conflict' };
+    }
+    if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
+        return { status: 'conflict' };
+    }
+    const protectionRefusal = findDestinationProtectionRefusal(action);
+    if (protectionRefusal !== null) {
+        return { status: 'conflict', reason: protectionRefusal };
+    }
+    if (
+        targetClipId.length === 0 ||
+        clipIdExists(targetClipId) ||
+        resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
+    ) {
+        return { status: 'conflict' };
+    }
+    return null;
+}
+
 export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
+    canReportConflict: true,
+    admitForwardDispatch: admitWriteTargets((action: DuplicateClipAtAction) => ({
+        trackIds: [action.payload.destinationTrackId],
+    })),
     // Batch co-execution (grouped per-clip duplicate dispatches, grouped redo)
     // preflights the state the action assumes — source present and eligible,
     // destination track eligible, copy id still fresh — and refuses the whole
     // batch on a hazard. Single-action dispatch never calls validate.
     validate: (action, context) => {
+        if (!Number.isFinite(action.payload.startBeat) || action.payload.startBeat < 0) {
+            return false;
+        }
         const sourceTarget = resolveEligibleClipWriteTarget({ clipId: action.payload.clipId });
         if (sourceTarget.status !== 'eligible' || !('clipId' in sourceTarget)) {
             return false;
@@ -87,20 +153,26 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         if (resolveEligibleClipWriteTarget({ trackId: action.payload.destinationTrackId }).status !== 'eligible') {
             return false;
         }
+        const targetClipId = getDuplicateClipAtState(action).targetClipId;
         if (
-            resolveEligibleClipWriteTarget({ clipId: getDuplicateClipAtState(action).targetClipId }).status !==
-            'missing'
+            clipIdExists(targetClipId) ||
+            resolveEligibleClipWriteTarget({ clipId: targetClipId }).status !== 'missing'
         ) {
             return false;
         }
-        return batchMembersAreIndependent(action, context);
+        return findDestinationProtectionRefusal(action) === null && batchMembersAreIndependent(action, context);
     },
+    validationRefusalReason: findDestinationProtectionRefusal,
     materializeCommandArguments: (action) => {
         ensureTargetClipId(action);
     },
     prepareAbort: (action) => () => createdClipMidiCapture({ phase: 'discard', action }),
-    execute: (action) => {
+    execute: (action, context) => {
         const state = getDuplicateClipAtState(action);
+        const conflict = findDuplicateAtExecutionConflict(action, state.targetClipId);
+        if (conflict !== null) {
+            return conflict;
+        }
         const capture = createdClipMidiCapture({ phase: 'prepare', action, clipId: state.targetClipId });
         try {
             const created = duplicateClipCore({
@@ -112,6 +184,9 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
             });
             if (!created) {
                 capture?.discard();
+                if (context?.replaysRecordedHistory === true) {
+                    return { status: 'conflict' };
+                }
                 return toHandlerExecutionResult(false);
             }
             capture?.complete();
@@ -147,6 +222,7 @@ export const handleDuplicateClipAt = createHandler<'duplicateClipAt'>({
         };
     },
     undoable: true,
+    isNoop: isDuplicateClipAtNoop,
     previewExecution: 'isolated-project',
     requiresAbortCompensation: false,
     validateSessionEntry: isDuplicateClipAtSessionEntry,

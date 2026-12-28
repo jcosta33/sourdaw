@@ -5,7 +5,6 @@ import { readBeatAtSamples } from '#/modules/Transport/stores';
 import { DEFAULT_NOTE_VELOCITY } from '#/utils/midiData';
 
 import { createWebMidiNoteKey, type ActiveNoteData } from '../../models/WebMidiTypes';
-import { getMpeEnabled } from '../../repositories/webMidi/getMpeEnabled';
 import { memberExpressionGeneration } from '../../repositories/webMidi/memberExpressionGeneration';
 import { pendingYeastRelease } from '../../repositories/webMidi/pendingYeastRelease';
 import { type RealtimeMidiEvent } from '../../repositories/webMidi/realtimeMidiProcessorState';
@@ -13,6 +12,7 @@ import { releaseActiveToasterNote } from '../../repositories/webMidi/releaseActi
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { createRecordedAdmittedMidiNote } from './createRecordedAdmittedMidiNote';
+import { hasRecordedNoteExpression } from './hasRecordedNoteExpression';
 import { isRecordingOnArmedTrack } from './isRecordingOnArmedTrack';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordingMidiAdmissionPort } from './recordingMidiAdmissionPort';
@@ -456,7 +456,7 @@ export const handleWebMidiNoteOff = inject(midiMessageHandlerDependencies)((deps
         // The note keeps the channel it sounded on, so stored playback bends it
         // only by that channel's recorded wheel, as the live input did.
         const channelNote = { ...midiNote, channel: noteData.channel };
-        if (!getMpeEnabled()) {
+        if (!hasRecordedNoteExpression(noteData)) {
             deps.appendRecordedMidiNote({ clipId, note: channelNote });
             return;
         }

@@ -9,6 +9,7 @@ type ResolveModulationBindingOutput = {
     paramMin: number;
     paramMax: number;
     deviceType: string;
+    device: NonNullable<typeof trackStore.value>['tracks'][number]['devices'][number];
 } | null;
 
 export function resolveModulationBinding(mapping: ModulatorMapping): ResolveModulationBindingOutput {
@@ -40,5 +41,6 @@ export function resolveModulationBinding(mapping: ModulatorMapping): ResolveModu
         paramMin: paramDef.min,
         paramMax: paramDef.max,
         deviceType: device.type,
+        device,
     };
 }
