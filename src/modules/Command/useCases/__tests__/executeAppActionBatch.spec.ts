@@ -221,16 +221,15 @@ describe('executeAppActionBatch', () => {
             action.type === 'setEditingTool' && action.payload.tool === 'select' ? authorities[0] : authorities[1]
         );
 
-        await executeAppActionBatch(
-            [
-                { type: 'setEditingTool', payload: { tool: 'select' } },
-                { type: 'setEditingTool', payload: { tool: 'marquee' } },
-            ],
-            { deviceParameterRuntimeAuthority: resolve }
-        );
+        const actions: AppAction[] = [
+            { type: 'setEditingTool', payload: { tool: 'select' } },
+            { type: 'setEditingTool', payload: { tool: 'marquee' } },
+        ];
+        await executeAppActionBatch(actions, { deviceParameterRuntimeAuthority: resolve });
 
         expect(resolve).toHaveBeenCalledTimes(2);
         for (const [index, authority] of authorities.entries()) {
+            expect(prepareAbort.mock.calls[index]?.[1]).toMatchObject({ actions, actionIndex: index });
             expect(prepareAbort.mock.calls[index]?.[1]?.deviceParameterRuntimeAuthority).toBe(authority);
             expect(execute.mock.calls[index]?.[1]?.deviceParameterRuntimeAuthority).toBe(authority);
         }

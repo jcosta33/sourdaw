@@ -10,6 +10,7 @@ import {
     isInternalDeviceParameter,
 } from '../../../models/DeviceParameterLaw';
 import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../../models/LinkedParametersByDeviceType';
+import { type Device } from '../../../models/Track';
 import { valueWhenParameterIsAbsent } from '../../../models/ValueWhenParameterIsAbsent';
 import { resolveEligibleDeviceWriteTarget } from '../../../stores/resolveEligibleDeviceWriteTarget';
 import { trackStore } from '../../../stores/trackStore';
@@ -45,14 +46,14 @@ function readWitness(deviceId: string, paramId: string): Witness | undefined {
     if (!track || !device || isInternalDeviceParameter({ deviceType: device.type, paramId })) {
         return undefined;
     }
-    function playingValue(id: string) {
+    function playingValue(targetDevice: Device, id: string) {
         return (
-            device.parameterValues[id] ??
-            derivedDeviceParameterValue(device.type, id, device.parameterValues) ??
-            valueWhenParameterIsAbsent(device, id)
+            targetDevice.parameterValues[id] ??
+            derivedDeviceParameterValue(targetDevice.type, id, targetDevice.parameterValues) ??
+            valueWhenParameterIsAbsent(targetDevice, id)
         );
     }
-    const sourceValue = playingValue(paramId);
+    const sourceValue = playingValue(device, paramId);
     const linkedIds =
         sourceValue === undefined ? [] : Object.keys(linkedDeviceParameterValues(device.type, paramId, sourceValue));
     return {
@@ -68,7 +69,7 @@ function readWitness(deviceId: string, paramId: string): Witness | undefined {
             paramId: id,
             present: Object.hasOwn(device.parameterValues, id),
             value: device.parameterValues[id],
-            playingValue: playingValue(id),
+            playingValue: playingValue(device, id),
         })),
     };
 }

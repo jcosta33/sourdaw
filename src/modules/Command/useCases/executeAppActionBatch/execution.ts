@@ -109,10 +109,18 @@ function applyPreparedHandlerResult(input: {
 
 function prepareBatchAbort(
     prepared: PreparedBatchAction,
-    authority: HandlerValidationContext['deviceParameterRuntimeAuthority']
+    authority: HandlerValidationContext['deviceParameterRuntimeAuthority'],
+    preparedActions: readonly PreparedBatchAction[],
+    actionIndex: number
 ) {
     if (authority) {
-        return prepared.handler.prepareAbort?.(prepared.action, { deviceParameterRuntimeAuthority: authority }) ?? null;
+        return (
+            prepared.handler.prepareAbort?.(prepared.action, {
+                actions: preparedActions.map((candidate) => candidate.action),
+                actionIndex,
+                deviceParameterRuntimeAuthority: authority,
+            }) ?? null
+        );
     }
     return prepared.handler.prepareAbort?.(prepared.action) ?? null;
 }
@@ -135,7 +143,12 @@ async function executePreparedBatch(input: {
             }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
             const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
-            prepared.afterAbort = prepareBatchAbort(prepared, deviceParameterRuntimeAuthority);
+            prepared.afterAbort = prepareBatchAbort(
+                prepared,
+                deviceParameterRuntimeAuthority,
+                input.preparedActions,
+                actionIndex
+            );
             input.attemptedActions.push(prepared);
             const result = await executePreparedActionHandler({
                 prepared,
