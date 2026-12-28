@@ -553,7 +553,9 @@ describe('confirming stored proposals with retired runtime actions', () => {
         removeCrdtDoc('root');
     });
 
-    async function seedRealYeastPair(processorType: 'arpeggiator' | 'chord' = 'arpeggiator'): Promise<void> {
+    async function seedRealYeastPair(
+        processorType: 'arpeggiator' | 'chord' | 'transposer' | 'humanizer' = 'arpeggiator'
+    ): Promise<void> {
         registerSupportingServicePorts();
         registerHandlerMap(getYeastHandlers());
         const tracks = ['a', 'b'].map((id) => {
@@ -1368,6 +1370,99 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
         expect(undoHistoryStore.value).toEqual(history);
     });
+
+    it.each([
+        { processorType: 'transposer', paramId: 'semitones', value: 1.25, expectedStatus: 'rejected' },
+        { processorType: 'transposer', paramId: 'semitones', value: 1, expectedStatus: 'grounded' },
+        { processorType: 'chord', paramId: 'strum_ms', value: 1.25, expectedStatus: 'grounded' },
+        { processorType: 'humanizer', paramId: 'timing_sigma_ms', value: 7, expectedStatus: 'grounded' },
+    ] as const)(
+        'checks structured scalar admission for $processorType.$paramId',
+        async ({ processorType, paramId, value, expectedStatus }) => {
+            projectStore.set(structuredClone(defaultProjectStoreState));
+            await seedRealYeastPair(processorType);
+            if (processorType === 'humanizer') {
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 5 },
+                });
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+                });
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const context = getProjectContext();
+            const revision = captureProjectRevision();
+            const plan = {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: 'Edit the named rack',
+                constraints: [],
+                scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            };
+            const compiled = compileArbitraryCommandList({
+                calls: [
+                    {
+                        name: 'command.batch.propose',
+                        arguments: {
+                            plan,
+                            list: {
+                                schemaVersion: 1,
+                                items: [
+                                    {
+                                        id: 'edit',
+                                        name: 'setYeastProcessorParam',
+                                        arguments: { processorId: 'same-id', paramId, value },
+                                        selector: {
+                                            targetArgument: 'deviceId',
+                                            entity: 'device',
+                                            where: { trackId: 'track-b', type: 'yeast' },
+                                            quantity: { unit: 'targets', exactly: 1 },
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ],
+                context,
+                revision,
+            });
+            if (compiled.status !== 'accepted' || !compiled.compilerEvidence)
+                throw new Error(`Expected structured compile: ${JSON.stringify(compiled)}`);
+            const grounded = groundCompiledCommandBatch({
+                prompt: 'Edit the named rack',
+                toolCalls: compiled.compilerEvidence.commands,
+                context,
+                projectRevision: revision,
+                workflowCapabilityId: undefined,
+                compilerEvidence: compiled.compilerEvidence,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: null,
+            });
+            if (grounded.status === 'grounded') {
+                setupCompiledProposal({
+                    id: `worker-red-${processorType}`,
+                    declaredActions: grounded.actions,
+                    compileWithOwner: true,
+                });
+                expect(await confirmPendingChatActions({ confirmationId: `worker-red-${processorType}` })).toEqual({
+                    status: 'executed',
+                });
+                expect(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params?.[paramId]).toBe(value);
+            }
+            expect(grounded.status).toBe(expectedStatus);
+        }
+    );
 
     it('refuses one structured Yeast item resolving the same processor ID in two racks', async () => {
         projectStore.set(structuredClone(defaultProjectStoreState));

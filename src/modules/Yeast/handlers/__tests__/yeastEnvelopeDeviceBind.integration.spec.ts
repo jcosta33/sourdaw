@@ -500,6 +500,55 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
         expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
     });
 
+    it('preserves a legacy fractional stored value while refusing a new guarded edit without a safe inverse', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B, type: 'transposer', name: 'Transposer' }));
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'semitones', value: 1.25 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const old = structuredClone(readYeastRack(DEVICE_B));
+        const guarded = await executeAppActionBatch(
+            [
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_B,
+                        processorId: PROCESSOR_ID,
+                        paramId: 'semitones',
+                        value: 2,
+                        expectedValuePresent: true,
+                        expectedValue: 1.25,
+                    },
+                },
+            ],
+            {
+                source: 'prompt',
+                requireCompensation: true,
+                groupId: 'fractional-old',
+                groupLabel: 'Legacy fractional scalar',
+            }
+        );
+        expect(guarded.status).not.toBe('committed');
+        expect(readYeastRack(DEVICE_B)).toEqual(old);
+        expect(undoHistoryStore.value?.past).toEqual([]);
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: {
+                deviceId: DEVICE_B,
+                processorId: PROCESSOR_ID,
+                paramId: 'semitones',
+                value: 2,
+                expectedValue: 1.25,
+            },
+        });
+        await undo();
+        expect(readYeastRack(DEVICE_B)).toEqual(old);
+    });
+
     it('refuses stale presence and value even when the requested scalar equals the live value', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);

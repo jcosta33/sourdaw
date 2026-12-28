@@ -170,18 +170,36 @@ export const PROCESSOR_SCALAR_CONTROLS: Record<ProcessorType, readonly Processor
     mutation: [knob('mutation', 'depth', 'Depth', 0, 1, 0.01), knob('mutation', 'rate', 'Rate', 0.1, 10, 0.1)],
 };
 
+/** Controls whose worker codecs round values before applying them. */
+const INTEGER_SCALAR_CONTROLS: Partial<Record<ProcessorType, readonly string[]>> = {
+    arpeggiator: ['octave_range', 'fixed_velocity'],
+    scale: ['transpose'],
+    harmonizer: ['voice0_degrees', 'voice1_degrees'],
+    repeater: ['repeat_count', 'pitch_step'],
+    velocity: ['fixed_vel'],
+    filter: ['note_min', 'note_max', 'vel_min', 'vel_max'],
+    transposer: ['semitones', 'octaves', 'random_range'],
+    ccGenerator: ['cc_number', 'min', 'max'],
+    euclidean: ['hits', 'steps', 'rotation', 'note', 'velocity'],
+    markov: ['velocity'],
+};
+
 /** Whether a value is legal for one plain scalar control exposed by its owner. */
 export function isProcessorScalarValue(type: string, id: string, value: number): boolean {
     if (!Number.isFinite(value)) {
         return false;
     }
-    const controls = Object.entries(PROCESSOR_SCALAR_CONTROLS).find(([name]) => name === type)?.[1];
-    const control = controls?.find((candidate) => candidate.id === id);
+    const entry = Object.entries(PROCESSOR_SCALAR_CONTROLS).find(([name]) => name === type);
+    const control = entry?.[1].find((candidate) => candidate.id === id);
     if (!control) {
         return false;
     }
     if (control.kind === 'choice') {
         return control.options.some((option) => option.value === value);
+    }
+    const integerControls = Object.entries(INTEGER_SCALAR_CONTROLS).find(([name]) => name === type)?.[1] ?? [];
+    if (integerControls.includes(id) && !Number.isInteger(value)) {
+        return false;
     }
     return value >= control.min && value <= control.max;
 }
