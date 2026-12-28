@@ -140,6 +140,42 @@ function addThinnedPoints(laneId: string, thinned: AutomationPoint[], throughBea
     });
 }
 
+function matchActualToExpected(
+    actualAtBeat: readonly AutomationPoint[],
+    expectedAtBeat: readonly AutomationPoint[]
+): { matchedExpected: Set<number>; matchedActual: boolean[] } {
+    const matchedExpected = new Set<number>();
+    const matchedActual = actualAtBeat.map((actualPoint) => {
+        const expectedIndex = expectedAtBeat.findIndex(
+            (candidate, index) => !matchedExpected.has(index) && samePoint(actualPoint, candidate)
+        );
+        if (expectedIndex === -1) {
+            return false;
+        }
+        matchedExpected.add(expectedIndex);
+        return true;
+    });
+    return { matchedExpected, matchedActual };
+}
+
+function baselineWithoutPeerRemovals(
+    baselineAtBeat: readonly AutomationPoint[],
+    expectedAtBeat: readonly AutomationPoint[],
+    matchedExpected: ReadonlySet<number>
+): AutomationPoint[] {
+    const remaining = [...baselineAtBeat];
+    for (const [index, expectedPoint] of expectedAtBeat.entries()) {
+        if (matchedExpected.has(index)) {
+            continue;
+        }
+        const baselineIndex = remaining.findIndex((candidate) => samePoint(candidate, expectedPoint));
+        if (baselineIndex !== -1) {
+            remaining.splice(baselineIndex, 1);
+        }
+    }
+    return remaining;
+}
+
 function reconcilePointsAtBeat(
     actualAtBeat: readonly AutomationPoint[],
     expectedAtBeat: readonly AutomationPoint[],
@@ -149,23 +185,26 @@ function reconcilePointsAtBeat(
         return [...baselineAtBeat];
     }
 
-    // An unchanged expected point still stands for the gesture's version of a
-    // baseline slot at this beat; an unmatched actual point is a peer's change.
-    const matchedExpected = new Set<number>();
+    // A peer can add or change a point while the gesture has displaced other
+    // baseline slots at the same beat. Start from the baseline slots, remove
+    // only the baseline points the peer actually changed or deleted, and keep
+    // the unmatched actual points in their own order.
+    const { matchedExpected, matchedActual } = matchActualToExpected(actualAtBeat, expectedAtBeat);
+    const baselineRemaining = baselineWithoutPeerRemovals(baselineAtBeat, expectedAtBeat, matchedExpected);
     const reconciled: AutomationPoint[] = [];
-    for (const actualPoint of actualAtBeat) {
-        const expectedIndex = expectedAtBeat.findIndex(
-            (candidate, index) => !matchedExpected.has(index) && samePoint(actualPoint, candidate)
-        );
-        if (expectedIndex === -1) {
+    let baselinePlaced = false;
+    for (const [index, actualPoint] of actualAtBeat.entries()) {
+        if (matchedActual[index] !== true) {
             reconciled.push(actualPoint);
             continue;
         }
-        matchedExpected.add(expectedIndex);
-        const baselinePoint = baselineAtBeat[expectedIndex];
-        if (baselinePoint !== undefined) {
-            reconciled.push(baselinePoint);
+        if (!baselinePlaced) {
+            reconciled.push(...baselineRemaining);
+            baselinePlaced = true;
         }
+    }
+    if (!baselinePlaced) {
+        return [...baselineRemaining, ...actualAtBeat];
     }
     return reconciled;
 }
