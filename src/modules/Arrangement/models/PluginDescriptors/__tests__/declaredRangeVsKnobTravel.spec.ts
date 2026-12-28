@@ -682,6 +682,9 @@ function readProofCeilingDispatch(text: string): string | null {
     function hasConnection(node: ts.Node): boolean {
         if (
             ts.isJsxAttribute(node) &&
+            ts.isJsxAttributes(node.parent) &&
+            (ts.isJsxSelfClosingElement(node.parent.parent) || ts.isJsxOpeningElement(node.parent.parent)) &&
+            node.parent.parent.tagName.getText(source) === 'ProofSectionContent' &&
             node.name.getText(source) === 'onPatchChange' &&
             node.initializer &&
             ts.isJsxExpression(node.initializer) &&
@@ -812,6 +815,15 @@ it('rejects a disconnected same-name handler outside ProofPanel', () => {
     const disconnectedPanel = panel.replace('const handlePatchChange:', 'const disconnectedPatchChange:');
     const changed = `${disconnectedPanel}
 const handlePatchChange = (edit) => { afterCeilingSettlement(() => { if (edit.key === 'limCeiling') { proofLimiterCeiling.change(deviceId, edit.value); } }); };`;
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a handler connected only to an unrelated element', () => {
+    const panel = proofPanelText();
+    const changed = panel
+        .replace('<ProofSectionContent', '<div onPatchChange={handlePatchChange} /><ProofSectionContent')
+        .replace('onPatchChange={handlePatchChange}\n', 'onPatchChange={disconnectedPatchChange}\n');
     expect(changed).not.toBe(panel);
     expect(readProofCeilingDispatch(changed)).toBeNull();
 });
