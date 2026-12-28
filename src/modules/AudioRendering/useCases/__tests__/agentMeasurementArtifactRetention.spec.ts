@@ -120,6 +120,25 @@ describe('agent measurement audition retention', () => {
         expect(keptPreview?.buffer.getChannelData(0)).toEqual(preview.getChannelData(0).slice(500, 756));
     });
 
+    it('keeps the complete highest-energy excerpt on both sides within the share', () => {
+        const values = new Map([[0, 0.5], [50, 0.5], [250, Math.sqrt(0.5)], [400, Math.sqrt(0.495)]]);
+        const baseline = bufferOfSamples(500, (frame) => values.get(frame) ?? 0);
+        const preview = bufferOfSamples(500, (frame) => frame / 1000);
+        const pairsSharing = Math.floor(MAX_BYTES / 2000);
+
+        retain([pair('complete', baseline, preview)], pairsSharing);
+
+        const [keptBaseline, keptPreview] = artifacts();
+        expect(artifacts()).toHaveLength(2);
+        expect(artifacts().map((artifact) => artifact.firstFrame)).toEqual([200, 200]);
+        expect(artifacts().map((artifact) => artifact.buffer.length)).toEqual([250, 250]);
+        expect(keptBaseline?.buffer).not.toBe(baseline);
+        expect(keptPreview?.buffer).not.toBe(preview);
+        expect(keptBaseline?.buffer.getChannelData(0)).toEqual(baseline.getChannelData(0).slice(200, 450));
+        expect(keptPreview?.buffer.getChannelData(0)).toEqual(preview.getChannelData(0).slice(200, 450));
+        expect(retainedBytes()).toBe(2000);
+    });
+
     it('keeps two renders of different lengths whole when they fit', () => {
         const baseline = ramp(1000);
         const preview = ramp(500);
@@ -309,6 +328,16 @@ describe('the loudest excerpt position', () => {
         const samples = Float32Array.from({ length: 1000 }, () => 0.5);
 
         expect(findLoudestExcerptStart({ channels: [samples], excerptFrames: 250, stepFrames: 100 })).toBe(0);
+    });
+
+    it('scores the final legal window when it is off the step grid', () => {
+        const samples = Float32Array.from({ length: 11 }, (_unused, frame) => {
+            if (frame === 5) return 0.7;
+            if (frame === 10) return 0.9;
+            return 0;
+        });
+
+        expect(findLoudestExcerptStart({ channels: [samples], excerptFrames: 5, stepFrames: 2 })).toBe(6);
     });
 
     it('ends on the last frame when the loudest audio is at the end', () => {

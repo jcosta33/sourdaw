@@ -29,18 +29,19 @@ export function findLoudestExcerptStart(input: {
         return 0;
     }
     const step = Math.max(1, Math.min(input.stepFrames, excerptFrames));
-    const energies = Array.from({ length: Math.ceil(totalFrames / step) }, (_unused, index) =>
-        sumOfSquares(channels, index * step, (index + 1) * step)
-    );
-    const windowSteps = Math.floor(excerptFrames / step);
-    let loudestStep = 0;
-    let loudestEnergy = -1;
-    for (let first = 0; first + windowSteps <= energies.length; first++) {
-        const energy = energies.slice(first, first + windowSteps).reduce((total, value) => total + value, 0);
-        if (energy > loudestEnergy) {
-            loudestStep = first;
-            loudestEnergy = energy;
+    let currentStart = 0;
+    let currentEnergy = sumOfSquares(channels, 0, excerptFrames);
+    let loudestStart = 0;
+    let loudestEnergy = currentEnergy;
+    while (currentStart < lastStart) {
+        const nextStart = Math.min(currentStart + step, lastStart);
+        currentEnergy -= sumOfSquares(channels, currentStart, nextStart);
+        currentEnergy += sumOfSquares(channels, currentStart + excerptFrames, nextStart + excerptFrames);
+        if (currentEnergy > loudestEnergy) {
+            loudestStart = nextStart;
+            loudestEnergy = currentEnergy;
         }
+        currentStart = nextStart;
     }
-    return Math.min(loudestStep * step, lastStart);
+    return loudestStart;
 }
