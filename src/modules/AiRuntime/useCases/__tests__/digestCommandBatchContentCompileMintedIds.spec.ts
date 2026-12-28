@@ -201,7 +201,11 @@ describe('digestCommandBatchContent over ids a command draws while it compiles',
                 },
             },
         ]);
-        expectStableHashOverFreshIds(compilations, ['0.addYeastProcessor.processorId']);
+        const argument = '0.addYeastProcessor.processorId';
+        expect(Object.keys(compilations.first.assignedIds)).toContain(argument);
+        expect(compilations.second.assignedIds[argument]).toBeDefined();
+        expect(compilations.second.assignedIds[argument]).not.toBe(compilations.first.assignedIds[argument]);
+        expect(compilations.second.digest).toBe(compilations.first.digest);
     });
 
     // Red when duplicateClipAt's copy id leaves the assigned-id record: it then hashes verbatim.

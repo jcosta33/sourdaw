@@ -596,6 +596,7 @@ describe('beginConfirmedCommandExecution', () => {
                 protectTrackWith(action),
                 'The executable action batch targets protected IDs: track-protected.'
             );
+            expect(mocks.readYeastOwner).not.toHaveBeenCalled();
         });
 
         it('admits Yeast bypass on an unprotected device owner track', () => {

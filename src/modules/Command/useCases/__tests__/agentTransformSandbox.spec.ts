@@ -32,10 +32,12 @@ const stagedYeast = vi.hoisted(() => ({ forceWithheld: false }));
 vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
     return {
-        isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && stagedYeast.forceWithheld
-                ? true
-                : actual.isProviderWithheldAppActionType(type),
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && stagedYeast.forceWithheld) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
     };
 });
 

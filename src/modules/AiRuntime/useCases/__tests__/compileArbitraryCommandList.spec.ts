@@ -31,10 +31,12 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
-        isProviderWithheldAppActionType: (name: string) =>
-            withheldFixture.enabled && (name === 'setYeastProcessorBypass' || name === 'addYeastProcessor')
-                ? true
-                : actual.isProviderWithheldAppActionType(name),
+        isProviderWithheldAppActionType: (name: string) => {
+            if (withheldFixture.enabled && (name === 'setYeastProcessorBypass' || name === 'addYeastProcessor')) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(name);
+        },
     };
 });
 

@@ -33,10 +33,12 @@ const withheldFixture = vi.hoisted(() => ({ enabled: false }));
 vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
     return {
-        isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && withheldFixture.enabled
-                ? true
-                : actual.isProviderWithheldAppActionType(type),
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && withheldFixture.enabled) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
     };
 });
 
