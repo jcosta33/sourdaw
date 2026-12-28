@@ -380,6 +380,7 @@ impl LevainBankStore {
                 legato_dynamic_id(&transition.dynamic),
                 engine_id,
                 transition.crossfade_out_ms,
+                transition.mic_id,
             );
         }
 
