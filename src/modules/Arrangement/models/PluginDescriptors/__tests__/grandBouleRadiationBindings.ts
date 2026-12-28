@@ -48,6 +48,40 @@ function propertyPath(node: ts.Expression): string | null {
     return null;
 }
 
+function bindingNames(name: ts.BindingName): string[] {
+    if (ts.isIdentifier(name)) {
+        return [name.text];
+    }
+    return name.elements.flatMap((element) => (ts.isBindingElement(element) ? bindingNames(element.name) : []));
+}
+
+function hasOnlyBindings(node: ts.Node, expected: Readonly<Record<string, number>>): boolean {
+    const counts = new Map(Object.keys(expected).map((name) => [name, 0]));
+    function visit(child: ts.Node) {
+        let names: string[] = [];
+        if (ts.isVariableDeclaration(child) || ts.isParameter(child)) {
+            names = bindingNames(child.name);
+        } else if (
+            (ts.isFunctionDeclaration(child) ||
+                ts.isClassDeclaration(child) ||
+                ts.isFunctionExpression(child) ||
+                ts.isClassExpression(child)) &&
+            child.name
+        ) {
+            names = [child.name.text];
+        }
+        for (const name of names) {
+            const count = counts.get(name);
+            if (count !== undefined) {
+                counts.set(name, count + 1);
+            }
+        }
+        ts.forEachChild(child, visit);
+    }
+    visit(node);
+    return Object.entries(expected).every(([name, count]) => counts.get(name) === count);
+}
+
 function hasCallAssignment(node: ts.Node, variable: string, call: string): boolean {
     const functionNode = ts.isVariableDeclaration(node) ? node.initializer : node;
     if (
@@ -147,7 +181,10 @@ function returnedExpression(node: ts.Node): ts.Node | null {
 
 function hasKnobForwarding(source: string): boolean {
     const knob = namedFunction(parse(source), 'Knob');
-    const expression = knob && returnedExpression(knob);
+    if (!knob || !hasOnlyBindings(knob, { RotaryKnob: 0 })) {
+        return false;
+    }
+    const expression = returnedExpression(knob);
     if (!expression) {
         return false;
     }
@@ -204,7 +241,13 @@ function voiceActions(factory: ts.SourceFile): ts.ObjectLiteralExpression | null
     const panel = namedFunction(factory, 'createGrandBoulePanelActions');
     const voice = namedFunction(factory, 'createGrandBouleVoiceActions');
     const editor = namedFunction(factory, 'createGrandBouleEditorActions');
-    if (!panel || !voice || !editor) {
+    if (
+        !panel ||
+        !voice ||
+        !editor ||
+        !hasOnlyBindings(panel, { createGrandBouleVoiceActions: 0, createGrandBouleEditorActions: 0 }) ||
+        !hasOnlyBindings(voice, { setGrandBouleRadiationParam: 0 })
+    ) {
         return null;
     }
     const composition = returnedObject(panel);
@@ -301,6 +344,9 @@ export function readGrandBouleRadiationBindings(sources: Sources): ReadonlyMap<n
         !hasImport(actionSource, 'setGrandBouleRadiationParam', '../../useCases/setGrandBouleRadiationParam') ||
         !hasImport(parse(sources.primitives), 'RotaryKnob', '#/components/daw/RotaryKnob') ||
         !hasImport(hookSource, 'createGrandBoulePanelActions', './grandBoulePanelActions') ||
+        !hasOnlyBindings(panel, { useGrandBoulePanel: 0, GrandBouleRadiationCard: 0, panel: 1 }) ||
+        !hasOnlyBindings(hook, { createGrandBoulePanelActions: 0, actions: 1 }) ||
+        !hasOnlyBindings(card, { Knob: 0, panel: 1 }) ||
         !hasCallAssignment(panel, 'panel', 'useGrandBoulePanel') ||
         !hasPanelCard(panel) ||
         !hasCallAssignment(hook, 'actions', 'createGrandBoulePanelActions')

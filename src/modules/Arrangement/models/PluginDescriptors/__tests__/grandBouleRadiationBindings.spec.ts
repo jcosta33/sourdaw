@@ -52,6 +52,31 @@ describe('Grand Boule radiation knob bindings', () => {
         expect([...readGrandBouleRadiationBindings({ ...sources, actions }).values()]).toStrictEqual([]);
     });
 
+    it.each([
+        'const useGrandBoulePanel = otherHook;',
+        'const { useGrandBoulePanel } = otherHooks;',
+        'function nested(useGrandBoulePanel: unknown) {}',
+        'try {} catch (useGrandBoulePanel) {}',
+        'const { nested: { GrandBouleRadiationCard } } = otherCards;',
+        'function nested(panel: unknown) {}',
+    ])('rejects a shadow in the panel owner: %s', (shadow) => {
+        const panel = sources.panel.replace(
+            '    const panel = useGrandBoulePanel',
+            '    ' + shadow + '\n    const panel = useGrandBoulePanel'
+        );
+        expect(panel).not.toBe(sources.panel);
+        expect([...readGrandBouleRadiationBindings({ ...sources, panel }).values()]).toStrictEqual([]);
+    });
+
+    it('rejects a nested actions binding in the hook', () => {
+        const hook = sources.hook.replace(
+            '    const actions = createGrandBoulePanelActions(',
+            '    function nested({ actions }: Other) {}\n    const actions = createGrandBoulePanelActions('
+        );
+        expect(hook).not.toBe(sources.hook);
+        expect([...readGrandBouleRadiationBindings({ ...sources, hook }).values()]).toStrictEqual([]);
+    });
+
     it('rejects a quoted editor key that overrides the voice action', () => {
         const actions = sources.actions.replace(
             'setSustain: (position: number)',
