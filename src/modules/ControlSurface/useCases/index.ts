@@ -17,3 +17,5 @@ export { matchControllerProfile } from './matchControllerProfile';
 
 // ── Command handlers ──────────────────────────────────────────────────────────
 export { getControlSurfaceHandlers } from './getControlSurfaceHandlers';
+
+export { createMappedDeviceParameterCoordinator } from './midiLearn/createMappedDeviceParameterCoordinator';
