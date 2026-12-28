@@ -2,7 +2,12 @@ import { getHeads } from '@automerge/automerge';
 
 import { logger } from '#/infra/logger/appLogger';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { cacheAudioBuffer, getAudioContext, getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
+import {
+    cacheAudioBuffer,
+    decodePcm16Wav,
+    getAudioContext,
+    getCachedAudioBuffer,
+} from '#/modules/AudioEngine/useCases';
 import { branchStore, MAIN_BRANCH_ID } from '#/modules/CrdtDocument/stores';
 import {
     setupProjectionBridge,
@@ -1131,6 +1136,18 @@ function isCurrentUncachedAssetClip(trackId: string, clipId: string, hash: strin
     );
 }
 
+function decodePeerAsset(
+    bytes: ArrayBuffer,
+    context: BaseAudioContext,
+    owner: InstalledSessionOwner
+): Promise<AudioBuffer> {
+    return (
+        decodePcm16Wav(bytes, context, {
+            shouldContinue: () => canSessionOwnerWrite(owner),
+        }) ?? context.decodeAudioData(bytes)
+    );
+}
+
 /**
  * A delivered asset resolves current clips that reference its hash; a new clip
  * can also reuse raw bytes already resident in this session. Both paths decode
@@ -1176,7 +1193,7 @@ async function resolveAssetForClips(
             if (!isCurrentUncachedAssetClip(trackId, clipId, hash, bufferId)) {
                 continue;
             }
-            const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+            const audioBuffer = await decodePeerAsset(arrayBuffer, ctx, owner);
             if (!canSessionOwnerWrite(owner)) {
                 return;
             }

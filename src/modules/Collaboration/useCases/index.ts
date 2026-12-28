@@ -7,6 +7,9 @@ export { leaveSessionForProjectSwitch } from './collaboration/leaveSessionForPro
 export { broadcastPresence } from './collaboration/broadcastPresence';
 export { onPresence } from './collaboration/onPresence';
 export { getAssetTransfer } from './collaboration/getAssetTransfer';
+export { isCurrentAssetTransfer } from './collaboration/isCurrentAssetTransfer';
+export { exceedsAssetSizeLimit } from './exceedsAssetSizeLimit';
+export { SharedAssetSizeError } from './SharedAssetSizeError';
 export { captureProjectOriginalMedia } from './captureProjectOriginalMedia';
 export { restoreProjectOriginalMedia } from './restoreProjectOriginalMedia';
 export { activateProjectOriginalMedia } from './activateProjectOriginalMedia';

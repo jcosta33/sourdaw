@@ -9,7 +9,7 @@ import { type LatencyCompensationInput } from '../latencyCompensation/compensati
 import { roundRouteDelayToWholeFrames } from '../latencyCompensation/compensation/roundRouteDelayToWholeFrames';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';
-import { projectDeviceTails, type TailAutomationLane } from './projectDeviceTails';
+import { projectDeviceTails, type TailAutomationLane, type TailModulatorPlan } from './projectDeviceTails';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 type DeviceTailLookup = (deviceType: string) => TailDeclarationLike | undefined;
@@ -46,6 +46,7 @@ type GetAutoDetectedTailSecondsInput = {
     soloMode?: Parameters<typeof deriveEffectiveAudibility>[0]['soloMode'];
     /** Enabled automation lanes that can turn a state-backed effect on during this render. */
     automationLanes?: readonly TrackTailAutomationLane[];
+    modulatorPlans?: readonly (TailModulatorPlan & { targetTrackId: string })[];
 };
 
 /**
@@ -59,15 +60,23 @@ type GetAutoDetectedTailSecondsInput = {
  * processing that no longer runs; reading nothing at all would cut the decay
  * the buffer actually carries.
  */
-function projectDevices(
-    track: Track,
-    tailForDeviceType: DeviceTailLookup,
-    hostedTails: HostedTails,
-    automationLanes: readonly TrackTailAutomationLane[]
-) {
+function projectDevices({
+    track,
+    tailForDeviceType,
+    hostedTails,
+    automationLanes,
+    modulatorPlans,
+}: {
+    track: Track;
+    tailForDeviceType: DeviceTailLookup;
+    hostedTails: HostedTails;
+    automationLanes: readonly TrackTailAutomationLane[];
+    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[];
+}) {
     return projectDeviceTails({
         devices: track.devices,
         automationLanes: automationLanes.filter((lane) => lane.trackId === track.id),
+        modulatorPlans: modulatorPlans.filter((plan) => plan.targetTrackId === track.id),
         tailForDeviceType,
         ...hostedTails,
     });
@@ -141,14 +150,15 @@ function projectTrack(params: {
     tailForDeviceType: DeviceTailLookup;
     hostedTails: HostedTails;
     automationLanes: readonly TrackTailAutomationLane[];
+    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[];
     routeLatencyInput: LatencyCompensationInput;
 }) {
-    const { track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput } = params;
+    const { track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans, routeLatencyInput } = params;
     const routing = projectRouting(track, hostedTails.engineSampleRate, routeLatencyInput);
     if (track.freezeState.status !== 'frozen') {
         return {
             ...routing,
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes),
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         };
     }
 
@@ -169,7 +179,7 @@ function projectTrack(params: {
     // (`> MAX_AUTO_TAIL_SECONDS`) would read false for a truncated estimate.
     const chainOnly = estimateRenderTailSeconds([
         {
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes),
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         },
     ]).uncappedSeconds;
     return {
@@ -195,6 +205,7 @@ export function getAutoDetectedTailSeconds({
     tracks: explicitTracks,
     soloMode: explicitSoloMode,
     automationLanes = [],
+    modulatorPlans = [],
 }: GetAutoDetectedTailSecondsInput): ReturnType<typeof estimateRenderTailSeconds> {
     const hostedTails = { hostedTailSamplesByInstanceId, engineSampleRate };
     const tracks = explicitTracks ?? trackStore.value?.tracks ?? [];
@@ -208,7 +219,14 @@ export function getAutoDetectedTailSeconds({
         // chains run and every renderable track keeps its tail.
         return estimateRenderTailSeconds(
             renderable.map((track) =>
-                projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput })
+                projectTrack({
+                    track,
+                    tailForDeviceType,
+                    hostedTails,
+                    automationLanes,
+                    modulatorPlans,
+                    routeLatencyInput,
+                })
             )
         );
     }
@@ -255,7 +273,7 @@ export function getAutoDetectedTailSeconds({
 
     return estimateRenderTailSeconds(
         contributing.map((track) =>
-            projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, routeLatencyInput })
+            projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans, routeLatencyInput })
         )
     );
 }
