@@ -588,6 +588,49 @@ pub(crate) fn registered_ui_thread() -> Option<Arc<dyn UiThread>> {
         .clone()
 }
 
+/// Check a UI registration without parking the shell thread.
+pub(crate) fn is_registered_ui_thread(ui: &Arc<dyn UiThread>) -> Result<bool, ()> {
+    let registered = UI_THREAD.try_read().map_err(|_| ())?;
+    Ok(registered
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, ui)))
+}
+
+#[cfg(test)]
+static UI_THREAD_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+pub(crate) struct RegisteredUiGuard {
+    previous: Option<Arc<dyn UiThread>>,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for RegisteredUiGuard {
+    fn drop(&mut self) {
+        *UI_THREAD
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = self.previous.take();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn registered_ui_thread_guard(ui: Option<Arc<dyn UiThread>>) -> RegisteredUiGuard {
+    let guard = UI_THREAD_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = std::mem::replace(
+        &mut *UI_THREAD
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        ui,
+    );
+    RegisteredUiGuard {
+        previous,
+        _guard: guard,
+    }
+}
+
 /// Carry a recorded bus or reload restart out on the UI thread.
 ///
 /// A layout the host cannot route is not a failed follow-up: the instance
@@ -854,22 +897,6 @@ mod tests {
             1,
             "the restart runs on the UI thread, never on the watcher"
         );
-    }
-
-    /// The registered UI thread is process-wide, so every test here that
-    /// registers or clears it takes this first.
-    static UI_THREAD_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    fn registered_ui_thread_guard(
-        ui: Option<Arc<dyn UiThread>>,
-    ) -> std::sync::MutexGuard<'static, ()> {
-        let guard = UI_THREAD_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *UI_THREAD
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = ui;
-        guard
     }
 
     #[test]
