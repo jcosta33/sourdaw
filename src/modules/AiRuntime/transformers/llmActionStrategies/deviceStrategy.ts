@@ -99,6 +99,77 @@ function findYeastRack(
     return rack;
 }
 
+function isStableYeastId(value: unknown): value is string {
+    return typeof value === 'string' && value.trim().length > 0 && !value.startsWith('$');
+}
+
+type YeastTargetArguments = Record<string, unknown> & { deviceId: string; processorId: string };
+type YeastScalarArguments = YeastTargetArguments & { paramId: string; value: number };
+
+function hasYeastTarget(args: Record<string, unknown>): args is YeastTargetArguments {
+    return isStableYeastId(args.deviceId) && isStableYeastId(args.processorId);
+}
+
+function isYeastAddArguments(args: Record<string, unknown>): args is Record<string, unknown> & {
+    deviceId: string;
+    type: string;
+    name: string;
+} {
+    return (
+        hasExactKeys(args, ['deviceId', 'type', 'name']) &&
+        isStableYeastId(args.deviceId) &&
+        typeof args.type === 'string' &&
+        typeof args.name === 'string' &&
+        Boolean(args.name.trim())
+    );
+}
+
+function isYeastScalarArguments(args: Record<string, unknown>): args is YeastScalarArguments {
+    return (
+        hasExactKeys(args, ['deviceId', 'processorId', 'paramId', 'value']) &&
+        hasYeastTarget(args) &&
+        typeof args.paramId === 'string' &&
+        Boolean(args.paramId.trim()) &&
+        isFiniteNumber(args.value)
+    );
+}
+
+function readValidScalarControl(
+    rack: NonNullable<DeviceStrategyInput['yeastRacks']>[number],
+    args: YeastScalarArguments,
+    isYeastScalarValue: NonNullable<DeviceStrategyInput['isYeastScalarValue']>
+) {
+    const matches = rack.processors.filter((processor) => processor.id === args.processorId);
+    const processor = matches[0];
+    const controls = processor?.parameters?.filter((control) => control.id === args.paramId) ?? [];
+    const control = controls[0];
+    if (
+        matches.length !== 1 ||
+        !processor?.type ||
+        controls.length !== 1 ||
+        !control ||
+        !isYeastScalarValue(processor.type, args.paramId, args.value) ||
+        (control.valuePresent && !isYeastScalarValue(processor.type, args.paramId, control.value))
+    ) {
+        return null;
+    }
+    return { processor, control };
+}
+
+function readMatchingGrounding(rack: NonNullable<DeviceStrategyInput['yeastRacks']>[number] | null) {
+    const grounding = rack?.grounding;
+    if (
+        !rack ||
+        !grounding ||
+        grounding.deviceId !== rack.deviceId ||
+        grounding.trackId !== rack.trackId ||
+        grounding.trackFrozen
+    ) {
+        return null;
+    }
+    return grounding;
+}
+
 const deviceStrategyDefinitions = [
     {
         name: 'addDevice',
@@ -228,12 +299,7 @@ const deviceStrategyDefinitions = [
             const args = call.arguments;
             if (
                 !hasExactKeys(args, ['deviceId', 'processorId', 'bypassed']) ||
-                typeof args.deviceId !== 'string' ||
-                args.deviceId.trim().length === 0 ||
-                args.deviceId.startsWith('$') ||
-                typeof args.processorId !== 'string' ||
-                args.processorId.trim().length === 0 ||
-                args.processorId.startsWith('$') ||
+                !hasYeastTarget(args) ||
                 typeof args.bypassed !== 'boolean'
             ) {
                 return rejection(
@@ -263,15 +329,7 @@ const deviceStrategyDefinitions = [
         name: 'addYeastProcessor',
         transform: ({ call, context, index, yeastRacks = [], mintYeastProcessorId }) => {
             const args = call.arguments;
-            if (
-                !hasExactKeys(args, ['deviceId', 'type', 'name']) ||
-                typeof args.deviceId !== 'string' ||
-                !args.deviceId.trim() ||
-                args.deviceId.startsWith('$') ||
-                typeof args.type !== 'string' ||
-                typeof args.name !== 'string' ||
-                !args.name.trim()
-            ) {
+            if (!isYeastAddArguments(args)) {
                 return rejection(
                     index,
                     call.name,
@@ -307,12 +365,7 @@ const deviceStrategyDefinitions = [
             const args = call.arguments;
             if (
                 !hasExactKeys(args, ['deviceId', 'processorId', 'toIndex']) ||
-                typeof args.deviceId !== 'string' ||
-                !args.deviceId.trim() ||
-                args.deviceId.startsWith('$') ||
-                typeof args.processorId !== 'string' ||
-                !args.processorId.trim() ||
-                args.processorId.startsWith('$') ||
+                !hasYeastTarget(args) ||
                 typeof args.toIndex !== 'number' ||
                 !Number.isInteger(args.toIndex)
             ) {
@@ -347,26 +400,12 @@ const deviceStrategyDefinitions = [
         name: 'removeYeastProcessor',
         transform: ({ call, context, index, yeastRacks = [] }) => {
             const args = call.arguments;
-            if (
-                !hasExactKeys(args, ['deviceId', 'processorId']) ||
-                typeof args.deviceId !== 'string' ||
-                !args.deviceId.trim() ||
-                args.deviceId.startsWith('$') ||
-                typeof args.processorId !== 'string' ||
-                !args.processorId.trim() ||
-                args.processorId.startsWith('$')
-            ) {
+            if (!hasExactKeys(args, ['deviceId', 'processorId']) || !hasYeastTarget(args)) {
                 return rejection(index, call.name, 'Expected an exact Yeast device and processor');
             }
             const rack = findYeastRack(context, yeastRacks, args.deviceId);
-            const grounding = rack?.grounding;
-            if (
-                !rack ||
-                !grounding ||
-                grounding.deviceId !== rack.deviceId ||
-                grounding.trackId !== rack.trackId ||
-                grounding.trackFrozen
-            ) {
+            const grounding = readMatchingGrounding(rack);
+            if (!rack || !grounding) {
                 return rejection(index, call.name, 'Expected an unfrozen Yeast rack with saved owner state');
             }
             const matches = grounding.processors.flatMap((item, position) =>
@@ -393,27 +432,15 @@ const deviceStrategyDefinitions = [
             const args = call.arguments;
             if (
                 !hasExactKeys(args, ['deviceId', 'processorId', 'steps']) ||
-                typeof args.deviceId !== 'string' ||
-                !args.deviceId.trim() ||
-                args.deviceId.startsWith('$') ||
-                typeof args.processorId !== 'string' ||
-                !args.processorId.trim() ||
-                args.processorId.startsWith('$') ||
+                !hasYeastTarget(args) ||
                 !parseYeastArpPattern
             ) {
                 return rejection(index, call.name, 'Expected an exact Yeast arpeggiator and a valid pattern');
             }
             const steps = parseYeastArpPattern(args.steps);
             const rack = findYeastRack(context, yeastRacks, args.deviceId);
-            const grounding = rack?.grounding;
-            if (
-                !steps ||
-                !rack ||
-                !grounding ||
-                grounding.deviceId !== rack.deviceId ||
-                grounding.trackId !== rack.trackId ||
-                grounding.trackFrozen
-            ) {
+            const grounding = readMatchingGrounding(rack);
+            if (!steps || !rack || !grounding) {
                 return rejection(index, call.name, 'Expected an unfrozen Yeast rack and a valid pattern');
             }
             const matches = grounding.processors.filter((item) => item.snapshot.id === args.processorId);
@@ -436,53 +463,30 @@ const deviceStrategyDefinitions = [
         name: 'setYeastProcessorParam',
         transform: ({ call, context, index, yeastRacks = [], isYeastScalarValue }) => {
             const args = call.arguments;
-            if (
-                !hasExactKeys(args, ['deviceId', 'processorId', 'paramId', 'value']) ||
-                typeof args.deviceId !== 'string' ||
-                !args.deviceId.trim() ||
-                args.deviceId.startsWith('$') ||
-                typeof args.processorId !== 'string' ||
-                !args.processorId.trim() ||
-                args.processorId.startsWith('$') ||
-                typeof args.paramId !== 'string' ||
-                !args.paramId.trim() ||
-                typeof args.value !== 'number' ||
-                !Number.isFinite(args.value) ||
-                !isYeastScalarValue
-            ) {
+            if (!isYeastScalarArguments(args) || !isYeastScalarValue) {
                 return rejection(index, call.name, 'Expected an exact Yeast device, processor and scalar value');
             }
             const rack = findYeastRack(context, yeastRacks, args.deviceId);
-            const matches = rack?.processors.filter((processor) => processor.id === args.processorId) ?? [];
-            const processor = matches[0];
-            const controls = processor?.parameters?.filter((control) => control.id === args.paramId) ?? [];
-            const control = controls[0];
-            if (
-                !rack ||
-                matches.length !== 1 ||
-                !processor?.type ||
-                controls.length !== 1 ||
-                !control ||
-                !isYeastScalarValue(processor.type, args.paramId, args.value) ||
-                (control.valuePresent && !isYeastScalarValue(processor.type, args.paramId, control.value))
-            ) {
+            const resolved = rack ? readValidScalarControl(rack, args, isYeastScalarValue) : null;
+            if (!rack || !resolved) {
                 return rejection(
                     index,
                     call.name,
                     'Expected one plain scalar control with valid saved and requested values'
                 );
             }
-            return {
-                type: 'setYeastProcessorParam',
-                payload: {
-                    deviceId: rack.deviceId,
-                    processorId: processor.id,
-                    paramId: control.id,
-                    value: args.value,
-                    expectedValuePresent: control.valuePresent,
-                    ...(control.valuePresent ? { expectedValue: control.value } : {}),
-                },
+            const { processor, control } = resolved;
+            const payload: Extract<RuntimeAction, { type: 'setYeastProcessorParam' }>['payload'] = {
+                deviceId: rack.deviceId,
+                processorId: processor.id,
+                paramId: control.id,
+                value: args.value,
+                expectedValuePresent: control.valuePresent,
             };
+            if (control.valuePresent) {
+                payload.expectedValue = control.value;
+            }
+            return { type: 'setYeastProcessorParam', payload };
         },
     },
     {
