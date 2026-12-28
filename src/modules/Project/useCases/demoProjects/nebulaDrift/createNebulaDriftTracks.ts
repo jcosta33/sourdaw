@@ -1,6 +1,7 @@
 import { createTrack } from '#/modules/Arrangement/useCases';
 
 import { templateDeviceContent } from '../../projectTemplates/templateHelpers/templateDeviceContent';
+
 import { NEBULA_TOASTER_PAD_COLORS } from './nebulaDriftConstants';
 
 import type { Track } from '#/modules/Arrangement/stores';

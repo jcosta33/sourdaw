@@ -11,11 +11,3 @@ export function humanize([pitch, beat, duration, velocity, salt]: HumanizeInput)
     const value = Math.max(1, Math.min(127, Math.round(velocity + velocityVariance)));
     return note(pitch, Math.max(0, beat + timingOffset), Math.max(0.08, duration + durationVariance), value);
 }
-
-export function pick<T>(items: readonly T[], index: number): T {
-    const item = items[index];
-    if (item === undefined) {
-        throw new Error(`Nebula Drift pattern index ${index} is out of range.`);
-    }
-    return item;
-}

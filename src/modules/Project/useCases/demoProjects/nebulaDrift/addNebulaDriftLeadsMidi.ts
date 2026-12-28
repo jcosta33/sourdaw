@@ -1,5 +1,6 @@
 import { A2, A4, A5, B4, C5, D3, D4, D5, E3, E4, E5, Fs4, Fs5, G2, G4, G5, S, TB } from './nebulaDriftConstants';
-import { humanize, pick } from './nebulaDriftMidiHelpers';
+import { humanize } from './nebulaDriftHumanize';
+import { pick } from './nebulaDriftPick';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 

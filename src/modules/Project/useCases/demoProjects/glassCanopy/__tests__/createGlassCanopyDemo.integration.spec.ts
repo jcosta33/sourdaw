@@ -21,11 +21,6 @@ import { arrangementStore } from '../../../../stores/arrangementStore';
 import { projectStore } from '../../../../stores/projectStore';
 
 import {
-    GLASS_CANOPY_EXPECTED_AUTOMATION,
-    GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
-} from './glassCanopyExpectedState';
-import { loadGlassCanopyDemo } from './loadGlassCanopyDemo';
-import {
     GLASS_CANOPY_EXPECTED_LEVAIN_CONTROLLERS,
     GLASS_CANOPY_EXPECTED_LEVAIN_KEY_RANGES,
     GLASS_CANOPY_EXPECTED_LEVAIN_SECTIONS,
@@ -42,6 +37,10 @@ import {
     GLASS_CANOPY_EXPECTED_SYNTH_PARAMETERS,
 } from './glassCanopyExpectedScoring';
 import {
+    GLASS_CANOPY_EXPECTED_AUTOMATION,
+    GLASS_CANOPY_EXPECTED_FERMENTER_PARAMETERS,
+} from './glassCanopyExpectedState';
+import {
     GLASS_CANOPY_EXPECTED_CHORD_CYCLE,
     GLASS_CANOPY_EXPECTED_GROOVE_ASSIGNMENT,
     GLASS_CANOPY_EXPECTED_MARKERS,
@@ -50,6 +49,7 @@ import {
     GLASS_CANOPY_EXPECTED_TRACK_NAMES,
     GLASS_CANOPY_EXPECTED_VCA_NAMES,
 } from './glassCanopyExpectedStructure';
+import { loadGlassCanopyDemo } from './loadGlassCanopyDemo';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),

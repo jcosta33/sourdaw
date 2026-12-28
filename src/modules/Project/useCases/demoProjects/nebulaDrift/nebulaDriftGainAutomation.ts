@@ -14,7 +14,7 @@ const levBed = 0.34;
 const dim = 0.07;
 const hero = 0.84;
 
-export function createNebulaDriftPadGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftPadGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     return nebula.toasterPadTracks.map((pad, index) =>
         Object.assign(mkLane(pad.id, 'gain', `${pad.name} pad`, [0, 1]), {
             points: [
@@ -30,7 +30,7 @@ export function createNebulaDriftPadGainLanes(nebula: NebulaDriftTracks): Nebula
     );
 }
 
-export function createNebulaDriftBedGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftBedGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tDarkMist, tEtherealVeil, tGrainHaze, tSubDrone, tSweepHorizon, tWarmHalo } = nebula;
     return [
         Object.assign(mkLane(tSubDrone.id, 'gain', 'Sub level', [0, 0.05]), {
@@ -103,7 +103,7 @@ export function createNebulaDriftBedGainLanes(nebula: NebulaDriftTracks): Nebula
     ];
 }
 
-export function createNebulaDriftTextureGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftTextureGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tGrainStutter, tMetalTick, tPluckA, tRisingMist, tWildDrift } = nebula;
     return [
         Object.assign(mkLane(tRisingMist.id, 'gain', 'Rising level', [0, 1]), {
@@ -165,7 +165,7 @@ export function createNebulaDriftTextureGainLanes(nebula: NebulaDriftTracks): Ne
     ];
 }
 
-export function createNebulaDriftLeadGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftLeadGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tBassGroove, tBellDust, tLeadMoog, tLeadSync, tSeqRipple } = nebula;
     return [
         Object.assign(mkLane(tBellDust.id, 'gain', 'Bell level', [0, 1]), {
@@ -230,7 +230,7 @@ export function createNebulaDriftLeadGainLanes(nebula: NebulaDriftTracks): Nebul
     ];
 }
 
-export function createNebulaDriftBusGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftBusGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tLevAnswer, tLevCall, tLevHigh, tLevLow, tLevMid, toasterFolder } = nebula;
     return [
         Object.assign(mkLane(toasterFolder.id, 'gain', 'Toaster bus', [0, 1]), {
@@ -298,5 +298,16 @@ export function createNebulaDriftBusGainLanes(nebula: NebulaDriftTracks): Nebula
                 { beat: TB, value: dim, curve: 'smooth', tension: 0.25 },
             ],
         }),
+    ];
+}
+
+export function createNebulaDriftGainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+    const padLanes = createNebulaDriftPadGainLanes(nebula);
+    return [
+        ...createNebulaDriftBedGainLanes(nebula),
+        ...createNebulaDriftTextureGainLanes(nebula),
+        ...createNebulaDriftLeadGainLanes(nebula),
+        ...createNebulaDriftBusGainLanes(nebula),
+        ...padLanes,
     ];
 }

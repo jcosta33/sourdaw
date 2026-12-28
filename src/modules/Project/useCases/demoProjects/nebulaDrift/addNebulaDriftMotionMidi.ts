@@ -23,7 +23,8 @@ import {
     S,
     TB,
 } from './nebulaDriftConstants';
-import { humanize, pick } from './nebulaDriftMidiHelpers';
+import { humanize } from './nebulaDriftHumanize';
+import { pick } from './nebulaDriftPick';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 

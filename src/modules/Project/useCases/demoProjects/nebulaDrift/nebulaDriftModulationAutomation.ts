@@ -4,7 +4,7 @@ import { S, TB } from './nebulaDriftConstants';
 import type { NebulaDriftTracks } from './createNebulaDriftTracks';
 import type { NebulaLane } from './nebulaDriftAutomationHelpers';
 
-export function createNebulaDriftMasterModulationLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftMasterModulationLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { masterTrack, tGrainHaze } = nebula;
     return [
         Object.assign(mkLane(masterTrack.id, 'width-amount', 'Master width', [1, 1.52]), {
@@ -72,7 +72,7 @@ export function createNebulaDriftMasterModulationLanes(nebula: NebulaDriftTracks
     ];
 }
 
-export function createNebulaDriftGrainAndWildLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftGrainAndWildLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tGrainHaze, tWildDrift } = nebula;
     return [
         Object.assign(mkLane(tGrainHaze.id, 'chorus-rate', 'Grain chorus rate', [0.1, 10]), {
@@ -130,4 +130,8 @@ export function createNebulaDriftGrainAndWildLanes(nebula: NebulaDriftTracks): N
             ],
         }),
     ];
+}
+
+export function createNebulaDriftModulationLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+    return [...createNebulaDriftMasterModulationLanes(nebula), ...createNebulaDriftGrainAndWildLanes(nebula)];
 }

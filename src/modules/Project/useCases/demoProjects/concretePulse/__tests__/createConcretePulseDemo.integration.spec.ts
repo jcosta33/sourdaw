@@ -25,7 +25,6 @@ import { transportStore } from '#/modules/Transport/stores';
 import { arrangementStore } from '../../../../stores/arrangementStore';
 import { projectStore } from '../../../../stores/projectStore';
 
-import { loadConcretePulseDemo } from './loadConcretePulseDemo';
 import { currentTracks, requireTrack, type DemoTrack } from './concretePulseDemoFixtures';
 import {
     concretePulseExpectedAutomationLaneRoster,
@@ -66,6 +65,7 @@ import {
     CONCRETE_PULSE_EXPECTED_TRACK_NAMES,
     CONCRETE_PULSE_EXPECTED_VCA_NAMES,
 } from './concretePulseExpectedStructure';
+import { loadConcretePulseDemo } from './loadConcretePulseDemo';
 
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),

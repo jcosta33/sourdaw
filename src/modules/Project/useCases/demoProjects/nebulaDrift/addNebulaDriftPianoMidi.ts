@@ -1,7 +1,8 @@
 import { note } from '../demoUtils/note';
 
 import { A3, B3, Bb3, C4, D3, D4, E3, E4, F3, F4, G2, G3, G4, TB } from './nebulaDriftConstants';
-import { humanize, pick } from './nebulaDriftMidiHelpers';
+import { humanize } from './nebulaDriftHumanize';
+import { pick } from './nebulaDriftPick';
 
 import type { MidiNote } from '../../../models/DemoProjectTypes';
 

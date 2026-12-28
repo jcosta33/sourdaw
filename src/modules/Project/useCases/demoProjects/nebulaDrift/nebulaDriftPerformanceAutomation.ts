@@ -4,7 +4,7 @@ import { S, TB } from './nebulaDriftConstants';
 import type { NebulaDriftTracks } from './createNebulaDriftTracks';
 import type { NebulaLane } from './nebulaDriftAutomationHelpers';
 
-export function createNebulaDriftGrowlAndTextureLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftGrowlAndTextureLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tBellDust, tGrainStutter, tLeadMoog, tPluckA, tSeqRipple } = nebula;
     return [
         Object.assign(mkLane(tSeqRipple.id, 'seqRate', 'Growl seq Hz', [0.5, 20]), {
@@ -61,7 +61,7 @@ export function createNebulaDriftGrowlAndTextureLanes(nebula: NebulaDriftTracks)
     ];
 }
 
-export function createNebulaDriftSitarLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftSitarLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tLeadMoog, tLeadSync } = nebula;
     return [
         Object.assign(mkLane(tLeadMoog.id, 'chorus-mix', 'Sitar width wet', [0, 1]), {
@@ -106,7 +106,7 @@ export function createNebulaDriftSitarLanes(nebula: NebulaDriftTracks): NebulaLa
     ];
 }
 
-export function createNebulaDriftBassAndLevainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftBassAndLevainLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tBassGroove, tLevAnswer, tLevCall, tLevMid } = nebula;
     return [
         Object.assign(mkLane(tBassGroove.id, 'pan', 'Reese pan', [0, 1]), {
@@ -141,7 +141,7 @@ export function createNebulaDriftBassAndLevainLanes(nebula: NebulaDriftTracks): 
     ];
 }
 
-export function createNebulaDriftToasterLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftToasterLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { toasterFolder } = nebula;
     return [
         Object.assign(mkLane(toasterFolder.id, 'delayMix', 'Toast delay', [0, 1]), {
@@ -178,5 +178,14 @@ export function createNebulaDriftToasterLanes(nebula: NebulaDriftTracks): Nebula
                 { beat: TB, value: 1.18, curve: 'linear', tension: 0 },
             ],
         }),
+    ];
+}
+
+export function createNebulaDriftPerformanceLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+    return [
+        ...createNebulaDriftGrowlAndTextureLanes(nebula),
+        ...createNebulaDriftSitarLanes(nebula),
+        ...createNebulaDriftBassAndLevainLanes(nebula),
+        ...createNebulaDriftToasterLanes(nebula),
     ];
 }

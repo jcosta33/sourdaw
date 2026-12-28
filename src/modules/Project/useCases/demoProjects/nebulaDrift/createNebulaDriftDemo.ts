@@ -23,6 +23,7 @@ import { createFreshProjectMetadata } from '../../createFreshProjectMetadata';
 import { committedProject } from '../../projectPersistence/helpers/committedProjectAuthority';
 import { reportDeviceReadinessWhenSettled } from '../../projectTemplates/templateHelpers/reportDeviceReadinessWhenSettled';
 import { syncArrangement } from '../demoUtils/syncArrangement';
+
 import { addNebulaDriftMidi } from './addNebulaDriftMidi';
 import { configureNebulaDriftDevices } from './configureNebulaDriftDevices';
 import { createNebulaDriftTracks } from './createNebulaDriftTracks';

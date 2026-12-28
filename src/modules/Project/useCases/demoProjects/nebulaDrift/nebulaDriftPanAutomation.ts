@@ -4,7 +4,7 @@ import { S, TB } from './nebulaDriftConstants';
 import type { NebulaDriftTracks } from './createNebulaDriftTracks';
 import type { NebulaLane } from './nebulaDriftAutomationHelpers';
 
-export function createNebulaDriftPanLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftPanPositionLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tDarkMist, tEtherealVeil, tGrainHaze, tWarmHalo, tWildDrift } = nebula;
     return [
         Object.assign(mkLane(tDarkMist.id, 'pan', 'Mist pan', [0, 1]), {
@@ -69,7 +69,7 @@ export function createNebulaDriftPanLanes(nebula: NebulaDriftTracks): NebulaLane
     ];
 }
 
-export function createNebulaDriftFilterToneLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftFilterToneLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tDarkMist, tGrainStutter, tPluckA, tSweepHorizon } = nebula;
     return [
         Object.assign(mkLane(tSweepHorizon.id, 'lfoFilterAmount', 'Sweep LFO→F', [-1, 1]), {
@@ -131,7 +131,7 @@ export function createNebulaDriftFilterToneLanes(nebula: NebulaDriftTracks): Neb
     ];
 }
 
-export function createNebulaDriftTextureToneLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+function createNebulaDriftTextureToneLanes(nebula: NebulaDriftTracks): NebulaLane[] {
     const { tBellDust, tSeqRipple } = nebula;
     return [
         Object.assign(mkLane(tBellDust.id, 'phaser-rate', 'Bell phase rate', [0.1, 10]), {
@@ -156,5 +156,13 @@ export function createNebulaDriftTextureToneLanes(nebula: NebulaDriftTracks): Ne
                 { beat: TB, value: 0.68, curve: 'linear', tension: 0 },
             ],
         }),
+    ];
+}
+
+export function createNebulaDriftPanLanes(nebula: NebulaDriftTracks): NebulaLane[] {
+    return [
+        ...createNebulaDriftPanPositionLanes(nebula),
+        ...createNebulaDriftFilterToneLanes(nebula),
+        ...createNebulaDriftTextureToneLanes(nebula),
     ];
 }

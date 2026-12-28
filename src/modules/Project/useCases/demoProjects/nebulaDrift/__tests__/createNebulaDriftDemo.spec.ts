@@ -25,11 +25,10 @@ import { demo5_NebulaDrift } from '../createNebulaDriftDemo';
  * export schedule its live clips instead.
  */
 const demoDirectory = join(dirname(fileURLToPath(import.meta.url)), '..');
-const demoSource = readdirSync(demoDirectory)
+const demoFiles = readdirSync(demoDirectory)
     .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
-    .sort()
-    .map((file) => readFileSync(join(demoDirectory, file), 'utf8'))
-    .join('\n');
+    .sort();
+const demoSource = demoFiles.map((file) => readFileSync(join(demoDirectory, file), 'utf8')).join('\n');
 
 describe('createNebulaDriftDemo', () => {
     it('exports demo5_NebulaDrift', () => {
