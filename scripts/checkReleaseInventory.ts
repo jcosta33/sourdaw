@@ -28,8 +28,6 @@ import {
 import { assertGeneratedRegionMatches } from '../crates/daw-dsp/benches/wasm/renderTable.mjs';
 import { DDSP_ARTIFACTS, DDSP_CHECKPOINT_VERSION } from '../src/modules/BrowserAi/models/DdspArtifactManifest.ts';
 
-import { assessWholeEngineQuantumCapability, type WholeEngineCapability } from './wholeEngineQuantumCapability.ts';
-
 import { checkElectronRuntimeProvenance, electronReleaseInventoryContract } from './checkElectronRuntimeProvenance.ts';
 import { checkLevainProvenance } from './checkLevainProvenance.ts';
 import { checkLgplRuntimeProvenance } from './checkLgplRuntimeProvenance.ts';
@@ -45,6 +43,7 @@ import {
 import { rustStringLiterals, stringLiterals } from './releaseInventoryStringLiterals.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 import { wasmArtifacts, type WasmManifest } from './wasm-artifacts.ts';
+import { assessWholeEngineQuantumCapability, type WholeEngineCapability } from './wholeEngineQuantumCapability.ts';
 
 type OwnerInflateResult = { buffer: Buffer; engine: { bytesWritten: number } };
 

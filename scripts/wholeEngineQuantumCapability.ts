@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
+import { DUTY_CYCLE } from '../crates/daw-dsp/benches/wasm/deviceRecipes.js';
+
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
 const BUDGET = (128 / 48_000) * 1000;
@@ -29,7 +31,7 @@ function record(value: unknown, label: string): RecordValue {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
         throw new Error(`Whole-engine ${label} must be an object`);
     }
-    return Object.fromEntries(Object.entries(value));
+    return Object.fromEntries(Array.from(Object.entries(value), ([key, item]) => [key, item]));
 }
 
 function finite(value: unknown, label: string): number {
@@ -37,6 +39,128 @@ function finite(value: unknown, label: string): number {
         throw new Error(`Whole-engine ${label} must be finite`);
     }
     return value;
+}
+
+function validateCalibration(row: RecordValue, id: string): number {
+    const calibration = record(row.calibration, `${id} calibration`);
+    const segments = finite(calibration.segments, `${id} segments`);
+    const min = finite(calibration.minTicksPerMs, `${id} minimum rate`);
+    const median = finite(calibration.medianTicksPerMs, `${id} median rate`);
+    const max = finite(calibration.maxTicksPerMs, `${id} maximum rate`);
+    const spread = finite(calibration.spreadPct, `${id} spread`);
+    if (
+        !Number.isInteger(segments) ||
+        segments < 1 ||
+        min <= 0 ||
+        min > median ||
+        median > max ||
+        spread < 0 ||
+        spread > MAX_CALIBRATION_SPREAD ||
+        (segments === 1 && (min !== median || median !== max))
+    ) {
+        throw new Error(`Whole-engine reference row ${id} has invalid calibration`);
+    }
+    const computed = ((max - min) / median) * 100;
+    const trustworthy = computed <= MEDIAN_TRUST_SPREAD;
+    if (computed !== spread || row.medianTrustworthy !== trustworthy) {
+        throw new Error(`Whole-engine reference row ${id} has contradictory calibration`);
+    }
+    return spread;
+}
+
+type Cost = { median: number; floor: number; upper: number; spike: number; measurable: boolean; spread: number };
+
+function nonnegative(value: unknown, label: string): number {
+    const number = finite(value, label);
+    if (number < 0) {
+        throw new Error(`Whole-engine ${label} must be nonnegative`);
+    }
+    return number;
+}
+
+function rowCost(row: RecordValue, id: string): Cost {
+    const stats = record(row.stats, `${id} statistics`);
+    const median = nonnegative(stats.median, `${id} median`);
+    const floor = nonnegative(stats.floor, `${id} floor`);
+    const zeroFraction = nonnegative(row.zeroFraction, `${id} zero fraction`);
+    if (floor > median || zeroFraction > 1 || row.floorMeasurable !== (floor > 0 && zeroFraction <= 0.01)) {
+        throw new Error(`Whole-engine reference row ${id} has invalid floor evidence`);
+    }
+    const measurable = row.floorMeasurable === true;
+    const recipe = DUTY_CYCLE[id];
+    const spread = validateCalibration(row, id);
+    if (recipe === undefined && row.dutyCycle === null) {
+        return { median, floor, upper: median, spike: 0, measurable, spread };
+    }
+    if (recipe === undefined || row.dutyCycle === null) {
+        throw new Error(`Whole-engine reference row ${id} has invalid duty cycle`);
+    }
+    const duty = record(row.dutyCycle, `${id} duty cycle`);
+    if (duty.periodQuanta !== recipe.periodQuanta) {
+        throw new Error(`Whole-engine reference row ${id} has invalid duty period`);
+    }
+    const dutyFloor = nonnegative(duty.amortisedFloorMs, `${id} amortised floor`);
+    const tickFloor = nonnegative(duty.tickFloorMs, `${id} tick floor`);
+    const idleFloor = nonnegative(duty.idleFloorMs, `${id} idle floor`);
+    const upper = nonnegative(duty.amortisedMeanMs, `${id} amortised cost`);
+    const tick = nonnegative(duty.tickCostMs, `${id} tick cost`);
+    const idle = nonnegative(duty.idleCostMs, `${id} idle cost`);
+    if (dutyFloor !== idleFloor + (tickFloor - idleFloor) / recipe.periodQuanta || dutyFloor > upper) {
+        throw new Error(`Whole-engine reference row ${id} has invalid duty floor`);
+    }
+    return { median, floor: dutyFloor, upper, spike: tick - idle, measurable, spread };
+}
+
+function referenceRow(rows: RecordValue[], id: string, site: string): RecordValue {
+    const matches = rows.filter((row) => row.id === id);
+    if (matches.length !== 1 || matches[0]?.costSite !== site) {
+        throw new Error(`Whole-engine reference row ${id} is missing, duplicated, or has the wrong cost site`);
+    }
+    return matches[0];
+}
+
+function assessReference(rows: RecordValue[], project: RecordValue): WholeEngineCapability {
+    let audioTotal = 0;
+    let audioFloor = 0;
+    let spike = 0;
+    const partial: string[] = [];
+    for (const [id, count] of AUDIO_MEMBERS) {
+        const row = referenceRow(rows, id, 'audio-thread');
+        const cost = rowCost(row, id);
+        if (row.medianTrustworthy === false) {
+            throw new Error(`Whole-engine audio median is unreliable: ${id}`);
+        }
+        audioTotal += cost.upper * count;
+        spike = Math.max(spike, cost.spike);
+        if (cost.measurable) {
+            audioFloor += cost.floor * count;
+        } else {
+            partial.push(id);
+        }
+    }
+    let workerTotal = 0;
+    let workerFloor = 0;
+    let result: WholeEngineCapability = { status: 'established' };
+    for (const [id, count] of WORKER_MEMBERS) {
+        const row = referenceRow(rows, id, 'worker');
+        const cost = rowCost(row, id);
+        workerTotal += cost.median * count;
+        workerFloor += cost.floor * count;
+        if (row.medianTrustworthy === false) {
+            result = { status: 'unestablished', worker: id, spreadPct: cost.spread, thresholdPct: MEDIAN_TRUST_SPREAD };
+        }
+    }
+    if (
+        project.audioWorstQuantumUpperMs !== audioTotal + spike ||
+        project.audioUpperBoundMs !== audioTotal ||
+        project.workerMedianMs !== workerTotal ||
+        project.audioFloorMs !== audioFloor ||
+        project.workerFloorMs !== workerFloor ||
+        JSON.stringify(project.audioFloorPartialFrom) !== JSON.stringify(partial)
+    ) {
+        throw new Error('Whole-engine reference totals disagree with measured rows');
+    }
+    return result;
 }
 
 export function assessWholeEngineQuantumCapability(root: string): WholeEngineCapability {
@@ -55,71 +179,8 @@ export function assessWholeEngineQuantumCapability(root: string): WholeEngineCap
     ) {
         throw new Error('Whole-engine reference project membership is invalid');
     }
-    const rows = data.rows.map((row) => record(row, 'row'));
-    let result: WholeEngineCapability = { status: 'established' };
-    let audioTotal = 0;
-    let workerTotal = 0;
-    let largestSpike = 0;
-    for (const [members, site] of [
-        [AUDIO_MEMBERS, 'audio-thread'],
-        [WORKER_MEMBERS, 'worker'],
-    ] as const) {
-        for (const [id, count] of members) {
-            const matches = rows.filter((row) => row.id === id);
-            if (matches.length !== 1 || matches[0]?.costSite !== site) {
-                throw new Error(`Whole-engine reference row ${id} is missing, duplicated, or has the wrong cost site`);
-            }
-            const row = matches[0];
-            const stats = record(row.stats, `${id} statistics`);
-            const medianCost = finite(stats.median, `${id} median cost`);
-            if (medianCost < 0) throw new Error(`Whole-engine reference row ${id} has negative cost`);
-            if (site === 'worker') {
-                workerTotal += medianCost * count;
-            } else if (row.dutyCycle === null) {
-                audioTotal += medianCost * count;
-            } else {
-                const duty = record(row.dutyCycle, `${id} duty cycle`);
-                const mean = finite(duty.amortisedMeanMs, `${id} amortised cost`);
-                const tick = finite(duty.tickCostMs, `${id} tick cost`);
-                const idle = finite(duty.idleCostMs, `${id} idle cost`);
-                if (mean < 0 || tick < 0 || idle < 0)
-                    throw new Error(`Whole-engine reference row ${id} has negative cost`);
-                audioTotal += mean * count;
-                largestSpike = Math.max(largestSpike, tick - idle);
-            }
-            const calibration = record(row.calibration, `${id} calibration`);
-            const segments = finite(calibration.segments, `${id} segments`);
-            const min = finite(calibration.minTicksPerMs, `${id} minimum rate`);
-            const median = finite(calibration.medianTicksPerMs, `${id} median rate`);
-            const max = finite(calibration.maxTicksPerMs, `${id} maximum rate`);
-            const spread = finite(calibration.spreadPct, `${id} spread`);
-            if (
-                !Number.isInteger(segments) ||
-                segments < 1 ||
-                min <= 0 ||
-                min > median ||
-                median > max ||
-                spread < 0 ||
-                spread > MAX_CALIBRATION_SPREAD ||
-                (segments === 1 && (min !== median || median !== max))
-            ) {
-                throw new Error(`Whole-engine reference row ${id} has invalid calibration`);
-            }
-            const computed = ((max - min) / median) * 100;
-            const trustworthy = computed <= MEDIAN_TRUST_SPREAD;
-            if (computed !== spread || row.medianTrustworthy !== trustworthy) {
-                throw new Error(`Whole-engine reference row ${id} has contradictory calibration`);
-            }
-            if (row.medianTrustworthy === false) {
-                if (site === 'audio-thread') {
-                    throw new Error(`Whole-engine audio median is unreliable: ${id}`);
-                }
-                result = { status: 'unestablished', worker: id, spreadPct: spread, thresholdPct: MEDIAN_TRUST_SPREAD };
-            }
-        }
-    }
-    if (audio !== audioTotal + largestSpike || worker !== workerTotal) {
-        throw new Error('Whole-engine reference totals disagree with measured rows');
-    }
-    return result;
+    return assessReference(
+        data.rows.map((row) => record(row, 'row')),
+        project
+    );
 }

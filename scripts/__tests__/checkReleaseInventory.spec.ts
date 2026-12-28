@@ -3476,6 +3476,7 @@ describe('release inventory', () => {
                 rows: {
                     id: string;
                     costSite: string;
+                    stats: { median: number; floor: number };
                     medianTrustworthy: boolean;
                     calibration: {
                         segments: number;
@@ -3491,7 +3492,9 @@ describe('release inventory', () => {
             ) as Measurement;
             const member = (data: Measurement, id: string) => {
                 const row = data.rows.find((entry) => entry.id === id);
-                if (!row) throw new Error(`Missing fixture row ${id}`);
+                if (!row) {
+                    throw new Error(`Missing fixture row ${id}`);
+                }
                 return row;
             };
             const write = (data: typeof original) => writeFileSync(jsonPath, JSON.stringify(data));
@@ -3597,16 +3600,69 @@ describe('release inventory', () => {
             for (const id of ['crumbs', 'grand_boule']) {
                 const forged = valid();
                 const row = member(forged, id);
-                Object.assign(row, { stats: { median: 10 }, dutyCycle: null });
+                Object.assign(row, { stats: { ...row.stats, median: 10 } });
                 write(forged);
                 expect(() => assessWholeEngineQuantumCapability(root)).toThrow('totals disagree');
             }
             const zero = valid();
-            for (const row of zero.rows) Object.assign(row, { stats: { median: 0 }, dutyCycle: null });
+            for (const row of zero.rows) {
+                const dutyCycle =
+                    row.id === 'knead'
+                        ? {
+                              periodQuanta: 16,
+                              amortisedFloorMs: 0,
+                              tickFloorMs: 0,
+                              idleFloorMs: 0,
+                              amortisedMeanMs: 0,
+                              tickCostMs: 0,
+                              idleCostMs: 0,
+                          }
+                        : null;
+                Object.assign(row, {
+                    stats: { median: 0, floor: 0 },
+                    dutyCycle,
+                    floorMeasurable: false,
+                    zeroFraction: 0,
+                });
+            }
+            Object.assign(zero.referenceProject, {
+                audioUpperBoundMs: 0,
+                audioFloorMs: 0,
+                workerFloorMs: 0,
+                audioFloorPartialFrom: zero.referenceProject.audioThread.map(([id]) => id),
+            });
             zero.referenceProject.audioWorstQuantumUpperMs = 0;
             zero.referenceProject.workerMedianMs = 0;
             write(zero);
             expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+            for (const mutate of [
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: null });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'crumbs'), { dutyCycle: { periodQuanta: 16 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(member(data, 'knead'), { dutyCycle: { periodQuanta: 15 } });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioUpperBoundMs: 0 });
+                },
+                (data: Measurement) => {
+                    data.referenceProject.audioFloorMs = 2;
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { audioFloorPartialFrom: [] });
+                },
+                (data: Measurement) => {
+                    Object.assign(data.referenceProject, { workerFloorMs: 2 });
+                },
+            ]) {
+                const data = valid();
+                mutate(data);
+                write(data);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
+            }
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {
@@ -3645,7 +3701,7 @@ describe('release inventory', () => {
             write(forgedBoundary);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('contradictory calibration');
             const floor = valid();
-            floor.referenceProject.audioFloorMs = 0;
+            floor.referenceProject.audioFloorMs = original.referenceProject.audioFloorMs;
             write(floor);
             expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
         } finally {
