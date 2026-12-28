@@ -114,9 +114,7 @@ function busLines(input: NoticeInput, bus: AudioGraphCreateBusStripCommand, rout
 }
 
 export function notifyPartialHostedBusProcessing(input: NoticeInput): void {
-    const routes = input.commands.filter(
-        (command) => command.kind === 'set-track-output' && command.target.kind === 'bus'
-    );
+    const routes = input.commands.filter((command) => command.kind === 'set-track-output');
     const lines = input.commands.flatMap((command) =>
         command.kind === 'create-bus-strip' ? busLines(input, command, routes) : []
     );
