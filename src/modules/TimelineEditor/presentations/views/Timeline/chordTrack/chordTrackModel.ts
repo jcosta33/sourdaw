@@ -94,7 +94,7 @@ export type DragState = {
 };
 
 export type ActionEffects = {
-    /** Runs for a change that was written, even when the lane has left the screen meanwhile. */
+    /** Runs on completion even after unmount; the argument witnesses whether a change was committed. */
     onCommitted?: (didCommit: boolean) => void;
     onSettled?: () => void;
     onApplied?: (didCommit: boolean) => void;
