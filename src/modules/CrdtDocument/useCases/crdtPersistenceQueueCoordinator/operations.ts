@@ -1,10 +1,10 @@
 import { automergeRepository } from '../../repositories/automergeRepository';
-import { isBranchStateLockAvailable } from '../../repositories/isBranchStateLockAvailable';
 import { loadPersistenceSnapshotFromIdb } from '../../repositories/crdtPersistence/loadPersistenceSnapshotFromIdb';
 import {
     EMPTY_PERSISTENCE_AUTHORITY,
     type CrdtPersistenceAuthority,
 } from '../../repositories/crdtPersistence/persistenceAuthorityModel';
+import { isBranchStateLockAvailable } from '../../repositories/isBranchStateLockAvailable';
 import { branchTransitionHold } from '../crdtBranching/branchTransitionHold';
 import { runWithBranchPersistenceLock } from '../crdtBranching/runWithBranchPersistenceLock';
 import { DOC_PREFIX_ROOT } from '../crdtDocumentTypes';
@@ -151,7 +151,7 @@ function runCrdtPersistenceOperation(
         const run = persistenceState.operationTail.then(async () => {
             if (generation !== persistenceState.persistenceGeneration) {
                 await noOpPersistenceOperation();
-                return;
+                return undefined;
             }
             assertExpectedRootHeads(expectedRootHeads);
             // An exact-heads caller (collaboration) must not have this generation's
@@ -174,6 +174,7 @@ function runCrdtPersistenceOperation(
                 });
             }
             assertExpectedRootHeads(expectedRootHeads);
+            return undefined;
         });
         persistenceState.operationTail = run.then(
             () => undefined,

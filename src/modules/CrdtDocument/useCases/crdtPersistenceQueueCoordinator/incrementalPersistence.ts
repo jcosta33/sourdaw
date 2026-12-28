@@ -10,7 +10,6 @@ import {
 } from '../../repositories/crdtPersistence/persistenceAuthorityModel';
 import { type SaveAllToIdbResult } from '../../repositories/crdtPersistence/saveAllToIdb';
 import { type SaveIncrementalsToIdbResult } from '../../repositories/crdtPersistence/saveIncrementalsToIdb';
-import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from '../crdtProjectCompactionState';
 import {
     type AuthorityCheckResult,
     type FlushOutcome,
@@ -18,6 +17,7 @@ import {
     type PersistStepOptions,
     type PersistenceAttempt,
 } from '../crdtPersistenceQueueTypes';
+import { CRDT_PROJECT_COMPACTION_THRESHOLD, crdtProjectCompactionState } from '../crdtProjectCompactionState';
 import { crdtPendingChunkFlush } from '../flushCrdtPendingChunks';
 import { crdtFullSnapshotPersistence } from '../persistCrdtFullSnapshot';
 import { persistDetachedCrdtRoot } from '../persistDetachedCrdtRoot';

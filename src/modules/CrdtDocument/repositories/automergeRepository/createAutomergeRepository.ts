@@ -3,13 +3,13 @@ import { createDocumentQueries } from './documentQueries';
 import { createLoadMerge } from './loadMerge';
 import { createPersistenceCapture } from './persistenceCapture';
 import { createProspectiveMutations } from './prospectiveMutation';
-import { createRepositoryState } from './repositoryState';
-import { createSnapshotTransactions } from './snapshotTransactions';
+import { repositoryState } from './repositoryState';
+import { snapshotTransactions } from './snapshotTransactions';
 
 export function createAutomergeRepository() {
-    const state = createRepositoryState();
+    const state = repositoryState.createRepositoryState();
     const queries = createDocumentQueries(state);
-    const snapshots = createSnapshotTransactions(state);
+    const snapshots = snapshotTransactions.createSnapshotTransactions(state);
     const prospective = createProspectiveMutations(state, {
         captureBeforeMutation: snapshots.captureBeforeMutation,
         isMutationBlockedBySnapshotTransaction: snapshots.publicOperations.isMutationBlockedBySnapshotTransaction,

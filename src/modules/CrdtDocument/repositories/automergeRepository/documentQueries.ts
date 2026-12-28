@@ -2,7 +2,7 @@ import { type Doc, type Heads, getChanges, getHeads, view } from '@automerge/aut
 
 import { type DocId } from '../../models/CrdtDocumentTypes';
 
-import { type RepositoryState, getMutationEpochForOwner, readOwnedDocumentPublications } from './repositoryState';
+import { type RepositoryState, repositoryState } from './repositoryState';
 import {
     type AnyDoc,
     type ChangeListener,
@@ -117,9 +117,9 @@ export function createDocumentQueries(state: RepositoryState) {
         getMutationEpoch: (): number => readMutationEpoch(state),
         getLastHistoryDiscardEpoch: (): number => readLastHistoryDiscardEpoch(state),
         getUnownedMutationEpoch: (): number => readUnownedMutationEpoch(state),
-        getMutationEpochForOwner: (owner: object): number => getMutationEpochForOwner(state, owner),
+        getMutationEpochForOwner: (owner: object): number => repositoryState.getMutationEpochForOwner(state, owner),
         readOwnedDocumentPublications: (owner: object): readonly OwnedDocumentPublication[] =>
-            readOwnedDocumentPublications(state, owner),
+            repositoryState.readOwnedDocumentPublications(state, owner),
         onChange: (listener: ChangeListener): (() => void) => subscribeToChanges(state, listener),
         onRootInstallation: (listener: RootInstallationListener): (() => void) =>
             subscribeToRootInstallation(state, listener),

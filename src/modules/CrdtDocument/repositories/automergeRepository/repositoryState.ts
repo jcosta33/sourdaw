@@ -39,7 +39,7 @@ export type RepositoryState = {
     readonly rootIdentityEpoch: number;
 };
 
-export function createRepositoryState(): RepositoryState {
+function createRepositoryState(): RepositoryState {
     return {
         docs: new Map(),
         rootId: DOC_PREFIX_ROOT,
@@ -64,7 +64,7 @@ export function createRepositoryState(): RepositoryState {
     };
 }
 
-export function markMutation(state: RepositoryState): void {
+function markMutation(state: RepositoryState): void {
     state.mutationEpoch += 1;
     const owner = getCurrentAutomergeStorageMutationOwner();
     if (owner) {
@@ -74,23 +74,20 @@ export function markMutation(state: RepositoryState): void {
     }
 }
 
-export function markDocumentIdentityMutation(state: RepositoryState): void {
+function markDocumentIdentityMutation(state: RepositoryState): void {
     advanceDocumentIdentityEpoch();
     markMutation(state);
 }
 
-export function markRootIdentityMutation(): void {
+function markRootIdentityMutation(): void {
     advanceRootIdentityEpoch();
 }
 
-export function getMutationEpochForOwner(state: RepositoryState, owner: object): number {
+function getMutationEpochForOwner(state: RepositoryState, owner: object): number {
     return state.mutationEpochByOwner.get(owner) ?? 0;
 }
 
-export function readOwnedDocumentPublications(
-    state: RepositoryState,
-    owner: object
-): readonly OwnedDocumentPublication[] {
+function readOwnedDocumentPublications(state: RepositoryState, owner: object): readonly OwnedDocumentPublication[] {
     return state.documentPublicationsByOwner.get(owner) ?? [];
 }
 
@@ -113,7 +110,7 @@ function headsChanged(updated: readonly string[], previous: readonly string[]): 
     return updated.some((head) => !previous.includes(head));
 }
 
-export function publishMutation<TDoc>(state: RepositoryState, input: PublishMutationInput<TDoc>): void {
+function publishMutation<TDoc>(state: RepositoryState, input: PublishMutationInput<TDoc>): void {
     state.docs.set(input.id, input.updated);
     input.publicationObserver?.onPublished();
     markMutation(state);
@@ -133,11 +130,11 @@ export function publishMutation<TDoc>(state: RepositoryState, input: PublishMuta
     notifyListeners(state, input.id, hint);
 }
 
-export function retainsActiveHistory(previous: Doc<unknown>, replacement: Doc<unknown>): boolean {
+function retainsActiveHistory(previous: Doc<unknown>, replacement: Doc<unknown>): boolean {
     return retainsActiveFrontier(replacement, getHeads(previous));
 }
 
-export function notifyListeners(state: RepositoryState, docId?: DocId, hint?: CrdtChangeHint): void {
+function notifyListeners(state: RepositoryState, docId?: DocId, hint?: CrdtChangeHint): void {
     for (const listener of state.changeListeners) {
         try {
             runOutsideAutomergeStoragePublisherScope(() => listener(docId, hint));
@@ -147,7 +144,7 @@ export function notifyListeners(state: RepositoryState, docId?: DocId, hint?: Cr
     }
 }
 
-export function notifyRootInstallation(state: RepositoryState, installation?: ActiveRootInstallation): void {
+function notifyRootInstallation(state: RepositoryState, installation?: ActiveRootInstallation): void {
     const resolved: ActiveRootInstallation = installation ?? {
         kind: 'installed',
         document: state.docs.get(state.rootId),
@@ -160,3 +157,16 @@ export function notifyRootInstallation(state: RepositoryState, installation?: Ac
         }
     }
 }
+
+export const repositoryState = Object.freeze({
+    createRepositoryState,
+    markMutation,
+    markDocumentIdentityMutation,
+    markRootIdentityMutation,
+    getMutationEpochForOwner,
+    readOwnedDocumentPublications,
+    publishMutation,
+    retainsActiveHistory,
+    notifyListeners,
+    notifyRootInstallation,
+});

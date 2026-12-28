@@ -50,15 +50,15 @@ const crdtWorkerState: {
     shadowHeads: null,
 };
 
-export function readCrdtWorkerShadowHeads(): Map<DocId, Heads> | null {
+function readCrdtWorkerShadowHeads(): Map<DocId, Heads> | null {
     return crdtWorkerState.shadowHeads;
 }
 
-export function writeCrdtWorkerShadowHeads(heads: Map<DocId, Heads>): void {
+function writeCrdtWorkerShadowHeads(heads: Map<DocId, Heads>): void {
     crdtWorkerState.shadowHeads = heads;
 }
 
-export function clearCrdtWorkerShadowHeads(): void {
+function clearCrdtWorkerShadowHeads(): void {
     crdtWorkerState.shadowHeads = null;
 }
 
@@ -142,7 +142,7 @@ function getCrdtWorkerInstance(): CrdtWorkerInstance {
     return crdtWorkerState.instance;
 }
 
-export function invokeWorker(
+function invokeWorker(
     msg: Record<string, unknown>,
     options?: { transfer: Transferable[]; signal: AbortSignal }
 ): Promise<WorkerResponse> {
@@ -163,15 +163,15 @@ export function invokeWorker(
 
         const id = crdtWorkerState.nextId++;
         instance.pending.set(id, { resolve, reject });
+        function abortWorkerRequest(): void {
+            instance.pending.delete(id);
+            reject(new DOMException('Incremental encoding aborted', 'AbortError'));
+        }
         try {
             if (options) {
                 const { signal, transfer } = options;
-                const abort = (): void => {
-                    instance.pending.delete(id);
-                    reject(new DOMException('Incremental encoding aborted', 'AbortError'));
-                };
-                signal.addEventListener('abort', abort, { once: true });
-                disconnectAbort = () => signal.removeEventListener('abort', abort);
+                signal.addEventListener('abort', abortWorkerRequest, { once: true });
+                disconnectAbort = () => signal.removeEventListener('abort', abortWorkerRequest);
                 instance.worker.postMessage({ ...msg, id }, transfer);
             } else {
                 instance.worker.postMessage({ ...msg, id });
@@ -191,3 +191,10 @@ export function invokeWorker(
     }
     return response.finally(() => disconnectAbort?.());
 }
+
+export const crdtWorkerBridge = Object.freeze({
+    readCrdtWorkerShadowHeads,
+    writeCrdtWorkerShadowHeads,
+    clearCrdtWorkerShadowHeads,
+    invokeWorker,
+});

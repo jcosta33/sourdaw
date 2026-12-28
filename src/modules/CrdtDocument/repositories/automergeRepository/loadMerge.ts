@@ -3,19 +3,11 @@ import { type Doc, type Heads, getHeads, load, merge, save } from '@automerge/au
 import { logger } from '#/infra/logger/appLogger';
 
 import { type DocId, type DocumentBundle, type MergeResult, DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
-
 import { parseCrdtBundleSync } from '../parseCrdtBundleSync';
 import { settleMergedDuplicateClipIds } from '../settleMergedDuplicateClipIds';
 
-import { clearCrdtWorkerShadowHeads, invokeWorker } from './crdtWorkerBridge';
-import {
-    type RepositoryState,
-    markDocumentIdentityMutation,
-    markMutation,
-    markRootIdentityMutation,
-    notifyListeners,
-    notifyRootInstallation,
-} from './repositoryState';
+import { crdtWorkerBridge } from './crdtWorkerBridge';
+import { type RepositoryState, repositoryState } from './repositoryState';
 import { type AnyDoc, type DecodedBundle } from './types';
 
 export type MergeBundleOptions = {
@@ -79,18 +71,18 @@ function isCommitRefused(shouldCommit: (() => boolean) | undefined): boolean {
 
 function rollbackFailedWorkerMerge(context: LoadContext, installed: InstalledWorkerMerge): void {
     if (installed.installedAny) {
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
         if (installed.installedNew) {
-            markDocumentIdentityMutation(context.state);
+            repositoryState.markDocumentIdentityMutation(context.state);
         } else {
-            markMutation(context.state);
+            repositoryState.markMutation(context.state);
         }
     }
     if (installed.touchedRoot) {
-        notifyRootInstallation(context.state);
+        repositoryState.notifyRootInstallation(context.state);
     }
     if (installed.installedAny) {
-        notifyListeners(context.state);
+        repositoryState.notifyListeners(context.state);
     }
 }
 
@@ -113,7 +105,7 @@ function installWorkerCompactedDocuments(
             if (id === context.state.rootId) {
                 touchedRoot = true;
                 if (!installedRoot && newIds.has(id)) {
-                    markRootIdentityMutation();
+                    repositoryState.markRootIdentityMutation();
                     installedRoot = true;
                 }
             }
@@ -136,27 +128,27 @@ function installWorkerMerge(
     // replica, and those are exactly the documents just installed.
     context.persistence.captureWorkerShadowHeads();
     if (newDocIds.length > 0) {
-        markDocumentIdentityMutation(context.state);
+        repositoryState.markDocumentIdentityMutation(context.state);
     } else {
-        markMutation(context.state);
+        repositoryState.markMutation(context.state);
     }
     if (touchedRoot) {
-        notifyRootInstallation(context.state);
+        repositoryState.notifyRootInstallation(context.state);
     }
 }
 
 function rollbackFailedSyncMerge(context: LoadContext, result: MergeResult, touchedRoot: boolean): void {
-    clearCrdtWorkerShadowHeads();
+    crdtWorkerBridge.clearCrdtWorkerShadowHeads();
     if (result.newDocIds.length > 0) {
-        markDocumentIdentityMutation(context.state);
+        repositoryState.markDocumentIdentityMutation(context.state);
     } else if (result.mergedDocIds.length > 0) {
-        markMutation(context.state);
+        repositoryState.markMutation(context.state);
     }
     if (touchedRoot) {
-        notifyRootInstallation(context.state);
+        repositoryState.notifyRootInstallation(context.state);
     }
     if (result.mergedDocIds.length > 0 || result.newDocIds.length > 0) {
-        notifyListeners(context.state);
+        repositoryState.notifyListeners(context.state);
     }
 }
 
@@ -181,7 +173,7 @@ function mergeBundleEntries(context: LoadContext, bundle: DocumentBundle, result
                 context.state.docs.set(id, incoming);
                 result.newDocIds.push(id);
                 if (id === context.state.rootId) {
-                    markRootIdentityMutation();
+                    repositoryState.markRootIdentityMutation();
                 }
             }
             if (id === context.state.rootId) {
@@ -202,15 +194,15 @@ function mergeBundleSync(context: LoadContext, bundle: DocumentBundle): MergeRes
 
     if (bundle.size > 0) {
         if (result.newDocIds.length > 0) {
-            markDocumentIdentityMutation(context.state);
+            repositoryState.markDocumentIdentityMutation(context.state);
         } else {
-            markMutation(context.state);
+            repositoryState.markMutation(context.state);
         }
     }
     if (touchedRoot) {
-        notifyRootInstallation(context.state);
+        repositoryState.notifyRootInstallation(context.state);
     }
-    notifyListeners(context.state);
+    repositoryState.notifyListeners(context.state);
     return result;
 }
 
@@ -240,11 +232,11 @@ async function decodeAll(
     if (retainShadow) {
         // The replica is about to be overwritten; nothing recorded about
         // the previous one survives, whether or not this load commits.
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
     }
 
     try {
-        const response = await invokeWorker({
+        const response = await crdtWorkerBridge.invokeWorker({
             type: 'loadBundle',
             bundle: Array.from(bundle.entries()),
             retainShadow,
@@ -306,23 +298,23 @@ function installPrepared(
         throw createMissingRootError();
     }
     if (!decoded.decodedByWorker) {
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
     }
     context.state.docs = decoded.documents;
     context.state.rootId = decoded.rootId;
-    markRootIdentityMutation();
+    repositoryState.markRootIdentityMutation();
     if (decoded.decodedByWorker) {
         context.persistence.captureWorkerShadowHeads();
     }
-    markDocumentIdentityMutation(context.state);
+    repositoryState.markDocumentIdentityMutation(context.state);
     if (onInstalled) {
         onInstalled(
             new Map(Array.from(decoded.documents, ([id, document]) => [id, getHeads(document)])),
             decoded.unreadableDocIds
         );
     }
-    notifyRootInstallation(context.state);
-    notifyListeners(context.state);
+    repositoryState.notifyRootInstallation(context.state);
+    repositoryState.notifyListeners(context.state);
 }
 
 /** Load all documents from a bundle, replacing current state. */
@@ -356,7 +348,7 @@ async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boole
 }
 
 async function requestWorkerMerge(current: DocumentBundle, incoming: DocumentBundle): Promise<WorkerMergeResult> {
-    const response = await invokeWorker({
+    const response = await crdtWorkerBridge.invokeWorker({
         type: 'mergeBundle',
         current: Array.from(current.entries()),
         incoming: Array.from(incoming.entries()),
@@ -404,7 +396,7 @@ async function attemptWorkerMerge(
         return { kind: 'retry' };
     }
     installWorkerMerge(context, merged.compacted, merged.newDocIds);
-    notifyListeners(context.state);
+    repositoryState.notifyListeners(context.state);
     return { kind: 'merged', result: { mergedDocIds: merged.mergedDocIds, newDocIds: merged.newDocIds } };
 }
 

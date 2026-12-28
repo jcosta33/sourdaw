@@ -5,8 +5,9 @@ import { getCurrentAutomergeStorageMutationOwner } from '#/infra/store/storage/c
 import { type DocId } from '../../models/CrdtDocumentTypes';
 import { BOUNDED_NATIVE_SEQUENCE_POLICY } from '../../models/ProspectiveMutationWorkerProtocol';
 
-import { type PublishMutationInput, type RepositoryState, publishMutation } from './repositoryState';
-import { type SnapshotTransaction, createSnapshotTransactionOverlapError } from './snapshotTransactions';
+import { type ProspectiveCloneHandle, createProspectiveClone } from './prospectiveClone';
+import { type PublishMutationInput, type RepositoryState, repositoryState } from './repositoryState';
+import { type SnapshotTransaction, snapshotTransactions } from './snapshotTransactions';
 import {
     type AnyDoc,
     type CloneProspectiveMutationInput,
@@ -14,7 +15,6 @@ import {
     type ProspectiveAuthority,
     type ProspectiveValidation,
 } from './types';
-import { type ProspectiveCloneHandle, createProspectiveClone } from './prospectiveClone';
 
 type SnapshotDependencies = {
     readonly captureBeforeMutation: (id: DocId, snapshotTransaction?: object) => void;
@@ -73,22 +73,26 @@ function captureProspectiveAuthority<TDoc>(
     const mutationEpoch = state.mutationEpoch;
     const owner = getCurrentAutomergeStorageMutationOwner();
     const transaction = snapshots.readActiveTransaction();
-    const hasCurrentIdentity = (): boolean =>
-        state.docs.get(id) === doc &&
-        state.documentIdentityEpoch === identityEpoch &&
-        state.rootIdentityEpoch === rootIdentityEpoch &&
-        state.mutationEpoch === mutationEpoch &&
-        snapshots.readActiveTransaction() === transaction;
-    const isCurrent = (): boolean =>
-        hasCurrentIdentity() && !snapshots.isMutationBlockedBySnapshotTransaction(id, snapshotTransaction);
-    const assertCurrent = (): void => {
+    function hasCurrentIdentity(): boolean {
+        return (
+            state.docs.get(id) === doc &&
+            state.documentIdentityEpoch === identityEpoch &&
+            state.rootIdentityEpoch === rootIdentityEpoch &&
+            state.mutationEpoch === mutationEpoch &&
+            snapshots.readActiveTransaction() === transaction
+        );
+    }
+    function isCurrent(): boolean {
+        return hasCurrentIdentity() && !snapshots.isMutationBlockedBySnapshotTransaction(id, snapshotTransaction);
+    }
+    function assertCurrent(): void {
         if (!hasCurrentIdentity() || getCurrentAutomergeStorageMutationOwner() !== owner) {
             throw new Error('[AutomergeRepository] Document authority changed during prospective validation');
         }
         if (snapshots.isMutationBlockedBySnapshotTransaction(id, snapshotTransaction)) {
-            throw createSnapshotTransactionOverlapError(id);
+            throw snapshotTransactions.createSnapshotTransactionOverlapError(id);
         }
-    };
+    }
     return { isCurrent, assertCurrent };
 }
 
@@ -137,7 +141,7 @@ function hasPreparedCandidate(context: ProspectiveContext, candidate: object): b
 }
 
 function publishRepositoryMutation<TDoc>(context: ProspectiveContext, input: PublishMutationInput<TDoc>): void {
-    publishMutation(context.state, input);
+    repositoryState.publishMutation(context.state, input);
 }
 
 function cloneMutation<TDoc = AnyDoc>(

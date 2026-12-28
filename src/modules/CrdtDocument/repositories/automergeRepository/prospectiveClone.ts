@@ -24,7 +24,6 @@ import {
     type ProspectiveMutationWorkerResult,
 } from '../../models/ProspectiveMutationWorkerProtocol';
 import { isAbsentNativeAuthor } from '../../transformers/nativeChangeMetadata';
-
 import { admitBoundedNativeSequence } from '../admitBoundedNativeSequence';
 import { adoptProspectiveMutationChanges } from '../adoptProspectiveMutationChanges';
 import { assertCompleteCanonicalChange } from '../assertCompleteCanonicalChange';
@@ -219,6 +218,7 @@ class ProspectiveClone<TDoc> {
                     free(admitted);
                     throw error;
                 }
+                return undefined;
             })
             .catch((error: unknown) => {
                 if (captured) {
@@ -289,6 +289,7 @@ class ProspectiveClone<TDoc> {
             return response
                 .then((result) => {
                     this.adoptWorkerResult(result);
+                    return undefined;
                 })
                 .catch((error: unknown) => {
                     this.releaseClone();

@@ -1,20 +1,11 @@
 import { type ChangeFn, type Doc, change, getHeads, init, load, merge } from '@automerge/automerge';
 
 import { type DocId, DOC_PREFIX_ROOT } from '../../models/CrdtDocumentTypes';
-
 import { settleMergedDuplicateClipIds } from '../settleMergedDuplicateClipIds';
-import { clearCrdtWorkerShadowHeads } from './crdtWorkerBridge';
+
+import { crdtWorkerBridge } from './crdtWorkerBridge';
 import { type ChangeWithValidationInput, type PublishPreparedInput, type ValidatedChange } from './prospectiveMutation';
-import {
-    type RepositoryState,
-    markDocumentIdentityMutation,
-    markMutation,
-    markRootIdentityMutation,
-    notifyListeners,
-    notifyRootInstallation,
-    publishMutation,
-    retainsActiveHistory,
-} from './repositoryState';
+import { type RepositoryState, repositoryState } from './repositoryState';
 import { type AnyDoc, type ProspectiveValidation } from './types';
 
 export type ChangeDocumentInput<TDoc> = {
@@ -50,7 +41,7 @@ function createProject(context: MutationContext, _name: string): DocId {
     const removedInstalledRoot = state.docs.has(state.rootId);
     state.docs.clear();
     if (removedInstalledRoot) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
     // The worker replica is deliberately NOT dropped here. saveAllOffThread's
     // ancestry check already reseeds the new root, which keeps the next full
@@ -60,18 +51,18 @@ function createProject(context: MutationContext, _name: string): DocId {
     try {
         state.docs.set(state.rootId, init<AnyDoc>());
     } catch (error) {
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
         if (hadDocuments) {
-            markDocumentIdentityMutation(state);
+            repositoryState.markDocumentIdentityMutation(state);
         }
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
         throw error;
     }
     if (!removedInstalledRoot) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
-    markDocumentIdentityMutation(state);
-    notifyRootInstallation(state);
+    repositoryState.markDocumentIdentityMutation(state);
+    repositoryState.notifyRootInstallation(state);
 
     return state.rootId;
 }
@@ -86,11 +77,11 @@ function createChildDoc(context: MutationContext, docId: DocId, snapshotTransact
     const doc = init<AnyDoc>();
     state.docs.set(docId, doc);
     if (docId === state.rootId) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
-    markDocumentIdentityMutation(state);
+    repositoryState.markDocumentIdentityMutation(state);
     if (docId === state.rootId) {
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
     }
     return docId;
 }
@@ -101,11 +92,11 @@ function insertDoc(context: MutationContext, docId: DocId, doc: Doc<unknown>, sn
     context.snapshots.captureBeforeMutation(docId, snapshotTransaction);
     state.docs.set(docId, doc);
     if (docId === state.rootId) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
-    markDocumentIdentityMutation(state);
+    repositoryState.markDocumentIdentityMutation(state);
     if (docId === state.rootId) {
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
     }
 }
 
@@ -114,7 +105,7 @@ function publishDocumentChanges(context: MutationContext, docIds: readonly DocId
     const { state } = context;
     for (const docId of new Set(docIds)) {
         if (state.docs.has(docId)) {
-            notifyListeners(state, docId);
+            repositoryState.notifyListeners(state, docId);
         }
     }
 }
@@ -163,7 +154,7 @@ function changeDocument<TDoc = AnyDoc>(context: MutationContext, input: ChangeDo
             snapshotTransaction: input.snapshotTransaction,
             validation,
         });
-        publishMutation(state, {
+        repositoryState.publishMutation(state, {
             id: input.id,
             updated,
             previousHeads,
@@ -181,7 +172,7 @@ function changeDocument<TDoc = AnyDoc>(context: MutationContext, input: ChangeDo
     } else {
         updated = change(doc, input.changeFn);
     }
-    publishMutation(state, {
+    repositoryState.publishMutation(state, {
         id: input.id,
         updated,
         previousHeads,
@@ -198,13 +189,13 @@ function replaceDoc(context: MutationContext, id: DocId, doc: Doc<unknown>, snap
     context.snapshots.captureBeforeMutation(id, snapshotTransaction);
     state.docs.set(id, doc);
     if (id === state.rootId) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
-    markDocumentIdentityMutation(state);
+    repositoryState.markDocumentIdentityMutation(state);
     if (id === state.rootId) {
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
     }
-    notifyListeners(state, id);
+    repositoryState.notifyListeners(state, id);
 }
 
 /**
@@ -223,8 +214,8 @@ function replaceRootContentPreservingIdentity(
 
     context.snapshots.captureBeforeMutation(state.rootId, snapshotTransaction);
     state.docs.set(state.rootId, doc);
-    markDocumentIdentityMutation(state);
-    notifyListeners(state, state.rootId);
+    repositoryState.markDocumentIdentityMutation(state);
+    repositoryState.notifyListeners(state, state.rootId);
 }
 
 /**
@@ -243,14 +234,14 @@ function replaceDocInLineage(
 ): void {
     const { state } = context;
     const previous = state.docs.get(id);
-    const discardsHistory = previous !== undefined && !retainsActiveHistory(previous, doc);
+    const discardsHistory = previous !== undefined && !repositoryState.retainsActiveHistory(previous, doc);
     context.snapshots.captureBeforeMutation(id, snapshotTransaction);
     state.docs.set(id, doc);
-    markMutation(state);
+    repositoryState.markMutation(state);
     if (discardsHistory) {
         state.lastHistoryDiscardEpoch = state.mutationEpoch;
     }
-    notifyListeners(state, id);
+    repositoryState.notifyListeners(state, id);
 }
 
 /**
@@ -272,16 +263,16 @@ function mergeRemoteDoc(context: MutationContext, id: DocId, binary: Uint8Array,
 
     if (isNewDocument) {
         if (id === state.rootId) {
-            markRootIdentityMutation();
+            repositoryState.markRootIdentityMutation();
         }
-        markDocumentIdentityMutation(state);
+        repositoryState.markDocumentIdentityMutation(state);
     } else {
-        markMutation(state);
+        repositoryState.markMutation(state);
     }
     if (isNewDocument && id === state.rootId) {
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
     }
-    notifyListeners(state, id);
+    repositoryState.notifyListeners(state, id);
 }
 
 /** Remove a document. */
@@ -293,11 +284,11 @@ function removeDoc(context: MutationContext, id: DocId, snapshotTransaction?: ob
     context.snapshots.captureBeforeMutation(id, snapshotTransaction);
     state.docs.delete(id);
     if (id === state.rootId) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
-    markDocumentIdentityMutation(state);
+    repositoryState.markDocumentIdentityMutation(state);
     if (id === state.rootId) {
-        notifyRootInstallation(state);
+        repositoryState.notifyRootInstallation(state);
     }
 }
 
@@ -308,11 +299,11 @@ function reset(context: MutationContext): void {
     // Teardown boundary: no documents remain to compact, so dropping the
     // replica costs nothing and stops recorded heads outliving the session
     // that produced them.
-    clearCrdtWorkerShadowHeads();
+    crdtWorkerBridge.clearCrdtWorkerShadowHeads();
     state.rootId = DOC_PREFIX_ROOT;
-    markRootIdentityMutation();
-    markDocumentIdentityMutation(state);
-    notifyRootInstallation(state, { kind: 'reset' });
+    repositoryState.markRootIdentityMutation();
+    repositoryState.markDocumentIdentityMutation(state);
+    repositoryState.notifyRootInstallation(state, { kind: 'reset' });
     // Drop change listeners too: otherwise projection-bridge subscriptions
     // from a previous session keep firing on the next session's edits.
     state.changeListeners.clear();

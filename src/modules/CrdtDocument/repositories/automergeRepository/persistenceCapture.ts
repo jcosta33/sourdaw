@@ -12,16 +12,9 @@ import { logger } from '#/infra/logger/appLogger';
 
 import { type DocId, type DocumentBundle } from '../../models/CrdtDocumentTypes';
 import { type EncodedIncremental } from '../../models/IncrementalPersistenceEncoding';
-
 import { capturePersistenceIncrementals as captureIncrementals } from '../capturePersistenceIncrementals';
 
-import {
-    type WorkerResponse,
-    clearCrdtWorkerShadowHeads,
-    invokeWorker,
-    readCrdtWorkerShadowHeads,
-    writeCrdtWorkerShadowHeads,
-} from './crdtWorkerBridge';
+import { type WorkerResponse, crdtWorkerBridge } from './crdtWorkerBridge';
 import { type RepositoryState } from './repositoryState';
 
 function captureFullBundle(state: RepositoryState): { bundle: DocumentBundle; headsByDoc: Map<DocId, Heads> } {
@@ -61,7 +54,7 @@ function capturePersistenceIncrementals(
         documents: state.docs,
         exportFrontiers,
         request: (batch, requestSignal) =>
-            invokeWorker(
+            crdtWorkerBridge.invokeWorker(
                 { type: 'encodeIncrementals', documents: batch },
                 { transfer: batch.map(({ seed }) => seed.buffer), signal: requestSignal }
             ),
@@ -79,7 +72,7 @@ async function inspectCheckpointRootMedia(
     state: RepositoryState,
     { rootBytes }: { rootBytes: Uint8Array }
 ): Promise<{ audioBufferIds: readonly string[] }> {
-    const response = await invokeWorker({ type: 'inspectCheckpointRootMedia', rootBytes });
+    const response = await crdtWorkerBridge.invokeWorker({ type: 'inspectCheckpointRootMedia', rootBytes });
     if (response.type !== 'checkpointRootMediaInspected') {
         throw new Error(
             `[AutomergeRepository] Unexpected worker response for inspectCheckpointRootMedia: ${response.type}`
@@ -94,7 +87,7 @@ function captureWorkerShadowHeads(state: RepositoryState): void {
     for (const [id, doc] of state.docs) {
         heads.set(id, getHeads(doc));
     }
-    writeCrdtWorkerShadowHeads(heads);
+    crdtWorkerBridge.writeCrdtWorkerShadowHeads(heads);
 }
 
 /**
@@ -121,7 +114,7 @@ async function saveAllOffThread(state: RepositoryState): Promise<DocumentBundle>
 async function capturePersistenceBundle(
     state: RepositoryState
 ): Promise<{ bundle: DocumentBundle; headsByDoc: Map<DocId, Heads> }> {
-    const shadowHeads = readCrdtWorkerShadowHeads();
+    const shadowHeads = crdtWorkerBridge.readCrdtWorkerShadowHeads();
     if (!shadowHeads) {
         return seedWorkerShadowFromMainThread(state);
     }
@@ -151,7 +144,13 @@ async function capturePersistenceBundle(
 
     let response: WorkerResponse;
     try {
-        response = await invokeWorker({ type: 'compactShadow', seeds, deltas, removedDocIds, expectedHeads });
+        response = await crdtWorkerBridge.invokeWorker({
+            type: 'compactShadow',
+            seeds,
+            deltas,
+            removedDocIds,
+            expectedHeads,
+        });
     } catch (error) {
         logger.warn('[AutomergeRepository] CRDT worker failed, falling back to synchronous full save:', error);
         return captureFullBundle(state);
@@ -161,16 +160,16 @@ async function capturePersistenceBundle(
         logger.warn('[AutomergeRepository] CRDT worker replica is stale, saving on the main thread:', {
             reason: response.reason,
         });
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
         return captureFullBundle(state);
     }
     if (response.type !== 'compacted') {
         logger.warn('[AutomergeRepository] Unexpected CRDT worker response for compactShadow:', response.type);
-        clearCrdtWorkerShadowHeads();
+        crdtWorkerBridge.clearCrdtWorkerShadowHeads();
         return captureFullBundle(state);
     }
 
-    writeCrdtWorkerShadowHeads(new Map<DocId, Heads>(expectedHeads));
+    crdtWorkerBridge.writeCrdtWorkerShadowHeads(new Map<DocId, Heads>(expectedHeads));
     return { bundle: new Map<DocId, Uint8Array>(response.bundle), headsByDoc: new Map(expectedHeads) };
 }
 
@@ -186,10 +185,11 @@ function seedWorkerShadowFromMainThread(state: RepositoryState): {
     const captured = captureFullBundle(state);
     const { bundle, headsByDoc } = captured;
 
-    invokeWorker({ type: 'loadBundle', bundle: Array.from(bundle.entries()), retainShadow: true })
+    crdtWorkerBridge
+        .invokeWorker({ type: 'loadBundle', bundle: Array.from(bundle.entries()), retainShadow: true })
         .then((response) => {
             if (response.type === 'loaded') {
-                writeCrdtWorkerShadowHeads(headsByDoc);
+                crdtWorkerBridge.writeCrdtWorkerShadowHeads(headsByDoc);
             }
             return null;
         })

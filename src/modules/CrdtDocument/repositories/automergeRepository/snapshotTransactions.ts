@@ -3,15 +3,7 @@ import { type Doc, clone, load, save } from '@automerge/automerge';
 import { type CrdtDocumentSnapshot } from '../../models/CrdtDocumentSnapshot';
 import { type DocId } from '../../models/CrdtDocumentTypes';
 
-import {
-    type RepositoryState,
-    markDocumentIdentityMutation,
-    markMutation,
-    markRootIdentityMutation,
-    notifyListeners,
-    notifyRootInstallation,
-    retainsActiveHistory,
-} from './repositoryState';
+import { type RepositoryState, repositoryState } from './repositoryState';
 import { type AnyDoc } from './types';
 
 /**
@@ -47,7 +39,7 @@ type SnapshotChanges = {
     rootIdentity: boolean;
 };
 
-export function createSnapshotTransactionOverlapError(id: DocId): Error {
+function createSnapshotTransactionOverlapError(id: DocId): Error {
     return new Error(`[AutomergeRepository] Unowned write to ${id} overlaps the active snapshot transaction`);
 }
 
@@ -107,7 +99,7 @@ function snapshotDiscardsHistory(context: SnapshotContext, entries: readonly Sna
             continue;
         }
         const previous = context.state.docs.get(entry.id);
-        if (previous !== undefined && !retainsActiveHistory(previous, entry.replacement)) {
+        if (previous !== undefined && !repositoryState.retainsActiveHistory(previous, entry.replacement)) {
             return true;
         }
     }
@@ -153,20 +145,20 @@ function restoreSnapshot(context: SnapshotContext, snapshot: CrdtDocumentSnapsho
     }
 
     if (changes.rootIdentity) {
-        markRootIdentityMutation();
+        repositoryState.markRootIdentityMutation();
     }
     if (changes.membership) {
-        markDocumentIdentityMutation(context.state);
+        repositoryState.markDocumentIdentityMutation(context.state);
     } else {
-        markMutation(context.state);
+        repositoryState.markMutation(context.state);
     }
     if (discardsHistory) {
         context.state.lastHistoryDiscardEpoch = context.state.mutationEpoch;
     }
     if (changes.rootIdentity) {
-        notifyRootInstallation(context.state);
+        repositoryState.notifyRootInstallation(context.state);
     }
-    notifyListeners(context.state);
+    repositoryState.notifyListeners(context.state);
 }
 
 async function runTransaction(
@@ -249,7 +241,7 @@ function readActiveTransaction(context: SnapshotContext): SnapshotTransaction | 
     return context.activeTransaction;
 }
 
-export function createSnapshotTransactions(state: RepositoryState) {
+function createSnapshotTransactions(state: RepositoryState) {
     const context: SnapshotContext = {
         state,
         activeTransaction: null,
@@ -271,3 +263,8 @@ export function createSnapshotTransactions(state: RepositoryState) {
         readActiveTransaction: (): SnapshotTransaction | null => readActiveTransaction(context),
     };
 }
+
+export const snapshotTransactions = Object.freeze({
+    createSnapshotTransactionOverlapError,
+    createSnapshotTransactions,
+});
