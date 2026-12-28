@@ -103,11 +103,8 @@ These knobs save with the project and appear as automation lanes.
 
 Visible in **Drum**. Heading **Pad bay**. Sixteen pads, **Pad 1** … **Pad 16**. Pad 1 is MIDI
 **C2**; each next pad is one semitone up. Drag a pad onto another to reorder. Reorder stays with
-this session.
-
-> [!WARNING]
-> **Not yet active.** Clicking a pad flashes the button. It does not send a note into the track.
-> Play MIDI on the track instead.
+this session. Clicking a pad selects and auditions it. It does not record a MIDI note into the
+arrangement.
 
 ## Slices
 
@@ -120,11 +117,8 @@ session.
 
 ## Loop
 
-Visible when a sample is loaded. Heading **Loop**. **Detect loop points**.
-
-> [!WARNING]
-> **Not yet active.** The button does not change what the track plays, and the loop does not save
-> with the project.
+Visible when a sample is loaded. Heading **Loop**. **Detect loop points** sets the loop region used
+by Quick playback. The detected loop stays with this session and does not save with the project.
 
 <!-- ac: SPEC-unified-sampler-suite/AC-020 -->
 

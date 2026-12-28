@@ -46,6 +46,7 @@ type RenderAffectingClipFields = Pick<
     | 'fadeInEndGain'
     | 'fadeOutStartGain'
     | 'fadeOutEndGain'
+    | 'kneadState'
 >;
 
 type TrackFreezeSource = {
@@ -76,6 +77,35 @@ function microFadeSignatureSuffix(
         ? `:pf=${clip.fadeInStartGain ?? ''},${clip.fadeInEndGain ?? ''},${clip.fadeOutStartGain ?? ''},${clip.fadeOutEndGain ?? ''}`
         : '';
     return `${clip.skipMicroFadeIn ? ':skipIn' : ''}${clip.skipMicroFadeOut ? ':skipOut' : ''}${partialFadeSuffix}`;
+}
+
+/**
+ * The offline Knead worklet reads the blob windows and pitch centers, the
+ * retune speed and the formant switch. A missing original center renders as
+ * zero shift, so it folds to the current center rather than marking that
+ * defaulted record stale.
+ */
+function kneadStateSignature(clip: Pick<Clip, 'kneadState'>): string {
+    const state = clip.kneadState;
+    if (!state) {
+        return '';
+    }
+    const blobs = state.blobs.map((blob) => {
+        const original = blob.originalPitchCenterCents;
+        const originalPitchCenterCents =
+            typeof original === 'number' && Number.isFinite(original) ? original : blob.pitchCenterCents;
+        return {
+            startTime: blob.startTime,
+            endTime: blob.endTime,
+            pitchCenterCents: blob.pitchCenterCents,
+            originalPitchCenterCents,
+        };
+    });
+    return `:knead=${canonicalJson({
+        blobs,
+        retuneSpeedMs: state.retuneSpeedMs,
+        formantPreserve: state.formantPreserve,
+    })}`;
 }
 
 function clipSignatureEntry(clip: RenderAffectingClipFields): string {
@@ -127,7 +157,8 @@ function clipSignatureEntry(clip: RenderAffectingClipFields): string {
             loopAnchoredStartBeat,
         ].join(':') +
         sourceSignature +
-        microFadeSuffix
+        microFadeSuffix +
+        kneadStateSignature(clip)
     );
 }
 
