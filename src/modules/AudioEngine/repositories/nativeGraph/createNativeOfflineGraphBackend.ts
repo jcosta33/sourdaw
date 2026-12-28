@@ -70,6 +70,7 @@ import {
 } from '../../models/AudioGraphBackend';
 
 import { deinterleaveStereoPcmInto, type PlanarStereo } from './deinterleaveStereoPcm';
+import { isNativeOfflineRenderCancelled } from './isNativeOfflineRenderCancelled';
 import { isNativeOfflineRenderHeadPastCeiling } from './isNativeOfflineRenderHeadPastCeiling';
 import { type NativeGraphTransport } from './nativeGraphTransport';
 import { NATIVE_OFFLINE_RENDER_MAX_FRAMES, NATIVE_OFFLINE_SECTION_FRAMES } from './nativeOfflineRenderFrames';
@@ -353,6 +354,8 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
             let scratchLeft = new Float32Array(0);
             let scratchRight = new Float32Array(0);
             let deliveredFrames = 0;
+            /** A sectioned session was begun and may still hold its worker. */
+            let sectionedSession = false;
 
             const writeReply = (bytes: Uint8Array, replyFrames: number): void => {
                 if (scratchLeft.length < replyFrames) {
@@ -398,6 +401,7 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                     renderId,
                     printsCompensationHead: options.printsCompensationHead ?? false,
                 });
+                sectionedSession = true;
                 while (deliveredFrames < frames) {
                     const bytes = await next({ renderId });
                     // A section wholly inside the printed compensation head
@@ -429,9 +433,19 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                 }
             };
 
-            const releaseSections = async (): Promise<void> => {
+            /**
+             * Release a section sectioned session that may still hold its
+             * worker. A cancellation that already ended the render — the
+             * abort listener's or the native side's own — is not repeated:
+             * the worker is gone or on its way out, and the caller's one
+             * cancel was the one it asked for.
+             */
+            const releaseSections = async (error: unknown): Promise<void> => {
                 const cancel = transport.cancelGraphOfflineRender;
-                if (cancel === undefined) {
+                if (cancel === undefined || !sectionedSession) {
+                    return;
+                }
+                if (options.abortSignal?.aborted === true || isNativeOfflineRenderCancelled(error)) {
                     return;
                 }
                 try {
@@ -482,12 +496,10 @@ export function createNativeOfflineGraphBackend(deps: NativeOfflineGraphBackendD
                 }
                 material.assertOpen();
             } catch (error: unknown) {
-                // Every abort/error path releases a section still alive: an
-                // abort listener may already have signalled it, and a failure
-                // between pulls leaves its worker idle with the admission slot
-                // held until the cancel wakes it. A finished one-shot ignores
-                // this late cancel.
-                await releaseSections();
+                // A failure between pulls leaves its worker idle with the
+                // admission slot held until the cancel wakes it; a finished
+                // one-shot has no section to release.
+                await releaseSections(error);
                 throw error;
             } finally {
                 stopRender.release();
