@@ -26,8 +26,7 @@ import { LocalAssetRegistry } from './assetTransfer/localAssets';
 import { AssetReceivePath } from './assetTransfer/receivePath';
 import { AssetServePath } from './assetTransfer/servePath';
 import {
-    createAssetTransferState,
-    disposeAssetTransferState,
+    transferState,
     type AssetTransferCallbacks,
     type AssetTransferDurabilityOptions,
     type AssetTransferState,
@@ -58,7 +57,7 @@ export class AssetTransfer {
         durableAssets: DurableAssetRepository = createDurableAssetRepository(ownerId),
         durabilityOptions: AssetTransferDurabilityOptions = {}
     ) {
-        this.state = createAssetTransferState({
+        this.state = transferState.createAssetTransferState({
             peerManager,
             callbacks,
             ownerId,
@@ -93,7 +92,7 @@ export class AssetTransfer {
      * retained chunk buffers outlive it.
      */
     dispose(): void {
-        disposeAssetTransferState(this.state);
+        transferState.disposeAssetTransferState(this.state);
     }
 
     /** Register a local asset (e.g. after recording or importing). */

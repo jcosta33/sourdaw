@@ -1,4 +1,4 @@
-import { ASSET_CHUNK_INTEGRITY_VERSION, type ResumeMetadata } from '../../models/AssetTransferResume';
+import { type ASSET_CHUNK_INTEGRITY_VERSION, type ResumeMetadata } from '../../models/AssetTransferResume';
 import { type PeerId } from '../../models/CollaborationTypes';
 import { createAssetTransferResumeRepository } from '../../repositories/assetTransferResumeRepository';
 import { createDurableAssetRepository, type DurableAssetRepository } from '../../repositories/durableAssetRepository';
@@ -159,7 +159,7 @@ type CreateAssetTransferStateInput = {
     durabilityOptions: AssetTransferDurabilityOptions;
 };
 
-export function createAssetTransferState(input: CreateAssetTransferStateInput): AssetTransferState {
+function createAssetTransferState(input: CreateAssetTransferStateInput): AssetTransferState {
     const { peerManager, callbacks, ownerId, durableAssets, durabilityOptions } = input;
     const resumeRepository = createAssetTransferResumeRepository(ownerId);
     const durableOwnerHandoffSources = createHandoffSources(ownerId, durabilityOptions.handoffSourceOwnerIds);
@@ -215,7 +215,7 @@ function createHandoffSources(
     return sources;
 }
 
-export function subscribeDurableAssetInvalidation(state: AssetTransferState): () => void {
+function subscribeDurableAssetInvalidation(state: AssetTransferState): () => void {
     return state.durableAssets.subscribeInvalidation((event) => {
         if (state.disposed) {
             return;
@@ -226,7 +226,7 @@ export function subscribeDurableAssetInvalidation(state: AssetTransferState): ()
     });
 }
 
-export function disposeAssetTransferState(state: AssetTransferState): void {
+function disposeAssetTransferState(state: AssetTransferState): void {
     if (state.disposed) {
         return;
     }
@@ -239,7 +239,7 @@ export function disposeAssetTransferState(state: AssetTransferState): void {
     state.unsubscribeInvalidation = null;
 }
 
-export function invalidateUnfinishedTransfers(state: AssetTransferState): void {
+function invalidateUnfinishedTransfers(state: AssetTransferState): void {
     state.transferLifetime++;
     state.resumeAbort.abort();
     state.resumeAbort = new AbortController();
@@ -261,3 +261,10 @@ export function invalidateUnfinishedTransfers(state: AssetTransferState): void {
     state.abandonedHashes.clear();
     state.servingHashesByPeer.clear();
 }
+
+export const transferState = Object.freeze({
+    createAssetTransferState,
+    subscribeDurableAssetInvalidation,
+    disposeAssetTransferState,
+    invalidateUnfinishedTransfers,
+});

@@ -12,17 +12,9 @@ import {
     type ReopenStagedAssetResult,
     type StagedAssetBinding,
 } from '../../repositories/durableAssetRepository';
-
 import { durableAssetCommitProof } from '../configureDurableAssetCommitProof';
 
-import {
-    getDefaultStageRecoveryId,
-    getLiveStageRecoveries,
-    protectLiveStageRecovery,
-    rebindLiveStageRecoveries,
-    releaseLiveStageRecovery,
-    runDurableOwnerOperation,
-} from './durableOwnerRegistry';
+import { durableOwnerRegistry } from './durableOwnerRegistry';
 import { type AssetTransferState } from './transferState';
 
 export type DurableAssetStageOptions = {
@@ -58,19 +50,19 @@ export class DurableAssetOwnership {
         leaseId: string,
         options: DurableAssetStageOptions = {}
     ): Promise<{ hash: string; leaseId: string }> {
-        this.state.protectedStageRecoveryIds.add(getDefaultStageRecoveryId(leaseId));
+        this.state.protectedStageRecoveryIds.add(durableOwnerRegistry.getDefaultStageRecoveryId(leaseId));
         return this.runOwnerOperation(async (durableAssets) => {
             if (!this.state.durableStagingReady) {
                 throw new Error('Durable asset staging is unavailable until synchronized owner persistence completes');
             }
             const staged = await durableAssets.stageAsset(leaseId, blob, name);
-            const recoveryId = getDefaultStageRecoveryId(staged.leaseId);
+            const recoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(staged.leaseId);
             if (options.protectAcrossTransfer) {
                 // Register while this owner's durable operation is still held.
                 // A replacement transfer's startup recovery is serialized
                 // behind this point and therefore cannot release the stage in
                 // the gap between durable commit and the caller receiving it.
-                protectLiveStageRecovery(this.state.ownerId, recoveryId);
+                durableOwnerRegistry.protectLiveStageRecovery(this.state.ownerId, recoveryId);
             }
             if (!this.state.disposed) {
                 this.state.protectedStageRecoveryIds.add(recoveryId);
@@ -85,9 +77,9 @@ export class DurableAssetOwnership {
         if (this.state.disposed) {
             throw new Error('AssetTransfer is disposed');
         }
-        const recoveryId = getDefaultStageRecoveryId(leaseId);
+        const recoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(leaseId);
         this.state.protectedStageRecoveryIds.add(recoveryId);
-        protectLiveStageRecovery(this.state.ownerId, recoveryId);
+        durableOwnerRegistry.protectLiveStageRecovery(this.state.ownerId, recoveryId);
     }
 
     /** Verify and reopen one exact staged original after owner recreation. */
@@ -95,14 +87,14 @@ export class DurableAssetOwnership {
         // Possession of the exact lease/hash pair is the live caller renewing
         // ownership of a pending stage after recreation. Protect its default
         // release claim before startup recovery can treat it as abandoned.
-        const defaultRecoveryId = getDefaultStageRecoveryId(leaseId);
+        const defaultRecoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(leaseId);
         this.state.protectedStageRecoveryIds.add(defaultRecoveryId);
         return this.runOwnerOperation(async (durableAssets) => {
             const result = await durableAssets.reopenStagedAsset(leaseId, expectedHash);
             if (result.status === 'failed') {
                 if (result.reason !== 'lease-hash-mismatch' && result.reason !== 'lease-owner-mismatch') {
                     this.state.protectedStageRecoveryIds.delete(defaultRecoveryId);
-                    releaseLiveStageRecovery(defaultRecoveryId);
+                    durableOwnerRegistry.releaseLiveStageRecovery(defaultRecoveryId);
                 }
             }
             if (result.status === 'opened' && !this.state.disposed) {
@@ -125,7 +117,7 @@ export class DurableAssetOwnership {
 
     /** Release one hash-bound staging reference exactly once. */
     async releaseDurableStagedAsset(leaseId: string, expectedHash: string): Promise<ReleaseStagedAssetResult> {
-        const defaultRecoveryId = getDefaultStageRecoveryId(leaseId);
+        const defaultRecoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(leaseId);
         this.state.protectedStageRecoveryIds.add(defaultRecoveryId);
         const result = await this.runOwnerOperation(async (durableAssets) => {
             const released = await durableAssets.releaseStagedAsset(leaseId, expectedHash);
@@ -136,14 +128,16 @@ export class DurableAssetOwnership {
         });
         if (result.status !== 'failed') {
             this.state.protectedStageRecoveryIds.delete(defaultRecoveryId);
-            releaseLiveStageRecovery(defaultRecoveryId);
+            durableOwnerRegistry.releaseLiveStageRecovery(defaultRecoveryId);
         }
         return result;
     }
 
     /** Atomically release a complete prepared resource set or leave every lease staged. */
     async releaseDurableStagedAssets(bindings: readonly StagedAssetBinding[]): Promise<ReleaseStagedAssetsResult> {
-        const defaultRecoveryIds = bindings.map((binding) => getDefaultStageRecoveryId(binding.leaseId));
+        const defaultRecoveryIds = bindings.map((binding) =>
+            durableOwnerRegistry.getDefaultStageRecoveryId(binding.leaseId)
+        );
         for (const recoveryId of defaultRecoveryIds) {
             this.state.protectedStageRecoveryIds.add(recoveryId);
         }
@@ -161,7 +155,7 @@ export class DurableAssetOwnership {
         if (result.status !== 'failed') {
             for (const recoveryId of defaultRecoveryIds) {
                 this.state.protectedStageRecoveryIds.delete(recoveryId);
-                releaseLiveStageRecovery(recoveryId);
+                durableOwnerRegistry.releaseLiveStageRecovery(recoveryId);
             }
         }
         return result;
@@ -169,7 +163,7 @@ export class DurableAssetOwnership {
 
     /** Promote one hash-bound staging reference exactly once. */
     async promoteDurableStagedAsset(leaseId: string, expectedHash: string): Promise<PromoteStagedAssetResult> {
-        const defaultRecoveryId = getDefaultStageRecoveryId(leaseId);
+        const defaultRecoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(leaseId);
         this.state.protectedStageRecoveryIds.add(defaultRecoveryId);
         const result = await this.runOwnerOperation(async (durableAssets) => {
             const promoted = await durableAssets.promoteStagedAsset(leaseId, expectedHash);
@@ -180,7 +174,7 @@ export class DurableAssetOwnership {
         });
         if (result.status !== 'failed') {
             this.state.protectedStageRecoveryIds.delete(defaultRecoveryId);
-            releaseLiveStageRecovery(defaultRecoveryId);
+            durableOwnerRegistry.releaseLiveStageRecovery(defaultRecoveryId);
         }
         return result;
     }
@@ -196,9 +190,9 @@ export class DurableAssetOwnership {
         );
         if (result.status !== 'failed') {
             for (const binding of bindings) {
-                const bindingRecoveryId = getDefaultStageRecoveryId(binding.leaseId);
+                const bindingRecoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(binding.leaseId);
                 this.state.protectedStageRecoveryIds.delete(bindingRecoveryId);
-                releaseLiveStageRecovery(bindingRecoveryId);
+                durableOwnerRegistry.releaseLiveStageRecovery(bindingRecoveryId);
             }
         }
         return result;
@@ -232,9 +226,9 @@ export class DurableAssetOwnership {
         );
         if (result.status !== 'failed') {
             for (const binding of bindings) {
-                const bindingRecoveryId = getDefaultStageRecoveryId(binding.leaseId);
+                const bindingRecoveryId = durableOwnerRegistry.getDefaultStageRecoveryId(binding.leaseId);
                 this.state.protectedStageRecoveryIds.delete(bindingRecoveryId);
-                releaseLiveStageRecovery(bindingRecoveryId);
+                durableOwnerRegistry.releaseLiveStageRecovery(bindingRecoveryId);
             }
         }
         return result;
@@ -264,7 +258,7 @@ export class DurableAssetOwnership {
         options: OwnerOperationOptions = {}
     ): Promise<Result> {
         const transferPredecessor = this.state.ownerOperationTail;
-        const task = runDurableOwnerOperation(async () => {
+        const task = durableOwnerRegistry.runDurableOwnerOperation(async () => {
             await transferPredecessor;
             if (this.state.disposed && !options.allowDisposed) {
                 throw new Error('AssetTransfer is disposed');
@@ -306,7 +300,10 @@ export class DurableAssetOwnership {
         ) {
             return;
         }
-        const recovery = await this.state.durableAssets.resumeOwnerRebinds(recoveryFence, rebindLiveStageRecoveries);
+        const recovery = await this.state.durableAssets.resumeOwnerRebinds(
+            recoveryFence,
+            durableOwnerRegistry.rebindLiveStageRecoveries
+        );
         if (recovery.status === 'failed') {
             throw new Error(`Durable asset owner recovery failed: ${recovery.reason}`);
         }
@@ -325,7 +322,7 @@ export class DurableAssetOwnership {
         }
         const protectedRecoveryIds = new Set<string>([
             ...this.state.protectedStageRecoveryIds,
-            ...getLiveStageRecoveries(this.state.ownerId),
+            ...durableOwnerRegistry.getLiveStageRecoveries(this.state.ownerId),
         ]);
         const recovery = await this.state.durableAssets.resumeRecoveries(
             protectedRecoveryIds,

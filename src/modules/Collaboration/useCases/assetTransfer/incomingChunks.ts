@@ -10,18 +10,7 @@ import { type LocalAssetRegistry } from './localAssets';
 import { type AssetReceivePath } from './receivePath';
 import { type AssetServePath } from './servePath';
 import { type AssetTransferState, type IncomingTransfer, type ReceiveAttempt } from './transferState';
-import {
-    type AssetControlMessage,
-    type AssetManifest,
-    base64LengthFor,
-    describeError,
-    hashBytes,
-    isChunkDigest,
-    isManifestSane,
-    isRecord,
-    readControlEnvelope,
-    sameGeometry,
-} from './wire';
+import { assetTransferWire, type AssetControlMessage, type AssetManifest } from './wire';
 
 type QueuedChunk = {
     peerId: PeerId;
@@ -108,10 +97,10 @@ export class AssetIncomingChunks {
     }
 
     private async handleDecodedMessage(peerId: PeerId, data: unknown): Promise<void> {
-        if (!isRecord(data)) {
+        if (!assetTransferWire.isRecord(data)) {
             return;
         }
-        const envelope = readControlEnvelope(data);
+        const envelope = assetTransferWire.readControlEnvelope(data);
         if (!envelope) {
             return;
         }
@@ -126,7 +115,7 @@ export class AssetIncomingChunks {
             });
             return;
         }
-        if (data.type === 'asset.manifest' && isManifestSane(data.manifest)) {
+        if (data.type === 'asset.manifest' && assetTransferWire.isManifestSane(data.manifest)) {
             this.handleManifest(peerId, data.manifest, envelope.attemptToken);
             return;
         }
@@ -157,7 +146,7 @@ export class AssetIncomingChunks {
             return;
         }
         let digest: string | undefined;
-        if (isChunkDigest(message.digest)) {
+        if (assetTransferWire.isChunkDigest(message.digest)) {
             digest = message.digest;
         }
         await this.queueAcceptedChunk({ peerId, hash, index, encoded, attemptToken, digest, repairSequence }, transfer);
@@ -173,7 +162,7 @@ export class AssetIncomingChunks {
             this.failures.abortTransfer(hash, `chunk ${index} payload is not a string`);
             return false;
         }
-        if (data.length > base64LengthFor(transfer.manifest.chunkSize)) {
+        if (data.length > assetTransferWire.base64LengthFor(transfer.manifest.chunkSize)) {
             this.failures.abortTransfer(
                 hash,
                 `chunk ${index} encodes more than the declared chunk size ${transfer.manifest.chunkSize}`
@@ -194,7 +183,11 @@ export class AssetIncomingChunks {
             await next;
         } catch (error) {
             if (this.state.incomingTransfers.get(hash) === transfer) {
-                this.failures.abortTransfer(hash, `chunk verification failed (${describeError(error)})`, true);
+                this.failures.abortTransfer(
+                    hash,
+                    `chunk verification failed (${assetTransferWire.describeError(error)})`,
+                    true
+                );
             }
         } finally {
             if (transfer.pendingIndices.get(index) === reservation) {
@@ -223,7 +216,11 @@ export class AssetIncomingChunks {
             await transfer.journalReady;
         } catch (error) {
             if (this.receive.attemptIsCurrent(hash, attempt)) {
-                this.failures.abortTransfer(hash, `resume storage failed (${describeError(error)})`, true);
+                this.failures.abortTransfer(
+                    hash,
+                    `resume storage failed (${assetTransferWire.describeError(error)})`,
+                    true
+                );
             }
             return;
         }
@@ -257,7 +254,7 @@ export class AssetIncomingChunks {
             this.failures.abortTransfer(hash, `chunk ${index} payload is not a string`);
             return undefined;
         }
-        if (encoded.length > base64LengthFor(manifest.chunkSize)) {
+        if (encoded.length > assetTransferWire.base64LengthFor(manifest.chunkSize)) {
             this.failures.abortTransfer(
                 hash,
                 `chunk ${index} encodes more than the declared chunk size ${manifest.chunkSize}`
@@ -326,11 +323,15 @@ export class AssetIncomingChunks {
             return false;
         }
         const expectedSize = Math.min(manifest.chunkSize, manifest.size - index * manifest.chunkSize);
-        const digest = await hashBytes(data);
+        const digest = await assetTransferWire.hashBytes(data);
         if (!this.receive.attemptIsCurrent(hash, attempt) || this.state.incomingTransfers.get(hash) !== transfer) {
             return false;
         }
-        if (data.byteLength !== expectedSize || !isChunkDigest(input.digest) || digest !== input.digest) {
+        if (
+            data.byteLength !== expectedSize ||
+            !assetTransferWire.isChunkDigest(input.digest) ||
+            digest !== input.digest
+        ) {
             this.requestChunkRepair(hash, index, transfer, attempt);
             return false;
         }
@@ -360,7 +361,11 @@ export class AssetIncomingChunks {
             this.receive.recordJournal(hash, attempt, metadata);
         } catch (error) {
             if (this.receive.attemptIsCurrent(hash, attempt)) {
-                this.failures.abortTransfer(hash, `resume storage failed (${describeError(error)})`, true);
+                this.failures.abortTransfer(
+                    hash,
+                    `resume storage failed (${assetTransferWire.describeError(error)})`,
+                    true
+                );
             }
             return false;
         }
@@ -413,9 +418,38 @@ export class AssetIncomingChunks {
             })
             .catch((error: unknown) => {
                 if (this.receive.attemptIsCurrent(hash, attempt)) {
-                    this.failures.abortTransfer(hash, `chunk repair request failed (${describeError(error)})`, true);
+                    this.failures.abortTransfer(
+                        hash,
+                        `chunk repair request failed (${assetTransferWire.describeError(error)})`,
+                        true
+                    );
                 }
             });
+    }
+
+    private shouldIgnoreManifest(manifest: AssetManifest): boolean {
+        // Already have the asset — nothing to fetch.
+        if (this.localAssets.hasAsset(manifest.hash)) {
+            return true;
+        }
+
+        // Ignore manifests for hashes this peer never requested. An incoming
+        // manifest must answer an outstanding requestAsset, otherwise a remote
+        // peer could spin up an arbitrary number of transfer slots we never
+        // asked for (unsolicited-manifest memory DoS).
+        if (!this.state.requestedHashes.has(manifest.hash)) {
+            return true;
+        }
+
+        // First-responder-wins: once a transfer is in flight for this hash, the
+        // chosen manifest is locked in and later manifests (from other peers)
+        // are ignored. Without this, every peer's manifest would overwrite the
+        // slot and reset progress, fanning out the transfer to O(N) responders.
+        if (this.state.incomingTransfers.has(manifest.hash)) {
+            return true;
+        }
+
+        return false;
     }
 
     private handleManifest(peerId: PeerId, manifest: AssetManifest, attemptToken?: string): void {
@@ -426,24 +460,7 @@ export class AssetIncomingChunks {
         if (!attempt || !attemptAcceptsManifest(attempt, attemptToken)) {
             return;
         }
-        // Already have the asset — nothing to fetch.
-        if (this.localAssets.hasAsset(manifest.hash)) {
-            return;
-        }
-
-        // Ignore manifests for hashes this peer never requested. An incoming
-        // manifest must answer an outstanding requestAsset, otherwise a remote
-        // peer could spin up an arbitrary number of transfer slots we never
-        // asked for (unsolicited-manifest memory DoS).
-        if (!this.state.requestedHashes.has(manifest.hash)) {
-            return;
-        }
-
-        // First-responder-wins: once a transfer is in flight for this hash, the
-        // chosen manifest is locked in and later manifests (from other peers)
-        // are ignored. Without this, every peer's manifest would overwrite the
-        // slot and reset progress, fanning out the transfer to O(N) responders.
-        if (this.state.incomingTransfers.has(manifest.hash)) {
+        if (this.shouldIgnoreManifest(manifest)) {
             return;
         }
 
@@ -509,7 +526,7 @@ function resumedPartialCompatible(input: ResumablePartialInput): boolean {
     if (!input.attempt.restored && input.partial.peerId !== input.peerId) {
         return false;
     }
-    if (!sameGeometry(input.partial.manifest, input.manifest)) {
+    if (!assetTransferWire.sameGeometry(input.partial.manifest, input.manifest)) {
         return false;
     }
     if (input.attempt.restored && input.manifest.integrityVersion !== ASSET_CHUNK_INTEGRITY_VERSION) {

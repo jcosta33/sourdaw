@@ -36,7 +36,7 @@ export type AssetControlEnvelope = {
 };
 
 /** Message text for a caught unknown, without laundering it through a cast. */
-export function describeError(error: unknown): string {
+function describeError(error: unknown): string {
     if (error instanceof Error) {
         return error.message;
     }
@@ -48,7 +48,7 @@ export function describeError(error: unknown): string {
  * three-byte group, the last group padded. Exact, so it bounds a chunk payload
  * before decoding without refusing any legally-sized one.
  */
-export function base64LengthFor(byteLength: number): number {
+function base64LengthFor(byteLength: number): number {
     return 4 * Math.ceil(byteLength / 3);
 }
 
@@ -61,7 +61,7 @@ export function base64LengthFor(byteLength: number): number {
  * capped at `chunkCount` entries regardless of input length, and the pass stops
  * as soon as the whole asset is covered.
  */
-export function boundedChunkIndices(requested: readonly unknown[], chunkCount: number): number[] {
+function boundedChunkIndices(requested: readonly unknown[], chunkCount: number): number[] {
     const selected = new Set<number>();
     for (const value of requested) {
         if (typeof value !== 'number' || !Number.isInteger(value) || value < 0 || value >= chunkCount) {
@@ -80,7 +80,7 @@ export function boundedChunkIndices(requested: readonly unknown[], chunkCount: n
  * elements stay `unknown`: they are validated one at a time in
  * {@link boundedChunkIndices}, never trusted in bulk.
  */
-export function isNonEmptyIndexList(value: unknown): value is readonly unknown[] {
+function isNonEmptyIndexList(value: unknown): value is readonly unknown[] {
     return Array.isArray(value) && value.length > 0;
 }
 
@@ -94,7 +94,7 @@ export function isNonEmptyIndexList(value: unknown): value is readonly unknown[]
  * over the hard size ceiling — plus any metadata string a sender could inflate,
  * since the name is retained with the assembled asset.
  */
-export function isManifestSane(manifest: unknown): manifest is AssetManifest {
+function isManifestSane(manifest: unknown): manifest is AssetManifest {
     if (!isRecord(manifest) || typeof manifest.hash !== 'string') {
         return false;
     }
@@ -149,12 +149,12 @@ function isValidManifestChunkCount(chunkCount: number, size: number, chunkSize: 
 }
 
 /** Hash a blob using SHA-256 (browser-native). BLAKE3 can be added via wasm. */
-export async function hashBlob(blob: Blob): Promise<string> {
+async function hashBlob(blob: Blob): Promise<string> {
     const buffer = await blob.arrayBuffer();
     return hashBytes(new Uint8Array(buffer));
 }
 
-export async function hashBytes(data: Uint8Array): Promise<string> {
+async function hashBytes(data: Uint8Array): Promise<string> {
     const bytes = new Uint8Array(data.byteLength);
     bytes.set(data);
     const hashBuffer = await crypto.subtle.digest('SHA-256', bytes);
@@ -162,25 +162,25 @@ export async function hashBytes(data: Uint8Array): Promise<string> {
     return `sha256:${hashArray.map((b) => b.toString(16).padStart(2, '0')).join('')}`;
 }
 
-export function isChunkDigest(value: unknown): value is string {
+function isChunkDigest(value: unknown): value is string {
     return typeof value === 'string' && /^sha256:[a-f0-9]{64}$/.test(value);
 }
 
-export function arrayBufferToBase64(buffer: ArrayBuffer): string {
+function arrayBufferToBase64(buffer: ArrayBuffer): string {
     return bytesToBase64(new Uint8Array(buffer));
 }
 
-export function isRecord(value: unknown): value is Record<string, unknown> {
+function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-export function isAttemptToken(value: unknown): value is string {
+function isAttemptToken(value: unknown): value is string {
     return (
         typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value)
     );
 }
 
-export function sameGeometry(previous: AssetManifest, current: AssetManifest): boolean {
+function sameGeometry(previous: AssetManifest, current: AssetManifest): boolean {
     return (
         previous.hash === current.hash &&
         previous.size === current.size &&
@@ -190,7 +190,7 @@ export function sameGeometry(previous: AssetManifest, current: AssetManifest): b
     );
 }
 
-export function readControlEnvelope(data: Record<string, unknown>): AssetControlEnvelope | undefined {
+function readControlEnvelope(data: Record<string, unknown>): AssetControlEnvelope | undefined {
     const attemptToken = readAttemptToken(data);
     if (attemptToken === null) {
         return undefined;
@@ -232,3 +232,19 @@ function readRepairSequence(value: unknown): RepairSequenceRead {
     }
     return { valid: true, value };
 }
+
+export const assetTransferWire = Object.freeze({
+    describeError,
+    base64LengthFor,
+    boundedChunkIndices,
+    isNonEmptyIndexList,
+    isManifestSane,
+    hashBlob,
+    hashBytes,
+    isChunkDigest,
+    arrayBufferToBase64,
+    isRecord,
+    isAttemptToken,
+    sameGeometry,
+    readControlEnvelope,
+});

@@ -107,13 +107,17 @@ export class TransferFailureControl {
             this.scheduleAttemptCleanup(hash, { attempt, partial, pendingChunks, retainPartial });
         }
         if (outcome === 'failure') {
-            logger.warn(`[AssetTransfer] Transfer for ${hash} aborted: ${reason}`);
-            let disposition: 'cooldown' | 'abandoned' = 'cooldown';
-            if (this.state.abandonedHashes.has(hash)) {
-                disposition = 'abandoned';
-            }
-            this.state.callbacks.onTransferFailed(hash, reason, disposition);
+            this.reportTransferFailure(hash, reason);
         }
+    }
+
+    private reportTransferFailure(hash: string, reason: string): void {
+        logger.warn(`[AssetTransfer] Transfer for ${hash} aborted: ${reason}`);
+        let disposition: 'cooldown' | 'abandoned' = 'cooldown';
+        if (this.state.abandonedHashes.has(hash)) {
+            disposition = 'abandoned';
+        }
+        this.state.callbacks.onTransferFailed(hash, reason, disposition);
     }
 
     /** Explicit cancellation deletes its exact generation without changing peer failures or reporting one. */

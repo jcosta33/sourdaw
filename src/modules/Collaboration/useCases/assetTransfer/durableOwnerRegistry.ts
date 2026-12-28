@@ -1,6 +1,6 @@
 import { DEFAULT_STAGE_RECOVERY_PREFIX } from '../../repositories/durableAssetRepository';
 
-export function getDefaultStageRecoveryId(leaseId: string): string {
+function getDefaultStageRecoveryId(leaseId: string): string {
     return `${DEFAULT_STAGE_RECOVERY_PREFIX}${leaseId}`;
 }
 
@@ -8,7 +8,7 @@ export function getDefaultStageRecoveryId(leaseId: string): string {
 // settles, so a handoff cannot overtake staging already accepted by any transfer.
 let durableOwnerOperationTail: Promise<void> = Promise.resolve();
 
-export function runDurableOwnerOperation<Result>(operation: () => Promise<Result>): Promise<Result> {
+function runDurableOwnerOperation<Result>(operation: () => Promise<Result>): Promise<Result> {
     const task = durableOwnerOperationTail.then(operation);
     durableOwnerOperationTail = task.then(
         () => undefined,
@@ -23,17 +23,17 @@ export function runDurableOwnerOperation<Result>(operation: () => Promise<Result
 // abandoned stages still follow durable default-release recovery on startup.
 const liveStageRecoveryOwnerById = new Map<string, string>();
 
-export function protectLiveStageRecovery(ownerId: string, recoveryId: string): void {
+function protectLiveStageRecovery(ownerId: string, recoveryId: string): void {
     if (!liveStageRecoveryOwnerById.has(recoveryId)) {
         liveStageRecoveryOwnerById.set(recoveryId, ownerId);
     }
 }
 
-export function releaseLiveStageRecovery(recoveryId: string): void {
+function releaseLiveStageRecovery(recoveryId: string): void {
     liveStageRecoveryOwnerById.delete(recoveryId);
 }
 
-export function getLiveStageRecoveries(ownerId: string): ReadonlySet<string> {
+function getLiveStageRecoveries(ownerId: string): ReadonlySet<string> {
     const recoveries = new Set<string>();
     for (const [recoveryId, protectedOwnerId] of liveStageRecoveryOwnerById) {
         if (protectedOwnerId === ownerId) {
@@ -43,10 +43,19 @@ export function getLiveStageRecoveries(ownerId: string): ReadonlySet<string> {
     return recoveries;
 }
 
-export function rebindLiveStageRecoveries(previousOwnerId: string, nextOwnerId: string): void {
+function rebindLiveStageRecoveries(previousOwnerId: string, nextOwnerId: string): void {
     for (const [recoveryId, protectedOwnerId] of liveStageRecoveryOwnerById) {
         if (protectedOwnerId === previousOwnerId) {
             liveStageRecoveryOwnerById.set(recoveryId, nextOwnerId);
         }
     }
 }
+
+export const durableOwnerRegistry = Object.freeze({
+    getDefaultStageRecoveryId,
+    runDurableOwnerOperation,
+    protectLiveStageRecovery,
+    releaseLiveStageRecovery,
+    getLiveStageRecoveries,
+    rebindLiveStageRecoveries,
+});

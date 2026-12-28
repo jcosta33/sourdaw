@@ -15,7 +15,7 @@ import { type ReopenDurableAssetResult } from '../../repositories/durableAssetRe
 import { type TransferFailureControl } from './failureTimers';
 import { type LocalAssetRegistry } from './localAssets';
 import { type AssetTransferState, type IncomingTransfer, type ReceiveAttempt } from './transferState';
-import { type AssetControlMessage, describeError, hashBlob, hashBytes, isChunkDigest } from './wire';
+import { assetTransferWire, type AssetControlMessage } from './wire';
 
 type ReceivePathDependencies = {
     state: AssetTransferState;
@@ -90,7 +90,11 @@ export class AssetReceivePath {
         this.state.receiveAttempts.set(hash, attempt);
         attempt.recovery = this.recoverAndRequest(hash, attempt).catch((error: unknown) => {
             if (this.attemptIsCurrent(hash, attempt)) {
-                this.failures.abortTransfer(hash, `asset request failed (${describeError(error)})`, true);
+                this.failures.abortTransfer(
+                    hash,
+                    `asset request failed (${assetTransferWire.describeError(error)})`,
+                    true
+                );
             }
         });
     }
@@ -260,7 +264,7 @@ export class AssetReceivePath {
             return false;
         }
         const isCurrent = () => this.attemptIsCurrent(hash, attempt);
-        let resolved: { blob: Blob; name: string } | false = false;
+        let resolved: { blob: Blob; name: string } | false;
         try {
             const file = await resolveMappedLibraryAssetCandidate({ hash, isCurrent });
             if (!isCurrent()) {
@@ -295,7 +299,7 @@ export class AssetReceivePath {
         }
         const copied = new Uint8Array(buffer.byteLength);
         copied.set(new Uint8Array(buffer));
-        if ((await hashBytes(copied)) !== hash || !isCurrent()) {
+        if ((await assetTransferWire.hashBytes(copied)) !== hash || !isCurrent()) {
             return false;
         }
         return { blob: new Blob([copied], { type: file.type }), name: file.name };
@@ -386,7 +390,7 @@ export class AssetReceivePath {
             const blob = new Blob([assembled], { type: transfer.manifest.mime });
 
             // Verify integrity before accepting the asset.
-            const actualHash = await hashBlob(blob);
+            const actualHash = await assetTransferWire.hashBlob(blob);
             if (!isCurrent()) {
                 return;
             }
@@ -397,7 +401,7 @@ export class AssetReceivePath {
             await this.publishVerifiedAsset(hash, blob, transfer.manifest.name, attempt);
         } catch (error) {
             if (isCurrent()) {
-                this.failures.abortTransfer(hash, `assembly failed (${describeError(error)})`, true);
+                this.failures.abortTransfer(hash, `assembly failed (${assetTransferWire.describeError(error)})`, true);
             }
         }
     }
@@ -413,10 +417,10 @@ async function restorableJournalChunk(
     if (chunk.data.byteLength !== expectedSize) {
         return undefined;
     }
-    if (!isChunkDigest(chunk.digest)) {
+    if (!assetTransferWire.isChunkDigest(chunk.digest)) {
         return undefined;
     }
-    if ((await hashBytes(chunk.data)) !== chunk.digest) {
+    if ((await assetTransferWire.hashBytes(chunk.data)) !== chunk.digest) {
         return undefined;
     }
     return chunk;

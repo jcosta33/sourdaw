@@ -15,14 +15,7 @@ import {
     type ResponseRequest,
     type ResponseSlot,
 } from './transferState';
-import {
-    arrayBufferToBase64,
-    type AssetControlMessage,
-    type AssetManifest,
-    boundedChunkIndices,
-    hashBytes,
-    isNonEmptyIndexList,
-} from './wire';
+import { assetTransferWire, type AssetControlMessage, type AssetManifest } from './wire';
 
 type AssetRequestInput = {
     peerId: PeerId;
@@ -193,10 +186,10 @@ export class AssetServePath {
             if (!isCurrent()) {
                 return;
             }
-            const base64 = arrayBufferToBase64(buffer);
+            const base64 = assetTransferWire.arrayBufferToBase64(buffer);
             let digest: string | undefined;
             if (request.integrityVersion === ASSET_CHUNK_INTEGRITY_VERSION) {
-                digest = await hashBytes(new Uint8Array(buffer));
+                digest = await assetTransferWire.hashBytes(new Uint8Array(buffer));
             }
             if (!isCurrent()) {
                 return;
@@ -232,10 +225,10 @@ function buildResponseRequest(input: AssetRequestInput): ResponseRequest {
 }
 
 function readMissingChunks(missingChunks: unknown): number[] | undefined {
-    if (!isNonEmptyIndexList(missingChunks)) {
+    if (!assetTransferWire.isNonEmptyIndexList(missingChunks)) {
         return undefined;
     }
-    return boundedChunkIndices(missingChunks, Math.ceil(MAX_ASSET_SIZE / ASSET_CHUNK_SIZE));
+    return assetTransferWire.boundedChunkIndices(missingChunks, Math.ceil(MAX_ASSET_SIZE / ASSET_CHUNK_SIZE));
 }
 
 /**
@@ -248,7 +241,7 @@ function readMissingChunks(missingChunks: unknown): number[] | undefined {
  */
 function selectChunksToSend(request: ResponseRequest, chunkCount: number): number[] {
     if (request.missingChunks) {
-        return boundedChunkIndices(request.missingChunks, chunkCount);
+        return assetTransferWire.boundedChunkIndices(request.missingChunks, chunkCount);
     }
     return Array.from({ length: chunkCount }, (_, index) => index);
 }

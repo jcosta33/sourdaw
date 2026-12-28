@@ -2,7 +2,7 @@ import { type DurableAssetRepository } from '../../repositories/durableAssetRepo
 
 import { type DurableAssetOwnership } from './durableAssetOwnership';
 import { type AssetTransferState, type LocalAssetEntry } from './transferState';
-import { hashBlob } from './wire';
+import { assetTransferWire } from './wire';
 
 type RetainOriginalInput = {
     blob: Blob;
@@ -41,7 +41,7 @@ export class LocalAssetRegistry {
         const ownerId = this.state.ownerId;
         const lifetime = this.state.transferLifetime;
         this.assertLocalAssetAuthority(ownerId, lifetime);
-        const hash = await hashBlob(blob);
+        const hash = await assetTransferWire.hashBlob(blob);
         this.assertLocalAssetAuthority(ownerId, lifetime);
         await this.retainOriginal({
             blob,
@@ -66,7 +66,7 @@ export class LocalAssetRegistry {
         const ownerId = this.state.ownerId;
         const lifetime = this.state.transferLifetime;
         this.assertLocalAssetAuthority(ownerId, lifetime);
-        const hash = await hashBlob(blob);
+        const hash = await assetTransferWire.hashBlob(blob);
         this.assertLocalAssetAuthority(ownerId, lifetime);
         await this.retainOriginal({
             blob,
@@ -241,7 +241,7 @@ export class LocalAssetRegistry {
         }
         const ownerId = this.state.ownerId;
         const lifetime = this.state.transferLifetime;
-        if ((await hashBlob(blob)) !== hash) {
+        if ((await assetTransferWire.hashBlob(blob)) !== hash) {
             throw new Error(`Resident project original has changed: ${hash}`);
         }
         if (this.state.disposed || this.state.ownerId !== ownerId || this.state.transferLifetime !== lifetime) {

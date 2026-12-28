@@ -12,13 +12,9 @@ import {
     type DurableOwnerRecoveryAuthority,
     DurableOwnerRecoveryCancelled,
 } from './durableAssetOwnership';
-import { rebindLiveStageRecoveries, runDurableOwnerOperation } from './durableOwnerRegistry';
-import {
-    type AssetTransferState,
-    invalidateUnfinishedTransfers,
-    subscribeDurableAssetInvalidation,
-} from './transferState';
-import { describeError } from './wire';
+import { durableOwnerRegistry } from './durableOwnerRegistry';
+import { type AssetTransferState, transferState } from './transferState';
+import { assetTransferWire } from './wire';
 
 type DurableOwnerHandoffSourceProgress = {
     previousOwnerId: string;
@@ -136,7 +132,7 @@ export class DurableOwnerHandoff {
             previousOwnerId: this.state.ownerId,
             ownerId: context.nextOwnerId,
             progress: copyHandoffProgress(context),
-            commit: () => runDurableOwnerOperation(() => this.commitOwnerHandoff(context)),
+            commit: () => durableOwnerRegistry.runDurableOwnerOperation(() => this.commitOwnerHandoff(context)),
             abort: () => this.abortOwnerHandoff(context),
         };
     }
@@ -179,7 +175,7 @@ export class DurableOwnerHandoff {
             }
             source.progress.status = 'committed';
             source.progress.reboundHashes = [...committed.reboundHashes];
-            rebindLiveStageRecoveries(committed.previousOwnerId, context.nextOwnerId);
+            durableOwnerRegistry.rebindLiveStageRecoveries(committed.previousOwnerId, context.nextOwnerId);
         }
         context.phase = 'committed';
         if (!context.state.disposed) {
@@ -201,7 +197,7 @@ export class DurableOwnerHandoff {
             return { status: 'aborted', phase: 'abort', progress: copyHandoffProgress(context) };
         }
         context.phase = 'aborting';
-        const result = await runDurableOwnerOperation(() => rollbackCreatedRebinds(context));
+        const result = await durableOwnerRegistry.runDurableOwnerOperation(() => rollbackCreatedRebinds(context));
         if (result.status === 'aborted') {
             context.phase = 'aborted';
         } else {
@@ -226,7 +222,7 @@ export class DurableOwnerHandoff {
             if (preparation.error instanceof Error) {
                 throw preparation.error;
             }
-            throw new Error(describeError(preparation.error));
+            throw new Error(assetTransferWire.describeError(preparation.error));
         }
         return {
             ...handoff,
@@ -250,7 +246,7 @@ export class DurableOwnerHandoff {
                     if (result.status === 'failed') {
                         return result;
                     }
-                    rebindLiveStageRecoveries(result.previousOwnerId, nextOwnerId);
+                    durableOwnerRegistry.rebindLiveStageRecoveries(result.previousOwnerId, nextOwnerId);
                     for (const hash of result.reboundHashes) {
                         reboundHashes.add(hash);
                     }
@@ -276,7 +272,7 @@ export class DurableOwnerHandoff {
     }
 
     private installReboundDurableOwner(nextOwnerId: string): void {
-        invalidateUnfinishedTransfers(this.state);
+        transferState.invalidateUnfinishedTransfers(this.state);
         this.state.unsubscribeInvalidation?.();
         this.state.ownerId = nextOwnerId;
         this.state.resumeRepository = createAssetTransferResumeRepository(nextOwnerId);
@@ -284,7 +280,7 @@ export class DurableOwnerHandoff {
         this.state.durableOwnerHandoffSources.clear();
         this.state.ownerRecoveryPending = true;
         this.state.durableStagingReady = true;
-        this.state.unsubscribeInvalidation = subscribeDurableAssetInvalidation(this.state);
+        this.state.unsubscribeInvalidation = transferState.subscribeDurableAssetInvalidation(this.state);
     }
 }
 
@@ -340,7 +336,7 @@ async function prepareHandoffSources(
             return { kind: 'failed', result: current };
         }
         for (const source of context.state.durableOwnerHandoffSources.values()) {
-            const incoming = await source.resumeOwnerRebinds(undefined, rebindLiveStageRecoveries);
+            const incoming = await source.resumeOwnerRebinds(undefined, durableOwnerRegistry.rebindLiveStageRecoveries);
             if (incoming.status === 'failed') {
                 preparation.failureReason = 'owner-handoff-conflict';
                 preparation.error = new Error(`Durable asset owner handoff recovery failed: ${incoming.reason}`);
