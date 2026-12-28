@@ -40,7 +40,7 @@ import { forgetHeldSynthVoices } from '../forgetHeldSynthVoices';
 import { heldSynthVoicesByTrack, monitoredSynthVoices, registerMonitoredSynthVoice } from '../heldSynthVoiceState';
 import { prepareLiveSynthOnset } from '../prepareLiveSynthOnset';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
-import { startMonitoredSynthVoice } from '../startMonitoredSynthVoice';
+import { prepareMonitoredSynthVoice } from '../startMonitoredSynthVoice';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
 
@@ -396,14 +396,14 @@ describe('monitored synth voice registry', () => {
             params,
         };
         setLanes();
-        expect(startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)).toBeNull();
+        expect(prepareMonitoredSynthVoice('track-1', 'synth-1')?.(1, noteInput) ?? null).toBeNull();
         setLanes(lane({ enabled: false }));
-        expect(startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)).toBeNull();
+        expect(prepareMonitoredSynthVoice('track-1', 'synth-1')?.(1, noteInput) ?? null).toBeNull();
         setLanes(lane());
-        expect(startMonitoredSynthVoice('track-1', 'missing', 1, noteInput)).toBeNull();
+        expect(prepareMonitoredSynthVoice('track-1', 'missing')?.(1, noteInput) ?? null).toBeNull();
         expect(graph.oscillators).toHaveLength(0);
-        const first = startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)!;
-        const sibling = startMonitoredSynthVoice('track-1', 'synth-1', 1, noteInput)!;
+        const first = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput)!;
+        const sibling = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput)!;
         expect(scheduleAutomatedNote).toHaveBeenCalledTimes(2);
         expect(vi.mocked(scheduleAutomatedNote).mock.calls[0]![0]).toMatchObject({ startTime: 0.5, params });
         expect(graph.filters[0]!.frequency.events[0]).toMatchObject({ time: 0.5, value: 1000 });
@@ -651,7 +651,7 @@ describe('synth automation at an admitted frame', () => {
             );
             const withLane = readCutoff([cutoffLane]);
             expect(withLane.value).toBeCloseTo(2998, 6);
-            const monitored = startMonitoredSynthVoice('track-1', 'synth-1', 1.5, {
+            const monitored = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1.5, {
                 ctx: graph.ctx,
                 destination: graph.strip.gainNode,
                 pitch: 69,

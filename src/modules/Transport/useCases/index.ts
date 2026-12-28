@@ -107,3 +107,5 @@ export { formatMusicalLengthParts } from './transportQueries/formatMusicalLength
 export { measureMusicalLength } from './transportQueries/measureMusicalLength';
 
 export { prepareLiveSynthOnset } from './scheduling/prepareLiveSynthOnset';
+
+export { prepareMonitoredSynthVoice } from './scheduling/startMonitoredSynthVoice';

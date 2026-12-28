@@ -25,7 +25,7 @@ type AutomatedNoteInput = Parameters<BuiltinSynthVoicePort['scheduleAutomatedNot
 type ValueAt = Parameters<HeldSynthVoice['advance']>[0]['valueAt'];
 
 /** Past a note's start by less than one grid step: enough for the voice to write its first point. */
-const FIRST_POINT_REACH_SECONDS = 1e-6;
+export const FIRST_POINT_REACH_SECONDS = 1e-6;
 
 type CreateSynthAutomationWindowInput = {
     voice: BuiltinSynthVoicePort;
@@ -242,7 +242,7 @@ export function readSynthOnsetParams(
     return effective;
 }
 
-function createLaneIdLookup(lanes: readonly SchedulerLane[]) {
+export function createLaneIdLookup(lanes: readonly SchedulerLane[]) {
     const laneIdsByTrack = new Map<string, ReadonlySet<string>>();
     return (trackId: string): ReadonlySet<string> => {
         let ids = laneIdsByTrack.get(trackId);
@@ -252,6 +252,19 @@ function createLaneIdLookup(lanes: readonly SchedulerLane[]) {
         }
         return ids;
     };
+}
+
+export function createLateSynthLanes(
+    followedParams: ReadonlySet<string>,
+    laneParams: ReadonlySet<string>,
+    eligibleLaneIds: (trackId: string) => ReadonlySet<string>,
+    trackId: string,
+    gateEndTime: number
+): HeldSynthVoice['lateLanes'] {
+    if (followedParams.size <= laneParams.size) {
+        return undefined;
+    }
+    return { params: new Set(), eligibleLaneIds: eligibleLaneIds(trackId), gateEndTime };
 }
 
 /** Advances every held voice through `advanceHeldVoice` and keeps those with points left to write. */
@@ -370,14 +383,13 @@ export function createSynthAutomationWindow({
         const { laneParams, followedParams } = parameters;
         const { source, advance } = voice.scheduleAutomatedNote({ ...note, followedParams });
         const lastRead: HeldSynthVoice['lastRead'] = new Map();
-        let lateLanes: HeldSynthVoice['lateLanes'];
-        if (followedParams.size > laneParams.size) {
-            lateLanes = {
-                params: new Set(),
-                eligibleLaneIds: laneIdsAtNoteStart(track.id),
-                gateEndTime: note.startTime + note.duration,
-            };
-        }
+        const lateLanes = createLateSynthLanes(
+            followedParams,
+            laneParams,
+            laneIdsAtNoteStart,
+            track.id,
+            note.startTime + note.duration
+        );
         const done = advance({
             valueAt: readerFor({ trackId: track.id, projection, params: note.params, lastRead, laneParams, lateLanes }),
             // A groove can place the start past the window; the first point must be written all the same.
