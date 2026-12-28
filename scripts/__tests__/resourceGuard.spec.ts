@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +11,6 @@ import {
     parseGuardFailureReceipt,
     type GuardFailureReceipt,
 } from '../guardFailureReceipt.ts';
-import { createGuardStorage } from '../resourceGuardStorage.ts';
 import {
     acquireResourceLock,
     detectAuthorLane,
@@ -49,6 +48,12 @@ import {
     type ProcessTreeHost,
     type ProcessTreeObservation,
 } from '../resourceGuardProcessTree.ts';
+import { createGuardStorage } from '../resourceGuardStorage.ts';
+
+vi.mock('node:fs', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('node:fs')>();
+    return { ...actual, writeFileSync: vi.fn(actual.writeFileSync) };
+});
 
 const GIB = 1024 ** 3;
 const MIB = 1024 ** 2;
@@ -556,9 +561,30 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
         expect(sustainedCalls).toBeGreaterThanOrEqual(13);
     });
 
-    it.each(['admission-disk', 'runtime-disk', 'host-memory', 'interval-exception', 'mixed-host-streak'] as const)(
-        'attributes the accepted %s monitor stop without changing its threshold',
-        async (source) => {
+    it.each([
+        { source: 'admission-disk', expected: { source: 'admission-disk' }, diskRange: [1, 1], minimumStorage: 0 },
+        { source: 'runtime-disk', expected: { source: 'runtime-disk' }, diskRange: [2, 2], minimumStorage: 0 },
+        {
+            source: 'host-memory',
+            expected: { source: 'host-memory', sharedHostFailureStreak: 3 },
+            diskRange: [0, Infinity],
+            minimumStorage: 5,
+        },
+        {
+            source: 'interval-exception',
+            expected: { source: 'interval-exception', sharedHostFailureStreak: 3 },
+            diskRange: [0, Infinity],
+            minimumStorage: 5,
+        },
+        {
+            source: 'mixed-host-streak',
+            expected: { source: 'interval-exception', sharedHostFailureStreak: 3 },
+            diskRange: [0, Infinity],
+            minimumStorage: 5,
+        },
+    ] as const)(
+        'attributes the accepted $source monitor stop without changing its threshold',
+        async ({ source, expected, diskRange, minimumStorage }) => {
             const root = makeTempDir('rg-monitor-attribution-');
             mkdirSync(join(root, 'admission'));
             let diskSamples = 0;
@@ -608,17 +634,73 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
             });
 
             expect(result.reason).toBe('monitor');
-            if (source === 'admission-disk' || source === 'runtime-disk') {
-                expect(result.monitorStop).toEqual({ source });
-                expect(diskSamples).toBe(source === 'admission-disk' ? 1 : 2);
-            } else {
-                expect(result.monitorStop).toEqual({
-                    source: source === 'host-memory' ? 'host-memory' : 'interval-exception',
-                    sharedHostFailureStreak: 3,
-                });
-                expect(storageSamples).toBeGreaterThanOrEqual(5);
-            }
+            expect(result.monitorStop).toEqual(expected);
+            expect(diskSamples).toBeGreaterThanOrEqual(diskRange[0]);
+            expect(diskSamples).toBeLessThanOrEqual(diskRange[1]);
+            expect(storageSamples).toBeGreaterThanOrEqual(minimumStorage);
             expect(JSON.stringify(result.monitorStop)).not.toContain('private');
+        }
+    );
+
+    it.each([
+        { failures: 2, reason: undefined, monitorStop: undefined, code: 0, minimumWrites: 4 },
+        {
+            failures: 3,
+            reason: 'monitor',
+            monitorStop: { source: 'reservation-publication', failureStreak: 3 },
+            code: null,
+            minimumWrites: 4,
+        },
+    ] as const)(
+        'handles $failures failed periodic reservation publications',
+        async ({ failures, reason, monitorStop, code, minimumWrites }) => {
+            const root = makeTempDir('rg-publication-attribution-');
+            const admissionRoot = join(root, 'admission');
+            mkdirSync(admissionRoot);
+            const reservationPrefix = join(admissionRoot, 'sourdaw-validation.reservations') + sep;
+            const actual = await vi.importActual<typeof import('node:fs')>('node:fs');
+            let stateWrites = 0;
+            let rejectedWrites = 0;
+            const write = vi.mocked(writeFileSync);
+            write.mockImplementation((file, data, options) => {
+                if (
+                    typeof file === 'string' &&
+                    file.startsWith(reservationPrefix) &&
+                    file.endsWith('.json.candidate')
+                ) {
+                    stateWrites += 1;
+                    if (stateWrites > 1 && rejectedWrites < failures) {
+                        rejectedWrites += 1;
+                        throw new Error('isolated periodic publication fixture');
+                    }
+                }
+                actual.writeFileSync(file, data, options);
+            });
+            try {
+                const result = await runGuardedCommand({
+                    command: process.execPath,
+                    args: ['-e', 'setTimeout(() => console.log("publication-progress"), 500)'],
+                    profile: 'focused',
+                    timeoutMs: 5000,
+                    sampleIntervalMs: 20,
+                    hostSampleIntervalMs: 0,
+                    admissionRoot,
+                    storageRoot: join(root, 'storage'),
+                    availableMemoryBytes: 32 * GIB,
+                    memoryReserveBytes: GIB,
+                    diskSampler: () => 50 * GIB,
+                });
+                expect(rejectedWrites).toBe(failures);
+                expect(stateWrites).toBeGreaterThanOrEqual(minimumWrites);
+                expect(result.reason).toBe(reason);
+                expect(result.monitorStop).toEqual(monitorStop);
+                expect(result.code).toBe(code);
+                expect(result.output.includes('publication-progress')).toBe(failures === 2);
+                expect(result.cleanupEvidence?.process).toBe('exited');
+                expect(result.cleanupEvidence?.storage).toBe('removed');
+            } finally {
+                write.mockImplementation(actual.writeFileSync);
+            }
         }
     );
 
@@ -665,7 +747,13 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
                 storageRoot: join(root, 'storage'),
                 availableMemoryBytes: 32 * GIB,
                 memoryReserveBytes: GIB,
-                diskSampler: () => (++diskSamples === 1 ? 50 * GIB : undefined),
+                diskSampler: () => {
+                    diskSamples += 1;
+                    if (diskSamples === 1) {
+                        return 50 * GIB;
+                    }
+                    return undefined;
+                },
                 storageFactory: (options) => {
                     const storage = createGuardStorage(options);
                     return {
