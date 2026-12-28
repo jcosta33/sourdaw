@@ -250,18 +250,12 @@ describe('fixed Loop Station first-pass capture', () => {
 
     it('starts a fixed pass at the next sounding bar when the off-grid loop end is a bar line', async () => {
         const input = openCapture();
-        transportStore.update((state) =>
-            state
-                ? {
-                      ...state,
-                      isPlaying: true,
-                      isLooping: true,
-                      playheadPosition: 4,
-                      loopStart: 1,
-                      loopEnd: 5,
-                  }
-                : state
-        );
+        transportStore.update((state) => {
+            if (!state) {
+                return state;
+            }
+            return { ...state, isPlaying: true, isLooping: true, playheadPosition: 4, loopStart: 1, loopEnd: 5 };
+        });
         vi.mocked(captureGestureClock).mockReturnValue({
             beat: 4,
             audioTimeSeconds: 20,
