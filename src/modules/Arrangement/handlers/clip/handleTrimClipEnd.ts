@@ -7,6 +7,7 @@ import { trimClipEnd } from '../../useCases/clipEditing/trimClipEnd';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { admitsBatchClipEdit } from './admitsBatchClipEdit';
+import { isTrimClipEndSessionEntry } from './isTrimClipEndSessionEntry';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
@@ -22,9 +23,14 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         ) {
             return { status: 'conflict' };
         }
-        return toHandlerExecutionResult(
-            trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, readEndTrimLoopWrite(alpha.payload))
-        );
+        const loopWrite = readEndTrimLoopWrite(alpha.payload);
+        if (loopWrite !== 'played' && loopWrite !== 'unchanged') {
+            const clip = readPlannedClip(alpha.payload.clipId);
+            if (!clip || planEndTrim(clip, alpha.payload.newEndBeat, loopWrite) === null) {
+                return { status: 'conflict' };
+            }
+        }
+        return toHandlerExecutionResult(trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, loopWrite));
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';
@@ -54,5 +60,6 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
             return { label, inverseAction: null };
         }
     },
+    validateSessionEntry: isTrimClipEndSessionEntry,
     undoable: true,
 });

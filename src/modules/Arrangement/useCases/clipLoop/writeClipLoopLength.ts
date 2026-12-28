@@ -23,7 +23,8 @@ export function writeClipLoopLength(before: Clip, edited: Clip, write: ClipLoopL
         return withoutLength;
     }
     // A persisted `1e999` decodes as Infinity: corrupted data, not a length to restore.
-    if (!Number.isFinite(write)) {
+    // A non-positive number is equally unusable and is refused rather than written.
+    if (!Number.isFinite(write) || write <= 0) {
         return edited;
     }
     return { ...edited, loopLength: write };

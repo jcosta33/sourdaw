@@ -61,9 +61,10 @@ function mintStartTrimLoopOriginBeat(context: Clip, hasNotesBeforeOffset: boolea
 /**
  * The anchor a fresh leftward trim gives a looped MIDI clip with none that reveals
  * space before its content: the old head less the content offset, so the lifted rows
- * stay inside the anchored loop window (#8996). A negative offset is left alone — its
- * wrap already lifts it into the loop — and a clip without a usable stored loop length
- * keeps the pre-anchor reading.
+ * stay inside the anchored loop window (#8996). A negative offset reveals content by
+ * more than the move and lifts the rows by a whole loop; anchoring it the same way
+ * keeps those rows in the window. A clip without a usable stored loop length keeps
+ * the pre-anchor reading.
  */
 function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | undefined {
     if (context.type !== 'midi' || context.loopEnabled !== true) {
@@ -72,7 +73,7 @@ function freshLeftRevealAnchorBeat(context: Clip, startBeat: number): number | u
     const midiOffsetBeats = context.midiOffsetBeats ?? 0;
     const loopLengthBeats = context.loopLength ?? 0;
     const hasStoredLoop = Number.isFinite(loopLengthBeats) && loopLengthBeats > 0;
-    if (midiOffsetBeats < 0 || !hasStoredLoop) {
+    if (!Number.isFinite(midiOffsetBeats) || !hasStoredLoop) {
         return undefined;
     }
     const revealsBeforeContent = midiOffsetBeats + (startBeat - context.startBeat) < 0;

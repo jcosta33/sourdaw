@@ -12,9 +12,14 @@ export function readEndTrimLoopChange(
         if (Object.is(before[key], after[key])) {
             continue;
         }
-        change.before[key] = before[key] ?? null;
+        const beforeValue = key === 'loopLength' ? usableLoopLength(before.loopLength) : (before[key] ?? null);
+        change.before[key] = beforeValue;
         change.after[key] = after[key] ?? null;
         writes = true;
     }
     return writes ? change : undefined;
+}
+
+function usableLoopLength(value: number | undefined): number | null {
+    return value !== undefined && Number.isFinite(value) && value > 0 ? value : null;
 }

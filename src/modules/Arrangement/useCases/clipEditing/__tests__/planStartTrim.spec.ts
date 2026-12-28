@@ -259,13 +259,15 @@ describe('planStartTrim', () => {
         });
     });
 
-    it('leaves a negative-offset looped MIDI clip unanchored when its start is revealed left', () => {
+    it('anchors a negative-offset looped MIDI clip at the old head less its offset when its start is revealed left', () => {
         const plan = planStartTrim(
             midiClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: -1 }),
             4
         );
 
-        expect(plan).toMatchObject({ clip: { startBeat: 4, midiOffsetBeats: 3 }, rowShiftBeats: 8 });
-        expect(plan !== null && plan !== 'refused' && Object.hasOwn(plan.clip, 'loopOriginBeat')).toBe(false);
+        expect(plan).toMatchObject({
+            clip: { startBeat: 4, midiOffsetBeats: 3, loopOriginBeat: 9 },
+            rowShiftBeats: 8,
+        });
     });
 });

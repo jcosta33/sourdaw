@@ -8,13 +8,18 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isSetClipLoopSessionEntry } from './isClipLoopSessionEntry';
 
+/** A stored loop length the clip can play; an unusable stored value reads as no length. */
+function usableLoopLength(value: number | undefined): number | null {
+    return value !== undefined && Number.isFinite(value) && value > 0 ? value : null;
+}
+
 /** The loop length the clip stores once the toggle has run (#8996). */
 function readLoopLengthAfterToggle(clip: Clip, enabled: boolean): number | null {
     if (!enabled) {
-        return clip.loopLength ?? null;
+        return usableLoopLength(clip.loopLength);
     }
     const written = { ...clip, ...unstoredLoopLengthEntry(clip) };
-    return written.loopLength ?? null;
+    return usableLoopLength(written.loopLength);
 }
 
 /**
@@ -38,7 +43,7 @@ function readToggleStates(clip: Clip, enabled: boolean) {
         loopOriginBeat: clip.loopOriginBeat ?? null,
     };
     const nextState = { present: true, enabled };
-    const lengthBefore = clip.loopLength ?? null;
+    const lengthBefore = usableLoopLength(clip.loopLength);
     const lengthAfter = readLoopLengthAfterToggle(clip, enabled);
     if (Object.is(lengthBefore, lengthAfter)) {
         return { previousState, nextState };

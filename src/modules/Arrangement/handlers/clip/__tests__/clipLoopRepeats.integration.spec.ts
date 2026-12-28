@@ -591,6 +591,30 @@ describe('a looped clip repeats when its end is dragged out', () => {
             }
         );
 
+        it('keeps every row audible when a stored-loop clip with a negative offset is revealed left', async () => {
+            seedClip({ startBeat: 8, endBeat: 20, loopEnabled: true, loopLength: 4, midiOffsetBeats: -1 });
+            midiStore.set({
+                ...midiStore.value!,
+                notesByClipId: {
+                    [CLIP_ID]: [0, 1, 2, 3].map((startBeat, index) => ({
+                        id: `note-${String(index)}`,
+                        pitch: 60 + index,
+                        startBeat,
+                        duration: 0.5,
+                        velocity: 80,
+                    })),
+                },
+            });
+            flushAutomergeStorageWrites();
+            const heardBefore = heardNotes();
+            expect(heardBefore.length).toBeGreaterThanOrEqual(4);
+
+            await trimStart(4);
+
+            expect(readClip()).toMatchObject({ startBeat: 4, midiOffsetBeats: 3, loopOriginBeat: 9 });
+            expect(heardNotes()).toEqual(expect.arrayContaining(heardBefore));
+        });
+
         it('keeps an early downbeat on every pass when the end is dragged out', async () => {
             seedClip({ loopEnabled: true, startBeat: 0, endBeat: 4 });
             midiStore.set({

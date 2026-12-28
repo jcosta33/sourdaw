@@ -14,7 +14,7 @@ export function trimClipEnd(clipId: string, newEndBeat: number, loopWrite?: Clip
         const state = getTrackState();
         if (state) {
             const target = findClipById({ clipId, tracks: state.tracks });
-            if (target && !planEndTrim(target.clip, newEndBeat)) {
+            if (target && !planEndTrim(target.clip, newEndBeat, loopWrite)) {
                 return false;
             }
         }
