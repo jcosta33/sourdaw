@@ -304,6 +304,8 @@ const executionPolicyByActionType: { readonly [Type in AppActionType]: AppAction
     restoreClipLoopLength: defaultPolicy,
     createGrooveTemplate: defaultPolicy,
     renameGrooveTemplate: defaultPolicy,
+    editMixerSnapshot: defaultPolicy,
+    applyMixerSnapshot: broadPolicy,
     restoreGrooveTemplateName: defaultPolicy,
     deleteGrooveTemplate: defaultPolicy,
     restoreDeletedGrooveTemplate: defaultPolicy,

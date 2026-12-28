@@ -94,3 +94,10 @@ export { describeProductionBriefChange } from './describeProductionBriefChange';
 export { getProductionBriefUpdateLimits } from './getProductionBriefUpdateLimits';
 export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope';
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
+export { readYeastDeviceControls } from './readYeastDeviceControls';
+
+export { readYeastCommandGrounding } from './readYeastCommandGrounding';
+export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
+export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';
+
+export { isSameYeastCommandSnapshot } from './isSameYeastCommandSnapshot';

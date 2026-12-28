@@ -290,7 +290,7 @@
                 "sha256:4c2fe79f042983ff8c5e138bcd21f1cff52d1d8fa9ee76f53bf386981255431c",
                 "sha256:a94654faf2322892cd82b403a21b97fe3d8c88df091e1724c685bc6217eb6550",
                 "sha256:da20539796075e22f2ad7f835eb6f1be13a6b540a503d633a85173c02c2aa5c7:public/legal/MLC-WEB-NOTICES.txt",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records"
@@ -372,7 +372,7 @@
                 "sha256:954374f08551b364f5cc6d89b0af6e6a0c06af9f41a98e8fcc16de71e1b8df6e:public/legal/Magenta.js-NOTICE.txt",
                 "sha256:f287e3fb4298afb4cef22ba892eb1b26a199f5752fce597a3f37d75615f0627c:public/legal/TensorFlow.js-NOTICE.txt",
                 "sha256:f712cedc36337b85cba55f34746f24a51cb713f6a69fdc352bfffda17a277982:public/legal/seedrandom-MIT.txt",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "Apache-2.0:TensorFlow.js",
@@ -585,7 +585,7 @@
                 "sha256:84a271fd53a9c884c0bf6672ab87add1b06adb9302f898ba23b966d2ce6971a1:public/legal/Apache-2.0.txt",
                 "sha256:b9adf0d5d38c111db457713cb7d8684ec9a255c848f75671fed5dd632805f431:public/legal/Qwen-NOTICE.txt",
                 "sha256:ddc80f2bc383f7e8a5eeef4dc39a1545f4154cb8a82fcb71af761bdac1d661c0:public/legal/Llama-NOTICE.txt",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:a8c02294f8d3c23e7ff2a9174d3a575e7809c7463870b6e23d2d6e6f1dac7991",
                 "sha256:363f4dbb789f0518e52295d1f4685d2d61feae4ac4e2a6a95621e4af29450bd7:6589747:web-llm-models/v0_2_87/base/Qwen3-1.7B-q4f16_1_cs1k-webgpu.wasm",
                 "sha256:2e136079f88bb3aea4289642db64fef8d77a0cb4c503ca6ca90a4030e0b75756",
@@ -662,7 +662,8 @@
                 "src/modules/AiRuntime/repositories/voiceInput/fetchWhisperModelBytes.ts",
                 "src/modules/AiRuntime/repositories/voiceInput/sha256WhisperModelBytes.ts",
                 "src/modules/AiRuntime/useCases/voiceInput/downloadWhisperModel.ts",
-                "src/modules/AiRuntime/repositories/voiceNativeAdapter/storeVerifiedWhisperModel.ts"
+                "src/modules/AiRuntime/repositories/voiceNativeAdapter/storeVerifiedWhisperModel.ts",
+                "public/legal/Whisper-MIT-LICENSE.txt"
             ],
             "sources": [
                 "https://huggingface.co/ggerganov/whisper.cpp/tree/5359861c739e955e79d9a303bcbc70fb988958b1",
@@ -837,7 +838,7 @@
                 "sha256:2fc160c66b037ad729dfb6924f6dfdb855f7ceea419da38b7e3fd57711690b9f:electron/protocol.ts",
                 "sha256:6a7b205c37f9cce4ce4592d5a8ba686ea861ab0b031f9d7589332b9f48121757:vercel.json",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:283c1c90294dc27cec0d0d9432d082811f035189ae168260e75760a32da2cf5b:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "sha256:f764dafcb6a2fc5f328d023726c09d17aa5e39ca48bc5740f08aa10d4d01d496:src/modules/BrowserAi/useCases/downloadDdspInstrument.ts",
                 "sha256:93020ca3edba6d1712fa3d68779fc0e1ade24b9c12cd9919e24c780ee43386f7:src/modules/BrowserAi/repositories/stageDdspInstrumentGeneration.ts",
@@ -1157,7 +1158,7 @@
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:git:github.com/pichenettes/eurorack@99432f2bf443219b3eb77e65e1a18583faad422e:plaits/dsp/drums/analog_bass_drum.h",
                 "sha256:46e03e356685b20e7444b6979ad61579d962f4a4a08a748142fdc497ecaa23ea:release/upstream-proofs/mutable-instruments-analog_bass_drum.h",
                 "sha256:22f658d32f65c7c535005368d589dc056c0f8417f3f15190d151233de60957a0:public/legal/MUTABLE-INSTRUMENTS-PLAITS-MIT.txt",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md"
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md"
             ],
             "licenses": [
                 "MIT"
@@ -1406,7 +1407,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:962aa4cec7523c432017d70491dddccbc147273ee59845be103a625022220d4e:public/wasm/manifest.json"
+                "sha256:902ef55eaf94b97e23ce7c2db92b97c28513548d8e05f1d9d0476821ef8df8ed:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1742,10 +1743,11 @@
             ],
             "paths": [
                 "crates/daw-plugin-host/src/clap_host.rs",
+                "src/modules/WorkspaceShell/models/ProjectLinks.ts",
                 "src/modules/WorkspaceShell/presentations/components/AlphaNoticeDialog.tsx",
                 "src/modules/WorkspaceShell/presentations/components/MobileGate.tsx",
-                "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
-                "src/modules/WorkspaceShell/presentations/views/StatusBar.tsx"
+                "src/modules/WorkspaceShell/presentations/views/AudioStatusFoot.tsx",
+                "src/modules/WorkspaceShell/useCases/help/openProjectResource.ts"
             ],
             "sources": [
                 "https://github.com/jcosta33/sourdaw",
@@ -1898,7 +1900,7 @@
                 "sha256:4e3ab01320777977abfccaedaf0166a2b1ea49e8adf12831996c570b7461bbe2:release/upstream-proofs/audio-export-codecs/BUILD.md",
                 "sha256:95c070480aa027041f59caa2b7b4b989f8c0fbf85195cfd681716de5c2ce7a96:release/upstream-proofs/audio-export-codecs/reproduction-commands.json",
                 "sha256:dff24941db687b3a453063d7647cf4ea67c78a4c651eaceba481615ccb0c1133:release/upstream-proofs/audio-export-codecs/provenance.json",
-                "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md",
+                "sha256:d65bdd4880eb397b78d92c5c469a0054abe724321f178e1a6a61a08b170c624b:public/legal/THIRD-PARTY-NOTICES.md",
                 "sha256:c4bd7e21a0acd609df3f850f98a6eb006626a41cea907a0af0232b69e8ee3d6c:release/upstream-proofs/audio-export-codecs/vorbis-primer-page.patch",
                 "sha256:49ddc53f865c69d4ec9e6cb4d4594afe22ffc805a5920d828d8009cc68c09789:release/upstream-proofs/audio-export-codecs/vorbis-short-leading-context.patch"
             ],
@@ -1963,7 +1965,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "962aa4cec7523c432017d70491dddccbc147273ee59845be103a625022220d4e"
+            "sha256": "902ef55eaf94b97e23ce7c2db92b97c28513548d8e05f1d9d0476821ef8df8ed"
         }
     ],
     "externalReferences": [
@@ -2611,22 +2613,22 @@
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/ProjectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/ProjectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/ProjectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/discussions/categories/bugs"
         },
         {
             "surface": "community-links",
-            "file": "src/modules/WorkspaceShell/presentations/helpers/projectLinks.ts",
+            "file": "src/modules/WorkspaceShell/models/ProjectLinks.ts",
             "value": "https://github.com/jcosta33/sourdaw/issues"
         }
     ],

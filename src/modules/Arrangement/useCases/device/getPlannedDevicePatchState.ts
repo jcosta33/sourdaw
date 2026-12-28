@@ -343,6 +343,8 @@ export const plannedDeviceWriteStepByActionType: {
     restoreClipLoopLength: commandStep,
     createGrooveTemplate: commandStep,
     renameGrooveTemplate: commandStep,
+    editMixerSnapshot: commandStep,
+    applyMixerSnapshot: commandStep,
     restoreGrooveTemplateName: commandStep,
     deleteGrooveTemplate: commandStep,
     restoreDeletedGrooveTemplate: commandStep,

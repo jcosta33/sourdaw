@@ -374,6 +374,8 @@ export const plannedTrackByActionType: {
     restoreClipLoopLength: noPlannedTrack,
     createGrooveTemplate: noPlannedTrack,
     renameGrooveTemplate: noPlannedTrack,
+    editMixerSnapshot: noPlannedTrack,
+    applyMixerSnapshot: noPlannedTrack,
     restoreGrooveTemplateName: noPlannedTrack,
     deleteGrooveTemplate: noPlannedTrack,
     restoreDeletedGrooveTemplate: noPlannedTrack,
