@@ -1,4 +1,4 @@
-import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { captureProjectIdentity, captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
@@ -72,12 +72,24 @@ function sameWitness(a: Witness, b: Witness): boolean {
 
 export function beginMappedDeviceParameterGesture(deviceId: string, paramId: string, runtimeOwner?: symbol) {
     const starting = readWitness(deviceId, paramId);
-    if (!starting || starting.frozen || !Number.isFinite(starting.playingValue)) return undefined;
+    if (!starting || starting.frozen || starting.playingValue === undefined || !Number.isFinite(starting.playingValue))
+        return undefined;
     const root = captureProjectRootIdentity();
     const project = captureProjectIdentity();
     const transition = projectTransitionEpoch.captureEditAuthority();
     if (!transition.isCurrent()) return undefined;
     const runtime = captureDeviceParameterRuntimeWriteAuthority(starting.trackId, deviceId, paramId, runtimeOwner);
+    const linkedRuntime = Object.keys(
+        linkedDeviceParameterValues(starting.deviceType, paramId, starting.playingValue)
+    ).map((linkedParamId) => ({
+        paramId: linkedParamId,
+        authority: captureDeviceParameterRuntimeWriteAuthority(
+            starting.trackId,
+            deviceId,
+            linkedParamId,
+            runtime.owner
+        ),
+    }));
     const recording = captureTouchAutomationRecordingAuthority(starting.trackId, `${deviceId}:${paramId}`);
     const projectCurrent = () =>
         transition.isCurrent() && captureProjectIdentity() === project && captureProjectRootIdentity() === root;
@@ -101,6 +113,9 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
 
     return {
         target: { trackId: starting.trackId, deviceId, paramId },
+        affectedParamIds: [paramId, ...linkedRuntime.map((linked) => linked.paramId)],
+        readAffectedWitness: (affectedParamId: string) =>
+            projectCurrent() ? readWitness(deviceId, affectedParamId) : undefined,
         startingWitness: starting,
         expectedWitness: () => expected,
         isProjectCurrent: () => !closed && projectCurrent(),
@@ -124,11 +139,11 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
             else recording.discard();
         },
         readWitness: readCurrent,
-        plannedValue(actions: readonly AppAction[]) {
+        plannedValue(actions: readonly AppAction[], affectedParamId = paramId) {
             const planned = getPlannedDevicePatchState({
                 deviceId,
                 trackId: starting.trackId,
-                parameterIds: [paramId],
+                parameterIds: [affectedParamId],
                 context: { actions, actionIndex: actions.length },
             });
             if (
@@ -139,7 +154,7 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
                 planned.deviceIds.some((id, index) => id !== starting.deviceIds[index])
             )
                 return undefined;
-            const next = planned.state.parameterValues[paramId];
+            const next = planned.state.parameterValues[affectedParamId];
             if (next === undefined) return undefined;
             return { present: next !== null, value: next === null ? undefined : next };
         },
@@ -216,7 +231,10 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
                     deviceId,
                     paramId,
                     owner: runtime.owner,
-                    isCurrent: () => projectCurrent() && runtime.canCommit(),
+                    isCurrent: () =>
+                        projectCurrent() &&
+                        runtime.canCommit() &&
+                        linkedRuntime.every(({ authority }) => authority.canCommit()),
                 },
             } as const;
         },
@@ -240,15 +258,35 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
                     current.playingValue !== undefined &&
                     current.playingValue !== value
                 ) {
-                    setDeviceParameter(deviceId, paramId, current.playingValue, {
-                        transient: true,
-                        automationRecordingPolicy: 'suppressed',
-                        runtimeOwner: runtime.owner,
-                    });
+                    if (linkedRuntime.every(({ authority }) => authority.isCurrent() && authority.canCommit())) {
+                        setDeviceParameter(deviceId, paramId, current.playingValue, {
+                            transient: true,
+                            automationRecordingPolicy: 'suppressed',
+                            runtimeOwner: runtime.owner,
+                        });
+                    } else {
+                        for (const linked of linkedRuntime) {
+                            const linkedCurrent = readWitness(deviceId, linked.paramId);
+                            if (
+                                linked.authority.isCurrent() &&
+                                linked.authority.canCommit() &&
+                                linkedCurrent?.playingValue !== undefined
+                            ) {
+                                updateDeviceParam(
+                                    starting.trackId,
+                                    deviceId,
+                                    linked.paramId,
+                                    linkedCurrent.playingValue,
+                                    runtime.owner
+                                );
+                            }
+                        }
+                    }
                 }
             } finally {
                 preview?.release();
                 runtime.release();
+                for (const linked of linkedRuntime) linked.authority.release();
             }
         },
     };

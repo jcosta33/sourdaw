@@ -5,12 +5,14 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 type Gesture = NonNullable<ReturnType<typeof beginMappedDeviceParameterGesture>>;
 type Witness = ReturnType<Gesture['readWitness']>;
+type Receipt = Map<string, NonNullable<Witness>>;
+type Outcome = Receipt | 'unchanged' | undefined;
 type Member = {
     key: string;
     gesture: Gesture;
     predecessor?: Member;
-    done: Promise<Witness>;
-    resolve: (witness: Witness) => void;
+    done: Promise<Outcome>;
+    resolve: (receipt: Outcome) => void;
 };
 type Burst = {
     key: string;
@@ -35,12 +37,18 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
 
     async function settle(burst: Burst): Promise<void> {
         const members = [...burst.members.values()];
-        const results = new Map<Member, Witness>();
+        const results = new Map<Member, Receipt>();
+        let unchanged = false;
         try {
             for (const member of members) {
                 if (member.predecessor) {
-                    const next = await member.predecessor.done;
-                    if (!next || !member.gesture.rebase(member.gesture.expectedWitness(), next)) return;
+                    const previousReceipt = await member.predecessor.done;
+                    if (previousReceipt === 'unchanged') {
+                        if (!member.gesture.matches(member.gesture.expectedWitness())) return;
+                    } else {
+                        const next = previousReceipt?.get(member.gesture.target.paramId);
+                        if (!next || !member.gesture.rebase(member.gesture.expectedWitness(), next)) return;
+                    }
                 }
                 if (!member.gesture.matches(member.gesture.expectedWitness()) || !isRecognizedOwner(member)) return;
             }
@@ -57,25 +65,33 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
                     authorities.set(member.key, planned.deviceParameterRuntimeAuthority);
                 }
             }
-            const expected = new Map<Member, NonNullable<ReturnType<Gesture['plannedValue']>>>();
+            const expected = new Map<Member, Map<string, NonNullable<ReturnType<Gesture['plannedValue']>>>>();
             for (const member of members) {
-                const planned = member.gesture.plannedValue(actions);
-                if (!planned) return;
-                expected.set(member, planned);
+                const values = new Map<string, NonNullable<ReturnType<Gesture['plannedValue']>>>();
+                for (const id of member.gesture.affectedParamIds) {
+                    const planned = member.gesture.plannedValue(actions, id);
+                    if (!planned) return;
+                    values.set(id, planned);
+                }
+                expected.set(member, values);
             }
-            let receipt = actions.length === 0;
+            let receipt = false;
             const observe = () => {
                 for (const member of members) {
-                    const witness = member.gesture.readWitness();
-                    const planned = expected.get(member);
-                    if (
-                        !witness ||
-                        !planned ||
-                        witness.present !== planned.present ||
-                        !Object.is(witness.value, planned.value)
-                    )
-                        return;
-                    results.set(member, witness);
+                    const witnesses: Receipt = new Map();
+                    for (const id of member.gesture.affectedParamIds) {
+                        const witness = member.gesture.readAffectedWitness(id);
+                        const planned = expected.get(member)?.get(id);
+                        if (
+                            !witness ||
+                            !planned ||
+                            witness.present !== planned.present ||
+                            !Object.is(witness.value, planned.value)
+                        )
+                            return;
+                        witnesses.set(id, witness);
+                    }
+                    results.set(member, witnesses);
                 }
                 receipt = true;
             };
@@ -86,7 +102,8 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
                     ? null
                     : 'MIDI parameter target changed before the gesture could be applied';
             if (actions.length === 0) {
-                observe();
+                unchanged = true;
+                return;
             } else if (actions.length === 1) {
                 const action = actions[0];
                 if (!action) return;
@@ -122,13 +139,16 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
             notifyUser(error instanceof Error ? error.message : 'MIDI parameter gesture failed', 'error');
         } finally {
             for (const member of members) {
-                member.resolve(results.get(member));
+                member.resolve(unchanged ? 'unchanged' : results.get(member));
                 try {
                     member.gesture.finish();
                 } catch (error) {
                     notifyUser(error instanceof Error ? error.message : 'MIDI parameter cleanup failed', 'error');
                 }
-                if (pending.get(member.key) === member) pending.delete(member.key);
+                for (const id of member.gesture.affectedParamIds) {
+                    const affectedKey = JSON.stringify([member.gesture.target.deviceId, id]);
+                    if (pending.get(affectedKey) === member) pending.delete(affectedKey);
+                }
                 if (latest.get(member.key) === member) latest.delete(member.key);
             }
         }
@@ -140,7 +160,9 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
         clearTimeout(burst.timer);
         for (const member of burst.members.values()) {
             member.gesture.releaseTouch();
-            pending.set(member.key, member);
+            for (const id of member.gesture.affectedParamIds) {
+                pending.set(JSON.stringify([member.gesture.target.deviceId, id]), member);
+            }
         }
         tail = tail.then(() => settle(burst));
     }
@@ -149,7 +171,14 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
         const burstKey = JSON.stringify([channel, cc]);
         const key = JSON.stringify([deviceId, paramId]);
         for (const other of bursts.values()) {
-            if (other.key !== burstKey && other.members.has(key)) seal(other);
+            if (
+                other.key !== burstKey &&
+                [...other.members.values()].some(
+                    (member) =>
+                        member.gesture.target.deviceId === deviceId && member.gesture.affectedParamIds.includes(paramId)
+                )
+            )
+                seal(other);
         }
         let burst = bursts.get(burstKey);
         if (burst && [...burst.members.values()].some((member) => !member.gesture.isProjectCurrent())) {
@@ -167,8 +196,8 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
                 if (burst.members.size === 0) bursts.delete(burstKey);
                 return;
             }
-            let resolve!: (witness: Witness) => void;
-            const done = new Promise<Witness>((finish) => {
+            let resolve!: (receipt: Outcome) => void;
+            const done = new Promise<Outcome>((finish) => {
                 resolve = finish;
             });
             const pendingMember = pending.get(key);
@@ -178,7 +207,8 @@ export function createMappedDeviceParameterCoordinator(begin: typeof beginMapped
             latest.set(key, member);
             if (member.predecessor) {
                 const initial = gesture.expectedWitness();
-                void member.predecessor.done.then((next) => {
+                void member.predecessor.done.then((previousReceipt) => {
+                    const next = previousReceipt === 'unchanged' ? undefined : previousReceipt?.get(paramId);
                     if (next) gesture.rebase(initial, next);
                 });
             }
