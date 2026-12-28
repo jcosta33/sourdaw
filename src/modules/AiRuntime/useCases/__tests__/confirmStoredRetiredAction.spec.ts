@@ -14,6 +14,7 @@ import {
     compileVersionedCommandBatchEnvelope,
     createVersionedCommandEnvelope,
     executeAppAction,
+    executeAppActionBatch,
     executeVersionedCommandBatchEnvelope,
     issueCommandApprovalBinding,
     parseVersionedCommandEnvelope,
@@ -1720,6 +1721,73 @@ describe('confirming stored proposals with retired runtime actions', () => {
             ['preset', 1],
             ['timing_sigma_ms', 7],
         ]);
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+    });
+
+    it('rejects a same-revision removal with opposite Humanizer precedence', async () => {
+        await seedRealYeastPair('humanizer');
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'preset', value: 1 },
+        });
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'timing_sigma_ms', value: 3 },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const snapshot = beforeB?.processors[0]?.snapshot;
+        if (!snapshot) {
+            throw new Error('Expected processor');
+        }
+        const entries = () =>
+            Object.entries(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params ?? {});
+        const expectedOrder = [
+            ['preset', 1],
+            ['timing_sigma_ms', 3],
+        ];
+        expect(entries()).toEqual(expectedOrder);
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'removeYeastProcessor',
+                    payload: {
+                        deviceId: 'device-b',
+                        processorId: 'same-id',
+                        expectedIndex: 0,
+                        expectedProcessor: { ...snapshot, params: { timing_sigma_ms: 3, preset: 1 } },
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(result.status).not.toBe('committed');
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value?.past).toHaveLength(0);
+        expect(entries()).toEqual(expectedOrder);
+        const match = await executeAppActionBatch(
+            [
+                {
+                    type: 'removeYeastProcessor',
+                    payload: {
+                        deviceId: 'device-b',
+                        processorId: 'same-id',
+                        expectedIndex: 0,
+                        expectedProcessor: snapshot,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true }
+        );
+        expect(match.status).toBe('committed');
+        expect((await undo()).headConsumed).toBe(true);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(entries()).toEqual(expectedOrder);
+        await redo();
+        expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
         expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
     });
 

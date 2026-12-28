@@ -206,89 +206,86 @@ export const ProcessorParams = ({
         );
     };
 
-    switch (processorType) {
-        case 'chordMemory':
-            return (
-                <Row align="stretch" wrap gap={2} className="px-1 py-1">
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="px-2 py-1 text-nano rounded border border-border/30 cursor-pointer hover:text-foreground text-muted-foreground"
-                        onClick={() => handleCommand('learn')}
-                    >
-                        Learn
-                    </Button>
-                    {controls.map(renderControl)}
-                    <Button
-                        variant="bare"
-                        size="bare"
-                        type="button"
-                        className="px-2 py-1 text-nano rounded border border-[var(--color-state-danger)]/30 cursor-pointer text-muted-foreground hover:text-[var(--color-state-danger)]"
-                        onClick={() => handleCommand('clear')}
-                    >
-                        Clear All
-                    </Button>
-                </Row>
-            );
-
-        case 'groove':
-            return (
-                <Row align="stretch" wrap gap={2} className="px-1 py-1">
-                    <Stack as="label" align="center" gap={0.5} className="text-nano text-muted-foreground">
-                        <DawCompactSelect
-                            aria-label="Groove template"
-                            size="sm"
-                            tone="inset"
-                            className="text-[length:var(--text-nano)]"
-                            value={selectedGrooveTemplateId}
-                            onChange={(event) => {
-                                const result = onSetGrooveTemplate?.(pid, event.target.value);
-                                if (result) {
-                                    void result.catch(() => undefined);
-                                }
-                            }}
-                        >
-                            {grooveTemplates.map((template) => (
-                                <option key={template.id} value={template.id}>
-                                    {template.name}
-                                </option>
-                            ))}
-                        </DawCompactSelect>
-                        Template
-                    </Stack>
-                    <K
-                        id={pid}
-                        name="amount"
-                        label="Amount"
-                        value={grooveAmount}
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        defaultValue={PROCESSOR_PARAM_DEFAULTS.groove.amount!}
-                        onSetParam={onSetParam}
-                        // EXCLUSION (#2111): the groove amount is owned by the
-                        // groove assignment, so the knob settles through
-                        // `setYeastGrooveTemplate` (whose assignGrooveTemplate
-                        // action is the gesture's single undo entry) instead
-                        // of the param action, which refuses this parameter.
-                        onKnobChange={(value, isTransient) =>
-                            onSetGrooveTemplate?.(pid, selectedGrooveTemplateId, value, isTransient)
-                        }
-                    />
-                </Row>
-            );
-
-        default:
-            return (
-                <Row align="stretch" wrap gap={2} className="px-1 py-1">
-                    {controls.map(renderControl)}
-                    {processorType === 'markov' ? (
-                        <span className="text-[6px] text-muted-foreground/50 self-center">
-                            Hold notes to set states
-                        </span>
-                    ) : null}
-                </Row>
-            );
+    if (processorType === 'chordMemory') {
+        return (
+            <Row align="stretch" wrap gap={2} className="px-1 py-1">
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    className="px-2 py-1 text-nano rounded border border-border/30 cursor-pointer hover:text-foreground text-muted-foreground"
+                    onClick={() => handleCommand('learn')}
+                >
+                    Learn
+                </Button>
+                {controls.map(renderControl)}
+                <Button
+                    variant="bare"
+                    size="bare"
+                    type="button"
+                    className="px-2 py-1 text-nano rounded border border-[var(--color-state-danger)]/30 cursor-pointer text-muted-foreground hover:text-[var(--color-state-danger)]"
+                    onClick={() => handleCommand('clear')}
+                >
+                    Clear All
+                </Button>
+            </Row>
+        );
     }
+
+    if (processorType === 'groove') {
+        return (
+            <Row align="stretch" wrap gap={2} className="px-1 py-1">
+                <Stack as="label" align="center" gap={0.5} className="text-nano text-muted-foreground">
+                    <DawCompactSelect
+                        aria-label="Groove template"
+                        size="sm"
+                        tone="inset"
+                        className="text-[length:var(--text-nano)]"
+                        value={selectedGrooveTemplateId}
+                        onChange={(event) => {
+                            const result = onSetGrooveTemplate?.(pid, event.target.value);
+                            if (result) {
+                                void result.catch(() => undefined);
+                            }
+                        }}
+                    >
+                        {grooveTemplates.map((template) => (
+                            <option key={template.id} value={template.id}>
+                                {template.name}
+                            </option>
+                        ))}
+                    </DawCompactSelect>
+                    Template
+                </Stack>
+                <K
+                    id={pid}
+                    name="amount"
+                    label="Amount"
+                    value={grooveAmount}
+                    min={0}
+                    max={1}
+                    step={0.01}
+                    defaultValue={PROCESSOR_PARAM_DEFAULTS.groove.amount!}
+                    onSetParam={onSetParam}
+                    // EXCLUSION (#2111): the groove amount is owned by the
+                    // groove assignment, so the knob settles through
+                    // `setYeastGrooveTemplate` (whose assignGrooveTemplate
+                    // action is the gesture's single undo entry) instead
+                    // of the param action, which refuses this parameter.
+                    onKnobChange={(value, isTransient) =>
+                        onSetGrooveTemplate?.(pid, selectedGrooveTemplateId, value, isTransient)
+                    }
+                />
+            </Row>
+        );
+    }
+
+    return (
+        <Row align="stretch" wrap gap={2} className="px-1 py-1">
+            {controls.map(renderControl)}
+            {processorType === 'markov' ? (
+                <span className="text-[6px] text-muted-foreground/50 self-center">Hold notes to set states</span>
+            ) : null}
+        </Row>
+    );
 };

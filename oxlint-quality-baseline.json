@@ -15775,9 +15775,6 @@
         }
     },
     "src/modules/Yeast/presentations/components/ProcessorParams.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         },
@@ -15785,7 +15782,7 @@
             "count": 2
         },
         "typescript/no-non-null-assertion": {
-            "count": 85
+            "count": 1
         }
     },
     "src/modules/Yeast/presentations/components/StepPatternEditor.tsx": {

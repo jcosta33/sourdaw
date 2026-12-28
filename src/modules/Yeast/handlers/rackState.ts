@@ -7,6 +7,7 @@ import {
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
+import { isProcessorScalarWriteEffective } from '../models/ProcessorScalarControls';
 import { namingYeastDevice } from '../models/YeastDeviceAddress';
 import {
     getActiveYeastDeviceId,
@@ -352,5 +353,19 @@ export function isSameSnapshot(left: unknown, right: unknown): boolean {
 
 /** Empty processor params are the same durable rack state as an omitted map. */
 export function isSameProcessorSnapshot(left: YeastProcessorSnapshot, right: YeastProcessorSnapshot): boolean {
-    return jsonValuesEqual({ ...left, params: left.params ?? {} }, { ...right, params: right.params ?? {} });
+    const leftParams = left.params ?? {};
+    const rightParams = right.params ?? {};
+    if (!jsonValuesEqual({ ...left, params: leftParams }, { ...right, params: rightParams })) {
+        return false;
+    }
+    if (left.type !== 'humanizer') {
+        return true;
+    }
+    return Object.keys(leftParams)
+        .filter((key) => key !== 'preset')
+        .every(
+            (key) =>
+                isProcessorScalarWriteEffective(left.type, key, leftParams) ===
+                isProcessorScalarWriteEffective(right.type, key, rightParams)
+        );
 }

@@ -207,8 +207,8 @@ function readMatchingYeastPair(
     if (!matchesYeastOperation(action, approvedAction, command)) {
         return null;
     }
-    const payload = 'payload' in action ? action.payload : undefined;
-    const approvedPayload = 'payload' in approvedAction ? approvedAction.payload : undefined;
+    const payload: unknown = 'payload' in action ? action.payload : undefined;
+    const approvedPayload: unknown = 'payload' in approvedAction ? approvedAction.payload : undefined;
     const argumentsValue = command.arguments;
     if (!isRecord(payload) || !isRecord(approvedPayload) || !isRecord(argumentsValue)) {
         return null;

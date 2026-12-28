@@ -26,15 +26,12 @@ export function rememberStructuralInverse(
 }
 
 function isUnrelatedToGroove(action: AppAction): boolean {
-    switch (action.type) {
-        case 'assignGrooveTemplate':
-        case 'restoreGrooveAssignment':
-        case 'deleteGrooveTemplate':
-        case 'restoreDeletedGrooveTemplate':
-            return false;
-        default:
-            return true;
-    }
+    return (
+        action.type !== 'assignGrooveTemplate' &&
+        action.type !== 'restoreGrooveAssignment' &&
+        action.type !== 'deleteGrooveTemplate' &&
+        action.type !== 'restoreDeletedGrooveTemplate'
+    );
 }
 
 function isSafeNeighbour(other: AppAction, index: number, proof: Proof, deviceId: string): boolean {
@@ -44,23 +41,24 @@ function isSafeNeighbour(other: AppAction, index: number, proof: Proof, deviceId
     if (RACK_WIDE_ACTION_TYPES.has(other.type)) {
         return false;
     }
-    switch (other.type) {
-        case 'addYeastProcessor':
-        case 'removeYeastProcessor':
-        case 'reorderYeastProcessor':
-            return other.payload.deviceId !== undefined && other.payload.deviceId !== deviceId;
-        case 'setYeastProcessorParam':
-        case 'setYeastProcessorBypass':
-        case 'setYeastArpPattern':
-            if (other.payload.deviceId === undefined) {
-                return false;
-            }
-            return (
-                other.payload.deviceId !== deviceId || other.payload.processorId !== proof.forward.payload.processorId
-            );
-        default:
-            return isUnrelatedToGroove(other);
+    if (
+        other.type === 'addYeastProcessor' ||
+        other.type === 'removeYeastProcessor' ||
+        other.type === 'reorderYeastProcessor'
+    ) {
+        return other.payload.deviceId !== undefined && other.payload.deviceId !== deviceId;
     }
+    if (
+        other.type === 'setYeastProcessorParam' ||
+        other.type === 'setYeastProcessorBypass' ||
+        other.type === 'setYeastArpPattern'
+    ) {
+        if (other.payload.deviceId === undefined) {
+            return false;
+        }
+        return other.payload.deviceId !== deviceId || other.payload.processorId !== proof.forward.payload.processorId;
+    }
+    return isUnrelatedToGroove(other);
 }
 
 function hasSafeNeighbours(proof: Proof, deviceId: string): boolean {

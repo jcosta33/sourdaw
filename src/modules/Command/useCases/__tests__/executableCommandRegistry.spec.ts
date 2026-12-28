@@ -2925,6 +2925,28 @@ describe('visible Yeast MIDI-effect tools', () => {
         ]);
     });
 
+    it('exposes the exact Yeast arguments and execution policies', () => {
+        const expected = [
+            ['setYeastProcessorParam', ['deviceId', 'processorId', 'paramId', 'value'], 'bounded-reversible', false],
+            ['setYeastArpPattern', ['deviceId', 'processorId', 'steps'], 'bounded-reversible', false],
+            ['setYeastProcessorBypass', ['deviceId', 'processorId', 'bypassed'], 'bounded-reversible', false],
+            ['addYeastProcessor', ['deviceId', 'type', 'name'], 'broad-reversible', true],
+            ['removeYeastProcessor', ['deviceId', 'processorId'], 'destructive-reversible', true],
+            ['reorderYeastProcessor', ['deviceId', 'processorId', 'toIndex'], 'bounded-reversible', false],
+        ] as const;
+        const registrations = getExecutableCommandRegistrations();
+        for (const [name, required, risk, confirmation] of expected) {
+            const schema = registrations.find((registration) => registration.actionType === name)?.providerSchema;
+            expect(schema?.required).toEqual(required);
+            expect(Object.keys(schema?.properties ?? {})).toEqual(required);
+            expect(getAppActionExecutionPolicy(name)).toMatchObject({
+                classification: 'explicit',
+                risk,
+                requiresConfirmation: confirmation,
+            });
+        }
+    });
+
     it('requires the explicit device target on all six provider descriptors while preserving legacy runtime arguments', () => {
         const registrations = getExecutableCommandRegistrations().filter((registration) =>
             YEAST_TOOLS.includes(registration.actionType)
@@ -2975,14 +2997,14 @@ describe('visible Yeast MIDI-effect tools', () => {
         );
     });
 
-    it('are absent from the provider tool schemas', () => {
+    it('are present in the provider tool schemas', () => {
         const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
 
         expect(names).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
         expect(names.filter((name) => YEAST_TOOLS.includes(name))).toEqual(YEAST_TOOLS);
     });
 
-    it('are absent from the WebLLM selection for a request that names their phrasing', () => {
+    it('are present in the WebLLM selection for a request that names their phrasing', () => {
         const names = selectExecutableAppActionToolSchemasForPrompt({
             toolSchemas: getExecutableAppActionToolSchemas(),
             prompt: 'Bypass yeast processor and add arpeggiator, then set arp pattern and set track gain',
@@ -2994,7 +3016,7 @@ describe('visible Yeast MIDI-effect tools', () => {
         );
     });
 
-    it('are absent from the grounding vocabulary', () => {
+    it('are present in the grounding vocabulary', () => {
         const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
 
         expect(actionTypes).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
