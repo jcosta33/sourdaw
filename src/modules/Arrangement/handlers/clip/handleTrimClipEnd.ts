@@ -17,14 +17,21 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
         admitsBatchClipEdit(alpha, alpha.payload.expectedEndBeat !== undefined, context) &&
         (alpha.payload.expectedEndBeat === undefined ||
             readPlannedClip(alpha.payload.clipId, context)?.endBeat === alpha.payload.expectedEndBeat),
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         if (
             alpha.payload.expectedEndBeat !== undefined &&
             readPlannedClip(alpha.payload.clipId)?.endBeat !== alpha.payload.expectedEndBeat
         ) {
             return { status: 'conflict' };
         }
-        const loopWrite = readEndTrimLoopWrite(alpha.payload);
+        // Legacy entries recorded before redo carried neither the guarded end
+        // nor the loop change. Their recorded replay must not be mistaken for
+        // a fresh trim, which stores the length the clip played (#8996).
+        const replaysLegacyTrim =
+            (context?.replaysRecordedHistory === true || context?.recordedRedo !== undefined) &&
+            alpha.payload.expectedEndBeat === undefined &&
+            alpha.payload.loopChange === undefined;
+        const loopWrite = replaysLegacyTrim ? 'unchanged' : readEndTrimLoopWrite(alpha.payload);
         if (loopWrite !== 'played' && loopWrite !== 'unchanged') {
             const clip = readPlannedClip(alpha.payload.clipId);
             if (!clip || planEndTrim(clip, alpha.payload.newEndBeat, loopWrite) === null) {

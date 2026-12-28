@@ -18,7 +18,7 @@ type TrimClipEndAction = Extract<AppAction, { type: 'trimClipEnd' }>;
 type TrimClipEndTransition = {
     action: TrimClipEndPayload;
     inverse: TrimClipEndPayload;
-    redo: TrimClipEndPayload;
+    redo?: TrimClipEndPayload;
 };
 
 function isNonEmptyString(value: unknown): value is string {
@@ -134,29 +134,37 @@ function isTrimClipEndAction(action: AppAction | null | undefined): action is Tr
 
 function readTrimClipEndTransition(entry: HandlerSessionActionEntry): TrimClipEndTransition | null {
     const { action, inverseAction, redoAction } = entry;
-    if (!isTrimClipEndAction(action) || !isTrimClipEndAction(inverseAction) || !isTrimClipEndAction(redoAction)) {
+    if (!isTrimClipEndAction(action) || !isTrimClipEndAction(inverseAction)) {
+        return null;
+    }
+    if (redoAction !== undefined && !isTrimClipEndAction(redoAction)) {
         return null;
     }
     const actionPayload = action.payload;
     const inversePayload = inverseAction.payload;
+    if (!isTrimClipEndPayload(actionPayload, false) || !isTrimClipEndPayload(inversePayload, true)) {
+        return null;
+    }
+    if (redoAction === undefined) {
+        return { action: actionPayload, inverse: inversePayload };
+    }
     const redoPayload = redoAction.payload;
-    if (
-        !isTrimClipEndPayload(actionPayload, false) ||
-        !isTrimClipEndPayload(inversePayload, true) ||
-        !isTrimClipEndPayload(redoPayload, true)
-    ) {
+    if (!isTrimClipEndPayload(redoPayload, true)) {
         return null;
     }
     return { action: actionPayload, inverse: inversePayload, redo: redoPayload };
 }
 
-function readLoopChangeState(inverse: TrimClipEndPayload, redo: TrimClipEndPayload): 'none' | 'valid' | 'invalid' {
+function readLoopChangeState(
+    inverse: TrimClipEndPayload,
+    redo: TrimClipEndPayload | undefined
+): 'none' | 'valid' | 'invalid' {
     const inverseChange = inverse.loopChange;
-    const redoChange = redo.loopChange;
+    const redoChange = redo?.loopChange;
     if (inverseChange === undefined && redoChange === undefined) {
         return 'none';
     }
-    if (inverseChange === undefined || redoChange === undefined) {
+    if (redo === undefined || inverseChange === undefined || redoChange === undefined) {
         return 'invalid';
     }
     return valuesEqual(inverseChange.from, redoChange.to) && valuesEqual(inverseChange.to, redoChange.from)
@@ -165,7 +173,7 @@ function readLoopChangeState(inverse: TrimClipEndPayload, redo: TrimClipEndPaylo
 }
 
 function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTransition): boolean {
-    if (inverse.clipId !== action.clipId || redo.clipId !== action.clipId) {
+    if (inverse.clipId !== action.clipId || (redo !== undefined && redo.clipId !== action.clipId)) {
         return false;
     }
     const loopChangeState = readLoopChangeState(inverse, redo);
@@ -174,6 +182,9 @@ function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTran
     }
     if (loopChangeState === 'none') {
         return true;
+    }
+    if (redo === undefined) {
+        return false;
     }
     return (
         redo.newEndBeat === action.newEndBeat &&
@@ -185,8 +196,9 @@ function isTrimClipEndTransitionValid({ action, inverse, redo }: TrimClipEndTran
 /**
  * A fresh trim records no loop fields: its inverse and redo capture the loop
  * change together, mirrored. Entries from before that capture carry none and
- * remain valid. The live trim law still checks the played length, which the
- * entry alone cannot prove.
+ * remain valid, including legacy inverse-only entries whose redo is absent;
+ * those may carry no loop-field change. The live trim law still checks the
+ * played length, which the entry alone cannot prove.
  */
 export function isTrimClipEndSessionEntry(entry: HandlerSessionActionEntry): boolean {
     const transition = readTrimClipEndTransition(entry);

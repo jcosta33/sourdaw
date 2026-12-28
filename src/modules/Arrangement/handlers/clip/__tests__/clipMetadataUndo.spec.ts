@@ -77,6 +77,12 @@ function seedClip(includeLoopEnabled = true): void {
     trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
 }
 
+function seedLoopedClipEndingAt(endBeat: number): void {
+    const loopedClip = { ...clip, loopEnabled: true, endBeat };
+    const track = { ...createTrack({ id: 'track-1', name: 'Audio', kind: 'audio' }), clips: [loopedClip] };
+    trackStore.set({ tracks: [track], selectedTrackId: track.id, ghostClips: [] });
+}
+
 describe('clip metadata handler replay', () => {
     beforeEach(seedClip);
 
@@ -433,6 +439,57 @@ describe('clip metadata handler replay', () => {
         expect(handleTrimClipEnd.execute(tamperedRedo)).toEqual({ status: 'conflict' });
         expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ endBeat: 8, loopEnabled: true });
         expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopLength')).toBe(false);
+    });
+
+    it('accepts inverse-only legacy trims but rejects a loop change without its redo', () => {
+        seedLoopedClipEndingAt(12);
+        const action = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 12 } } as const;
+        const inverseAction = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 8 } } as const;
+
+        expect(handleTrimClipEnd.validateSessionEntry?.({ action, inverseAction })).toBe(true);
+        expect(
+            handleTrimClipEnd.validateSessionEntry?.({
+                action,
+                inverseAction: {
+                    type: 'trimClipEnd',
+                    payload: {
+                        clipId: clip.id,
+                        newEndBeat: 8,
+                        loopChange: {
+                            from: { loopLength: 8, loopOriginBeat: 0 },
+                            to: { loopLength: null, loopOriginBeat: null },
+                        },
+                    },
+                },
+            })
+        ).toBe(false);
+    });
+
+    it('replays inverse-only legacy trims without writing loop fields', () => {
+        seedLoopedClipEndingAt(12);
+        const action = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 12 } } as const;
+        const inverseAction = { type: 'trimClipEnd', payload: { clipId: clip.id, newEndBeat: 8 } } as const;
+        expect(
+            handleTrimClipEnd.execute(inverseAction, {
+                actions: [inverseAction],
+                actionIndex: 0,
+                replaysRecordedHistory: true,
+            })
+        ).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ endBeat: 8, loopEnabled: true });
+        expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopOriginBeat')).toBe(false);
+
+        expect(
+            handleTrimClipEnd.execute(action, {
+                actions: [action],
+                actionIndex: 0,
+                recordedRedo: { inverseAction, isCurrent: () => true },
+            })
+        ).toEqual({ status: 'written' });
+        expect(trackStore.value?.tracks[0]?.clips[0]).toMatchObject({ endBeat: 12, loopEnabled: true });
+        expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopLength')).toBe(false);
+        expect(Object.hasOwn(trackStore.value?.tracks[0]?.clips[0] ?? {}, 'loopOriginBeat')).toBe(false);
     });
 
     it('restores an absent loopEnabled property exactly across undo and redo', () => {
