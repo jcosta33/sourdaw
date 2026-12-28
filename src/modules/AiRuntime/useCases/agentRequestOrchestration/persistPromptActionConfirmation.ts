@@ -74,6 +74,7 @@ type PersistPromptActionConfirmationInput = {
         expectedOriginal: NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
         reason: string;
         stillAuthorized: () => boolean;
+        commitRun: () => void;
         onStored: (confirmationId: string) => void;
     };
 };
@@ -276,6 +277,7 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
                 ...proposal,
                 expectedOriginal: input.preparedStemReplacement.expectedOriginal,
                 reason: input.preparedStemReplacement.reason,
+                commitRun: input.preparedStemReplacement.commitRun,
             });
         } else {
             confirmation = proposePendingActionConfirmation(proposal);

@@ -41,6 +41,8 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 import type { AppAction } from '#/utils/handlerContract';
 
+import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
+import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { agentRunStore } from '../../stores/agentRunStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
@@ -856,7 +858,7 @@ describe('stem import and starting mix workflow', () => {
             content: 'Import two sets',
         });
         if (!id) throw new Error('Expected the two-import proposal');
-        return { id, actions, commandIds: parsed.envelope.commands.map((command) => command.commandId) };
+        return { id, runId, actions, commandIds: parsed.envelope.commands.map((command) => command.commandId) };
     }
 
     it('partitions two real command groups and confirms the retained original promotion', async () => {
@@ -1000,6 +1002,144 @@ describe('stem import and starting mix workflow', () => {
         expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
         expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
         expect(mocks.prepareDurableCleanupRecovery).not.toHaveBeenCalled();
+    });
+
+    it.each(['prepare', 'complete'] as const)(
+        'retries retained cancellation after %s failure without rereleasing its buffer',
+        async (failure) => {
+            const { id, commandIds } = await proposeTwoIndependentImports();
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+            await vi.waitFor(() =>
+                expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
+            );
+            if (failure === 'prepare') {
+                mocks.transitionDurablePromotionRecoveryToCleanup.mockResolvedValueOnce({
+                    status: 'failed',
+                    reason: 'fixture transition failure',
+                });
+            } else {
+                mocks.completeDurableCleanupRecovery.mockResolvedValueOnce({
+                    status: 'failed',
+                    reason: 'fixture completion failure',
+                });
+            }
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).rejects.toThrow();
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+                status: 'cancelled',
+            });
+            expect(mocks.releasePreviewAudioBuffer.mock.calls.filter(([id]) => id === 'buffer-kept')).toHaveLength(1);
+        }
+    );
+
+    it('keeps an unrelated live lease when replacing at the confirmation count limit', async () => {
+        const unrelatedRelease = vi.fn();
+        proposePendingActionConfirmation({
+            id: 'unrelated-capacity-card',
+            prompt: 'unrelated',
+            assistantMessageId: 'unrelated',
+            actions: [],
+            actionLabels: [],
+            projectRevision: captureProjectRevision(),
+            resourceLease: { bytes: 1, release: unrelatedRelease },
+        });
+        const { id, commandIds } = await proposeTwoIndependentImports();
+        while (
+            (pendingActionConfirmationStore.value?.confirmations.length ?? 0) <
+            PENDING_ACTION_CONFIRMATION_RETENTION_POLICY.maxCount
+        ) {
+            const n = pendingActionConfirmationStore.value?.confirmations.length ?? 0;
+            proposePendingActionConfirmation({
+                id: `filler-${String(n)}`,
+                prompt: 'filler',
+                assistantMessageId: `filler-${String(n)}`,
+                actions: [],
+                actionLabels: [],
+                projectRevision: captureProjectRevision(),
+            });
+        }
+        const result = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        expect(getPendingActionConfirmation('unrelated-capacity-card')?.status).toBe('proposed');
+        expect(unrelatedRelease).not.toHaveBeenCalled();
+    });
+
+    it('keeps the source actionable when durable replacement batch persistence is refused', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const durableBefore = readPersistedAgentRunText();
+        const originalRows = structuredClone(agentRunLifecycle.get(runId)?.batches);
+        const originalSetItem = Storage.prototype.setItem;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+            if (
+                key === `sourdaw-agent-runs:run:${runId}` &&
+                value.includes('partial-stem-fixture-batch') &&
+                value.includes('cancelled') &&
+                value.includes('waiting-for-approval')
+            ) {
+                throw new Error('fixture replacement run persistence failure');
+            }
+            return originalSetItem.call(this, key, value);
+        });
+        try {
+            await expect(
+                reproposePendingChatActions({ confirmationId: id, selectedIntentGroupIds: [commandIds[0]!] })
+            ).resolves.toEqual({
+                status: 'rejected',
+                reason: 'The re-preview could not be saved locally. The original proposal is still available.',
+            });
+            expect(chatStore.value?.messages.at(-1)?.content).toContain('The re-preview could not be saved locally');
+            expect(storage).toHaveBeenCalled();
+            expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+            expect(readPersistedAgentRunText()).toBe(durableBefore);
+            expect(agentRunLifecycle.get(runId)?.batches).toEqual(originalRows);
+            expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+        } finally {
+            storage.mockRestore();
+        }
+        const retried = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (retried.status !== 'reproposed') throw new Error(JSON.stringify(retried));
+        expect(getPendingActionConfirmation(id)).toMatchObject({
+            status: 'invalidated',
+            supersededBy: retried.confirmationId,
+        });
+        const replacement = getPendingActionConfirmation(retried.confirmationId);
+        const replacementBatch = replacement?.approvalSnapshot.commandBatch;
+        if (!replacementBatch) throw new Error('Expected replacement batch');
+        const parsedReplacement = parseVersionedCommandBatchEnvelope(
+            replacementBatch.serialized,
+            replacementBatch.authority
+        );
+        if (parsedReplacement.status !== 'valid') throw new Error(parsedReplacement.reason);
+        expect(agentRunLifecycle.get(runId)?.batches).toEqual(
+            expect.arrayContaining([
+                expect.objectContaining({ batchId: 'partial-stem-fixture-batch', status: 'cancelled' }),
+                expect.objectContaining({
+                    batchId: parsedReplacement.envelope.batchId,
+                    status: 'waiting-for-approval',
+                }),
+            ])
+        );
+        expect(readPersistedAgentRunText()).toContain(parsedReplacement.envelope.batchId);
+        await expect(confirmPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(cancelPendingChatActions({ confirmationId: id })).resolves.toEqual({
+            status: 'not_pending',
+            currentStatus: 'invalidated',
+        });
+        await expect(cancelPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
+            status: 'cancelled',
+        });
     });
 
     it('imports, aligns, classifies, groups, applies explicit role coefficients, receipts, and replays the selected stems', async () => {

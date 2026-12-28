@@ -624,7 +624,7 @@ describe('prompt stem import recovery', () => {
         expect(sentinelRelease).not.toHaveBeenCalled();
     });
 
-    it('keeps the replacement reachable when run bookkeeping fails after handover', async () => {
+    it('keeps the replacement reachable when ancillary phase bookkeeping fails after handover', async () => {
         const { submission } = await submitPreparedStemImport();
         mutateCrdtDoc<Record<string, unknown>>({
             id: 'owned',
@@ -632,7 +632,7 @@ describe('prompt stem import recovery', () => {
                 doc.unrelatedFixtureChange = true;
             },
         });
-        const recordBatch = vi.spyOn(agentRunLifecycle, 'recordBatch').mockImplementationOnce(() => {
+        const recordBatch = vi.spyOn(agentRunLifecycle, 'transitionPhase').mockImplementationOnce(() => {
             throw new Error('fixture persistence failure');
         });
         try {

@@ -1,4 +1,4 @@
-import { createStore } from '#/infra/store/createStore';
+import { batchStoreUpdates, createStore } from '#/infra/store/createStore';
 
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 import { hasExactAgentCommandBatchAuthority } from '../../validators/hasExactAgentCommandBatchAuthority';
@@ -195,6 +195,7 @@ export function proposePendingActionConfirmation(
 type ReplacePreparedStemConfirmationInput = ProposePendingActionConfirmationInput & {
     expectedOriginal: PendingAppActionConfirmation;
     reason: string;
+    commitRun: () => void;
 };
 
 function preparedStemBytes(actions: ExecutableRuntimeAction[]): number | null {
@@ -277,7 +278,8 @@ export function replacePreparedStemConfirmation(
         ...state.confirmations.map((candidate) => (candidate.id === original.id ? retired : candidate)),
         replacement,
     ];
-    const confirmations = combined.slice(-MAX_CONFIRMATIONS);
+    const confirmations =
+        combined.length > MAX_CONFIRMATIONS ? combined.filter((candidate) => candidate.id !== original.id) : combined;
     const retainedIds = new Set(confirmations.map((candidate) => candidate.id));
     const originalStemCount = original.actions.flatMap((action) =>
         action.type === 'importStemSet' ? action.payload.stems : []
@@ -296,12 +298,20 @@ export function replacePreparedStemConfirmation(
     if (!transfer) {
         return null;
     }
-    try {
-        pendingActionConfirmationStore.set({ confirmations });
-    } catch (error) {
-        transfer.rollback();
-        throw error;
-    }
+    batchStoreUpdates(() => {
+        let published = false;
+        try {
+            pendingActionConfirmationStore.set({ confirmations });
+            published = true;
+            input.commitRun();
+        } catch (error) {
+            if (published) {
+                pendingActionConfirmationStore.set(state);
+            }
+            transfer.rollback();
+            throw error;
+        }
+    });
     transfer.commit();
     for (const evicted of combined) {
         if (!retainedIds.has(evicted.id)) {

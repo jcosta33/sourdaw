@@ -102,11 +102,12 @@ async function prepareDiscardPreparedStemImportResources(
 async function discardPreparedStemImportResourcesBestEffort(
     stems: readonly PreparedStemResource[],
     promotionRecoveryId?: string,
-    primaryError?: unknown
+    primaryError?: unknown,
+    releasedBuffers?: Set<string>
 ): Promise<void> {
     let cleanup: Awaited<ReturnType<typeof prepareDiscardPreparedStemImportResources>>;
     try {
-        cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId);
+        cleanup = await prepareDiscardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers);
     } catch (cleanupError) {
         if (primaryError !== undefined) {
             throw new AggregateError([primaryError, cleanupError], getPrimaryFailureMessage(primaryError), {
@@ -128,13 +129,17 @@ async function discardPreparedStemImportResourcesBestEffort(
     }
 }
 
-function createRetryableDiscard(stems: readonly PreparedStemResource[]): () => Promise<void> {
+function createRetryableCleanup(stems: readonly PreparedStemResource[], promotionRecoveryId?: string) {
     const releasedBuffers = new Set<string>();
-    return () => discardPreparedStemImportResources(stems, undefined, releasedBuffers);
+    return {
+        discard: () => discardPreparedStemImportResources(stems, promotionRecoveryId, releasedBuffers),
+        discardBestEffort: () =>
+            discardPreparedStemImportResourcesBestEffort(stems, promotionRecoveryId, undefined, releasedBuffers),
+    };
 }
 
 export const preparedStemImportCleanup = {
-    createRetryableDiscard,
+    createRetryableCleanup,
     discard: discardPreparedStemImportResources,
     discardBestEffort: discardPreparedStemImportResourcesBestEffort,
 } as const;

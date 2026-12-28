@@ -1,3 +1,4 @@
+import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
 import {
@@ -10,6 +11,7 @@ import {
 import { type AgentRunPhase } from '../models/AgentRun';
 import { type ChatActionConfirmationStatus } from '../models/Chat';
 import { type SemanticCommandListMatchSelectorRecord } from '../models/SemanticCommandList';
+import { AgentRunAtomicPersistenceError } from '../stores/agentRunStore';
 import { appendChatMessage, removeChatMessage, updateChatMessage } from '../stores/chatStore';
 import {
     type PendingAppActionConfirmation,
@@ -456,81 +458,97 @@ function persistReproposalConfirmation(
         timestamp: Date.now(),
         isCommandAction: true,
     });
-    const persistedId = persistPromptActionConfirmation({
-        runId: confirmation.runId,
-        prompt: confirmation.prompt,
-        assistantMessageId,
-        actions,
-        actionLabels,
-        commandEnvelopes: refreshed.commandEnvelopes,
-        commandBatch: refreshed.commandBatch,
-        agentApproval: approval,
-        metricGoalState: approval.metricGoalState ?? undefined,
-        affectedIds: [...carriedSelection.affectedIds],
-        protectedUnchanged: confirmation.protectedUnchanged,
-        // Rebinding here (`rebindToCurrentProject`) reuses the original resolved target ids embedded
-        // in the working batch's commands rather than re-resolving any `match` selector, so this
-        // re-preview is itself a point where a selector could go stale unnoticed; `revalidateApprovedMatchSelectors`
-        // above already replayed the filtered set (subset-covered only) against the live project and
-        // rejected before persisting anything if any selector no longer resolves the same targets. What
-        // survives that check is carried forward so a later `resolveConfirmationAdmission`
-        // changed-revision re-resolution keeps guarding a reproposed confirmation the same way it
-        // guards a first-proposed one.
-        matchSelectorPredicates: carriedSelection.matchSelectorPredicates,
-        // A subset no longer says which recipe built what it keeps, so it claims none: provenance is
-        // carried only for the whole proposal, never guessed for a part of it.
-        adoptedRecipes: selectsSubset ? undefined : confirmation.approvalSnapshot.adoptedRecipes,
-        // Persistence binds it to this batch's digest and revision, as it binds a first proposal's.
-        measuredPreview: card.measuredPreview,
-        previewReceipts,
-        vibeValueChoice: selectsSubset ? undefined : confirmation.approvalSnapshot.vibeValueChoice,
-        // A brief card is one action, so only the whole proposal keeps the lines.
-        plannedRunLines: readRePreviewedPlannedLines(confirmation, selectsSubset),
-        // The offered readings stay bound to the original revision's goals, so a re-preview offers none to choose;
-        // the lines above list them without promising a choice.
-        briefReadings: undefined,
-        keptDirectionActionIndexes: prepared.keptDirectionActionIndexes,
-        workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
-        // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
-        batchPosition: confirmation.approvalSnapshot.batchPosition,
-        protectionFacts: confirmation.approvalSnapshot.protectionFacts,
-        executionMode: confirmation.executionMode,
-        group: {
-            groupId: confirmation.groupId ?? parsedRefreshed.envelope.batchId,
-            groupLabel: confirmation.groupLabel ?? confirmation.prompt,
-        },
-        projectRevision: refreshed.currentRevision,
-        parsedCommandBatch: parsedRefreshed,
-        content: card.content,
-        supersedes: confirmation.id,
-        preparedStemReplacement: holdsPreparedStemResources(confirmation.actions)
-            ? {
-                  expectedOriginal: confirmation,
-                  reason: SUPERSEDED_REASON,
-                  stillAuthorized: () => {
-                      const run = agentRunLifecycle.get(confirmation.runId);
-                      return (
-                          run?.phase === 'waiting-for-approval' &&
-                          run.cancellation.requestedAt === null &&
-                          refreshed.commandBatch.authority.projectId === captureProjectIdentity() &&
-                          approvedProjectRevision.matchesLive(refreshed.currentRevision)
-                      );
-                  },
-                  onStored: () => {
-                      updateChatMessage(confirmation.assistantMessageId, {
-                          pendingActionConfirmationStatus: 'invalidated',
-                          error: SUPERSEDED_REASON,
-                          content: SUPERSEDED_MESSAGE,
-                      });
-                      recordReplacementBatch(
-                          confirmation.runId,
-                          prepared.parsedOriginal.envelope.batchId,
-                          parsedRefreshed.envelope
-                      );
-                  },
-              }
-            : undefined,
-    });
+    let persistedId: string | null;
+    try {
+        persistedId = persistPromptActionConfirmation({
+            runId: confirmation.runId,
+            prompt: confirmation.prompt,
+            assistantMessageId,
+            actions,
+            actionLabels,
+            commandEnvelopes: refreshed.commandEnvelopes,
+            commandBatch: refreshed.commandBatch,
+            agentApproval: approval,
+            metricGoalState: approval.metricGoalState ?? undefined,
+            affectedIds: [...carriedSelection.affectedIds],
+            protectedUnchanged: confirmation.protectedUnchanged,
+            // Rebinding here (`rebindToCurrentProject`) reuses the original resolved target ids embedded
+            // in the working batch's commands rather than re-resolving any `match` selector, so this
+            // re-preview is itself a point where a selector could go stale unnoticed; `revalidateApprovedMatchSelectors`
+            // above already replayed the filtered set (subset-covered only) against the live project and
+            // rejected before persisting anything if any selector no longer resolves the same targets. What
+            // survives that check is carried forward so a later `resolveConfirmationAdmission`
+            // changed-revision re-resolution keeps guarding a reproposed confirmation the same way it
+            // guards a first-proposed one.
+            matchSelectorPredicates: carriedSelection.matchSelectorPredicates,
+            // A subset no longer says which recipe built what it keeps, so it claims none: provenance is
+            // carried only for the whole proposal, never guessed for a part of it.
+            adoptedRecipes: selectsSubset ? undefined : confirmation.approvalSnapshot.adoptedRecipes,
+            // Persistence binds it to this batch's digest and revision, as it binds a first proposal's.
+            measuredPreview: card.measuredPreview,
+            previewReceipts,
+            vibeValueChoice: selectsSubset ? undefined : confirmation.approvalSnapshot.vibeValueChoice,
+            // A brief card is one action, so only the whole proposal keeps the lines.
+            plannedRunLines: readRePreviewedPlannedLines(confirmation, selectsSubset),
+            // The offered readings stay bound to the original revision's goals, so a re-preview offers none to choose;
+            // the lines above list them without promising a choice.
+            briefReadings: undefined,
+            keptDirectionActionIndexes: prepared.keptDirectionActionIndexes,
+            workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
+            // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
+            batchPosition: confirmation.approvalSnapshot.batchPosition,
+            protectionFacts: confirmation.approvalSnapshot.protectionFacts,
+            executionMode: confirmation.executionMode,
+            group: {
+                groupId: confirmation.groupId ?? parsedRefreshed.envelope.batchId,
+                groupLabel: confirmation.groupLabel ?? confirmation.prompt,
+            },
+            projectRevision: refreshed.currentRevision,
+            parsedCommandBatch: parsedRefreshed,
+            content: card.content,
+            supersedes: confirmation.id,
+            preparedStemReplacement: holdsPreparedStemResources(confirmation.actions)
+                ? {
+                      expectedOriginal: confirmation,
+                      reason: SUPERSEDED_REASON,
+                      stillAuthorized: () => {
+                          const run = agentRunLifecycle.get(confirmation.runId);
+                          return (
+                              run?.phase === 'waiting-for-approval' &&
+                              run.cancellation.requestedAt === null &&
+                              refreshed.commandBatch.authority.projectId === captureProjectIdentity() &&
+                              approvedProjectRevision.matchesLive(refreshed.currentRevision)
+                          );
+                      },
+                      commitRun: () => {
+                          agentRunLifecycle.replaceBatchAtomically({
+                              runId: confirmation.runId,
+                              replacedBatchId: prepared.parsedOriginal.envelope.batchId,
+                              expectedCommandIds: prepared.parsedOriginal.envelope.commands.map(
+                                  (command) => command.commandId
+                              ),
+                              batch: {
+                                  batchId: parsedRefreshed.envelope.batchId,
+                                  commandIds: parsedRefreshed.envelope.commands.map((command) => command.commandId),
+                                  status: 'waiting-for-approval',
+                                  receiptIdentity: null,
+                              },
+                          });
+                      },
+                      onStored: () => {
+                          updateChatMessage(confirmation.assistantMessageId, {
+                              pendingActionConfirmationStatus: 'invalidated',
+                              error: SUPERSEDED_REASON,
+                              content: SUPERSEDED_MESSAGE,
+                          });
+                      },
+                  }
+                : undefined,
+        });
+    } catch (error) {
+        removeChatMessage(assistantMessageId);
+        throw error;
+    }
     if (persistedId === null) {
         // The refusal is reported as one line; the replacement card never existed.
         removeChatMessage(assistantMessageId);
@@ -703,7 +721,19 @@ async function reproposeWithoutReporting(
 export async function reproposePendingChatActions(
     input: ReproposePendingChatActionsInput
 ): Promise<ReproposePendingChatActionsResult> {
-    const result = await reproposeWithoutReporting(input);
+    let result: ReproposePendingChatActionsResult;
+    try {
+        result = await reproposeWithoutReporting(input);
+    } catch (error) {
+        if (!(error instanceof AgentRunAtomicPersistenceError)) {
+            throw error;
+        }
+        logger.error(new Error('Prepared stem re-preview could not save its approval batch', { cause: error }));
+        result = {
+            status: 'rejected',
+            reason: 'The re-preview could not be saved locally. The original proposal is still available.',
+        };
+    }
     reportRePreviewRefusal(result);
     return result;
 }

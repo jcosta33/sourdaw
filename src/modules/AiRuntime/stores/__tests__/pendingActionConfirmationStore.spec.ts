@@ -79,6 +79,7 @@ describe('pendingActionConfirmationStore', () => {
                 supersedes: 'missing',
                 expectedOriginal: missing,
                 reason: 'replaced',
+                commitRun: () => undefined,
             })
         ).toBeNull();
         let finishRelease: (() => void) | undefined;
@@ -102,6 +103,7 @@ describe('pendingActionConfirmationStore', () => {
                 supersedes: 'settling',
                 expectedOriginal: settling,
                 reason: 'replaced',
+                commitRun: () => undefined,
             })
         ).toBeNull();
         expect(getPendingActionConfirmation('settling')).toMatchObject({ status: 'proposed', supersededBy: null });
@@ -173,9 +175,30 @@ describe('pendingActionConfirmationStore', () => {
                 supersedes: original.id,
                 expectedOriginal: original,
                 reason: 'replaced',
+                commitRun: () => undefined,
             })
         ).toThrow('fixture publication failed');
         write.mockRestore();
+        const observed: Array<string | undefined> = [];
+        const unsubscribe = pendingActionConfirmationStore.subscribe((state) => {
+            observed.push(state?.confirmations.find((candidate) => candidate.id === original.id)?.status);
+        });
+        expect(() =>
+            replacePreparedStemConfirmation({
+                ...base,
+                actions: [],
+                actionLabels: [],
+                id: 'rollback-replacement',
+                supersedes: original.id,
+                expectedOriginal: original,
+                reason: 'replaced',
+                commitRun: () => {
+                    throw new Error('fixture run write failed');
+                },
+            })
+        ).toThrow('fixture run write failed');
+        unsubscribe();
+        expect(observed).toEqual(['proposed']);
         await Promise.resolve();
         expect(getPendingActionConfirmation(original.id)).toMatchObject({ status: 'proposed', supersededBy: null });
         expect(getPendingActionConfirmation('rollback-replacement')).toBeNull();

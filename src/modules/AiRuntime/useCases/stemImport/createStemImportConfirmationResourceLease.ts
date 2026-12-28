@@ -77,6 +77,7 @@ function createDurablePromotionLease(
     let released = false;
     let releaseInFlight: Promise<void> | null = null;
     const bindings = recoveryId ? getDurablePromotionBindings(stems) : [];
+    const cleanup = preparedStemImportCleanup.createRetryableCleanup(stems, recoveryId);
     if (runId) {
         preparedStemImportResources.release({ runId, stems });
     }
@@ -145,7 +146,7 @@ function createDurablePromotionLease(
             }
             const excluded: PendingActionResourceLease = {
                 bytes: remaining.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
-                release: preparedStemImportCleanup.createRetryableDiscard(remaining),
+                release: preparedStemImportCleanup.createRetryableCleanup(remaining).discard,
             };
             return {
                 kept: selected.length === 0 ? null : createDurablePromotionLease(selected, recoveryId, undefined),
@@ -159,14 +160,14 @@ function createDurablePromotionLease(
                 return;
             }
             releaseInFlight ??= (async () => {
-                await preparedStemImportCleanup.discard(stems, recoveryId);
+                await cleanup.discard();
                 released = true;
             })().finally(() => {
                 releaseInFlight = null;
             });
             await releaseInFlight;
         },
-        releaseBestEffort: () => preparedStemImportCleanup.discardBestEffort(stems, recoveryId),
+        releaseBestEffort: cleanup.discardBestEffort,
         retain,
     };
 }
