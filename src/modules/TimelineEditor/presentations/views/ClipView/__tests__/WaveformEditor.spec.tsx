@@ -186,7 +186,7 @@ vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
 }));
 
 vi.mock('#/modules/AiGeneration/useCases', () => ({
-    handleAiDenoiseClip: vi.fn(),
+    handleAiDenoiseClip: vi.fn(() => Promise.resolve()),
     handleGenerateMidiPrompt: vi.fn(),
     removeTask: vi.fn(),
     cancelProcessingTask: vi.fn(),
@@ -1185,13 +1185,17 @@ describe('WaveformEditor', () => {
         );
     });
 
-    it('should dispatch AI denoise on the clip audioBufferId, not the clip id', () => {
+    it('should dispatch AI denoise on the clip id and notify on failure', async () => {
+        vi.mocked(handleAiDenoiseClip).mockRejectedValueOnce(new Error('boom'));
         render(<WaveformEditor clipId="clip-uuid" audioBufferId="audio-uuid" />);
 
         fireEvent.contextMenu(screen.getByLabelText('Waveform editor'), { clientX: 32, clientY: 48 });
         fireEvent.click(screen.getByRole('menuitem', { name: /AI Denoise/ }));
 
-        expect(vi.mocked(handleAiDenoiseClip)).toHaveBeenCalledWith('audio-uuid');
+        expect(vi.mocked(handleAiDenoiseClip)).toHaveBeenCalledWith('clip-uuid');
+        await waitFor(() => {
+            expect(vi.mocked(notifyUser)).toHaveBeenCalledWith('Audio denoise failed', 'error');
+        });
     });
 
     it('should keep clip-model context actions keyed on the clip id', () => {

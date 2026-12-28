@@ -10,6 +10,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 
 import { GRAND_BOULE_CALIBRATION_DSP_PARAM_NAMES } from '../models/GrandBouleCalibrationDspParamNames';
+import { type GrandBoulePresetParameters } from '../models/GrandBoulePreset';
 import {
     createDisconnectedGrandBouleEngineHandle,
     type GrandBouleEngineHandle,
@@ -54,7 +55,10 @@ type ResolveGrandBouleEngineInput = {
     runtimeControls?: GrandBouleRuntimeControls | null;
 };
 
-export type ResolvedGrandBouleEngine = GrandBouleEngineHandle;
+export type ResolvedGrandBouleEngine = GrandBouleEngineHandle & {
+    setSessionVoicingParameter: (input: { name: 'stretch_amount' | 'attack_bite'; value: number }) => void;
+    setPresetVoicing: (parameters: GrandBoulePresetParameters, sendNative: boolean) => void;
+};
 
 export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): ResolvedGrandBouleEngine {
     const tracks = input.tracks ?? getAllTracks();
@@ -62,7 +66,11 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
         candidateTrack.devices.some((device) => device.id === input.deviceId)
     );
     if (track === undefined) {
-        return createDisconnectedGrandBouleEngineHandle();
+        return {
+            ...createDisconnectedGrandBouleEngineHandle(),
+            setSessionVoicingParameter: () => {},
+            setPresetVoicing: () => {},
+        };
     }
 
     const strip = input.runtimeControls === undefined ? ensureTrackStrip(track.id) : getTrackStrip(track.id);
@@ -77,38 +85,29 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             (input.runtimeControls === undefined || candidateNode.grandBouleControls === input.runtimeControls)
     )?.grandBouleControls;
     const trackId = track.id;
-    const allNotesOff = createGrandBoulePanic(trackId, input.deviceId, controls);
-    if (!strip) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), allNotesOff };
-    }
-    // Native carriage can change while the same handle is mounted, including before
-    // the Worker loads and publishes a connected handle.
-    function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
-        const { midiNote, velocity } = noteInput;
-        if (isDeviceCarriedByNativeSession(trackId, input.deviceId)) {
-            return startNativeGrandBoulePreviewNote({
-                trackId,
-                deviceId: input.deviceId,
-                note: midiNote,
-                velocity,
-            });
+    const sharedControls = {
+        allNotesOff: createGrandBoulePanic(trackId, input.deviceId, controls),
+        setMorphParameters: createGrandBouleMorphWriter(trackId, input.deviceId, controls),
+        setSessionVoicingParameter: createSessionVoicingWriter(trackId, input.deviceId, controls),
+        setPresetVoicing: createGrandBoulePresetWriter(trackId, input.deviceId, controls),
+    };
+    if (!strip || controls === undefined) {
+        const disconnected = { ...createDisconnectedGrandBouleEngineHandle(), ...sharedControls };
+        if (!strip) {
+            return disconnected;
         }
-        if (controls?.ready) {
-            return controls.startPreviewNote(midiNote, velocity);
-        }
-        return undefined;
+        return { ...disconnected, startPreviewNote: createGrandBoulePreviewStarter(trackId, input.deviceId, controls) };
     }
-    if (controls === undefined) {
-        return { ...createDisconnectedGrandBouleEngineHandle(), startPreviewNote, allNotesOff };
-    }
+    const startPreviewNote = createGrandBoulePreviewStarter(trackId, input.deviceId, controls);
 
-    const engine: GrandBouleEngineHandle = {
+    const engine: ResolvedGrandBouleEngine = {
         noteOn: (noteInput) => controls.noteOn(noteInput.midiNote, noteInput.velocity),
         startPreviewNote,
         noteOff: (noteInput) => controls.noteOff(noteInput.midiNote),
         noteOnMidi2: (noteInput) =>
             controls.noteOnMidi2(noteInput.midiNote, noteInput.velocity16bit, noteInput.pitchOffsetQ24),
         setParam: (paramInput) => controls.setParam(paramInput.name, paramInput.value),
+        ...sharedControls,
         // Both carriers on every calibration write, the same reason the
         // pedals below take both: a native body (re)built at Play starts on
         // the DSP defaults, and a body already carried keeps whatever it was
@@ -152,12 +151,69 @@ export function resolveGrandBouleEngine(input: ResolveGrandBouleEngineInput): Re
             controls.setTemperament(temperamentInput.index);
             writeNativeBuiltinParameters(track.id, input.deviceId, { temperament: temperamentInput.index });
         },
-        allNotesOff,
         isReady: () => true,
         getAnalyserNode: () => strip.analyserNode,
         sampleRate: () => getAudioSampleRate(),
     };
     return engine;
+}
+
+function createGrandBoulePresetWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setPresetVoicing(parameters: GrandBoulePresetParameters, sendNative: boolean): void {
+        const values = {
+            hammer_hardness: parameters.hammerHardness,
+            tone_tilt: parameters.toneTilt,
+            stereo_width: parameters.stereoWidth,
+            velocity_curve: parameters.velocityCurve,
+        };
+        for (const [name, value] of Object.entries(values)) {
+            controls?.setParam(name, value);
+        }
+        if (sendNative) {
+            writeNativeBuiltinParameters(trackId, deviceId, values);
+        }
+    };
+}
+
+function createGrandBoulePreviewStarter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function startPreviewNote(noteInput: Parameters<GrandBouleEngineHandle['startPreviewNote']>[0]) {
+        const { midiNote, velocity } = noteInput;
+        if (isDeviceCarriedByNativeSession(trackId, deviceId)) {
+            return startNativeGrandBoulePreviewNote({ trackId, deviceId, note: midiNote, velocity });
+        }
+        if (controls?.ready) {
+            return controls.startPreviewNote(midiNote, velocity);
+        }
+        return undefined;
+    };
+}
+
+function createSessionVoicingWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setSessionVoicingParameter(
+        input: Parameters<ResolvedGrandBouleEngine['setSessionVoicingParameter']>[0]
+    ): void {
+        if (!Number.isFinite(input.value)) {
+            return;
+        }
+        controls?.setParam(input.name, input.value);
+        writeNativeBuiltinParameters(trackId, deviceId, { [input.name]: input.value });
+    };
+}
+
+function createGrandBouleMorphWriter(trackId: string, deviceId: string, controls?: GrandBouleRuntimeControls) {
+    return function setMorphParameters(parameters: Parameters<GrandBouleEngineHandle['setMorphParameters']>[0]): void {
+        if (parameters.some((parameter) => !Number.isFinite(parameter.value))) {
+            return;
+        }
+        for (const parameter of parameters) {
+            controls?.setParam(parameter.name, parameter.value);
+        }
+        writeNativeBuiltinParameters(
+            trackId,
+            deviceId,
+            Object.fromEntries(parameters.map(({ name, value }) => [name, value]))
+        );
+    };
 }
 
 /**

@@ -322,6 +322,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         rearmCommittedTrackInputMonitoring: vi.fn(async () => undefined),
         reconcileAutoInputMonitoring: vi.fn(),
         suspendAutoInputMonitoring: vi.fn(() => vi.fn()),
+        listLiveRuntimeGraphTopology: vi.fn(() => ({
+            trackStripIds: [],
+            busStripIds: [],
+            sendEdges: [],
+            sidechainEdges: [],
+            getToasterPadBinding: () => undefined,
+        })),
+        removeSend: vi.fn(),
+        unwireSidechainRoute: vi.fn(),
         getAgentBuiltinDeviceRuntimeManifest: vi.fn(() => []),
         forgetProjectLatchedPedals: vi.fn(),
         stopTrackInputMonitoring: vi.fn(),
@@ -453,6 +462,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/useCases', () => ({
+    prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
     getClapAuxReturn: vi.fn(() => null),

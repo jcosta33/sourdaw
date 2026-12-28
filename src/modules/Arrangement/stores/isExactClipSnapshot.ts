@@ -53,6 +53,8 @@ function isKneadState(value: unknown): boolean {
 
 const optionalClipFields: Record<string, (value: unknown) => boolean> = {
     audioBufferId: (value) => typeof value === 'string',
+    originalAudioBufferId: (value) => typeof value === 'string',
+    denoisedAudioBufferId: (value) => typeof value === 'string',
     fileId: (value) => typeof value === 'string',
     assetHash: (value) => typeof value === 'string',
     audioOffsetBeats: isFiniteNumber,

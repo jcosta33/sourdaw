@@ -182,6 +182,7 @@ export const automationReferenceByActionType: {
     importMidiFile: automationReferenceRules.namesLaneOrContent,
     normalizeClip: automationReferenceRules.namesLaneOrContent,
     relinkClipAudioSources: automationReferenceRules.namesLaneOrContent,
+    setClipDenoiseAudio: automationReferenceRules.namesLaneOrContent,
     reverseClip: automationReferenceRules.namesLaneOrContent,
     restoreReversedClip: automationReferenceRules.namesLaneOrContent,
     glueClips: automationReferenceRules.namesLaneOrContent,

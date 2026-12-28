@@ -425,6 +425,89 @@ describe('handleWebMidiNoteOn', () => {
         });
     });
 
+    it('calibrates each transformed Grand Boule attack while preserving the raw key and release', async () => {
+        const store = createGrandBouleStore('gb-yeast-calibrated');
+        const initial = createDefaultGrandBouleState();
+        store.set({ ...initial, midiCalibration: { ...initial.midiCalibration, velocityCurveExponent: 2 } });
+
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        const processInput = vi.fn(async (input: RealtimeMidiInput): Promise<TestMidiEvent[]> => {
+            if (input.isNoteOn) {
+                return [{ timeSamples: 96_240, kind: { type: 'noteOn', channel: 3, note: 67, velocity: 64 } }];
+            }
+            return [
+                { timeSamples: 96_480, kind: { type: 'noteOff', channel: 3, note: 67 } },
+                { timeSamples: 96_500, kind: { type: 'noteOn', channel: 3, note: 69, velocity: 32 } },
+                { timeSamples: 96_600, kind: { type: 'noteOff', channel: 3, note: 69 } },
+            ];
+        });
+        const emitted: Array<{ type: string; payload: Record<string, unknown> }> = [];
+        const eventBus = {
+            emit: (type: string, payload: Record<string, unknown>) => {
+                emitted.push({ type, payload });
+                return Promise.resolve();
+            },
+            on: () => () => {},
+        };
+        const getTrackStoreState = () => ({
+            tracks: [
+                {
+                    id: 'track-1',
+                    devices: [
+                        { id: 'yeast-1', type: 'yeast' },
+                        { id: 'gb-yeast-calibrated', type: 'grand-boule' },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+        });
+        const noteOffHandler = handleWebMidiNoteOff._factory({
+            ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processInput }),
+            getCompensationDelay: () => 0,
+            stepRecordNoteOff: () => {},
+            eventBus,
+        });
+        const fn = handleWebMidiNoteOn._factory(
+            make_dependencies({
+                getTrackStoreState,
+                processRealtimeMidiInput: processInput,
+                handleWebMidiNoteOff: noteOffHandler,
+                eventBus,
+            })
+        );
+        const strip = {
+            gainNode: {},
+            deviceNodes: [
+                {
+                    type: 'grand-boule',
+                    deviceId: 'gb-yeast-calibrated',
+                    grandBouleControls: { ready: true, noteOn, noteOff },
+                },
+            ],
+        };
+        ensure_track_strip.mockReturnValue(strip);
+        get_track_strip.mockReturnValue(strip);
+
+        await fn(3, 60, 100);
+
+        expect(processInput).toHaveBeenCalledWith(expect.objectContaining({ velocity: 100, channel: 3 }));
+        expect(noteOn).toHaveBeenNthCalledWith(1, 67, (64 / 127) ** 2, 96_240, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 67, velocity: (64 / 127) ** 2 },
+        });
+        await noteOffHandler(3, 60, 45 / 127);
+        expect(processInput).toHaveBeenLastCalledWith(expect.objectContaining({ isNoteOn: false, velocity: 0 }));
+        expect(noteOn).toHaveBeenNthCalledWith(2, 69, (32 / 127) ** 2, 96_500, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 69, velocity: (32 / 127) ** 2 },
+        });
+        expect(noteOff).toHaveBeenCalledWith(67, 96_480, 45 / 127, 3);
+        expect(noteOff).toHaveBeenCalledWith(69, 96_600, 45 / 127, 3);
+    });
+
     it('should await the Yeast runtime before routing transformed note-ons', async () => {
         const grand_boule_note_on = vi.fn<(note: number, velocity: number, sampleFrame?: number) => void>();
         const fn = handleWebMidiNoteOn._factory(

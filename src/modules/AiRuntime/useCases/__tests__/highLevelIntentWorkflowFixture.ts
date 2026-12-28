@@ -2,9 +2,6 @@ import { expandMidiTransform } from '#/modules/Command/useCases';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
 
 import { type AgentPlanProposal } from '../../models/AgentRun';
-import { type ToolSchema } from '../../models/ToolDefinitions';
-
-import { advertisedAnswerSchema } from './answerWireFixture';
 
 /** A MIDI store holding nothing. The store barrel publishes the seed, not the whole default state. */
 export function emptyMidiState(): MidiStoreState {
@@ -239,7 +236,7 @@ type ProviderCompletionMock = {
     mockImplementation: (fn: (systemPrompt: string, userMessage: string) => Promise<string>) => unknown;
 };
 
-export type ScriptedTurn = (userMessage: string, providerView?: string | readonly ToolSchema[]) => ProviderCall[];
+export type ScriptedTurn = (userMessage: string, providerView?: string) => ProviderCall[];
 
 /**
  * Drives the provider through an exact list of turns. Each turn sees the real user message, so a turn
@@ -332,183 +329,7 @@ export function scriptHighLevelIntentProvider(
     ]);
 }
 
-/**
- * The published interpretation catalog, read back out of the provider request the run actually sent.
- * A scripted turn cannot mint these ids: only the application publishes them, and `admitCreative
- * Interpretation` accepts nothing else. Reading them here is what keeps a script from hard-coding a
- * candidate id the catalog stopped publishing and passing anyway.
- */
-export type ScriptedCreativeCatalog = {
-    catalogId: string;
-    modes: readonly string[];
-    targets: ReadonlyArray<{ candidateId: string; objectIds: readonly string[] }>;
-    dimensions: ReadonlyArray<{ candidateId: string; dimension: string }>;
-    creationSlots: ReadonlyArray<{ candidateId: string; objectType: string; parentCandidateId: string | null }>;
-};
-
-export function readCreativeInterpretationCatalog(
-    userMessage: string,
-    providerView?: string | readonly ToolSchema[]
-): ScriptedCreativeCatalog {
-    const schema = advertisedAnswerSchema(providerView);
-    if (schema.name !== 'selectCreativeInterpretation') {
-        throw new Error('Expected the actual joint planning selector.');
-    }
-    const properties = schema.parameters.properties;
-    if (!isRecord(properties)) {
-        throw new Error('Expected selector properties.');
-    }
-    const selectorProperties = properties;
-    function resolved(value: unknown): Record<string, unknown> {
-        if (!isRecord(value)) {
-            throw new Error('Expected a candidate schema.');
-        }
-        if (typeof value.$ref === 'string') {
-            const key = value.$ref.split('/').at(-1)!;
-            const definitions = schema.parameters.$defs;
-            if (!isRecord(definitions)) {
-                throw new Error('Missing candidate schema definition.');
-            }
-            return resolved(definitions[key]);
-        }
-        return value;
-    }
-    function ids(key: string): string[] {
-        const items = resolved(resolved(selectorProperties[key]).items);
-        if (!Array.isArray(items.enum) || !items.enum.every((id) => typeof id === 'string')) {
-            throw new Error('Missing published candidate ids.');
-        }
-        return items.enum;
-    }
-    const view = JSON.parse(schema.description.slice(schema.description.indexOf('View: {') + 6)) as {
-        targets: Array<[string, string, string[], string | null, string]>;
-        dimensions: string[];
-        slots: Array<[string, string | null, number]>;
-        fallback: Array<[string, string, string]>;
-    };
-    const section = getProviderSection(userMessage, 'untrusted_project_data');
-    if (!isRecord(section.data)) {
-        throw new Error('Expected actual outbound project rows.');
-    }
-    const data = section.data as { selectableTargets?: Array<{ id: string; clips: Array<{ id: string }> }> };
-    const objects = new Map<string, string>();
-    for (const [trackIndex, track] of (data.selectableTargets ?? []).entries()) {
-        objects.set(`t${String(trackIndex)}`, track.id);
-        for (const [clipIndex, clip] of track.clips.entries()) {
-            objects.set(`c${String(trackIndex)}.${String(clipIndex)}`, clip.id);
-        }
-    }
-    for (const [index, row] of view.fallback.entries()) {
-        objects.set(`f${String(index)}`, row[1]);
-    }
-    objects.set('master', 'master');
-    const targetIds = ids('targetCandidateIds');
-    const dimensionIds = ids('editDimensionCandidateIds');
-    const slotIds = ids('creationSlotIds');
-    const catalog = resolved(properties.catalogId);
-    const modes = resolved(properties.modeId).enum;
-    if (typeof catalog.const !== 'string' || !Array.isArray(modes)) {
-        throw new TypeError('Missing joint catalog binding.');
-    }
-    return {
-        catalogId: catalog.const,
-        modes: modes.filter((mode) => typeof mode === 'string'),
-        targets: view.targets.map((target, index) => ({
-            candidateId: targetIds[index]!,
-            objectIds: target[2].map((reference) => {
-                const id = objects.get(reference);
-                if (id === undefined) {
-                    throw new Error('Missing printed target reference.');
-                }
-                return id;
-            }),
-        })),
-        dimensions: view.dimensions.map((dimension, index) => ({ candidateId: dimensionIds[index]!, dimension })),
-        creationSlots: view.slots.map((slot, index) => ({
-            candidateId: slotIds[index]!,
-            objectType: slot[0],
-            parentCandidateId: slot[1],
-        })),
-    };
-}
-
-function requireTargetCandidateId(catalog: ScriptedCreativeCatalog, objectId: string): string {
-    const target = catalog.targets.find((candidate) => candidate.objectIds.includes(objectId));
-    if (!target) {
-        throw new TypeError(`Creative interpretation catalog published no target covering ${objectId}`);
-    }
-    return target.candidateId;
-}
-
-function requireDimensionCandidateId(catalog: ScriptedCreativeCatalog, dimension: string): string {
-    const candidate = catalog.dimensions.find((entry) => entry.dimension === dimension);
-    if (!candidate) {
-        throw new TypeError(`Creative interpretation catalog published no ${dimension} edit dimension`);
-    }
-    return candidate.candidateId;
-}
-
-function requireCreationSlotId(catalog: ScriptedCreativeCatalog, objectType: string): string {
-    const slot = catalog.creationSlots.find((candidate) => candidate.objectType === objectType);
-    if (!slot) {
-        throw new TypeError(`Creative interpretation catalog published no ${objectType} creation slot`);
-    }
-    return slot.candidateId;
-}
-
-/** A slot the catalog hangs under its own track creation slot rather than under an existing target. */
-function requireNestedCreationSlotId(catalog: ScriptedCreativeCatalog, objectType: string): string {
-    const trackSlotId = requireCreationSlotId(catalog, 'track');
-    const slot = catalog.creationSlots.find(
-        (candidate) => candidate.objectType === objectType && candidate.parentCandidateId === trackSlotId
-    );
-    if (!slot) {
-        throw new TypeError(`Creative interpretation catalog published no nested ${objectType} creation slot`);
-    }
-    return slot.candidateId;
-}
-
 /** Discovers command schemas without first searching the index, for a run whose vocabulary is fixed. */
 export function catalogDiscoveryCall(names: readonly string[]): ProviderCall {
     return { name: 'agent.catalog.discover', arguments: { category: 'command', names: [...names] } };
-}
-
-/**
- * Selects one published interpretation. Every id is looked up in the catalog the run published, so a
- * selection the catalog does not offer fails as a script defect instead of reaching the admission as
- * a provider-invented id.
- */
-export function selectCreativeInterpretationCall(input: {
-    catalog: ScriptedCreativeCatalog;
-    modeId: string;
-    targetObjectIds?: readonly string[];
-    dimensions?: readonly string[];
-    creationSlotObjectTypes?: readonly string[];
-    nestedCreationSlotObjectTypes?: readonly string[];
-    uncertainty?: 'none' | 'artistic' | 'authority';
-}): ProviderCall {
-    const { catalog } = input;
-    return {
-        name: 'selectCreativeInterpretation',
-        arguments: {
-            catalogId: catalog.catalogId,
-            modeId: input.modeId,
-            targetCandidateIds: (input.targetObjectIds ?? []).map((objectId) =>
-                requireTargetCandidateId(catalog, objectId)
-            ),
-            editDimensionCandidateIds: (input.dimensions ?? []).map((dimension) =>
-                requireDimensionCandidateId(catalog, dimension)
-            ),
-            constraintCandidateIds: [],
-            creationSlotIds: [
-                ...(input.creationSlotObjectTypes ?? []).map((objectType) =>
-                    requireCreationSlotId(catalog, objectType)
-                ),
-                ...(input.nestedCreationSlotObjectTypes ?? []).map((objectType) =>
-                    requireNestedCreationSlotId(catalog, objectType)
-                ),
-            ],
-            uncertainty: input.uncertainty ?? 'none',
-        },
-    };
 }

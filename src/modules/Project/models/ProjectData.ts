@@ -264,6 +264,8 @@ export type ProjectClip = {
     // Runtime aliases retained only for loading snapshots written before the
     // arrangement collection gained an explicit serialized shape.
     audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
     audioOffsetBeats?: number;
     assetHash?: string;
     midiOffsetBeats?: number;

@@ -9,6 +9,7 @@ import { discardPendingToasterKitUpdates, loadKit, toasterStore } from '../store
 import { getToasterControls } from './getToasterControls';
 import { loadToasterKitPreset } from './loadToasterKit';
 import { observePublishedToasterKit } from './observePublishedToasterKit';
+import { reconcileToasterRepeatLock } from './reconcileToasterRepeatLock';
 import { writeToasterKitScalar } from './toasterParamBridge/writeToasterKitScalar';
 import { toasterRefusalEpisodes } from './toasterRefusalEpisodes';
 
@@ -39,12 +40,25 @@ export function reconcileToasterKitFromProject(
         return;
     }
 
+    const previousIncrementalKit = committedReplacement ? undefined : state?.kit;
+    applyPublishedKit(deviceId, target.trackId, kit, previousIncrementalKit);
+}
+
+function applyPublishedKit(
+    deviceId: string,
+    trackId: string,
+    kit: ToasterKit,
+    previousIncrementalKit: ToasterKit | undefined
+): void {
+    if (previousIncrementalKit) {
+        reconcileToasterRepeatLock(deviceId, previousIncrementalKit, kit);
+    }
     toasterRefusalEpisodes.end(deviceId);
     markToasterKitCommitted(kit);
-    if (state && !committedReplacement && isMasterGainOnlyChange(state.kit, kit)) {
+    if (previousIncrementalKit && isMasterGainOnlyChange(previousIncrementalKit, kit)) {
         loadKit(deviceId, kit);
         writeToasterKitScalar({
-            trackId: target.trackId,
+            trackId,
             deviceId,
             controls: getToasterControls(deviceId),
             name: 'master_gain',

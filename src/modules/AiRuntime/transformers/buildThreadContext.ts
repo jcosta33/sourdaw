@@ -26,6 +26,7 @@ type ThreadConfirmation = {
      */
     batchId: string | null;
     creativeAuthorityIds?: readonly string[];
+    pendingCreationRows?: ReadonlyArray<{ index: number; commandId: string }>;
     /** What each executed action changed: project state, or only the runtime (transport and the like). */
     executedActions: ReadonlyArray<{ executionKind: 'project' | 'runtime' }>;
     approvalSnapshot: {
@@ -296,7 +297,10 @@ function readPendingProposal(
                     sources.runs.find((run) => run.runId === pending.runId),
                     pending.creativeAuthorityIds
                 ),
-                commands: commandsOfSnapshot(pending.approvalSnapshot),
+                commands: commandsOfSnapshot(pending.approvalSnapshot).map((command, index) => {
+                    const row = pending.pendingCreationRows?.find((entry) => entry.index === index);
+                    return row === undefined ? command : { ...command, commandId: row.commandId };
+                }),
             };
         }
     }

@@ -21,6 +21,7 @@ export type ChordTrackControlsProps = {
     eventCount: number;
     pending: boolean;
     showAddMenu: boolean;
+    useFlats: boolean;
     addRef: RefObject<HTMLDivElement | null>;
     /** The control the picker gives the focus back to. */
     pickerOpenerRef: RefObject<HTMLElement | null>;
@@ -91,6 +92,7 @@ export const ChordTrackControls = ({
     eventCount,
     pending,
     showAddMenu,
+    useFlats,
     addRef,
     pickerOpenerRef,
     onToggleEnabled,
@@ -151,6 +153,7 @@ export const ChordTrackControls = ({
                     cardRef={pickerRef}
                     openerRef={pickerOpenerRef}
                     pending={pending}
+                    useFlats={useFlats}
                     onPick={onQuickAdd}
                     onClose={onCloseAddMenu}
                 />

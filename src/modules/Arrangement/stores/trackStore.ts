@@ -7,6 +7,7 @@ import {
 import { type CrdtEntityIdentityByField } from '#/infra/store/storage/reconcileCrdtSlot';
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
 import { copyPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
+import { deduplicateClipIds } from '#/utils/deduplicateClipIds';
 import { deduplicateTrackIds } from '#/utils/deduplicateTrackIds';
 import { readPortablePluginId } from '#/utils/readPortablePluginId';
 import { valuesEqual } from '#/utils/structuralEquality';
@@ -288,11 +289,10 @@ function normalize_clip(value: unknown): Clip | null {
         muted: typeof value.muted === 'boolean' ? value.muted : false,
     };
 
-    if (typeof value.audioBufferId === 'string') {
-        clip.audioBufferId = value.audioBufferId;
-    }
-    if (typeof value.fileId === 'string') {
-        clip.fileId = value.fileId;
+    for (const key of ['audioBufferId', 'originalAudioBufferId', 'denoisedAudioBufferId', 'fileId'] as const) {
+        if (typeof value[key] === 'string') {
+            clip[key] = value[key];
+        }
     }
     if (typeof value.assetHash === 'string') {
         clip.assetHash = value.assetHash;
@@ -833,11 +833,8 @@ export function decodeTrackSnapshot(value: unknown): Track | null {
 }
 
 function normalize_tracks(value: unknown): Track[] {
-    if (!Array.isArray(value)) {
-        return [];
-    }
-
-    return breakTrackParentCycles(deduplicateTrackIds(value.map(normalize_track_row).filter(is_not_null)));
+    const rows = Array.isArray(value) ? value.map(normalize_track_row).filter(is_not_null) : [];
+    return deduplicateClipIds(breakTrackParentCycles(deduplicateTrackIds(rows)));
 }
 
 export function sanitizeTrackSnapshot(value: unknown): TrackSnapshotState {

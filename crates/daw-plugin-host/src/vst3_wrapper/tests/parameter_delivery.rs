@@ -381,6 +381,7 @@ fn a_re_read_alone_leaves_a_bus_change_waiting() {
 
 #[test]
 fn a_pending_re_read_runs_when_the_reactivation_beside_it_fails() {
+    let _service = service_change_hint_test_guard();
     let _hint = refusal_hint_guard();
     let state = FakeState::new();
     let mut wrapper = running(&state);
@@ -433,4 +434,444 @@ fn a_component_with_no_controller_forwards_no_reports() {
     let mut updates = [HostParameterUpdate::default(); TABLE];
     assert_eq!(host.drain_controller_updates(&mut updates), 0);
     assert_eq!(host.dropped_controller_updates(), 0);
+}
+
+/// Offer one block while the processor fails its `process` call.
+fn failed_block(wrapper: &mut Vst3Wrapper, state: &FakeState, updates: &[HostParameterUpdate]) {
+    state.refuses_process.store(true, Ordering::Release);
+    block(wrapper, state, updates);
+    state.refuses_process.store(false, Ordering::Release);
+}
+
+#[test]
+fn a_report_from_a_failed_block_is_neither_forwarded_nor_allowed_to_drop_a_write() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.output_reports.lock().expect("reports") = vec![(FIRST_ID, 0.6)];
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+    state.output_reports.lock().expect("reports").clear();
+
+    assert_eq!(observed(&wrapper), []);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let resent = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&resent, 0), [(0, 0.2)]);
+    assert_eq!(points_of(&resent, 1), [(0, 0.3)]);
+}
+
+#[test]
+fn a_failed_blocks_write_arrives_once_in_the_block_after_the_first_success() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.2)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+fn poisoned_calls(state: &FakeState) -> i32 {
+    state.poisoned_calls.load(Ordering::Acquire)
+}
+
+#[test]
+fn a_value_that_fails_the_processor_is_resent_once_and_then_dropped() {
+    const POISON: f64 = 0.666;
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    *state.fails_on_value.lock().expect("poison") = Some(POISON);
+
+    assert_eq!(block(&mut wrapper, &state, &[write(0, POISON, 0)]), []);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(poisoned_calls(&state), 1);
+    take_pending_process_refusal_signal();
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(poisoned_calls(&state), 2);
+    assert!(take_pending_process_refusal_signal());
+
+    for _ in 0..3 {
+        assert_eq!(block(&mut wrapper, &state, &[]), []);
+    }
+    assert_eq!(poisoned_calls(&state), 2);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+    let reports = wrapper.take_dropped_value_reports();
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(reports[0].contains("1 parameter edits"), "{reports:?}");
+    assert_eq!(wrapper.take_dropped_value_reports(), Vec::<String>::new());
+}
+
+#[test]
+fn a_newer_block_write_replaces_a_waiting_one() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    // Written while the value still waits, at the head and later.
+    for offset in [0, 30] {
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+        let next = block(&mut wrapper, &state, &[write(0, 0.9, offset)]);
+        assert_eq!(points_of(&next, 0), [(offset as int32, 0.9)]);
+        assert_eq!(block(&mut wrapper, &state, &[]), []);
+    }
+
+    // Written in the block that carries it, later than the head.
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let carrying = block(&mut wrapper, &state, &[write(0, 0.9, 30)]);
+    assert_eq!(points_of(&carrying, 0), [(0, 0.2), (30, 0.9)]);
+}
+
+#[test]
+fn an_editor_edit_and_a_control_write_replace_a_waiting_one() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    state.perform_edit_on(FIRST_ID, 0.9);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.9)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+
+    // Made after the success, ahead of the block that would carry the write.
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    wrapper.set_parameter(FIRST_ID, 0.75);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.75)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn a_report_from_a_successful_block_replaces_a_waiting_write() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+    *state.output_reports.lock().expect("reports") = vec![(FIRST_ID, 0.6)];
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    state.output_reports.lock().expect("reports").clear();
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), []);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+}
+
+#[test]
+fn a_newer_value_that_fails_gets_its_own_attempts() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    failed_block(&mut wrapper, &state, &[write(0, 0.3, 0)]);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.3)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
+}
+
+/// Neither a stop and start nor an idle flush in between is a success, carries
+/// the write or spends its resend.
+#[test]
+fn a_stop_start_and_an_idle_flush_leave_a_waiting_write_waiting() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    wrapper.processing.request_stop();
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    state.parameter_points.lock().expect("points").clear();
+    wrapper.set_parameter(FIRST_ID + 1, 0.4);
+    assert_eq!(
+        state.parameter_points.lock().expect("points").clone(),
+        [(FIRST_ID + 1, 0, 0.4)],
+        "the flush carries its own write alone"
+    );
+    wrapper.processing.request_start();
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.2)]);
+}
+
+#[test]
+fn a_write_from_a_block_never_handed_does_not_wait_for_a_success() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    wrapper.processing.request_stop();
+    assert_eq!(block(&mut wrapper, &state, &[write(1, 0.3, 4)]), []);
+    wrapper.processing.request_start();
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), []);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+}
+
+/// The newer write is lost for want of room, so the older failed one must not
+/// land in its place.
+#[test]
+fn a_write_from_a_block_never_handed_retires_a_waiting_one_even_when_it_is_lost() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    wrapper.processing.request_stop();
+    block(&mut wrapper, &state, &writes(TABLE + 1)[1..]);
+    block(&mut wrapper, &state, &[write(0, 0.9, 0)]);
+    wrapper.processing.request_start();
+
+    for _ in 0..4 {
+        assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), []);
+    }
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_failing_block_drops_its_resends_and_keeps_its_own_writes() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    failed_block(&mut wrapper, &state, &[write(1, 0.3, 4)]);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), []);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_resend_that_fails_beside_a_newer_write_is_counted_and_the_newer_one_waits() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    // This block carries the resend at its head and the newer write.
+    failed_block(&mut wrapper, &state, &[write(0, 0.9, 30)]);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), [(0, 0.9)]);
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+/// An offline render has no later block, and an inactive instance has no later
+/// call, so what still waits is lost, once per parameter. A live active
+/// instance's project keeps its own values.
+#[test]
+fn an_offline_or_inactive_instance_counts_waiting_writes_as_lost_when_it_drops() {
+    let _hint = refusal_hint_guard();
+    for (mode, inactive, lost) in [
+        (ProcessMode::Offline, false, 2),
+        (ProcessMode::Realtime, false, 0),
+        (ProcessMode::Realtime, true, 2),
+    ] {
+        let state = FakeState::new();
+        let mut wrapper = load_in_mode(&state, COMBINED_CID, mode);
+        render(&mut wrapper, 0.0, FRAMES);
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+        // An edit waiting beside the failed write of its parameter is one loss.
+        state.perform_edit_on(FIRST_ID, 0.9);
+        if inactive {
+            switch_off(&mut wrapper, &state);
+        }
+        let host = wrapper.host_state();
+        assert_eq!(host.dropped_parameter_edits(), 0);
+
+        drop(wrapper);
+
+        assert_eq!(host.dropped_parameter_edits(), lost);
+    }
+}
+
+#[test]
+fn a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line() {
+    const CHILD: &str = "SOURDAW_VST3_LATE_LOSS_CHILD";
+    let name = "vst3_wrapper::tests::parameter_delivery::a_drop_reports_the_total_again_when_it_counts_more_after_an_earlier_line";
+    if let Ok(case) = std::env::var(CHILD) {
+        let state = FakeState::new();
+        let mut wrapper = running(&state);
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+        block(&mut wrapper, &state, &[]);
+        failed_block(&mut wrapper, &state, &[]);
+        let earlier = wrapper.take_dropped_value_reports();
+        assert_eq!(earlier.len(), 1, "{earlier:?}");
+        assert!(earlier[0].contains("1 parameter edits"), "{earlier:?}");
+        switch_off(&mut wrapper, &state);
+        if case == "waiting" {
+            block(&mut wrapper, &state, &[write(1, 0.3, 0), write(2, 0.4, 0)]);
+        }
+        drop(wrapper);
+        return;
+    }
+
+    for (case, lines) in [("waiting", 1), ("empty", 0)] {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([name, "--exact", "--nocapture"])
+            .env(CHILD, case)
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{said}");
+        assert_eq!(
+            said.matches("parameter edits so far").count(),
+            lines,
+            "{case}: {said}"
+        );
+        assert_eq!(
+            said.matches("3 parameter edits").count(),
+            lines,
+            "{case}: {said}"
+        );
+    }
+}
+
+/// Run a component restart the plugin's refusal to deactivate cannot finish,
+/// which leaves the instance active and out of service.
+fn refuse_restart(wrapper: &mut Vst3Wrapper, state: &FakeState) {
+    state.refuses_deactivation.store(true, Ordering::Release);
+    state.request_restart(RestartFlags_::kIoChanged);
+    assert!(wrapper.apply_component_restart().is_err());
+    state.refuses_deactivation.store(false, Ordering::Release);
+    assert!(wrapper.is_activated());
+}
+
+#[test]
+fn an_instance_a_refused_restart_left_out_of_service_counts_its_waiting_writes_when_it_drops() {
+    let _service = service_change_hint_test_guard();
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    refuse_restart(&mut wrapper, &state);
+    assert_eq!(
+        block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]),
+        []
+    );
+    let host = wrapper.host_state();
+
+    drop(wrapper);
+
+    assert_eq!(host.dropped_parameter_edits(), 2);
+}
+
+#[test]
+fn a_refused_restart_a_later_one_clears_delivers_its_writes_and_counts_nothing() {
+    let _service = service_change_hint_test_guard();
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    refuse_restart(&mut wrapper, &state);
+    block(&mut wrapper, &state, &[write(0, 0.2, 0), write(1, 0.3, 0)]);
+
+    state.request_restart(RestartFlags_::kIoChanged);
+    wrapper
+        .apply_component_restart()
+        .expect("the fake deactivates again");
+
+    let next = block(&mut wrapper, &state, &[]);
+    assert_eq!(points_of(&next, 0), [(0, 0.2)]);
+    assert_eq!(points_of(&next, 1), [(0, 0.3)]);
+    let host = wrapper.host_state();
+    drop(wrapper);
+    assert_eq!(host.dropped_parameter_edits(), 0);
+}
+
+#[test]
+fn a_processor_that_keeps_failing_is_handed_one_value_per_parameter_when_it_recovers() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    for _ in 0..3 {
+        failed_block(&mut wrapper, &state, &[write(0, 0.2, 0), write(0, 0.4, 9)]);
+    }
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(points_of(&block(&mut wrapper, &state, &[]), 0), [(0, 0.4)]);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn restoring_state_clears_a_write_held_from_a_failed_block() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let saved = wrapper.get_state().expect("the fake reports its state");
+    failed_block(&mut wrapper, &state, &[write(0, 0.2, 0)]);
+
+    wrapper.set_state(&saved).expect("the fake takes its state");
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+}
+
+#[test]
+fn restoring_state_while_inactive_clears_a_write_made_while_inactive() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let saved = wrapper.get_state().expect("the fake reports its state");
+    switch_off(&mut wrapper, &state);
+    assert_eq!(block(&mut wrapper, &state, &[write(0, 0.2, 0)]), []);
+
+    wrapper.set_state(&saved).expect("the fake takes its state");
+    switch_on(&mut wrapper);
+
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    assert_eq!(block(&mut wrapper, &state, &[]), []);
+    let host = wrapper.host_state();
+    drop(wrapper);
+    assert_eq!(host.dropped_parameter_edits(), 0);
+}
+
+#[test]
+fn a_failed_blocks_write_the_store_has_no_room_for_is_counted() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+
+    failed_block(&mut wrapper, &state, &writes(TABLE));
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 0);
+    failed_block(&mut wrapper, &state, &[write(TABLE, 0.2, 0)]);
+
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), 1);
+}
+
+#[test]
+fn a_failed_block_allocates_nothing() {
+    let _hint = refusal_hint_guard();
+    let state = FakeState::new();
+    let mut wrapper = running(&state);
+    let updates = writes(TABLE);
+    // The fake's own locks allocate on their first use.
+    failed_block(&mut wrapper, &state, &updates);
+    block(&mut wrapper, &state, &[]);
+    state.refuses_process.store(true, Ordering::Release);
+    let inputs: [&[f32]; 2] = [&[0.0; FRAMES], &[0.0; FRAMES]];
+    let mut left = [0.0; FRAMES];
+    let mut right = [0.0; FRAMES];
+    let mut outputs: [&mut [f32]; 2] = [&mut left, &mut right];
+
+    // A failing block of resends, then a failing block of new writes.
+    let before = allocation_count();
+    wrapper.process_with_midi_and_parameters(&inputs, &mut outputs, FRAMES, &[], &[]);
+    wrapper.process_with_midi_and_parameters(&inputs, &mut outputs, FRAMES, &[], &updates);
+    let after = allocation_count();
+
+    assert_eq!(wrapper.host_state().dropped_parameter_edits(), TABLE as u32);
+    assert_eq!(after - before, 0);
 }

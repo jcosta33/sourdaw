@@ -225,6 +225,70 @@ describe('Inspector device automation target admission', () => {
         expect.soft(screen.queryByRole('alert')).toHaveTextContent('Could not add Distortion: Drive');
     });
 
+    it('refuses Proof Lookahead automation while admitting Output Gain and discloses retained points', async () => {
+        const reason =
+            'Changing Proof Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';
+        const retainedLane: AutomationLane = {
+            id: 'legacy-proof-lim_lookahead',
+            trackId: TRACK_ID,
+            parameterId: 'proof-1:lim_lookahead',
+            parameterName: 'Lookahead',
+            points: [{ id: 'point-1', beat: 1, value: 2, curve: 'step', tension: 0 }],
+            objects: [],
+            visible: true,
+            enabled: true,
+            collapsed: false,
+            minValue: 0.5,
+            maxValue: 10,
+        };
+        setTrackStoreState({
+            ...defaultTrackState,
+            selectedTrackId: TRACK_ID,
+            tracks: [
+                {
+                    ...createTrack({ id: TRACK_ID, name: 'Bus', kind: 'audio' }),
+                    devices: [
+                        {
+                            id: 'proof-1',
+                            name: 'Proof',
+                            type: 'proof',
+                            bypassed: false,
+                            parameterValues: { lim_lookahead: 2, output_gain: 0 },
+                        },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            commandUseCases.executeAppAction({
+                type: 'addAutomationLane',
+                payload: {
+                    trackId: TRACK_ID,
+                    parameterId: 'proof-1:lim_lookahead',
+                    parameterName: 'Lookahead',
+                    laneId: 'refused',
+                },
+            })
+        ).rejects.toThrow(reason);
+        expect(automationStore.value?.lanes.some(({ id }) => id === 'refused')).toBe(false);
+        automationStore.set({ lanes: [retainedLane] });
+        render(<Inspector />);
+        fireEvent.click(screen.getByRole('button', { name: 'Add automation lane' }));
+        expect(screen.getByRole('menuitem', { name: new RegExp(`Lookahead.*Unavailable: ${reason}`) })).toBeDisabled();
+        expect(document.getElementById('automation-unavailable-legacy-proof-lim_lookahead')).toHaveTextContent(reason);
+        await commandUseCases.executeAppAction({
+            type: 'addAutomationLane',
+            payload: {
+                trackId: TRACK_ID,
+                parameterId: 'proof-1:output_gain',
+                parameterName: 'Output Gain',
+                laneId: 'allowed',
+            },
+        });
+        expect(automationStore.value?.lanes).toContainEqual(retainedLane);
+        expect(automationStore.value?.lanes.map(({ parameterId }) => parameterId)).toContain('proof-1:output_gain');
+    });
+
     it('refuses Crust Lookahead automation while admitting Gain and discloses retained points', async () => {
         const reason =
             'Changing Crust Lookahead changes its processing latency, and Sourdaw cannot align this automation yet.';

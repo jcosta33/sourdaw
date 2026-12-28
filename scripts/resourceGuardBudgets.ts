@@ -45,7 +45,6 @@ const measuredExecToolBudgets = new Map<string, number>([
 
 const heavyVitestSpecBasenames = new Set<string>([
     'agentSystemAcceptance.spec.ts',
-    'agentCampaignHarness.spec.ts',
     'mixRecipeRenderLaw.spec.ts',
     'exportStreamingMemory.spec.tsx',
     'oxlintPluginMigration.spec.ts',

@@ -617,6 +617,35 @@ describe('handleLoadPreset', () => {
         expect(validate(planned, { actions: [add, planned], actionIndex: 1 })).toBe(true);
     });
 
+    it.each([2, 3, 2.00000001])(
+        'guards preset inverse topology using the Bacteria construction revision %s',
+        (revision) => {
+            const device: DeviceSnapshot = {
+                id: 'bacteria',
+                name: 'Bacteria',
+                type: 'bacteria',
+                bypassed: false,
+                parameterValues: { mix: 0.5, linearCrossoverRevision: revision },
+            };
+            const result = handleLoadPreset.describe(action({ devices: [device] }));
+            expect(result.inverseAction).toMatchObject({
+                type: 'restorePresetDeviceChain',
+                payload: {
+                    expectedBefore: {
+                        devices: [
+                            {
+                                id: 'bacteria',
+                                type: 'bacteria',
+                                parameterIds: revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'],
+                            },
+                        ],
+                    },
+                },
+            });
+            expect(device.parameterValues.linearCrossoverRevision).toBe(revision);
+        }
+    );
+
     it('captures an exact guarded inverse for undo/redo rather than reloading the mutable catalog', () => {
         const description = handleLoadPreset.describe(action());
 

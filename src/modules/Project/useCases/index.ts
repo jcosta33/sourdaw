@@ -9,6 +9,7 @@ export { captureArrangementMediaAuthority } from './captureArrangementMediaAutho
 export { prepareProjectSaveSnapshot } from './projectPersistence/saveProject/prepareProjectSaveSnapshot';
 export { saveProject } from './projectPersistence/saveProject/saveProject';
 export { saveProjectBeforeReplacement } from './projectPersistence/saveProject/saveProjectBeforeReplacement';
+export { confirmBranchLoss } from './projectPersistence/saveProject/confirmBranchLoss';
 export { pendingProjectReplacements } from './projectPersistence/pendingProjectReplacements';
 export { markDirty } from './projectPersistence/saveProject/markDirty';
 export { initGrooveTemplateDirtyTracking } from './projectPersistence/saveProject/initGrooveTemplateDirtyTracking';

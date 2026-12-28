@@ -8,7 +8,7 @@ body:
       value: |
         One question. Evidence only. Intent and ACs belong on a Spec. Secrets stay in the artifact workspace (`AGENTS.md`, Artifacts).
 
-        Mark unreachable claims `[unconfirmed]`.
+        Mark unreachable claims `[unconfirmed]`. Research has no default descriptive label: file via `pnpm issue:file research ... --label <descriptive-label>` rather than submitting unlabeled in GitHub.
 
   - type: dropdown
     id: scope

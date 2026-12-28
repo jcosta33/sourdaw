@@ -65,6 +65,22 @@ describe('executeUserAppAction', () => {
         );
     });
 
+    it('says why a pitch commit was refused', async () => {
+        const reason = "The pitch edit wasn't committed: the clip's audio changed while it was rendering. Try again.";
+        vi.mocked(executeAppAction).mockRejectedValueOnce(new AppActionConflictError('commitPitchEdit', reason));
+
+        await executeUserAppAction({
+            type: 'commitPitchEdit',
+            payload: {
+                clipId: 'c1',
+                segments: [],
+                contour: { points: [], sample_rate: 44100, hop_size: 256 },
+            },
+        });
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(`Commit pitch edit was refused: ${reason}`, 'warning');
+    });
+
     it('names the protected target when a locked clip or frozen track refused the action', async () => {
         vi.mocked(executeAppAction).mockRejectedValueOnce(
             new AppActionProtectionRefusedError('reverseClip', 'Clip "verse" is locked')
@@ -238,5 +254,44 @@ describe('executeUserAppAction', () => {
             undefined
         );
         expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stays quiet when AppActionConflictError is already reported', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('detectTransients', 'Already shown to the user.', { reported: true })
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('stays quiet when AppActionBlockedError is already reported', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionBlockedError('detectTransients', 'Already shown to the user.', { reported: true })
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('still warns when AppActionConflictError has no reported option', async () => {
+        vi.mocked(executeAppAction).mockRejectedValueOnce(
+            new AppActionConflictError('detectTransients', 'Transient detection was cancelled')
+        );
+
+        await expect(
+            executeUserAppAction({ type: 'detectTransients', payload: { clipId: 'clip-1' } })
+        ).resolves.toBeUndefined();
+
+        expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
+            'Detect transients was refused: Transient detection was cancelled.',
+            'warning'
+        );
     });
 });

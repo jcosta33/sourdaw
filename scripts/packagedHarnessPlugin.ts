@@ -103,13 +103,15 @@ export function confirmsHarnessEmbedding(output: string): boolean {
 }
 
 /** Runs `cleanUp` after `work` either way. When both fail, the failure of `work` is the one thrown. */
-export async function runThenCleanUp(work: () => Promise<void>, cleanUp: () => Promise<void>): Promise<void> {
+export async function runThenCleanUp(work: () => Promise<void>, cleanUp: () => void | Promise<void>): Promise<void> {
     try {
         await work();
     } catch (error) {
-        await cleanUp().catch((cleanUpError: unknown) => {
+        try {
+            await cleanUp();
+        } catch (cleanUpError) {
             console.error('Cleaning up after that failure also failed', cleanUpError);
-        });
+        }
         throw error;
     }
     await cleanUp();

@@ -1,5 +1,6 @@
 import { generateGroupId, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
+import { AgentPlanScopeMismatchError } from '../../errors/AgentPlanScopeMismatchError';
 import { type AgentExecutionMode, type AgentTrustCeiling } from '../../models/AgentExecutionMode';
 import { type AgentRunBatchSchedule, type AgentRunDecisionResume, type AgentRunScope } from '../../models/AgentRun';
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
@@ -36,6 +37,13 @@ type MaterializePromptCommandPlanInput = {
     actionLabels: readonly string[];
     protectedTargetIds: readonly string[];
 };
+
+function toPlanRefusalError(refused: Extract<ReturnType<typeof planAgentRun>, { status: 'rejected' }>): Error {
+    if (refused.refusal === 'scope-mismatch') {
+        return new AgentPlanScopeMismatchError(refused.reason);
+    }
+    return new Error(refused.reason);
+}
 
 function assertResumedProposalIdentity(
     input: { proposalIdentity: string } | undefined,
@@ -268,7 +276,7 @@ export function materializePromptCommandPlan(input: MaterializePromptCommandPlan
             return { status: 'terminal' as const, completion };
         }
         if (plannedRun.status === 'rejected') {
-            throw new Error(plannedRun.reason);
+            throw toPlanRefusalError(plannedRun);
         }
         const planRecord = requireAdmittedPlanRecord({
             runId: input.runId,
@@ -370,7 +378,7 @@ export function materializePromptCommandPlan(input: MaterializePromptCommandPlan
         return { status: 'terminal' as const, completion };
     }
     if (plannedRun.status === 'rejected') {
-        throw new Error(plannedRun.reason);
+        throw toPlanRefusalError(plannedRun);
     }
     const planRecord = requireAdmittedPlanRecord({
         runId: input.runId,

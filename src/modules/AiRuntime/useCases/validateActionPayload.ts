@@ -40,7 +40,12 @@ import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAct
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
-import { LEVEL_PAYLOAD_FIELDS, statesLevelOnce, type LevelPayloadFields } from './levelPayloadFields';
+import {
+    LEVEL_PAYLOAD_FIELDS,
+    MAX_LEVEL_DELTA_DB,
+    statesLevelOnce,
+    type LevelPayloadFields,
+} from './levelPayloadFields';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
@@ -103,15 +108,6 @@ function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): 
 function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
     return Reflect.ownKeys(value).every((key) => typeof key === 'string' && keys.includes(key));
 }
-
-/**
- * The widest relative level change a single command may ask for.
- *
- * A fader's whole useful travel is 60 dB, so a larger step is never an edit
- * anybody meant: it is a misplaced decimal point, and one that would otherwise
- * be reported only as "out of range" after the arithmetic ran.
- */
-const MAX_LEVEL_DELTA_DB = 60;
 
 const VELOCITY_CURVE_NAMES = new Set(['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand']);
 
@@ -437,13 +433,14 @@ const validators = {
     duplicateClip: hasClipId,
     drawClip: (param): param is PayloadOf<'drawClip'> =>
         isObj(param) &&
-        hasOnlyKeys(param, ['trackId', 'startBeat', 'endBeat', 'name', 'type']) &&
+        hasExactKeys(param, ['trackId', 'startBeat', 'endBeat', 'name', 'type', 'ripple']) &&
         isNonEmptyString(param.trackId) &&
         isNonNegativeNumber(param.startBeat) &&
         isNumber(param.endBeat) &&
         param.endBeat > param.startBeat &&
         normalizeSafeProjectName(param.name) !== null &&
-        (param.type === 'audio' || param.type === 'midi'),
+        (param.type === 'audio' || param.type === 'midi') &&
+        param.ripple === false,
     duplicateClipAt: (param): param is PayloadOf<'duplicateClipAt'> =>
         isObj(param) &&
         hasOnlyKeys(param, ['clipId', 'destinationTrackId', 'startBeat']) &&

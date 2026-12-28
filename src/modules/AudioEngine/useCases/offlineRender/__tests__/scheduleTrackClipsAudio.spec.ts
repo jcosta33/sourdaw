@@ -736,20 +736,28 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
     });
 
-    it('plays a frozen buffer that runs past the region end for its whole remaining length', async () => {
+    it('cuts a frozen buffer whose clip straddles the region end with a closing micro-fade', async () => {
         const frozenBuffer = makeBuffer(3);
         mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
-        const { ctx, sources } = makeRecordingOfflineCtx();
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
         const track = TrackDummy.create({
             freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
-            clips: [makeAudioClip({ audioBufferId: 'other-buf' })],
+            clips: [makeAudioClip({ audioBufferId: 'other-buf', startBeat: 2, endBeat: 6 })],
         });
 
-        // The buffer starts at 1 s (the clip at beat 2) and runs to 4 s; the region ends at 2.5 s inside a 60 s render.
-        await run({ track, ctx, regionEndSeconds: 2.5 });
+        // The clip spans beats 2-6 (1 s to 3 s) and the buffer runs 1 s to 4 s;
+        // the region ends at 2.5 s, so playback is cut to 1.5 s with a closing fade.
+        const { trackGainNode } = await run({ track, ctx, regionEndSeconds: 2.5 });
 
         expect(sources).toHaveLength(1);
-        expect(sources[0]!.start).toHaveBeenCalledWith(1, 0, 3);
+        const source = sources[0]!;
+        expect(source.start).toHaveBeenCalledWith(1, 0, 1.5);
+        const cutGain = source.connect.mock.calls[0]![0] as FakeGain;
+        expect(cutGain).not.toBe(trackGainNode);
+        expect(gains).toContain(cutGain);
+        expect(cutGain.connect).toHaveBeenCalledWith(trackGainNode);
+        expect(cutGain.gain.setValueAtTime).toHaveBeenCalledWith(1, 2.5 - MICRO_FADE_SECONDS);
+        expect(cutGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, 2.5);
     });
 
     it('keeps the tail a frozen bake carries past the track content when the region ends with the content', async () => {
@@ -851,6 +859,140 @@ describe('scheduleTrackClips — frozen tracks', () => {
         expect(sources).toHaveLength(0);
         expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('frozen but its frozen buffer is missing'));
         expect(onWarning).toHaveBeenCalledWith(expect.stringContaining('Pad'));
+    });
+
+    it('forwards latency compensationInput and allTracks to scheduleOfflineFrozenBuffer', async () => {
+        const sampleRate = 48_000;
+        const deviceLatencyMs = 20;
+        const expectedLatency = Math.round((deviceLatencyMs / 1000) * sampleRate) / sampleRate;
+        const frozenBuffer = makeBuffer(10);
+        mocks.audioBufferCache.get.mockImplementation((id) => (id === 'frozen-buf' ? frozenBuffer : undefined));
+        const { ctx, sources } = makeRecordingOfflineCtx();
+        const parent = TrackDummy.create({
+            id: 'toaster-parent',
+            devices: [{ id: 'toaster-1', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ id: 'parent-clip', trackId: 'toaster-parent', startBeat: 0, endBeat: 2 })],
+        });
+        const child = TrackDummy.create({
+            id: 'toaster-child',
+            parentId: 'toaster-parent',
+            devices: [{ id: 'dev-1', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: {} }],
+            clips: [makeAudioClip({ id: 'child-clip', trackId: 'toaster-child', startBeat: 2, endBeat: 8 })],
+        });
+        const parentWithLatency = {
+            ...parent,
+            devices: [
+                ...parent.devices,
+                { id: 'dev-parent', name: 'Grinder', type: 'grinder', bypassed: false, parameterValues: {} },
+            ],
+        };
+
+        await scheduleTrackClips({
+            latency: {
+                tracks: [parentWithLatency, child],
+                routes: [],
+                deviceLatencyMs: new Map([
+                    ['dev-parent', deviceLatencyMs],
+                    ['dev-1', 0],
+                ]),
+            },
+            offlineCtx: ctx,
+            track: parentWithLatency,
+            midi: emptyMidi,
+            trackInputNode: { connect: vi.fn() } as unknown as GainNode,
+            trackGainNode: { connect: vi.fn() } as unknown as GainNode,
+            trackPanNode: { connect: vi.fn() } as unknown as StereoPannerNode,
+            destination: { connect: vi.fn() } as unknown as AudioNode,
+            durationSeconds: 60,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                resolveTempoAtBeat,
+                processYeastMidi: null,
+                selectMidiEventProbability: () => true,
+                projectChordPitch: ({ pitch }) => pitch,
+                evaluateAutomationValue: null,
+            },
+            pendingWorkletEvents: [],
+            allTracks: [parentWithLatency, child],
+            deviceEntriesByTrack: new Map([[parentWithLatency.id, []]]),
+            regionStartBeat: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 4 + expectedLatency);
+    });
+
+    it('forwards captured.takeLanes and tempoTimeline to scheduleOfflineFrozenBuffer', async () => {
+        const frozenBuffer = makeBuffer(10);
+        const { ctx, sources, gains } = makeRecordingOfflineCtx();
+        const track = TrackDummy.create({
+            id: 'comped-frozen',
+            freezeState: { status: 'frozen', frozenBufferId: 'frozen-buf' },
+            clips: [makeAudioClip({ id: 'c1', trackId: 'comped-frozen', startBeat: 0, endBeat: 8 })],
+        });
+        const captured: NonNullable<Parameters<typeof scheduleTrackClips>[0]['captured']> = {
+            buffers: new Map([['frozen-buf', frozenBuffer]]),
+            latency: { tracks: [track], routes: [], deviceLatencyMs: new Map() },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane-1',
+                        trackId: track.id,
+                        takes: [],
+                        activeCompRegions: [{ startBeat: 4, endBeat: 8, takeId: 'missing-take' }],
+                    },
+                ],
+            },
+            gainEnvelopes: {},
+            automationLanes: [],
+            scheduleGrainMs: 10,
+            deviceParameterLaw: {
+                isAutomatable: null,
+                clampValue: null,
+                quantiseValue: null,
+                acceptsExternalPluginParameter: null,
+                clampExternalPluginValue: null,
+            },
+        };
+        const trackGainNode = { connect: vi.fn() } as unknown as GainNode;
+
+        await scheduleTrackClips({
+            captured,
+            offlineCtx: ctx,
+            track,
+            midi: emptyMidi,
+            trackInputNode: { connect: vi.fn() } as unknown as GainNode,
+            trackGainNode,
+            trackPanNode: { connect: vi.fn() } as unknown as StereoPannerNode,
+            destination: { connect: vi.fn() } as unknown as AudioNode,
+            durationSeconds: 60,
+            regionEndSeconds: 4,
+            defaultTempo: 60,
+            changes: [],
+            projections: {
+                projectMidiEvents,
+                projectPpqEndpoints,
+                resolveTempoAtBeat,
+                processYeastMidi: null,
+                selectMidiEventProbability: () => true,
+                projectChordPitch: ({ pitch }) => pitch,
+                evaluateAutomationValue: null,
+            },
+            pendingWorkletEvents: [],
+            allTracks: [track],
+            deviceEntriesByTrack: new Map([[track.id, []]]),
+            regionStartBeat: 0,
+        });
+
+        expect(sources).toHaveLength(1);
+        expect(sources[0]!.connect).toHaveBeenCalledWith(trackGainNode);
+        expect(sources[0]!.start).toHaveBeenCalledWith(0, 0, 10);
+        expect(gains).toHaveLength(0);
     });
 });
 

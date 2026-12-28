@@ -173,6 +173,7 @@ export const productionBriefRouteByActionType: { readonly [Type in AppActionType
     importMidiFile: 'content',
     normalizeClip: 'content',
     relinkClipAudioSources: 'content',
+    setClipDenoiseAudio: 'content',
     reverseClip: 'content',
     restoreReversedClip: 'content',
     glueClips: 'content',

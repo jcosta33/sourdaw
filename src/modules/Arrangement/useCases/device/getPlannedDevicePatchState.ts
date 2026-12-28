@@ -274,6 +274,7 @@ export const plannedDeviceWriteStepByActionType: {
     importMidiFile: commandStep,
     normalizeClip: commandStep,
     relinkClipAudioSources: commandStep,
+    setClipDenoiseAudio: commandStep,
     reverseClip: commandStep,
     restoreReversedClip: commandStep,
     glueClips: commandStep,
