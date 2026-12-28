@@ -577,7 +577,9 @@ describe('KneadProcessor message handling & process guards', () => {
         sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
         const output = [new Float32Array(4).fill(9), new Float32Array(4).fill(9)];
 
-        proc.process([new Array<Float32Array>(1)], [output]);
+        const input: Float32Array[] = [];
+        input.length = 1;
+        proc.process([input], [output]);
 
         expect(processCalls).toEqual([]);
         expect(Array.from(output[0]!)).toEqual([9, 9, 9, 9]);
