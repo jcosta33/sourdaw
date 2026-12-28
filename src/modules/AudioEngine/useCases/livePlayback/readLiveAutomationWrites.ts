@@ -60,11 +60,13 @@ import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';
@@ -163,5 +165,20 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
         deviceParameterLaw: law,
     });
 
-    return { ...projected, entries: projected.entries.map(builtinAutomation.addressNatively) };
+    return {
+        ...projected,
+        entries: projected.entries
+            .filter(
+                ({ target }) =>
+                    target.kind !== 'device-parameter' ||
+                    !isNativeGlutenAutomationLeaf(
+                        trackById.get(target.trackId)?.devices.find((device) => device.id === target.deviceId)?.type,
+                        target.parameterId
+                    ) ||
+                    !nativeGlutenModulation
+                        .read('readLiveAutomationWrites')
+                        .isOwned(target.trackId, target.deviceId, target.parameterId)
+            )
+            .map(builtinAutomation.addressNatively),
+    };
 }

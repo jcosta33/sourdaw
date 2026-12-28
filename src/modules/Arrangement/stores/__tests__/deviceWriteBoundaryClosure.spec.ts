@@ -108,6 +108,8 @@ const SINK_DEFINITIONS: Record<SinkFamily, SinkDefinition> = {
 const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
     'persistence-runtime': {
         'src/app/bootstrap.ts': 7,
+        // Runtime-only grouped writer import and registration; neither persists or calls it.
+        'src/app/registerCompoundModulationRestore.ts': 2,
         // Count provenance: new file entry, measured 2 — the import and one
         // direct engine restoration used only by Command abort cleanup. The
         // Automerge transaction restores project truth separately; this sink
@@ -357,8 +359,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // reviewed live write path stays singular.
         'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
-        // the drive path above. The 2 are the `updateDeviceParam` import plus its
-        // single call site.
+        // the drive path above. The scalar writer is counted here; grouped writers
+        // now live in the owner-local operations listed below.
         //
         // Read the family name carefully: 'persistence-runtime' is a *combined*
         // family. Its pattern counts both the CRDT persistence identifiers
@@ -367,9 +369,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // therefore does NOT by itself mean a write reached the document — check
         // which identifier matched before reading it as one.
         //
-        // These two are engine-only: `updateDeviceParam` bottoms out at
-        // `TrackNode.updateParam` (worklet MessagePort) and never reaches the CRDT
-        // document. Restoring a lane's manual value on the tick it stops driving
+        // These writers are engine-only: device updates reach the worklet, not
+        // the CRDT document. Restoring a lane's manual value on the tick it stops driving
         // mutates no project truth — the base is *read* from the device's own
         // `parameterValues`, which already holds it, so routing this through
         // `executeAppAction` would manufacture an undo/history entry and peer-sync
@@ -378,6 +379,10 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // path above and as the modulation twin `revertMappingsToBase`, both of
         // which are censused here and guard-listed below.
         'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 2,
+        // Both grouped runtime sinks are reached only from the eligible owner
+        // resolved by restoreAutomationBaseValue, with no project-state write.
+        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreCompoundAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/reassertSurvivingCompoundAutomation.ts': 2,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import and its single call site, both on the transient preview
         // branch.
@@ -737,16 +742,34 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // Count provenance (#5329): one more compileAutomationEvents call turns
         // the resolved modulated lane into local canonical device-unit events.
         // The existing audioParam, curveWrite, and segments bindings own output.
-        'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': 12,
+        // Count provenance: 0 in code, was 12 — the scheduling-owner split
+        // moved every compiler import and call out of the composition entry
+        // into automationLaneSource, deviceAutomationScheduling and
+        // stripAutomationScheduling; the entry now only composes them and
+        // writes no project device state. Row removed rather than zeroed,
+        // since this census only records files that match.
+        // 'src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts': removed (0),
         // Count provenance: new with the scheduling-owner split — each file
         // carries one type-only `compileAutomationEvents` module-path reference
         // for the moved event types; neither calls a compiler or writes state.
         'src/modules/AudioEngine/repositories/offlineScheduler/automationCurveWrites.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/automationEventGroups.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the lane
+        // source owner carries one type-only `compileAutomationEvents`
+        // module-path reference for the compile options; it calls no compiler
+        // and writes no project device state. Measured 1.
+        'src/modules/AudioEngine/repositories/offlineScheduler/automationLaneSource.ts': 1,
         // Count provenance: new with the export scope law (#4912) — the
         // shared events-to-segments conversion compileAutomationSegments
         // also calls; one family member for its own conversion call.
         'src/modules/AudioEngine/repositories/offlineScheduler/compiledEventsToSegments.ts': 1,
+        // Count provenance: new with the scheduling-owner split — the device
+        // family's compileAutomationEvents and compileAutomationSegments
+        // imports and calls are the same pure transforms moved from the
+        // composition entry; it writes no project device state. Measured 9:
+        // four compileAutomationEvents calls and one compileAutomationSegments
+        // call alongside both import identifiers and module paths.
+        'src/modules/AudioEngine/repositories/offlineScheduler/deviceAutomationScheduling.ts': 9,
         // Count provenance: new with the export scope law (#4912) — resolves
         // overlapping event streams through the segment merge; one family
         // member for the merged-stream call it issues.
@@ -759,6 +782,12 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts': 1,
         'src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationSegments.ts': 4,
         'src/modules/AudioEngine/repositories/offlineScheduler/scheduleAutomationOnParam.ts': 3,
+        // Count provenance: new with the scheduling-owner split — the strip
+        // families' compileAutomationEvents import and three calls are the
+        // same pure transforms moved from the composition entry; it writes no
+        // project device state. Measured 5: three calls alongside the import
+        // identifier and module path.
+        'src/modules/AudioEngine/repositories/offlineScheduler/stripAutomationScheduling.ts': 5,
         'src/modules/AudioEngine/useCases/buildDeviceChain.ts': 2,
         // Count provenance: the AC-011 topology compiler only validates and
         // projects immutable node IDs/edge counts. The implementation hit is
@@ -2366,7 +2395,7 @@ describe('device write boundary closure', () => {
             return file;
         });
         expect(() => assertProductionClosure(files)).toThrow(
-            `load-compile-hydration sink census changed: ${path}: expected 12, received 13`
+            `load-compile-hydration sink census changed: ${path}: expected 0, received 1`
         );
     });
 

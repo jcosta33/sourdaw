@@ -36,15 +36,27 @@
  * spec can observe a refused write without standing up a backend.
  */
 
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+
 import {
     MAX_IMMEDIATE_DEVICE_PARAMETERS,
     type AudioGraphCommand,
+    type AudioGraphApplyResult,
+    type AudioGraphBackend,
+    type AudioGraphDeviceParameterTarget,
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
+import { captureGlutenRecoveryWitness } from './captureGlutenRecoveryWitness';
+import { clearGlutenModulationRecovery } from './clearGlutenModulationRecovery';
+import { eligibleGlutenLeaves } from './eligibleGlutenLeaves';
+import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { queuedGlutenLeaves } from './queuedGlutenLeaves';
+import { reconcileGlutenHolds } from './reconcileGlutenHolds';
+import { recordGlutenModulationRefusal } from './recordGlutenModulationRefusal';
 
 export type NativeDeviceParameterWrite = Readonly<{
     trackId: string;
@@ -67,22 +79,84 @@ function recordsWithinCeiling(values: Readonly<Record<string, number>>): Readonl
     return records;
 }
 
+type WriteAuthority = {
+    backend: AudioGraphBackend | null;
+    epoch: number;
+    root: ReturnType<typeof captureProjectRootIdentity>;
+};
+
+function isCurrentAuthority(authority: WriteAuthority): boolean {
+    return (
+        nativeLiveGraphSession.backend === authority.backend &&
+        nativeLiveGraphSession.rearmEpoch === authority.epoch &&
+        captureProjectRootIdentity() === authority.root
+    );
+}
+
+function settleGlutenWrite(input: {
+    result: AudioGraphApplyResult;
+    authority: WriteAuthority;
+    eligible: readonly AudioGraphDeviceParameterTarget[];
+    held: readonly AudioGraphDeviceParameterTarget[];
+    witness: ReturnType<typeof captureGlutenRecoveryWitness>;
+}): void {
+    const { result, authority, eligible, held, witness } = input;
+    if (!authority.backend || !isCurrentAuthority(authority)) {
+        return;
+    }
+    if (result.application === 'applied') {
+        for (const leaf of eligible) {
+            clearGlutenModulationRecovery(leaf);
+        }
+        reconcileGlutenHolds(held);
+        return;
+    }
+    if (
+        result.application !== 'not-applied' ||
+        result.admissionUnknown ||
+        !isEngineNotRenderingRefusal(result.reason)
+    ) {
+        return;
+    }
+    for (const leaf of eligible) {
+        recordGlutenModulationRefusal(leaf, authority.backend, witness);
+    }
+}
+
 export function sendNativeDeviceParameters(
     input: NativeDeviceParameterWrite,
     isCurrent?: () => boolean
 ): Promise<boolean> {
+    const authority = {
+        backend: nativeLiveGraphSession.backend,
+        epoch: nativeLiveGraphSession.rearmEpoch,
+        root: captureProjectRootIdentity(),
+    };
     return queueOnNativeLiveGraphSession(async (): Promise<boolean> => {
         const backend = nativeLiveGraphSession.backend;
         if (!backend || isCurrent?.() === false) {
             return false;
         }
         const target = { trackId: input.trackId, deviceId: input.deviceId };
+        const witness = captureGlutenRecoveryWitness();
+        const eligible = eligibleGlutenLeaves(input.trackId, input.deviceId, input.values);
+        const held = queuedGlutenLeaves(eligible);
+        if (held.length > 0 && !isCurrentAuthority(authority)) {
+            return false;
+        }
         const commands: AudioGraphCommand[] = recordsWithinCeiling(input.values).map(
             (values): AudioGraphSetDeviceParametersCommand => ({
                 kind: 'set-device-parameters',
                 target,
                 values,
             })
+        );
+        commands.unshift(
+            ...held.map((leaf): AudioGraphCommand => ({
+                kind: 'write-device-parameter',
+                target: leaf,
+                write: { shape: 'hold', time: 0 },
+            }))
         );
         if (input.modAssignments !== undefined) {
             commands.push({
@@ -94,7 +168,8 @@ export function sendNativeDeviceParameters(
         if (commands.length === 0) {
             return true;
         }
-        await backend.apply({ schemaVersion: 1, commands });
+        const result = await backend.apply({ schemaVersion: 1, commands });
+        settleGlutenWrite({ result, authority, eligible, held, witness });
         return true;
     });
 }

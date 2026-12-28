@@ -2825,8 +2825,19 @@ function adoptionReservationPort(
 ): Pick<AdoptionPort, 'reserve' | 'add'> {
     return {
         reserve: (record) => {
-            run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, `refs/heads/${record.pullRequest.branch}`]);
-            if (git(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']) !== record.pullRequest.head) {
+            const fetchedHead = withIsolatedReadGitTransport(
+                { capture: (args) => git(args), run: (args) => run(args) },
+                (transport) => {
+                    transport.run([
+                        'fetch',
+                        '--no-tags',
+                        GITHUB_HTTPS_REMOTE,
+                        `refs/heads/${record.pullRequest.branch}`,
+                    ]);
+                    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+                }
+            );
+            if (fetchedHead !== record.pullRequest.head) {
                 fail('adopted branch moved during fetch');
             }
             assertAdoptedPullRequest(observe(record.pullRequest.number), record.pullRequest, record.pullRequest.head);
