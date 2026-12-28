@@ -49,15 +49,47 @@ function propertyPath(node: ts.Expression): string | null {
 }
 
 function hasCallAssignment(node: ts.Node, variable: string, call: string): boolean {
-    const declarations = descendants(node, ts.isVariableDeclaration).filter(
-        (item) =>
-            ts.isIdentifier(item.name) &&
-            item.name.text === variable &&
-            item.initializer &&
-            ts.isCallExpression(item.initializer) &&
-            propertyPath(item.initializer.expression) === call
+    const functionNode = ts.isVariableDeclaration(node) ? node.initializer : node;
+    if (
+        !functionNode ||
+        (!ts.isFunctionDeclaration(functionNode) && !ts.isArrowFunction(functionNode)) ||
+        !functionNode.body ||
+        !ts.isBlock(functionNode.body)
+    ) {
+        return false;
+    }
+    const declarations = functionNode.body.statements
+        .filter(ts.isVariableStatement)
+        .flatMap((statement) => [...statement.declarationList.declarations])
+        .filter((item) => ts.isIdentifier(item.name) && item.name.text === variable);
+    const declaration = declarations[0];
+    return (
+        declarations.length === 1 &&
+        !!declaration?.initializer &&
+        ts.isCallExpression(declaration.initializer) &&
+        propertyPath(declaration.initializer.expression) === call
     );
-    return declarations.length === 1;
+}
+
+function hasImport(source: ts.SourceFile, name: string, module: string): boolean {
+    const imports = source.statements
+        .filter(ts.isImportDeclaration)
+        .filter(
+            (declaration) =>
+                ts.isStringLiteral(declaration.moduleSpecifier) &&
+                declaration.moduleSpecifier.text === module &&
+                declaration.importClause &&
+                !declaration.importClause.isTypeOnly &&
+                declaration.importClause.namedBindings &&
+                ts.isNamedImports(declaration.importClause.namedBindings) &&
+                declaration.importClause.namedBindings.elements.some(
+                    (element) =>
+                        !element.isTypeOnly &&
+                        element.name.text === name &&
+                        (!element.propertyName || element.propertyName.text === name)
+                )
+        );
+    return imports.length === 1;
 }
 
 function returnedExpression(node: ts.Node): ts.Node | null {
@@ -144,6 +176,16 @@ function voiceActions(factory: ts.SourceFile): ts.ObjectLiteralExpression | null
     if (!composition || !voiceObject || !editorObject || editorObject.properties.some(ts.isSpreadAssignment)) {
         return null;
     }
+    const voiceNames = new Set(voiceObject.properties.map((property) => property.name?.getText()));
+    if (
+        voiceNames.has(undefined) ||
+        editorObject.properties.some(
+            (property) =>
+                !property.name || ts.isComputedPropertyName(property.name) || voiceNames.has(property.name.getText())
+        )
+    ) {
+        return null;
+    }
     const spreads = composition.properties;
     if (
         spreads.length !== 2 ||
@@ -203,7 +245,8 @@ function radiationParameter(actions: ts.ObjectLiteralExpression, name: string): 
 export function readGrandBouleRadiationBindings(sources: Sources): ReadonlyMap<number, string> {
     const bindings = new Map<number, string>();
     const panel = namedFunction(parse(sources.panel), 'GrandBoulePanel');
-    const hook = namedFunction(parse(sources.hook), 'useGrandBoulePanel');
+    const hookSource = parse(sources.hook);
+    const hook = namedFunction(hookSource, 'useGrandBoulePanel');
     const sections = parse(sources.sections);
     const card = namedFunction(sections, 'GrandBouleRadiationCard');
     const actions = voiceActions(parse(sources.actions));
@@ -213,6 +256,7 @@ export function readGrandBouleRadiationBindings(sources: Sources): ReadonlyMap<n
         !card ||
         !actions ||
         !hasKnobForwarding(sources.primitives) ||
+        !hasImport(hookSource, 'createGrandBoulePanelActions', './grandBoulePanelActions') ||
         !hasCallAssignment(panel, 'panel', 'useGrandBoulePanel') ||
         !hasPanelCard(panel) ||
         !hasCallAssignment(hook, 'actions', 'createGrandBoulePanelActions')

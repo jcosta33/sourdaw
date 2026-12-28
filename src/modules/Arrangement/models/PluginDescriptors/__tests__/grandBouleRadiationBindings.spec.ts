@@ -43,6 +43,32 @@ describe('Grand Boule radiation knob bindings', () => {
         expect([...readGrandBouleRadiationBindings({ ...sources, actions: wrongAction }).values()]).toStrictEqual([]);
     });
 
+    it('rejects an editor action that overrides the voice action', () => {
+        const actions = sources.actions.replace(
+            'setSustain: (position: number)',
+            'setLidPosition: () => {}, setSustain: (position: number)'
+        );
+        expect(actions).not.toBe(sources.actions);
+        expect([...readGrandBouleRadiationBindings({ ...sources, actions }).values()]).toStrictEqual([]);
+    });
+
+    it('rejects an action assignment found only in an uncalled function', () => {
+        const hook = sources.hook
+            .replace('const actions = createGrandBoulePanelActions(', 'const actions = otherActions(')
+            .replace(
+                '    return {',
+                '    function unused() { const actions = createGrandBoulePanelActions({}); }\n    return {'
+            );
+        expect(hook).not.toBe(sources.hook);
+        expect([...readGrandBouleRadiationBindings({ ...sources, hook }).values()]).toStrictEqual([]);
+    });
+
+    it('rejects a factory imported from an unrelated module', () => {
+        const hook = sources.hook.replace("'./grandBoulePanelActions'", "'./unrelatedActions'");
+        expect(hook).not.toBe(sources.hook);
+        expect([...readGrandBouleRadiationBindings({ ...sources, hook }).values()]).toStrictEqual([]);
+    });
+
     it('rejects a disconnected card, action factory, or knob wrapper', () => {
         const panel = sources.panel.replace(
             '<GrandBouleRadiationCard panel={panel} />',
