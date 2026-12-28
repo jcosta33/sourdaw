@@ -32,6 +32,7 @@ import {
     assertLedgerMeasurementWorkflow,
     assertSetupPnpmActionCacheFree,
 } from '../ledgerMeasurementWorkflowContract.ts';
+import { AFFECTED_UNIT_RUNNER_TIMEOUT_MS } from '../prAffectedUnitExecute.ts';
 import { assertPullRequestGateWorkflows } from '../pullRequestGateWorkflowContract.ts';
 import {
     assertCredentiallessCheckouts,
@@ -1861,6 +1862,8 @@ print('fixture passed')
             expect(job.name).toBe('Affected unit tests (non-gating)');
             expect(job['continue-on-error']).toBe(true);
             expect(job['timeout-minutes']).toBe(20);
+            const jobEnvironment = job.env === undefined ? {} : toObject(job.env, 'affected-unit job env');
+            expect(jobEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
             const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
@@ -1882,10 +1885,12 @@ print('fixture passed')
             }
             expect(planStep.id).toBe('plan');
             expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
-            expect(toObject(planStep.env, 'affected-unit plan env')).toMatchObject({
+            const planEnvironment = toObject(planStep.env, 'affected-unit plan env');
+            expect(planEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
             });
+            expect(planEnvironment).not.toHaveProperty('GITHUB_SHA');
 
             const uploadStep = steps[uploadIndex];
             if (uploadStep === undefined) {
@@ -1905,15 +1910,25 @@ print('fixture passed')
             }
             expect(executeStep.if).toBe('${{ !cancelled() }}');
             expect(executeStep['continue-on-error']).toBeUndefined();
-            expect(toObject(executeStep.env, 'affected-unit execute env')).toMatchObject({
+            const executeEnvironment = toObject(executeStep.env, 'affected-unit execute env');
+            expect(executeEnvironment).toMatchObject({
                 BASE_SHA: '${{ github.event.pull_request.base.sha }}',
                 HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
             });
+            expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
             const executeTimeout = executeStep['timeout-minutes'];
             if (typeof executeTimeout !== 'number') {
                 throw new Error('affected-unit execute step must declare a numeric timeout-minutes');
             }
             expect(executeTimeout).toBeLessThanOrEqual(20);
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number') {
+                throw new Error('affected-unit job must declare a numeric timeout-minutes');
+            }
+            const executeTimeoutMs = executeTimeout * 60_000;
+            const jobTimeoutMs = jobTimeout * 60_000;
+            expect(executeTimeoutMs).toBeGreaterThan(AFFECTED_UNIT_RUNNER_TIMEOUT_MS);
+            expect(jobTimeoutMs).toBeGreaterThan(executeTimeoutMs);
         });
     });
 

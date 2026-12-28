@@ -18,6 +18,7 @@ import {
     AFFECTED_UNIT_MAX_WORKERS,
     AFFECTED_UNIT_RUNNER_TIMEOUT_MS,
     executeAffectedUnitPlan,
+    spawnSyncAffectedUnitRunner,
     type AffectedUnitRunner,
     type AffectedUnitRunnerOptions,
     type AffectedUnitRunnerResult,
@@ -30,6 +31,11 @@ const ALPHA = 'src/modules/Sample/__tests__/alpha.spec.ts';
 const BETA = 'src/modules/Sample/__tests__/beta.spec.ts';
 const GAMMA = 'src/modules/Sample/__tests__/gamma.spec.ts';
 const EXCLUDED = 'src/modules/Arrangement/stores/__tests__/deviceWriteBoundaryClosure.spec.ts';
+const NESTED_COLLISION = 'src/evil-src/modules/Sample/__tests__/alpha.spec.ts';
+const CASE_COLLISION = 'src/Evil-Src/modules/Sample/__tests__/Alpha.spec.ts';
+const IGNORED = 'src/modules/Sample/__tests__/ignored.spec.ts';
+
+type PlanIdentity = { base: string; head: string; checkout: string };
 
 type RunnerCall = {
     command: string;
@@ -75,17 +81,36 @@ function writeSpec(root: string, path: string): void {
     writeFileSync(absolute, 'export {};\n');
 }
 
-function identityFor(head: string): { base: string; head: string; checkout: string } {
+function temporaryPullRequestRoot(rootName?: string): { root: string; identity: PlanIdentity } {
+    const { root, head: base } = temporaryGitRoot(rootName);
+    writeFileSync(join(root, 'pull-request-head.txt'), 'pull request head\n');
+    git(root, 'add', '.');
+    git(root, 'commit', '-q', '-m', 'pull request head');
+    const head = git(root, 'rev-parse', 'HEAD');
+    writeFileSync(join(root, 'merge-checkout.txt'), 'merge checkout\n');
+    git(root, 'add', '.');
+    git(root, 'commit', '-q', '-m', 'merge checkout');
+    const checkout = git(root, 'rev-parse', 'HEAD');
+    return { root, identity: { base, head, checkout } };
+}
+
+function identityFor(head: string): PlanIdentity {
     return { base: BASE, head, checkout: head };
 }
 
+function resolveIdentity(identity: string | PlanIdentity): PlanIdentity {
+    return typeof identity === 'string' ? identityFor(identity) : identity;
+}
+
 function sealedPlan(
-    head: string,
+    identity: string | PlanIdentity,
     outcome: AffectedUnitOutcome,
     selectedSpecs: readonly string[] = [],
     reasons: readonly AffectedUnitReason[] = []
 ): AffectedUnitPlanManifest {
-    return sealAffectedUnitPlan(makePlanContent(outcome, reasons, selectedSpecs, identityFor(head), 5, ENGINES));
+    return sealAffectedUnitPlan(
+        makePlanContent(outcome, reasons, selectedSpecs, resolveIdentity(identity), 5, ENGINES)
+    );
 }
 
 function writePlan(root: string, manifest: AffectedUnitPlanManifest): void {
@@ -103,10 +128,16 @@ function withoutKey(content: Record<string, unknown>, key: string): Record<strin
 }
 
 function environmentFor(
-    head: string,
+    identity: string | PlanIdentity,
     overrides: Readonly<Record<string, string | undefined>> = {}
 ): Record<string, string | undefined> {
-    return { BASE_SHA: BASE, HEAD_SHA: head, GITHUB_SHA: head, ...overrides };
+    const resolved = resolveIdentity(identity);
+    return {
+        BASE_SHA: resolved.base,
+        HEAD_SHA: resolved.head,
+        GITHUB_SHA: resolved.checkout,
+        ...overrides,
+    };
 }
 
 function createRunner(result: Partial<AffectedUnitRunnerResult> = {}): {
@@ -164,6 +195,26 @@ describe('affected unit execution', () => {
             'This is a selected run, not a full-suite result, and makes no coverage claim.'
         );
         expect(result.summary).toContain('Nightly remains the complete unit-suite and coverage authority');
+    });
+
+    it('accepts a merge checkout whose base and pull-request head are distinct from git HEAD', () => {
+        const { root, identity } = temporaryPullRequestRoot();
+        expect(new Set([identity.base, identity.head, identity.checkout]).size).toBe(3);
+        expect(git(root, 'rev-parse', 'HEAD')).toBe(identity.checkout);
+        expect(identity.checkout).not.toBe(identity.head);
+        writeSpec(root, ALPHA);
+        writePlan(root, sealedPlan(identity, 'affected', [ALPHA]));
+        const { runner, calls } = createRunner();
+
+        const result = executeAffectedUnitPlan(root, environmentFor(identity), runner);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.args).toEqual(['test:run', resolve(root, ALPHA), '--maxWorkers=2']);
+        expect(result.summary).toContain(`- **Base:** \`${identity.base}\``);
+        expect(result.summary).toContain(`- **Head:** \`${identity.head}\``);
+        expect(result.summary).toContain(`- **Checkout:** \`${identity.checkout}\``);
     });
 
     it('rejects malformed, empty, inconsistent and non-affected selections before any runner call', () => {
@@ -480,6 +531,82 @@ describe('affected unit execution', () => {
         expect(calls).toHaveLength(1);
     });
 
+    it('fails closed when an unselected collectible spec embeds a selected path under another directory', () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writeSpec(root, NESTED_COLLISION);
+        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        const { runner, calls } = createRunner();
+
+        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        const annotation = result.annotations.join('\n');
+        expect(annotation).toContain('spec-prefix-collision');
+        expect(annotation).toContain(ALPHA);
+        expect(annotation).toContain(NESTED_COLLISION);
+        expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+    });
+
+    it('fails closed when a case-variant unselected spec embeds a selected path under another directory', () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writeSpec(root, CASE_COLLISION);
+        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        const { runner, calls } = createRunner();
+
+        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        const annotation = result.annotations.join('\n');
+        expect(annotation).toContain('spec-prefix-collision');
+        expect(annotation).toContain(ALPHA);
+        expect(annotation).toContain(CASE_COLLISION);
+        expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+    });
+
+    it('allows two selected specs when one path embeds the other, passing both as arguments', () => {
+        const { root, head } = temporaryGitRoot();
+        writeSpec(root, ALPHA);
+        writeSpec(root, NESTED_COLLISION);
+        writePlan(root, sealedPlan(head, 'affected', [NESTED_COLLISION, ALPHA]));
+        const { runner, calls } = createRunner();
+
+        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+        expect(result.exitCode).toBe(0);
+        expect(result.status).toBe('success');
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.args).toEqual([
+            'test:run',
+            resolve(root, NESTED_COLLISION),
+            resolve(root, ALPHA),
+            '--maxWorkers=2',
+        ]);
+    });
+
+    it('fails closed when a selected spec is missing from the collectible git spec set', () => {
+        const { root, head } = temporaryGitRoot();
+        writeFileSync(join(root, '.gitignore'), `${IGNORED}\n`);
+        writeSpec(root, IGNORED);
+        writePlan(root, sealedPlan(head, 'affected', [IGNORED]));
+        const { runner, calls } = createRunner();
+
+        const result = executeAffectedUnitPlan(root, environmentFor(head), runner);
+
+        expect(calls).toHaveLength(0);
+        expect(result.exitCode).not.toBe(0);
+        expect(result.status).toBe('error');
+        const annotation = result.annotations.join('\n');
+        expect(annotation).toContain('spec-not-collected');
+        expect(annotation).toContain(IGNORED);
+        expect(result.summary).toContain('no unit tests were run and no full suite was launched');
+    });
+
     it('runs no tests and exits 0 for not-applicable with an honest notice', () => {
         const { root, head } = temporaryGitRoot();
         writePlan(root, sealedPlan(head, 'not-applicable', [], [{ code: 'outside-v1-scope', path: 'README.md' }]));
@@ -599,13 +726,28 @@ describe('affected unit execution', () => {
         expect(timeoutResult.status).toBe('failure');
         expect(timeoutResult.annotations.join('\n')).toContain('timed out');
     });
+
+    it('returns the spawn timeout error when a real child outlives a short timeout', () => {
+        const result = spawnSyncAffectedUnitRunner(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], {
+            cwd: process.cwd(),
+            stdio: 'inherit',
+            env: process.env,
+            timeout: 250,
+            shell: false,
+        });
+
+        const error = result.error;
+        expect(error).toBeInstanceOf(Error);
+        expect(error !== undefined && 'code' in error ? error.code : undefined).toBe('ETIMEDOUT');
+        expect(result.status).not.toBe(0);
+    });
 });
 
 describe.skipIf(process.platform === 'win32')('affected unit execution CLI', () => {
     it('propagates the child exit status and passes absolute selected specs as argv on PATH', () => {
-        const { root, head } = temporaryGitRoot('root with space');
+        const { root, identity } = temporaryPullRequestRoot('root with space');
         writeSpec(root, ALPHA);
-        writePlan(root, sealedPlan(head, 'affected', [ALPHA]));
+        writePlan(root, sealedPlan(identity, 'affected', [ALPHA]));
 
         const fakeBin = mkdtempSync(join(tmpdir(), 'pr-affected-unit-pnpm-'));
         folders.push(fakeBin);
@@ -633,9 +775,9 @@ describe.skipIf(process.platform === 'win32')('affected unit execution CLI', () 
                 ...process.env,
                 GIT_TRACE2_EVENT: '0',
                 PATH: `${fakeBin}${delimiter}${process.env.PATH ?? ''}`,
-                BASE_SHA: BASE,
-                HEAD_SHA: head,
-                GITHUB_SHA: head,
+                BASE_SHA: identity.base,
+                HEAD_SHA: identity.head,
+                GITHUB_SHA: identity.checkout,
                 GITHUB_STEP_SUMMARY: summary,
                 FAKE_PNPM_CAPTURE: capture,
             },

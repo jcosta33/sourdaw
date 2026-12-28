@@ -3,9 +3,10 @@
  *
  * The sealed plan manifest is untrusted input: this module re-validates its version, digest,
  * checkout identity, outcome and selection before any runner call. Only an `affected` outcome
- * launches tests, with absolute selected spec paths as argv so Vitest's substring filters cannot
- * collect unselected specs. `not-applicable` runs nothing and exits 0; `full`, `error` and
- * rejected manifests fail closed without launching a full suite.
+ * launches tests, with absolute selected spec paths as argv after verifying every selected spec is
+ * collectible and no unselected collectible spec embeds a selected path, so Vitest's substring
+ * filters cannot collect unselected specs. `not-applicable` runs nothing and exits 0; `full`,
+ * `error` and rejected manifests fail closed without launching a full suite.
  */
 
 import { spawnSync } from 'node:child_process';
@@ -17,7 +18,7 @@ import { PLAN_FILE_NAME, compareText, type AffectedUnitOutcome } from './prAffec
 import { isV1UnitSpecPath } from './prAffectedUnitGraph.ts';
 import { manifestDigestMatches } from './prManifestDigest.ts';
 import { git } from './prValidationScopeCheckout.ts';
-import { e2eSpecPattern, specFilePattern } from './vitestCollectionPatterns.ts';
+import { e2eSpecPattern, specFilePattern, vitestExcludePrefixes } from './vitestCollectionPatterns.ts';
 
 export const AFFECTED_UNIT_EXECUTION_TITLE = 'Affected unit tests (non-gating)';
 export const AFFECTED_UNIT_MAX_WORKERS = 2;
@@ -420,7 +421,67 @@ function unsafeRepoRelativePathReason(path: string): string | undefined {
     return undefined;
 }
 
-function assertNoSiblingPrefixCollision(canonicalRoot: string, spec: string): void {
+function collectibleUnitSpecPaths(root: string): string[] {
+    let output: string;
+    try {
+        output = git(root, ['ls-files', '-z', '--cached', '--others', '--exclude-standard']);
+    } catch (error) {
+        throw new AffectedUnitExecutionError(
+            'spec-collection-enumeration-failed',
+            `could not enumerate collectible specs with git ls-files: ${errorDetail(error)}`
+        );
+    }
+    const collectible = new Set<string>();
+    for (const path of output.split('\0')) {
+        if (
+            path !== '' &&
+            specFilePattern.test(path) &&
+            !e2eSpecPattern.test(path) &&
+            !vitestExcludePrefixes.some((prefix) => path.startsWith(prefix))
+        ) {
+            collectible.add(path);
+        }
+    }
+    return [...collectible];
+}
+
+function assertSelectedSpecsCollected(selectedSpecs: readonly string[], collectibleSpecs: readonly string[]): void {
+    const collectible = new Set(collectibleSpecs);
+    for (const spec of selectedSpecs) {
+        if (!collectible.has(spec)) {
+            throw new AffectedUnitExecutionError(
+                'spec-not-collected',
+                `selected spec ${JSON.stringify(spec)} is not in the collectible unit spec set of tracked or untracked non-ignored files matching Vitest collection patterns`
+            );
+        }
+    }
+}
+
+function assertNoUnselectedCollectiblePrefixCollision(
+    selectedSpecs: readonly string[],
+    collectibleSpecs: readonly string[]
+): void {
+    const selected = new Set(selectedSpecs);
+    const unselected = collectibleSpecs
+        .filter((spec) => !selected.has(spec))
+        .map((spec) => ({ spec, lowercased: spec.toLocaleLowerCase() }));
+    for (const selectedSpec of selectedSpecs) {
+        const selectedLowercased = selectedSpec.toLocaleLowerCase();
+        const collisions = unselected
+            .filter((candidate) => candidate.lowercased.includes(selectedLowercased))
+            .map((candidate) => candidate.spec)
+            .sort(compareText);
+        if (collisions.length > 0) {
+            const collisionList = collisions.map((collision) => JSON.stringify(collision)).join(', ');
+            throw new AffectedUnitExecutionError(
+                'spec-prefix-collision',
+                `selected spec ${JSON.stringify(selectedSpec)} is embedded in unselected collectible spec ${collisionList}; Vitest file filters match lowercased path substrings, so an unselected spec could be collected`
+            );
+        }
+    }
+}
+
+function assertNoSiblingPrefixCollision(canonicalRoot: string, spec: string, selectedSpecs: ReadonlySet<string>): void {
     const directory = dirname(join(canonicalRoot, spec));
     const selectedBase = basename(spec);
     let entries: Dirent[];
@@ -433,8 +494,15 @@ function assertNoSiblingPrefixCollision(canonicalRoot: string, spec: string): vo
         );
     }
     const collisions = entries
-        .filter((entry) => entry.name !== selectedBase && entry.name.startsWith(selectedBase))
+        .filter(
+            (entry) =>
+                entry.name !== selectedBase &&
+                entry.name.toLocaleLowerCase().startsWith(selectedBase.toLocaleLowerCase())
+        )
         .filter((entry) => {
+            if (selectedSpecs.has(join(dirname(spec), entry.name).split(sep).join('/'))) {
+                return false;
+            }
             if (entry.isDirectory() || entry.isSymbolicLink()) {
                 return true;
             }
@@ -454,6 +522,8 @@ function assertNoSiblingPrefixCollision(canonicalRoot: string, spec: string): vo
 
 function resolveSelectedSpecPaths(root: string, selectedSpecs: readonly string[]): string[] {
     const canonicalRoot = realpathSync(root);
+    const collectibleSpecs = collectibleUnitSpecPaths(root);
+    const selectedSpecSet = new Set(selectedSpecs);
     const seenRealPaths = new Set<string>();
     const absoluteSpecs: string[] = [];
     for (const spec of selectedSpecs) {
@@ -520,9 +590,13 @@ function resolveSelectedSpecPaths(root: string, selectedSpecs: readonly string[]
             );
         }
         seenRealPaths.add(real);
-        assertNoSiblingPrefixCollision(canonicalRoot, spec);
         absoluteSpecs.push(resolve(root, spec));
     }
+    assertSelectedSpecsCollected(selectedSpecs, collectibleSpecs);
+    for (const spec of selectedSpecs) {
+        assertNoSiblingPrefixCollision(canonicalRoot, spec, selectedSpecSet);
+    }
+    assertNoUnselectedCollectiblePrefixCollision(selectedSpecs, collectibleSpecs);
     return absoluteSpecs;
 }
 
