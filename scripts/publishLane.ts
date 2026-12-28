@@ -16,12 +16,9 @@ import {
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
     assertRequiredRepository,
-    assertTrustedExecutingBlob,
     authenticateOrchestratorSession,
     authenticatePublishingAuthor,
     isAuthorBotNodeId,
-    githubAuthorizationGitEnv,
-    originMainBlob,
     parseGraphqlResponse,
     parseJson,
     removalLockPid,
@@ -101,6 +98,7 @@ import {
 } from './stackedLanes.ts';
 import { assertValidTestInstructions } from './testInstructionValidation.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
+import { bindPublishLauncher } from './trustedLauncherBinding.ts';
 
 export { canonicalPath, containsPath };
 
@@ -2669,46 +2667,6 @@ export function parsePublishWorktrees(value: string): PublishWorktree[] {
                 lockReason: locked?.slice('locked '.length) || undefined,
             };
         });
-}
-
-export type PublishLauncherBindingIo = {
-    realpath: (path: string) => string;
-    readFile: (path: string) => string;
-    authorizationEnv: () => NodeJS.ProcessEnv;
-    originMainBlob: typeof originMainBlob;
-    assertExecutingBlob: typeof assertTrustedExecutingBlob;
-};
-
-const productionPublishLauncherBindingIo: PublishLauncherBindingIo = {
-    realpath: realpathSync,
-    readFile: (path) => readFileSync(path, 'utf8'),
-    authorizationEnv: githubAuthorizationGitEnv,
-    originMainBlob,
-    assertExecutingBlob: assertTrustedExecutingBlob,
-};
-
-export function bindPublishLauncher(
-    runtime: TrustedPublishRuntime,
-    io: PublishLauncherBindingIo = productionPublishLauncherBindingIo
-): NodeJS.ProcessEnv {
-    const executingFile = fileURLToPath(import.meta.url);
-    const cwd = process.cwd();
-    const authorizationEnv = io.authorizationEnv();
-    if (io.realpath(cwd) !== io.realpath(runtime.primaryRoot)) {
-        fail('lane:publish must be launched from the protected primary checkout');
-    }
-    const executingBlob = io.originMainBlob(
-        'scripts/publishLane.ts',
-        cwd,
-        authorizationEnv,
-        runtime.gitPath,
-        runtime.originCommit
-    );
-    if (executingBlob === undefined) {
-        fail('lane:publish source is unavailable at the trusted execution pin');
-    }
-    io.assertExecutingBlob('scripts/publishLane.ts', executingFile, executingBlob, io.readFile(executingFile));
-    return authorizationEnv;
 }
 
 function trustedPublicationContext() {

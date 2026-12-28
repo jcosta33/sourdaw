@@ -52,7 +52,7 @@ import {
     parseRecoverFailureArg,
     type SyncFailurePortHooks,
 } from './syncParentFailureManifest.ts';
-import { bindSyncParentLauncher } from './syncParentLauncherBinding.ts';
+import { bindSyncParentLauncher } from './trustedLauncherBinding.ts';
 
 export { checkedNativeParentCompletion, nativeParentInspectionInvocation } from './laneStackForkMarkers.ts';
 export { parseHistoricalStackObservation } from './stackedLanes.ts';

@@ -8,8 +8,11 @@ import {
     type ClaimLauncherBindingIo,
 } from '../claimTrackerIssue.ts';
 import { assertTrustedExecutingBlob } from '../githubAppIdentity.ts';
-import { bindPublishLauncher, type PublishLauncherBindingIo } from '../publishLane.ts';
-import { bindSyncParentLauncher, type SyncParentLauncherBindingIo } from '../syncParentLauncherBinding.ts';
+import {
+    bindPublishLauncher,
+    bindSyncParentLauncher,
+    type TrustedLauncherBindingIo,
+} from '../trustedLauncherBinding.ts';
 
 const runtime = {
     primaryRoot: '/protected/primary',
@@ -73,7 +76,7 @@ describe('production launcher-binding argument wiring', () => {
         const readCalls: string[] = [];
         const originCalls: unknown[][] = [];
         const assertCalls: unknown[][] = [];
-        const io: PublishLauncherBindingIo = {
+        const io: TrustedLauncherBindingIo = {
             realpath: (path) => {
                 realpathCalls.push(path);
                 return '/resolved-primary';
@@ -108,7 +111,7 @@ describe('production launcher-binding argument wiring', () => {
         const readCalls: string[] = [];
         const originCalls: unknown[][] = [];
         const assertCalls: unknown[][] = [];
-        const io: SyncParentLauncherBindingIo = {
+        const io: TrustedLauncherBindingIo = {
             realpath: (path) => {
                 realpathCalls.push(path);
                 return '/resolved-primary';
@@ -162,7 +165,7 @@ describe('production launcher-binding argument wiring', () => {
 
     it('refuses lane:publish through the real binding when the wired realpaths disagree or the origin blob is missing', () => {
         const assertCalls: unknown[][] = [];
-        const io: PublishLauncherBindingIo = {
+        const io: TrustedLauncherBindingIo = {
             realpath: () => '/resolved',
             readFile: () => 'executing-source',
             authorizationEnv: () => authorizationEnv,
@@ -185,7 +188,7 @@ describe('production launcher-binding argument wiring', () => {
     });
 
     it('refuses lane:sync-parent through the real binding when the wired realpaths disagree or the origin blob is missing', () => {
-        const io: SyncParentLauncherBindingIo = {
+        const io: TrustedLauncherBindingIo = {
             realpath: () => '/resolved',
             readFile: () => 'executing-source',
             authorizationEnv: () => authorizationEnv,
