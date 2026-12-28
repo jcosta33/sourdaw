@@ -14,7 +14,7 @@ const LAUNCH_TIMEOUT_MS = 90_000;
 const PROJECT_TIMEOUT_MS = 180_000;
 const DIALOG_TIMEOUT_MS = 30_000;
 const ENGINE_TIMEOUT_MS = 60_000;
-const ENGINE_TITLE = 'span[title^="Engine: "]';
+const ENGINE_TITLE = '[title^="Engine: "]';
 const STATUS_BAR = 'footer[aria-label="Application status"]';
 
 /** The status bar's engine indicator title, or null while it is not mounted. */
