@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    setDeviceParameter,
+    createMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -39,6 +39,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
     updateDevicePatch,
@@ -50,6 +51,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import {
+    captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     isValidAutomationTimeStateRestorePlan,
@@ -83,7 +85,7 @@ import {
     syncActionReplayMetadata,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
+import { createMappedDeviceParameterCoordinator, setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
     captureProjectRootIdentity,
     initBranchState,
@@ -136,6 +138,7 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
@@ -249,7 +252,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 
@@ -404,10 +412,15 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+        captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+        captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+    });
+    const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter,
+        setDeviceParameter: mappedDeviceParameter,
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,

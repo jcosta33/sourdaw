@@ -5551,6 +5551,14 @@ describe('shellPort postReview state verification', () => {
             expect(mutationOwnerFenceIsLive(groupOwner)).toBe(true);
             writePsOutput('42 42 reused-leader-start\n99 42 child-start\n');
             expect(mutationOwnerFenceIsLive(groupOwner)).toBe(false);
+            writePsOutput('2 0 kernel-start\n1 1 unrelated-start\n');
+            expect(mutationOwnerFenceIsLive(groupOwner)).toBe(false);
+            writePsOutput('2 0 kernel-start\n42 42 leader-start\n');
+            expect(mutationOwnerFenceIsLive(groupOwner)).toBe(true);
+            writePsOutput('2 0 kernel-start\n2 42 child-start\n');
+            expect(() => mutationOwnerFenceIsLive(groupOwner)).toThrow(/process-group liveness is unreadable/);
+            writePsOutput('2 0 kernel-start\n');
+            expect(() => mutationOwnerFenceIsLive(groupOwner)).toThrow(/process-group liveness is unreadable/);
             writePsOutput('1 1 unrelated-start\n');
             expect(mutationOwnerFenceIsLive(groupOwner)).toBe(false);
             writePsOutput('not a ps row\n');

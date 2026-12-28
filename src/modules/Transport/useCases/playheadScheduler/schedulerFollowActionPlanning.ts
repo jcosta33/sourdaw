@@ -6,6 +6,7 @@ import { playheadClockRef } from '../../stores/playheadClockRef';
 import { playheadWrapCountRef } from '../../stores/playheadWrapCountRef';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 
 import { advanceSchedulerDiscontinuityEpoch } from './advanceSchedulerDiscontinuityEpoch';
@@ -102,6 +103,7 @@ function applyJumpRelocation(runtime: SchedulerRuntime, state: PlanningState, ju
     resetMetronomeBeat(state.newPosition);
     stopAllScheduled();
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
     schedulerSession.scheduledAudioClips.clear();

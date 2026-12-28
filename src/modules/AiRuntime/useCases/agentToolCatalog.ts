@@ -56,9 +56,10 @@ import {
     RECIPE_EXPANSION_MAX_VALUES,
 } from '../models/RecipeExpansionLimits';
 import { SEMANTIC_COMMAND_LIST_V1_JSON_SCHEMA } from '../models/SemanticCommandList';
-import { PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
+import { PENDING_CREATION_COMMAND_ID_MAX_LENGTH, PROPOSAL_REFINES_MAX_LENGTH } from '../models/ThreadContext';
 import { type ToolSchema } from '../models/ToolDefinitions';
 
+import { AGENT_PLAN_PROPOSAL_JSON_SCHEMA } from './agentPlanProposalSchema';
 import { getBriefMixIntentSchema } from './getBriefMixIntentSchema';
 
 export {
@@ -433,55 +434,22 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                     description:
                         'Only when this request refines the pending proposal in thread_context: the confirmation id that pending proposal carries. This batch then replaces it whole, so it holds every pending command with only the requested change. Omit for any other request.',
                 },
-                constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
-                plan: {
-                    type: 'object',
-                    properties: {
-                        semantic: {
-                            type: 'object',
-                            properties: {
-                                classification: { type: 'string', enum: ['simple', 'complex'] },
-                                uncertainty: { type: 'array', maxItems: 32, items: { type: 'string' } },
-                            },
-                            required: ['classification', 'uncertainty'],
-                            additionalProperties: false,
-                        },
-                        objective: { type: 'string', minLength: 1, maxLength: 512 },
-                        constraints: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        scope: {
-                            type: 'object',
-                            properties: {
-                                targetIds: { type: 'array', maxItems: 128, items: { type: 'string', maxLength: 512 } },
-                                targetRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                                protectedTargetIds: {
-                                    type: 'array',
-                                    maxItems: 128,
-                                    items: { type: 'string', maxLength: 512 },
-                                },
-                                protectedRanges: { type: 'array', maxItems: 128, items: { type: 'object' } },
-                            },
-                            required: ['targetIds', 'targetRanges', 'protectedTargetIds', 'protectedRanges'],
-                            additionalProperties: false,
-                        },
-                        capabilityIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        assetIds: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        alternatives: { type: 'array', maxItems: 32, items: { type: 'object' } },
-                        validationStrategy: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                        stoppingConditions: { type: 'array', maxItems: 32, items: { type: 'string', maxLength: 512 } },
-                    },
-                    required: [
-                        'semantic',
-                        'objective',
-                        'constraints',
-                        'scope',
-                        'capabilityIds',
-                        'assetIds',
-                        'alternatives',
-                        'validationStrategy',
-                        'stoppingConditions',
-                    ],
-                    additionalProperties: false,
+                removePendingCreations: {
+                    type: 'array',
+                    minItems: 1,
+                    maxItems: MAX_LLM_ACTIONS_PER_BATCH,
+                    uniqueItems: true,
+                    items: { type: 'string', minLength: 1, maxLength: PENDING_CREATION_COMMAND_ID_MAX_LENGTH },
+                    description:
+                        'With refines only, list pending commandId values the musician explicitly asks to remove. Keep every other pending creation in the replacement.',
                 },
+                requiresConfirmation: {
+                    enum: [true],
+                    description:
+                        'For a single addMarker or addSection only, set true when the musician explicitly asks to review it before applying.',
+                },
+                constraints: PERCEPTUAL_CONSTRAINT_READING_JSON_SCHEMA,
+                plan: AGENT_PLAN_PROPOSAL_JSON_SCHEMA,
             },
             []
         ),

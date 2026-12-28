@@ -1,8 +1,26 @@
-import { getAssetTransfer } from '#/modules/Collaboration/useCases';
+import { collaborationStore } from '#/modules/Collaboration/stores';
+import {
+    getAssetTransfer,
+    isCurrentAssetTransfer,
+    exceedsAssetSizeLimit,
+    SharedAssetSizeError,
+} from '#/modules/Collaboration/useCases';
+
+import { getWavByteLength } from '../repositories/audioEncoders/getWavByteLength';
 
 import { audioBufferToWav } from './audioBufferToWav';
 
-export type StagedAudioBufferAsset = { hash: string; leaseId: string };
+export type StagedAudioBufferAsset = {
+    hash: string;
+    leaseId: string;
+    getRefusal: () => string | null;
+    release: () => void;
+    promote: () => boolean;
+    warning?: string;
+};
+
+const SOLO_WARNING =
+    'The original can be kept in this project, but exceeds the current 512 MiB limit for collaboration and portable project export.';
 
 /**
  * Encode an `AudioBuffer` to WAV bytes and stage them with the collaboration
@@ -24,7 +42,26 @@ export async function stageAudioBufferAsset(buffer: AudioBuffer, name: string): 
     if (!assetTransfer) {
         return null;
     }
-    const bytes = await audioBufferToWav(buffer);
+    const oversized = exceedsAssetSizeLimit(getWavByteLength(buffer, 32));
+    if (oversized && collaborationStore.value?.isEnabled) {
+        throw new SharedAssetSizeError();
+    }
+    const bytes = await audioBufferToWav(buffer, 32);
     const staged = await assetTransfer.stageLocalAsset(new Blob([bytes], { type: 'audio/wav' }), name);
-    return { hash: staged.hash, leaseId: staged.leaseId };
+    return {
+        hash: staged.hash,
+        leaseId: staged.leaseId,
+        release: () => assetTransfer.releaseStagedAsset(staged.leaseId),
+        promote: () => assetTransfer.promoteStagedAsset(staged.leaseId),
+        getRefusal: () => {
+            if (oversized && collaborationStore.value?.isEnabled) {
+                return new SharedAssetSizeError().message;
+            }
+            if (!isCurrentAssetTransfer(assetTransfer)) {
+                return 'The project or collaboration session changed. Place the sample again.';
+            }
+            return null;
+        },
+        warning: oversized ? SOLO_WARNING : undefined,
+    };
 }

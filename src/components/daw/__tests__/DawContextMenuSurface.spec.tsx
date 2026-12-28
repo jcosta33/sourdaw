@@ -214,4 +214,30 @@ describe('DawContextMenuSurface', () => {
         expect(menu.style.bottom).toBe('160px');
         expect(menu.style.maxHeight).toBe('calc(-168px + 100vh)');
     });
+
+    it('clamps horizontal menu placement inside both viewport edges', () => {
+        vi.stubGlobal('innerWidth', 300);
+
+        const view = render(
+            <DawContextMenuSurface x={-20} y={20} xClampOffset={200} portal={false} role="menu">
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+        expect(screen.getByRole('menu').style.left).toBe('8px');
+
+        view.rerender(
+            <DawContextMenuSurface x={280} y={20} xClampOffset={200} portal={false} role="menu">
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+        expect(screen.getByRole('menu').style.left).toBe('100px');
+
+        vi.stubGlobal('innerWidth', 150);
+        view.rerender(
+            <DawContextMenuSurface x={100} y={20} xClampOffset={200} portal={false} role="menu">
+                <span>Item</span>
+            </DawContextMenuSurface>
+        );
+        expect(screen.getByRole('menu').style.left).toBe('8px');
+    });
 });

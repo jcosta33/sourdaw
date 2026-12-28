@@ -323,6 +323,18 @@ describe('ClipInspector', () => {
         expect(screen.queryByText(/\d\.\d{4,}/)).not.toBeInTheDocument();
     });
 
+    it('shows a clip crossing different beat units in quarter notes', () => {
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] });
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 8 }} />);
+
+        expect(screen.getByText('2.1.1')).toBeInTheDocument();
+        expect(screen.getByText('2.5.1')).toBeInTheDocument();
+        expect(screen.getByText('4 quarter notes')).toBeInTheDocument();
+        act(() => {
+            timeSignatureMapStore.set({ changes: [] });
+        });
+    });
+
     it('re-reads the position and length when the project meter changes while open', () => {
         timeSignatureMapStore.set({ changes: [] });
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 9, endBeat: 18 }} />);

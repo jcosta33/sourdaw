@@ -9,6 +9,8 @@ import { tempoMapStore, type TempoChange } from '../../stores/tempoMapStore';
 import { transportStore } from '../../stores/transportStore';
 import { discardStaleStoredMoves } from '../scheduling/discardStaleStoredMoves';
 import { forgetHeldNoteExpression } from '../scheduling/forgetHeldNoteExpression';
+import { forgetHeldSynthVoices } from '../scheduling/forgetHeldSynthVoices';
+import { metronomeSchedulingState } from '../scheduling/metronomeSchedulingState';
 import { resetMetronomeBeat } from '../scheduling/resetMetronomeBeat';
 import { recordingLifecycle } from '../transportControls/recordingLifecycle';
 
@@ -322,14 +324,21 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
     }
     schedulerSession.lastLoopSignature = state.loopSignature;
     schedulerSession.lastLoopSeamAudioTime = null;
-    stopAllScheduled();
+    stopAllScheduled(state.now);
+    for (const [key, time] of metronomeSchedulingState.firedClickTimes) {
+        if (time > state.now) {
+            metronomeSchedulingState.firedClickTimes.delete(key);
+        }
+    }
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     discardStaleStoredMoves();
     state.reemitAfterEdit = true;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
     schedulerSession.scheduledAudioClips.clear();
     schedulerSession.scheduledFrozenTracks.clear();
     reanchorPendingSeamAfterEdit(state);
+    resetMetronomeBeat(schedulerSession.lastScheduledBeat);
 }
 
 function advancePositionThroughTempo(runtime: SchedulerRuntime, state: PlanningState): void {
@@ -409,8 +418,11 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     schedulerSession.lastScheduledBeat = current.loopStart;
     state.tickStartPosition = current.loopStart;
     resetMetronomeBeat(state.newPosition);
-    stopAllScheduled();
+    if (!state.reemitAfterEdit) {
+        stopAllScheduled();
+    }
     forgetHeldNoteExpression();
+    forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seamAudioTime);
     schedulerSession.scheduledAudioClips.clear();

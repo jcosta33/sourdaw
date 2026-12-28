@@ -290,6 +290,43 @@ describe('Button', () => {
         }
     });
 
+    it('lays a panel segment flat, with a quiet fill on the chosen one and half of it under the pointer', () => {
+        render(
+            <>
+                <Button type="button" variant="segment" size="panel-segment">
+                    Rest
+                </Button>
+                <Button type="button" variant="segment" size="panel-segment" aria-pressed>
+                    Pressed
+                </Button>
+                <Button type="button" variant="segment" size="panel-segment" role="radio" aria-checked="true">
+                    Checked
+                </Button>
+            </>
+        );
+
+        const rest = screen.getByRole('button', { name: 'Rest' });
+        expect(rest).toHaveClass('text-choice-idle', 'hover:bg-choice-fill-hover', 'hover:text-choice', 'rounded-md');
+        expect(rest).not.toHaveClass('bg-choice-fill');
+        expect(rest).not.toHaveClass('daw-forced-on');
+        for (const button of [
+            screen.getByRole('button', { name: 'Pressed' }),
+            screen.getByRole('radio', { name: 'Checked' }),
+        ]) {
+            expect(button).toHaveClass('bg-choice-fill', 'daw-forced-on', 'text-choice', 'rounded-md');
+            expect(button).not.toHaveClass('hover:bg-choice-fill-hover');
+        }
+        // Nothing is pressed in, at rest, chosen or held down.
+        // Named like a key surface, but `main.css` draws it only while the button is disabled.
+        const disabledLook = 'daw-key-quiet';
+        for (const button of screen.getAllByText(/^(?:Rest|Pressed|Checked)$/u)) {
+            const pressedIn = Array.from(button.classList).filter(
+                (name) => name !== disabledLook && /recess|daw-key|shadow-/u.test(name)
+            );
+            expect(pressedIn).toEqual([]);
+        }
+    });
+
     it.each(['default', 'xs', 'sm'] as const)('gives a %s segment one label size, weight and corner', (size) => {
         render(
             <>

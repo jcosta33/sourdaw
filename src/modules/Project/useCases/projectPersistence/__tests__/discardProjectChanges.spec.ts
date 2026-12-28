@@ -18,8 +18,11 @@ const crdt = vi.hoisted(() => ({
     compactProject: vi.fn(),
     captureProjectIdentity: vi.fn(() => 'identity-1'),
     captureProjectRootIdentity: vi.fn(() => 'root-identity-1'),
+    getBranchesLostOnReplacement:
+        vi.fn<() => ReturnType<typeof import('#/modules/CrdtDocument/useCases').getBranchesLostOnReplacement>>(),
 }));
 const notifications = vi.hoisted(() => ({ notifyUser: vi.fn() }));
+const confirmation = vi.hoisted(() => ({ confirmUser: vi.fn() }));
 const transitionAuthority = vi.hoisted(() => ({ current: true }));
 
 vi.mock('../../../stores/projectStore', () => ({
@@ -43,8 +46,10 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     compactProject: crdt.compactProject,
     captureProjectIdentity: crdt.captureProjectIdentity,
     captureProjectRootIdentity: crdt.captureProjectRootIdentity,
+    getBranchesLostOnReplacement: crdt.getBranchesLostOnReplacement,
     getCrdtDoc: vi.fn(),
 }));
+vi.mock('#/utils/Notification/confirmUser', () => confirmation);
 vi.mock('#/utils/Notification/notifyUser', () => notifications);
 
 describe('discardProjectChanges', () => {
@@ -64,8 +69,32 @@ describe('discardProjectChanges', () => {
         crdt.captureProjectIdentity.mockReturnValue('identity-1');
         crdt.captureProjectRootIdentity.mockReset();
         crdt.captureProjectRootIdentity.mockReturnValue('root-identity-1');
+        crdt.getBranchesLostOnReplacement.mockReset();
+        crdt.getBranchesLostOnReplacement.mockReturnValue({ lost: [], kept: { branchId: 'main', name: 'Main' } });
+        confirmation.confirmUser.mockReset();
         notifications.notifyUser.mockClear();
         transitionAuthority.current = true;
+    });
+
+    it('names the open fork as also returning to the last save before it discards', async () => {
+        recent.getRecentProjects.mockReturnValue([]);
+        crdt.getBranchesLostOnReplacement.mockReturnValue({
+            lost: [{ branchId: 'main', name: 'Main' }],
+            kept: { branchId: 'idea', name: 'Idea' },
+        });
+        confirmation.confirmUser.mockResolvedValue(false);
+
+        await expect(discardProjectChanges()).resolves.toBe(false);
+
+        expect(confirmation.confirmUser).toHaveBeenCalledExactlyOnceWith(
+            expect.objectContaining({
+                message: expect.stringContaining(
+                    'Anything in "Idea" that isn\'t in the project\'s last save will be lost too, ' +
+                        'and that save may be from another branch. To keep it, cancel and save.'
+                ),
+            })
+        );
+        expect(snapshot.readNamedProjectJson).not.toHaveBeenCalled();
     });
 
     it('restores an orphaned named snapshot without consulting the recent-project index as authority', async () => {
