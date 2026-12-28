@@ -1302,6 +1302,38 @@ impl EngineHandle {
         frames
     }
 
+    /// Discard every frame currently queued in both master PCM analysis rings,
+    /// draining each ring independently in bounded chunks so neither a smaller
+    /// peer ring nor an asymmetric backlog leaves stale frames to pair with new
+    /// audio. Runs on the control side; never called from the audio callback.
+    pub fn clear_master_pcm(&mut self) {
+        const CHUNK_FRAMES: usize = 4_096;
+        let mut scratch = vec![0.0f32; CHUNK_FRAMES];
+        loop {
+            let left_count = self.master_pcm_left_rx.slots().min(scratch.len());
+            let right_count = self.master_pcm_right_rx.slots().min(scratch.len());
+            if left_count == 0 && right_count == 0 {
+                break;
+            }
+            if left_count > 0
+                && self
+                    .master_pcm_left_rx
+                    .pop_entire_slice(&mut scratch[..left_count])
+                    .is_err()
+            {
+                break;
+            }
+            if right_count > 0
+                && self
+                    .master_pcm_right_rx
+                    .pop_entire_slice(&mut scratch[..right_count])
+                    .is_err()
+            {
+                break;
+            }
+        }
+    }
+
     /// Take every engine event published since the last drain, output-side
     /// ring events, then input-side ring events, then a capture refusal if
     /// one is waiting.
@@ -2412,6 +2444,39 @@ mod tests {
         assert_eq!(right[..2], [-0.75, -1.0]);
         assert_eq!(handle.master_pcm_left_rx.slots(), 1);
         assert_eq!(handle.master_pcm_right_rx.slots(), 1);
+    }
+
+    #[test]
+    fn clear_master_pcm_drains_asymmetric_and_multichunk_backlog_for_clean_alignment() {
+        let (mut handle, _, _) = engine_handle_for_command_capture(8).unwrap();
+        let (mut left_tx, left_rx) = RingBuffer::new(20_000);
+        let (mut right_tx, right_rx) = RingBuffer::new(20_000);
+        handle.master_pcm_left_rx = left_rx;
+        handle.master_pcm_right_rx = right_rx;
+
+        // Empty rings are a no-op.
+        handle.clear_master_pcm();
+        assert_eq!(handle.master_pcm_left_rx.slots(), 0);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 0);
+
+        // Backlog larger than one 4_096 drain chunk, with unequal channel depths.
+        let left_backlog = vec![0.9f32; 9_000];
+        let right_backlog = vec![-0.9f32; 5_000];
+        left_tx.push_entire_slice(&left_backlog).unwrap();
+        right_tx.push_entire_slice(&right_backlog).unwrap();
+
+        handle.clear_master_pcm();
+        assert_eq!(handle.master_pcm_left_rx.slots(), 0);
+        assert_eq!(handle.master_pcm_right_rx.slots(), 0);
+
+        // Only post-clear frames reach the reader, paired channel for channel.
+        left_tx.push_entire_slice(&[0.25, 0.5, 0.75]).unwrap();
+        right_tx.push_entire_slice(&[-0.25, -0.5, -0.75]).unwrap();
+        let mut left_out = [0.0f32; 8];
+        let mut right_out = [0.0f32; 8];
+        assert_eq!(handle.read_master_pcm(&mut left_out, &mut right_out), 3);
+        assert_eq!(&left_out[..3], &[0.25, 0.5, 0.75]);
+        assert_eq!(&right_out[..3], &[-0.25, -0.5, -0.75]);
     }
 
     /// The pre-built instance a detached-effect batch carries, built here on

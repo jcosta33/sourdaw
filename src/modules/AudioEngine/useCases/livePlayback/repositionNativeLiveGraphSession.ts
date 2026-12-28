@@ -47,6 +47,7 @@
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { currentStripTracks } from './currentStripTracks';
 import { entryChaseCommands } from './entryChaseCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
@@ -133,6 +134,9 @@ export function repositionNativeLiveGraphSession(
         // the sounding notes, so notes sent ahead of it would be cut off by the
         // very command that made re-arming necessary.
         await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds, seek: true });
+        // A locate moves rendered PCM without a playhead-feed stop/restart; let
+        // lock-free PCM display readers drop pre-locate queued samples.
+        nativeEnginePlayheadFeed.rearmEpoch += 1;
         return { outcome: 'repositioned' };
     });
 }

@@ -44,6 +44,7 @@ export function createNativeMasterPcmRing(): NativeMasterPcmRing {
                 writeCursor = 0;
                 Atomics.store(header, WRITE_CURSOR_INDEX, 0);
                 Atomics.store(header, FLUSH_CURSOR_INDEX, 0);
+                Atomics.store(header, READ_CURSOR_INDEX, 0);
                 Atomics.add(header, GENERATION_INDEX, 1);
             }
             const readCursor = Atomics.load(header, READ_CURSOR_INDEX);
@@ -62,9 +63,12 @@ export function createNativeMasterPcmRing(): NativeMasterPcmRing {
             Atomics.store(header, WRITE_CURSOR_INDEX, writeCursor + count);
         },
         flush(): void {
-            // Publish the flush read position before the generation word so a
-            // reader observing the new generation also observes this cursor.
-            Atomics.store(header, FLUSH_CURSOR_INDEX, Atomics.load(header, WRITE_CURSOR_INDEX));
+            // Publish the flush read position and match the flow-control read
+            // cursor to the write head BEFORE the generation word, so new frames
+            // have full ring space immediately without waiting for a quantum.
+            const writeCursor = Atomics.load(header, WRITE_CURSOR_INDEX);
+            Atomics.store(header, FLUSH_CURSOR_INDEX, writeCursor);
+            Atomics.store(header, READ_CURSOR_INDEX, writeCursor);
             Atomics.add(header, GENERATION_INDEX, 1);
         },
     };

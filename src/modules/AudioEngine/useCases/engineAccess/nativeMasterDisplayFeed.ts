@@ -2,6 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { readEngineMasterPcm } from '../../repositories/engineTransport/readEngineMasterPcm';
+import { resetEngineMasterPcm } from '../../repositories/engineTransport/resetEngineMasterPcm';
 import {
     createMasterDisplayAnalysers,
     type MasterDisplayAnalysers,
@@ -19,8 +20,11 @@ type MasterFeedState = {
     composite: MasterDisplayAnalysers | null;
     running: boolean;
     epoch: number;
-    inFlightEpoch: number | null;
-    observedSessionEpoch: number;
+    readInFlight: boolean;
+    resetInFlight: boolean;
+    pendingRustReset: boolean;
+    observedFeedEpoch: number;
+    observedRearmEpoch: number;
     lastConsumerAt: number;
     leftBuffer: Float32Array | null;
     rightBuffer: Float32Array | null;
@@ -30,8 +34,11 @@ const state: MasterFeedState = {
     composite: null,
     running: false,
     epoch: 0,
-    inFlightEpoch: null,
-    observedSessionEpoch: -1,
+    readInFlight: false,
+    resetInFlight: false,
+    pendingRustReset: false,
+    observedFeedEpoch: -1,
+    observedRearmEpoch: -1,
     lastConsumerAt: 0,
     leftBuffer: null,
     rightBuffer: null,
@@ -50,9 +57,9 @@ function stopPump(): void {
         animationScheduler.unregister(NATIVE_MASTER_PCM_FEED_ID);
     }
     state.running = false;
-    // Bump the epoch so an unanswered request from this run is dropped on
-    // settlement; leave `inFlightEpoch` as its own epoch number so the stale
-    // `.finally` cannot clear a newer run's latch.
+    // Invalidate outstanding read/reset completions. `readInFlight` and
+    // `resetInFlight` clear only in their own `.finally`, so a retired request
+    // can never overlap a same-kind operation of a new run.
     state.epoch += 1;
 }
 
@@ -63,12 +70,97 @@ function disposeComposite(): void {
     state.composite = null;
 }
 
+function hasDiscontinuityChanged(): boolean {
+    return (
+        state.observedFeedEpoch !== nativeEnginePlayheadFeed.epoch ||
+        state.observedRearmEpoch !== nativeEnginePlayheadFeed.rearmEpoch
+    );
+}
+
+function syncDiscontinuityIfNeeded(): void {
+    if (!hasDiscontinuityChanged() || !state.composite) {
+        return;
+    }
+    state.observedFeedEpoch = nativeEnginePlayheadFeed.epoch;
+    state.observedRearmEpoch = nativeEnginePlayheadFeed.rearmEpoch;
+    // Bump the pump epoch and flush SAB before draining Rust: any poll already in
+    // flight from before the discontinuity fails its epoch check on settle.
+    state.epoch += 1;
+    state.pendingRustReset = true;
+    state.composite.ring.flush();
+}
+
+function runRustResetStep(): void {
+    if (!state.pendingRustReset || state.resetInFlight) {
+        return;
+    }
+    const epoch = state.epoch;
+    state.resetInFlight = true;
+    void resetEngineMasterPcm()
+        .then(() => {
+            // Only a reset that finished for the still-live epoch may release
+            // normal reads; otherwise `pendingRustReset` stays set for a retry.
+            if (state.epoch === epoch && state.running) {
+                state.pendingRustReset = false;
+            }
+        })
+        .catch((error: unknown) => {
+            logger.warn('[AudioEngine] native master PCM ring reset failed:', error);
+        })
+        .finally(() => {
+            state.resetInFlight = false;
+        });
+}
+
+function ownsCurrentRead(
+    epoch: number,
+    feedEpoch: number,
+    rearmEpoch: number,
+    composite: MasterDisplayAnalysers
+): boolean {
+    return (
+        state.epoch === epoch &&
+        state.observedFeedEpoch === feedEpoch &&
+        state.observedRearmEpoch === rearmEpoch &&
+        state.running &&
+        state.composite === composite
+    );
+}
+
+function startNormalReadIfReady(composite: MasterDisplayAnalysers): void {
+    if (state.readInFlight) {
+        return;
+    }
+    const left = state.leftBuffer;
+    const right = state.rightBuffer;
+    if (!left || !right) {
+        return;
+    }
+    const epoch = state.epoch;
+    const feedEpoch = state.observedFeedEpoch;
+    const rearmEpoch = state.observedRearmEpoch;
+    state.readInFlight = true;
+    void readEngineMasterPcm(MAX_POLL_FRAMES, left, right)
+        .then((chunk) => {
+            if (!ownsCurrentRead(epoch, feedEpoch, rearmEpoch, composite)) {
+                return;
+            }
+            if (chunk.frames > 0 && isNativeMasterFeedActive()) {
+                composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
+            }
+        })
+        .catch((error: unknown) => {
+            logger.warn('[AudioEngine] native master PCM poll failed:', error);
+        })
+        .finally(() => {
+            state.readInFlight = false;
+        });
+}
+
 function pollMasterPcmOnce(): void {
     if (!state.running) {
         return;
     }
-    // Self-termination checks run before the in-flight early return so an
-    // unanswered IPC round trip can never pin a stopped or unobserved pump.
     if (!isNativeMasterFeedActive()) {
         stopPump();
         return;
@@ -82,39 +174,13 @@ function pollMasterPcmOnce(): void {
         stopPump();
         return;
     }
-    if (state.observedSessionEpoch !== nativeEnginePlayheadFeed.epoch) {
-        state.observedSessionEpoch = nativeEnginePlayheadFeed.epoch;
-        composite.ring.flush();
-    }
 
-    const epoch = state.epoch;
-    if (state.inFlightEpoch === epoch) {
+    syncDiscontinuityIfNeeded();
+    runRustResetStep();
+    if (state.pendingRustReset || state.resetInFlight) {
         return;
     }
-    const left = state.leftBuffer;
-    const right = state.rightBuffer;
-    if (!left || !right) {
-        return;
-    }
-
-    state.inFlightEpoch = epoch;
-    void readEngineMasterPcm(MAX_POLL_FRAMES, left, right)
-        .then((chunk) => {
-            if (state.epoch !== epoch || !state.running || state.composite !== composite) {
-                return;
-            }
-            if (chunk.frames > 0 && isNativeMasterFeedActive()) {
-                composite.ring.write(left, right, chunk.frames, chunk.sampleRate);
-            }
-        })
-        .catch((error: unknown) => {
-            logger.warn('[AudioEngine] native master PCM poll failed:', error);
-        })
-        .finally(() => {
-            if (state.inFlightEpoch === epoch) {
-                state.inFlightEpoch = null;
-            }
-        });
+    startNormalReadIfReady(composite);
 }
 
 function startPump(composite: MasterDisplayAnalysers): void {
@@ -125,9 +191,13 @@ function startPump(composite: MasterDisplayAnalysers): void {
         state.leftBuffer = new Float32Array(MAX_POLL_FRAMES);
         state.rightBuffer = new Float32Array(MAX_POLL_FRAMES);
     }
-    state.epoch += 1;
-    state.observedSessionEpoch = nativeEnginePlayheadFeed.epoch;
+    state.observedFeedEpoch = nativeEnginePlayheadFeed.epoch;
+    state.observedRearmEpoch = nativeEnginePlayheadFeed.rearmEpoch;
     state.lastConsumerAt = performance.now();
+    // Cold start / restart after idle: drain the Rust rings the callback filled
+    // while nobody read them before issuing any normal PCM poll.
+    state.pendingRustReset = true;
+    state.epoch += 1;
     state.running = true;
     composite.ring.flush();
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);

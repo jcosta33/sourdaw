@@ -1347,10 +1347,11 @@ impl SourdawNative {
     }
 
     #[napi]
-    pub async fn engine_master_pcm_chunk(&self, max_frames: u32) -> Result<Buffer> {
+    pub async fn engine_master_pcm_chunk(&self, max_frames: u32, reset: bool) -> Result<Buffer> {
         Ok(Buffer::from(reason(
             commands::engine_transport::engine_master_pcm_chunk(
                 max_frames,
+                reset,
                 &self.singletons.app_state,
             )
             .await,

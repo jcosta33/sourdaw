@@ -18,10 +18,10 @@ export async function readEngineMasterPcm(
     leftOut: Float32Array,
     rightOut: Float32Array
 ): Promise<EngineMasterPcmChunk> {
-    const requested = Math.max(1, Math.min(maxFrames, MAX_READ_FRAMES));
+    const requested = Math.max(1, Math.min(Math.floor(maxFrames), MAX_READ_FRAMES));
     const bytes = await invokeForBinaryResponse({
         command: 'engine_master_pcm_chunk',
-        args: { maxFrames: requested },
+        args: { maxFrames: requested, reset: false },
         maxBytes: HEADER_BYTES + requested * BYTES_PER_STEREO_FRAME,
     });
     return decodeEngineMasterPcmChunk(bytes, requested, leftOut, rightOut);

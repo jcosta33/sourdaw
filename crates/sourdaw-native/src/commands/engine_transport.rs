@@ -636,10 +636,29 @@ const MAX_MASTER_PCM_FRAMES: u32 = 8_192;
 /// planar little-endian bytes: an 8-byte header (`u32` frame count, `f32` sample
 /// rate) followed by `frame_count` left samples then `frame_count` right samples.
 ///
+/// With `reset = true`, drains both master PCM rings under the engine lock and
+/// returns an empty byte vector without popping into output buffers, so a
+/// restarting or discontinuous display reader never replays backlog PCM.
+///
 /// A stopped engine answers with an empty byte vector; the renderer treats that
 /// (and a zero frame count) as "no PCM this frame", not as an error. Polling at
 /// UI rate keeps the callback's side purely lock-free pushes into `rtrb`.
-pub async fn engine_master_pcm_chunk(max_frames: u32, state: &AppState) -> Result<Vec<u8>, String> {
+pub async fn engine_master_pcm_chunk(
+    max_frames: u32,
+    reset: bool,
+    state: &AppState,
+) -> Result<Vec<u8>, String> {
+    if reset {
+        let mut engine_guard = state
+            .engine
+            .lock()
+            .map_err(|error| format!("Failed to lock engine: {error}"))?;
+        if let Some(engine) = engine_guard.as_mut() {
+            engine.clear_master_pcm();
+        }
+        return Ok(Vec::new());
+    }
+
     let cap = usize::from(max_frames.clamp(1, MAX_MASTER_PCM_FRAMES));
     let mut left = vec![0.0f32; cap];
     let mut right = vec![0.0f32; cap];
@@ -717,6 +736,15 @@ mod master_pcm_tests {
             f32::from_le_bytes(bytes[4..8].try_into().unwrap()),
             48_000.0
         );
+    }
+
+    #[test]
+    fn reset_and_read_commands_without_engine_return_empty_payloads() {
+        let state = AppState::default();
+        let reset_bytes = crate::block_on_test(engine_master_pcm_chunk(1, true, &state)).unwrap();
+        let read_bytes = crate::block_on_test(engine_master_pcm_chunk(1, false, &state)).unwrap();
+        assert!(reset_bytes.is_empty());
+        assert!(read_bytes.is_empty());
     }
 }
 

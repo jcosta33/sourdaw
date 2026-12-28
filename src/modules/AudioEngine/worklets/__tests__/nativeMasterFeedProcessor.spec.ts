@@ -233,6 +233,90 @@ describe('NativeMasterFeedWorkletProcessor', () => {
         expect(outL.every((value) => value === 0.5)).toBe(true);
     });
 
+    it('flush releases full ring space immediately so pre-quantum fresh PCM plays past a near-full stale ring', async () => {
+        const proc = await loadProcessor();
+        const ring = createNativeMasterPcmRing();
+        initProcessor(proc, ring.sab);
+        const header = new Int32Array(ring.sab, 0, 4);
+
+        // Fill most of the ring without running a worklet quantum, so the consumer
+        // read cursor has not moved and stale backlog occupies 47_900 slots.
+        ring.write(new Float32Array(47_900).fill(0.9), new Float32Array(47_900).fill(-0.9), 47_900, 48_000);
+        ring.flush();
+        expect(Atomics.load(header, 2)).toBe(47_900);
+
+        // Append 1_000 fresh frames BEFORE the next worklet quantum: all 1_000 must
+        // fit (without flush syncing READ_CURSOR, only 100 slots would be free).
+        const freshL = Float32Array.from({ length: 1_000 }, (_, index) => index / 1_024);
+        const freshR = Float32Array.from({ length: 1_000 }, (_, index) => -index / 1_024);
+        ring.write(freshL, freshR, 1_000, 48_000);
+        expect(Atomics.load(header, 0)).toBe(47_900 + 1_000);
+
+        const [outL, outR] = makeStereoOutput();
+        expect(proc.process([], [[outL, outR]])).toBe(true);
+        expect(Array.from(outL)).toEqual(Array.from(freshL.subarray(0, 128)));
+        expect(Array.from(outR)).toEqual(Array.from(freshR.subarray(0, 128)));
+    });
+
+    it('recovers from negative backlog on both a plain cursor reset and a stale flush cursor near wrap', async () => {
+        const proc = await loadProcessor();
+        const ring = createNativeMasterPcmRing();
+        initProcessor(proc, ring.sab);
+        const header = new Int32Array(ring.sab, 0, 4);
+
+        ring.write(new Float32Array(300).fill(0.75), new Float32Array(300).fill(0.75), 300, 48_000);
+        proc.process([], [makeStereoOutput()]);
+        expect(Atomics.load(header, 2)).toBe(128);
+
+        // Plain cursor reset (write < local readPos, same generation): backlog is negative.
+        const leftRing = new Float32Array(ring.sab, 64, 100);
+        const rightRing = new Float32Array(ring.sab, 64 + 48_000 * 4, 100);
+        for (let index = 0; index < 100; index++) {
+            leftRing[index] = 0.25 + index / 1_024;
+            rightRing[index] = -(0.25 + index / 1_024);
+        }
+        Atomics.store(header, 0, 100);
+        const [outL, outR] = makeStereoOutput();
+        expect(proc.process([], [[outL, outR]])).toBe(true);
+        expect(Array.from(outL.subarray(0, 32))).toEqual(Array.from(leftRing.subarray(0, 32)));
+        expect(Array.from(outR.subarray(0, 32))).toEqual(Array.from(rightRing.subarray(0, 32)));
+        expect(Atomics.load(header, 2)).toBe(99);
+
+        // Generation bump with a stale flush cursor far above the new write cursor.
+        const proc2 = await loadProcessor();
+        const ring2 = createNativeMasterPcmRing();
+        initProcessor(proc2, ring2.sab);
+        const header2 = new Int32Array(ring2.sab, 0, 4);
+        const leftRing2 = new Float32Array(ring2.sab, 64, 100);
+        for (let index = 0; index < 100; index++) {
+            leftRing2[index] = 0.5 + index / 1_024;
+        }
+        new Float32Array(ring2.sab, 16, 1)[0] = 48_000;
+        Atomics.store(header2, 3, 900_000_000);
+        Atomics.add(header2, 1, 1);
+        Atomics.store(header2, 0, 100);
+
+        const [wrapL, wrapR] = makeStereoOutput();
+        expect(proc2.process([], [[wrapL, wrapR]])).toBe(true);
+        expect(Array.from(wrapL.subarray(0, 32))).toEqual(Array.from(leftRing2.subarray(0, 32)));
+        expect(Atomics.load(header2, 2)).toBe(99);
+    });
+
+    it('resets write, read, and flush cursors together when the producer write cursor wraps', () => {
+        const ring = createNativeMasterPcmRing();
+        const header = new Int32Array(ring.sab, 0, 4);
+        Atomics.store(header, 0, 1_000_000_000);
+        Atomics.store(header, 2, 999_000_000);
+        const left = new Float32Array([0.125, 0.25, 0.375, 0.5]);
+        ring.write(left, left, 4, 48_000);
+
+        expect(Atomics.load(header, 0)).toBe(4);
+        expect(Atomics.load(header, 2)).toBe(0);
+        expect(Atomics.load(header, 3)).toBe(0);
+        expect(Atomics.load(header, 1)).toBe(1);
+        expect(Array.from(new Float32Array(ring.sab, 64, 4))).toEqual(Array.from(left));
+    });
+
     it('stops processing and returns false after a shutdown message', async () => {
         const proc = await loadProcessor();
         const ring = createNativeMasterPcmRing();

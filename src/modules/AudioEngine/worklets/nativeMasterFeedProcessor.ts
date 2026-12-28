@@ -54,6 +54,26 @@ function writeSilence(outLeft: Float32Array, outRight: Float32Array | undefined)
     }
 }
 
+function adjustBacklogPosition(pos: number, write: number, capacity: number): number {
+    const backlog = write - pos;
+    if (backlog < 0 || backlog > capacity * 0.5) {
+        let start = write - Math.floor(capacity * 0.25);
+        if (start < 0) {
+            start = 0;
+        }
+        return start;
+    }
+    return pos;
+}
+
+function resampleStep(rateView: Float32Array): number {
+    const nativeRate = rateView[0] ?? 0;
+    if (nativeRate <= 0) {
+        return 0;
+    }
+    return nativeRate / sampleRate;
+}
+
 export class NativeMasterFeedWorkletProcessor extends AudioWorkletProcessor {
     private _ring: RingViews | null = null;
     private _generation = -1;
@@ -88,7 +108,6 @@ export class NativeMasterFeedWorkletProcessor extends AudioWorkletProcessor {
             return;
         }
 
-        const write = Atomics.load(ring.header, WRITE_CURSOR_INDEX);
         const generation = Atomics.load(ring.header, GENERATION_INDEX);
         if (generation !== this._generation) {
             // Session flush or producer wrap: start at the write position the
@@ -98,19 +117,14 @@ export class NativeMasterFeedWorkletProcessor extends AudioWorkletProcessor {
             this._readPos = Atomics.load(ring.header, FLUSH_CURSOR_INDEX);
         }
 
-        const nativeRate = ring.rate[0] ?? 0;
-        let step = 0;
-        if (nativeRate > 0) {
-            step = nativeRate / sampleRate;
-        }
-
-        let pos = this._readPos;
+        // Load write AFTER the generation reset block so a producer wrap between
+        // the two loads can never pair a stale write with the new read cursor.
+        const write = Atomics.load(ring.header, WRITE_CURSOR_INDEX);
         const capacity = ring.left.length;
-        // Bounded backlog: if main-thread delivery ever runs ahead by half the
-        // ring, jump the cursor forward so display latency cannot accumulate.
-        if (write - pos > capacity * 0.5) {
-            pos = write - capacity * 0.25;
-        }
+        // Bounded backlog: negative backlog (wrap/cursor reset) or more than half
+        // a ring behind snaps the cursor to a recent valid position.
+        let pos = adjustBacklogPosition(this._readPos, write, capacity);
+        const step = resampleStep(ring.rate);
 
         for (let index = 0; index < outLeft.length; index++) {
             // Two frames are required so both linear interpolation endpoints
