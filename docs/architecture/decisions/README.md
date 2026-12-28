@@ -1,8 +1,8 @@
 # Architecture ADR series
 
-This directory records the architecture ADR series. Numbers are independent of the canonical repository ADRs in `.agents/decisions/`; both series start at 0001, so a number can name two different decisions.
+This directory records the architecture ADR series. Numbers are independent of the canonical repository ADRs in `.agents/decisions/`. The canonical ledger reserves 0001–0002 and starts at 0003; this series starts at 0012. Because the numbering ranges overlap, a number can name two different decisions.
 
-This series uses `Architecture ADR NNNN`; it names a record here and links into this directory. Canonical records under `.agents/decisions/` keep `ADR NNNN` and their existing links; bare `ADR NNNN` names a canonical record and links to the canonical ledger at [`.agents/decisions/README.md`](../../../.agents/decisions/README.md).
+This series uses `Architecture ADR NNNN` to name a record in this directory. Canonical records under `.agents/decisions/` keep `ADR NNNN` and their existing links; bare `ADR NNNN` names a canonical record, and the canonical ledger is at [`.agents/decisions/README.md`](../../../.agents/decisions/README.md).
 
 Use the next unused four-digit number in this directory and never reuse one. A later decision that changes an earlier one is noted in statuses or dated amendments; the earlier decision text stays as written.
 
@@ -16,7 +16,7 @@ Use the next unused four-digit number in this directory and never reuse one. A l
 | [Architecture ADR 0017](0017-llm-routing-and-send-commands.md)             | LLM routing and send commands                                | Accepted                                                                                               |
 | [Architecture ADR 0018](0018-awaited-ai-action-admission.md)               | Awaited AI action admission                                  | Accepted                                                                                               |
 | [Architecture ADR 0019](0019-provider-tool-planning-outcomes.md)           | Provider tool-planning outcomes                              | Partially superseded by Architecture ADR 0031                                                          |
-| [Architecture ADR 0020](0020-terminal-provider-planning-rejections.md)     | Terminal provider planning rejections                        | Accepted                                                                                               |
+| [Architecture ADR 0020](0020-terminal-provider-planning-rejections.md)     | Terminal provider planning rejections                        | Accepted; amended by Architecture ADR 0036                                                             |
 | [Architecture ADR 0021](0021-revision-bound-ai-confirmations.md)           | Revision-bound AI confirmations                              | Partially superseded by Architecture ADR 0031                                                          |
 | [Architecture ADR 0022](0022-llm-track-deletion.md)                        | LLM track deletion                                           | Accepted                                                                                               |
 | [Architecture ADR 0023](0023-llm-clip-editing.md)                          | LLM clip editing                                             | Accepted                                                                                               |
