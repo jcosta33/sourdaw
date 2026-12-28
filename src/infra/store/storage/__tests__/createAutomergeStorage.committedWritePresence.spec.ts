@@ -1,3 +1,4 @@
+import { change, from, getObjectId, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -9,6 +10,10 @@ import {
 } from '../createAutomergeStorage';
 
 type SlotState = Record<string, number>;
+
+type Row = { id: string; name: string };
+type RowSlot = { rows: Row[] };
+type RowDoc = { slot: RowSlot } & Record<string, unknown>;
 
 type TestDoc = {
     [key: string]: unknown;
@@ -24,6 +29,19 @@ const createTestPort = (doc: TestDoc): TestPort => ({
         changeFn(doc);
     },
 });
+
+const deduplicateRows = (slot: RowSlot): RowSlot => {
+    const seen = new Set<string>();
+    const rows: Row[] = [];
+    for (const row of slot.rows) {
+        if (seen.has(row.id)) {
+            continue;
+        }
+        seen.add(row.id);
+        rows.push({ id: row.id, name: row.name });
+    }
+    return { rows };
+};
 
 /**
  * The committed-write re-anchor contract: when one pending's commit re-anchors
@@ -91,5 +109,74 @@ describe('createAutomergeStorage committed-write presence refresh', () => {
 
         expect(doc.slot).toBeUndefined();
         expect(storage.get()).toBeNull();
+    });
+
+    it('retains raw captured presence for uniquely held rows when fromCrdt deduplicates another row (#6883)', () => {
+        let doc: Doc<RowDoc> = from<RowDoc>({
+            slot: {
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                    { id: 'b', name: 'b1' },
+                    { id: 'c', name: 'c0' },
+                ],
+            },
+        });
+        configureAutomergeStoragePort({
+            getDoc: () => doc,
+            getSemanticMessage: () => undefined,
+            hasDoc: () => true,
+            mutateDoc: ({ changeFn }) => {
+                doc = change(doc, (draft) => {
+                    changeFn(draft);
+                });
+            },
+        });
+        const storage = createAutomergeStorage<RowSlot>('root', 'slot', { fromCrdt: deduplicateRows });
+
+        // Hydrate baseValue through the deduplicating fromCrdt sanitizer.
+        expect(storage.hydrate).toBeDefined();
+        storage.hydrate?.();
+        expect(storage.get()).toStrictEqual({
+            rows: [
+                { id: 'a', name: 'a0' },
+                { id: 'b', name: 'b0' },
+                { id: 'c', name: 'c0' },
+            ],
+        });
+
+        // Stage a local transactional write carrying row `a` unchanged; this
+        // captures raw baseDocumentPresence with [a, b0, b1, c].
+        const pending = runWithAutomergeStorageTransaction(undefined, () => {
+            storage.set({
+                rows: [
+                    { id: 'a', name: 'a0' },
+                    { id: 'b', name: 'b0' },
+                    { id: 'c', name: 'c0' },
+                ],
+            });
+        });
+
+        // Before flush, a peer deletes `a`, removes duplicate `b1`, edits
+        // `b0.name`, and reorders `c` before `b0`.
+        doc = change(doc, (draft) => {
+            draft.slot.rows.splice(0, 1); // delete a
+            draft.slot.rows.splice(1, 1); // drop duplicate b1
+            draft.slot.rows[0]!.name = 'b-peer';
+            const movedB: Row = { id: draft.slot.rows[0]!.id, name: draft.slot.rows[0]!.name };
+            draft.slot.rows.splice(0, 1);
+            draft.slot.rows.push(movedB); // reorder [c, b]
+        });
+        const cObjectId = getObjectId(doc.slot.rows[0]);
+        const bObjectId = getObjectId(doc.slot.rows[1]);
+
+        pending.commit();
+
+        expect(structuredClone(doc.slot.rows)).toStrictEqual([
+            { id: 'c', name: 'c0' },
+            { id: 'b', name: 'b-peer' },
+        ]);
+        expect(getObjectId(doc.slot.rows[0])).toBe(cObjectId);
+        expect(getObjectId(doc.slot.rows[1])).toBe(bObjectId);
     });
 });

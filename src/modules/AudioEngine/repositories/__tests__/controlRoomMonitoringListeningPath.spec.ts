@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { controlRoomStore } from '#/modules/ControlRoom/stores';
 import { getControlRoomHandlers, syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { composeWebAudioEngine } from '../createWebAudioEngine';
@@ -206,11 +207,17 @@ class FixtureChannelSplitterNode extends FixtureNode {
     protected override transform(): void {}
 }
 
+class FixtureChannelMergerNode extends FixtureNode {
+    protected override transform(): void {
+        throw new Error('Four-channel rendering is outside this stereo fixture.');
+    }
+}
+
 class ListeningFixtureContext {
     readonly sampleRate = SAMPLE_RATE;
     currentTime = 0;
     state = 'running';
-    readonly destination = new FixtureGainNode(this);
+    readonly destination = Object.assign(new FixtureGainNode(this), { maxChannelCount: 2 });
 
     createGain(): FixtureGainNode {
         return new FixtureGainNode(this);
@@ -222,6 +229,10 @@ class ListeningFixtureContext {
 
     createChannelSplitter(): FixtureChannelSplitterNode {
         return new FixtureChannelSplitterNode();
+    }
+
+    createChannelMerger(): FixtureChannelMergerNode {
+        return new FixtureChannelMergerNode();
     }
 
     createBufferSource(): FixtureBufferSourceNode {
@@ -271,7 +282,7 @@ function createDrivenEngine(): DrivenEngine {
     const context = new ListeningFixtureContext();
     // The fixture is structurally the BaseAudioContext the engine asks for;
     // this is the same boundary cast every audio fixture here makes.
-    const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
+    const engine = composeWebAudioEngine(matchesFaustModule, context as unknown as AudioContext).engine;
     // Unity fader so observed amplitudes are exact ratios of the programme.
     (engine.masterGainNode as unknown as FixtureGainNode).gain.value = 1;
     // The real ControlRoom sync, named onto this fixture engine — the app
@@ -410,13 +421,15 @@ describe('control room monitoring on the listening path', () => {
 
     it('inserts strictly between the master analyser and the destination', () => {
         // Walk the live graph upward from the destination: the single audible
-        // feeder chain must be destination <- dim <- mono <- programme gate <- analyser,
+        // feeder chain must be destination <- Main <- dim <- mono <- programme gate <- analyser,
         // and the analyser must hold no direct edge to the destination.
-        const audibleFeeder = driven.context.destination.sources.find(
+        const mainOutput = driven.context.destination.sources.find(
             (node): node is FixtureGainNode => node instanceof FixtureGainNode && node.gain.value === 1
         );
+        const audibleFeeder = mainOutput?.sources[0];
         const monoInsert = audibleFeeder?.sources[0];
         const programmeGate = monoInsert?.sources[0];
+        expect(mainOutput).toBe(driven.engine.auditionMainOutput);
         expect(audibleFeeder).toBeInstanceOf(FixtureGainNode);
         expect(monoInsert).toBeInstanceOf(FixtureGainNode);
         expect(programmeGate).toBeInstanceOf(FixtureGainNode);

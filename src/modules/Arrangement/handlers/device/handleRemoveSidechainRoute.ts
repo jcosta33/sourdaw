@@ -10,12 +10,34 @@ type RemoveSidechainRouteAction = Extract<AppAction, { type: 'removeSidechainRou
 type RouteResolution =
     { status: 'resolved'; route: SidechainRouteSnapshot } | { status: 'absent' } | { status: 'conflict' };
 
+function hasCompleteSnapshot(action: RemoveSidechainRouteAction): boolean {
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    return (
+        typeof sourceTrackId === 'string' &&
+        sourceTrackId.trim().length > 0 &&
+        typeof targetTrackId === 'string' &&
+        targetTrackId.trim().length > 0 &&
+        typeof routeId === 'string' &&
+        routeId.trim().length > 0 &&
+        typeof targetDeviceId === 'string' &&
+        targetDeviceId.trim().length > 0 &&
+        typeof targetParameterId === 'string' &&
+        targetParameterId.trim().length > 0 &&
+        typeof gain === 'number' &&
+        Number.isFinite(gain)
+    );
+}
+
 function resolveRoute(action: RemoveSidechainRouteAction): RouteResolution {
     const { payload } = action;
     const { gain, routeId, targetDeviceId, targetParameterId } = payload;
-    const hasCompleteSnapshot =
-        routeId !== undefined && targetDeviceId !== undefined && targetParameterId !== undefined && gain !== undefined;
-    if (hasCompleteSnapshot) {
+    if (
+        hasCompleteSnapshot(action) &&
+        routeId !== undefined &&
+        targetDeviceId !== undefined &&
+        targetParameterId !== undefined &&
+        gain !== undefined
+    ) {
         return {
             status: 'resolved',
             route: {
@@ -64,11 +86,12 @@ function validateRoute(action: RemoveSidechainRouteAction): boolean {
 }
 
 export const handleRemoveSidechainRoute = createHandler<'removeSidechainRoute'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.routeId !== undefined &&
-        action.payload.targetDeviceId !== undefined &&
-        (action.payload.clapDetector !== undefined ||
-            (action.payload.targetParameterId !== undefined && action.payload.gain !== undefined)),
+        action.payload.clapDetector !== undefined
+            ? action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined
+            : hasCompleteSnapshot(action),
     validate: validateRoute,
     materializeCommandArguments: (action) => {
         if (!validateRoute(action)) {

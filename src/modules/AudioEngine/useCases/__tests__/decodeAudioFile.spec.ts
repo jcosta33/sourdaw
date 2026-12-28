@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import * as subject from '../decodeAudioFile';
 
 const mocks = vi.hoisted(() => ({
@@ -22,13 +24,11 @@ vi.mock('../../repositories/audioDecoding/wasmDecoding/wasmDecodedToAudioBuffer'
     wasmDecodedToAudioBuffer: mocks.wasmDecodedToAudioBuffer,
 }));
 
-vi.mock('../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        context: {
-            decodeAudioData: mocks.decodeAudioData,
-        },
+const audioEngine = {
+    context: {
+        decodeAudioData: mocks.decodeAudioData,
     },
-}));
+};
 
 vi.mock('../../stores/audioBufferCache', () => ({
     audioBufferCache: { set: mocks.bufferCacheSet },
@@ -40,6 +40,7 @@ function makeFile(name: string): File {
 
 describe('decodeAudioFile', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
         mocks.decodeAudioData.mockResolvedValue({ duration: 2 });
         mocks.decodeAudioBytesWasm.mockResolvedValue(null);

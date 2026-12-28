@@ -85,11 +85,22 @@ export async function primeNativeTimelineSamples(
         // bridge round trip — this runs on every project edit.
         return { outcome: 'primed', sampleIds: [] };
     }
+    let publications: ReturnType<typeof nativeTimelineMaterialLeases.capture>;
+    try {
+        publications = nativeTimelineMaterialLeases.capture(commands, owner);
+    } catch (error) {
+        return { outcome: 'declined', reason: error instanceof Error ? error.message : String(error) };
+    }
     const availability = await probeNativeGraphTransport();
     if (!availability.available) {
         return { outcome: 'declined', reason: availability.reason };
     }
-    const registered = await registerNativeTimelineSamples({ transport: availability.transport, commands, owner });
+    const registered = await registerNativeTimelineSamples({
+        transport: availability.transport,
+        commands,
+        owner,
+        publications,
+    });
     if (registered.outcome === 'declined') {
         logger.debug(`[AudioEngine] native timeline sample prime declined: ${registered.reason}`);
         return registered;

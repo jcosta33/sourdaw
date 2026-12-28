@@ -1,21 +1,7 @@
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type MissingMediaItem, missingMediaStore } from '../../../stores/missingMediaStore';
-
-import { collectMissingMedia } from './collectMissingMedia';
-
-const TOAST_NAME_LIMIT = 3;
-
-function summarizeLabels(items: readonly MissingMediaItem[]): string {
-    const labels = items.map((item) => item.label);
-    if (labels.length <= TOAST_NAME_LIMIT) {
-        return labels.join(', ');
-    }
-    const shown = labels.slice(0, TOAST_NAME_LIMIT).join(', ');
-    return `${shown} and ${String(labels.length - TOAST_NAME_LIMIT)} more`;
-}
+import { publishMissingMediaScan } from './publishMissingMediaScan';
+import { summarizeMissingMediaLabels } from './summarizeMissingMediaLabels';
 
 /**
  * Scan the loaded project for audio references that resolve to nothing, and
@@ -35,16 +21,13 @@ function summarizeLabels(items: readonly MissingMediaItem[]): string {
  * would leave a stale count that no longer describes the open project.
  */
 export function verifyAudioBufferReferences(): void {
-    const state = trackStore.value;
-    // No track state means no project to make a claim about — clear rather than
-    // leave the prior project's rows looking current.
-    const items = collectMissingMedia(state?.tracks ?? [], (bufferId) => getCachedAudioBuffer({ bufferId }) !== null);
-
-    missingMediaStore.set({ items });
-
+    const items = publishMissingMediaScan();
     if (items.length === 0) {
         return;
     }
 
-    notifyUser(`Missing audio buffers for: ${summarizeLabels(items)} — re-import the audio files`, 'warning');
+    notifyUser(
+        `Missing audio buffers for: ${summarizeMissingMediaLabels(items)} — re-import the audio files`,
+        'warning'
+    );
 }

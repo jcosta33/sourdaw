@@ -27,11 +27,15 @@ const record = vi.hoisted(() => (step: string) => () => {
     calls.push(step);
 });
 
+vi.mock('#/modules/SessionLauncher/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/SessionLauncher/useCases')>()),
+    resetLoopStationForProject: vi.fn(record('SessionLauncher.resetLoopStationForProject')),
+}));
+
 vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
     resetArrangementStoresForProject: vi.fn(record('Arrangement.resetArrangementStoresForProject')),
     restoreAdjustmentLayerSnapshot: vi.fn(record('Arrangement.restoreAdjustmentLayerSnapshot')),
-    hydrateVcaGroups: vi.fn(record('Arrangement.hydrateVcaGroups')),
     hydrateClipGainEnvelopes: vi.fn(record('Arrangement.hydrateClipGainEnvelopes')),
     hydrateClipWarpStates: vi.fn(record('Arrangement.hydrateClipWarpStates')),
 }));
@@ -125,6 +129,7 @@ const STORE_WRITES = {
  * Project's own stores and before any transport or device store is reset.
  */
 const FULL_RESET_ORDER = [
+    'SessionLauncher.resetLoopStationForProject',
     'Arrangement.resetArrangementStoresForProject',
     'Project.arrangementStore',
     'Project.missingMediaStore',
@@ -163,7 +168,6 @@ const HYDRATE_ORDER = [
     'MIDI.replaceChordTrackState',
     'MIDI.hydrateGrooveTemplates',
     'Yeast.hydrateYeastState',
-    'Arrangement.hydrateVcaGroups',
     'Arrangement.hydrateClipGainEnvelopes',
     'Arrangement.hydrateClipWarpStates',
     'Automation.hydrateModulationState',

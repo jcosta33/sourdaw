@@ -5,10 +5,16 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened]
     paths:
+      - .cargo/config.toml
       - .github/workflows/quantum-measurements.yml
-      - crates/daw-dsp/benches/quantum.rs
+      - .github/workflows/wasm-artifacts.yml
+      - Cargo.lock
+      - Cargo.toml
+      - crates/daw-dsp/**
+      - crates/daw-dsp/Cargo.toml
       - crates/daw-dsp/benches/quantum-cost-table.json
       - crates/daw-dsp/benches/quantum-cost-table.md
+      - crates/daw-dsp/benches/quantum.rs
       - crates/daw-dsp/benches/wasm/deviceRecipes.js
       - crates/daw-dsp/benches/wasm/index.html
       - crates/daw-dsp/benches/wasm/measurementCensus.d.mts
@@ -20,27 +26,48 @@ on:
       - crates/daw-dsp/benches/wasm/server.mjs
       - crates/daw-dsp/benches/wasm/tickClock.js
       - crates/daw-dsp/src/grand_boule/**
-      - crates/daw-dsp/src/primitives/**
       - crates/daw-dsp/src/lib.rs
-      - crates/daw-dsp/Cargo.toml
+      - crates/daw-dsp/src/primitives/**
+      - crates/daw-io/**
+      - crates/daw-wasm-decoder/**
+      - crates/proof-chamber/**
+      - crates/scoring/**
       - package.json
       - pnpm-lock.yaml
+      - public/wasm/**
       - public/wasm/daw-dsp/daw_dsp_bg.wasm
+      - public/wasm/manifest.json
       - public/wasm/proof-chamber/proof_chamber_bg.wasm
       - public/wasm/scoring/scoring_bg.wasm
-      - public/wasm/manifest.json
       - rust-toolchain.toml
-      - scripts/aptWithoutMicrosoftFeed.sh
-      - scripts/checkReleaseInventory.ts
-      - scripts/healthGateWorkflowContract.ts
-      - scripts/hostedQuantumMeasurementWorkflowContract.ts
-      - scripts/quantumMeasurementCalibration.ts
-      - scripts/recordHealthGateWorkflowSnapshot.ts
-      - scripts/test-health-gate-scripts.sh
-      - scripts/wasmToolchainPins.ts
+      - scripts/__tests__/fixtures/health-gate-workflows.snapshot.json
       - scripts/__tests__/healthGatesWorkflow.spec.ts
       - scripts/__tests__/hostedQuantumMeasurementWorkflowContract.spec.ts
-      - scripts/__tests__/fixtures/health-gate-workflows.snapshot.json
+      - scripts/aptWithoutMicrosoftFeed.sh
+      - scripts/buildWasmPackage.ts
+      - scripts/checkReleaseInventory.ts
+      - scripts/ensurePinnedRustToolchain.sh
+      - scripts/gen-daw-dsp-worklet.ts
+      - scripts/gen-proof-chamber-worklet.ts
+      - scripts/gen-scoring-worklet.ts
+      - scripts/gen-wasm-manifest.ts
+      - scripts/healthGateWorkflowContract.ts
+      - scripts/hostedQuantumMeasurementWorkflowContract.ts
+      - scripts/hostedWasmArtifacts.ts
+      - scripts/hostedWasmSourceContext.ts
+      - scripts/hostedWasmZip.ts
+      - scripts/markWasmPackageInternal.ts
+      - scripts/quantumMeasurementCalibration.ts
+      - scripts/recordHealthGateWorkflowSnapshot.ts
+      - scripts/strictJson.ts
+      - scripts/test-health-gate-scripts.sh
+      - scripts/verify-wasm-artifacts.ts
+      - scripts/wasm-artifacts.ts
+      - scripts/wasmFreshness.ts
+      - scripts/wasmToolchainPins.ts
+      - scripts/workletPolyfills.ts
+      - scripts/workspaceManifestFingerprint.ts
+      - src/modules/AudioEngine/wasm/**
       - src/modules/AudioEngine/wasm/daw_dsp.js
       - src/modules/AudioEngine/wasm/proof_chamber.js
       - src/modules/AudioEngine/wasm/scoring.js
@@ -56,7 +83,7 @@ jobs:
   measure:
     name: Measure browser audio quanta
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     env:
       MEASUREMENT_REPOSITORY: ${{ github.repository }}
       MEASUREMENT_PR: ${{ github.event.pull_request.number }}
@@ -64,15 +91,47 @@ jobs:
       MEASUREMENT_RUN_ID: ${{ github.run_id }}
       MEASUREMENT_RUN_ATTEMPT: ${{ github.run_attempt }}
     steps:
+      - name: Checkout workflow control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: control
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            /.github/actions/setup-pnpm/**
+            /scripts/setupPnpm.ts
+          sparse-checkout-cone-mode: false
+
+      - name: Checkout WASM freshness control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: freshness-control
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/wasmFreshness.ts
+            /scripts/hostedWasmArtifacts.ts
+            /scripts/hostedWasmSourceContext.ts
+            /scripts/hostedWasmZip.ts
+            /scripts/wasm-artifacts.ts
+            /scripts/wasmToolchainPins.ts
+            /scripts/workspaceManifestFingerprint.ts
+          sparse-checkout-cone-mode: false
+
       - name: Checkout source head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
+          path: source
           fetch-depth: 0
           persist-credentials: false
 
       - name: Set up pnpm
-        uses: ./.github/actions/setup-pnpm
+        uses: ./control/.github/actions/setup-pnpm
+        with:
+          package_json_file: source/package.json
 
       - name: Set up Node
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -80,6 +139,7 @@ jobs:
           node-version: 26.13.1
 
       - name: Install dependencies
+        working-directory: source
         run: pnpm install --frozen-lockfile --ignore-scripts
 
       # Playwright installs the Chrome channel by running
@@ -110,13 +170,16 @@ jobs:
       # One root install owns its full process lifetime under the 5m deadline.
       - name: Install Google Chrome
         timeout-minutes: 20
+        working-directory: source
         run: |
           sudo env "PATH=$PATH" bash scripts/aptWithoutMicrosoftFeed.sh --deadline 5m -- node_modules/.bin/playwright install --force chrome
 
       - name: Verify committed WASM artifacts
+        working-directory: source
         run: pnpm wasm:verify
 
       - name: Verify exact clean source
+        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
@@ -124,19 +187,142 @@ jobs:
           test "$(git rev-parse HEAD)" = "$MEASUREMENT_HEAD_SHA"
           test -z "$(git status --porcelain --untracked-files=normal)"
 
+      # `wasm:verify` above proves only that the committed artifacts are
+      # internally consistent; it cannot prove that they match this head's
+      # source. The measurement consumes those committed bytes, so run the same
+      # git-derived rebuild-and-compare admission as the required validation
+      # wasm-freshness job before spending time on the browser measurement.
+      - name: Resolve pinned WASM toolchain
+        id: wasm-pins
+        working-directory: source
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
+            echo "Base control checkout does not match event base" >&2
+            exit 1
+          fi
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
+            echo "Source checkout does not match event head" >&2
+            exit 1
+          fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
+            exit 1
+          fi
+          workflow_head=$(git -C ../freshness-control rev-parse HEAD)
+          if [ "$workflow_head" != "$WORKFLOW_SHA" ]; then
+            echo "WASM freshness control checkout does not match workflow revision" >&2
+            exit 1
+          fi
+          workflow_changes=$(git -C ../freshness-control status --porcelain --untracked-files=normal)
+          if [ -n "$workflow_changes" ]; then
+            echo "WASM freshness control checkout must be clean" >&2
+            exit 1
+          fi
+          entry=$(git ls-tree "$HEAD_SHA" -- scripts/wasmFreshness.ts)
+          if [ -n "$entry" ]; then
+            node scripts/wasmFreshness.ts pins
+          else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
+            node ../freshness-control/scripts/wasmFreshness.ts pins --source "$PWD"
+          fi
+
+      - name: Restore pinned Rust toolchain
+        id: pinned-toolchain
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.rustup/toolchains
+          key: pinned-rust-v1-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('source/rust-toolchain.toml') }}
+
+      - name: Install the pinned Rust toolchain
+        working-directory: source
+        run: bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"
+
+      - name: Add the WASM compilation target
+        working-directory: source
+        env:
+          RUST_TOOLCHAIN: ${{ steps.wasm-pins.outputs.rust-toolchain }}
+        run: rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"
+
+      - name: Install pinned wasm-pack
+        working-directory: source
+        env:
+          WASM_PACK_VERSION: ${{ steps.wasm-pins.outputs.wasm-pack }}
+        run: cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked
+
+      - name: Verify WASM artifact freshness
+        working-directory: source
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
+            echo "Base control checkout does not match event base" >&2
+            exit 1
+          fi
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
+            echo "Source checkout does not match event head" >&2
+            exit 1
+          fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
+            exit 1
+          fi
+          workflow_head=$(git -C ../freshness-control rev-parse HEAD)
+          if [ "$workflow_head" != "$WORKFLOW_SHA" ]; then
+            echo "WASM freshness control checkout does not match workflow revision" >&2
+            exit 1
+          fi
+          workflow_changes=$(git -C ../freshness-control status --porcelain --untracked-files=normal)
+          if [ -n "$workflow_changes" ]; then
+            echo "WASM freshness control checkout must be clean" >&2
+            exit 1
+          fi
+          entry=$(git ls-tree "$HEAD_SHA" -- scripts/wasmFreshness.ts)
+          if [ -n "$entry" ]; then
+            node scripts/wasmFreshness.ts check
+          else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
+            node ../freshness-control/scripts/wasmFreshness.ts check --source "$PWD"
+          fi
+
       - name: Run full browser measurement
+        working-directory: source
         shell: bash
         run: |
           set -euo pipefail
           node crates/daw-dsp/benches/wasm/run.mjs --json crates/daw-dsp/benches/quantum-cost-table.json 2>&1 | tee "$RUNNER_TEMP/quantum-measurement.log"
 
       - name: Render measurement table
+        working-directory: source
         run: node crates/daw-dsp/benches/wasm/renderTable.mjs
 
       - name: Verify generated table
+        working-directory: source
         run: node crates/daw-dsp/benches/wasm/renderTable.mjs --check
 
       - name: Verify measurement admission
+        working-directory: source
         run: |
           node --input-type=module <<'NODE'
           // assertWholeEngineQuantumCapability is deliberately absent here. This
@@ -160,6 +346,7 @@ jobs:
           NODE
 
       - name: Assemble qualified artifact
+        working-directory: source
         env:
           ARTIFACT_DIRECTORY: ${{ runner.temp }}/qualified-quantum-measurement
         run: |

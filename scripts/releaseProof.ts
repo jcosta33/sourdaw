@@ -41,6 +41,8 @@ import {
     type ElectronRuntimeContract,
 } from './electronRuntimeContract.ts';
 import { findFuseMismatches, REQUIRED_FUSES } from './flipElectronFuses.ts';
+import { desktopFfmpegDigests } from './macosFfmpegProvenance.ts';
+import { createCorrespondingSourceProof, ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 import { readGzipTar } from './releaseProofTar.ts';
 import { parseJsonWithUniqueKeys } from './strictJson.ts';
 
@@ -88,15 +90,7 @@ const WEBLLM_SURFACE_ID = 'webllm-qwen-artifacts';
 const PUBLIC_LEGAL_PREFIX = 'public/legal/';
 const PACKAGED_LEGAL_PREFIX = 'legal/';
 
-export const ELECTRON_FFMPEG_BUILD_INPUTS = [
-    '.github/actions/build-electron/action.yml',
-    'DEPS',
-    'build/args/all.gn',
-    'build/args/release.gn',
-    'patches/config.json',
-    'patches/ffmpeg/.patches',
-    'patches/ffmpeg/link_with_loader_path.patch',
-] as const;
+export { ELECTRON_FFMPEG_BUILD_INPUTS } from './releaseProofSource.ts';
 
 const ELECTRON_CONFIGURE_COMMAND =
     'TARGET_ARCH=arm64 e init -f --root=. --out=Default release --import release --target-cpu arm64';
@@ -2038,11 +2032,7 @@ function fileMap(directory: string): Record<string, string> {
 }
 
 function rendererFileMap(directory: string): Record<string, string> {
-    return Object.fromEntries(
-        Object.entries(fileMap(directory))
-            .filter(([path]) => !path.endsWith('.map'))
-            .sort(([left], [right]) => left.localeCompare(right))
-    );
+    return Object.fromEntries(Object.entries(fileMap(directory)).sort(([left], [right]) => left.localeCompare(right)));
 }
 
 function readJsonForValidation(
@@ -3151,13 +3141,14 @@ type DesktopSnapshot = {
     archiveSha256: string;
     rendererFiles: Record<string, string>;
     ffmpegSha256: string;
+    runtimeFfmpegSha256: string;
 };
 
 function requiredFuseClaims(): Record<string, boolean> {
     return Object.fromEntries([...REQUIRED_FUSES].map(([fuse, enabled]) => [FuseV1Options[fuse], enabled]));
 }
 
-function desktopSnapshot(archive: string): DesktopSnapshot {
+function desktopSnapshot(archive: string, root: string, contract: ElectronRuntimeContract): DesktopSnapshot {
     const errors: string[] = [];
     const entries = zipEntries(archive, errors);
     validateArchivePaths(entries, 'desktop archive', errors, true);
@@ -3218,11 +3209,19 @@ function desktopSnapshot(archive: string): DesktopSnapshot {
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
+        const ffmpegDigests = desktopFfmpegDigests(
+            root,
+            temporary,
+            ffmpeg,
+            contract,
+            ELECTRON_RUNTIME_FFMPEG,
+            readBoundedFile
+        );
         return {
             files: fileMap(resources),
             archiveSha256: sha256File(archive),
             rendererFiles,
-            ffmpegSha256: sha256File(ffmpeg),
+            ...ffmpegDigests,
         };
     } finally {
         assertOwnedPathCleanup(removeOwnedPath(temporary, temporaryIdentity), 'desktop proof extraction directory');
@@ -3273,7 +3272,7 @@ function validateDesktopArchiveContents(
 ): void {
     let snapshot: DesktopSnapshot | undefined;
     try {
-        snapshot = desktopSnapshot(artifact);
+        snapshot = desktopSnapshot(artifact, root, runtimeContract);
     } catch (error) {
         errors.push(error instanceof Error ? error.message : String(error));
         return;
@@ -3319,23 +3318,10 @@ function validateDesktopArchiveContents(
         !sameValue(receipt.fuses, requiredFuseClaims()) ||
         electron?.revision !== runtimeContract.revision ||
         electron.ffmpegPath !== ELECTRON_RUNTIME_FFMPEG ||
-        electron.ffmpegSha256 !== snapshot.ffmpegSha256 ||
+        electron.ffmpegSha256 !== snapshot.runtimeFfmpegSha256 ||
         !sameValue(rendererFiles, snapshot.rendererFiles)
     ) {
         errors.push('desktop build receipt does not match the packaged renderer and Electron runtime');
-    }
-    const runtimeFfmpeg = resolve(root, ...ELECTRON_RUNTIME_FFMPEG.split('/'));
-    if (!existsSync(runtimeFfmpeg) || !lstatSync(runtimeFfmpeg).isFile()) {
-        errors.push('installed Electron runtime libffmpeg.dylib is missing');
-    } else {
-        validateMachO(runtimeFfmpeg, MH_DYLIB, 'installed Electron runtime libffmpeg.dylib', errors);
-        if (
-            containedRealPath(root, runtimeFfmpeg, 'installed Electron runtime libffmpeg.dylib', errors) ===
-                undefined ||
-            sha256File(runtimeFfmpeg) !== snapshot.ffmpegSha256
-        ) {
-            errors.push('packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build');
-        }
     }
 
     const sourceFiles = [
@@ -3864,10 +3850,10 @@ function gitRevision(root: string): string {
     return execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
 }
 
-function assertClean(root: string): void {
+function assertClean(root: string, label = 'release proof assembly'): void {
     const status = execFileSync('git', ['status', '--porcelain'], { cwd: root, encoding: 'utf8' });
     if (status.trim() !== '') {
-        throw new Error('release proof assembly requires a clean worktree');
+        throw new Error(`${label} requires a clean worktree`);
     }
 }
 
@@ -4146,21 +4132,11 @@ export async function assembleReleaseProof(
         const artifactName = basename(desktopArtifact);
         const desktopArtifactOut = join(desktopDir, artifactName);
         cpSync(desktopArtifact, desktopArtifactOut);
-        const desktop = desktopSnapshot(desktopArtifactOut);
+        const desktop = desktopSnapshot(desktopArtifactOut, root, runtimeContract);
         if (!sameValue(desktop.rendererFiles, rendererFiles)) {
             throw new Error('packaged app.asar renderer does not match the exact desktop build dist');
         }
-        const runtimeFfmpeg = resolve(root, ...ELECTRON_RUNTIME_FFMPEG.split('/'));
-        const runtimeFfmpegError = machOError(runtimeFfmpeg, MH_DYLIB);
-        if (runtimeFfmpegError !== undefined) {
-            throw new Error(`installed Electron runtime libffmpeg.dylib is invalid: ${runtimeFfmpegError}`);
-        }
-        const runtimeFfmpegSha256 = sha256File(runtimeFfmpeg);
-        if (runtimeFfmpegSha256 !== desktop.ffmpegSha256) {
-            throw new Error(
-                'packaged libffmpeg.dylib does not match the installed Electron runtime used by desktop:build'
-            );
-        }
+        const runtimeFfmpegSha256 = desktop.runtimeFfmpegSha256;
         const runtimeManifest = join(desktopDir, 'ELECTRON-SOURCES.json');
         cpSync(resolve(root, 'public/legal/ELECTRON-SOURCES.json'), runtimeManifest);
         const contentsManifest = join(desktopDir, 'desktop-contents-manifest.json');
@@ -4378,28 +4354,107 @@ export async function assembleReleaseProof(
     }
 }
 
-async function main(args: readonly string[]): Promise<void> {
-    const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+function openCorrespondingSourceCandidate(candidate: string, snapshots: string, fileReader = releaseProofFileReader) {
+    const budget = candidateSnapshotBudget(fileReader);
+    return {
+        readArchive: (path: string) =>
+            snapshotCandidateFile(
+                candidate,
+                join(candidate, path),
+                snapshots,
+                RELEASE_PROOF_ARCHIVE_LIMITS.candidateFileBytes,
+                budget,
+                fileReader
+            ),
+        readFile: (path: string, limit: number, label: string) =>
+            readBoundedFile(candidate, join(candidate, path), limit, label, fileReader, budget),
+        readJson: (path: string, errors: string[]) =>
+            readJsonForValidation(candidate, join(candidate, path), path, errors, fileReader, budget),
+        listFiles: (errors: string[]) => listFiles(candidate, 'corresponding source candidate', errors),
+    };
+}
+
+async function publishCorrespondingSourceCandidate(
+    output: string,
+    assemble: (candidate: string) => () => Promise<string[]>
+): Promise<void> {
+    if (existsSync(output)) {
+        throw new Error('assembly output must not already exist');
+    }
+    const publisher = prepareAtomicDirectoryPublisher();
+    try {
+        mkdirSync(dirname(output), { recursive: true });
+        const candidate = mkdtempSync(join(dirname(output), `.${basename(output)}.source-`));
+        const identity = directoryIdentity(candidate);
+        try {
+            const validate = assemble(candidate);
+            const snapshot = validateDirectorySnapshot(candidate);
+            const errors = await validate();
+            if (errors.length > 0) {
+                throw new Error(errors.join('\n'));
+            }
+            publishValidatedDirectory(publisher, snapshot, output);
+        } catch (error) {
+            throwAfterOwnedPathCleanup(
+                error,
+                removeOwnedPath(candidate, identity),
+                'corresponding source assembly candidate'
+            );
+        }
+    } finally {
+        publisher.dispose();
+    }
+}
+
+export const { assembleCorrespondingSourceProof, validateCorrespondingSourceProof } = createCorrespondingSourceProof({
+    typeLimits: RELEASE_PROOF_TYPE_LIMITS,
+    archiveLimits: RELEASE_PROOF_ARCHIVE_LIMITS,
+    assertClean,
+    assertOwnedPathCleanup,
+    commitTree,
+    createGitArchive,
+    directoryIdentity,
+    gitFile,
+    gitRevision,
+    openCandidate: openCorrespondingSourceCandidate,
+    publishCandidate: publishCorrespondingSourceCandidate,
+    removeOwnedPath,
+    sameDirectoryIdentity,
+    sha256Bytes,
+    sha256File,
+    validateArchivePaths,
+    verifyGitCheckout,
+    writeJson,
+});
+
+export async function runReleaseProofCli(
+    args: readonly string[],
+    root = resolve(dirname(fileURLToPath(import.meta.url)), '..'),
+    runtimeContract: ElectronRuntimeContract = ELECTRON_RUNTIME_CONTRACT
+): Promise<string> {
     const mode = args[0] ?? 'check';
-    if (mode === 'check') {
-        const candidate = argument(args, '--candidate');
-        const revision = gitRevision(root);
-        const errors = await validateReleaseProof({ root, candidate: resolve(candidate), expectedRevision: revision });
+    if (mode === 'check' || mode === 'check-source') {
+        const candidate = resolve(argument(args, '--candidate'));
+        const expectedRevision = gitRevision(root);
+        const validate = mode === 'check-source' ? validateCorrespondingSourceProof : validateReleaseProof;
+        const label = mode === 'check-source' ? 'corresponding source proof' : 'release proof';
+        const errors = await validate({ root, candidate, expectedRevision, runtimeContract });
         if (errors.length > 0) {
             throw new Error(errors.join('\n'));
         }
-        process.stdout.write(`release proof valid: ${revision}\n`);
-        return;
+        return `${label} valid: ${expectedRevision}\n`;
     }
-    if (mode === 'assemble') {
-        await assembleReleaseProof(
+    if (mode === 'assemble' || mode === 'assemble-source') {
+        const assemble = mode === 'assemble-source' ? assembleCorrespondingSourceProof : assembleReleaseProof;
+        const label = mode === 'assemble-source' ? 'corresponding source proof' : 'release proof';
+        await assemble(
             root,
             resolve(argument(args, '--output')),
             resolve(argument(args, '--electron-source')),
-            resolve(argument(args, '--ffmpeg-source'))
+            resolve(argument(args, '--ffmpeg-source')),
+            runtimeContract
         );
-        process.stdout.write(`release proof assembled: ${gitRevision(root)}\n`);
-        return;
+        return `${label} assembled: ${gitRevision(root)}\n`;
     }
     throw new Error(`unknown release-proof mode: ${mode}`);
 }
@@ -4407,7 +4462,7 @@ async function main(args: readonly string[]): Promise<void> {
 const entry = process.argv[1];
 if (entry !== undefined && fileURLToPath(import.meta.url) === resolve(entry)) {
     try {
-        await main(process.argv.slice(2));
+        process.stdout.write(await runReleaseProofCli(process.argv.slice(2)));
     } catch (error) {
         process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
         process.exitCode = 1;

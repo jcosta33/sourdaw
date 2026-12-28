@@ -10,6 +10,7 @@ import {
 import { applyBacteriaMorphWithAudio } from '../bacteriaParamBridge/applyBacteriaMorph';
 import { captureBacteriaSnapshot } from '../bacteriaParamBridge/captureBacteriaSnapshot';
 import { paramBatcher } from '../bacteriaParamBridge/helpers';
+import { bacteriaParameterPersistencePort } from '../bacteriaParameterPersistencePort';
 
 /**
  * The XY morph's write paths. Capture stores the current flattened patch into
@@ -26,6 +27,7 @@ const updateDeviceParam = vi.fn();
 const updateDevicePatch = vi.fn();
 const persistDeviceParam = vi.fn();
 const resolveEligibleDeviceWriteTarget = vi.fn();
+bacteriaParameterPersistencePort.configure((...args) => persistDeviceParam(...args));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
     updateDeviceParam: (...args: unknown[]) => updateDeviceParam(...args),
@@ -33,7 +35,6 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: { value: null },
-    persistDeviceParam: (...args: unknown[]) => persistDeviceParam(...args),
     resolveEligibleDeviceWriteTarget: (...args: unknown[]) => resolveEligibleDeviceWriteTarget(...args),
 }));
 

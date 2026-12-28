@@ -2,6 +2,7 @@ import { Buffer } from 'node:buffer';
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { withProjectAudioStorageLock } from '#/infra/storage/withProjectAudioStorageLock';
 import {
@@ -156,6 +157,7 @@ describe('manual imported audio residency through typed placement', () => {
     beforeAll(() => {
         vi.stubGlobal('navigator', { ...navigator, locks: createControlledLockManager().locks });
         installation = installTransactionalIndexedDb();
+        fillAudioEngineToken();
         context = getAudioContext();
         originalDecode = Object.getOwnPropertyDescriptor(context, 'decodeAudioData');
         Object.defineProperty(context, 'decodeAudioData', { configurable: true, value: decoding.decode });

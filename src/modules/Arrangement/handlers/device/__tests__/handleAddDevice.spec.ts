@@ -9,7 +9,10 @@ import {
     type DeviceChainRuntimeDeltaDischarged,
     type DeviceChainRuntimeDeltaSuperseded,
 } from '../../../useCases/device/applyDeviceChainRuntimeDelta';
+import { setDeviceStateFactories } from '../../../useCases/device/deviceCreationState';
 import { handleAddDevice } from '../handleAddDevice';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 const mocks = vi.hoisted(() => ({
     writeDeviceToProject: vi.fn(),
@@ -60,6 +63,7 @@ const dischargedAddDelta: DeviceChainRuntimeDeltaDischarged = {
 describe('handleAddDevice', () => {
     beforeEach(() => {
         fillActionDispatchRegisteredPorts();
+        setDeviceStateFactories({});
         vi.clearAllMocks();
         configureAutomergeStoragePort(null);
         clearHandlerRegistry();
@@ -103,9 +107,87 @@ describe('handleAddDevice', () => {
             undefined,
             expect.stringMatching(/^device-/),
             undefined,
+            undefined,
             undefined
         );
         expect(result).toMatchObject({ status: 'written' });
+    });
+
+    it.each(['toaster', 'Toaster'])('records creation state and replays the recorded state for %s', (deviceType) => {
+        const initialState = { version: 1, data: { kit: { pads: [{ engineParams: { resonator_tuning: 1 } }] } } };
+        const olderState = { version: 1, data: { kit: { pads: [{ tune: -5 }] } } };
+        setDeviceStateFactories({ toaster: () => initialState });
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceId: 'device-1', deviceType, initialDeviceState: olderState },
+        };
+
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'conflict' });
+        handleAddDevice.materializeCommandArguments?.(action);
+        expect(action.payload.initialDeviceState).toEqual(initialState);
+        expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(true);
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+        expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialState);
+
+        const calibrationOnlyState = { version: 1, data: { kit: { voiceCalibration: 'balanced' } } };
+        const shapingOnlyState = { version: 1, data: { kit: { percussionShaping: true } } };
+        for (const initialDeviceState of [undefined, olderState, calibrationOnlyState, shapingOnlyState]) {
+            const recorded = { ...action, payload: { ...action.payload, initialDeviceState } };
+            const replay = {
+                actions: [recorded],
+                actionIndex: 0,
+                undoEntryId: 'prior-add',
+                replaysRecordedHistory: true,
+            };
+            handleAddDevice.materializeCommandArguments?.(recorded, replay);
+            expect(handleAddDevice.validate?.(recorded, replay)).toBe(true);
+            expect(handleAddDevice.execute(recorded, replay)).toMatchObject({ status: 'written' });
+            expect(mocks.writeDeviceToProject.mock.lastCall?.at(-1)).toEqual(initialDeviceState);
+        }
+    });
+
+    it('captures Bacteria revision only for fresh additions and retains recorded absence', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        mocks.writeDeviceToProject.mockReturnValue({ id: 'device-1', parameterValues: {} });
+        const action: Extract<AppAction, { type: 'addDevice' }> = {
+            type: 'addDevice',
+            payload: { trackId: 't1', deviceType: 'bacteria', deviceId: 'device-1' },
+        };
+        const legacy = structuredClone(action);
+        handleAddDevice.materializeCommandArguments?.(action);
+        expect(action.payload.initialBacteriaLinearCrossoverRevision).toBe(2);
+        expect(handleAddDevice.execute(action)).toMatchObject({ status: 'written' });
+        expect(mocks.writeDeviceToProject.mock.lastCall?.[5]).toEqual({ linearCrossoverRevision: 2 });
+
+        for (const context of [
+            { actions: [legacy], actionIndex: 0, undoEntryId: 'prior' },
+            { actions: [legacy], actionIndex: 0, hasCommandEnvelope: true },
+            { actions: [legacy], actionIndex: 0, replaysRecordedAction: true },
+        ]) {
+            const recorded = structuredClone(legacy);
+            handleAddDevice.materializeCommandArguments?.(recorded, context);
+            expect(recorded).toEqual(legacy);
+            expect(handleAddDevice.execute(recorded)).toMatchObject({ status: 'written' });
+            expect(mocks.writeDeviceToProject.mock.lastCall?.[5]).toEqual({});
+        }
+    });
+
+    it('refuses a malformed or foreign captured Bacteria revision', () => {
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
+        for (const wire of [
+            '{"type":"addDevice","payload":{"trackId":"t1","deviceType":"bacteria","initialBacteriaLinearCrossoverRevision":3}}',
+            '{"type":"addDevice","payload":{"trackId":"t1","deviceType":"builtin-eq","initialBacteriaLinearCrossoverRevision":2}}',
+        ]) {
+            const action: AppAction = JSON.parse(wire);
+            if (action.type !== 'addDevice') {
+                throw new Error('Expected an addDevice action');
+            }
+            expect(handleAddDevice.validate?.(action, { actions: [action], actionIndex: 0 })).toBe(false);
+            expect(handleAddDevice.execute(action)).toEqual({ status: 'conflict' });
+        }
+        expect(mocks.writeDeviceToProject).not.toHaveBeenCalled();
     });
 
     it('returns no-write when the project writer rejects the target track', () => {

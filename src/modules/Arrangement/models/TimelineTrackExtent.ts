@@ -1,6 +1,6 @@
 import { type Track } from './Track';
 
-const FOLDER_TRACK_HEIGHT = 26;
+const FOLDER_TRACK_HEIGHT = 27;
 
 /** Height of one variation lane (one per track alternative) under its track. */
 export const VARIATION_LANE_HEIGHT = 24;

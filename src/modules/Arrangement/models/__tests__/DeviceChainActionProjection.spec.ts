@@ -5,6 +5,7 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
 import { projectDeviceChainAction } from '../DeviceChainActionProjection';
 import { deviceChainProjectorByActionType } from '../DeviceChainProjectorByActionType';
+import { BACTERIA_DESCRIPTOR } from '../PluginDescriptors/BacteriaDescriptor';
 import { createTrack, type Device } from '../Track';
 
 describe('projectDeviceChainAction', () => {
@@ -219,6 +220,65 @@ describe('projectDeviceChainAction', () => {
             expect(projectDeviceChainAction('track-1', chain, action, [])).toBeNull();
             expect(chain).toEqual(originalChain);
         }
+    });
+
+    it('projects recorded Bacteria creation values without filling an absent revision', () => {
+        const legacy = {
+            type: 'addDevice',
+            payload: { trackId: 't', deviceId: 'b', deviceType: 'bacteria' },
+        } satisfies AppAction;
+        const current = {
+            ...legacy,
+            payload: { ...legacy.payload, initialBacteriaLinearCrossoverRevision: 2 },
+        } satisfies AppAction;
+        const oldDevice = projectDeviceChainAction('t', [], legacy, [BACTERIA_DESCRIPTOR])?.[0];
+        const newDevice = projectDeviceChainAction('t', [], current, [BACTERIA_DESCRIPTOR])?.[0];
+        expect(oldDevice?.parameterValues).not.toHaveProperty('linearCrossoverRevision');
+        expect(newDevice?.parameterValues.linearCrossoverRevision).toBe(2);
+        expect(newDevice?.parameterValues.mix).toBe(oldDevice?.parameterValues.mix);
+    });
+
+    it('projects a factory kit after a captured Toaster insertion', () => {
+        const trackId = 'track-1';
+        const toaster: Device = {
+            id: 'toaster',
+            name: DEVICE_TYPE_IDS.toaster,
+            type: DEVICE_TYPE_IDS.toaster,
+            bypassed: false,
+            parameterValues: {},
+        };
+        const before = { version: 1, data: { kit: { name: 'Plain Bread', voiceCalibration: 'balanced' } } };
+        const after = { version: 1, data: { kit: { name: 'Sourdough 808', voiceCalibration: 'balanced' } } };
+        const bareInsert = {
+            type: 'addDevice',
+            payload: { trackId, deviceType: toaster.type, deviceId: toaster.id },
+        } satisfies AppAction;
+        const capturedInsert = {
+            ...bareInsert,
+            payload: { ...bareInsert.payload, initialDeviceState: before },
+        } satisfies AppAction;
+        const loadKit = {
+            type: 'setToasterFactoryKit',
+            payload: {
+                trackId,
+                deviceId: toaster.id,
+                deviceIds: [toaster.id],
+                label: 'Load kit',
+                before,
+                after,
+            },
+        } satisfies AppAction;
+
+        const inserted = projectDeviceChainAction(trackId, [], capturedInsert, []);
+        if (!inserted) {
+            throw new Error('Expected the captured Toaster insertion to project');
+        }
+        expect(projectDeviceChainAction(trackId, inserted, loadKit, [])).toStrictEqual([
+            { ...toaster, deviceState: after },
+        ]);
+        expect(inserted).toStrictEqual([{ ...toaster, deviceState: before }]);
+        expect(inserted[0]?.deviceState?.data.kit).not.toBe(before.data.kit);
+        expect(projectDeviceChainAction(trackId, [], bareInsert, [])).toStrictEqual([toaster]);
     });
 
     it('rejects a Toaster kit when the device type, chain order, or prior kit is stale', () => {

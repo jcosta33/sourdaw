@@ -1,19 +1,20 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
 import { resumeEngine } from '../resumeEngine';
 
 const mocks = vi.hoisted(() => ({
     engineResume: vi.fn<() => Promise<void>>(),
 }));
 
-vi.mock('../../../repositories/createWebAudioEngine', () => ({
-    audioEngine: {
-        resume: mocks.engineResume,
-    },
-}));
+const audioEngine = {
+    resume: mocks.engineResume,
+};
 
 describe('resumeEngine', () => {
     beforeEach(() => {
+        fillAudioEngineToken(audioEngine as unknown as Parameters<typeof fillAudioEngineToken>[0]);
         vi.clearAllMocks();
     });
 

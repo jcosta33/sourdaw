@@ -1,12 +1,11 @@
 import { inject } from '#/infra/di/inject';
 
-import { audioEngine } from '../../repositories/createWebAudioEngine';
-
+import { AudioEngineToken } from './audioEngineToken';
 import { refreshSidechainAlignment } from './refreshSidechainAlignment';
 
 // ─── Sidechain operations ──────────────────────────────────────────────────────
 
-export const wireSidechainRoute = inject({ audioEngine })(
+export const wireSidechainRoute = inject({ audioEngine: AudioEngineToken })(
     ({ audioEngine }) =>
         function wireSidechainRoute(sourceTrackId: string, targetTrackId: string, targetDeviceId: string): void {
             audioEngine.wireSidechainRoute(sourceTrackId, targetTrackId, targetDeviceId);

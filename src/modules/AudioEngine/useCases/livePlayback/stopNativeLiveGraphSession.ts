@@ -17,6 +17,11 @@
  * before reopening the Web Audio gates.
  */
 
+import {
+    captureNativeClapAuxReturnRecordingRelease,
+    nativeClapAuxReturnStatusStore,
+} from '../../stores/nativeClapAuxReturnStatusStore';
+
 import { abandonNativeLiveGraphSession } from './abandonNativeLiveGraphSession';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
@@ -74,6 +79,7 @@ export function stopNativeLiveGraphSession(
         if (!backend) {
             return { outcome: 'declined', reason: 'no live native graph session' };
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         const result = await backend.apply({
             schemaVersion: 1,
             commands: [
@@ -101,6 +107,17 @@ export function stopNativeLiveGraphSession(
             }
             return { outcome: 'declined', reason: result.reason };
         }
+        if (
+            (releaseClapRecording ||
+                Object.values(nativeClapAuxReturnStatusStore.value ?? {}).some((status) => status?.admission)) &&
+            !(await waitForNativeMonitorFence(
+                result,
+                () => nativeLiveGraphSession.backend === backend,
+                (position) => !position.playing
+            ))
+        ) {
+            return { outcome: 'declined', reason: 'The native transport stop was not witnessed' };
+        }
         if (monitorTrackIds.length > 0) {
             const witnessed = await waitForNativeMonitorFence(
                 result,
@@ -117,6 +134,7 @@ export function stopNativeLiveGraphSession(
         // still-rolling engine, and recording it as parked would be a claim
         // about the engine that the engine never made.
         nativeLiveGraphSession.rolling = false;
+        releaseClapRecording?.();
         // Forgotten with the roll it described. Nothing edits a parked chain —
         // the next play replaces the whole topology and records its own reports
         // — so a record kept past the stop could only outlive its truth.

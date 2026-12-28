@@ -1,16 +1,19 @@
-import { isValidTakePlacement } from '#/modules/Arrangement/stores';
+import { isValidTakePlacement, isValidTakeRange } from '#/modules/Arrangement/stores';
 import {
     isChordTrackState,
     isFrozenMidiTakeSource,
     isGrooveTemplateState,
     isValidMidiNoteExpression,
 } from '#/modules/MIDI/stores';
-import { isSavedClapDetectorRoute } from '#/modules/Routing/stores';
+import { isPersistedClapAuxReturn, isSavedClapDetectorRoute } from '#/modules/Routing/stores';
 import { hasValidAudioSourceTiles, hasValidAudioSourceState, isAudioSourceSnapshot } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain, PARTIAL_FADE_ENDPOINT_KEYS } from '#/utils/clipFadeEnvelope';
 
 import { isProductionBrief } from '../../../models/ProductionBrief';
 import {
+    CANONICAL_PROJECT_ID_VERSION,
     isCanonicalProjectId,
+    PAIRED_CLAP_RETURNS_PROJECT_VERSION,
     isSupportedProjectVersion,
     type ProjectAdjustmentLayers,
     type ProjectArrangementSnapshot,
@@ -23,6 +26,7 @@ import {
     type ProjectMeta,
     type ProjectMarker,
     type ProjectMidi,
+    type ProjectClapAuxReturn,
     type ProjectSidechainRoute,
     type ProjectTakeLaneStoreState,
     type ProjectTempoMap,
@@ -68,6 +72,7 @@ export type HydratableProjectData = {
     takeLanes?: ProjectTakeLaneStoreState;
     sidechainRoutes?: ProjectSidechainRoute[];
     clapDetectorRoute?: ProjectClapDetectorRoute;
+    clapAuxReturn?: ProjectClapAuxReturn;
     arrangements?: HydratableArrangementSnapshot[];
     activeArrangementId?: string;
     audioBuffers?: Record<string, ProjectExportedAudioBuffer>;
@@ -81,6 +86,7 @@ export type HydratableProjectData = {
      * project file (`isHydratableProjectData` is all-or-nothing).
      */
     vcaGroups?: unknown;
+    vcaTracksMigrated?: boolean;
     gainEnvelopes?: unknown;
     warpStates?: unknown;
     modulation?: unknown;
@@ -395,7 +401,29 @@ function isFreezeState(value: unknown): boolean {
         // Optional: absent means the buffer predates the field, which is the
         // documented meaning of version 0. Validating it keeps a hand-edited or
         // foreign `.sdaw` from smuggling a non-numeric version past hydration.
-        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' })
+        hasOptionalType({ record: value.renderSettings, keys: ['bakeVersion'], type: 'number' }) &&
+        (value.renderSettings.printedLatencySeconds === undefined ||
+            (typeof value.renderSettings.printedLatencySeconds === 'number' &&
+                Number.isFinite(value.renderSettings.printedLatencySeconds) &&
+                value.renderSettings.printedLatencySeconds >= 0))
+    );
+}
+
+function hasValidOptionalClipStringsAndFades(value: UnknownRecord): boolean {
+    return (
+        hasOptionalType({
+            record: value,
+            keys: [
+                'bufferId',
+                'audioBufferId',
+                'originalAudioBufferId',
+                'denoisedAudioBufferId',
+                'assetHash',
+                'parentClipId',
+                'sourceScaleName',
+            ],
+            type: 'string',
+        }) && PARTIAL_FADE_ENDPOINT_KEYS.every((key) => value[key] === undefined || isNormalizedFadeGain(value[key]))
     );
 }
 
@@ -435,14 +463,18 @@ function isClip(value: unknown): value is ProjectClip {
         }) &&
         hasOptionalType({
             record: value,
-            keys: ['loopEnabled', 'generating', 'isGhost', 'isInlineEditing', 'isLinkedInstance'],
+            keys: [
+                'loopEnabled',
+                'generating',
+                'isGhost',
+                'isInlineEditing',
+                'isLinkedInstance',
+                'skipMicroFadeIn',
+                'skipMicroFadeOut',
+            ],
             type: 'boolean',
         }) &&
-        hasOptionalType({
-            record: value,
-            keys: ['bufferId', 'audioBufferId', 'assetHash', 'parentClipId', 'sourceScaleName'],
-            type: 'string',
-        }) &&
+        hasValidOptionalClipStringsAndFades(value) &&
         hasOptionalEnum(value, 'stretchMode', ['off', 'repitch', 'timestretch']) &&
         hasOptionalEnum(value, 'followAction', [
             'stop',
@@ -466,7 +498,7 @@ function isTrack(value: unknown): value is HydratableProjectTrack {
     if (
         typeof value.id !== 'string' ||
         typeof value.name !== 'string' ||
-        !['audio', 'midi', 'bus', 'master', 'folder'].includes(String(value.kind))
+        !['audio', 'midi', 'bus', 'master', 'folder', 'vca'].includes(String(value.kind))
     ) {
         return false;
     }
@@ -546,7 +578,7 @@ function isMidiPitchBend(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['beat', 'value', 'channel'], type: 'number' }) &&
-        (value.channelScoped === undefined || typeof value.channelScoped === 'boolean')
+        ['channelScoped', 'noteStartOnly'].every((k) => value[k] === undefined || typeof value[k] === 'boolean')
     );
 }
 
@@ -694,7 +726,7 @@ function isTake(value: unknown): boolean {
     return (
         isRecord(value) &&
         hasType({ record: value, keys: ['id', 'clipId', 'name'], type: 'string' }) &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         typeof value.selected === 'boolean' &&
         isValidTakePlacement(value) &&
         hasValidRecordingPassIndex(value) &&
@@ -706,7 +738,7 @@ function isCompRegion(value: unknown): boolean {
     return (
         isRecord(value) &&
         typeof value.takeId === 'string' &&
-        hasType({ record: value, keys: ['startBeat', 'endBeat'], type: 'number' }) &&
+        isValidTakeRange(value) &&
         (value.audioSource === undefined || isAudioSourceSnapshot(value.audioSource))
     );
 }
@@ -738,13 +770,6 @@ function isSidechainRoute(value: unknown): value is ProjectSidechainRoute {
         }) &&
         typeof value.gain === 'number' &&
         Number.isFinite(value.gain)
-    );
-}
-
-function hasValidSidechainRoutes(stockRoutes: unknown, clapRoute: unknown): boolean {
-    return (
-        (stockRoutes === undefined || (Array.isArray(stockRoutes) && stockRoutes.every(isSidechainRoute))) &&
-        (clapRoute === undefined || isSavedClapDetectorRoute(clapRoute))
     );
 }
 
@@ -857,25 +882,24 @@ function addTrackBufferReferences(census: AudioBufferReferenceCensus, tracks: re
         if (frozenBufferId) {
             census.frozenIds.add(frozenBufferId);
         }
-        for (const clip of [
-            ...track.clips,
-            ...(track.alternatives ?? []).flatMap((alternative) => alternative.clips),
-        ]) {
-            const bufferId = clip.bufferId ?? clip.audioBufferId;
-            if (bufferId) {
-                census.ordinaryIds.add(bufferId);
+        for (const clip of [...track.clips, ...(track.alternatives ?? []).flatMap((alt) => alt.clips)]) {
+            for (const id of [
+                clip.bufferId ?? clip.audioBufferId,
+                clip.originalAudioBufferId,
+                clip.denoisedAudioBufferId,
+            ]) {
+                if (id) {
+                    census.ordinaryIds.add(id);
+                }
             }
         }
     }
 }
 
-function collectAudioBufferReferences({
-    arrangements,
-    tracks,
-}: {
-    arrangements?: HydratableArrangementSnapshot[];
-    tracks: HydratableProjectTrack[];
-}): AudioBufferReferenceCensus {
+function collectAudioBufferReferences(
+    tracks: HydratableProjectTrack[],
+    arrangements?: HydratableArrangementSnapshot[]
+): AudioBufferReferenceCensus {
     const census: AudioBufferReferenceCensus = { frozenIds: new Set(), ordinaryIds: new Set() };
     addTrackBufferReferences(census, tracks);
     for (const arrangement of arrangements ?? []) {
@@ -927,6 +951,34 @@ function isCanonicalChordTrackState(value: unknown): boolean {
     return true;
 }
 
+function hasValidProjectRouting(
+    sidechainRoutes: unknown,
+    clapDetectorRoute: unknown,
+    clapAuxReturn: unknown,
+    version: number
+): boolean {
+    if (
+        sidechainRoutes !== undefined &&
+        (!Array.isArray(sidechainRoutes) || !sidechainRoutes.every(isSidechainRoute))
+    ) {
+        return false;
+    }
+    if (clapDetectorRoute !== undefined && !isSavedClapDetectorRoute(clapDetectorRoute)) {
+        return false;
+    }
+    if (Array.isArray(clapAuxReturn) && version < PAIRED_CLAP_RETURNS_PROJECT_VERSION) {
+        return false;
+    }
+    return clapAuxReturn === undefined || isPersistedClapAuxReturn(clapAuxReturn);
+}
+
+function hasValidArrangementMetadata(value: UnknownRecord): boolean {
+    return (
+        (value.activeArrangementId === undefined || typeof value.activeArrangementId === 'string') &&
+        (value.vcaTracksMigrated === undefined || typeof value.vcaTracksMigrated === 'boolean')
+    );
+}
+
 export function isHydratableProjectData(value: unknown): value is HydratableProjectData {
     if (!isRecord(value) || !Number.isInteger(value.version) || !isSupportedProjectVersion(value.version)) {
         return false;
@@ -934,7 +986,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (!isMeta(value.meta) || !isRecord(value.arrangement) || !isTracks(value.arrangement.tracks)) {
         return false;
     }
-    if (value.version >= 2 && !isCanonicalProjectId(value.meta.projectId)) {
+    if (value.version >= CANONICAL_PROJECT_ID_VERSION && !isCanonicalProjectId(value.meta.projectId)) {
         return false;
     }
     if (value.transport !== undefined && !isTransport(value.transport)) {
@@ -967,7 +1019,7 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     if (value.takeLanes !== undefined && !isTakeLaneStore(value.takeLanes)) {
         return false;
     }
-    if (!hasValidSidechainRoutes(value.sidechainRoutes, value.clapDetectorRoute)) {
+    if (!hasValidProjectRouting(value.sidechainRoutes, value.clapDetectorRoute, value.clapAuxReturn, value.version)) {
         return false;
     }
     if (value.adjustmentLayers !== undefined && !isAdjustmentLayers(value.adjustmentLayers)) {
@@ -979,15 +1031,12 @@ export function isHydratableProjectData(value: unknown): value is HydratableProj
     ) {
         return false;
     }
-    if (value.activeArrangementId !== undefined && typeof value.activeArrangementId !== 'string') {
+    if (!hasValidArrangementMetadata(value)) {
         return false;
     }
     if (value.audioBuffers === undefined) {
         return true;
     }
-    const references = collectAudioBufferReferences({
-        arrangements: value.arrangements,
-        tracks: value.arrangement.tracks,
-    });
+    const references = collectAudioBufferReferences(value.arrangement.tracks, value.arrangements);
     return isAudioBuffers(value.audioBuffers, value.meta.createdAt, references);
 }

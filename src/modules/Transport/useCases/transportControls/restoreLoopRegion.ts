@@ -35,11 +35,11 @@ export function restoreLoopRegion({ expected, replacement }: RestoreLoopRegionIn
     if (!state || !isValidLoopRegion(expected) || !isValidLoopRegion(replacement)) {
         return { status: 'no-write' };
     }
-    if (matchesLoopRegion(state, replacement)) {
-        return { status: 'no-write' };
-    }
     if (!matchesLoopRegion(state, expected)) {
         return { status: 'conflict' };
+    }
+    if (matchesLoopRegion(state, replacement)) {
+        return { status: 'no-write' };
     }
 
     updateTransportState(replacement);

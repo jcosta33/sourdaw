@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, takeLaneStore, type Track, trackStore } from '#/modules/Arrangement/stores';
-import { addClip, createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
+import { addClip, createTrack, hostedPluginProjectIdentity, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { macroStore, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -38,11 +39,17 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
+    fillAudioEngineToken();
 });
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: vi.fn(),
+    ensureCachedAudioBuffersDurable: vi.fn(async () => ({
+        status: 'durable' as const,
+        isCurrent: () => true,
+        release: () => undefined,
+    })),
     // The redo projects the restored track onto a live strip, which jsdom's stubbed AudioContext
     // cannot build; the subject is which plugin instances that projection activates.
     initializeTrackStripFromSnapshot: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
@@ -90,6 +97,7 @@ function clipIdsNamedByLiveTakes(): string[] {
 
 describe('renderToClip take restore', () => {
     beforeEach(() => {
+        hostedPluginProjectIdentity.setProvider(() => undefined);
         mocks.activateExternalPlugin.mockReset();
         mocks.activateExternalPlugin.mockReturnValue(Promise.resolve({ status: 'active' }));
         mocks.unloadPluginCarryingLiveState.mockReset();
@@ -123,7 +131,7 @@ describe('renderToClip take restore', () => {
 
     it('keeps a take on the rendered clip across undo, redo and undo, named by a live clip', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
-        const rendered = renderToClip({
+        const rendered = await renderToClip({
             targetTrackId: 'track-1',
             startBeat: 4,
             endBeat: 8,
@@ -164,7 +172,7 @@ describe('renderToClip take restore', () => {
 
     it('releases the hosted plugin of the track a render created when the render is undone', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
-        const rendered = renderToClip({
+        const rendered = await renderToClip({
             targetTrackId: 'new',
             startBeat: 4,
             endBeat: 8,
@@ -198,7 +206,7 @@ describe('renderToClip take restore', () => {
 
     it('puts the devices added to a rendered track back on redo and activates their plugins again', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
-        const rendered = renderToClip({
+        const rendered = await renderToClip({
             targetTrackId: 'new',
             startBeat: 4,
             endBeat: 8,
@@ -239,7 +247,7 @@ describe('renderToClip take restore', () => {
 
     async function renderToNewTrack(): Promise<{ trackId: string; clipId: string }> {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
-        const rendered = renderToClip({
+        const rendered = await renderToClip({
             targetTrackId: 'new',
             startBeat: 4,
             endBeat: 8,
@@ -472,7 +480,7 @@ describe('renderToClip take restore', () => {
 
     it('refuses the redo when it cannot re-create its clip', async () => {
         const buffer = { length: 44100, numberOfChannels: 2, sampleRate: 44100 } as unknown as AudioBuffer;
-        const rendered = renderToClip({
+        const rendered = await renderToClip({
             targetTrackId: 'track-1',
             startBeat: 4,
             endBeat: 8,

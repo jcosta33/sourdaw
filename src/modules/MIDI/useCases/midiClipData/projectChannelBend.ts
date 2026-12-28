@@ -42,6 +42,8 @@ type ChannelBendPoint = {
      * which a pass head plays though the row was recorded before it (`projectClipPitchBendEvents`).
      */
     recordedBeat: number;
+    /** The playback frame orders a carry sounded again when the source rewinds inside the clip. */
+    replayedAtLoopRestart?: true;
     /** The signed 14-bit wire delta, -8192..8191, 0 at centre. */
     value: number;
     /** The depth `value` is read against, in semitones: the one in force where the row was recorded, even for a carry. */
@@ -50,6 +52,8 @@ type ChannelBendPoint = {
     channel: number;
     /** Whether the move bends only the notes of its own channel (`MidiPitchBend.channelScoped`). */
     channelScoped: boolean;
+    /** True on MPE switch rows: they apply to notes struck at or after the switch, not held notes. */
+    noteStartOnly?: true;
 };
 
 type PlacedBend = { point: ChannelBendPoint; clipIndex: number; rowIndex: number };
@@ -98,19 +102,22 @@ export function projectChannelBend({
                 recordedContentBeat = bend.sourceRecordedBeat;
                 recordedBeat = bend.sourceRecordedBeat + sourceBeatOffset;
             }
-            placed.push({
-                point: {
-                    beat: bend.beat,
-                    frame: frameAtBeat(bend.beat),
-                    recordedBeat,
-                    value: bend.value,
-                    rangeSemitones: readRange(bend.channel, recordedContentBeat),
-                    channel: bend.channel,
-                    channelScoped: bend.channelScoped === true,
-                },
-                clipIndex,
-                rowIndex,
-            });
+            const point: ChannelBendPoint = {
+                beat: bend.beat,
+                frame: frameAtBeat(bend.beat),
+                recordedBeat,
+                value: bend.value,
+                rangeSemitones: readRange(bend.channel, recordedContentBeat),
+                channel: bend.channel,
+                channelScoped: bend.channelScoped === true,
+            };
+            if (bend.replayedAtLoopRestart) {
+                point.replayedAtLoopRestart = true;
+            }
+            if (bend.noteStartOnly === true) {
+                point.noteStartOnly = true;
+            }
+            placed.push({ point, clipIndex, rowIndex });
         }
     }
     return placed

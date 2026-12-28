@@ -1,26 +1,25 @@
-import { trackStore } from '#/modules/Arrangement/stores';
-import { getEffectiveGain } from '#/modules/Arrangement/useCases';
-import { setTrackGain as engineSetTrackGain } from '#/modules/AudioEngine/useCases';
+import { deriveVcaMultiplier, trackStore } from '#/modules/Arrangement/stores';
+import { setTrackVcaMultiplier as engineSetTrackVcaMultiplier } from '#/modules/AudioEngine/useCases';
 
 /**
- * Drive the effective (track × VCA-group) gain onto each VCA-member track's
- * fader. `ownedGainTrackIds` are the tracks whose fader gain the live automation
- * path already composed and wrote this tick (it folds the same VCA multiplier
- * in); those are skipped so the two writers compose instead of competing —
- * automation's per-tick cancelScheduledValues would otherwise erase the
- * setTargetAtTime issued here. Must run AFTER applyAutomation so the set is
- * populated.
+ * Drive each VCA-member track's dedicated post-fader `vcaGainNode` multiplier.
+ * `automatedVcaTrackIds` contains any VCA track whose `gain` lane was written
+ * this tick by `applyAutomation`; members controlled by those VCAs are skipped
+ * so the two writers never race on `vcaGainNode`.
  */
-export function applyVcaGains(ownedGainTrackIds: ReadonlySet<string> = new Set()): void {
+export function applyVcaGains(automatedVcaTrackIds: ReadonlySet<string> = new Set()): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
         return;
     }
     for (const track of tracks) {
-        if (!track.vcaGroupId || track.muted || ownedGainTrackIds.has(track.id)) {
+        if (track.kind === 'vca' || !track.vcaGroupId || automatedVcaTrackIds.has(track.vcaGroupId)) {
             continue;
         }
-        const effective = getEffectiveGain(track.id, track.gain);
-        engineSetTrackGain(track.id, effective);
+        const multiplier = deriveVcaMultiplier({
+            vcaGroupId: track.vcaGroupId,
+            tracks,
+        });
+        engineSetTrackVcaMultiplier(track.id, multiplier);
     }
 }

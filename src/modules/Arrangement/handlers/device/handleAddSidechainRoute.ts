@@ -23,39 +23,74 @@ function tracksAreProtected(action: AddSidechainRouteAction): boolean {
     );
 }
 
-function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
-    const tracks = getTrackStoreState()?.tracks;
-    const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
-    if (!targetTrack) {
-        return { status: 'absent' };
-    }
-    if (tracksAreProtected(action)) {
-        return { status: 'conflict' };
-    }
+type DeviceTargetResolution =
+    | { status: 'resolved'; targetDeviceId: string; targetParameterId: string }
+    | { status: 'absent' }
+    | { status: 'conflict' };
 
-    const supportedDevices = targetTrack.devices.flatMap((device) => {
+function resolveTargetDevice(
+    trackDevices: readonly { id: string; type: string }[],
+    requestedDeviceId: string | undefined
+): DeviceTargetResolution {
+    const supportedDevices = trackDevices.flatMap((device) => {
         const capability = getSidechainTargetCapability(device.type);
         return capability ? [{ device, capability }] : [];
     });
-    let targetDeviceId = action.payload.targetDeviceId;
-    let targetParameterId: string;
-    if (targetDeviceId) {
-        const target = supportedDevices.find(({ device }) => device.id === targetDeviceId);
+    if (requestedDeviceId !== undefined) {
+        const target = supportedDevices.find(({ device }) => device.id === requestedDeviceId);
         if (!target) {
             return { status: 'conflict' };
         }
-        targetParameterId = target.capability.targetParameterId;
-    } else {
-        if (supportedDevices.length === 0) {
-            return { status: 'absent' };
-        }
-        if (supportedDevices.length !== 1) {
-            return { status: 'conflict' };
-        }
-        const target = supportedDevices[0]!;
-        targetDeviceId = target.device.id;
-        targetParameterId = target.capability.targetParameterId;
+        return {
+            status: 'resolved',
+            targetDeviceId: requestedDeviceId,
+            targetParameterId: target.capability.targetParameterId,
+        };
     }
+    if (supportedDevices.length === 0) {
+        return { status: 'absent' };
+    }
+    if (supportedDevices.length !== 1) {
+        return { status: 'conflict' };
+    }
+    const target = supportedDevices[0]!;
+    return {
+        status: 'resolved',
+        targetDeviceId: target.device.id,
+        targetParameterId: target.capability.targetParameterId,
+    };
+}
+
+function hasInvalidExplicitRouteFields(action: AddSidechainRouteAction): boolean {
+    const { sourceTrackId, routeId, gain } = action.payload;
+    return (
+        sourceTrackId.trim().length === 0 ||
+        (routeId !== undefined && routeId.trim().length === 0) ||
+        (gain !== undefined && !Number.isFinite(gain))
+    );
+}
+
+function resolveRoute(action: AddSidechainRouteAction): RouteResolution {
+    if (hasInvalidExplicitRouteFields(action)) {
+        return { status: 'conflict' };
+    }
+    const tracks = getTrackStoreState()?.tracks;
+    const sourceTrack = tracks?.find((track) => track.id === action.payload.sourceTrackId);
+    const targetTrack = tracks?.find((track) => track.id === action.payload.targetTrackId);
+    if (!targetTrack) {
+        return action.payload.targetDeviceId !== undefined ? { status: 'conflict' } : { status: 'absent' };
+    }
+    const sourceLocked = sourceTrack?.clips.some((clip) => clip.locked) === true;
+    const targetLocked = targetTrack.clips.some((clip) => clip.locked);
+    if (sourceTrack?.frozen === true || targetTrack.frozen || sourceLocked || targetLocked) {
+        return { status: 'conflict' };
+    }
+
+    const deviceTarget = resolveTargetDevice(targetTrack.devices, action.payload.targetDeviceId);
+    if (deviceTarget.status !== 'resolved') {
+        return deviceTarget;
+    }
+    const { targetDeviceId, targetParameterId } = deviceTarget;
 
     const routeId = action.payload.routeId ?? `sidechain-${crypto.randomUUID()}`;
     if (action.payload.targetParameterId !== undefined && action.payload.targetParameterId !== targetParameterId) {
@@ -87,15 +122,43 @@ function validateRoute(action: AddSidechainRouteAction): boolean {
     return resolveClapDetectorRoute(action) !== null && !tracksAreProtected(action);
 }
 
+function hasCompleteSnapshot(action: AddSidechainRouteAction): boolean {
+    const { sourceTrackId, targetTrackId, routeId, targetDeviceId, targetParameterId, gain } = action.payload;
+    return (
+        typeof sourceTrackId === 'string' &&
+        sourceTrackId.trim().length > 0 &&
+        typeof targetTrackId === 'string' &&
+        targetTrackId.trim().length > 0 &&
+        typeof routeId === 'string' &&
+        routeId.trim().length > 0 &&
+        typeof targetDeviceId === 'string' &&
+        targetDeviceId.trim().length > 0 &&
+        typeof targetParameterId === 'string' &&
+        targetParameterId.trim().length > 0 &&
+        typeof gain === 'number' &&
+        Number.isFinite(gain)
+    );
+}
+
 export const handleAddSidechainRoute = createHandler<'addSidechainRoute'>({
+    // Proven by the canReportConflict registry honesty spec; enables undo/redo step-over (#2881/#2878).
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
-        action.payload.routeId !== undefined &&
-        action.payload.targetDeviceId !== undefined &&
-        (action.payload.clapDetector !== undefined ||
-            (action.payload.targetParameterId !== undefined && action.payload.gain !== undefined)),
+        action.payload.clapDetector !== undefined
+            ? action.payload.routeId !== undefined && action.payload.targetDeviceId !== undefined
+            : hasCompleteSnapshot(action),
     validate: validateRoute,
     materializeCommandArguments: (action) => {
-        if (!validateRoute(action)) {
+        if (action.payload.clapDetector !== undefined) {
+            if (!validateRoute(action)) {
+                throw new Error('Sidechain route arguments conflict with current project state');
+            }
+            return;
+        }
+        if (hasCompleteSnapshot(action)) {
+            return;
+        }
+        if (resolveRoute(action).status === 'conflict') {
             throw new Error('Sidechain route arguments conflict with current project state');
         }
     },

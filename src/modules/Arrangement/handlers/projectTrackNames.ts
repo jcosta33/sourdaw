@@ -6,7 +6,7 @@ type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 
 export type PlannedTrackName = { readonly id?: string; readonly kind: string; readonly name: string };
 
-const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder']);
+const trackKinds: ReadonlySet<string> = new Set(['audio', 'midi', 'bus', 'master', 'folder', 'vca']);
 
 function restoredTrackName(action: ActionOf<'restoreTrack'>): PlannedTrackName {
     const snapshot: unknown = action.payload.trackSnapshot;
@@ -120,6 +120,7 @@ export const trackNameProjectionByActionType: {
     setLoopEnabled: keepTrackNames,
     setMetronomeEnabled: keepTrackNames,
     restoreLoopRegion: keepTrackNames,
+    restoreTimeSignatureChanges: keepTrackNames,
     addClip: keepTrackNames,
     moveClip: keepTrackNames,
     restoreClipPlacement: keepTrackNames,
@@ -237,6 +238,7 @@ export const trackNameProjectionByActionType: {
     importMidiFile: keepTrackNames,
     normalizeClip: keepTrackNames,
     relinkClipAudioSources: keepTrackNames,
+    setClipDenoiseAudio: keepTrackNames,
     reverseClip: keepTrackNames,
     restoreReversedClip: keepTrackNames,
     glueClips: keepTrackNames,
@@ -360,12 +362,9 @@ export const trackNameProjectionByActionType: {
     createProjectFromTemplate: keepTrackNames,
     setProductionBrief: keepTrackNames,
     repairProjectData: keepTrackNames,
-    createVcaGroup: keepTrackNames,
-    assignToVca: keepTrackNames,
-    removeFromVca: keepTrackNames,
-    setVcaGain: keepTrackNames,
-    restoreLegacyVcaState: keepTrackNames,
+    setProjectTuning: keepTrackNames,
     setMidiOutput: keepTrackNames,
+    setTrackVca: keepTrackNames,
     clearMidiOutput: keepTrackNames,
     restoreMidiOutput: keepTrackNames,
     addNotes: keepTrackNames,
@@ -414,6 +413,7 @@ export const trackNameProjectionByActionType: {
     compareToReference: keepTrackNames,
     toggleControlRoomMono: keepTrackNames,
     toggleControlRoomDim: keepTrackNames,
+    setAuditionOutput: keepTrackNames,
     switchMonitor: keepTrackNames,
     getMentorTips: keepTrackNames,
     searchSamples: keepTrackNames,
@@ -445,6 +445,7 @@ export const trackNameProjectionByActionType: {
     elasticToggleMarkerLock: keepTrackNames,
     elasticSetTool: keepTrackNames,
     toggleNodeView: keepTrackNames,
+    setClapAuxReturn: keepTrackNames,
     setControlSurface: keepTrackNames,
     addCvOutput: keepTrackNames,
     removeCvOutput: keepTrackNames,

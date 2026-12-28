@@ -12,13 +12,16 @@
  * it returns.
  */
 
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Device, type Track } from '#/modules/Arrangement/stores';
 import { createTrack as createTrackFromProjectDefaults } from '#/modules/Arrangement/useCases';
 
 import { type AudioGraphClipPlayback, type AudioGraphCommand } from '../../../models/AudioGraphBackend';
+import { serializeAudioGraphCommand } from '../../../repositories/nativeGraph/serializeAudioGraphCommand';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { type LiveGraphProgramme } from '../projectLiveGraphProgramme';
 import { projectLiveGraphTopology, type LiveGraphTopologyInput } from '../projectLiveGraphTopology';
 
@@ -154,6 +157,10 @@ function stripCreation(commands: readonly AudioGraphCommand[], id: string) {
             (command.kind === 'create-bus-strip' && command.busId === id)
     );
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('projectLiveGraphTopology', () => {
     it('creates a strip for every track and every bus in the session', () => {
@@ -304,6 +311,50 @@ describe('projectLiveGraphTopology', () => {
         expect(commands.filter((command) => command.kind === 'set-track-output')).toEqual([
             { kind: 'set-track-output', trackId: 'audio-1', target: { kind: 'master' } },
             { kind: 'set-track-output', trackId: 'bus-1', target: { kind: 'track', trackId: 'audio-1' } },
+        ]);
+    });
+
+    it('creates a silent disabled sink strip when a live track routes its output to a disabled bus', () => {
+        const feeder = createTrack({
+            id: 'audio-1',
+            outputId: 'disabled-bus',
+            sends: [
+                { busId: 'disabled-bus', level: 0.5, preFader: true },
+                { busId: 'enabled-bus', level: 0.4, preFader: false },
+            ] as Track['sends'],
+        });
+        const enabledBus = createTrack({ id: 'enabled-bus', kind: 'bus', outputId: 'hw_out' });
+        const disabledBus = createTrack({
+            id: 'disabled-bus',
+            name: 'Disabled Bus',
+            kind: 'bus',
+            disabled: true,
+            gain: 0.9,
+            devices: [createDevice({ id: 'reverb' })],
+            sends: [{ busId: 'enabled-bus', level: 0.7, preFader: true }] as Track['sends'],
+        });
+
+        const commands = project({
+            stripTracks: [feeder, enabledBus],
+            projectTracks: [feeder, enabledBus, disabledBus],
+        });
+
+        expect(stripCreation(commands, 'disabled-bus')).toEqual({
+            kind: 'create-bus-strip',
+            busId: 'disabled-bus',
+            name: 'Disabled Bus',
+            devices: [],
+            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
+            honorMuted: true,
+            contributesAudio: false,
+        });
+        expect(commands.filter((command) => command.kind === 'set-track-output')).toEqual([
+            { kind: 'set-track-output', trackId: 'audio-1', target: { kind: 'bus', busId: 'disabled-bus' } },
+            { kind: 'set-track-output', trackId: 'enabled-bus', target: { kind: 'master' } },
+            { kind: 'set-track-output', trackId: 'disabled-bus', target: { kind: 'master' } },
+        ]);
+        expect(commands.filter((command) => command.kind === 'add-send')).toEqual([
+            { kind: 'add-send', trackId: 'audio-1', busId: 'enabled-bus', tap: 'post-fader', level: 0.4 },
         ]);
     });
 
@@ -577,6 +628,70 @@ describe('projectLiveGraphTopology', () => {
             creation?.kind === 'create-track-strip' &&
                 creation.devices.map((device) => device.externalInstanceId).includes('i1')
         ).toBe(true);
+    });
+
+    it('carries the saved Delay and Bitcrusher controls in a native mixed strip', () => {
+        const commands = project({
+            stripTracks: [
+                createTrack({
+                    id: 'audio-1',
+                    devices: [
+                        createDevice({
+                            id: 'crush',
+                            type: 'builtin-bitcrusher',
+                            parameterValues: { 'crush-bits': 3, 'crush-rate': 2.5, 'crush-mix': 0.6 },
+                        }),
+                        createDevice({
+                            id: 'plugin',
+                            type: 'external-plugin',
+                            externalPluginId: 'clap:reverb',
+                            externalInstanceId: 'i1',
+                        }),
+                        createDevice({
+                            id: 'delay',
+                            type: 'builtin-delay',
+                            parameterValues: {
+                                'delay-time': 125.5,
+                                'delay-feedback': 0.45,
+                                'delay-lowcut': 240,
+                                'delay-highcut': 8000,
+                                'delay-mix': 0.8,
+                            },
+                        }),
+                    ],
+                }),
+            ],
+            programme: programmeFor(['audio-1']),
+            attachedInstanceIds: new Set(['i1']),
+        });
+
+        const creation = stripCreation(commands, 'audio-1');
+        expect(creation?.kind).toBe('create-track-strip');
+        if (creation?.kind !== 'create-track-strip') {
+            throw new Error('Expected native audio strip');
+        }
+
+        expect(serializeAudioGraphCommand(creation)).toMatchObject({
+            contributesAudio: true,
+            devices: [
+                {
+                    id: 'crush',
+                    type: 'builtin-bitcrusher',
+                    parameterValues: { bits: 3, rate: 2.5, mix: 0.6 },
+                },
+                {
+                    id: 'plugin',
+                    type: 'external-plugin',
+                    externalPluginId: 'clap:reverb',
+                    externalInstanceId: 'i1',
+                },
+                {
+                    id: 'delay',
+                    type: 'builtin-delay',
+                    parameterValues: { time_ms: 125.5, feedback: 0.45, lowcut_hz: 240, highcut_hz: 8000, mix: 0.8 },
+                },
+            ],
+        });
     });
 
     it('keeps a strip whose external plugin the engine has not taken off contributing audio', () => {

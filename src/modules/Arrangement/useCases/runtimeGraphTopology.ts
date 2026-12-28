@@ -4,10 +4,31 @@ import {
     isDrumDevice,
     isMidiTransformDevice,
 } from '#/modules/AudioEngine/useCases';
+import {
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+    projectBacteriaConstructionParameterIds,
+} from '#/utils/bacteriaParameterReplay';
 
+import { BACTERIA_DESCRIPTOR } from '../models/PluginDescriptors/BacteriaDescriptor';
+import { CRUST_DESCRIPTOR } from '../models/PluginDescriptors/CrustDescriptor';
+import { FERMENTER_DESCRIPTOR } from '../models/PluginDescriptors/FermenterDescriptor';
+import { GRINDER_DESCRIPTOR } from '../models/PluginDescriptors/GrinderDescriptor';
+import { PROOF_DESCRIPTOR } from '../models/PluginDescriptors/ProofDescriptor';
 import { getAllTracks } from '../repositories/track/getAllTracks';
 
 import type { Track, TrackKind } from '../stores/trackStore';
+
+const WEB_AUDIO_CONTROL_IDS = new Map(
+    [GRINDER_DESCRIPTOR, FERMENTER_DESCRIPTOR, BACTERIA_DESCRIPTOR, CRUST_DESCRIPTOR, PROOF_DESCRIPTOR].map(
+        (descriptor) =>
+            [
+                descriptor.id,
+                Object.freeze(
+                    descriptor.parameters.map(({ id }) => id).sort((left, right) => left.localeCompare(right))
+                ),
+            ] as const
+    )
+);
 
 export type RuntimeGraphTopologyNode = Readonly<{
     id: string;
@@ -25,23 +46,46 @@ function createRuntimeGraphTopologyNode(track: Track): RuntimeGraphTopologyNode 
     return {
         id: track.id,
         kind: track.kind,
-        devices: track.devices
-            .filter((device) => !isMidiTransformDevice(device.type))
-            .map((device) => ({
-                id: device.id,
-                type: device.type,
-                ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
-                parameterIds: Object.keys(device.parameterValues).sort((left, right) => left.localeCompare(right)),
-            })),
+        devices: track.devices.map((device) => ({
+            id: device.id,
+            type: device.type,
+            ...(device.externalInstanceId !== undefined ? { externalInstanceId: device.externalInstanceId } : {}),
+            parameterIds: projectBacteriaConstructionParameterIds(device.type, device.parameterValues),
+        })),
     };
 }
 
-/** Scheduler instruments remain project/native truth but have no Web Audio chain node. */
+/** Scheduler instruments and MIDI-transform devices remain project/native truth but have no Web Audio chain node. */
 function createWebAudioGraphTopologyNode(track: Track): RuntimeGraphTopologyNode {
     const node = createRuntimeGraphTopologyNode(track);
     return {
         ...node,
-        devices: node.devices.filter((device) => !isBuiltinSynthDevice(device.type) && !isDrumDevice(device.type)),
+        devices: node.devices
+            .filter(
+                (device) =>
+                    !isBuiltinSynthDevice(device.type) &&
+                    !isDrumDevice(device.type) &&
+                    !isMidiTransformDevice(device.type)
+            )
+            // These devices persist sparse patch fields without changing the node's declared controls.
+            .map((device) => {
+                const parameterIds = WEB_AUDIO_CONTROL_IDS.get(device.type);
+                if (!parameterIds) {
+                    return device;
+                }
+                if (
+                    device.type === BACTERIA_DESCRIPTOR.id &&
+                    device.parameterIds.includes(BACTERIA_LINEAR_CROSSOVER_REVISION_KEY)
+                ) {
+                    return {
+                        ...device,
+                        parameterIds: [...parameterIds, BACTERIA_LINEAR_CROSSOVER_REVISION_KEY].sort((left, right) =>
+                            left.localeCompare(right)
+                        ),
+                    };
+                }
+                return { ...device, parameterIds };
+            }),
     };
 }
 
@@ -73,7 +117,7 @@ function doesTrackMatchRuntimeGraphTopologyNode(track: Track, node: RuntimeGraph
     );
 }
 
-/** Project/action identity stays full; only the Web Audio projection omits scheduler instruments. */
+/** Project actions and Web Audio have separate topology projections. */
 export const runtimeGraphTopology = Object.freeze({
     createNode: createRuntimeGraphTopologyNode,
     createWebAudioNode: createWebAudioGraphTopologyNode,

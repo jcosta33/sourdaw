@@ -1,5 +1,7 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
 import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSidechainKeyDelay';
+
+import { readAudioEngine } from './readAudioEngine';
+import { refreshRouteDelays } from './refreshRouteDelays';
 
 /**
  * FX-5 — push the current key alignment onto every wired sidechain route.
@@ -16,5 +18,7 @@ import { getSidechainKeyDelay } from '../latencyCompensation/compensation/getSid
  * handed in, so the engine never reads `trackStore` itself.
  */
 export function refreshSidechainAlignment(): void {
-    audioEngine.refreshSidechainAlignment(getSidechainKeyDelay);
+    const engine = readAudioEngine();
+    engine.refreshSidechainAlignment(getSidechainKeyDelay);
+    refreshRouteDelays(engine);
 }

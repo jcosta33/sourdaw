@@ -43,7 +43,7 @@ Setting `CARGO_BUILD_TARGET=wasm32-unknown-unknown` on that invocation must exit
 nonzero with `CARGO_BUILD_TARGET must be the native Cargo host ... or host-tuple`
 before compilation. Process-boundary doubles cover output routing and staging;
 they do not establish actual Windows or Linux compilation, loadability, or package
-acceptance. The CI native-parity job invokes this same CLI and requires the staged
+acceptance. The Nightly `native-parity` job invokes this same CLI and requires the staged
 addon before loading it for parity checks. The `Desktop package smoke` workflow
 exercises `desktop:build` on native runners and verifies the finished packages.
 
@@ -117,6 +117,15 @@ purchases none. Initial manual downloads are valid; an updater is optional.
 The renderer is packaged in `app.asar`. Native `.node` and linked library files
 are unpacked because they must be loaded from the filesystem. Samples are shipped
 as resources outside the archive for the same reason.
+
+The decoder glue is imported from a computed renderer URL and loads its WASM
+sibling relative to the glue. The production Vite build verifies both copied
+files against the declared pair’s manifest digests in its output directory. Desktop build
+archives that same output, and release proof checks the archive against it. The
+generated decoder glue requires a byte-preserving checkout on every platform.
+The shared E2E build (`scripts/sharedE2eBuild.ts`) omits public assets from its artifact and verifies the pair
+after each worker restores them. No CI workflow builds it now that pull requests run no end-to-end tests; the script
+remains pending its removal or reuse in #8657.
 
 The macOS entitlement set enables hardened-runtime JIT and third-party native
 library loading, and disables the App Sandbox for the current plugin-capable

@@ -26,8 +26,8 @@ export { inspectCurrentAgentProjectRepairState } from './inspectCurrentAgentProj
 export { createCommandPreviewWorkspace } from './createCommandPreviewWorkspace';
 export { createCommandRecoveryWorkspace } from './createCommandRecoveryWorkspace';
 export { captureActiveBranchReference } from './captureActiveBranchReference';
+export { getBranchesLostOnReplacement } from './getBranchesLostOnReplacement';
 export { getDrumPreviewBranchHandlers } from './getDrumPreviewBranchHandlers';
-export { drumPreviewSourcePort } from './drumPreviewSourcePort';
 export { waitForCrdtDocumentTransition } from './waitForCrdtDocumentTransition';
 export { createCrdtProject } from './createCrdtProject';
 export { getPersistenceBackend } from './crdtProjectLifecycle';
@@ -76,5 +76,6 @@ export { commitCheckpointCatalog } from './commitCheckpointCatalog';
 export { readCheckpointArtifact } from './readCheckpointArtifact';
 export { readCheckpointCatalog } from './readCheckpointCatalog';
 export { inspectCheckpointRootMedia } from './inspectCheckpointRootMedia';
+export { exportRootCrdtDocument } from './exportRootCrdtDocument';
 export { exportSdawFile } from './crdtMerge/exportSdawFile';
 export { prepareExternalProjectDocument } from './prepareExternalProjectDocument';

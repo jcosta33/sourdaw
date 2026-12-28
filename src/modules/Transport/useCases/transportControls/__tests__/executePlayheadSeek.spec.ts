@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { audioEngine } from '#/modules/AudioEngine/useCases';
+import { getAudioContext } from '#/modules/AudioEngine/useCases';
 
 import { defaultTransportState } from '../../../models/TransportState';
+import { setGestureClockSource } from '../../../stores/gestureClockSource';
 import { playheadPositionRef } from '../../../stores/playheadPositionRef';
 import { playheadWrapCountRef } from '../../../stores/playheadWrapCountRef';
 import { transportStore } from '../../../stores/transportStore';
@@ -111,9 +112,12 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getTrackStoreState: vi.fn(() => ({ tracks: [{ id: 'record-track', kind: 'audio', armed: true }] })),
     startRecording: vi.fn(() => []),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     commitRecording: vi.fn(),
 }));
-vi.mock('../../ensureTrackStrips', () => ({ ensureTrackStrips: vi.fn() }));
+vi.mock('../../ensureTrackStrips', () => ({
+    ensureTrackStrips: vi.fn(() => ({ status: 'ready', externalPluginActivations: [], hostedEffectActivations: [] })),
+}));
 vi.mock('../startNativeSessionAtBeat', () => ({
     startNativeSessionAtBeat: mockStartNativeSession,
 }));
@@ -140,11 +144,16 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     scheduleFaustNote: vi.fn(),
     startNoteExpression: vi.fn(),
 
-    audioEngine: {
+    AudioEngineToken: {
         beginAudioPreviewIntent: previewIntents.beginOrdinary,
         beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
         setTransportInfo: mockSetTransportInfo,
     },
+    readAudioEngine: () => ({
+        beginAudioPreviewIntent: previewIntents.beginOrdinary,
+        beginExclusiveAudioPreviewIntent: previewIntents.beginExclusive,
+        setTransportInfo: mockSetTransportInfo,
+    }),
     cacheAudioBuffer: vi.fn(() => 'recorded-audio-buffer'),
     openCachedAudioBufferHold: () => ({ retain: vi.fn(), release: vi.fn() }),
     scheduleClick: vi.fn(),
@@ -167,6 +176,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     analyzePitchForClip: vi.fn(),
 }));
 vi.mock('#/modules/MIDI/useCases', () => ({
+    captureEventPositionAt: vi.fn(),
     getChordAtBeat: vi.fn(),
     projectChannelBend: vi.fn(),
     projectClipControllerEvents: vi.fn(),
@@ -190,6 +200,8 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     projectDrumPreviewCandidateNotes: vi.fn(),
 }));
 vi.mock('#/infra/logger/appLogger', () => ({ logger: mockLogger }));
+
+const audioEngine = { setTransportInfo: mockSetTransportInfo };
 
 describe('executePlayheadSeek', () => {
     beforeEach(() => {
@@ -420,6 +432,10 @@ describe('deferred seek scheduler ownership', () => {
         >('../../../repositories/transport/updateTransportState');
         mockGetTransportState.mockImplementation(actualRead.getTransportState);
         mockUpdateTransportState.mockImplementation(actualWrite.updateTransportState);
+        setGestureClockSource({
+            getAudioTimeSeconds: () => getAudioContext().currentTime,
+            readNativeCursorBeats: () => null,
+        });
         transportStore.set({ ...defaultTransportState, isPlaying: true, isRecording: true, playheadPosition: 4 });
         playheadPositionRef.current = 4;
         schedulerSession.generation += 1;

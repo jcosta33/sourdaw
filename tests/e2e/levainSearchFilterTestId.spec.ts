@@ -18,11 +18,12 @@ test.describe('Levain instrument search', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await openLevain(page);
+        await page.getByRole('button', { name: 'Browse instruments' }).click();
     });
 
     test('violin keeps Solo Violin, hides Trumpets, and clear restores Trumpets', async ({ page }) => {
         const search = page.getByRole('searchbox', { name: 'Search Levain instruments' });
-        const lineup = search.locator('xpath=../..');
+        const lineup = page.getByRole('region', { name: 'Instrument results' });
         const soloViolin = lineup.getByRole('button', { name: /Solo Violin/ });
         const trumpets = lineup.getByRole('button', { name: /Trumpets/ });
 
@@ -34,7 +35,7 @@ test.describe('Levain instrument search', () => {
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toHaveCount(0);
 
-        await search.fill('');
+        await page.getByRole('button', { name: 'Clear search' }).click();
 
         await expect(soloViolin).toBeVisible();
         await expect(trumpets).toBeVisible();

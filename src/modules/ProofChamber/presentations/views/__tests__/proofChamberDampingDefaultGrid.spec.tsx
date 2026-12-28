@@ -39,6 +39,7 @@ vi.mock('#/infra/store/useStore', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -65,9 +66,6 @@ vi.mock('../../../useCases/proofChamber/updateChamberEngine', () => ({
 vi.mock('../../../useCases/proofChamber/hydrateChamberStateFromProject', () => ({
     hydrateChamberStateFromProject: vi.fn(),
 }));
-vi.mock('../../components/DecayEqOverlay', () => ({
-    DecayEqOverlay: () => null,
-}));
 
 const DEVICE_ID = 'test-device';
 
@@ -85,7 +83,7 @@ function renderDampKnobAt(damping: number): HTMLElement {
     const engineState: ProofChamberEngineState = { ...DEFAULT_PARAMS, algorithm: 'plate', damping };
     const chamberState = {
         activeInstanceId: DEVICE_ID,
-        instances: { [DEVICE_ID]: { id: DEVICE_ID, isBypassed: false, uiLevel: 5, engineState } },
+        instances: { [DEVICE_ID]: { id: DEVICE_ID, isBypassed: false, engineState } },
     };
     vi.mocked(useStore).mockImplementation((_store, defaultValue) => {
         if (typeof defaultValue === 'object' && defaultValue !== null && 'instances' in defaultValue) {

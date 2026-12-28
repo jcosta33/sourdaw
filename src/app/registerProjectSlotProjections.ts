@@ -9,19 +9,15 @@ import {
 } from '#/modules/Arrangement/stores';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import { midiLearnStore } from '#/modules/ControlSurface/stores';
-import {
-    drumPreviewSourcePort,
-    kernelSlotProjections,
-    projectSlotProjectionRegistry,
-    slotProjection,
-} from '#/modules/CrdtDocument/useCases';
+import { drumPreviewSourcePort } from '#/modules/CrdtDocument/ports';
+import { kernelSlotProjections, projectSlotProjectionRegistry, slotProjection } from '#/modules/CrdtDocument/useCases';
 import { cvGateStore } from '#/modules/CvGate/stores';
 import { kneadStore } from '#/modules/Knead/stores';
 import { hydrateKneadFromTrackStore } from '#/modules/Knead/useCases';
 import { chordTrackStore, grooveTemplateStore, midiStore } from '#/modules/MIDI/stores';
 import { projectDrumPreviewCandidateNotes } from '#/modules/MIDI/useCases';
 import { arrangementStore, projectStore } from '#/modules/Project/stores';
-import { sidechainStore } from '#/modules/Routing/stores';
+import { clapAuxReturnStore, sidechainStore } from '#/modules/Routing/stores';
 import { hydrateSidechainRoutes } from '#/modules/Routing/useCases';
 import { tempoMapStore, timeSignatureMapStore, transportStore } from '#/modules/Transport/stores';
 import { yeastStore } from '#/modules/Yeast/stores';
@@ -55,6 +51,7 @@ function buildProductionProjections(): ProjectSlotProjections {
         slotProjection({ slot: 'midi', getStore: () => midiStore }),
         slotProjection({ slot: 'chordTrack', getStore: () => chordTrackStore }),
         slotProjection({ slot: 'grooveTemplates', getStore: () => grooveTemplateStore }),
+        slotProjection({ slot: 'clapAuxReturn', getStore: () => clapAuxReturnStore }),
         slotProjection({
             slot: 'sidechainRoutes',
             getStore: () => sidechainStore,

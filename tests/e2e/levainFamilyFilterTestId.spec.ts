@@ -18,11 +18,12 @@ test.describe('Levain family filter', () => {
         await setupWorkspace(page);
         await launch_new_project(page);
         await openLevain(page);
+        await page.getByRole('button', { name: 'Browse instruments' }).click();
     });
 
     test('Brass hides Solo Violin and Flutes, keeps Trumpets, and All restores Solo Violin', async ({ page }) => {
         const families = page.getByRole('radiogroup', { name: 'Filter instruments by family' });
-        const lineup = families.locator('xpath=..');
+        const lineup = page.getByRole('region', { name: 'Instrument results' });
         const all = families.getByRole('radio', { name: 'All', exact: true });
         const brass = families.getByRole('radio', { name: 'Brass', exact: true });
         const soloViolin = lineup.getByRole('button', { name: /Solo Violin/ });

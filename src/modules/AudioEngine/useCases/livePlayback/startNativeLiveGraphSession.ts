@@ -97,20 +97,25 @@ import { nativeTimelineMaterialLeases } from '../../repositories/nativeGraph/nat
 import { probeNativeGraphTransport } from '../../repositories/nativeGraph/probeNativeGraphTransport';
 
 import { applyTopologyBatch } from './applyTopologyBatch';
+import { admitNativeClapAuxReturn } from './admitNativeClapAuxReturn';
 import { captureSavedClapDetectorStart } from './captureSavedClapDetectorStart';
 import { claimCarriedStrips } from './claimCarriedStrips';
 import { clearNativeChains } from './clearNativeChains';
+import { clearPendingLiveHoldReleases } from './clearPendingLiveHoldReleases';
 import { clipProgrammeSource } from './clipProgrammeSource';
 import { disarmNativeLiveAutomationWriter } from './disarmNativeLiveAutomationWriter';
 import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
 import { isHostedPluginDevice } from './isHostedPluginDevice';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
 import { type LiveGraphMonitorMode } from './projectLiveGraphTopology';
 import { readAttachedEngineInstanceIds } from './readAttachedEngineInstanceIds';
+import { readBuiltTopologyChains } from './readBuiltTopologyChains';
 import { readSessionProgramme } from './readSessionProgramme';
 import { releaseStagedNativeInputs } from './releaseStagedNativeInputs';
 import { replaceNativeChains } from './replaceNativeChains';
@@ -149,7 +154,7 @@ const DEFAULT_MONITOR: LiveGraphMonitorMode = 'audible';
  * session's answer. While the hold stands, `webAudioRollingSince` returns
  * `null`: nothing has sounded, so the engine rolls at `positionSeconds` with no
  * locate and the material standing there is this session's to deliver. A caller
- * that gives the hold up — `startSchedulerWhenNativeSessionSettles` does when
+ * that gives the hold up — `createNativeSessionHold` does when
  * its cap fires on a start slower than the cap — starts Web Audio at
  * `positionSeconds` and the reader then returns the context instant it did so,
  * from which the roll projects exactly as a `rolling` one does. Without that,
@@ -206,7 +211,8 @@ export type StartNativeLiveGraphSessionInput = Readonly<{
      * the engine to hold this session's material without sounding any of it.
      */
     monitor?: LiveGraphMonitorMode;
-}>;
+}> &
+    HostedEffectActivations;
 
 export type NativeLiveGraphSessionResult =
     | Readonly<{ outcome: 'started'; runtimeRevision: number; reports: readonly AudioGraphStripReport[] }>
@@ -229,7 +235,7 @@ function claimInitialNativeCarriers(prepared: PreparedSession): void {
     const audible = prepared.monitor === 'audible';
     claimCarriedStrips(audible ? carriedStripIds(prepared.firstCommands) : new Set(), prepared.firstCommands);
     if (audible) {
-        replaceNativeChains(projectedChainReports(prepared.firstCommands));
+        replaceNativeChains(readBuiltTopologyChains(prepared.firstCommands));
     }
 }
 
@@ -344,44 +350,6 @@ function programmeEndSeconds(programme: LiveGraphProgramme): number {
         }
     }
     return end;
-}
-
-/**
- * The chains the batch as built will create, as strip reports shaped for the
- * chain record (#4785).
- *
- * `applyTopologyBatch` records the engine's reports only once the apply has
- * landed, and a stop cleared the record before it, so the whole start window
- * read as strips with no chains and `isDeviceCarriedByNativeSession` answered
- * false to the write doors — an edit made while the start was in flight was
- * sent nowhere, and the engine rolled on with what the pre-edit projection had
- * carried. Reading the chains off the same commands the claim is read from
- * closes that window: the session's own writes queue behind the start on the
- * session chain and reach the engine right after the batch that builds the
- * devices they address. The first applied batch's reports replace this record
- * with engine truth; a device the mapper degrades between the two costs at
- * worst one write the engine refuses, never one it misapplies.
- */
-function projectedChainReports(commands: readonly AudioGraphCommand[]): readonly AudioGraphStripReport[] {
-    const chains = new Map<string, { kind: 'track' | 'bus'; deviceIds: string[] }>();
-    for (const command of commands) {
-        if (command.kind === 'create-track-strip') {
-            chains.set(command.trackId, {
-                kind: 'track',
-                deviceIds: command.devices.map((device) => device.id),
-            });
-        } else if (command.kind === 'create-bus-strip') {
-            chains.set(command.busId, {
-                kind: 'bus',
-                deviceIds: command.devices.map((device) => device.id),
-            });
-        }
-    }
-    const reports: AudioGraphStripReport[] = [];
-    for (const [id, chain] of chains) {
-        reports.push({ id, kind: chain.kind, deviceIds: chain.deviceIds });
-    }
-    return reports;
 }
 
 type TopologyBatchOutcome = Awaited<ReturnType<typeof applyTopologyBatch>>;
@@ -644,6 +612,34 @@ function reconcileStartedCarriers(
 
 type ConnectedDetector = Extract<Awaited<ReturnType<typeof stageSavedClapDetector>>, { outcome: 'connected' }>;
 
+async function settleRollOutcome(
+    rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>,
+    backend: ReturnType<typeof createNativeLiveGraphBackend>,
+    monitorTrackIds: readonly string[],
+    monitor: LiveGraphMonitorMode
+): Promise<string | null> {
+    if (rollOutcome.kind === 'cancelled' || (monitor === 'audible' && rollOutcome.kind === 'declined')) {
+        // A parked engine renders no frame at all, so its strips must return to
+        // Web Audio. Cancellation stays quiet; a decline notifies the musician.
+        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
+        releaseCarriedStrips();
+        nativeLiveGraphSession.audibleCarrier = false;
+        nativeLiveGraphSession.programmeCarrier = false;
+        if (rollOutcome.kind === 'cancelled') {
+            return 'transport start cancelled';
+        }
+        notifyNativeDecline(rollOutcome.reason);
+        if (!released) {
+            return rollOutcome.reason;
+        }
+    }
+    startNativeEnginePlayheadFeed();
+    // The session stands parked or rolling either way, and a stall is a fact
+    // about the engine under both — so the watch runs whichever this session is.
+    startNativeEngineLivenessWatch();
+    return null;
+}
+
 /**
  * Hand the applied topology to the session and start it moving.
  *
@@ -687,6 +683,11 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    // Replacing backend/topology in place can outlive a running playhead feed.
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
+    // A release owed names the replaced session's claims; the topology batch
+    // that built this one replaced them.
+    clearPendingLiveHoldReleases();
     nativeLiveGraphSession.lastDeferredChainNotice = null;
     const shadowed = monitor === 'shadowed';
     nativeLiveGraphSession.monitorShadowed = shadowed;
@@ -706,6 +707,7 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.clipProgrammeSource = clipProgrammeSource({
         ...input,
         exclusions: installed.programme.exclusions,
+        projectedFlatTempoBpm: installed.programme.flatTempoBpm,
     });
     nativeLiveGraphSession.programmeCarrier = !defersClaim && reboundStripIds.size > 0 && !shadowed;
     nativeLiveGraphSession.auditionOutputSuppressed = nativeLiveGraphSession.auditionOwner !== null;
@@ -715,9 +717,10 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.captureAdmissions = [];
     disarmNativeLiveAutomationWriter();
     disarmNativeLiveMidiWriter();
-    const parkedReason = await rollNativeSessionTransport({
+    const rollOutcome = await rollNativeSessionTransport({
         backend,
         stripTracks: topology.stripTracks,
+        installedSends: rebound.commands.filter((command) => command.kind === 'add-send'),
         attachedInstanceIds: installed.attachedInstanceIds,
         carriedStripIds: reboundStripIds,
         transportMaps: session.transportMaps,
@@ -747,42 +750,35 @@ async function installRolledSession(input: {
             }
         ),
     });
-    return settleInstalledRoll({ backend, monitor, monitorTrackIds, parkedReason, detector: input.detector });
+    return settleInstalledRoll({
+        rollOutcome,
+        backend,
+        monitor,
+        monitorTrackIds,
+        detector: input.detector,
+    });
 }
 
 async function settleInstalledRoll(input: {
+    rollOutcome: Awaited<ReturnType<typeof rollNativeSessionTransport>>;
     backend: ReturnType<typeof createNativeLiveGraphBackend>;
     monitor: LiveGraphMonitorMode;
     monitorTrackIds: readonly string[];
-    parkedReason: string | null;
     detector?: ConnectedDetector;
 }): Promise<string | null> {
-    const { backend, monitor, monitorTrackIds, parkedReason, detector } = input;
+    const { rollOutcome, backend, monitor, monitorTrackIds, detector } = input;
+    const parkedReason =
+        rollOutcome.kind === 'rolled'
+            ? null
+            : rollOutcome.kind === 'cancelled'
+              ? 'transport start cancelled'
+              : rollOutcome.reason;
     detector?.settleRoll(parkedReason);
     if (parkedReason !== null && detector && !detector.isCurrent()) {
         await abandonStagedDetectorStart(backend, monitorTrackIds, parkedReason);
         return parkedReason;
     }
-    if (monitor === 'audible' && parkedReason !== null) {
-        // A parked engine renders no frame at all, so a strip gated out of Web
-        // Audio for it is a strip on no carrier whatsoever — silent for the
-        // whole take. The session itself stands: its handle, its topology and
-        // its plugin hosting are what stop, reposition and re-map still need.
-        // Only the audio goes back.
-        const released = await releaseStagedNativeInputs(backend, monitorTrackIds);
-        releaseCarriedStrips();
-        nativeLiveGraphSession.audibleCarrier = false;
-        nativeLiveGraphSession.programmeCarrier = false;
-        notifyNativeDecline(parkedReason);
-        if (!released) {
-            return parkedReason;
-        }
-    }
-    startNativeEnginePlayheadFeed();
-    // The session stands parked or rolling either way, and a stall is a fact
-    // about the engine under both — so the watch runs whichever this session is.
-    startNativeEngineLivenessWatch();
-    return null;
+    return settleRollOutcome(rollOutcome, backend, monitorTrackIds, monitor);
 }
 
 async function declineFirstTopology(
@@ -894,6 +890,7 @@ async function settleInputMonitorStart(input: {
             rebound = fallback;
         }
     }
+    await admitNativeClapAuxReturn(prepared.backend, rebound.result);
     let detector: Awaited<ReturnType<typeof stageSavedClapDetector>> | null = null;
     if (input.savedDetector) {
         detector = await stageSavedClapDetector({
@@ -942,12 +939,13 @@ export function startNativeLiveGraphSession(
     const materialOwner = nativeTimelineMaterialLeases.captureOwner();
     nativeLiveGraphSession.rearmEpoch += 1;
     const savedDetector = captureSavedClapDetectorStart();
+    const finishNativeStart = prepareHostedEffectSplices(input, nativeLiveGraphSession.rearmEpoch);
     // And the pending count with it, synchronously for the same reason: a
     // retire already queued ahead of this start would otherwise read an epoch
     // this bump has left standing still and publish a re-arm offer for the play
     // this start replaced (`retireOrphanedNativeEngine.ts`).
     nativeLiveGraphSession.startsPending += 1;
-    return queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionResult> => {
+    const start = queueOnNativeLiveGraphSession(async (): Promise<NativeLiveGraphSessionResult> => {
         try {
             const availability = await probeNativeGraphTransport();
             if (!availability.available) {
@@ -1035,4 +1033,5 @@ export function startNativeLiveGraphSession(
             nativeLiveGraphSession.startsPending -= 1;
         }
     });
+    return finishNativeStart(start);
 }

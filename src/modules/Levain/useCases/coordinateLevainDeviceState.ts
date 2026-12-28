@@ -94,9 +94,6 @@ export function coordinateLevainDeviceState(
         return Promise.resolve();
     }
     const projectAccess = getLevainDeviceStateProjectAccess();
-    if (!projectAccess) {
-        return Promise.reject(new Error('Levain device-state project access is not configured'));
-    }
     const projectIdentity = captureProjectIdentity();
     let pending = pendingDevices.get(deviceId);
     if (

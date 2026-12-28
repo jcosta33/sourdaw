@@ -1,13 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { initInputMonitoringProjectAccess } from '#/app/initInputMonitoringProjectAccess';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, toggleInputMonitoring } from '#/modules/Arrangement/useCases';
 import {
     configureInputMonitoringProjectAccess,
     ensureTrackStrip,
@@ -20,9 +19,15 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { createCrdtDoc, getCrdtDoc, mutateCrdtDoc, removeCrdtDoc } from '#/modules/CrdtDocument/useCases';
 
+import { trackStore } from '../../../stores/trackStore';
+import { createTrack } from '../../createTrack';
+import { toggleInputMonitoring } from '../../toggleTrackState/toggleInputMonitoring';
 import { setInputMonitoring } from '../setInputMonitoring';
 
 const getUserMedia = vi.fn();
+
+// The describe body reads the audio context while the suite is collected, before any hook runs.
+fillAudioEngineToken();
 
 describe('committed input monitoring through Off gestures', () => {
     const context = getAudioContext();

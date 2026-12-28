@@ -112,7 +112,6 @@ pub struct ModalEngine {
     amp_env: f32,
     amp_decay_coeff: f32,
     // Parameters
-    preset: ModalPreset,
     tune_ratio: f32,
     exciter_length: f32, // seconds, controls the noise impulse duration
     brightness: f32,     // scales higher mode gains
@@ -129,7 +128,6 @@ impl ModalEngine {
             noise_state: 0xFACEFEED,
             amp_env: 0.0,
             amp_decay_coeff: 0.0,
-            preset: ModalPreset::Tabla,
             tune_ratio: 1.0,
             exciter_length: 0.002,
             brightness: 1.0,
@@ -141,7 +139,6 @@ impl ModalEngine {
 
     /// Apply a preset configuration of mode frequencies, decays, and gains.
     fn apply_preset(&mut self, preset: ModalPreset) {
-        self.preset = preset;
         match preset {
             ModalPreset::Tabla => {
                 // Tabla: rich harmonic content, medium Q, warm resonance
@@ -278,11 +275,10 @@ impl ModalEngine {
         self.amp_env > 1e-6
     }
 
-    /// Restore the base mode parameters. `set_param(DECAY)` scales the mode
-    /// decay times that are already in place, so a voice reused across hits
-    /// must start again from the preset or the scaling compounds (#4856).
-    pub fn reset_engine_params(&mut self) {
-        self.apply_preset(self.preset);
+    /// Restore this hit's base modes before `set_param(DECAY)` scales
+    /// their decay times. A recycled voice may have played another preset.
+    pub fn reset_engine_params(&mut self, preset: ModalPreset) {
+        self.apply_preset(preset);
     }
 
     pub fn set_param(&mut self, name: &str, value: f32) {

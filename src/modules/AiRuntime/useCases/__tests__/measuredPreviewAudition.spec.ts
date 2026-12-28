@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
+
 type Audio = typeof import('#/modules/AudioEngine/useCases');
 let audio: Audio;
 let agentMeasurementArtifactStore: typeof import('#/modules/AudioRendering/stores').agentMeasurementArtifactStore;
@@ -83,7 +85,11 @@ async function engineFixture() {
         currentTime: 0,
         sampleRate: 48_000,
         state: 'running',
-        destination: new Node(),
+        destination: Object.assign(new Node(), {
+            maxChannelCount: 2,
+            channelCount: 2,
+            channelInterpretation: 'speakers',
+        }),
         createGain: () => new Node(),
         createAnalyser: () => {
             const node = new Node();
@@ -91,6 +97,7 @@ async function engineFixture() {
             return node;
         },
         createChannelSplitter: () => new Node(),
+        createChannelMerger: () => new Node(),
         createBufferSource: () => {
             const node = new Node();
             sources.push(node);
@@ -106,7 +113,8 @@ async function engineFixture() {
         })
     );
     audio = await import('#/modules/AudioEngine/useCases');
-    const engine = audio.audioEngine;
+    audio.configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    const engine = audio.createAudioEngine();
     expect(engine.context).toBe(context);
     const gate = analysers[0]?.connections[0];
     if (gate === undefined) {
@@ -193,6 +201,8 @@ describe('measured audition controller through the actual exclusive source execu
         driven = await engineFixture();
         const { registerDeviceEnginePorts } = await import('#/app/registerDeviceEnginePorts');
         registerDeviceEnginePorts();
+        // The composition root builds its own engine; the cases drive the fixture's, whose gate they observe.
+        audio.registerAudioEngine(driven.engine);
         ({ agentMeasurementArtifactStore } = await import('#/modules/AudioRendering/stores'));
         ({ measuredPreviewAuditionStore } = await import('../../stores/measuredPreviewAuditionStore'));
         ({ startMeasuredPreviewAudition } = await import('../startMeasuredPreviewAudition'));

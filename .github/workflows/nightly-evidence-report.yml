@@ -79,5 +79,11 @@ jobs:
           if [ -n "$existing" ]; then
             gh issue comment "$existing" --repo jcosta33/sourdaw --body "$body"
           else
-            gh issue create --repo jcosta33/sourdaw --title "$title" --body "$body" --label bug --label status:ready --label priority:P1
+            url=$(gh issue create --repo jcosta33/sourdaw --title "$title" --body "$body" --label bug --label priority:P1)
+            number="${url##*/}"
+            if [[ ! "$number" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::gh issue create returned an unreadable url: $url"
+              exit 1
+            fi
+            gh api --method PATCH "repos/jcosta33/sourdaw/issues/$number" -f status=Todo >/dev/null
           fi

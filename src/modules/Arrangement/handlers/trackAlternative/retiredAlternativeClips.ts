@@ -177,6 +177,27 @@ function midiIsRestorable(snapshot: TrackAlternativeRetiredClipsSnapshot): boole
     );
 }
 
+function clipAutomationLanesMatchLive(snapshot: TrackAlternativeRetiredClipsSnapshot): boolean {
+    const ids = new Set(snapshot.clipIds);
+    const liveLanes: PositionedClipAutomationLaneSnapshot[] = getAutomationLanes().flatMap((lane, index) =>
+        lane.clipId !== undefined && ids.has(lane.clipId) ? [{ index, lane }] : []
+    );
+    return valuesEqual(liveLanes, snapshot.clipAutomationLanes);
+}
+
+/**
+ * Whether every live store (take lanes, MIDI, satellites and clip-scoped automation lanes)
+ * currently holds the exact rows captured in `snapshot`, including lane indices.
+ */
+export function retiredClipsMatchLive(snapshot: TrackAlternativeRetiredClipsSnapshot): boolean {
+    return (
+        valuesEqual(readTakeLanes(snapshot.takeLaneIds), snapshot.takeLanes) &&
+        midiMatchesLive(snapshot) &&
+        satellitesMatchLive(snapshot) &&
+        clipAutomationLanesMatchLive(snapshot)
+    );
+}
+
 /**
  * Whether a restore may move these clips' rows from `expected` to `replacement`:
  * both sides name the same clips and take lanes, the live stores hold exactly

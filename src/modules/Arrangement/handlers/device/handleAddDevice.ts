@@ -1,61 +1,41 @@
 import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import {
+    BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
+    isCorrectedBacteriaLinearCrossoverRevision,
+} from '#/utils/bacteriaParameterReplay';
 import { createHandler } from '#/utils/createHandler';
 import { orderDeviceParametersForReplay } from '#/utils/devicePatchPrecedence';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
+import { resolveAddedDeviceInternalParameters } from '../../models/AddedDeviceParameterValues';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
 import { applyDeviceChainRuntimeDelta } from '../../useCases/device/applyDeviceChainRuntimeDelta';
+import { deviceCreationState } from '../../useCases/device/deviceCreationState';
+import { findAddedDevicePlugin } from '../../useCases/device/findAddedDevicePlugin';
 import {
     getRuntimeDeviceDeltaPostCommitFailure,
     type RuntimeDeviceDeltaPostCommitError,
 } from '../../useCases/device/runtimeDeviceDeltaPostCommit';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { projectTrackToLiveStrip } from '../../useCases/projectTrackToLiveStrip';
+import {
+    getRuntimeTrackStripInitializationPostCommitFailure,
+    type RuntimeTrackStripInitializationPostCommitError,
+} from '../../useCases/runtimeTrackStripPostCommit';
 import { getPlannedTrackState } from '../getPlannedTrackState';
+import { hasProjectEntityIdCollision } from '../projectEntityIdCollision';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
 type DeviceIndexResolution = { status: 'resolved'; deviceIndex?: number } | { status: 'conflict' };
-type RuntimeTrackStripInitializationResult = Exclude<ReturnType<typeof projectTrackToLiveStrip>, undefined>;
-type RuntimeTrackStripInitializationFailure = Exclude<
-    RuntimeTrackStripInitializationResult,
-    Readonly<{ acceptance: 'accepted'; application: 'applied' }>
->;
 type ExternalPluginActivation = Parameters<
     NonNullable<Parameters<typeof projectTrackToLiveStrip>[0]['onExternalPluginActivation']>
 >[0];
 type FailedExternalPluginActivation = Extract<Awaited<ExternalPluginActivation>, { status: 'failed' }>;
-
-class RuntimeTrackStripInitializationPostCommitError extends Error {
-    public readonly outcome: RuntimeTrackStripInitializationFailure;
-    public readonly pendingEffect: Readonly<{
-        kind: 'runtime-graph';
-        reason: string;
-        remediation: 'retry' | 'repair';
-        state: 'pending';
-    }>;
-    public readonly remediation: 'retry' | 'repair';
-
-    constructor(outcome: RuntimeTrackStripInitializationFailure) {
-        const remediation = outcome.acceptance === 'rejected' ? 'retry' : 'repair';
-        super(
-            outcome.acceptance === 'rejected'
-                ? `Track strip initialization was rejected after project commit and requires ${remediation}: ${outcome.reason}`
-                : `Track strip initialization requires ${remediation} after project commit: ${outcome.reason}`
-        );
-        this.name = 'RuntimeTrackStripInitializationPostCommitError';
-        this.outcome = outcome;
-        this.remediation = remediation;
-        this.pendingEffect = Object.freeze({
-            kind: 'runtime-graph',
-            reason: outcome.reason,
-            remediation,
-            state: 'pending',
-        });
-    }
-}
 
 class RuntimeExternalPluginActivationPostCommitError extends Error {
     public readonly activation: FailedExternalPluginActivation;
@@ -79,22 +59,6 @@ class RuntimeExternalPluginActivationPostCommitError extends Error {
             state: 'pending',
         });
     }
-}
-
-function getRuntimeTrackStripInitializationPostCommitFailure(
-    result: ReturnType<typeof projectTrackToLiveStrip>,
-    trackId: string
-): RuntimeTrackStripInitializationPostCommitError | undefined {
-    if (result?.acceptance === 'accepted' && result.application === 'applied') {
-        return undefined;
-    }
-    return new RuntimeTrackStripInitializationPostCommitError(
-        result ?? {
-            acceptance: 'rejected',
-            application: 'not-applied',
-            reason: `Track strip initialization did not produce a runtime outcome for ${trackId}`,
-        }
-    );
 }
 
 function ensureDeviceId(action: AddDeviceAction): string {
@@ -180,45 +144,72 @@ function isCommittedDeviceStillAuthoritative(trackId: string, committedDevice: D
     );
 }
 
+function resolveAddedDeviceType(deviceType: string): string {
+    return findAddedDevicePlugin(deviceType)?.id ?? deviceType;
+}
+
+function matchesDeviceCreationState(action: AddDeviceAction, context?: HandlerValidationContext): boolean {
+    const { deviceType, initialDeviceState, initialBacteriaLinearCrossoverRevision } = action.payload;
+    const addedDeviceType = resolveAddedDeviceType(deviceType);
+    if (
+        initialBacteriaLinearCrossoverRevision !== undefined &&
+        (addedDeviceType !== DEVICE_TYPE_IDS.bacteria ||
+            !isCorrectedBacteriaLinearCrossoverRevision(initialBacteriaLinearCrossoverRevision))
+    ) {
+        return false;
+    }
+    if (context?.replaysRecordedHistory) {
+        return initialDeviceState === undefined || addedDeviceType === 'toaster';
+    }
+    return jsonValuesEqual(initialDeviceState, deviceCreationState.create(addedDeviceType));
+}
+
 export const handleAddDevice = createHandler<'addDevice'>({
-    validate: (action, context) => resolveDeviceIndex(action, context).status === 'resolved',
+    materializeCommandArguments: (action, context) => {
+        if (context?.undoEntryId !== undefined) {
+            return;
+        }
+        const addedDeviceType = resolveAddedDeviceType(action.payload.deviceType);
+        if (
+            context?.recordedRedo === undefined &&
+            !context?.hasCommandEnvelope &&
+            !context?.replaysRecordedAction &&
+            addedDeviceType === DEVICE_TYPE_IDS.bacteria &&
+            action.payload.initialBacteriaLinearCrossoverRevision === undefined
+        ) {
+            action.payload.initialBacteriaLinearCrossoverRevision = BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION;
+        }
+        const state = deviceCreationState.create(addedDeviceType);
+        if (state === undefined) {
+            delete action.payload.initialDeviceState;
+        } else {
+            action.payload.initialDeviceState = state;
+        }
+    },
+    validate: (action, context) =>
+        matchesDeviceCreationState(action, context) &&
+        resolveDeviceIndex(action, context).status === 'resolved' &&
+        !hasProjectEntityIdCollision(ensureDeviceId(action), context),
     execute: (action, context) => {
         const resolution = resolveDeviceIndex(action);
-        if (resolution.status === 'conflict') {
+        if (resolution.status === 'conflict' || !matchesDeviceCreationState(action, context)) {
             return { status: 'conflict' };
         }
         const deviceId = ensureDeviceId(action);
         const beforeTrack = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId);
         const before = beforeTrack ? structuredClone(beforeTrack) : null;
-        let addedDevice: Device | null;
-        if (context?.executionMode === 'isolated-preview') {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                resolution.deviceIndex,
-                undefined
-            );
-        } else if (resolution.deviceIndex !== undefined) {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                resolution.deviceIndex,
-                undefined
-            );
-        } else {
-            addedDevice = writeDeviceToProject(
-                action.payload.trackId,
-                action.payload.deviceType,
-                undefined,
-                deviceId,
-                undefined,
-                undefined
-            );
-        }
+        const addedDevice = writeDeviceToProject(
+            action.payload.trackId,
+            action.payload.deviceType,
+            undefined,
+            deviceId,
+            resolution.deviceIndex,
+            resolveAddedDeviceInternalParameters(
+                findAddedDevicePlugin(action.payload.deviceType),
+                action.payload.initialBacteriaLinearCrossoverRevision
+            ),
+            action.payload.initialDeviceState
+        );
         if (addedDevice !== null) {
             finalizeBareChain(action);
         }

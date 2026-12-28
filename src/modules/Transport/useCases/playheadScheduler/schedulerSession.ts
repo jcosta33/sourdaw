@@ -114,9 +114,11 @@ export const schedulerSession = {
     // cancellation. Loop wraps and jumps advance this without cancelling the
     // live scheduler generation; restarts/replacements advance both.
     discontinuityEpoch: 0,
+    previewRelocationEpoch: 0,
     /** Timing in force when the scheduler committed the anchor for programme. */
     browserPreviewClock: null as {
-        epoch: number;
+        relocationEpoch: number;
+        loop: { start: number; end: number } | null;
         tempo: number;
         tempoChanges: readonly TempoChange[] | null;
     } | null,
@@ -137,10 +139,12 @@ export const schedulerSession = {
     pendingSeam: null as {
         seamAudioTime: number;
         destinationBeat: number;
+        endBeat: number;
         /** Song time from the map that emitted this seam, retained until it sounds. */
         destinationSongSeconds?: number;
         anchorAudioTime: number;
         anchorPosition: number;
+        stagedAudioClipIds?: Set<string>;
     } | null,
     // The audio-clock instant the most recent loop wrap pivoted on (#4784), or
     // `null` when no wrap has happened in this session. For one compensation

@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactElement, useState, useRef } from 'react';
 
-import { Search, Music, FileAudio, Waves, Upload, X, Zap, FolderSync, Settings } from 'lucide-react';
+import { Upload, X } from 'lucide-react';
 
 import { DawSearchInput } from '#/components/daw/DawSearchInput';
 import { DawTabStrip, getDawTabId } from '#/components/daw/DawTabStrip';
@@ -9,7 +9,7 @@ import { Button } from '#/components/ui/button';
 import { ScrollArea } from '#/components/ui/scroll-area';
 import { getPlatformPlugins } from '#/modules/Arrangement/useCases';
 import { decodeAudioFile } from '#/modules/AudioEngine/useCases';
-import { LibraryBrowser } from '#/modules/SampleLibrary/presentations/views';
+import { LibraryBrowser, LibrarySourceBpmDraftsProvider } from '#/modules/SampleLibrary/presentations/views';
 import { AUDIO_ACCEPT_ATTRIBUTE, isAudioFile } from '#/utils/audioFileExtensions';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -52,25 +52,23 @@ type SidebarProps = {
 const SAMPLE_LIBRARY: { id: string; name: string; category: string; duration: string }[] = [];
 
 const TAB_ITEMS = [
-    { id: 'instruments', label: 'Instruments', icon: Music },
-    { id: 'effects', label: 'Effects', icon: Waves },
-    { id: 'library', label: 'Library', icon: FileAudio },
-    { id: 'macros', label: 'Macros', icon: Zap },
-    { id: 'project', label: 'Project', icon: Settings },
+    { id: 'instruments', label: 'Instruments' },
+    { id: 'effects', label: 'Effects' },
+    { id: 'library', label: 'Library' },
+    { id: 'macros', label: 'Macros' },
+    { id: 'project', label: 'Project' },
 ] as const;
 
 const MAIN_TAB_ID_PREFIX = 'browser-tab';
 const LIBRARY_SUB_TAB_ID_PREFIX = 'browser-library-tab';
-const MAIN_TAB_CLASS_NAME = 'h-7 gap-1 px-2 text-[10px]';
-const LIBRARY_SUB_TAB_CLASS_NAME = 'h-6 flex-1 gap-1 min-w-[88px] text-[10px]';
 
 const LIBRARY_SUB_TAB_ITEMS = [
-    { id: 'folders', label: 'Folders', icon: FolderSync },
-    { id: 'mine', label: 'Imported', icon: FileAudio },
-    { id: 'find', label: 'Find', icon: Search },
+    { id: 'folders', label: 'Folders' },
+    { id: 'mine', label: 'Imported' },
+    { id: 'find', label: 'Find' },
 ] as const;
 
-export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
+const SidebarContent = ({ style, onClose, panelActions }: SidebarProps): ReactElement => {
     const [activeTab, setActiveTab] = useState<'library' | 'instruments' | 'effects' | 'macros' | 'project'>(
         'instruments'
     );
@@ -179,7 +177,7 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         if (libSubTab === 'folders') {
             return (
                 <div className="px-1 flex-1 min-h-0">
-                    <LibraryBrowser preview={preview} onAddSample={(sample) => void addBrowserSample(sample)} />
+                    <LibraryBrowser preview={preview.library} onAddSample={(sample) => void addBrowserSample(sample)} />
                 </div>
             );
         }
@@ -240,7 +238,9 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     onChange={setLibSubTab}
                     className="shrink-0 px-2 pb-2"
                     scrollerClassName="gap-1"
-                    tabClassName={LIBRARY_SUB_TAB_CLASS_NAME}
+                    size="browser"
+                    equalWidth
+                    placement="nested"
                 />
                 {renderLibrarySubTab()}
             </>
@@ -279,9 +279,10 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
                     preview.stop();
                     setActiveTab(tab);
                 }}
-                className="shrink-0 border-b border-border/20 bg-surface-base/80"
-                scrollerClassName="w-full px-1 py-1.5"
-                tabClassName={MAIN_TAB_CLASS_NAME}
+                className="shrink-0 border-b border-border/20 pl-2"
+                scrollerClassName="w-full"
+                size="browser"
+                tabClassName="px-[7px]"
             />
             {currentStack.length > 1 ? (
                 <RailBackBar
@@ -335,3 +336,9 @@ export const Sidebar = ({ style, onClose, panelActions }: SidebarProps): ReactEl
         </Stack>
     );
 };
+
+export const Sidebar = (props: SidebarProps): ReactElement => (
+    <LibrarySourceBpmDraftsProvider>
+        <SidebarContent {...props} />
+    </LibrarySourceBpmDraftsProvider>
+);

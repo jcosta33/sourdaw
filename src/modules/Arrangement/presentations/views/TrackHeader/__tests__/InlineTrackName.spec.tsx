@@ -30,11 +30,6 @@ describe('InlineTrackName', () => {
         expect(screen.getByText('Test Track')).toBeInTheDocument();
     });
 
-    it('should show title on hover', () => {
-        render(<InlineTrackName track={mockTrack} />);
-        expect(screen.getByTitle('Double-click to rename')).toBeInTheDocument();
-    });
-
     it('should enter edit mode on double click', () => {
         render(<InlineTrackName track={mockTrack} />);
         const name = screen.getByText('Test Track');

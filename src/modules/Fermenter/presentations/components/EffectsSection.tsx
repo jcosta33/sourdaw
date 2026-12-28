@@ -10,9 +10,10 @@ import { RotaryKnob, type RotaryKnobComponent } from '#/components/daw/RotaryKno
 import { CompressorCurve } from '#/components/daw/visualizers/CompressorCurve';
 import { DelayTaps } from '#/components/daw/visualizers/DelayTaps';
 import { DistortionCurve } from '#/components/daw/visualizers/DistortionCurve';
-import { EQCurve } from '#/components/daw/visualizers/EQCurve';
 import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
+
+import { EqPanel } from './EqPanel';
 
 type EffectsSectionProps = {
     rotaryKnob?: RotaryKnobComponent;
@@ -116,7 +117,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
         switch (activeTab) {
             case 'dist':
                 return (
-                    <Row align="start" gap={4}>
+                    <Row align="start" wrap gap={4}>
                         <DistortionCurve
                             drive={props.distDrive}
                             tone={props.distTone}
@@ -172,7 +173,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 );
             case 'comp':
                 return (
-                    <Row align="start" gap={4}>
+                    <Row align="start" wrap gap={4}>
                         <CompressorCurve
                             threshold={props.compThreshold}
                             ratio={props.compRatio}
@@ -249,7 +250,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 );
             case 'reverb':
                 return (
-                    <Row align="stretch" gap={3}>
+                    <Row align="stretch" wrap gap={3}>
                         <RotaryKnobControl
                             rotaryKnob={rotaryKnob}
                             paramId="reverbMix"
@@ -290,7 +291,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 );
             case 'delay':
                 return (
-                    <Row align="start" gap={4}>
+                    <Row align="start" wrap gap={4}>
                         <DelayTaps
                             time={props.delayTime}
                             feedback={props.delayFeedback}
@@ -346,7 +347,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 );
             case 'mod':
                 return (
-                    <Row align="stretch" gap={6}>
+                    <Row align="stretch" wrap gap={6}>
                         <Stack gap={1}>
                             <div className="text-[9px] text-muted-foreground/70 font-medium">Chorus</div>
                             <Row align="stretch" gap={2}>
@@ -427,38 +428,18 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 );
             case 'eq':
                 return (
-                    <Row align="start" gap={4}>
-                        <EQCurve
-                            lowGain={props.eqLowGain ?? 0}
-                            lowFreq={props.eqLowFreq ?? 100}
-                            lowQ={props.eqLowQ ?? 1}
-                            midGain={props.eqMidGain ?? 0}
-                            midFreq={props.eqMidFreq ?? 1000}
-                            midQ={props.eqMidQ ?? 1}
-                            highGain={props.eqHighGain ?? 0}
-                            highFreq={props.eqHighFreq ?? 8000}
-                            highQ={props.eqHighQ ?? 1}
-                            width={280}
-                            height={120}
-                            onParamChange={(id, v) => {
-                                const map: Record<string, string> = {
-                                    'eq-low-gain': 'eqLowGain',
-                                    'eq-low-freq': 'eqLowFreq',
-                                    'eq-low-q': 'eqLowQ',
-                                    'eq-mid-gain': 'eqMidGain',
-                                    'eq-mid-freq': 'eqMidFreq',
-                                    'eq-mid-q': 'eqMidQ',
-                                    'eq-high-gain': 'eqHighGain',
-                                    'eq-high-freq': 'eqHighFreq',
-                                    'eq-high-q': 'eqHighQ',
-                                };
-                                const key = map[id];
-                                if (key) {
-                                    onParam(key, v);
-                                }
-                            }}
-                        />
-                    </Row>
+                    <EqPanel
+                        lowGain={props.eqLowGain ?? 0}
+                        lowFreq={props.eqLowFreq ?? 100}
+                        lowQ={props.eqLowQ ?? 1}
+                        midGain={props.eqMidGain ?? 0}
+                        midFreq={props.eqMidFreq ?? 1000}
+                        midQ={props.eqMidQ ?? 1}
+                        highGain={props.eqHighGain ?? 0}
+                        highFreq={props.eqHighFreq ?? 8000}
+                        highQ={props.eqHighQ ?? 1}
+                        onParam={onParam}
+                    />
                 );
             case 'master':
                 return (
@@ -537,7 +518,7 @@ export const EffectsSection = (props: EffectsSectionProps): ReactElement => {
                 })}
             </Row>
             {/* Active effect content */}
-            <div className="min-h-[130px]">{renderContent()}</div>
+            <div className="min-h-[140px]">{renderContent()}</div>
         </Stack>
     );
 };

@@ -9,7 +9,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { takeLaneStore, type Clip, type Device, type Track } from '#/modules/Arrangement/stores';
+import {
+    clampDeviceParameterValue,
+    isDeviceParameterAutomatable,
+    quantiseDeviceParameterValue,
+} from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { midiStore, type MidiStoreState } from '#/modules/MIDI/stores';
 import { createGrooveMidiEventProjector, shouldPlayMidiEvent } from '#/modules/MIDI/useCases';
@@ -33,6 +39,8 @@ import { type NativeGraphWireCommand } from '../../../repositories/nativeGraph/s
 import { offlineDeviceParameterLawState } from '../../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlineMidiEventProjectorState } from '../../../repositories/offlineScheduler/offlineMidiEventProjectorState';
 import { offlinePpqEndpointProjectorState } from '../../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { audioBufferCache } from '../../../stores/audioBufferCache';
+import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { getCompensationDelay } from '../../latencyCompensation/compensation/getCompensationDelay';
 import { captureOfflineRenderInput } from '../captureOfflineRenderInput';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
@@ -109,13 +117,22 @@ function createTrack(overrides?: Partial<Track>): Track {
     };
 }
 
-function capturingTransport(frames: number): {
+/** `acceptsSamples` lets a render upload the decoded material of its audio clips; the default refuses it. */
+function capturingTransport(
+    frames: number,
+    { acceptsSamples = false }: { acceptsSamples?: boolean } = {}
+): {
     transport: NativeGraphTransport;
     commands: NativeGraphWireCommand[];
 } {
     const commands: NativeGraphWireCommand[] = [];
     const transport: NativeGraphTransport = {
-        registerTimelineSample: () => Promise.reject(new Error('routing spec registers no sample')),
+        registerTimelineSample: () => {
+            if (acceptsSamples) {
+                return Promise.resolve({ frames });
+            }
+            return Promise.reject(new Error('routing spec registers no sample'));
+        },
         beginLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
         registerLevainSample: () => Promise.reject(new Error('routing spec stages no levain bank')),
         commitLevainBank: () => Promise.reject(new Error('routing spec stages no levain bank')),
@@ -129,6 +146,10 @@ function capturingTransport(frames: number): {
     };
     return { transport: withNativeTimelineMaterialTransport(transport), commands };
 }
+
+beforeEach(() => {
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+});
 
 describe('renderOfflineWithNativeEngine — routing', () => {
     beforeEach(() => {
@@ -159,6 +180,7 @@ describe('renderOfflineWithNativeEngine — routing', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -204,6 +226,7 @@ describe('renderOfflineWithNativeEngine — routing', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -241,6 +264,77 @@ describe('renderOfflineWithNativeEngine — routing', () => {
         expect(busStrip?.state.soloGated).toBe(true);
         expect(sourceStrip?.state.soloGated).toBe(false);
     });
+
+    it('creates a silent sink strip for a disabled bus target instead of falling back to master', async () => {
+        const frames = 8;
+        const { transport, commands } = capturingTransport(frames);
+        const feeder = createTrack({
+            id: 'feeder',
+            outputId: 'disabled-bus',
+            sends: [
+                { busId: 'disabled-bus', level: 0.6, preFader: true },
+                { busId: 'enabled-bus', level: 0.4, preFader: false },
+            ] as Track['sends'],
+        });
+        const enabledBus = createTrack({ id: 'enabled-bus', kind: 'bus', outputId: 'hw_out' });
+        const disabledBus = createTrack({
+            id: 'disabled-bus',
+            name: 'Disabled Bus',
+            kind: 'bus',
+            disabled: true,
+            gain: 0.9,
+            sends: [{ busId: 'enabled-bus', level: 0.5, preFader: true }] as Track['sends'],
+        });
+
+        const result = await renderOfflineWithNativeEngine({
+            transport,
+            sampleRate: 48_000,
+            frameCount: frames,
+            durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
+            masterGainValue: 1,
+            defaultTempo: 120,
+            changes: [],
+            projectPpqEndpoints: ({ startPpq, endPpq, sampleRate }) => {
+                const startSeconds = startPpq * 0.5;
+                const endSeconds = endPpq * 0.5;
+                return {
+                    startSamples: startSeconds * sampleRate,
+                    endSamples: endSeconds * sampleRate,
+                    durationSamples: (endSeconds - startSeconds) * sampleRate,
+                    startSeconds,
+                    endSeconds,
+                    durationSeconds: endSeconds - startSeconds,
+                };
+            },
+            resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
+            renderableTracks: [feeder, enabledBus],
+            projectTracks: [feeder, enabledBus, disabledBus],
+            scheduledTracks: [feeder],
+            contributingTrackIds: new Set(['feeder']),
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(),
+        });
+
+        expect(result.outcome).toBe('rendered');
+        expect(commands).toContainEqual({
+            kind: 'create-bus-strip',
+            busId: 'disabled-bus',
+            name: 'Disabled Bus',
+            devices: [],
+            state: { gain: 0, pan: 0, muted: true, soloGated: true, vcaMultiplier: 1 },
+            honorMuted: true,
+            contributesAudio: false,
+        });
+        expect(commands.filter((command) => command.kind === 'set-track-output')).toEqual([
+            { kind: 'set-track-output', trackId: 'feeder', target: { kind: 'bus', busId: 'disabled-bus' } },
+            { kind: 'set-track-output', trackId: 'enabled-bus', target: { kind: 'master' } },
+            { kind: 'set-track-output', trackId: 'disabled-bus', target: { kind: 'master' } },
+        ]);
+        expect(commands.filter((command) => command.kind === 'add-send')).toEqual([
+            { kind: 'add-send', trackId: 'feeder', busId: 'enabled-bus', tap: 'post-fader', level: 0.4 },
+        ]);
+    });
 });
 
 describe('renderOfflineWithNativeEngine — device projection', () => {
@@ -274,6 +368,7 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -321,6 +416,7 @@ describe('renderOfflineWithNativeEngine — device projection', () => {
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -386,16 +482,17 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
         };
     }
 
-    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read') {
+    async function render(lanes: StoredAutomationLane[], automationMode: 'read' | 'off' = 'read', device = gluten) {
         const frames = 480;
         const { transport, commands } = capturingTransport(frames);
         automationStore.set({ lanes });
-        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [gluten] });
+        const audio = createTrack({ id: 'audio-1', name: 'Glued', automationMode, devices: [device] });
         const result = await renderOfflineWithNativeEngine({
             transport,
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -451,6 +548,39 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
                 write: { shape: 'step', value: DECLARED_CEILING, time: 0 },
             },
         ]);
+    });
+
+    it('declines retained Bacteria routing while carrying safe gain', async () => {
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        const bacteria: Device = {
+            id: 'bacteria-1',
+            name: 'Bacteria',
+            type: 'bacteria',
+            bypassed: false,
+            parameterValues: { globalRouting: 1, outputGain: 0 },
+        };
+        const routing = {
+            ...deviceLane('bacteria-1:globalRouting', 1),
+            minValue: 0,
+            maxValue: 2,
+            points: [
+                { beat: 0, value: 1, curve: 'step' as const, tension: 0 },
+                { beat: 0.004, value: 0, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const gain = deviceLane('bacteria-1:outputGain', 3);
+        const refused = await render([routing, gain], 'read', bacteria);
+        expect(refused.result).toEqual({
+            outcome: 'declined',
+            reason: 'automation lane "bacteria-1:globalRouting" on track "Glued" names a device parameter the native render cannot carry',
+        });
+        expect(refused.commands).toEqual([]);
+        const safe = await render([{ ...routing, enabled: false }, gain], 'read', bacteria);
+        expect(safe.result.outcome).toBe('rendered');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).toContain('outputGain');
+        expect(safe.deviceWrites.map((write) => write.target.parameterId)).not.toContain('globalRouting');
     });
 
     it('declines a lane naming a device on the strip that the law will not carry', async () => {
@@ -563,6 +693,7 @@ describe('renderOfflineWithNativeEngine — device parameter automation (#3776)'
             sampleRate: 48_000,
             frameCount: frames,
             durationSeconds: frames / 48_000,
+            regionEndSeconds: frames / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -713,6 +844,7 @@ function renderOneTrack(input: {
         sampleRate: 48_000,
         frameCount: input.frames,
         durationSeconds: input.frames / 48_000,
+        regionEndSeconds: input.frames / 48_000,
         masterGainValue: 1,
         defaultTempo: 120,
         changes: [],
@@ -814,6 +946,62 @@ describe('renderOfflineWithNativeEngine — a loaded hosted plugin (#4592, #6777
                 parameterValues: {},
                 externalPluginId: 'valhalla',
                 externalInstanceId: 'instance-1',
+            },
+        ]);
+    });
+
+    it('prints a mixed rack in saved order with the Delay and Bitcrusher controls', async () => {
+        const frames = 480;
+        const { transport, commands } = capturingTransport(frames);
+        const result = await renderOneTrack({
+            transport,
+            frames,
+            devices: [
+                {
+                    id: 'delay',
+                    name: 'Delay',
+                    type: 'builtin-delay',
+                    bypassed: false,
+                    parameterValues: {
+                        'delay-time': 137.5,
+                        'delay-feedback': 0.4,
+                        'delay-lowcut': 300,
+                        'delay-highcut': 9000,
+                        'delay-mix': 0.6,
+                    },
+                },
+                hostedReverb,
+                {
+                    id: 'crush',
+                    name: 'Bitcrusher',
+                    type: 'builtin-bitcrusher',
+                    bypassed: false,
+                    parameterValues: { 'crush-bits': 5, 'crush-rate': 3.25, 'crush-mix': 0.7 },
+                },
+            ],
+            hostedPluginRuntime: loadedEffect,
+        });
+
+        expect(result.outcome).toBe('rendered');
+        const strip = commands.find(
+            (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+        );
+        expect(strip?.devices).toEqual([
+            {
+                id: 'delay',
+                name: 'Delay',
+                type: 'builtin-delay',
+                bypassed: false,
+                parameterValues: { time_ms: 137.5, feedback: 0.4, lowcut_hz: 300, highcut_hz: 9000, mix: 0.6 },
+            },
+            hostedReverb,
+            {
+                id: 'crush',
+                name: 'Bitcrusher',
+                type: 'builtin-bitcrusher',
+                bypassed: false,
+                parameterValues: { bits: 5, rate: 3.25, mix: 0.7 },
             },
         ]);
     });
@@ -971,6 +1159,8 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
         clips: Clip[];
         devices?: Device[];
         captured?: NativeOfflineRenderInput['captured'];
+        /** Seconds after which no event starts; defaults to the whole render. */
+        regionEndSeconds?: number;
     }) {
         const keys = createTrack({
             id: 'midi-1',
@@ -984,6 +1174,7 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             sampleRate: 48_000,
             frameCount: FRAMES,
             durationSeconds: FRAMES / 48_000,
+            regionEndSeconds: input.regionEndSeconds ?? FRAMES / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [],
@@ -1040,6 +1231,25 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
         expect(kinds.indexOf('schedule-midi')).toBeGreaterThan(kinds.indexOf('create-track-strip'));
     });
 
+    it('sends no note that starts after the region end and releases a held one at it', async () => {
+        const { transport, commands } = capturingTransport(FRAMES);
+
+        // 120 BPM: the notes sound 0-0.5 s and 1-1.5 s; the region ends at 1.25 s, inside the second note.
+        await renderKeys({
+            transport,
+            clips: [midiClip({ id: 'clip-a', startBeat: 0, endBeat: 4 })],
+            regionEndSeconds: 1.25,
+        });
+
+        const scheduled = commands.find((command) => command.kind === 'schedule-midi');
+        expect(scheduled?.kind === 'schedule-midi' ? scheduled.notes : null).toEqual([
+            noteEvent(0, 60, 100, true),
+            noteEvent(0.5, 60, 0, false),
+            noteEvent(1, 64, 64, true),
+            noteEvent(1.25, 64, 0, false),
+        ]);
+    });
+
     it('prints the notes of the comp the render captured, not the live comp edited since', async () => {
         const { transport, commands } = capturingTransport(FRAMES);
         const clips = [
@@ -1077,7 +1287,6 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             takeLanes: compOf('take-x', 'clip-x'),
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},
@@ -1121,7 +1330,6 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             takeLanes: null,
             gainEnvelopes: {},
             sidechainRoutes: [],
-            vcaGroups: [],
             grooveTemplates: null,
             chordTrack: null,
             yeastProcessorsByDevice: {},
@@ -1187,6 +1395,7 @@ describe('renderOfflineWithNativeEngine — a loaded hosted instrument plays the
             sampleRate: 48_000,
             frameCount: FRAMES,
             durationSeconds: FRAMES / 48_000,
+            regionEndSeconds: FRAMES / 48_000,
             masterGainValue: 1,
             defaultTempo: 120,
             changes: [{ id: 'tempo-change-1', beat: 2, tempo: 60, curve: 'instant' }],
@@ -1402,5 +1611,332 @@ describe('renderOfflineWithNativeEngine — Cancel during the native render (#45
         }
 
         expect(new Set(renderIds).size).toBe(2);
+    });
+});
+
+describe('Proof retained Lookahead native automation', () => {
+    function lane(
+        parameter: string,
+        start: number,
+        end: number,
+        min: number,
+        max: number,
+        enabled = true
+    ): StoredAutomationLane {
+        return {
+            id: `lane-${parameter}`,
+            trackId: 'audio-1',
+            parameterId: `proof-1:${parameter}`,
+            parameterName: parameter,
+            points: [
+                { id: `${parameter}-point-0`, beat: 0, value: start, curve: 'step', tension: 0 },
+                { id: `${parameter}-point-1`, beat: 1, value: end, curve: 'step', tension: 0 },
+            ],
+            enabled,
+            visible: true,
+            collapsed: false,
+            objects: [],
+            minValue: min,
+            maxValue: max,
+        };
+    }
+
+    async function project(start: number, lanes: StoredAutomationLane[]) {
+        const { restoreAutomationSnapshot } = await import('#/modules/Automation/useCases');
+        const { isDeviceParameterAutomatable, clampDeviceParameterValue, quantiseDeviceParameterValue } =
+            await import('#/modules/Arrangement/useCases');
+        const { nativeLiveGraphSession } = await import('../../livePlayback/nativeLiveGraphSessionState');
+        const { readLiveAutomationWrites } = await import('../../livePlayback/readLiveAutomationWrites');
+        const previousAutomation = automationStore.value;
+        const previousProjector = offlinePpqEndpointProjectorState.project;
+        const previousIsAutomatable = offlineDeviceParameterLawState.isAutomatable;
+        const previousClamp = offlineDeviceParameterLawState.clampValue;
+        const previousQuantise = offlineDeviceParameterLawState.quantiseValue;
+        const previousStrips = nativeLiveGraphSession.carriedStripIds;
+        const previousChains = nativeLiveGraphSession.nativeChainByStripId;
+        offlineDeviceParameterLawState.isAutomatable = isDeviceParameterAutomatable;
+        offlineDeviceParameterLawState.clampValue = clampDeviceParameterValue;
+        offlineDeviceParameterLawState.quantiseValue = quantiseDeviceParameterValue;
+        offlinePpqEndpointProjectorState.project = halfSecondPerBeat;
+        nativeLiveGraphSession.carriedStripIds = new Set(['audio-1']);
+        nativeLiveGraphSession.nativeChainByStripId = new Map([['audio-1', ['proof-1']]]);
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        try {
+            const device: Device = {
+                id: 'proof-1',
+                name: 'Proof',
+                type: 'proof',
+                bypassed: false,
+                parameterValues: { lim_lookahead: start, output_gain: 0 },
+            };
+            const track = createTrack({ id: 'audio-1', name: 'Proof', automationMode: 'read', devices: [device] });
+            const savedProject = JSON.stringify({ lanes });
+            restoreAutomationSnapshot(JSON.parse(savedProject));
+            const live = readLiveAutomationWrites({
+                stripTracks: [track],
+                sampleRate: 48_000,
+                regionStartSeconds: 0,
+                regionEndSeconds: 1,
+            });
+            const liveWrites: { parameter: string; frame: number; value: number }[] = [];
+            for (const { target, writes } of live.entries) {
+                if (target.kind !== 'device-parameter') {
+                    continue;
+                }
+                for (const write of writes) {
+                    if (write.shape === 'step') {
+                        liveWrites.push({
+                            parameter: target.parameterId,
+                            frame: Math.round(write.time * 48_000),
+                            value: write.value,
+                        });
+                    }
+                }
+            }
+            const gainWrites = liveWrites.filter((write) => write.parameter === 'output_gain');
+            expect(liveWrites.some((write) => write.parameter === 'lim_lookahead')).toBe(false);
+            expect(gainWrites[0]).toEqual({ parameter: 'output_gain', frame: 0, value: 0 });
+            expect(gainWrites.find((write) => write.value !== 0)?.frame).toBe(24_000);
+            expect(gainWrites.at(-1)?.value).toBeCloseTo(-6, 3);
+            expect(gainWrites.every((write, index) => index === 0 || write.value <= gainWrites[index - 1]!.value)).toBe(
+                true
+            );
+            const { transport, commands } = capturingTransport(48_000);
+            const result = await renderOneTrack({ transport, frames: 48_000, devices: [device] });
+            expect(automationStore.value?.lanes).toEqual(lanes);
+            return { device, live, liveWrites, commands, result };
+        } finally {
+            automationStore.set(previousAutomation);
+            offlinePpqEndpointProjectorState.project = previousProjector;
+            offlineDeviceParameterLawState.isAutomatable = previousIsAutomatable;
+            offlineDeviceParameterLawState.clampValue = previousClamp;
+            offlineDeviceParameterLawState.quantiseValue = previousQuantise;
+            nativeLiveGraphSession.carriedStripIds = previousStrips;
+            nativeLiveGraphSession.nativeChainByStripId = previousChains;
+            vi.unstubAllGlobals();
+        }
+    }
+
+    it.each([
+        { name: 'static 1 ms', start: 1, lanes: [lane('output_gain', 0, -6, -24, 24)] },
+        { name: 'static 10 ms', start: 10, lanes: [lane('output_gain', 0, -6, -24, 24)] },
+        {
+            name: 'disabled retained lane',
+            start: 1,
+            lanes: [lane('lim_lookahead', 1, 10, 0.5, 10, false), lane('output_gain', 0, -6, -24, 24)],
+        },
+    ])('renders $name with static Lookahead and matching Gain writes', async ({ start, lanes }) => {
+        const { device, live, liveWrites, commands, result } = await project(start, lanes);
+        expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(false);
+        expect(result.outcome).toBe('rendered');
+        const strip = commands.find(
+            (command): command is Extract<NativeGraphWireCommand, { kind: 'create-track-strip' }> =>
+                command.kind === 'create-track-strip' && command.trackId === 'audio-1'
+        );
+        expect(strip?.devices.find((item) => item.id === device.id)?.parameterValues).toEqual(device.parameterValues);
+        const offlineWrites: { parameter: string; frame: number; value: number }[] = [];
+        for (const command of commands) {
+            if (command.kind === 'write-device-parameter' && command.write.shape === 'step') {
+                offlineWrites.push({
+                    parameter: command.target.parameterId,
+                    frame: Math.round(command.write.time * 48_000),
+                    value: command.write.value,
+                });
+            }
+        }
+        expect(offlineWrites).toEqual(liveWrites);
+    });
+
+    it.each([
+        { name: '1 to 10 ms', start: 1, end: 10 },
+        { name: '10 to 1 ms', start: 10, end: 1 },
+    ])('declines active retained Lookahead $name without native commands', async ({ start, end }) => {
+        const lanes = [lane('lim_lookahead', start, end, 0.5, 10), lane('output_gain', 0, -6, -24, 24)];
+        const { live, commands, result } = await project(start, lanes);
+        expect(live.exclusions.some((entry) => entry.subjectId === 'lane-lim_lookahead')).toBe(true);
+        expect(result).toEqual({
+            outcome: 'declined',
+            reason: 'automation lane "lim_lookahead" on track "Vocals" names a device parameter the native render cannot carry',
+        });
+        expect(commands).toEqual([]);
+    });
+});
+
+describe('renderOfflineWithNativeEngine — audio clips end at the region end', () => {
+    const BUFFER_ID = 'region-end-buffer';
+
+    beforeEach(() => {
+        vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        audioBufferCache.set(
+            BUFFER_ID,
+            new StubAudioBuffer({
+                length: 48_000 * 10,
+                numberOfChannels: 2,
+                sampleRate: 48_000,
+            }) as unknown as AudioBuffer
+        );
+    });
+
+    afterEach(() => {
+        audioBufferCache.remove(BUFFER_ID);
+        vi.unstubAllGlobals();
+        vi.mocked(getCompensationDelay).mockReturnValue(0);
+    });
+
+    /** The [start, length] of every clip sent for one audio clip over beats 2-4 (1 s to 2 s at 120 BPM), rendered over 8 s. */
+    async function scheduledClips(regionEndSeconds: number) {
+        const playbacks = await scheduledPlaybacks(regionEndSeconds);
+        return playbacks.map((playback) => [playback.startTime, playback.durationSeconds]);
+    }
+
+    async function scheduledPlaybacks(
+        regionEndSeconds: number,
+        clipFields: Pick<Clip, 'startBeat' | 'endBeat' | 'fadeInBeats' | 'fadeOutBeats'> & Partial<Clip> = {
+            startBeat: 2,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+        },
+        timeline: Pick<NativeOfflineRenderInput, 'sampleRate' | 'defaultTempo' | 'projectPpqEndpoints'> = {
+            sampleRate: 48_000,
+            defaultTempo: 120,
+            projectPpqEndpoints: halfSecondPerBeat,
+        }
+    ) {
+        const frameCount = timeline.sampleRate * 8;
+        const { transport, commands } = capturingTransport(frameCount, { acceptsSamples: true });
+        const audio = createTrack({
+            id: 'audio-1',
+            name: 'Vocals',
+            clips: [
+                {
+                    id: 'clip-audio',
+                    trackId: 'audio-1',
+                    name: 'clip-audio',
+                    type: 'audio',
+                    audioBufferId: BUFFER_ID,
+                    ...clipFields,
+                    gain: 1,
+                    color: '#00ff00',
+                    locked: false,
+                    muted: false,
+                },
+            ],
+        });
+        const result = await renderOfflineWithNativeEngine({
+            transport,
+            ...timeline,
+            frameCount,
+            durationSeconds: frameCount / timeline.sampleRate,
+            regionEndSeconds,
+            masterGainValue: 1,
+            changes: [],
+            resolveTempoAtBeat: ({ defaultTempo }) => defaultTempo,
+            renderableTracks: [audio],
+            scheduledTracks: [audio],
+            contributingTrackIds: new Set(['audio-1']),
+            soloGatedByTrackId: new Map(),
+            vcaMultiplierByTrackId: new Map(),
+        });
+        expect(result.outcome === 'declined' ? result.reason : result.outcome).toBe('rendered');
+        return commands.flatMap((command) => (command.kind === 'schedule-clip' ? [command.playback] : []));
+    }
+
+    it('plays a clip that ends inside the region whole, with no window', async () => {
+        expect(await scheduledClips(4)).toEqual([[1, 1]]);
+        expect((await scheduledPlaybacks(4))[0]).not.toHaveProperty('window');
+    });
+
+    it('sends a straddling clip whole, windowed to the region end with a closing fade', async () => {
+        const [playback] = await scheduledPlaybacks(1.5);
+
+        expect(playback).toMatchObject({ startTime: 1, durationSeconds: 1 });
+        expect(playback!.window).toEqual({
+            fromFrame: 0,
+            toFrame: 24_000,
+            atFrame: 48_000,
+            sampleRate: 48_000,
+            closingFadeFrames: 144,
+        });
+    });
+
+    it('states the drawn fades of the uncut clip for a region end that cuts inside its fade-out', async () => {
+        const [playback] = await scheduledPlaybacks(6, {
+            startBeat: 0,
+            endBeat: 16,
+            fadeInBeats: 8,
+            fadeOutBeats: 8,
+        });
+
+        expect(playback).toMatchObject({
+            startTime: 0,
+            durationSeconds: 8,
+            fade: { fadeIn: { reachesFullAt: 4 }, fadeOut: { beginsAt: 4 } },
+            window: { fromFrame: 0, toFrame: 288_000, atFrame: 0, sampleRate: 48_000, closingFadeFrames: 144 },
+        });
+    });
+
+    it('holds the closing fade to a window shorter than 3 ms', async () => {
+        const [playback] = await scheduledPlaybacks(1.002);
+
+        expect(playback!.window).toMatchObject({ toFrame: 96, closingFadeFrames: 96 });
+    });
+
+    it('sends no clip that starts at or after the region end', async () => {
+        expect(await scheduledClips(1)).toEqual([]);
+    });
+
+    it('windows only the pass a region end cuts in a looped clip', async () => {
+        const playbacks = await scheduledPlaybacks(1.25, {
+            startBeat: 0,
+            endBeat: 4,
+            fadeInBeats: 0,
+            fadeOutBeats: 0,
+            loopEnabled: true,
+            loopLength: 1,
+        });
+
+        expect(playbacks.map((playback) => playback.startTime)).toEqual([0, 0.5, 1]);
+        expect(playbacks.map((playback) => playback.window)).toEqual([
+            undefined,
+            undefined,
+            { fromFrame: 0, toFrame: 12_000, atFrame: 48_000, sampleRate: 48_000, closingFadeFrames: 144 },
+        ]);
+    });
+
+    it('sends no window for a playback under half a frame at the region end', async () => {
+        vi.mocked(getCompensationDelay).mockReturnValue(0.25);
+        const wholeFrameBeats: NativeOfflineRenderInput['projectPpqEndpoints'] = ({ startPpq, endPpq, sampleRate }) => {
+            const startSamples = Math.round(startPpq * 0.625 * sampleRate);
+            const endSamples = Math.round(endPpq * 0.625 * sampleRate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / sampleRate,
+                endSeconds: endSamples / sampleRate,
+                durationSeconds: (endSamples - startSamples) / sampleRate,
+            };
+        };
+
+        // The loop's second playback is what a negative source start leaves of its segment: under half a frame,
+        // beginning 60 us before the delayed region end.
+        const playbacks = await scheduledPlaybacks(
+            2.81255717,
+            {
+                startBeat: 3,
+                endBeat: 7.5,
+                fadeInBeats: 0,
+                fadeOutBeats: 0,
+                loopEnabled: true,
+                loopLength: 1.5,
+                loopOriginBeat: 2.55,
+            },
+            { sampleRate: 22_050, defaultTempo: 96, projectPpqEndpoints: wholeFrameBeats }
+        );
+
+        const slivers = playbacks.filter((playback) => playback.durationSeconds * 22_050 < 0.5);
+        expect(slivers).not.toEqual([]);
+        expect(playbacks.filter((playback) => playback.window?.toFrame === 0)).toEqual([]);
     });
 });

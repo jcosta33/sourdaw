@@ -50,6 +50,7 @@ vi.mock('#/modules/PluginHost/useCases', () => ({
     compileFaustDSP: vi.fn(),
     createFaustNode: vi.fn(),
     isFaustModule: mocks.isFaustModule,
+    findScannedPluginForDevice: vi.fn(),
     forgetRetiredPluginInstances: vi.fn(),
     isFaustInstrumentModule: mocks.isFaustInstrumentModule,
     markExternalPluginEngineAttached: vi.fn(),
@@ -99,7 +100,11 @@ function makeAudioNode(): AudioNode {
 }
 
 function makeOfflineCtx(): OfflineAudioContext {
-    return { sampleRate: SAMPLE_RATE, currentTime: 0 } as unknown as OfflineAudioContext;
+    return {
+        sampleRate: SAMPLE_RATE,
+        currentTime: 0,
+        createGain: vi.fn(() => ({ gain: { value: 0 }, connect: vi.fn(), disconnect: vi.fn() })),
+    } as unknown as OfflineAudioContext;
 }
 
 function makeTrack(): Track {
@@ -211,6 +216,7 @@ async function renderFaustTrack(): Promise<{
         trackPanNode,
         destination: makeAudioNode(),
         durationSeconds: 60,
+        regionEndSeconds: 60,
         defaultTempo: 120,
         changes: [],
         projections: {

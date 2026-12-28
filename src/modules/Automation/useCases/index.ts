@@ -7,6 +7,7 @@ export { createAutomationLane } from './automation/createAutomationLane';
 export { setAutomationParameterRangeResolver } from './automation/automationParameterRangeDependencies';
 export { clipAutomationMoveStateMatches } from './automation/clipAutomationMoveStateMatches';
 export { cloneClipAutomationLanes } from './automation/cloneClipAutomationLanes';
+export { cloneTrackAutomationLanes } from './automation/cloneTrackAutomationLanes';
 export { duplicateClipAutomation } from './automation/duplicateClipAutomation';
 export { duplicateClipAutomationBatch } from './automation/duplicateClipAutomationBatch';
 export { getClipAutomationMoveState } from './automation/getClipAutomationMoveState';
@@ -45,6 +46,7 @@ export { stopAutomationRecording } from './automationRecording/stopAutomationRec
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
+export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
 export { beginDrawSession } from './beginDrawSession';
 export { paintDrawPoint } from './paintDrawPoint';
@@ -68,6 +70,7 @@ export { updateMapping } from './modulation/updateMapping';
 export { getAutomationLanes } from './getAutomationLanes';
 export { getAutomationStoreState } from './getAutomationStoreState';
 export { getAutomationHandlers } from './getAutomationHandlers';
+export { findFollowerLaneRefusal } from './automation/findFollowerLaneRefusal';
 
 export { deleteSelectedPoints } from './automationSelection/deleteSelectedPoints';
 export { getSelectionBounds } from './automationSelection/getSelectionBounds';

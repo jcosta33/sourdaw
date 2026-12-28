@@ -13,7 +13,7 @@ describe('strict stored drum voice metadata', () => {
     );
     it('projects stored pitch and engine family without copying samples or performance patterns', () => {
         const kit = createDefaultKit();
-        kit.pads[0] = { ...kit.pads[0]!, muted: true, volume: 0, midiNote: 70 };
+        kit.pads[0] = { ...kit.pads[0]!, engineType: 'fm-kick', muted: true, volume: 0, midiNote: 70 };
         const state = toToasterKitState(kit);
         const before = structuredClone(state);
         expect(getStoredDrumVoiceMetadata(state)).toMatchObject({

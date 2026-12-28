@@ -25,7 +25,7 @@ test.describe('Import error paths — corrupt MIDI rejected', () => {
         await page.keyboard.press(`${MOD}+K`);
         const palette = page.getByTestId('command-palette-input');
         await palette.fill('Add Audio Track');
-        const trackRows = trackList.locator('[role="row"] [role="row"]');
+        const trackRows = trackList.getByRole('row');
         const tracksBeforeAdd = await trackRows.count();
         await page.getByRole('option', { name: /^Add Audio Track/ }).click();
         await expect(trackRows).toHaveCount(tracksBeforeAdd + 1);
@@ -51,7 +51,9 @@ test.describe('Import error paths — corrupt MIDI rejected', () => {
         await expect(toast).toContainText(/corrupt\.mid/i);
         await expect(toast).toContainText(/invalid or corrupt MIDI file/i);
 
-        await expect(page.getByRole('alert')).toContainText(/corrupt\.mid.*invalid or corrupt MIDI file/i);
+        await expect(page.getByRole('alert').filter({ hasText: /Failed to import "corrupt\.mid"/ })).toHaveText(
+            'Failed to import "corrupt.mid" - invalid or corrupt MIDI file'
+        );
 
         // No track was added by the failed import — the count is unchanged.
         await expect(trackList.getByRole('row')).toHaveCount(tracksAfterAdd);

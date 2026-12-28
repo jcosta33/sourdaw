@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { executeUserAppAction } from '#/modules/Command/useCases';
+import { detectTransientsFromCommand } from '#/modules/ElasticAudio/useCases';
+import { chordTrackStore } from '#/modules/MIDI/stores';
 import { openPreferencesDialog } from '#/modules/WorkspaceShell/useCases';
 
 import { createPatternInstanceFromSelection } from '../../patternInstance/createPatternInstanceFromSelection';
@@ -26,6 +28,9 @@ vi.mock('../../patternInstance/createPatternInstanceFromSelection', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({ executeUserAppAction: vi.fn().mockResolvedValue(undefined) }));
+vi.mock('#/modules/ElasticAudio/useCases', () => ({
+    detectTransientsFromCommand: vi.fn().mockResolvedValue(undefined),
+}));
 vi.mock('#/modules/WorkspaceShell/useCases', () => ({ openPreferencesDialog: vi.fn() }));
 vi.mock('../../selectionHelpers/getSelectedClipId', () => ({ getSelectedClipId: vi.fn() }));
 
@@ -95,7 +100,6 @@ describe('miscCommands', () => {
 
     it('dispatches the declarative action for each non-callable misc command', () => {
         const staticEntries = [
-            { id: 'toggle-chord-track', action: { type: 'toggleChordTrack' } },
             {
                 id: 'add-chord-cmaj',
                 action: { type: 'addChordEvent', payload: { beat: 0, root: 0, quality: 'major', duration: 4 } },
@@ -175,6 +179,23 @@ describe('miscCommands', () => {
         }
     });
 
+    it('toggle-chord-track dispatches the explicit opposite of the current enabled flag', () => {
+        const live = chordTrackStore.value;
+        chordTrackStore.set({ enabled: false, events: [] });
+        runAction('toggle-chord-track');
+        expect(executeUserAppAction).toHaveBeenLastCalledWith({ type: 'toggleChordTrack', payload: { enabled: true } });
+
+        chordTrackStore.set({ enabled: true, events: [] });
+        runAction('toggle-chord-track');
+        expect(executeUserAppAction).toHaveBeenLastCalledWith({
+            type: 'toggleChordTrack',
+            payload: { enabled: false },
+        });
+        if (live) {
+            chordTrackStore.set(live);
+        }
+    });
+
     it('preferences opens the application preferences dialog', () => {
         runAction('preferences');
 
@@ -219,10 +240,11 @@ describe('miscCommands', () => {
         expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
-    it('quantize-to-grid-elastic dispatches detectTransients for the selected clip', () => {
+    it('quantize-to-grid-elastic runs palette detection for the selected clip', () => {
         runAction('quantize-to-grid-elastic');
 
-        expect(executeUserAppAction).toHaveBeenCalledWith({ type: 'detectTransients', payload: { clipId: 'clip-1' } });
+        expect(detectTransientsFromCommand).toHaveBeenCalledExactlyOnceWith('clip-1', undefined);
+        expect(executeUserAppAction).not.toHaveBeenCalled();
     });
 
     it('enable-warping dispatches enableWarping for the selected clip', () => {

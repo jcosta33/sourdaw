@@ -14,6 +14,8 @@ export { triggerPad } from './loopStation/triggerPad';
 export { triggerScene } from './loopStation/triggerScene';
 export { triggerSlot } from './loopStation/triggerSlot';
 export { stopAllSlots } from './loopStation/stopAllSlots';
+export { stopLoopsForRemovedTrack } from './loopStation/stopLoopsForRemovedTrack';
+export { resetLoopStationForProject } from './loopStation/resetLoopStationForProject';
 
 // ── Handlers ────────────────────────────────────────────────────────────────────
 

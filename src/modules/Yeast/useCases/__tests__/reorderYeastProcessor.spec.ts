@@ -28,7 +28,7 @@ describe('reorderYeastProcessor', () => {
 
     it('moves the processor at fromIdx to toIdx, shifting the ones in between', () => {
         reconcileGrooveAssignments.mockReturnValueOnce(true);
-        expect(reorderYeastProcessor(0, 2)).toBe(true);
+        expect(reorderYeastProcessor(null, 0, 2)).toBe(true);
 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([
             'filter-1',
@@ -38,7 +38,7 @@ describe('reorderYeastProcessor', () => {
     });
 
     it('moves a later processor earlier the same way', () => {
-        reorderYeastProcessor(2, 0);
+        reorderYeastProcessor(null, 2, 0);
 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([
             'transpose-1',
@@ -48,7 +48,7 @@ describe('reorderYeastProcessor', () => {
     });
 
     it('commits through the single write path: one runtime projection, one groove reconciliation', () => {
-        reorderYeastProcessor(0, 1);
+        reorderYeastProcessor(null, 0, 1);
 
         expect(setProjection).toHaveBeenCalledOnce();
         expect(setProjection).toHaveBeenCalledWith([
@@ -60,8 +60,8 @@ describe('reorderYeastProcessor', () => {
     });
 
     it('is a no-op for an adjacent swap applied twice — the list returns to its start order', () => {
-        reorderYeastProcessor(0, 1);
-        reorderYeastProcessor(0, 1);
+        reorderYeastProcessor(null, 0, 1);
+        reorderYeastProcessor(null, 0, 1);
 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([
             'arp-1',
@@ -76,7 +76,7 @@ describe('reorderYeastProcessor', () => {
         ['negative toIdx', 0, -1],
         ['toIdx past the end', 0, 3],
     ])('guards out-of-range indices without writing or issuing a runtime command (%s)', (_label, fromIdx, toIdx) => {
-        expect(reorderYeastProcessor(fromIdx, toIdx)).toBe(false);
+        expect(reorderYeastProcessor(null, fromIdx, toIdx)).toBe(false);
 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([
             'arp-1',
@@ -88,7 +88,7 @@ describe('reorderYeastProcessor', () => {
     });
 
     it('is a no-op when fromIdx equals toIdx, but still commits (matches other single-write-path mutations)', () => {
-        reorderYeastProcessor(1, 1);
+        reorderYeastProcessor(null, 1, 1);
 
         expect(yeastStore.value?.processors.map((processor) => processor.id)).toEqual([
             'arp-1',

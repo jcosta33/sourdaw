@@ -1,4 +1,9 @@
-import { isValidSerializedAudioBuffer, type SerializedAudioBuffer } from '../models/SerializedAudioBuffer';
+import {
+    isValidBlobAudioPcm,
+    isValidSerializedAudioBuffer,
+    type SerializedAudioBuffer,
+    type StoredAudioPcm,
+} from '../models/SerializedAudioBuffer';
 
 export type PreparedAudioBufferOwner = {
     schemaVersion: 1;
@@ -27,6 +32,18 @@ export function isValidPreparedSerializedAudioBuffer(data: unknown): data is Pre
         typeof (data as Record<string, unknown>).lastAccessed === 'number' &&
         Number.isFinite((data as Record<string, unknown>).lastAccessed)
     );
+}
+
+export function isValidStoredAudioPcm(data: unknown): data is StoredAudioPcm & { lastAccessed: number } {
+    if (isRecord(data) && ('format' in data || 'channelBlobs' in data)) {
+        return (
+            isValidBlobAudioPcm(data) &&
+            'lastAccessed' in data &&
+            typeof data.lastAccessed === 'number' &&
+            Number.isFinite(data.lastAccessed)
+        );
+    }
+    return isValidPreparedSerializedAudioBuffer(data);
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -121,22 +138,25 @@ function isValidFreezeProjectId(value: unknown): boolean {
     return value === undefined || (typeof value === 'number' && Number.isSafeInteger(value) && value >= 0);
 }
 
+function hasMatchingDurableAudioMetadata(data: StoredAudioPcm, metadata: unknown): metadata is Record<string, unknown> {
+    return (
+        isRecord(metadata) &&
+        typeof metadata.lastAccessed === 'number' &&
+        Number.isFinite(metadata.lastAccessed) &&
+        metadata.sizeInBytes === data.sizeInBytes &&
+        isValidFreezeProjectId(metadata.freezeProjectId)
+    );
+}
+
 /** Return the revision only for an intact, durably owned PCM and metadata pair. */
 export function readDurableAudioBufferRevision(data: unknown, metadata: unknown): string | null {
-    if (!isValidPreparedSerializedAudioBuffer(data) || !isRecord(metadata)) {
-        return null;
-    }
-    if (
-        typeof metadata.lastAccessed !== 'number' ||
-        !Number.isFinite(metadata.lastAccessed) ||
-        metadata.sizeInBytes !== data.sizeInBytes ||
-        !isValidFreezeProjectId(metadata.freezeProjectId)
-    ) {
+    if (!isValidStoredAudioPcm(data) || !hasMatchingDurableAudioMetadata(data, metadata)) {
         return null;
     }
     const owner = readPreparedOwner(metadata);
     if (
         owner === 'invalid' ||
+        ('channelBlobs' in data && (owner !== null || metadata.freezeProjectId !== undefined)) ||
         owner?.status === 'temporary' ||
         (owner !== null && requiresPromotionReconciliation(owner))
     ) {

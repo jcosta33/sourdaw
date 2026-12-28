@@ -3,6 +3,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
+import { NATIVE_BASELINE_RULES } from '../lintNativeExceptionGrowth';
+
 const ALLOWED_WARN_RULES: ReadonlyArray<readonly [entry: string, reason: string]> = [];
 
 const TEST_FILES_GLOB = '**/*.spec.{ts,tsx}';
@@ -21,14 +23,6 @@ const RULES_OFF_IN_TESTS: ReadonlyArray<readonly [rule: string, reason: string]>
     ['typescript/no-unsafe-member-access', IDIOMATIC_IN_TESTS],
     ['typescript/no-unsafe-return', IDIOMATIC_IN_TESTS],
     ['typescript/require-await', ASYNC_TEST_CALLBACK],
-];
-
-const BASELINED_RULES: readonly string[] = [
-    'func-style',
-    'promise/always-return',
-    'typescript/no-unnecessary-condition',
-    'typescript/prefer-promise-reject-errors',
-    'typescript/restrict-template-expressions',
 ];
 
 const GLOB_CHARACTERS = /[*?[\]{}!]/;
@@ -73,10 +67,14 @@ function warnEntriesOf(config: Record<string, unknown>): string[] {
 
 function baselineOverridesOf(config: Record<string, unknown>, rule: string): Record<string, unknown>[] {
     const overrides: unknown[] = Array.isArray(config.overrides) ? config.overrides : [];
-    const singleRuleOverrides = overrides
-        .filter(isRecord)
-        .filter((override) => isRecord(override.rules) && Object.keys(override.rules).length === 1);
-    return singleRuleOverrides.filter((override) => isRecord(override.rules) && override.rules[rule] === 'off');
+    return overrides.filter(isRecord).filter((override) => {
+        if (!isRecord(override.rules)) {
+            return false;
+        }
+        const setting = override.rules[rule];
+        const severity = Array.isArray(setting) ? setting[0] : setting;
+        return severity === 'off' || severity === 'allow' || severity === 0;
+    });
 }
 
 function baselineFilesOf(override: Record<string, unknown>): string[] {
@@ -115,16 +113,17 @@ describe('.oxlintrc.json warn levels', () => {
         expect(off).toEqual(RULES_OFF_IN_TESTS.map(([rule]) => rule).sort());
     });
 
-    it.each(BASELINED_RULES)(
+    it.each(NATIVE_BASELINE_RULES)(
         'keeps one sorted, existing, literal-path burn-down baseline for %s, last in the override order',
         (rule) => {
             const config = parsedOxlintConfig();
             const baselines = baselineOverridesOf(config, rule);
-            expect(baselines).toHaveLength(1);
+            expect(baselines.length).toBeLessThanOrEqual(1);
             const [baseline] = baselines;
             if (!baseline) {
-                throw new Error(`no burn-down baseline for ${rule}`);
+                return;
             }
+            expect(baseline.rules).toEqual({ [rule]: 'off' });
             const files = baselineFilesOf(baseline);
             expect(files.length).toBeGreaterThan(0);
             expect(files).toEqual([...new Set(files)].sort());

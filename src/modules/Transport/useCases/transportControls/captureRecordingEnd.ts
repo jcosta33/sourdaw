@@ -6,11 +6,14 @@ import { captureGestureBeat } from '../../stores/captureGestureBeat';
 import { tempoMapStore } from '../../stores/tempoMapStore';
 
 /** Freeze the ending gesture's clock conversion before a capture flush can edit it. */
-export function captureRecordingEnd(receipt?: {
-    contextSeconds: number;
-    beatAtContextSeconds: (seconds: number) => number;
-    midiPosition?: { beat: number; passIndex: number };
-}) {
+export function captureRecordingEnd(
+    receipt?: {
+        contextSeconds: number;
+        beatAtContextSeconds: (seconds: number) => number;
+        midiPosition?: { beat: number; passIndex: number };
+    },
+    context?: AudioContext
+) {
     const transport = getTransportState();
     if (!transport) {
         return undefined;
@@ -18,7 +21,7 @@ export function captureRecordingEnd(receipt?: {
     if (receipt) {
         return { ...receipt, rolling: transport.isPlaying };
     }
-    const contextSeconds = getAudioContext().currentTime;
+    const contextSeconds = (context ?? getAudioContext()).currentTime;
     const beat = captureGestureBeat();
     const tempo = transport.tempo;
     const changes = structuredClone(tempoMapStore.value?.changes ?? []);

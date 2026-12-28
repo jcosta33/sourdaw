@@ -127,7 +127,7 @@ export const PadGrid = ({
     }
 
     return (
-        <Grid cols={4} gap={1.5} className="@container">
+        <Grid cols={4} gap={1.5} className="@container flex-1">
             {pads.slice(0, TOASTER_PAD_COUNT).map((pad, index) => {
                 const targetPad = pads[selectedIndex] ?? pads[0];
                 const activeColor = sixteenLevelsTarget ? (targetPad?.color ?? pad.color) : pad.color;

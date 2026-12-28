@@ -37,6 +37,7 @@ vi.mock('../../../repositories/engineLifecycle/retireNativeEngine', () => ({
     retireNativeEngine: () => mocks.retireNativeEngine(),
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
+    captureExternalPluginAttachment: () => null,
     forgetRetiredPluginInstances: (instanceIds: readonly string[]) => mocks.forgetRetiredPluginInstances(instanceIds),
     readExternalPluginStatesBeforeEngineRetire: () => Promise.resolve({ commit: () => undefined }),
 }));
@@ -137,7 +138,7 @@ describe('startNativeEngineLivenessWatch / stopNativeEngineLivenessWatch', () =>
 
         expect(backend.apply).toHaveBeenCalledWith({
             schemaVersion: 1,
-            commands: [{ kind: 'set-transport', playing: false, positionSeconds: 0 }],
+            commands: [{ kind: 'release-live-holds' }, { kind: 'set-transport', playing: false, positionSeconds: 0 }],
         });
         expect(backend.dispose).toHaveBeenCalledTimes(1);
         expect(nativeLiveGraphSession.orphanedBackend).toBeNull();

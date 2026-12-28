@@ -54,6 +54,22 @@ function selectOptionTexts(label: string): string[] {
     return Array.from(findSelectByLabelText(label).options).map((o) => o.textContent);
 }
 
+function getKnobReadout(label: string): HTMLElement {
+    const labelEl = screen.getByText(label, { selector: 'span' });
+    const readout = labelEl.nextElementSibling;
+    if (!(readout instanceof HTMLElement)) {
+        throw new TypeError(`no readout element for knob ${label}`);
+    }
+    return readout;
+}
+
+function expectLegibleReadout(label: string, expectedText: string): void {
+    const readout = getKnobReadout(label);
+    expect(readout).toHaveTextContent(expectedText);
+    expect(readout).toHaveClass('text-nano', 'text-foreground', 'font-mono', 'tabular-nums');
+    expect(readout).not.toHaveClass('text-[5px]', 'text-muted-foreground/40');
+}
+
 describe('ProcessorParams', () => {
     it('binds controls to stored params, falling back to compiled defaults', () => {
         renderFor('arpeggiator', { params: { mode: 2, rate_denom: 16, gate: 1.2 } });
@@ -62,11 +78,14 @@ describe('ProcessorParams', () => {
         expect(findSelectByLabelText('Mode').value).toBe('2');
         expect(findSelectByLabelText('Mode').selectedOptions[0]?.textContent).toBe('Up-Down');
 
-        // Knobs expose the stored value through the slider role.
+        // Knobs expose the stored value through the slider role and persistent readouts.
         expect(screen.getByRole('slider', { name: 'Rate' })).toHaveAttribute('aria-valuenow', '16');
         expect(screen.getByRole('slider', { name: 'Gate' })).toHaveAttribute('aria-valuenow', '1.2');
         // swing has no stored value: the compiled default 0 shows through.
         expect(screen.getByRole('slider', { name: 'Swing' })).toHaveAttribute('aria-valuenow', '0');
+        expectLegibleReadout('Rate', '16');
+        expectLegibleReadout('Gate', '1.20');
+        expectLegibleReadout('Swing', '0.00');
     });
 
     it('renders the arpeggiator controls and routes mode changes', () => {
@@ -285,6 +304,8 @@ describe('ProcessorParams', () => {
         const { onSetParam } = renderFor('harmonizer');
         selectChange('V2', 'On');
         expect(onSetParam).toHaveBeenCalledWith('p1', 'voice1_enabled', 1);
+        expectLegibleReadout('Voice 1', '2deg');
+        expectLegibleReadout('Voice 2', '4deg');
     });
 
     it('renders the repeater controls', () => {
@@ -408,6 +429,8 @@ describe('ProcessorParams', () => {
         expect(high).toHaveAttribute('aria-valuenow', '94');
         expect(velocityMin).toHaveAttribute('aria-valuenow', '12');
         expect(velocityMax).toHaveAttribute('aria-valuenow', '103');
+        expectLegibleReadout('Low', 'C2');
+        expectLegibleReadout('High', 'A#6');
 
         fireEvent.keyDown(low, { key: 'ArrowUp' });
         fireEvent.keyDown(high, { key: 'ArrowDown' });
@@ -426,22 +449,54 @@ describe('ProcessorParams', () => {
             <ProcessorParams
                 processorId="filter-saved"
                 processorType="filter"
-                params={{ note_min: 0, note_max: 0, vel_min: 12, vel_max: 103 }}
+                params={{ note_min: 127, note_max: 0, vel_min: 12, vel_max: 103 }}
                 onSetParam={onSetParam}
                 onCommand={onCommand}
             />
         );
 
         expect(high).toHaveAttribute('aria-valuenow', '0');
+        expectLegibleReadout('Low', 'G9');
+        expectLegibleReadout('High', 'C-1');
         fireEvent.keyDown(high, { key: 'ArrowUp' });
         expect(onSetParam.mock.calls).toEqual([['filter-saved', 'note_max', 1, false]]);
     });
 
+    it('renders default note filter Low and High readouts as MIDI note names', () => {
+        renderFor('filter');
+        const lowReadout = getKnobReadout('Low');
+        const highReadout = getKnobReadout('High');
+        expect(lowReadout).toHaveTextContent('C-1');
+        expect(lowReadout).toHaveClass('text-nano', 'text-foreground', 'font-mono', 'tabular-nums');
+        expect(lowReadout).not.toHaveClass('text-[5px]', 'text-muted-foreground/40');
+        expect(highReadout).toHaveTextContent('G9');
+        expect(highReadout).toHaveClass('text-nano', 'text-foreground', 'font-mono', 'tabular-nums');
+        expect(highReadout).not.toHaveClass('text-[5px]', 'text-muted-foreground/40');
+    });
+
     it('renders the transposer controls', () => {
-        renderFor('transposer');
+        const { onSetParam, onCommand, rerender } = renderFor('transposer');
         expect(screen.getByText('Semi')).toBeInTheDocument();
         expect(screen.getByText('Oct')).toBeInTheDocument();
         expect(screen.getByText('Random')).toBeInTheDocument();
+        expectLegibleReadout('Oct', '0oct');
+
+        const oct = screen.getByRole('slider', { name: 'Oct' });
+        fireEvent.keyDown(oct, { key: 'ArrowUp' });
+        expect(onSetParam).toHaveBeenCalledWith('p1', 'octaves', 1, false);
+
+        rerender(
+            <ProcessorParams
+                processorId="p1"
+                processorType="transposer"
+                params={{ octaves: 1 }}
+                onSetParam={onSetParam}
+                onCommand={onCommand}
+            />
+        );
+        expectLegibleReadout('Oct', '1oct');
+        fireEvent.blur(oct);
+        expectLegibleReadout('Oct', '1oct');
     });
 
     it('renders the CC generator controls and routes shape changes', () => {
@@ -455,6 +510,7 @@ describe('ProcessorParams', () => {
         expect(screen.getByText('Hits')).toBeInTheDocument();
         expect(screen.getByText('Steps')).toBeInTheDocument();
         expect(screen.getByText('Rotate')).toBeInTheDocument();
+        expectLegibleReadout('Note', 'C4');
     });
 
     it('shows saved Euclidean values including zero and routes a keyboard edit with the processor identity', () => {

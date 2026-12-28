@@ -47,6 +47,31 @@ describe('getEngineTransportPosition', () => {
         vi.mocked(desktopInvoke).mockReset();
     });
 
+    it.each([
+        [{}, true],
+        [{ a: 'ready', b: 'invalid' }, undefined],
+        [undefined, undefined],
+    ] as const)('only marks complete readiness evidence for a native table %j', async (readiness, complete) => {
+        vi.mocked(desktopInvoke).mockResolvedValue({ ...NATIVE_PAYLOAD, clapAuxReturnReadiness: readiness });
+        expect((await getEngineTransportPosition()).clapAuxReturnReadinessComplete).toBe(complete);
+    });
+
+    it.each([
+        { wire: 'ready', expected: 'ready' },
+        { wire: 'needs-latency-alignment', expected: 'needs-latency-alignment' },
+        { wire: 'activation-invalidated', expected: 'activation-invalidated' },
+        { wire: 'unknown', expected: undefined },
+    ])('parses only a recognized CLAP return observation ($wire)', async ({ wire, expected }) => {
+        vi.mocked(desktopInvoke).mockResolvedValue({
+            ...NATIVE_PAYLOAD,
+            clapAuxReturnReadiness: { a: wire, b: 'ready', ignored: 7 },
+        });
+
+        expect((await getEngineTransportPosition()).clapAuxReturnReadiness).toEqual(
+            expected ? { a: expected, b: 'ready' } : { b: 'ready' }
+        );
+    });
+
     it.each(['estimated', 'degraded'] as const)(
         'retains a %s callback presentation date independently of a later query bracket',
         async (quality) => {

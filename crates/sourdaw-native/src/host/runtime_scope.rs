@@ -393,6 +393,53 @@ mod tests {
         }
     }
 
+    /// Spellings that reach the root while every other check sees the
+    /// namespace parent and the UUID name it expects, and whose canonical path
+    /// would pass those checks too: only the spelling comparison refuses them.
+    #[test]
+    fn selection_refuses_a_root_spelled_differently_from_its_canonical_path() {
+        let fixture = RuntimeScope::test_root();
+        let name = fixture.root.file_name().unwrap();
+        // The plain spelling, so that Windows resolves the `..` as Unix does.
+        let detour = RuntimeScope::comparable_path(&fixture.root)
+            .join("..")
+            .join("..")
+            .join(SCOPE_NAMESPACE)
+            .join(name);
+        assert!(detour.is_dir());
+        assert_eq!(
+            RuntimeScope::validate(&detour),
+            Err(RuntimeScopeRefusal::Invalid)
+        );
+        #[cfg(unix)]
+        {
+            let linked_container = fixture.container.join("linked-container");
+            std::os::unix::fs::symlink(&fixture.container, &linked_container).unwrap();
+            let through_link = linked_container.join(SCOPE_NAMESPACE).join(name);
+            assert!(through_link.is_dir());
+            assert_eq!(
+                RuntimeScope::validate(&through_link),
+                Err(RuntimeScopeRefusal::Invalid)
+            );
+        }
+    }
+
+    /// Windows canonicalization answers the verbatim spelling (`\\?\C:\…`) of
+    /// a root a caller names plainly (`C:\…`). Both name the same folder.
+    #[cfg(windows)]
+    #[test]
+    fn selection_accepts_the_plain_and_verbatim_spellings_of_one_root() {
+        let fixture = RuntimeScope::test_root();
+        let plain = RuntimeScope::comparable_path(&fixture.root);
+        assert_ne!(plain, fixture.root, "the canonical root should be verbatim");
+
+        assert_eq!(RuntimeScope::validate(&plain), Ok(fixture.root.clone()));
+        assert_eq!(
+            RuntimeScope::validate(&fixture.root),
+            Ok(fixture.root.clone())
+        );
+    }
+
     #[test]
     fn failed_layout_preparation_does_not_revert_selection() {
         let name = concat!(

@@ -9,8 +9,8 @@ import { Row, Stack } from '#/components/layout';
 import { Button } from '#/components/ui/button';
 import { useStore } from '#/infra/store/useStore';
 
+import { audioDeviceStore } from '../../stores/audioDeviceStore';
 import { getAudioDevices, type AudioDeviceInfo } from '../../useCases/audioDeviceSelection/getAudioDevices';
-import { audioDeviceStore } from '../../useCases/audioDeviceSelection/helpers';
 import { setInputDevice } from '../../useCases/audioDeviceSelection/setInputDevice';
 import { setOutputDevice } from '../../useCases/audioDeviceSelection/setOutputDevice';
 
@@ -60,7 +60,7 @@ export const AudioDevicePicker = (): ReactElement => {
                         value={state?.selectedOutputId ?? ''}
                         onChange={(event) => handleOutputChange(event.target.value)}
                         tone="inset"
-                        size="sm"
+                        size="md"
                         className="flex-1"
                         aria-label="Audio output device"
                         disabled={loading}
@@ -91,7 +91,7 @@ export const AudioDevicePicker = (): ReactElement => {
                     value={state?.selectedInputId ?? ''}
                     onChange={(event) => handleInputChange(event.target.value)}
                     tone="inset"
-                    size="sm"
+                    size="md"
                     className="w-full"
                     aria-label="Audio input device"
                     disabled={loading}
@@ -105,7 +105,7 @@ export const AudioDevicePicker = (): ReactElement => {
                 </DawCompactSelect>
             </Stack>
             {loading ? (
-                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[10px] text-muted-foreground/70">
+                <DawInlineHint className="animate-pulse justify-start px-0 py-0 text-[11px]">
                     Detecting devices...
                 </DawInlineHint>
             ) : null}
