@@ -7,7 +7,7 @@ import { setGlutenParam } from '../../stores/glutenStore';
 import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
 import { isGlutenParamId, type GlutenLinkedParamId } from './isGlutenParamId';
-import { restingGlutenValue } from './restingGlutenValue';
+import { type RestingGlutenValue, restingGlutenValue } from './restingGlutenValue';
 import { savedGlutenValue } from './savedGlutenValue';
 
 const { previewParam } = createFlushHandlers(bridgeDeps);
@@ -17,6 +17,9 @@ const commitsUnderWay = new Map<string, number>();
 
 /** The newest call to move each parameter, so an older refusal cannot overwrite a newer gesture. */
 const latestParameterMove = new Map<string, number>();
+
+/** The engine value of the newest move of each parameter, so an older settlement can reapply it. */
+const latestParameterPreview = new Map<string, number>();
 
 /** Commits still referencing the newest move of each parameter. */
 const parameterMoveHolders = new Map<string, number>();
@@ -41,14 +44,28 @@ function glutenLinkedWrites(writes: LinkedWrites): GlutenLinkedWrite[] {
     });
 }
 
-function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
+function rememberParameterPreview(deviceId: string, paramId: keyof GlutenPatch, preview?: number): void {
+    const key = parameterKey(deviceId, paramId);
+    if (preview === undefined) {
+        latestParameterPreview.delete(key);
+        return;
+    }
+    latestParameterPreview.set(key, preview);
+}
+
+function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch, preview?: number): void {
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
+    rememberParameterPreview(deviceId, paramId, preview);
+}
+
+function previewParameter(deviceId: string, paramId: keyof GlutenPatch, value: number): void {
+    previewParam(parameterKey(deviceId, paramId), { deviceId, key: paramId, value });
 }
 
 function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedWrite[]): void {
     for (const { paramId, engine } of writes) {
-        noteParameterMove(deviceId, paramId);
+        noteParameterMove(deviceId, paramId, engine);
         if (
             paramId === GLUTEN_PARAM_IDS.threshold ||
             paramId === GLUTEN_PARAM_IDS.ratio ||
@@ -77,6 +94,7 @@ function releaseParameterMove(deviceId: string, paramId: keyof GlutenPatch): voi
     }
     parameterMoveHolders.delete(key);
     latestParameterMove.delete(key);
+    latestParameterPreview.delete(key);
 }
 
 type SettledParameterMove = {
@@ -84,6 +102,36 @@ type SettledParameterMove = {
     value: number;
     sequence: number;
 };
+
+function settleLatestMove(
+    deviceId: string,
+    move: SettledParameterMove,
+    resting: RestingGlutenValue,
+    committed: boolean
+): void {
+    rememberParameterPreview(deviceId, move.paramId, resting.encoded);
+    if (Object.is(resting.encoded, move.value)) {
+        if (!committed) {
+            previewParameter(deviceId, move.paramId, resting.encoded);
+        }
+        return;
+    }
+    setGlutenParam(deviceId, move.paramId, resting.panel);
+    previewParameter(deviceId, move.paramId, resting.encoded);
+}
+
+function reapplyNewerPreviews(deviceId: string, moves: readonly SettledParameterMove[]): void {
+    for (const move of moves) {
+        if (Object.is(latestMoveOf(deviceId, move.paramId), move.sequence)) {
+            continue;
+        }
+        const preview = latestParameterPreview.get(parameterKey(deviceId, move.paramId));
+        if (preview === undefined) {
+            continue;
+        }
+        previewParameter(deviceId, move.paramId, preview);
+    }
+}
 
 /** Put back what the project still holds where a commit left a parameter on the value it previewed. */
 function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMove[], committed: boolean): void {
@@ -100,24 +148,9 @@ function restoreSettledMove(deviceId: string, moves: readonly SettledParameterMo
         if (resting === undefined) {
             continue;
         }
-        if (Object.is(resting.encoded, move.value)) {
-            if (!committed) {
-                // The project already rests here, so the refused commit wrote no engine value.
-                previewParam(parameterKey(deviceId, move.paramId), {
-                    deviceId,
-                    key: move.paramId,
-                    value: resting.encoded,
-                });
-            }
-            continue;
-        }
-        setGlutenParam(deviceId, move.paramId, resting.panel);
-        previewParam(parameterKey(deviceId, move.paramId), {
-            deviceId,
-            key: move.paramId,
-            value: resting.encoded,
-        });
+        settleLatestMove(deviceId, move, resting, committed);
     }
+    reapplyNewerPreviews(deviceId, moves);
 }
 
 function trackCommit(compositeKey: string, commit: Promise<void>): void {
@@ -176,10 +209,9 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
         return;
     }
 
-    noteParameterMove(deviceId, key);
-    setGlutenParam(deviceId, key, value);
-
     const encodedValue = encodeGlutenValue(key, value);
+    noteParameterMove(deviceId, key, encodedValue ?? undefined);
+    setGlutenParam(deviceId, key, value);
     if (encodedValue === null) {
         return;
     }

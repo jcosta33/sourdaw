@@ -2,10 +2,58 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const trackStoreValue: { value: unknown } = { value: null };
+    const engineValues = new Map<string, number>();
+
+    function derivedGlutenValues(paramId: string, value: number): Readonly<Record<string, number>> | undefined {
+        if (paramId === 'amount') {
+            const amount = Math.min(100, Math.max(0, value)) / 100;
+            return { threshold: -5 - 35 * amount, ratio: 2 + 6 * amount };
+        }
+        if (paramId === 'vcaType') {
+            const type = Math.min(2, Math.max(0, Math.trunc(value)));
+            if (type === 0) {
+                return { vcaCharacter: 0 };
+            }
+            if (type === 1) {
+                return { vcaCharacter: 0.003 };
+            }
+            return { vcaCharacter: 0.008 };
+        }
+        return undefined;
+    }
+
+    const updateDeviceParam = vi.fn((_trackId: string, _deviceId: string, paramId: string, value: number) => {
+        engineValues.set(paramId, value);
+        const derived = derivedGlutenValues(paramId, value);
+        if (derived === undefined) {
+            return;
+        }
+        for (const [derivedParamId, derivedValue] of Object.entries(derived)) {
+            engineValues.set(derivedParamId, derivedValue);
+        }
+    });
+
+    function planStoredLinkedParameterWrites(_deviceId: string, paramId: string, value: number) {
+        const derived = derivedGlutenValues(paramId, value);
+        if (derived === undefined) {
+            return { writes: [], changesProject: false };
+        }
+        return {
+            writes: Object.entries(derived).map(([linkedId, engine]) => ({
+                paramId: linkedId,
+                saved: engine,
+                engine,
+            })),
+            changesProject: true,
+        };
+    }
+
     return {
-        executeUserAppAction: vi.fn<() => Promise<void>>(),
-        updateDeviceParam: vi.fn(),
+        executeUserAppAction: vi.fn<(_action: unknown, _options?: { onCommitted?: () => void }) => Promise<void>>(),
+        updateDeviceParam,
         trackStoreValue,
+        engineValues,
+        planStoredLinkedParameterWrites,
     };
 });
 
@@ -20,7 +68,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 vi.mock('#/modules/Arrangement/useCases', () => ({
     clampDeviceParameterValue: ({ value }: { value: number }) => value,
     derivedDeviceParameterValue: () => undefined,
-    planStoredLinkedParameterWrites: () => ({ writes: [], changesProject: false }),
+    planStoredLinkedParameterWrites: mocks.planStoredLinkedParameterWrites,
 }));
 
 vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
@@ -33,10 +81,11 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     resolveEligibleDeviceWriteTarget: (deviceId: string) => ({ status: 'eligible', trackId: 't1', deviceId }),
 }));
 
+import { DEFAULT_PATCH } from '../../../models/GlutenPatch';
 import { getGlutenState, glutenStore } from '../../../stores/glutenStore';
 import { setGlutenParamWithAudio } from '../setGlutenParamWithAudio';
 
-function savedDevice(parameterValues: Record<string, number>): void {
+function savedDevice(parameterValues: Record<string, unknown>): void {
     mocks.trackStoreValue.value = {
         tracks: [{ id: 't1', devices: [{ id: 'd1', type: 'gluten', parameterValues }] }],
     };
@@ -49,7 +98,8 @@ async function flushFrame(): Promise<void> {
 beforeEach(() => {
     mocks.executeUserAppAction.mockReset();
     mocks.executeUserAppAction.mockResolvedValue(undefined);
-    mocks.updateDeviceParam.mockReset();
+    mocks.updateDeviceParam.mockClear();
+    mocks.engineValues.clear();
     mocks.trackStoreValue.value = null;
     glutenStore.set({});
 });
@@ -114,6 +164,114 @@ describe('a Gluten change the project refused', () => {
         await vi.waitFor(() => {
             expect(getGlutenState('d1').patch.oversampling).toBe(2);
             expect(mocks.updateDeviceParam).toHaveBeenLastCalledWith('t1', 'd1', 'oversampling', 2);
+        });
+    });
+
+    it('restores the default when the saved threshold is not finite', async () => {
+        savedDevice({ threshold: Number.NaN });
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.threshold).toBe(DEFAULT_PATCH.threshold);
+            expect(mocks.engineValues.get('threshold')).toBe(DEFAULT_PATCH.threshold);
+        });
+    });
+
+    it('does not restore a saved threshold that is not a number', async () => {
+        savedDevice({ amount: 80, threshold: 'unreadable' });
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.threshold).toBe(DEFAULT_PATCH.threshold);
+            expect(mocks.engineValues.get('threshold')).toBe(DEFAULT_PATCH.threshold);
+        });
+    });
+
+    it('restores the default for a non-finite saved boolean', async () => {
+        savedDevice({ autoRelease: Number.NaN });
+
+        setGlutenParamWithAudio('d1', 'autoRelease', false);
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.autoRelease).toBe(DEFAULT_PATCH.autoRelease);
+            expect(mocks.engineValues.get('autoRelease')).toBe(1);
+        });
+    });
+
+    it('restores the default topology for an out-of-range saved index', async () => {
+        savedDevice({ topology: 99 });
+
+        setGlutenParamWithAudio('d1', 'topology', 'opto');
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.topology).toBe(DEFAULT_PATCH.topology);
+            expect(mocks.engineValues.get('topology')).toBe(0);
+        });
+    });
+
+    it('keeps a newer preview when an older commit succeeds and writes the engine', async () => {
+        savedDevice({ threshold: -24 });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockImplementationOnce((_action, options) => {
+            void commit.promise.then(() => {
+                mocks.updateDeviceParam('t1', 'd1', 'threshold', -9);
+                options?.onCommitted?.();
+                return undefined;
+            });
+            return commit.promise;
+        });
+
+        setGlutenParamWithAudio('d1', 'threshold', -9);
+        setGlutenParamWithAudio('d1', 'threshold', -30, true);
+        await flushFrame();
+        expect(mocks.engineValues.get('threshold')).toBe(-30);
+
+        commit.resolve();
+        await commit.promise;
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.threshold).toBe(-30);
+            expect(mocks.engineValues.get('threshold')).toBe(-30);
+        });
+    });
+
+    it('keeps a newer threshold preview when a refused Amount release re-derives it', async () => {
+        savedDevice({ amount: 80, threshold: -33, ratio: 6.8 });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
+
+        setGlutenParamWithAudio('d1', 'amount', 90);
+        setGlutenParamWithAudio('d1', 'threshold', -20, true);
+        await flushFrame();
+
+        commit.resolve();
+        await commit.promise;
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.amount).toBe(80);
+            expect(getGlutenState('d1').patch.threshold).toBe(-20);
+            expect(mocks.engineValues.get('threshold')).toBe(-20);
+        });
+    });
+
+    it('keeps a newer Color preview when a refused VCA type release re-derives it', async () => {
+        savedDevice({ vcaType: 2, vcaCharacter: 0.015 });
+        const commit = Promise.withResolvers<void>();
+        mocks.executeUserAppAction.mockReturnValueOnce(commit.promise);
+
+        setGlutenParamWithAudio('d1', 'vcaType', 0);
+        setGlutenParamWithAudio('d1', 'vcaCharacter', 0.012, true);
+        await flushFrame();
+
+        commit.resolve();
+        await commit.promise;
+
+        await vi.waitFor(() => {
+            expect(getGlutenState('d1').patch.vcaType).toBe(2);
+            expect(getGlutenState('d1').patch.vcaCharacter).toBe(0.012);
+            expect(mocks.engineValues.get('vcaCharacter')).toBe(0.012);
         });
     });
 });

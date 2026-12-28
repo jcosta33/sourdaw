@@ -49,10 +49,35 @@ function normalizedEncodedValue(key: keyof GlutenPatch, value: number): number {
     if (typeof fallback === 'boolean' || key === 'detection') {
         return value > 0.5 ? 1 : 0;
     }
-    if (indexMapFor(key) !== undefined) {
-        return Math.min(255, Math.max(0, Math.trunc(value)));
+    const indexMap = indexMapFor(key);
+    if (indexMap !== undefined) {
+        const index = Math.min(255, Math.max(0, Math.trunc(value)));
+        if (nameAtEncodedIndex(indexMap, index) !== undefined) {
+            return index;
+        }
+        return encodeGlutenValue(key, fallback) ?? 0;
     }
     return value;
+}
+
+function savedOrDerivedEncodedValue(
+    deviceType: string,
+    key: keyof GlutenPatch,
+    savedValues: Readonly<Record<string, number>>
+): number | undefined {
+    const fallback = encodeGlutenValue(key, DEFAULT_PATCH[key]) ?? undefined;
+    const stored: unknown = savedValues[key];
+    if (typeof stored === 'number' && Number.isFinite(stored)) {
+        return stored;
+    }
+    if (Object.hasOwn(savedValues, key)) {
+        return fallback;
+    }
+    const derived = derivedDeviceParameterValue(deviceType, key, savedValues);
+    if (derived !== undefined && Number.isFinite(derived)) {
+        return derived;
+    }
+    return fallback;
 }
 
 /** What the project rests on for a parameter: its saved value, what a saved parameter derives, or its default. */
@@ -64,10 +89,7 @@ export function restingGlutenValue(deviceId: string, key: keyof GlutenPatch): Re
         return undefined;
     }
 
-    const saved = device.parameterValues[key];
-    const derived =
-        saved === undefined ? derivedDeviceParameterValue(device.type, key, device.parameterValues) : undefined;
-    const raw = saved ?? derived ?? encodeGlutenValue(key, DEFAULT_PATCH[key]) ?? undefined;
+    const raw = savedOrDerivedEncodedValue(device.type, key, device.parameterValues);
     if (raw === undefined) {
         return undefined;
     }
