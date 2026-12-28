@@ -131,28 +131,25 @@ describe('transportStore', () => {
         expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
 
-        const notifications: Pick<TransportState, 'tempo' | 'playheadPosition'>[] = [];
-        const unsubscribe = transportStore.subscribe(() => {
-            notifications.push({
-                tempo: transportStore.value.tempo,
-                playheadPosition: transportStore.value.playheadPosition,
-            });
+        function snapshot(value: TransportState | null): Pick<TransportState, 'tempo' | 'playheadPosition'> | null {
+            if (value === null) {
+                return null;
+            }
+            return { tempo: value.tempo, playheadPosition: value.playheadPosition };
+        }
+        const notifications: ReturnType<typeof snapshot>[] = [];
+        const unsubscribe = transportStore.subscribe((value) => {
+            notifications.push(snapshot(value));
         });
         transaction.abort();
         unsubscribe();
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
         expect(mutation_count).toBe(mutationsBeforePark);
         expect(notifications).toContainEqual(expect.objectContaining({ tempo: 123, playheadPosition: 0 }));
-        const immediately = {
-            tempo: transportStore.value.tempo,
-            playheadPosition: transportStore.value.playheadPosition,
-        };
+        const immediately = snapshot(transportStore.value);
         const rawImmediately = structuredClone(fake_doc.transport);
         await flush_pending_frame();
-        const afterFrame = {
-            tempo: transportStore.value.tempo,
-            playheadPosition: transportStore.value.playheadPosition,
-        };
+        const afterFrame = snapshot(transportStore.value);
         const rawAfterFrame = structuredClone(fake_doc.transport);
 
         expect({ immediately, rawImmediately, afterFrame, rawAfterFrame }).toMatchObject({
