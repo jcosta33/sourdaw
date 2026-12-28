@@ -37,6 +37,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Arrangement/stores')>();
     return {
         readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
+        readSoloPadWithholding: actual.readSoloPadWithholding,
         findActiveVcaTrack: vi.fn(),
         getHeldClips: actual.getHeldClips,
         sanitizeTrackSnapshot: (value: unknown) => value,

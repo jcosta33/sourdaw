@@ -57,6 +57,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(['t1']),
             soloGatedTrackIds: new Set(),
             withheldPadTrackIds: new Set(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         };
         const secondResult: ApplySoloLogicOutput = {
@@ -64,6 +65,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
             withheldPadTrackIds: new Set(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         };
         mocks.getTrackStoreState.mockReturnValue(state);
@@ -99,6 +101,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(unityHeldTrackIds),
             soloGatedTrackIds: new Set<string>(),
             withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         });
         mocks.calculateSoloLogic
@@ -143,6 +146,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
             withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         });
 
@@ -165,6 +169,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
             withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         });
 
@@ -184,6 +189,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['lead']),
             withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         });
 
@@ -201,6 +207,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
             withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
             sendAudition: emptySendAudition,
         });
 

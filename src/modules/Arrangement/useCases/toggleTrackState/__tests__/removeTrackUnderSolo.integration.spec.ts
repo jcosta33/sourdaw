@@ -48,6 +48,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
         engine.gated.delete(trackId);
     },
     setTrackGain: vi.fn(),
+    setTrackVcaMultiplier: vi.fn(),
     setTrackMute: (trackId: string, muted: boolean) => engine.muted.set(trackId, muted),
     setTrackOutput: vi.fn(),
     setTrackPan: vi.fn(),
@@ -109,6 +110,15 @@ function heardStrips() {
 const OPEN = { muted: false, gated: false };
 const SILENCED = { muted: true, gated: true };
 
+function track(overrides: Partial<Track> & { id: string }): Track {
+    const alternativeId = `alt-${overrides.id}`;
+    return TrackDummy.create({
+        ...overrides,
+        activeAlternativeId: alternativeId,
+        alternatives: [{ id: alternativeId, name: 'Alternative 1', clips: [] }],
+    });
+}
+
 async function removeThroughAction(trackId: string): Promise<void> {
     await executeAppAction({ type: 'removeTrack', payload: { trackId } }, { source: 'manual' });
 }
@@ -133,10 +143,10 @@ describe('removing a track while a solo is engaged', () => {
         engine.gated.clear();
         trackStore.set({
             tracks: [
-                TrackDummy.create({ id: 'a', kind: 'audio', soloed: true, outputId: 'bus-b' }),
-                TrackDummy.create({ id: 'bus-b', kind: 'bus', outputId: 'bus-c' }),
-                TrackDummy.create({ id: 'bus-c', kind: 'bus' }),
-                TrackDummy.create({ id: 'other', kind: 'audio' }),
+                track({ id: 'a', kind: 'audio', soloed: true, outputId: 'bus-b' }),
+                track({ id: 'bus-b', kind: 'bus', outputId: 'bus-c' }),
+                track({ id: 'bus-c', kind: 'bus' }),
+                track({ id: 'other', kind: 'audio' }),
             ],
             selectedTrackId: 'a',
             ghostClips: [],

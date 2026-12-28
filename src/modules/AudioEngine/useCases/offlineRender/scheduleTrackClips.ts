@@ -175,6 +175,11 @@ export type ScheduleTrackClipsInput = {
      * render a track whatever is soloed.
      */
     withheldPadTrackIds?: ReadonlySet<string>;
+    /**
+     * The mix plan's pad-host folders solo withholds: every pad of such a kit is
+     * out of the mix except those bound to a child not in `withheldPadTrackIds`.
+     */
+    withheldPadHostTrackIds?: ReadonlySet<string>;
     regionStartBeat?: number;
     /**
      * False bakes the take without the track's automation moves — a bounce
@@ -287,6 +292,7 @@ export async function scheduleTrackClips({
     deviceEntriesByTrack,
     honorMuted = true,
     withheldPadTrackIds,
+    withheldPadHostTrackIds,
     regionStartBeat = 0,
     includeAutomation = true,
     vcaMultiplier = 1,
@@ -491,6 +497,16 @@ export async function scheduleTrackClips({
     const instrumentControls = instrumentEntry?.instrumentControls ?? null;
     const isToaster = instrumentEntry !== undefined && hostsPadOutputs(instrumentEntry.deviceType);
     const toasterDeviceId = isToaster ? instrumentEntry.deviceId : null;
+    const withheldPadIndexes = new Set<number>();
+    if (isToaster && withheldPadHostTrackIds?.has(track.id)) {
+        const children = allTracks?.filter((candidate) => candidate.parentId === track.id) ?? [];
+        for (let index = 0; index < 16; index++) {
+            const child = children[index];
+            if (!child || withheldPadTrackIds?.has(child.id)) {
+                withheldPadIndexes.add(index);
+            }
+        }
+    }
 
     // If this is a Toaster track, gather all clips from its child tracks.
     if (isToaster && allTracks) {
@@ -744,6 +760,9 @@ export async function scheduleTrackClips({
                         continue;
                     }
                     toasterPadIndex = resolvedPad;
+                }
+                if (isToaster && withheldPadIndexes.has(toasterPadIndex)) {
+                    continue;
                 }
                 const instrumentPitch = isToaster ? TOASTER_NEUTRAL_MIDI_NOTE : note.pitch;
                 // Live playback resolves an absent channel to the base channel

@@ -619,4 +619,15 @@ describe('sequencer pads under solo', () => {
         expect(scheduledPads(DEVICE)).toEqual([1]);
         expect(scheduledPads(OTHER)).toEqual([]);
     });
+
+    it('withholds a pad that has no track while a tracked pad of the same kit is soloed', () => {
+        publish({ soloed: ['kit-pad-1'] });
+        const kit = kitWithStep(activeStep());
+        kit.patterns[0]!.tracks = [1, 3].map((padIndex) => ({ padIndex, steps: [activeStep()] }));
+        toasterStore.set({ ...toasterStore.value, [DEVICE]: { ...defaultToasterState, kit } });
+
+        startSequencer(DEVICE, 120);
+
+        expect(scheduledPads(DEVICE)).toEqual([1]);
+    });
 });

@@ -125,6 +125,7 @@ export async function scheduleOfflineMix(args: ScheduleInput): Promise<AudioBuff
             vcaMultiplier: 1,
             warmupDelaySeconds,
             withheldPadTrackIds: plan.withheldPadTrackIds,
+            withheldPadHostTrackIds: plan.withheldPadHostTrackIds,
             abortSignal,
         });
 

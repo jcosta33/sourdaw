@@ -70,6 +70,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getHeldClips: vi.fn(() => []),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     readSoloWithheldPadTrackIds: () => new Set<string>(),
+    readSoloPadWithholding: () => ({
+        withheldPadTrackIds: new Set<string>(),
+        withheldPadHostTrackIds: new Set<string>(),
+    }),
     activeRecordingRef: { current: [] },
     timelineEditingStore: { value: null },
     trackStore: { value: { tracks: [] } },

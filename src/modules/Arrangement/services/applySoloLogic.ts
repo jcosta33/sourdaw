@@ -11,6 +11,8 @@ export type ApplySoloLogicInput = {
     /** The strips an earlier plan held at unity, each still owed its fader gain. */
     unityHeldTrackIds: ReadonlySet<string>;
     liveStripTrackIds: ReadonlySet<string>;
+    /** Live-strip folders that host the pad outputs of a kit. */
+    padHostTrackIds?: ReadonlySet<string>;
 };
 
 export type SendAuditionFeederPlan = Readonly<{
@@ -44,6 +46,12 @@ export type ApplySoloLogicOutput = {
      * play, because the kit's effects for it leave through that folder.
      */
     withheldPadTrackIds: ReadonlySet<string>;
+    /**
+     * The kit folders solo withholds: a pad host no solo listens to in its own
+     * right. Every pad of such a kit is withheld except those bound to a pad
+     * track that is not itself withheld, so an untracked pad cannot leak.
+     */
+    withheldPadHostTrackIds: ReadonlySet<string>;
     /**
      * Live browser monitoring overlay (#8783): keeps upstream send feeders
      * ungated while silencing their direct outputs and sends leaving the
@@ -460,6 +468,27 @@ function collectWithheldPadTrackIds(
     return withheldPadTrackIds;
 }
 
+function collectWithheldPadHostTrackIds(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track>,
+    padHostTrackIds: ReadonlySet<string> | undefined
+): Set<string> {
+    const withheldPadHostTrackIds = new Set<string>();
+    if (!padHostTrackIds) {
+        return withheldPadHostTrackIds;
+    }
+    for (const track of tracks) {
+        if (!padHostTrackIds.has(track.id) || !liveStripTrackIds.has(track.id)) {
+            continue;
+        }
+        if (!isListenedTo(track, tracks, liveStripTrackIds, activeVcaById)) {
+            withheldPadHostTrackIds.add(track.id);
+        }
+    }
+    return withheldPadHostTrackIds;
+}
+
 // Authoritative solo/mute planner for the live engine. The offline exporter does
 // not re-derive this math: `stores/effectiveAudibility` projects this same plan
 // into a per-track audibility read model that the export path consumes, so live
@@ -469,6 +498,7 @@ export function applySoloLogic({
     soloMode,
     unityHeldTrackIds,
     liveStripTrackIds,
+    padHostTrackIds,
 }: ApplySoloLogicInput): ApplySoloLogicOutput {
     const activeVcaById = buildActiveVcaById(tracks);
     const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
@@ -522,6 +552,9 @@ export function applySoloLogic({
         soloGatedTrackIds: ctx.soloGatedTrackIds,
         withheldPadTrackIds: anySoloed
             ? collectWithheldPadTrackIds(tracks, liveStripTrackIds, activeVcaById, ctx.soloGatedTrackIds)
+            : new Set<string>(),
+        withheldPadHostTrackIds: anySoloed
+            ? collectWithheldPadHostTrackIds(tracks, liveStripTrackIds, activeVcaById, padHostTrackIds)
             : new Set<string>(),
         sendAudition: ctx.sendAudition,
     };

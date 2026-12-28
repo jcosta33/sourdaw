@@ -166,4 +166,14 @@ describe('pads played by hand under solo', () => {
         vi.advanceTimersToNextTimer();
         expect(noteOn).toHaveBeenCalledExactlyOnceWith(0, 100);
     });
+
+    it('withholds a pad that has no track while a tracked pad of the same kit is soloed', () => {
+        publish({ soloed: ['pad-1'] });
+
+        triggerToasterPad('toaster-dev', 0, 100);
+        triggerToasterPad('toaster-dev', 1, 100);
+        triggerToasterPad('toaster-dev', 2, 100);
+
+        expect(noteOn.mock.calls.map(([pad]) => pad)).toEqual([1]);
+    });
 });

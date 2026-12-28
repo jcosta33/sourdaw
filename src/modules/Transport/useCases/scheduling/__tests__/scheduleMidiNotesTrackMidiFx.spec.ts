@@ -41,6 +41,10 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         findActiveVcaTrack: vi.fn(),
         sanitizeTrackSnapshot: actual.sanitizeTrackSnapshot,
         readSoloWithheldPadTrackIds: () => new Set<string>(),
+        readSoloPadWithholding: () => ({
+            withheldPadTrackIds: new Set<string>(),
+            withheldPadHostTrackIds: new Set<string>(),
+        }),
         addWarpMarker: actual.addWarpMarker,
         markerStore: actual.markerStore,
         readMusicalRange: actual.readMusicalRange,

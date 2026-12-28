@@ -154,6 +154,7 @@ export function resolveOfflineMixPlan(
         scheduledTracks,
         soloGatedByTrackId,
         withheldPadTrackIds,
+        withheldPadHostTrackIds,
         busTrackIds,
         trackTrackIds,
     } = resolveOfflineMixAudibility(input);
@@ -218,6 +219,7 @@ export function resolveOfflineMixPlan(
         contributingTrackIds,
         soloGatedByTrackId,
         withheldPadTrackIds,
+        withheldPadHostTrackIds,
         vcaMultiplierByTrackId,
         renderContext: {
             ...renderContext,

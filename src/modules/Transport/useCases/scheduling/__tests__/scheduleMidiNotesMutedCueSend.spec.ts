@@ -56,6 +56,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => {
         takeLaneStore: actual.takeLaneStore,
         vcaGroupStore: actual.vcaGroupStore,
         readSoloWithheldPadTrackIds: actual.readSoloWithheldPadTrackIds,
+        readSoloPadWithholding: actual.readSoloPadWithholding,
         trackStore: actual.trackStore,
     };
 });
@@ -368,18 +369,27 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         (tempoMapStore as { value: unknown }).value = { changes: [] };
         (timeSignatureMapStore as { value: unknown }).value = { changes: [] };
         (midiStore as { value: unknown }).value = {
-            notesByClipId: Object.fromEntries(
-                [...padIds, 'synth'].map((id) => [
-                    `clip-${id}`,
-                    [1, 5].map((beat) => ({
-                        id: `${id}-${beat}`,
-                        pitch: 60,
-                        startBeat: beat,
-                        duration: 0.5,
-                        velocity: 100,
-                    })),
-                ])
-            ),
+            notesByClipId: {
+                ...Object.fromEntries(
+                    [...padIds, 'synth'].map((id) => [
+                        `clip-${id}`,
+                        [1, 5].map((beat) => ({
+                            id: `${id}-${beat}`,
+                            pitch: 60,
+                            startBeat: beat,
+                            duration: 0.5,
+                            velocity: 100,
+                        })),
+                    ])
+                ),
+                'clip-host': [60, 61, 63].map((pitch, index) => ({
+                    id: `host-${pitch}`,
+                    pitch,
+                    startBeat: 1 + index,
+                    duration: 0.5,
+                    velocity: 100,
+                })),
+            },
         };
         vi.mocked(resolveClipsWithComping).mockImplementation((_trackId, clips) =>
             clips.map((clip) => ({
@@ -492,6 +502,32 @@ describe('scheduleMidiNotes — Toaster pads under solo', () => {
         await scheduleWindow(0, new Set());
 
         expect(vi.mocked(scheduleFrozenTrack).mock.calls.map((call) => call[0].id)).toEqual(['pad-b']);
+    });
+
+    it('withholds direct host notes that resolve to withheld tracked and untracked pads while a pad is soloed', async () => {
+        const tracks = session(['pad-a']).map((track) =>
+            track.id === 'toaster'
+                ? { ...track, clips: [midiClip({ id: 'clip-host', endBeat: 8 })] }
+                : { ...track, clips: [] }
+        );
+        publish(tracks);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0]);
+    });
+
+    it('posts direct host notes when nothing is soloed', async () => {
+        const tracks = session([]).map((track) =>
+            track.id === 'toaster'
+                ? { ...track, clips: [midiClip({ id: 'clip-host', endBeat: 8 })] }
+                : { ...track, clips: [] }
+        );
+        publish(tracks);
+
+        await scheduleWindow(0, new Set());
+
+        expect(postedPads()).toEqual([0, 1, 3]);
     });
 
     it('still plays the notes of an ordinary solo-gated MIDI track', async () => {

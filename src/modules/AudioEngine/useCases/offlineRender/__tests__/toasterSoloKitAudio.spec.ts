@@ -157,7 +157,12 @@ function clipFor(trackId: string): Track['clips'][number] {
  * `outputs` sends a pad elsewhere. `sink` is a muted bus: a pad sent there is
  * not heard dry, while its notes still reach the kit.
  */
-function session(soloed: readonly string[], outputs: Record<string, string>, soloSafe: readonly string[]): Track[] {
+function session(
+    soloed: readonly string[],
+    outputs: Record<string, string>,
+    soloSafe: readonly string[],
+    hostClip = false
+): Track[] {
     const track = (id: string, kind: Track['kind'], over: Partial<Track>): Track => ({
         ...createTrack({ id, name: id, kind, withoutDefaultDevice: true }),
         gain: 1,
@@ -169,6 +174,7 @@ function session(soloed: readonly string[], outputs: Record<string, string>, sol
         track('toaster', 'folder', {
             outputId: 'drums',
             devices: [{ id: 'kit', name: 'Toaster', type: 'toaster', bypassed: false, parameterValues: {} }],
+            clips: hostClip ? [clipFor('toaster')] : [],
         }),
         ...PAD_IDS.map((id) =>
             track(id, 'midi', { parentId: 'toaster', outputId: outputs[id] ?? 'toaster', clips: [clipFor(id)] })
@@ -187,12 +193,14 @@ async function renderKit({
     sends = 0.8,
     outputs = {},
     soloSafe = [],
+    hostPitches = [],
 }: {
     soloed?: readonly string[];
     playing?: readonly string[];
     sends?: number;
     outputs?: Record<string, string>;
     soloSafe?: readonly string[];
+    hostPitches?: readonly number[];
 }): Promise<KitRender> {
     postedPads = [];
     const notesByClipId = Object.fromEntries(
@@ -201,8 +209,17 @@ async function renderKit({
             return [`clip-${id}`, [note].filter(() => playing.includes(id))];
         })
     );
+    if (hostPitches.length > 0) {
+        notesByClipId['clip-toaster'] = hostPitches.map((pitch, index) => ({
+            id: `host-note-${pitch}`,
+            pitch,
+            startBeat: index * 0.25,
+            duration: 0.1,
+            velocity: 110,
+        }));
+    }
     mocks.resolveRenderContext.mockReturnValue({
-        tracks: { tracks: session(soloed, outputs, soloSafe) },
+        tracks: { tracks: session(soloed, outputs, soloSafe, hostPitches.length > 0) },
         midi: { probabilitySeed: 1, notesByClipId, ccByClipId: {}, pitchBendByClipId: {} },
         transport: null,
         defaultTempo: 120,
@@ -335,5 +352,28 @@ describe('exported Toaster kit under solo', () => {
 
         expect(unsoloed.pads).toEqual([0, 1, 2]);
         expect(nullTest({ a: unsoloed.buffer, b: alone.buffer }).residualPeakDbfs).toBeGreaterThan(-40);
+    });
+
+    it('withholds direct host notes that resolve to withheld tracked or untracked pads while a pad is soloed', async () => {
+        const soloed = await renderKit({ soloed: ['pad-a'], playing: [], hostPitches: [60, 61, 63] });
+
+        expect(soloed.pads).toEqual([0]);
+    });
+
+    it('plays a direct host note on an untracked pad when nothing is soloed', async () => {
+        const all = await renderKit({ playing: [], hostPitches: [60, 61, 63] });
+
+        expect(all.pads).toEqual([0, 1, 3]);
+    });
+
+    it('plays every direct host pad while a Solo Safe kit folder is heard under another solo', async () => {
+        const soloed = await renderKit({
+            soloed: ['sink'],
+            soloSafe: ['toaster'],
+            playing: [],
+            hostPitches: [60, 61, 63],
+        });
+
+        expect(soloed.pads).toEqual([0, 1, 3]);
     });
 });

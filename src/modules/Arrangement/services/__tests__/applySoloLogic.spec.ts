@@ -234,6 +234,7 @@ describe('applySoloLogic', () => {
                 soloMode,
                 unityHeldTrackIds: new Set(),
                 liveStripTrackIds: liveIds,
+                padHostTrackIds: new Set(['kit']),
             });
 
         it.each(['master', 'pad-bus'])(
@@ -278,7 +279,21 @@ describe('applySoloLogic', () => {
 
             expect(result.soloGatedTrackIds.has('pad-b')).toBe(true);
             expect(result.withheldPadTrackIds).toEqual(new Set());
+            expect(result.withheldPadHostTrackIds).toEqual(new Set());
         });
+
+        it.each(['sip', 'pfl'] as const)(
+            'withholds the kit folder unless a solo listens to it in %s mode',
+            (soloMode) => {
+                expect(plan({ soloed: 'pad-a' }, soloMode).withheldPadHostTrackIds).toEqual(new Set(['kit']));
+                expect(plan({ soloed: 'unrelated' }, soloMode).withheldPadHostTrackIds).toEqual(new Set(['kit']));
+                expect(plan({ soloed: 'kit' }, soloMode).withheldPadHostTrackIds).toEqual(new Set());
+                expect(plan({ soloed: 'drums' }, soloMode).withheldPadHostTrackIds).toEqual(new Set());
+                expect(plan({ soloed: 'unrelated', kitSoloSafe: true }, soloMode).withheldPadHostTrackIds).toEqual(
+                    new Set()
+                );
+            }
+        );
     });
 
     describe('PFL unity holds', () => {

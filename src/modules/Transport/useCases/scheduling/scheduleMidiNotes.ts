@@ -20,6 +20,7 @@ import {
     registerScheduledSource,
     resolveDrumKitBy,
     resolveDrumKitOutputGain,
+    readSoloWithheldPadIndexes,
     resolveLiveNoteControls,
     scheduleFaustNote,
     startNoteExpression,
@@ -954,6 +955,9 @@ export async function scheduleMidiNotes(
             // per note (drumKitDef | drumKit | toasterChild | workletSynth |
             // faust | default synth).
             const toasterTarget = resolveToasterTarget(track, tracks, strip);
+            const withheldPadIndexes = toasterTarget
+                ? readSoloWithheldPadIndexes(toasterTarget.device.id)
+                : new Set<number>();
             const toasterRoute = toasterTarget
                 ? {
                       controls: toasterTarget.controls,
@@ -1292,7 +1296,7 @@ export async function scheduleMidiNotes(
                         }
                         if (toasterRoute) {
                             const pad = toasterRoute.pad >= 0 ? toasterRoute.pad : resolveToasterPadIndex(pitch);
-                            if (pad !== null) {
+                            if (pad !== null && !withheldPadIndexes.has(pad)) {
                                 const safeVelocity = projectedNote.velocity;
                                 toasterRoute.controls.noteOn(pad, safeVelocity, TOASTER_NEUTRAL_MIDI_NOTE, sampleFrame);
                             }
