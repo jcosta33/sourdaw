@@ -180,7 +180,6 @@
     "src/modules/AudioEngine/repositories/audioRecorder/recording.ts": 600,
     "src/modules/AudioEngine/repositories/createWebAudioEngine.ts": 600,
     "src/modules/AudioEngine/repositories/nativeGraph/createNativeOfflineGraphBackend.ts": 600,
-    "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts": 919,
     "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts": 692,
     "src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts": 600,
     "src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts": 600,
