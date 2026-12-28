@@ -423,24 +423,25 @@ function announceApplied(
 }
 
 function stageSampleBanks(
-    deps: NativeLiveGraphBackendDeps,
+    transport: NativeGraphTransport,
+    acquireNativeSampleBank: AcquireNativeSampleBank | undefined,
     batch: AudioGraphCommandBatch,
     backendId: string
 ): ReturnType<typeof registerNativeSampleBanks> | undefined {
-    if (!deps.acquireNativeSampleBank) {
+    if (!acquireNativeSampleBank) {
         return undefined;
     }
     return registerNativeSampleBanks({
-        transport: deps.transport,
+        transport,
         commands: batch.commands,
-        acquire: deps.acquireNativeSampleBank,
+        acquire: acquireNativeSampleBank,
         replaceTopology: batch.replaceTopology,
         backendId,
     });
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
-    const { transport } = deps;
+    const { transport, acquireNativeSampleBank } = deps;
     let disposed = false;
     const material = nativeTimelineMaterialLeases.createConsumer(transport, deps.materialOwner, 'live');
     /**
@@ -482,7 +483,7 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
                 let retained = false;
                 try {
-                    const bankStage = stageSampleBanks(deps, batch, claimBackendId);
+                    const bankStage = stageSampleBanks(transport, acquireNativeSampleBank, batch, claimBackendId);
                     if (bankStage) {
                         await bankStage;
                     }
