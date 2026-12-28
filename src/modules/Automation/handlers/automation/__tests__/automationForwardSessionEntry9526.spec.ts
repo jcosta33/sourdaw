@@ -45,7 +45,7 @@ function makeModulator(kind: Modulator['kind'] = 'lfo'): Modulator {
         name: 'Wobble',
         trackId: 'track-t',
         enabled: true,
-        mappings: [{ ...MAPPING }],
+        mappings: [structuredClone(MAPPING)],
     };
     if (kind === 'step') {
         return { ...base, kind, config: { kind: 'step', steps: [0, 1, 0.5], rate: 2, smooth: 0.2 } };
@@ -186,7 +186,7 @@ describe('addMapping validateSessionEntry (#9526)', () => {
     const validate = (entry: HandlerSessionActionEntry): boolean | undefined =>
         handleAddMapping.validateSessionEntry?.(entry);
     const forward = addMappingAction();
-    const snapshot = { ...forward.payload.mapping };
+    const snapshot = structuredClone(forward.payload.mapping);
     const target = {
         targetTrackId: snapshot.targetTrackId,
         targetDeviceId: snapshot.targetDeviceId,

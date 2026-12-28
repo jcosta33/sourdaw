@@ -1,4 +1,26 @@
-import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
+
+type AddPayload = Extract<AppAction, { type: 'addCvOutput' }>['payload'];
+type RemovePayload = Extract<AppAction, { type: 'removeCvOutput' }>['payload'];
+type ExpectedOutput = NonNullable<RemovePayload['expectedOutput']>;
+
+function matchesCvRedo(forward: AddPayload, inverse: RemovePayload, redo: AddPayload): boolean {
+    return (
+        redo.outputId === inverse.outputId &&
+        redo.name === forward.name &&
+        redo.channel === forward.channel &&
+        redo.type === forward.type &&
+        redo.expectedChannelFree === true
+    );
+}
+
+function matchesCvExpectedOutput(forward: AddPayload, expectedOutput: ExpectedOutput): boolean {
+    return (
+        expectedOutput.name === forward.name &&
+        expectedOutput.outputChannel === forward.channel &&
+        expectedOutput.type === forward.type
+    );
+}
 
 /**
  * A persisted add is replayable only when its undo removes the exact written output under the
@@ -15,21 +37,12 @@ export function isAddCvOutputSessionEntry(entry: HandlerSessionActionEntry): boo
     ) {
         return false;
     }
-    const forward = action.payload;
-    const inverse = inverseAction.payload;
-    const redo = redoAction.payload;
-    const expectedOutput = inverse.expectedOutput;
-    if (!expectedOutput || inverse.outputId.length === 0) {
+    const expectedOutput = inverseAction.payload.expectedOutput;
+    if (!expectedOutput || inverseAction.payload.outputId.length === 0) {
         return false;
     }
     return (
-        redo.outputId === inverse.outputId &&
-        redo.name === forward.name &&
-        redo.channel === forward.channel &&
-        redo.type === forward.type &&
-        redo.expectedChannelFree === true &&
-        expectedOutput.name === forward.name &&
-        expectedOutput.outputChannel === forward.channel &&
-        expectedOutput.type === forward.type
+        matchesCvRedo(action.payload, inverseAction.payload, redoAction.payload) &&
+        matchesCvExpectedOutput(action.payload, expectedOutput)
     );
 }

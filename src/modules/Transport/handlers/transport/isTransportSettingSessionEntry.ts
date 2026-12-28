@@ -66,6 +66,19 @@ function readToggleLeg(action: AppAction | null | undefined, type: BooleanToggle
     return { enabled: action.payload.enabled, expectedEnabled: action.payload.expectedEnabled };
 }
 
+function matchesToggleGuards(forward: TogglePayload, inverse: TogglePayload, redo: TogglePayload): boolean {
+    const { expectedEnabled: inverseExpected } = inverse;
+    const { expectedEnabled: redoExpected } = redo;
+    if (inverseExpected === undefined || redoExpected === undefined) {
+        return false;
+    }
+    const previous = inverse.enabled;
+    if (inverseExpected !== forward.enabled || redo.enabled !== forward.enabled || redoExpected !== previous) {
+        return false;
+    }
+    return forward.expectedEnabled === undefined || forward.expectedEnabled === previous;
+}
+
 function isBooleanToggleSessionEntry(entry: HandlerSessionActionEntry, type: BooleanToggleType): boolean {
     const forward = readToggleLeg(entry.action, type);
     if (forward === null) {
@@ -79,16 +92,7 @@ function isBooleanToggleSessionEntry(entry: HandlerSessionActionEntry, type: Boo
     if (inverse === null || redo === null) {
         return false;
     }
-    const { expectedEnabled: inverseExpected } = inverse;
-    const { expectedEnabled: redoExpected } = redo;
-    if (inverseExpected === undefined || redoExpected === undefined) {
-        return false;
-    }
-    const previous = inverse.enabled;
-    if (inverseExpected !== forward.enabled || redo.enabled !== forward.enabled || redoExpected !== previous) {
-        return false;
-    }
-    return forward.expectedEnabled === undefined || forward.expectedEnabled === previous;
+    return matchesToggleGuards(forward, inverse, redo);
 }
 
 export function isSetMetronomeEnabledSessionEntry(entry: HandlerSessionActionEntry): boolean {

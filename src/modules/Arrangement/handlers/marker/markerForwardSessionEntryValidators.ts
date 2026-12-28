@@ -295,6 +295,14 @@ function isTripleLeg(record: object, keys: readonly string[], triple: StringTrip
     );
 }
 
+function isUnwrittenAddMarkerForward(forward: AddMarkerPayload, redoAction: AppAction | undefined): boolean {
+    return (
+        redoAction === undefined &&
+        forward.expectedAbsent === true &&
+        (forward.markerId === undefined || forward.markerId === '')
+    );
+}
+
 export function isAddMarkerSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (entry.action.type !== 'addMarker' || !isValidAddMarkerPayload(entry.action.payload)) {
         return false;
@@ -302,11 +310,7 @@ export function isAddMarkerSessionEntry(entry: HandlerSessionActionEntry): boole
     const forward = entry.action.payload;
     const inverseAction = entry.inverseAction;
     if (inverseAction === null) {
-        return (
-            entry.redoAction === undefined &&
-            forward.expectedAbsent === true &&
-            (forward.markerId === undefined || forward.markerId === '')
-        );
+        return isUnwrittenAddMarkerForward(forward, entry.redoAction);
     }
     const redoAction = entry.redoAction;
     if (inverseAction.type !== 'removeMarker' || redoAction?.type !== 'addMarker') {
@@ -338,6 +342,14 @@ export function isRemoveMarkerSessionEntry(entry: HandlerSessionActionEntry): bo
     );
 }
 
+function isUnwrittenAddSectionForward(forward: AddSectionPayload, redoAction: AppAction | undefined): boolean {
+    return (
+        redoAction === undefined &&
+        forward.expectedAbsent === true &&
+        (forward.sectionId === undefined || forward.sectionId === '')
+    );
+}
+
 export function isAddSectionSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (entry.action.type !== 'addSection' || !isValidAddSectionPayload(entry.action.payload)) {
         return false;
@@ -345,11 +357,7 @@ export function isAddSectionSessionEntry(entry: HandlerSessionActionEntry): bool
     const forward = entry.action.payload;
     const inverseAction = entry.inverseAction;
     if (inverseAction === null) {
-        return (
-            entry.redoAction === undefined &&
-            forward.expectedAbsent === true &&
-            (forward.sectionId === undefined || forward.sectionId === '')
-        );
+        return isUnwrittenAddSectionForward(forward, entry.redoAction);
     }
     const redoAction = entry.redoAction;
     if (inverseAction.type !== 'removeSection' || redoAction?.type !== 'addSection') {

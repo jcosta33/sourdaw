@@ -227,7 +227,7 @@ describe('renameGrooveTemplate validateSessionEntry (#9526)', () => {
         expect(validateRename(toEntry(action, described))).toBe(true);
         const withForgedRedo = makeEntry(action, null, {
             type: 'renameGrooveTemplate',
-            payload: { ...action.payload },
+            payload: structuredClone(action.payload),
         });
         expect(validateRename(withForgedRedo)).toBe(false);
     });

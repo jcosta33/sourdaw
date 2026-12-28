@@ -1,7 +1,6 @@
 import { type AppAction, type HandlerSessionActionEntry } from '#/utils/handlerContract';
 
 import { clampTrackPan } from '../../useCases/setTrackGainPan/clampTrackPan';
-
 import { sessionEntryAgreesOnAutomationRecordingPolicy } from '../automationRecordingPolicy';
 
 type PanPayload = Extract<AppAction, { type: 'setTrackPan' }>['payload'];

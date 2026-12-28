@@ -224,6 +224,23 @@ function matchesSetClipGainForwardValues(
     return linearMatches && guardMatches;
 }
 
+function matchesSetClipGainLegPair(
+    forward: SetClipGainPayload,
+    inverse: SetClipGainPayload,
+    redo: SetClipGainPayload
+): boolean {
+    if (!isSetClipGainLeg(inverse) || !isSetClipGainLeg(redo)) {
+        return false;
+    }
+    return (
+        inverse.clipId === forward.clipId &&
+        redo.clipId === forward.clipId &&
+        Object.is(inverse.expectedGain, redo.gain) &&
+        Object.is(redo.expectedGain, inverse.gain) &&
+        matchesSetClipGainForwardValues(forward, inverse, redo)
+    );
+}
+
 export function isSetClipGainSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (entry.action.type !== 'setClipGain' || !isSetClipGainForward(entry.action.payload)) {
         return false;
@@ -235,18 +252,7 @@ export function isSetClipGainSessionEntry(entry: HandlerSessionActionEntry): boo
     if (entry.inverseAction.type !== 'setClipGain' || entry.redoAction?.type !== 'setClipGain') {
         return false;
     }
-    const inverse = entry.inverseAction.payload;
-    const redo = entry.redoAction.payload;
-    if (!isSetClipGainLeg(inverse) || !isSetClipGainLeg(redo)) {
-        return false;
-    }
-    return (
-        inverse.clipId === forward.clipId &&
-        redo.clipId === forward.clipId &&
-        Object.is(inverse.expectedGain, redo.gain) &&
-        Object.is(redo.expectedGain, inverse.gain) &&
-        matchesSetClipGainForwardValues(forward, inverse, redo)
-    );
+    return matchesSetClipGainLegPair(forward, entry.inverseAction.payload, entry.redoAction.payload);
 }
 
 function isTrimClipEndForward(payload: TrimClipEndPayload): boolean {

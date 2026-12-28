@@ -10,7 +10,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { MARKER_COLOR_PRESETS } from '#/modules/Arrangement/models/ColorPalette';
 import { markerStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import { getAudioContext } from '#/modules/AudioEngine/useCases';
@@ -106,8 +105,10 @@ const noActionHistoryMetadataPort = {
     clear: () => undefined,
 };
 
+const PRESET_HEX: readonly string[] = ['#102030', '#405060', '#708090'];
+
 function presetColor(index: number): string {
-    const color = MARKER_COLOR_PRESETS[index];
+    const color = PRESET_HEX[index];
     if (color === undefined) {
         throw new Error(`Expected marker color preset ${index}`);
     }
