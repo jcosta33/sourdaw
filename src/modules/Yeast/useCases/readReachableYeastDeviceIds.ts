@@ -1,4 +1,4 @@
-import { undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
+import { pendingHistoryActionsStore, undoHistoryStore, type UndoHistoryStoreState } from '#/modules/Command/stores';
 import { arrangementStore } from '#/modules/Project/stores';
 
 import { readAllYeastRackEntries, yeastDeviceIdsInProjectOrder } from '../stores/yeastStore';
@@ -90,6 +90,9 @@ function addHistoryDeviceIds(history: UndoHistoryStoreState | null, ids: Set<str
 export function readReachableYeastDeviceIds(): ReadonlySet<string> {
     const ids = new Set<string>();
     for (const deviceId of yeastDeviceIdsInProjectOrder()) {
+        ids.add(deviceId);
+    }
+    for (const deviceId of collectYeastDeviceIds(pendingHistoryActionsStore.value)) {
         ids.add(deviceId);
     }
     const arrangementState = arrangementStore.value;

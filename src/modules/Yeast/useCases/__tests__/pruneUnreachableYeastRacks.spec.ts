@@ -17,6 +17,7 @@ import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores
 import {
     clearUndoHistory,
     executeAppAction,
+    executeAppActionBatch,
     pushUndoEntry,
     redo,
     registerProductionCommandHandlers,
@@ -42,6 +43,8 @@ type RootDocument = { yeast?: unknown };
 
 const TRACK_ID = 'prune-track';
 const DEVICE_ID = 'prune-yeast';
+const OTHER_TRACK_ID = 'prune-other-track';
+const OTHER_DEVICE_ID = 'prune-other-yeast';
 const GROOVE_ID = 'groove-prune';
 const CONSUMER_ID = getScopedGrooveConsumerId({ ownerId: YEAST_GROOVE_OWNER_ID, localId: GROOVE_ID });
 
@@ -55,6 +58,19 @@ function yeastTrack(): ReturnType<typeof createTrack> {
             withoutDefaultDevice: true,
         }),
         devices: [{ id: DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
+    };
+}
+
+function otherYeastTrack(): ReturnType<typeof createTrack> {
+    return {
+        ...createTrack({
+            id: OTHER_TRACK_ID,
+            initialAlternativeId: 'alt-2',
+            name: 'Prune other track',
+            kind: 'midi',
+            withoutDefaultDevice: true,
+        }),
+        devices: [{ id: OTHER_DEVICE_ID, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }],
     };
 }
 
@@ -195,6 +211,49 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
 
         expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
         expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+    });
+
+    it('keeps the rack and groove assignment through undo of a batch with a later Yeast edit', async () => {
+        trackStore.set({
+            tracks: [yeastTrack(), otherYeastTrack()],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+
+        const batch = await executeAppActionBatch(
+            [
+                { type: 'removeTrack', payload: { trackId: TRACK_ID } },
+                {
+                    type: 'addYeastProcessor',
+                    payload: {
+                        processorId: 'batch-filter',
+                        type: 'filter',
+                        name: 'Filter',
+                        deviceId: OTHER_DEVICE_ID,
+                    },
+                },
+            ],
+            { groupId: 'prune-batch-group' }
+        );
+        flushAutomergeStorageWrites();
+
+        expect(batch.status).toBe('committed');
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([OTHER_TRACK_ID]);
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors.map((processor) => processor.id)).toEqual(['batch-filter']);
+        expect(hasGrooveAssignment()).toBe(true);
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([TRACK_ID, OTHER_TRACK_ID]);
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+        expect(readYeastRack(OTHER_DEVICE_ID).processors).toEqual([]);
+        expect(hasGrooveAssignment()).toBe(true);
     });
 
     it('keeps the rack through undo and redo of a Bounce In Place-style callback, then prunes it after the callback is discarded', async () => {

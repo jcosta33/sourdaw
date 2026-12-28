@@ -1,4 +1,5 @@
 import { undoHistoryStore } from '#/modules/Command/stores';
+import { waitForBranchTransitionSettlement } from '#/modules/CrdtDocument/useCases';
 import { pruneUnreachableYeastRacks } from '#/modules/Yeast/useCases';
 
 /**
@@ -11,23 +12,40 @@ import { pruneUnreachableYeastRacks } from '#/modules/Yeast/useCases';
  *
  * The sweep waits one microtask so a store notification raised inside a batch or an action sees
  * the document, track and arrangement projections already settled. It is idempotent: with every
- * stored rack reachable it writes nothing.
+ * stored rack reachable it writes nothing. A branch transition replaces the root before its store
+ * projections and can roll back after clearing undo history, so a sweep waits for the transition
+ * to settle before deciding which racks the current document can no longer reach.
  */
 export function initYeastRackReachability(): () => void {
     let subscribed = true;
     let sweepScheduled = false;
-    const unsubscribe = undoHistoryStore.subscribe(() => {
-        if (sweepScheduled) {
+    const sweep = async (): Promise<void> => {
+        if (!subscribed) {
+            return;
+        }
+        const settlement = waitForBranchTransitionSettlement();
+        if (settlement !== null) {
+            await settlement;
+            if (!subscribed) {
+                return;
+            }
+            scheduleSweep();
+            return;
+        }
+        pruneUnreachableYeastRacks();
+    };
+    const scheduleSweep = (): void => {
+        if (sweepScheduled || !subscribed) {
             return;
         }
         sweepScheduled = true;
         queueMicrotask(() => {
             sweepScheduled = false;
-            if (!subscribed) {
-                return;
-            }
-            pruneUnreachableYeastRacks();
+            void sweep();
         });
+    };
+    const unsubscribe = undoHistoryStore.subscribe(() => {
+        scheduleSweep();
     });
     return () => {
         subscribed = false;
