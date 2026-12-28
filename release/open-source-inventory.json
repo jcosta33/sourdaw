@@ -838,7 +838,7 @@
                 "sha256:6a7b205c37f9cce4ce4592d5a8ba686ea861ab0b031f9d7589332b9f48121757:vercel.json",
                 "sha256:6f39f28c5ad181ce246a368bb4764d5faf5c48c433150482b4429832eb3424ec:src/modules/BrowserAi/models/DdspArtifactManifest.ts",
                 "sha256:b13993105a50d2944e8b5114f3b6392ea0c52511345e387ce9784538b1ae0239:public/legal/THIRD-PARTY-NOTICES.md",
-                "sha256:c05c0f10685919a7045fa160a6df7fbea08c7d71af7b5110ebbabdb09084c8c0:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
+                "sha256:283c1c90294dc27cec0d0d9432d082811f035189ae168260e75760a32da2cf5b:src/modules/BrowserAi/repositories/modelDownloadManager.ts",
                 "sha256:f764dafcb6a2fc5f328d023726c09d17aa5e39ca48bc5740f08aa10d4d01d496:src/modules/BrowserAi/useCases/downloadDdspInstrument.ts",
                 "sha256:93020ca3edba6d1712fa3d68779fc0e1ade24b9c12cd9919e24c780ee43386f7:src/modules/BrowserAi/repositories/stageDdspInstrumentGeneration.ts",
                 "sha256:7a6960f30b3f7778d1821d1420c88355ec1ed27791a5776b6ca38009d7ae4b68:src/modules/BrowserAi/repositories/publishDdspInstrumentGeneration.ts",
