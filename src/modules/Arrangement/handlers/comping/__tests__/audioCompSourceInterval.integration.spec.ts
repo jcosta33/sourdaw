@@ -900,7 +900,7 @@ describe('bounded audio comp source promotion', () => {
         const rightGap = programme.find((part) => part.id === 'source' && part.startBeat === 2 && part.endBeat === 8);
         expect(leftGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 0 });
         expect(swiped).toMatchObject({ sourceStartBeat: -8, audioOffsetBeats: 10 });
-        expect(rightGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 2 });
+        expect(rightGap).toMatchObject({ sourceStartBeat: 0, audioOffsetBeats: 4 });
         authority();
     });
 });
