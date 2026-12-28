@@ -3402,6 +3402,8 @@ print('fixture passed')
         const WASM_FRESHNESS_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
         const WASM_FRESHNESS_RETRY_STEP_NAME = 'Retry stalled checkout';
         const WASM_FRESHNESS_RETRY_CONDITION = `steps.${WASM_FRESHNESS_CHECKOUT_ID}.outcome == 'failure'`;
+        const WASM_FRESHNESS_VERIFY_STEP_NAME = 'Verify WASM artifact freshness';
+        const WASM_FRESHNESS_UPLOAD_STEP_NAME = 'Upload rebuilt WASM on freshness failure';
 
         const assertWasmFreshnessCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
             const job = getJob(targetWorkflows, 'validation.yml', 'wasm-freshness');
@@ -3429,8 +3431,8 @@ print('fixture passed')
                 throw new Error('WASM freshness Checkout must set continue-on-error: true');
             }
             const timeout = checkout['timeout-minutes'];
-            if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
-                throw new Error('WASM freshness Checkout timeout-minutes must be an integer between 1 and 4');
+            if (timeout !== 4) {
+                throw new Error('WASM freshness Checkout must keep timeout-minutes: 4');
             }
             const checkoutWith = toObject(checkout.with, 'WASM freshness Checkout with');
             if (checkoutWith.ref !== '${{ github.event.pull_request.head.sha }}') {
@@ -3502,6 +3504,24 @@ print('fixture passed')
                 throw new Error('validation.yml wasm-freshness may soft-fail only Checkout and Set up Node');
             }
 
+            const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+            if (verifyIndex < 0 || verifyIndex <= retryIndex) {
+                throw new Error(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+                );
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.name === WASM_FRESHNESS_UPLOAD_STEP_NAME) {
+                    continue;
+                }
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml wasm-freshness ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
             const jobTimeout = job['timeout-minutes'];
             if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
                 throw new Error('validation.yml wasm-freshness job must declare an integer timeout-minutes');
@@ -3524,6 +3544,13 @@ print('fixture passed')
                 throw new Error(
                     `validation.yml wasm-freshness declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 3 = 11`
                 );
+            }
+            const nodeSetup = steps.find((step) => step.name === 'Set up Node');
+            if (nodeSetup === undefined) {
+                throw new Error('validation.yml wasm-freshness must define Set up Node');
+            }
+            if (nodeSetup['timeout-minutes'] !== 3) {
+                throw new Error('validation.yml wasm-freshness Set up Node must keep timeout-minutes: 3');
             }
         };
 
@@ -3670,7 +3697,7 @@ print('fixture passed')
             ).toThrow('unconditional');
         });
 
-        it('rejects a missing retry or a retry that is not immediately before Set up pnpm', () => {
+        it('rejects a missing retry or a retry that does not immediately follow Checkout before Set up pnpm', () => {
             const missingRetry = mutateWasmFreshnessSteps((steps) => {
                 const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
                 if (retryIndex < 0) {
@@ -3817,6 +3844,82 @@ print('fixture passed')
                 wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 40;
             });
             expect(() => assertWasmFreshnessCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a Verify WASM artifact freshness step that does not keep the default success() condition', () => {
+            for (const condition of ['always()', 'failure()']) {
+                const conditionedVerify = mutateWasmFreshnessSteps((steps) => {
+                    wasmFreshnessStepNamed(steps, WASM_FRESHNESS_VERIFY_STEP_NAME).if = condition;
+                });
+                expect(() => assertWasmFreshnessCheckoutBounds(conditionedVerify), condition).toThrow(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must keep the default success() condition after the retry`
+                );
+            }
+        });
+
+        it('rejects an inserted conditional step after the retry', () => {
+            for (const condition of ['always()', 'failure()']) {
+                const insertedStep = mutateWasmFreshnessSteps((steps) => {
+                    const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
+                    steps.splice(retryIndex + 1, 0, {
+                        name: 'Inserted conditional step',
+                        if: condition,
+                        run: 'true',
+                    });
+                });
+                expect(() => assertWasmFreshnessCheckoutBounds(insertedStep), condition).toThrow(
+                    'validation.yml wasm-freshness Inserted conditional step must keep the default success() condition after the retry'
+                );
+            }
+        });
+
+        it('rejects a Verify WASM artifact freshness step that does not follow the retry', () => {
+            const movedVerify = mutateWasmFreshnessSteps((steps) => {
+                const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+                const verify = steps.splice(verifyIndex, 1)[0];
+                if (verify === undefined) {
+                    throw new Error('missing Verify step');
+                }
+                steps.splice(0, 0, verify);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(movedVerify)).toThrow(
+                `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+            );
+
+            const missingVerify = mutateWasmFreshnessSteps((steps) => {
+                const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+                if (verifyIndex < 0) {
+                    throw new Error('missing Verify step');
+                }
+                steps.splice(verifyIndex, 1);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(missingVerify)).toThrow(
+                `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+            );
+        });
+
+        it('rejects a shortened first Checkout cap that lowers the declared total', () => {
+            const shortenedCheckout = mutateWasmFreshnessCheckout((step) => {
+                step['timeout-minutes'] = 3;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(shortenedCheckout)).toThrow(
+                'WASM freshness Checkout must keep timeout-minutes: 4'
+            );
+        });
+
+        it('pins the Set up Node timeout and rejects a shortened or reallocated 4 + 4 + 3 = 11 budget', () => {
+            const shortenedNodeTimeout = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(shortenedNodeTimeout)).toThrow('must be 4 + 4 + 3 = 11');
+
+            const reallocatedBudget = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+                wasmFreshnessStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(reallocatedBudget)).toThrow(
+                'Set up Node must keep timeout-minutes: 3'
+            );
         });
 
         it('rejects altered first Checkout provenance inputs', () => {
