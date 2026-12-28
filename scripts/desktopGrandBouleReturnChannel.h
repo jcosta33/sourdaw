@@ -8,33 +8,37 @@ enum ReturnChannelArm { ReturnChannelUnavailable, ReturnChannelNonblockingFailur
 enum ReturnChannelWrite { ReturnChannelDropped, ReturnChannelSent };
 enum { ReturnChannelFD = 3 };
 
-static enum ReturnChannelArm armReturnChannel(void) {
-    int flags = fcntl(ReturnChannelFD, F_GETFL);
+static inline enum ReturnChannelArm armChannel(int fd) {
+    int flags = fcntl(fd, F_GETFL);
     if (flags < 0) {
         return ReturnChannelUnavailable;
     }
-    if (fcntl(ReturnChannelFD, F_SETFL, flags | O_NONBLOCK) < 0) {
+    if (fcntl(fd, F_SETFL, flags | O_NONBLOCK) < 0) {
         return ReturnChannelNonblockingFailure;
     }
-    if (fcntl(ReturnChannelFD, F_SETNOSIGPIPE, 1) < 0) {
+    if (fcntl(fd, F_SETNOSIGPIPE, 1) < 0) {
         return ReturnChannelSignalSafetyFailure;
     }
     return ReturnChannelArmed;
 }
 
-static enum ReturnChannelWrite writeReturnChannel(enum ReturnChannelArm arm, const char *marker, size_t size) {
+static inline enum ReturnChannelArm armReturnChannel(void) {
+    return armChannel(ReturnChannelFD);
+}
+
+static inline enum ReturnChannelWrite writeChannel(int fd, enum ReturnChannelArm arm, const char *marker, size_t size) {
     if (arm != ReturnChannelArmed) {
         return ReturnChannelDropped;
     }
-    return write(ReturnChannelFD, marker, size) == (ssize_t)size ? ReturnChannelSent : ReturnChannelDropped;
+    return write(fd, marker, size) == (ssize_t)size ? ReturnChannelSent : ReturnChannelDropped;
 }
 
-static enum ReturnChannelWrite returnChannelEntered(enum ReturnChannelArm arm) {
-    return writeReturnChannel(arm, "entered\n", sizeof("entered\n") - 1);
+static inline enum ReturnChannelWrite returnChannelEntered(enum ReturnChannelArm arm) {
+    return writeChannel(ReturnChannelFD, arm, "entered\n", sizeof("entered\n") - 1);
 }
 
-static enum ReturnChannelWrite returnChannelReturned(enum ReturnChannelArm arm) {
-    return writeReturnChannel(arm, "returned\n", sizeof("returned\n") - 1);
+static inline enum ReturnChannelWrite returnChannelReturned(enum ReturnChannelArm arm) {
+    return writeChannel(ReturnChannelFD, arm, "returned\n", sizeof("returned\n") - 1);
 }
 
 #endif

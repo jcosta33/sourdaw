@@ -510,11 +510,6 @@
             "count": 2
         }
     },
-    "scripts/__tests__/wasmManifestProvenance.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "scripts/__tests__/workletPolyfills.spec.ts": {
         "vitest/no-conditional-expect": {
             "count": 2
@@ -12657,9 +12652,6 @@
     "src/modules/Metering/presentations/renderers/createWebGpuSpectrumRenderer.ts": {
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 1
         }
     },
     "src/modules/Metering/presentations/views/LUFSMeter.tsx": {
@@ -13501,9 +13493,6 @@
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/multiDatabaseIndexedDb.ts": {
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 2
         }
     },
@@ -15537,11 +15526,6 @@
             "count": 1
         },
         "eslint/max-lines-per-function": {
-            "count": 1
-        }
-    },
-    "src/modules/WorkspaceShell/presentations/hooks/useSelectionLabel.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },

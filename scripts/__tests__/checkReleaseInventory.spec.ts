@@ -903,7 +903,6 @@ function writeDistributedWasmFixture(root: string, binaryExport = 'allowed_insta
                     entry.id,
                     {
                         crate: entry.crateDir,
-                        crateSourceHash: 'sha256:fixture',
                         schemaHash: 'fixture',
                         artifacts: Object.fromEntries(entry.artifacts.map((path) => [path, 'sha256:fixture'])),
                     },
@@ -1653,7 +1652,6 @@ describe('release inventory', () => {
             const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as WasmManifest;
             manifest.packages.hostile = {
                 crate: 'crates/hostile',
-                crateSourceHash: 'sha256:fixture',
                 schemaHash: 'fixture',
                 artifacts: {},
             };
@@ -4631,7 +4629,7 @@ describe('release inventory', () => {
         }
     });
 
-    it('binds the WASM manifest to its toolchain and crate closures', () => {
+    it('binds the WASM manifest to its toolchain and artifact digests', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-wasm-provenance-'));
         mkdirSync(join(root, 'public/wasm'), { recursive: true });
         writeFileSync(join(root, 'public/wasm/manifest.json'), '{}');
@@ -4644,22 +4642,15 @@ describe('release inventory', () => {
                 wasmOpt: '4',
             },
             packages: {
-                beta: { crate: 'crates/beta', crateSourceHash: 'sha256:beta', schemaHash: 'beta', artifacts: {} },
-                alpha: { crate: 'crates/alpha', crateSourceHash: 'sha256:alpha', schemaHash: 'alpha', artifacts: {} },
+                beta: { crate: 'crates/beta', schemaHash: 'beta', artifacts: {} },
+                alpha: { crate: 'crates/alpha', schemaHash: 'alpha', artifacts: {} },
             },
         };
 
         try {
             const contract = wasmReleaseInventoryContract(root, manifest);
             expect(contract.sources).toEqual(['crates/alpha/', 'crates/beta/']);
-            expect(contract.revisions).toEqual([
-                'rust 3',
-                'wasm-pack 1',
-                'wasm-bindgen 2',
-                'wasm-opt 4',
-                'alpha sha256:alpha',
-                'beta sha256:beta',
-            ]);
+            expect(contract.revisions).toEqual(['rust 3', 'wasm-pack 1', 'wasm-bindgen 2', 'wasm-opt 4']);
             expect(contract.digests).toEqual([
                 expect.stringMatching(/^sha256:[0-9a-f]{64}:public\/wasm\/manifest\.json$/),
             ]);

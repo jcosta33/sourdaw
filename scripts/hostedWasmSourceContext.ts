@@ -7,13 +7,7 @@ import { wasmArtifacts, type WasmPackageSpec } from './wasm-artifacts.ts';
 
 type SourceToolkit = Pick<
     typeof wasmArtifacts,
-    | 'repoRoot'
-    | 'manifestPath'
-    | 'packages'
-    | 'readManifest'
-    | 'hashCrateClosure'
-    | 'rustToolchainChannel'
-    | 'wasmBindgenLockVersion'
+    'repoRoot' | 'manifestPath' | 'packages' | 'rustToolchainChannel' | 'wasmBindgenLockVersion'
 > & { pinnedToolchain: { wasmPack: string } };
 
 type Capture = (command: string, args: string[]) => string;
@@ -91,8 +85,6 @@ export async function loadHostedWasmSourceContext(sourceRoot: string): Promise<H
     if (
         typeof toolkit !== 'object' ||
         toolkit === null ||
-        typeof toolkit.readManifest !== 'function' ||
-        typeof toolkit.hashCrateClosure !== 'function' ||
         typeof toolkit.rustToolchainChannel !== 'function' ||
         typeof toolkit.wasmBindgenLockVersion !== 'function' ||
         typeof toolkit.repoRoot !== 'string' ||
