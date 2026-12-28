@@ -1005,10 +1005,11 @@ unsafe extern "C" fn audio_port_get(
     } else {
         index as usize
     };
+    // SAFETY: the host passes the plugin it created.
     let auxiliary = unsafe { instance_of(plugin) }.and_then(|i| i.auxiliary_outputs);
     let (id, label, flags, channels, port_type) = match (index, is_input, auxiliary) {
         (index, false, Some(order)) => {
-            let (id, label, samples) = order.outputs()[index as usize];
+            let (id, label, samples) = order.outputs()[index];
             let flags = if index == 0 {
                 CLAP_AUDIO_PORT_IS_MAIN
             } else {
