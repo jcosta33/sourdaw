@@ -57,9 +57,7 @@ export type ClipMoveTarget = {
     readonly startBeat: number;
 };
 /** The neighbor shifts one ripple insert produced — the ripple half of `discardDrawnClip`'s payload. */
-export type ClipRippleInsertPlanSnapshot = {
-    readonly shiftedClips: readonly ClipShiftSnapshot[];
-};
+export type ClipRippleInsertPlanSnapshot = { readonly shiftedClips: readonly ClipShiftSnapshot[] };
 export type ClipStretchStateSnapshot = {
     readonly startBeat: number;
     readonly endBeat: number;
