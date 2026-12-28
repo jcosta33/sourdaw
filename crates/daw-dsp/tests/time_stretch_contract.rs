@@ -424,6 +424,77 @@ fn time_stretch_wsola_empty_and_short_drains_are_finite_and_chunk_bounded() {
     let [short] = render(&mut prepare::<1>(0.5), [&input], &[3, 2, 11, 1], &[]);
     assert_eq!(short.len(), 194);
     assert!(short.iter().any(|&sample| sample > 0.01));
+
+    for playback_rate in [0.5, 0.6, 1.0, 1.5, 2.0] {
+        let [rendered] = render(
+            &mut prepare::<1>(playback_rate),
+            [&input],
+            &[3, 2, 11, 1],
+            &[],
+        );
+        assert!(
+            !rendered.is_empty(),
+            "WSOLA {playback_rate}x short input produced no output"
+        );
+        assert!(
+            rendered.iter().all(|sample| sample.is_finite()),
+            "WSOLA {playback_rate}x short input produced non-finite output"
+        );
+        assert_eq!(
+            *rendered.last().unwrap(),
+            0.25,
+            "WSOLA {playback_rate}x short input must hold its final source frame at EOF"
+        );
+    }
+}
+
+#[test]
+fn time_stretch_wsola_claim_cursor_uses_the_new_rate_on_the_ratio_change_frame() {
+    // The 0.5 onset opens one claim at source frame 0 whose window covers source
+    // 0..2048. The 0.003 marker at source 1450 is below HARD_ONSET_AMPLITUDE
+    // (0.0032), so it cannot open a second claim, but it is above the 0.001
+    // observation threshold. Claim weight is still 1.0 at source 1450 (the fade
+    // begins after source 1536), so the WSOLA main path is muted and the claim
+    // overlay is the only reader of the marker. The extra tail keeps render's
+    // process loop active through output frame 700; with only 2048 input frames
+    // the 2.0x input lookahead consumes the input before then and the ratio
+    // event would fall into drain, which carries no ratio events.
+    let mut input = vec![0.0_f32; 4096];
+    input[0] = 0.5;
+    input[1450] = 0.003;
+    let change = RatioChange {
+        output_frame_offset: 700,
+        playback_rate_ratio: rate(0.5),
+    };
+    let [output] = render(&mut prepare::<1>(2.0), [&input], REGULAR, &[change]);
+
+    // The event frame is the frame whose source clock is 1400. Advancing the
+    // claim cursor by the new 0.5 rate selects source 1450 by nearest read at
+    // clock 1449.5 (frame 799) and exactly 1450 (frame 800). A stale 2.0
+    // advance on the event frame moves those selections to frames 796 and 797.
+    let clock = source_clock_positions(output.len(), 2.0, &[change]);
+    let event_frame = clock
+        .iter()
+        .position(|&position| position >= 1400.0)
+        .unwrap();
+    assert_eq!(event_frame, 700);
+    assert_eq!(clock[event_frame], 1400.0);
+    let first_marker_frame = clock
+        .iter()
+        .position(|&position| position >= 1450.0)
+        .unwrap();
+    assert_eq!(first_marker_frame, 800);
+
+    let positive: Vec<_> = output
+        .iter()
+        .enumerate()
+        .filter_map(|(frame, sample)| (sample.abs() > 0.001).then_some(frame))
+        .collect();
+    println!(
+        "WSOLA claim rate-event output frames {} positive marker frames: {positive:?}",
+        output.len()
+    );
+    assert_eq!(positive, [0, 799, 800]);
 }
 
 #[test]
