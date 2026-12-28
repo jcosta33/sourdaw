@@ -191,7 +191,11 @@ export function bacteriaModulationTargetLabel(targetParam: string): string {
         return targetParam;
     }
     const band = Number(bandMatch[1]);
-    switch (bandMatch[2]) {
+    const family = bandMatch[2];
+    if (family === undefined) {
+        return targetParam;
+    }
+    switch (family) {
         case 'gain':
             return `Band ${band + 1} Gain`;
         case 'drive':
