@@ -2229,7 +2229,7 @@ export async function main(
                 const proofOutcome = await runTestFilterSelectionProof({
                     recovery: testFilterRecovery,
                     lane,
-                    cwd: recoveryCwd,
+                    proofCwd: lane.worktreePath,
                     profile: resolvedProfile,
                     maxRssBytes: recoveryMaxRssBytes,
                     timeoutMs: input.timeoutMs,

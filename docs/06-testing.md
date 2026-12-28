@@ -1011,14 +1011,15 @@ same guarded admission from the stopped lane:
 pnpm guard --recover --replace-test-filter '<corrected filter>'
 ```
 
-The guard first proves with Vitest's own collection (`pnpm exec vitest list
-<recorded targets> -t <recorded filter> --no-staticParse --json=<file>`) that
-the recorded filter selects zero executable tests at the current head, then
-runs the corrected `pnpm test:run` command with the recorded targets, cwd and
-profile (an explicit `--profile` overrides the recorded profile). A recorded
-filter that still selects any executable test is refused even if the replacement
-would pass; failures, zero-test exits and lane/head changes preserve the
-original receipt. This is not a clear or delete route.
+The guard first proves from the lane/package root with Vitest's own collection
+(`pnpm exec vitest list <recorded targets> -t <recorded filter>
+--no-staticParse --json=<file>`) that the recorded filter selects zero
+executable tests at the current head, then runs the corrected `pnpm test:run`
+command with the recorded targets, cwd and profile (an explicit `--profile`
+overrides the recorded profile). A recorded filter that still selects any
+executable test is refused even if the replacement would pass; failures,
+zero-test exits and lane/head changes preserve the original receipt. This is
+not a clear or delete route.
 See [Corrected test-filter recovery](guard-reference.md#corrected-test-filter-recovery)
 for the eligible receipt shape and refusal rules.
 

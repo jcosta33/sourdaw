@@ -463,6 +463,66 @@ describe('resourceGuard audited test-filter recovery', () => {
         );
     });
 
+    it('runs the selection proof from the lane root while the corrected run keeps the recorded cwd', async () => {
+        const fixture = createLaneFixture();
+        const receiptCwd = join(fixture.worktreePath, 'scripts');
+        const receipt = makeReceipt(fixture, {
+            cwd: receiptCwd,
+            command: 'pnpm',
+            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+        });
+        writeReceipt(fixture, receipt);
+
+        const { code, calls, errors } = await executeRoute(
+            fixture,
+            ['--recover', '--replace-test-filter', CORRECTED_FILTER],
+            async (input) => {
+                if (isVitestListCall(input.command, input.args)) {
+                    writeFileSync(oracleJsonPath(input.args), '[]', 'utf8');
+                }
+                return cleanResult(input.maxRssBytes);
+            }
+        );
+
+        expect(code).toBe(0);
+        expect(errors).toEqual([]);
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.cwd).toBe(fixture.worktreePath);
+        expect(calls[1]?.cwd).toBe(receiptCwd);
+        expect(calls[1]?.args).toEqual(['test:run', TEST_TARGET, '-t', CORRECTED_FILTER]);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
+
+    it('refuses an active recorded filter from a subdirectory receipt cwd without running the corrected command', async () => {
+        const fixture = createLaneFixture();
+        const receiptCwd = join(fixture.worktreePath, 'scripts');
+        const receipt = makeReceipt(fixture, {
+            cwd: receiptCwd,
+            command: 'pnpm',
+            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+        });
+        const originalBytes = writeReceipt(fixture, receipt);
+        const listed = [{ name: 'export graph renders a soloed source', file: TEST_TARGET }];
+
+        const { code, calls, errors } = await executeRoute(
+            fixture,
+            ['--recover', '--replace-test-filter', CORRECTED_FILTER],
+            async (input) => {
+                if (isVitestListCall(input.command, input.args)) {
+                    writeFileSync(oracleJsonPath(input.args), JSON.stringify(listed), 'utf8');
+                }
+                return cleanResult(input.maxRssBytes);
+            }
+        );
+
+        expect(code).toBe(1);
+        expect(calls).toHaveLength(1);
+        expect(calls[0]?.cwd).toBe(fixture.worktreePath);
+        expect(errors[0]).toContain(`recorded test-name filter '${RECORDED_FILTER}' still selects 1 executable test`);
+        expect(errors[0]).toContain('refusing corrected test filter');
+        expect(receiptBytes(fixture)).toBe(originalBytes);
+    });
+
     it('leaves the receipt unresolved when ordinary --recover replay hits the zero-test guard exit', async () => {
         const fixture = createLaneFixture();
         const receipt = makeReceipt(fixture, {

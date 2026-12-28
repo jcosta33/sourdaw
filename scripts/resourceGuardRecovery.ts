@@ -144,7 +144,7 @@ type RecoveryCommandInput = {
 export type TestFilterSelectionProofOptions = {
     recovery: ResolvedTestFilterRecovery;
     lane: LaneIdentity;
-    cwd: string;
+    proofCwd: string;
     profile: ResourceProfile;
     maxRssBytes: number;
     timeoutMs?: number;
@@ -187,7 +187,7 @@ export async function runTestFilterSelectionProof(
             timeoutMs: options.timeoutMs,
             diskReserveBytes: options.diskReserveBytes,
             showOutput: options.showOutput,
-            cwd: options.cwd,
+            cwd: options.proofCwd,
         });
         if (!isCleanExit(proofResult)) {
             options.emitGuardedResult('pnpm exec vitest list', proofResult, options.showOutput);

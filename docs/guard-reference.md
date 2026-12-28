@@ -230,13 +230,17 @@ profile remains the recorded profile unless `--profile` explicitly overrides it.
 `lane` and `branch` must equal the detected lane's `laneName` and `branch`, and the recorded cwd
 must pass the existing canonical and `--original-cwd` validation before anything spawns.
 
-Before running the corrected command, the guard runs Vitest's own collection through the same
-guarded admission and the receipt's profile, cwd and budget (`--max-rss-mib` overrides, otherwise
-the receipt's budget), with the recovery timeout, disk reserve and output settings:
+Before running the corrected command, the guard runs Vitest's own collection from the lane/package
+root that `pnpm test:run` executes Vitest in, through the same guarded admission and the receipt's
+profile and budget (`--max-rss-mib` overrides, otherwise the receipt's budget), with the recovery
+timeout, disk reserve and output settings:
 
 ```sh
 pnpm exec vitest list <recorded positional targets...> -t <recorded filter> --no-staticParse --json=<private temp file>
 ```
+
+The corrected `pnpm test:run` command still runs from the receipt's recorded cwd and under its
+recorded profile unless `--profile` overrides it.
 
 `--no-staticParse` makes the proof use Vitest's runtime collection so dynamically generated tests
 are not missed by an AST approximation; `-t` applies the same test-name selection semantics as
