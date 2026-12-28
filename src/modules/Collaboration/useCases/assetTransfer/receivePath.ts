@@ -10,8 +10,8 @@ import {
 } from '../../models/AssetTransferResume';
 import { MAX_ASSET_MIME_LEN, MAX_ASSET_NAME_LEN, MAX_ASSET_SIZE } from '../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../models/SyncChannelConstants';
+import { type ReopenDurableAssetResult } from '../../repositories/durableAssetRepository';
 
-import { type DurableAssetOwnership } from './durableAssetOwnership';
 import { type TransferFailureControl } from './failureTimers';
 import { type LocalAssetRegistry } from './localAssets';
 import { type AssetTransferState, type IncomingTransfer, type ReceiveAttempt } from './transferState';
@@ -20,21 +20,21 @@ import { type AssetControlMessage, describeError, hashBlob, hashBytes, isChunkDi
 type ReceivePathDependencies = {
     state: AssetTransferState;
     localAssets: LocalAssetRegistry;
-    durable: DurableAssetOwnership;
     failures: TransferFailureControl;
+    reopenDurableAsset: (hash: string) => Promise<ReopenDurableAssetResult>;
 };
 
 export class AssetReceivePath {
     private readonly state: AssetTransferState;
     private readonly localAssets: LocalAssetRegistry;
-    private readonly durable: DurableAssetOwnership;
     private readonly failures: TransferFailureControl;
+    private readonly reopenDurableAsset: (hash: string) => Promise<ReopenDurableAssetResult>;
 
     constructor(dependencies: ReceivePathDependencies) {
         this.state = dependencies.state;
         this.localAssets = dependencies.localAssets;
-        this.durable = dependencies.durable;
         this.failures = dependencies.failures;
+        this.reopenDurableAsset = dependencies.reopenDurableAsset;
     }
 
     /**
@@ -240,7 +240,7 @@ export class AssetReceivePath {
     private async fulfillFromDurableOriginal(hash: string, attempt: ReceiveAttempt): Promise<boolean> {
         // Opening an already-owned original reads owned durable bytes and needs no resume-journal
         // write, so unreadable partial-transfer storage must not hide it from this local lookup.
-        const opened = await this.durable.reopenDurableAsset(hash);
+        const opened = await this.reopenDurableAsset(hash);
         if (!this.attemptIsCurrent(hash, attempt)) {
             return false;
         }

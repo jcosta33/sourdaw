@@ -24,10 +24,16 @@ type RetainOriginalOwnerContext = {
 export class LocalAssetRegistry {
     private readonly state: AssetTransferState;
     private readonly durable: DurableAssetOwnership;
+    private readonly readResidentAsset: (hash: string) => Blob | undefined;
 
-    constructor(state: AssetTransferState, durable: DurableAssetOwnership) {
+    constructor(
+        state: AssetTransferState,
+        durable: DurableAssetOwnership,
+        readResidentAsset: (hash: string) => Blob | undefined
+    ) {
         this.state = state;
         this.durable = durable;
+        this.readResidentAsset = readResidentAsset;
     }
 
     /** Register a local asset (e.g. after recording or importing). */
@@ -229,7 +235,7 @@ export class LocalAssetRegistry {
         if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
             return false;
         }
-        const blob = this.getAsset(hash);
+        const blob = this.readResidentAsset(hash);
         if (!blob) {
             return false;
         }

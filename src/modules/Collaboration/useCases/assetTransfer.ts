@@ -67,14 +67,14 @@ export class AssetTransfer {
         });
         this.durableOwnership = new DurableAssetOwnership(this.state);
         this.ownerHandoff = new DurableOwnerHandoff(this.state, this.durableOwnership);
-        this.localRegistry = new LocalAssetRegistry(this.state, this.durableOwnership);
+        this.localRegistry = new LocalAssetRegistry(this.state, this.durableOwnership, (hash) => this.getAsset(hash));
         this.failures = new TransferFailureControl(this.state);
         const serve = new AssetServePath(this.state, this.durableOwnership, this.localRegistry);
         this.receive = new AssetReceivePath({
             state: this.state,
             localAssets: this.localRegistry,
-            durable: this.durableOwnership,
             failures: this.failures,
+            reopenDurableAsset: (hash) => this.reopenDurableAsset(hash),
         });
         this.incoming = new AssetIncomingChunks({
             state: this.state,
