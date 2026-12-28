@@ -249,6 +249,8 @@ function readPluginScanState(value: unknown): PluginScanState | null {
     if (typeof value.scanSucceeded === 'boolean') {
         state.scanSucceeded =
             value.scanSucceeded &&
+            Array.isArray(value.quarantined) &&
+            value.quarantined.length === 0 &&
             Array.isArray(value.scannedPlugins) &&
             scannedPlugins.length === value.scannedPlugins.length;
     }

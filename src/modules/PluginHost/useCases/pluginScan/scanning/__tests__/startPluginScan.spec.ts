@@ -226,6 +226,28 @@ describe('startPluginScan', () => {
         expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
     });
 
+    it('does not claim success while a candidate remains quarantined', async () => {
+        const plugin = create_scanned_plugin();
+        const quarantined = [{ path: '/plugins/broken.vst3', reason: 'Timed out', quarantined_at_ms: 1 }];
+        mocks.scanPlugins.mockResolvedValueOnce({
+            ran: true,
+            result: create_scan_result({ plugins: [plugin], quarantined }),
+        });
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value).toEqual(
+            expect.objectContaining({ scanComplete: true, scanSucceeded: false, quarantined, scannedPlugins: [plugin] })
+        );
+        expect(mocks.scanPlugins).toHaveBeenLastCalledWith(['/default/path']);
+
+        mocks.scanPlugins.mockResolvedValueOnce({
+            ran: true,
+            result: create_scan_result({ plugins: [plugin] }),
+        });
+        await startPluginScan({ retryQuarantined: true });
+        expect(mocks.scanPlugins).toHaveBeenLastCalledWith(['/default/path'], true);
+        expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
+    });
+
     it('sets isScanning and then updates with results', async () => {
         const mockPlugins = [create_scanned_plugin({ id: 'p1', name: 'Synth' })];
         mocks.scanPlugins.mockResolvedValue({

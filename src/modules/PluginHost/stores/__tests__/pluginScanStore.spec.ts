@@ -249,6 +249,7 @@ describe('pluginScanStore hydration', () => {
                 scannedPlugins: [],
                 scanComplete: true,
                 scanSucceeded,
+                quarantined: [],
                 errors: ['Failed to load plugin'],
             })
         );
@@ -261,6 +262,7 @@ describe('pluginScanStore hydration', () => {
     it.each([false, true])('only restores success for a fully decoded list (malformed %s)', async (malformed) => {
         const restored = await launchWithStoredScanState(
             JSON.stringify({
+                quarantined: [],
                 scannedPlugins: malformed ? [sample('a'), { id: 'broken' }] : [sample('a')],
                 scanComplete: true,
                 scanSucceeded: true,
@@ -270,6 +272,15 @@ describe('pluginScanStore hydration', () => {
         expect(restored?.scannedPlugins).toEqual([sample('a')]);
         expect(restored?.scanComplete).toBe(true);
         expect(restored?.scanSucceeded).toBe(!malformed);
+    });
+
+    it('does not restore success alongside quarantine records', async () => {
+        const quarantined = [{ path: '/broken', reason: 'Timed out', quarantined_at_ms: 1 }];
+        const restored = await launchWithStoredScanState(
+            JSON.stringify({ scannedPlugins: [sample('a')], scanComplete: true, scanSucceeded: true, quarantined })
+        );
+        expect(restored?.scanSucceeded).toBe(false);
+        expect(restored?.quarantined).toEqual(quarantined);
     });
 
     it('should not restore granted plugin folders, whose authority is the native grant store', async () => {
