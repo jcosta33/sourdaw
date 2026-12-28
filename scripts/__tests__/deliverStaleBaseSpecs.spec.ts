@@ -1,5 +1,16 @@
 import { execFileSync, spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+    existsSync,
+    lstatSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    realpathSync,
+    rmSync,
+    statSync,
+    symlinkSync,
+    writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
@@ -12,12 +23,14 @@ import {
     planStaleBaseSpecCheck,
     runGuardedSpecs,
     validateStaleBaseSpecs,
-    verifyStaleBaseSpecsInWorktree,
+    verifyStaleBaseSpecsInWorktree as verifyWithStorage,
+    type VerifyStaleBaseSpecsOptions,
     type StaleBaseSpecRunContext,
     type StaleBaseSpecRunResult,
     type StaleBaseSpecVerification,
 } from '../deliverStaleBaseSpecs.ts';
 import { resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
+import { artifactStorageRootFor } from '../resourceGuardDisk.ts';
 
 const HERMETIC_GIT_ENV = {
     ...process.env,
@@ -37,12 +50,30 @@ afterEach(() => {
 });
 
 function makeTempRepo(): string {
-    const root = mkdtempSync(join(tmpdir(), 'sourdaw-stale-base-spec-test-'));
-    tempDirs.push(root);
+    const fixture = mkdtempSync(join(tmpdir(), 'sourdaw-stale-base-spec-test-'));
+    tempDirs.push(fixture);
+    const root = join(realpathSync(fixture), 'repo');
+    mkdirSync(root);
     runGit(root, ['init', '--initial-branch=main', '--quiet']);
     runGit(root, ['config', 'user.name', 'Test Fixture']);
     runGit(root, ['config', 'user.email', 'fixture@sourdaw.invalid']);
     return root;
+}
+
+function verifyStaleBaseSpecsInWorktree(options: VerifyStaleBaseSpecsOptions) {
+    const home = dirname(options.primaryRoot);
+    return verifyWithStorage({
+        ...options,
+        storageFilesystem: {
+            home: () => home,
+            realpath: realpathSync,
+            device: (path) => statSync(path, { bigint: true }).dev,
+            entry: (path) => {
+                const metadata = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+                return metadata === undefined ? undefined : { device: metadata.dev, directory: metadata.isDirectory() };
+            },
+        },
+    });
 }
 
 function runGit(cwd: string, args: string[]): string {
@@ -363,6 +394,125 @@ describe('runGuardedSpecs', () => {
 });
 
 describe('verifyStaleBaseSpecsInWorktree', () => {
+    it('allocates no scratch when the base is current', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'base.txt', 'base');
+        const headOid = commitAll(root, 'base');
+        const result = verifyStaleBaseSpecsInWorktree({ primaryRoot: root, mainRef: headOid, headRefOid: headOid });
+        expect(result.status).toBe('skipped-current-base');
+        expect(existsSync(join(dirname(root), '.agents'))).toBe(false);
+    });
+
+    it('selects the primary mount when home is on another device', () => {
+        const root = makeTempRepo();
+        const mount = dirname(root);
+        const home = join(mount, 'other-home');
+        mkdirSync(home);
+        const device = (path: string) => (path === home || path === dirname(mount) ? 2n : 1n);
+        const storage = artifactStorageRootFor(root, 'stale-base-checks', {
+            home: () => home,
+            realpath: realpathSync,
+            device,
+            entry: (path) => {
+                const metadata = lstatSync(path, { bigint: true, throwIfNoEntry: false });
+                return metadata === undefined ? undefined : { device: device(path), directory: metadata.isDirectory() };
+            },
+        });
+        expect(storage).toBe(join(mount, '.agents', 'artifacts', 'sourdaw', 'stale-base-checks'));
+    });
+
+    it('places a detached check on the primary volume and removes only its own scratch', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'base.txt', 'base');
+        commitAll(root, 'base');
+        runGit(root, ['checkout', '-b', 'feature', '--quiet']);
+        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        const headOid = commitAll(root, 'spec');
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'main.txt', 'main');
+        const mainOid = commitAll(root, 'main');
+        const storage = join(dirname(root), '.agents', 'artifacts', 'sourdaw', 'stale-base-checks');
+        mkdirSync(join(storage, 'sibling'), { recursive: true });
+        const before = snapshotRepoState(root);
+        let scratch = '';
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: mainOid,
+            headRefOid: headOid,
+            runSpecs: ({ worktreeDir, specs }) => {
+                scratch = dirname(worktreeDir);
+                expect(dirname(scratch)).toBe(storage);
+                expect(statSync(worktreeDir).dev).toBe(statSync(root).dev);
+                expect(specs).toEqual(['owned.spec.mjs']);
+                expect(runGit(root, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktreeDir}`);
+                expect(spawnSync('git', ['symbolic-ref', '-q', 'HEAD'], { cwd: worktreeDir }).status).toBe(1);
+                return { status: 'passed' };
+            },
+        });
+        expect(result.status).toBe('passed');
+        expect(existsSync(scratch)).toBe(false);
+        expect(existsSync(join(storage, 'sibling'))).toBe(true);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('retains a locked scratch registration and its directory', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'base.txt', 'base');
+        commitAll(root, 'base');
+        runGit(root, ['checkout', '-b', 'feature', '--quiet']);
+        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        const headOid = commitAll(root, 'spec');
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'main.txt', 'main');
+        const mainOid = commitAll(root, 'main');
+        const before = snapshotRepoState(root);
+        let worktreeDir = '';
+        try {
+            const result = verifyStaleBaseSpecsInWorktree({
+                primaryRoot: root,
+                mainRef: mainOid,
+                headRefOid: headOid,
+                runSpecs: (context) => {
+                    worktreeDir = context.worktreeDir;
+                    runGit(root, ['worktree', 'lock', worktreeDir]);
+                    return { status: 'passed' };
+                },
+            });
+            expect(result.status).toBe('passed');
+            expect(existsSync(worktreeDir)).toBe(true);
+            expect(existsSync(dirname(worktreeDir))).toBe(true);
+            expect(runGit(root, ['worktree', 'list', '--porcelain'])).toContain(`worktree ${worktreeDir}`);
+            expect(runGit(root, ['rev-parse', 'HEAD'])).toBe(before.head);
+            expect(runGit(root, ['status', '--porcelain'])).toBe(before.status);
+        } finally {
+            if (worktreeDir !== '' && existsSync(worktreeDir)) {
+                runGit(root, ['worktree', 'unlock', worktreeDir]);
+                runGit(root, ['worktree', 'remove', '--force', worktreeDir]);
+            }
+        }
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('rejects a symlink at the scratch root', () => {
+        const root = makeTempRepo();
+        writeRepoFile(root, 'base.txt', 'base');
+        commitAll(root, 'base');
+        runGit(root, ['checkout', '-b', 'feature', '--quiet']);
+        writeRepoFile(root, 'owned.spec.mjs', 'export {};\n');
+        const headOid = commitAll(root, 'spec');
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(root, 'main.txt', 'main');
+        const mainOid = commitAll(root, 'main');
+        const workspace = join(dirname(root), '.agents', 'artifacts', 'sourdaw');
+        mkdirSync(workspace, { recursive: true });
+        symlinkSync(dirname(root), join(workspace, 'stale-base-checks'), 'junction');
+        const before = snapshotRepoState(root);
+        expect(() =>
+            verifyStaleBaseSpecsInWorktree({ primaryRoot: root, mainRef: mainOid, headRefOid: headOid })
+        ).toThrow('real directory');
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
     it('fails when main changes a contract after PR base and the new spec fails on the merged tree', () => {
         const root = makeTempRepo();
         writeRepoFile(root, 'contract.mjs', 'export function greet(name) { return `hi ${name}`; }\n');
