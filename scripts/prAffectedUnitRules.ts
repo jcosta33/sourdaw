@@ -109,8 +109,8 @@ export type AffectedUnitChangeClassification = {
 };
 
 type DiffSummaryRepresentation = {
-    addedPaths: ReadonlySet<string>;
-    deletedPaths: ReadonlySet<string>;
+    addedPathCounts: Map<string, number>;
+    deletedPathCounts: Map<string, number>;
     renameEndpointCounts: Map<string, number>;
     copyEndpointCounts: Map<string, number>;
 };
@@ -146,10 +146,13 @@ function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string
     return paths;
 }
 
-function endpointCounts(changes: readonly ChangedRecord[], statusPrefix: 'R' | 'C'): Map<string, number> {
+function pathCounts(
+    changes: readonly ChangedRecord[],
+    matches: (change: ChangedRecord) => boolean
+): Map<string, number> {
     const counts = new Map<string, number>();
     for (const change of changes) {
-        if (!change.status.startsWith(statusPrefix)) {
+        if (!matches(change)) {
             continue;
         }
         counts.set(change.path, (counts.get(change.path) ?? 0) + 1);
@@ -157,10 +160,14 @@ function endpointCounts(changes: readonly ChangedRecord[], statusPrefix: 'R' | '
     return counts;
 }
 
+function endpointCounts(changes: readonly ChangedRecord[], statusPrefix: 'R' | 'C'): Map<string, number> {
+    return pathCounts(changes, (change) => change.status.startsWith(statusPrefix));
+}
+
 function diffSummaryRepresentation(changes: readonly ChangedRecord[]): DiffSummaryRepresentation {
     return {
-        addedPaths: new Set(changes.filter((change) => change.status === 'A').map((change) => change.path)),
-        deletedPaths: new Set(changes.filter((change) => change.status === 'D').map((change) => change.path)),
+        addedPathCounts: pathCounts(changes, (change) => change.status === 'A'),
+        deletedPathCounts: pathCounts(changes, (change) => change.status === 'D'),
         renameEndpointCounts: endpointCounts(changes, 'R'),
         copyEndpointCounts: endpointCounts(changes, 'C'),
     };
@@ -230,6 +237,15 @@ function consumePathPair(pair: SummaryPathPair, endpointCounts: Map<string, numb
     return true;
 }
 
+function consumeEndpoint(path: string, endpointCounts: Map<string, number>): boolean {
+    const remaining = endpointCounts.get(path) ?? 0;
+    if (remaining === 0) {
+        return false;
+    }
+    endpointCounts.set(path, remaining - 1);
+    return true;
+}
+
 function renameOrCopyEndpointCounts(
     line: string,
     representation: DiffSummaryRepresentation
@@ -243,7 +259,7 @@ function renameOrCopyEndpointCounts(
     return undefined;
 }
 
-/** Accept a summary line against matching change records, consuming rename/copy endpoints once. */
+/** Accept a summary line against matching change records, consuming each matching record once. */
 function consumeDiffSummaryLine(line: string, representation: DiffSummaryRepresentation): boolean {
     const renameOrCopyCounts = renameOrCopyEndpointCounts(line, representation);
     if (renameOrCopyCounts !== undefined) {
@@ -253,13 +269,13 @@ function consumeDiffSummaryLine(line: string, representation: DiffSummaryReprese
 
     const createPath = regularCreateModePath(line);
     if (createPath !== undefined) {
-        return representation.addedPaths.has(createPath);
+        return consumeEndpoint(createPath, representation.addedPathCounts);
     }
 
     const remove = /^delete mode \S+ (.+)$/u.exec(line);
     if (remove !== null) {
         const path = remove[1];
-        return path !== undefined && representation.deletedPaths.has(path);
+        return path !== undefined && consumeEndpoint(path, representation.deletedPathCounts);
     }
 
     return false;
@@ -321,7 +337,7 @@ function inputAdmissionFailure(
             detail: 'Vitest related query treats ? and # as query or fragment',
         };
     }
-    if (representation.addedPaths.has(path) && !regularCreateModePaths.has(path)) {
+    if (representation.addedPathCounts.has(path) && !regularCreateModePaths.has(path)) {
         return {
             code: 'added-file-mode-unproven',
             path,

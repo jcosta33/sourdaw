@@ -412,6 +412,39 @@ describe('affected unit plan classification', () => {
         }
     );
 
+    it('routes a duplicate create-mode summary for one added path to full fallback', async () => {
+        const summary = `create mode 100644 ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [summary, summary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: summary }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
+    it('routes contradictory create modes for one added path to full fallback', async () => {
+        const acceptedSummary = `create mode 100644 ${SOURCE}`;
+        const duplicateSummary = `create mode 100755 ${SOURCE}`;
+        const { content, calls } = await planFor([change(SOURCE, 'A')], {
+            unitSpecs: [SPEC_A],
+            selectedByPath: { [SOURCE]: [SPEC_A] },
+            combined: [SPEC_A],
+            diffSummary: [acceptedSummary, duplicateSummary],
+        });
+        expect(content.outcome).toBe('full');
+        expect(content.reasons).toEqual([{ code: 'diff-summary-change', detail: duplicateSummary }]);
+        expect(content.selectedSpecs).toEqual([]);
+        expect(content.selectedCount).toBe(0);
+        expect(calls.combined).toEqual([]);
+        expect(calls.perPath).toEqual([]);
+    });
+
     it.each([
         ['v1 spec', 'src/modules/Sample/__tests__/added.spec.ts'],
         ['src source', SOURCE],
@@ -549,6 +582,18 @@ describe('affected unit plan classification', () => {
         const path = 'src/modules/Sample/models/removed.ts';
         const classification = classifyAffectedUnitChanges([change(path, 'D')], [`delete mode 100644 ${path}`]);
         expect(classification.fullReasons).toEqual([{ code: 'change-status-not-modified', path, detail: 'D' }]);
+    });
+
+    it('routes a duplicate delete summary for one deleted path to full fallback', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const summary = `delete mode 100644 ${path}`;
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [summary, summary]);
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: summary },
+            { code: 'change-status-not-modified', path, detail: 'D' },
+        ]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
     });
 
     it('does not duplicate a rename summary when R records already force full', () => {
