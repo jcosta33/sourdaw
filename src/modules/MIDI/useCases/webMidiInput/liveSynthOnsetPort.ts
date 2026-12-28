@@ -27,11 +27,12 @@ type MonitoredNote = Omit<Parameters<Voice['scheduleAutomatedNote']>[0], 'follow
 type MonitoredResult = {
     source: ReturnType<Voice['scheduleAutomatedNote']>['source'];
     retire: ReturnType<Voice['scheduleAutomatedNote']>['retireAutomation'];
+    setPitchBend: (cents: number, audioTime: number) => void;
 };
 type PrepareMonitoredSynthVoice = (
     trackId: string,
     deviceId: string
-) => ((beat: number, note: MonitoredNote) => MonitoredResult | null) | null;
+) => ((beat: number, note: MonitoredNote, initialCents?: number) => MonitoredResult | null) | null;
 
 let monitored: PrepareMonitoredSynthVoice | null = null;
 

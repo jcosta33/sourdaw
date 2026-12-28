@@ -96,7 +96,14 @@ export type BuiltinSynthAutomatedNote = {
 
 export type BuiltinSynthVoice = {
     /** Schedule one built-in synth note that follows automation of its device parameters. */
-    scheduleAutomatedNote: (input: BuiltinSynthAutomatedNoteInput) => BuiltinSynthAutomatedNote;
+    scheduleAutomatedNote: {
+        (
+            input: BuiltinSynthAutomatedNoteInput & { monitoredPitchBend: { initialCents: number } }
+        ): BuiltinSynthAutomatedNote & {
+            setPitchBend: (cents: number, audioTime: number) => void;
+        };
+        (input: BuiltinSynthAutomatedNoteInput): BuiltinSynthAutomatedNote;
+    };
     /** Schedule one live built-in synth note; the returned oscillator carries its amplitude envelope. */
     scheduleNote: (
         ctx: BaseAudioContext,

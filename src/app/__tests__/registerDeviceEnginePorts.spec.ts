@@ -715,7 +715,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() =>
             audioEngine.builtinSynthVoice.configure({
                 ...voice,
-                scheduleAutomatedNote: (input) => voice.scheduleAutomatedNote(input),
+                scheduleAutomatedNote: voice.scheduleAutomatedNote.bind(voice),
             })
         ).toThrow(/builtinSynthVoice\.configure: .*differs/);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(voice);

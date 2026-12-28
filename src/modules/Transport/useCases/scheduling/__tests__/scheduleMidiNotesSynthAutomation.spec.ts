@@ -146,10 +146,23 @@ function makeGraph(sampleRate = 48_000) {
     const oscillators: { outputs: unknown[]; frequency: FakeParam; detune: FakeParam }[] = [];
     const bufferSources: { outputs: unknown[] }[] = [];
     const panners: { pan: FakeParam }[] = [];
+    const constants: { outputs: unknown[]; offset: FakeParam; targets: number[][] }[] = [];
     const ctx = {
         sampleRate,
         get currentTime() {
             return now;
+        },
+        createConstantSource: () => {
+            const targets: number[][] = [];
+            const node = {
+                ...makeNode(),
+                offset: { ...makeParam(), setTargetAtTime: (...args: number[]) => targets.push(args) },
+                targets,
+                start: () => {},
+                stop: () => {},
+            };
+            constants.push(node);
+            return node;
         },
         createGain: () => ({ ...makeNode(), gain: makeParam() }),
         createOscillator: () => {
@@ -169,7 +182,7 @@ function makeGraph(sampleRate = 48_000) {
         },
     } as unknown as AudioContext;
     const strip = { gainNode: { connect: () => {} }, deviceNodes: [] };
-    return { ctx, filters, oscillators, bufferSources, panners, strip };
+    return { ctx, filters, oscillators, bufferSources, panners, constants, strip };
 }
 
 class FakeStereoPanner {
@@ -402,8 +415,13 @@ describe('monitored synth voice registry', () => {
         setLanes(lane());
         expect(prepareMonitoredSynthVoice('track-1', 'missing')?.(1, noteInput) ?? null).toBeNull();
         expect(graph.oscillators).toHaveLength(0);
-        const first = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput)!;
+        const first = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput, 75)!;
         const sibling = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput)!;
+        expect(graph.constants).toHaveLength(1);
+        expect(graph.constants[0]!.outputs).toEqual([graph.oscillators[0]!.detune]);
+        expect(graph.constants[0]!.offset.events).toEqual([{ method: 'setValueAtTime', value: 75, time: 0.5 }]);
+        first.setPitchBend(-25, 0.55);
+        expect(graph.constants[0]!.targets).toEqual([[-25, 0.55, 0.003]]);
         expect(scheduleAutomatedNote).toHaveBeenCalledTimes(2);
         expect(vi.mocked(scheduleAutomatedNote).mock.calls[0]![0]).toMatchObject({ startTime: 0.5, params });
         expect(graph.filters[0]!.frequency.events[0]).toMatchObject({ time: 0.5, value: 1000 });

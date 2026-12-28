@@ -23,13 +23,17 @@ export function prepareMonitoredSynthVoice(trackId: string, deviceId: string) {
         laneIds ??= createLaneIdLookup(lanes);
         return laneIds(id);
     }
-    return (admittedBeat: number, note: Note) => {
+    return (admittedBeat: number, note: Note, initialCents = 0) => {
         const { followedParams, laneParams } = projection.parametersForNote(admittedBeat, Infinity);
         if (followedParams.size === 0) {
             return null;
         }
 
-        const { source, advance, retireAutomation } = voice.scheduleAutomatedNote({ ...note, followedParams });
+        const { source, advance, retireAutomation, setPitchBend } = voice.scheduleAutomatedNote({
+            ...note,
+            followedParams,
+            monitoredPitchBend: { initialCents },
+        });
         const lastRead: HeldSynthVoice['lastRead'] = new Map();
         const lateLanes = createLateSynthLanes(
             followedParams,
@@ -53,6 +57,6 @@ export function prepareMonitoredSynthVoice(trackId: string, deviceId: string) {
             voice: { deviceId, params: note.params, lastRead, laneParams, lateLanes, advance },
             retireAutomation,
         });
-        return { source, retire };
+        return { source, retire, setPitchBend };
     };
 }

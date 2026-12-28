@@ -9,10 +9,13 @@ type ParamEvent = { method: string; value: number; time: number };
 function makeParam() {
     const events: ParamEvent[] = [];
     const cancels: number[] = [];
+    const targets: { value: number; time: number; constant: number }[] = [];
     let currentValue = 0;
     return {
         events,
         cancels,
+        targets,
+        setTargetAtTime: (value: number, time: number, constant: number) => targets.push({ value, time, constant }),
         // As Web Audio does: every event at or after the time goes.
         cancelScheduledValues: (time: number) => {
             cancels.push(time);
@@ -62,6 +65,8 @@ function makeFakeContext() {
     const filters: ReturnType<typeof makeFilter>[] = [];
     const bufferSources: ReturnType<typeof makeSource>[] = [];
     const panners: { outputs: unknown[]; pan: FakeParam }[] = [];
+    const constants: { outputs: unknown[]; offset: FakeParam; starts: number[]; stops: number; disconnects: number }[] =
+        [];
 
     function makeGain() {
         return { ...makeNode(), gain: makeParam() };
@@ -79,6 +84,26 @@ function makeFakeContext() {
             return clock.now;
         },
         sampleRate: 48000,
+        createConstantSource: () => {
+            const node = {
+                ...makeNode(),
+                offset: makeParam(),
+                starts: [] as number[],
+                stops: 0,
+                disconnects: 0,
+                start(time: number) {
+                    this.starts.push(time);
+                },
+                stop() {
+                    this.stops++;
+                },
+                disconnect() {
+                    this.disconnects++;
+                },
+            };
+            constants.push(node);
+            return node;
+        },
         createGain: () => {
             const node = makeGain();
             gains.push(node);
@@ -117,7 +142,7 @@ function makeFakeContext() {
     }
     vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
 
-    return { ctx, clock, oscillators, gains, filters, bufferSources, panners };
+    return { ctx, clock, oscillators, gains, filters, bufferSources, panners, constants };
 }
 
 type Graph = ReturnType<typeof makeFakeContext>;
@@ -370,6 +395,77 @@ const continuousCases: ContinuousCase[] = [
         ],
     },
 ];
+
+describe('monitored pitch offset', () => {
+    it('keeps the offset independent of the intrinsic detune and sibling voices', () => {
+        const graph = makeFakeContext();
+        const makeVoice = (initialCents: number) =>
+            scheduleAutomatedNote({
+                ctx: graph.ctx,
+                destination,
+                pitch: 69,
+                startTime: 0.1,
+                duration: 1,
+                velocity: 127,
+                params: { ...baseParams, osc2Mix: 0.5, subOscLevel: 0.2 },
+                followedParams: new Set(['detune']),
+                monitoredPitchBend: { initialCents },
+            });
+        const first = makeVoice(120);
+        const sibling = makeVoice(0);
+        expect(graph.constants).toHaveLength(1);
+        const offset = graph.constants[0]!;
+        expect(offset.outputs).toEqual([graph.oscillators[0]!.detune]);
+        expect(offset.offset.events).toEqual([{ method: 'setValueAtTime', value: 120, time: 0.1 }]);
+        expect(offset.starts).toEqual([0.1]);
+        first.advance({ valueAt: (_param, time) => 10 + time * 10, untilTime: 0.3 });
+        first.setPitchBend(-30, 0.2);
+        first.advance({ valueAt: (_param, time) => 10 + time * 10, untilTime: 0.4 });
+        first.setPitchBend(0, 0.35);
+        expect(offset.offset.targets).toEqual([
+            { value: -30, time: 0.2, constant: 0.003 },
+            { value: 0, time: 0.35, constant: 0.003 },
+        ]);
+        expect(graph.oscillators[0]!.detune.events.length).toBeGreaterThan(1);
+        expect(offset.outputs).not.toContain(graph.oscillators[1]!.detune);
+        expect(offset.outputs).not.toContain(graph.oscillators[2]!.detune);
+        sibling.setPitchBend(0, 0.4);
+        expect(graph.constants).toHaveLength(1);
+        sibling.setPitchBend(50, 0.5);
+        const second = graph.constants[1]!;
+        expect(second.outputs).toEqual([graph.oscillators[3]!.detune]);
+        expect(second.offset.targets).toEqual([{ value: 50, time: 0.5, constant: 0.003 }]);
+        first.retireAutomation(0.6);
+        first.setPitchBend(40, 0.7);
+        expect(offset.offset.targets).toHaveLength(2);
+        expect(offset.stops).toBe(0);
+        graph.oscillators[0]!.onended!();
+        first.setPitchBend(20, 0.8);
+        expect(offset.stops).toBe(1);
+        expect(offset.disconnects).toBe(1);
+        expect(second.stops).toBe(0);
+    });
+
+    it('does not allocate an offset for ordinary or untouched monitored voices', () => {
+        const graph = makeFakeContext();
+        const input = {
+            ctx: graph.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 127,
+            params: baseParams,
+            followedParams: new Set(['detune']),
+        };
+        scheduleAutomatedNote(input);
+        const monitored = scheduleAutomatedNote({ ...input, monitoredPitchBend: { initialCents: 0 } });
+        monitored.setPitchBend(0, 0.1);
+        graph.oscillators[1]!.onended!();
+        monitored.setPitchBend(50, 0.2);
+        expect(graph.constants).toHaveLength(0);
+    });
+});
 
 describe('scheduleAutomatedNote retirement', () => {
     it('cancels the provisional ending even after advancement has naturally ended', () => {

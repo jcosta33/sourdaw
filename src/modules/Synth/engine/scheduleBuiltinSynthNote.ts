@@ -58,6 +58,7 @@ type ScheduleBuiltinSynthNoteInput = {
     connectSum?: OfflineSumConnector;
     /** Set when automation drives the synth; `advance` then writes the followed AudioParams. */
     automation?: BuiltinSynthVoiceAutomation;
+    monitoredPitchBend?: { initialCents: number };
 };
 
 type BuiltinSynthSource = OscillatorNode & { _env: GainNode };
@@ -66,6 +67,10 @@ type AutomatedBuiltinSynthNote = {
     source: BuiltinSynthSource;
     advance: BuiltinSynthAdvance;
     retireAutomation: (audioTime: number) => boolean;
+};
+
+type MonitoredBuiltinSynthNote = AutomatedBuiltinSynthNote & {
+    setPitchBend: (cents: number, audioTime: number) => void;
 };
 
 // Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
@@ -94,6 +99,12 @@ function disconnectOnEnded(
 }
 
 export function scheduleBuiltinSynthNote(
+    input: ScheduleBuiltinSynthNoteInput & {
+        automation: BuiltinSynthVoiceAutomation;
+        monitoredPitchBend: { initialCents: number };
+    }
+): MonitoredBuiltinSynthNote;
+export function scheduleBuiltinSynthNote(
     input: ScheduleBuiltinSynthNoteInput & { automation: BuiltinSynthVoiceAutomation }
 ): AutomatedBuiltinSynthNote;
 export function scheduleBuiltinSynthNote(
@@ -111,7 +122,8 @@ export function scheduleBuiltinSynthNote({
     clipGain,
     connectSum,
     automation,
-}: ScheduleBuiltinSynthNoteInput): BuiltinSynthSource | AutomatedBuiltinSynthNote {
+    monitoredPitchBend,
+}: ScheduleBuiltinSynthNoteInput): BuiltinSynthSource | AutomatedBuiltinSynthNote | MonitoredBuiltinSynthNote {
     // Clamp velocity to MIDI range before it drives any timing/gain math. An
     // out-of-range value would make velAttack negative (velocity > 190.5),
     // scheduling envelope/filter events in the past. Mirrors the clamp in
@@ -383,14 +395,53 @@ export function scheduleBuiltinSynthNote({
         });
     }
 
-    disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
-
-    // Expose the amplitude-envelope GainNode on the returned oscillator so
-    // note-off handlers (audition, live MIDI, MIDI reset) can apply the
-    // exponential smooth release instead of hard-stopping the oscillator.
+    // Expose the amplitude-envelope GainNode for live note-off handling.
     const result = osc1 as BuiltinSynthSource;
     result._env = env;
-    return follower
-        ? { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation }
-        : result;
+    if (!follower || !monitoredPitchBend) {
+        disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
+        return follower
+            ? { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation }
+            : result;
+    }
+
+    const monitoredFollower = follower;
+    let pitchOffset: ConstantSourceNode | null = null;
+    let pitchControlRetired = false;
+    let sourceEnded = false;
+    const createPitchOffset = (cents: number, audioTime: number): ConstantSourceNode => {
+        const offset = ctx.createConstantSource();
+        offset.offset.setValueAtTime(cents, audioTime);
+        offset.connect(osc1.detune);
+        offset.start(audioTime);
+        pitchOffset = offset;
+        return offset;
+    };
+    if (monitoredPitchBend.initialCents !== 0) {
+        createPitchOffset(monitoredPitchBend.initialCents, startTime);
+    }
+    const setPitchBend = (cents: number, audioTime: number): void => {
+        if (pitchControlRetired || (!pitchOffset && cents === 0)) {
+            return;
+        }
+        const offset = pitchOffset ?? createPitchOffset(0, audioTime);
+        offset.offset.setTargetAtTime(cents, audioTime, 0.003);
+    };
+    const retireAutomation = (audioTime: number): boolean => {
+        pitchControlRetired = true;
+        return monitoredFollower.retireAutomation(audioTime);
+    };
+    disconnectOnEnded(ctx, osc1, cleanupNodes, () => {
+        if (sourceEnded) {
+            return;
+        }
+        sourceEnded = true;
+        pitchControlRetired = true;
+        monitoredFollower.end();
+        if (pitchOffset) {
+            pitchOffset.stop();
+            pitchOffset.disconnect();
+        }
+    });
+    return { source: result, advance: monitoredFollower.advance, retireAutomation, setPitchBend };
 }
