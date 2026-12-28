@@ -1,6 +1,6 @@
 import { closePluginGui as closePluginGuiRepo } from '../../repositories/pluginBridge/closePluginGui';
 
-import { recordPluginGuiState } from './pluginGuiState';
+import { pluginGuiShownWindowLabels, recordPluginGuiState } from './pluginGuiState';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 
 /**
@@ -19,6 +19,7 @@ export function closePluginGui(instanceId: string): Promise<void> {
     return serializePluginLifecycle(instanceId, async () => {
         try {
             await closePluginGuiRepo(instanceId);
+            pluginGuiShownWindowLabels.delete(instanceId);
             recordPluginGuiState(instanceId, { isOpen: false });
         } catch (error: unknown) {
             recordPluginGuiState(instanceId, {

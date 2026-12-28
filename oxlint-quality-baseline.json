@@ -7239,7 +7239,7 @@
             "count": 4
         },
         "typescript/no-non-null-assertion": {
-            "count": 21
+            "count": 19
         }
     },
     "src/modules/AudioEngine/stores/preparedAudioBufferOwnership.ts": {
@@ -12401,11 +12401,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/midiNoteTransforms/projectShortMidiOverlapRemoval.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12447,11 +12442,6 @@
     },
     "src/modules/MIDI/useCases/recordedControllerTake/__tests__/waitForOverdubLanding.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/recordedControllerTake/beginRecordedControllerTake.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -13289,13 +13279,7 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
     },
