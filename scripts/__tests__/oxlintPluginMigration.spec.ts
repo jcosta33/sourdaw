@@ -1381,7 +1381,7 @@ describe('production Oxlint public-plugin migration', () => {
             const result = spawnSync(process.execPath, ['scripts/runLint.ts', target], {
                 cwd: process.cwd(),
                 encoding: 'utf8',
-                env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                 timeout: 120_000,
             });
 
@@ -1445,7 +1445,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: 120_000,
-                        env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                        env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(result.status, result.stdout + result.stderr).toBe(1);
                 }
@@ -1516,7 +1516,7 @@ describe('production Oxlint public-plugin migration', () => {
                     cwd: root,
                     encoding: 'utf8',
                     timeout: 120_000,
-                    env: { ...process.env, npm_config_verify_deps_before_run: 'false' },
+                    env: { ...process.env, pnpm_config_verify_deps_before_run: 'false' },
                 });
             writeFileSync(fixture, 'export enum Fruit {\n    Apple,\n}\n');
             const rejected = run();
