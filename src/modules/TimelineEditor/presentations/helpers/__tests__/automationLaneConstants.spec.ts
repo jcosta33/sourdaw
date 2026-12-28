@@ -168,6 +168,11 @@ describe('formatParameterValue — builtin descriptor precision', () => {
                     }
                     checked++;
                     const text = formatParameterValue(value, parameter.id, parameter.unit);
+                    if (parameter.id === 'gain' && value === 1) {
+                        // Unity linear gain formats through the gain law as exactly 0.0 dB.
+                        expect(text, `${plugin.id}.${parameter.id} ${label}`).toBe('0.0 dB');
+                        continue;
+                    }
                     expect(Number.parseFloat(text), `${plugin.id}.${parameter.id} ${label}`).not.toBe(0);
                 }
             }
