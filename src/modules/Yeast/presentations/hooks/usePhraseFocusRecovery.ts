@@ -5,6 +5,7 @@ export function usePhraseFocusRecovery({ hasArp, active }: { hasArp: boolean; ac
     const phraseModeRef = useRef<HTMLSelectElement>(null);
     const focusedPhraseRef = useRef<HTMLElement>(null);
 
+    // A pattern edit or undo can shrink the steps while the same arpeggiator stays, so recover after every commit.
     useLayoutEffect(() => {
         const focused = focusedPhraseRef.current;
         if (!focused || focused.isConnected) {
@@ -18,7 +19,7 @@ export function usePhraseFocusRecovery({ hasArp, active }: { hasArp: boolean; ac
             return;
         }
         (hasArp ? phraseModeRef.current : addArpeggiatorRef.current)?.focus();
-    }, [hasArp, active]);
+    });
 
     function handlePhraseFocus(event: FocusEvent<HTMLDivElement>): void {
         if (event.target instanceof HTMLElement) {
