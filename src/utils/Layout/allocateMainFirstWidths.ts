@@ -17,7 +17,8 @@ export const SHELL_RESIZE_HANDLE_WIDTH = 5;
 /** Matches TimelineEditor `ResizeHandle` `w-1` (4px). */
 export const ARRANGE_RESIZE_HANDLE_WIDTH = 4;
 
-export const MIN_TRACK_LIST_WIDTH = 120;
+/** The narrowest column whose rows keep a 20px name beside four keys 24px apart, with an 11px scrollbar. */
+export const MIN_TRACK_LIST_WIDTH = 136;
 
 export const MIN_ARRANGE_COLUMN_WIDTH = MIN_TRACK_LIST_WIDTH + ARRANGE_RESIZE_HANDLE_WIDTH + MIN_TIMELINE_COLUMN_WIDTH;
 

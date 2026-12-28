@@ -2,6 +2,7 @@ import { base64ToBytes } from '#/utils/base64';
 
 import { setPluginState } from '../../repositories/pluginBridge/setPluginState';
 
+import { clearExternalPluginRemoteStateNotice } from './clearExternalPluginRemoteStateNotice';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 
@@ -16,6 +17,7 @@ import { serializePluginLifecycle } from './serializePluginLifecycle';
  */
 export function restorePluginState(instanceId: string, stateChunk: string): Promise<void> {
     externalPluginStateCaptureAuthority.invalidate(instanceId);
+    clearExternalPluginRemoteStateNotice(instanceId);
     return serializePluginLifecycle(instanceId, async () => {
         if (stateChunk.length === 0) {
             return;

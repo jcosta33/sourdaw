@@ -138,6 +138,12 @@ describe('Levain instrument persistence round trip', () => {
             humanize_amount: 0.91,
             legatoEnabled: 0,
             legato_enabled: 1,
+            releaseTriggersEnabled: 0,
+            release_triggers_enabled: 1,
+            releaseTriggersDynamicScale: 1,
+            release_triggers_dynamic_scale: 0,
+            releaseTriggersDurationScaleMax: 0.32,
+            release_triggers_duration_scale_max: 4,
         };
         trackStore.set({ ...defaultTrackState, tracks });
         levainStore.set({});
@@ -147,6 +153,7 @@ describe('Levain instrument persistence round trip', () => {
         expect(hydrated?.patch.masterGain).toBe(0.42);
         expect(hydrated?.patch.humanize.amount).toBe(0.23);
         expect(hydrated?.patch.legato.enabled).toBe(false);
+        expect(hydrated?.patch.releaseTriggers).toEqual({ enabled: false, dynamicScale: true, durationScaleMax: 0.32 });
     });
 
     it('round-trips live patch edits through project truth into the complete offline engine state', async () => {
@@ -243,6 +250,60 @@ describe('Levain instrument persistence round trip', () => {
             ])
         );
     });
+
+    it.each([
+        { enabled: false, dynamicScale: true },
+        { enabled: true, dynamicScale: false },
+        { enabled: false, dynamicScale: false },
+    ])(
+        'restores release tails $enabled and dynamic tails $dynamicScale after reload',
+        async ({ enabled, dynamicScale }) => {
+            const callbacks: FrameRequestCallback[] = [];
+            vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => {
+                callbacks.push(callback);
+                return callbacks.length;
+            });
+            vi.stubGlobal('cancelAnimationFrame', vi.fn());
+            trackStore.set({
+                ...defaultTrackState,
+                tracks: makeLevainTracks({ version: 1, data: { instrumentId: 'flute' } }),
+            });
+            const bridge = createLevainBridge({
+                persistDeviceParam,
+                resolveEligibleDeviceWriteTarget,
+                autoLoadLevainSamples: vi.fn().mockResolvedValue(null),
+                setLoadedMicPositions: vi.fn(),
+                writeNativeBuiltinParameters: vi.fn(),
+                sendNativeLiveMidiControl: vi.fn(() => Promise.resolve(true)),
+            });
+            await bridge.registerLevainDevice(DEVICE_ID, { setParam: vi.fn(), handleCc: vi.fn() }, fakePort().port);
+            const releaseTriggers = { enabled, dynamicScale, durationScaleMax: 0.32 };
+            const canonicalTails = {
+                releaseTriggersEnabled: Number(enabled),
+                releaseTriggersDynamicScale: Number(dynamicScale),
+            };
+            bridge.setLevainParamWithAudio(DEVICE_ID, 'masterGain', 0.78);
+            bridge.setLevainParamWithAudio(DEVICE_ID, 'releaseTriggers', releaseTriggers);
+            for (const callback of callbacks.splice(0)) {
+                callback(0);
+            }
+            const saved = trackStore.value?.tracks[0]?.devices[0]?.parameterValues;
+            expect(saved).toMatchObject({ masterGain: 0.78, releaseTriggersDurationScaleMax: 0.32, ...canonicalTails });
+            const projected = sanitizeTrackSnapshot(trackStore.value);
+            const projectedParameters = projected.tracks[0]?.devices[0]?.parameterValues;
+            expect(projectedParameters).toMatchObject({
+                masterGain: 0.78,
+                releaseTriggersDurationScaleMax: 0.32,
+                ...canonicalTails,
+            });
+            trackStore.set({ ...defaultTrackState, tracks: projected.tracks });
+            levainStore.set({});
+            const hydrated = hydrateLevainStateFromProject(DEVICE_ID);
+            expect(hydrated?.patch.instrumentId).toBe('flute');
+            expect(hydrated?.patch.masterGain).toBe(0.78);
+            expect(hydrated?.patch.releaseTriggers).toEqual(releaseTriggers);
+        }
+    );
 
     it('still reaches the module default for a device project truth holds no chunk for', async () => {
         // Presence pin for the two tests above: the fallback must remain reachable,

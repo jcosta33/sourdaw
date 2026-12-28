@@ -1,6 +1,5 @@
 import { clone as cloneDoc, type Doc } from '@automerge/automerge';
 
-import { isAppError } from '#/infra/errors/isAppError';
 import { logger } from '#/infra/logger/appLogger';
 import {
     captureAutomergeStorageTransactionScope,
@@ -8,14 +7,20 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 
 import { createBranchError } from '../../errors/BranchError';
-import { type DocId } from '../../models/CrdtDocumentTypes';
+import { DOC_PREFIX_ROOT, type DocId } from '../../models/CrdtDocumentTypes';
 import { automergeRepository } from '../../repositories/automergeRepository';
 import { branchStateAuthority } from '../../repositories/branchStateAuthority';
 import { branchStore, type BranchStoreState } from '../../stores/branchStore';
+import { captureRollbackPersistenceContext } from '../captureRollbackPersistenceContext';
 import { compactProject } from '../compactProject';
+import { type RollbackPersistenceContext } from '../crdtPersistenceQueueCoordinator';
+import { currentPersistenceGeneration } from '../currentPersistenceGeneration';
 import { currentPersistenceReplacement } from '../currentPersistenceReplacement';
+import { hasPendingRootLineage } from '../hasPendingRootLineage';
+import { isDetachedFromDurableRoot } from '../isDetachedFromDurableRoot';
 import { loadCrdtProject } from '../loadCrdtProject';
 import { projectCrdtToStores } from '../projection/projectProjection';
+import { restoreRollbackPersistenceContext } from '../restoreRollbackPersistenceContext';
 
 import { branchDocumentTransitionFence } from './branchDocumentTransitionFence';
 
@@ -64,20 +69,6 @@ function restoreDocumentSnapshot({ id, doc }: DocumentSnapshot, capturedRootIden
     automergeRepository.insertDoc(id, cloneDoc(doc));
 }
 
-function getDurableBranchState(error: unknown, previousState: BranchStoreState): BranchStoreState {
-    if (!isAppError(error) || error._tag !== 'CrdtPersistenceRootLineageConflict') {
-        return previousState;
-    }
-    const durableRootLineage = error.durableRootLineage;
-    if (
-        typeof durableRootLineage !== 'string' ||
-        !previousState.branches.some(({ branchId }) => branchId === durableRootLineage)
-    ) {
-        return previousState;
-    }
-    return { ...previousState, activeBranchId: durableRootLineage };
-}
-
 function wasProjectReplaced(capturedReplacement: number): boolean {
     if (currentPersistenceReplacement() === capturedReplacement) {
         return false;
@@ -101,18 +92,113 @@ async function stopTransportForRollback(stopTransport: () => Promise<void>): Pro
     }
 }
 
-async function recoverFailedTransition({
-    error,
+async function reloadRecoveredBranch({
     previousState,
+    committedRevision,
+    capturedReplacement,
+    capturedPersistenceContext,
+    capturedPreTransitionRoot,
+}: {
+    previousState: BranchStoreState;
+    committedRevision: number | null;
+    capturedReplacement: number;
+    capturedPersistenceContext: RollbackPersistenceContext;
+    capturedPreTransitionRoot: Doc<unknown> | null;
+}): Promise<BranchStoreState> {
+    const capturedRootOwnerId = capturedPersistenceContext.rootOwnerId;
+    const capturedRootBranchName = previousState.branches.find(
+        (branch) => branch.branchId === capturedRootOwnerId
+    )?.name;
+    let rollbackLocalRoot: NonNullable<Parameters<typeof loadCrdtProject>[0]>['rollbackLocalRoot'];
+    if (capturedPreTransitionRoot) {
+        rollbackLocalRoot = {
+            branchId: capturedRootOwnerId,
+            branchName: capturedRootBranchName,
+            doc: capturedPreTransitionRoot,
+            pendingRelabelFrom: capturedPersistenceContext.pendingRelabelFrom,
+            existingDetachedTarget: capturedPersistenceContext.detachedTarget,
+        };
+    }
+
+    const preReloadDocIdentity = automergeRepository.getDocumentIdentityEpoch();
+    let rollbackGeneration = currentPersistenceGeneration();
+    try {
+        // A refused commit left the stored list in memory, so that load settles
+        // ownership as any other does.
+        const loading = loadCrdtProject({
+            rollbackRootOwnerId: committedRevision !== null ? capturedRootOwnerId : undefined,
+            rollbackLocalRoot,
+        });
+        rollbackGeneration = currentPersistenceGeneration();
+        const loaded = await loading;
+        if (loaded) {
+            return branchStore.value ?? previousState;
+        }
+    } catch (recoveryError) {
+        logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
+    }
+    if (
+        !wasProjectReplaced(capturedReplacement) &&
+        automergeRepository.getDocumentIdentityEpoch() === preReloadDocIdentity
+    ) {
+        restoreRollbackPersistenceContext(capturedPersistenceContext, rollbackGeneration);
+    }
+    return previousState;
+}
+
+async function commitRolledBackBranchList({
+    committedRevision,
+    displacedDurableState,
+    recoveredState,
+}: {
+    committedRevision: number;
+    displacedDurableState: BranchStoreState;
+    recoveredState: BranchStoreState;
+}): Promise<void> {
+    // Only the transition's own commit can be rolled back, and only against
+    // the revision it produced. A refusal means a successor committed in
+    // the meantime, and that successor's list is the newer truth — the
+    // transaction leaves the store holding it.
+    //
+    // When the root lineage could not be stored (or stayed detached), keep
+    // the displaced durable list in storage so an unstored recovered branch
+    // is not persisted durably while memory stays usable.
+    const keepDurableList = hasPendingRootLineage() || isDetachedFromDurableRoot();
+    const rollbackCommitState = keepDurableList ? displacedDurableState : recoveredState;
+    // Keep recoveredState in memory before commit so a non-hydrating refusal
+    // (write-failed/storage-unavailable/lock-unavailable) never leaves memory
+    // showing displacedDurableState without the recovered branch.
+    branchStore.set(recoveredState);
+    const rolledBack = await branchStateAuthority.commit({
+        expectedRevision: committedRevision,
+        next: rollbackCommitState,
+    });
+    if (rolledBack.status === 'refused') {
+        logger.warn(
+            `[CrdtDocument] Rolled-back branch state was not persisted (${rolledBack.reason}); ` +
+                'durable branch state holds a later revision.'
+        );
+    } else if (keepDurableList) {
+        branchStore.set(recoveredState);
+    }
+}
+
+async function recoverFailedTransition({
+    previousState,
+    displacedDurableState,
     capturedRootIdentity,
+    capturedPreTransitionRoot,
     snapshots,
     committedRevision,
     capturedReplacement,
+    capturedPersistenceContext,
     stopTransportBeforeRollback,
 }: {
-    error: unknown;
     previousState: BranchStoreState;
+    displacedDurableState: BranchStoreState;
     capturedRootIdentity: number;
+    capturedPreTransitionRoot: Doc<unknown> | null;
+    capturedPersistenceContext: RollbackPersistenceContext;
     snapshots: DocumentSnapshot[];
     committedRevision: number | null;
     capturedReplacement: number;
@@ -135,41 +221,33 @@ async function recoverFailedTransition({
         restoreDocumentSnapshot(snapshot, capturedRootIdentity);
     }
 
-    let recoveredState = previousState;
-    try {
-        const loaded = await loadCrdtProject();
-        if (loaded) {
-            recoveredState = getDurableBranchState(error, previousState);
-        }
-    } catch (recoveryError) {
-        logger.warn('[CrdtDocument] Failed to reload persistence after branch rollback:', recoveryError);
+    // The reload attributes the stored root against this list, so a commit that
+    // landed has to be undone in memory before it, not after.
+    if (committedRevision !== null) {
+        branchStore.set(previousState);
     }
+    const recoveredState = await reloadRecoveredBranch({
+        previousState,
+        committedRevision,
+        capturedReplacement,
+        capturedPersistenceContext,
+        capturedPreTransitionRoot,
+    });
 
     if (committedRevision !== null) {
-        // Only the transition's own commit can be rolled back, and only against
-        // the revision it produced. A refusal means a successor committed in
-        // the meantime, and that successor's list is the newer truth — the
-        // transaction leaves the store holding it. Undoing it here would revert
-        // a branch the user created after this transition failed.
-        //
-        // Memory goes back only on this path. The transition's own commit
-        // landed, so `previousState` is the list it displaced; without that
-        // commit whatever the caller captured is stale, and restoring it would
-        // show a branch list no revision describes.
-        branchStore.set(recoveredState);
-        const rolledBack = await branchStateAuthority.commit({
-            expectedRevision: committedRevision,
-            next: recoveredState,
-        });
-        if (rolledBack.status === 'refused') {
-            logger.warn(
-                `[CrdtDocument] Rolled-back branch state was not persisted (${rolledBack.reason}); ` +
-                    'durable branch state holds a later revision.'
-            );
-        }
+        await commitRolledBackBranchList({ committedRevision, displacedDurableState, recoveredState });
     }
 
     projectCrdtToStores();
+}
+
+function capturePreTransitionRoot(snapshots: DocumentSnapshot[]): Doc<unknown> | null {
+    const rootSnapshot = snapshots.find((snapshot) => snapshot.id === DOC_PREFIX_ROOT);
+    if (rootSnapshot) {
+        return rootSnapshot.doc ? cloneDoc(rootSnapshot.doc) : null;
+    }
+    const rootDoc = automergeRepository.getDoc(DOC_PREFIX_ROOT);
+    return rootDoc ? cloneDoc(rootDoc) : null;
 }
 
 export async function runBranchTransition<TResult>({
@@ -184,6 +262,9 @@ export async function runBranchTransition<TResult>({
         throw createBranchError('A branch transition is already in progress');
     }
 
+    // A rollback rests on what this tab knows, never on the stored list, so this
+    // is read from the queue's memory before the transition moves it.
+    const capturedPersistenceContext = captureRollbackPersistenceContext();
     flushAutomergeStorageWrites();
     const capturedRootIdentity = automergeRepository.getRootIdentityEpoch();
     const expectedRevision = branchStateAuthority.captureRevision();
@@ -195,7 +276,9 @@ export async function runBranchTransition<TResult>({
     // revokes its own execution authority (Audit CC-10).
     const projectionScope = captureAutomergeStorageTransactionScope();
     const capturedReplacement = currentPersistenceReplacement();
+    const displacedDurableState = branchStateAuthority.readDurableState() ?? previousState;
     const snapshots = [...new Set(affectedDocIds)].map(createDocumentSnapshot);
+    const capturedPreTransitionRoot = capturePreTransitionRoot(snapshots);
     branchTransitionInProgress = true;
 
     let persistence: Promise<void> | null = null;
@@ -228,12 +311,14 @@ export async function runBranchTransition<TResult>({
         // an unobserved rejection here would be reported as an unhandled one.
         void persistence?.catch(() => undefined);
         await recoverFailedTransition({
-            error,
             previousState,
+            displacedDurableState,
             capturedRootIdentity,
+            capturedPreTransitionRoot,
             snapshots,
             committedRevision,
             capturedReplacement,
+            capturedPersistenceContext,
             stopTransportBeforeRollback,
         });
         throw error;

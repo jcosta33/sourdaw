@@ -1,5 +1,8 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { getMidiTransform, getMidiTransformDescriptors, getMidiTransformNames } from '#/modules/Command/stores';
 // The kit chunk the native-device-state assertion reads comes out of Toaster's
 // own device-state serializer, not from a hand-written shape: a hand-written one
@@ -26,12 +29,25 @@ import type { setModulationDependencies } from '#/modules/Automation/useCases';
 import type { configureDurableAssetCommitProof } from '#/modules/Collaboration/useCases';
 import type { resetActionReplayAuthority, syncActionReplayMetadata } from '#/modules/Command/useCases';
 import type { subscribeToPublishedActionHistory } from '#/modules/CrdtDocument/useCases';
+import type {
+    projectChannelBend,
+    projectChasedRegisteredParameters,
+    projectClipControllerEvents,
+} from '#/modules/MIDI/useCases';
 import type { getSettledProjectId } from '#/modules/Project/stores';
 import type { setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import type { NotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 const elasticRootMocks = vi.hoisted(() => ({
     install: vi.fn<typeof import('#/modules/ElasticAudio/useCases').setElasticRootIdentityProvider>(),
+}));
+
+// One distinct double per MIDI projection the offline render is handed, so a
+// projection wired into another's slot is told apart.
+const offlineMidiProjections = vi.hoisted(() => ({
+    projectClipControllerEvents: vi.fn<typeof projectClipControllerEvents>(),
+    projectChannelBend: vi.fn<typeof projectChannelBend>(),
+    projectChasedRegisteredParameters: vi.fn<typeof projectChasedRegisteredParameters>(),
 }));
 
 // Members whose callbacks the composition root builds itself. Each is a distinct
@@ -47,6 +63,9 @@ const callbackWiring = vi.hoisted(() => {
         setWebMidiRealtimeProcessor: vi.fn(() => disposeWebMidiRealtimeProcessor),
         destroyWebMidi: vi.fn<() => void>(),
         teardownYeastRuntime: vi.fn<() => void>(),
+        configureYeastRuntime: vi.fn<(input: { panicOutputNotes: () => void }) => void>(),
+        stopAllScheduled: vi.fn<() => void>(),
+        forgetHeldSynthVoices: vi.fn<() => void>(),
         copyYeastRack: vi.fn<(sourceDeviceId: string, targetDeviceId: string) => () => void>(),
         setDeviceStateCopiers: vi.fn<(copiers: Record<string, unknown>) => void>(),
         setDeviceStateFactories: vi.fn<(factories: Record<string, unknown>) => void>(),
@@ -257,6 +276,9 @@ const {
     setTrackGainMock,
     setTrackPanMock,
     setMidiLearnDependenciesMock,
+    beginMappedDeviceParameterGestureMock,
+    createMappedDeviceParameterCoordinatorMock,
+    mappedDeviceParameterMock,
     registerCrdtStorageRuntimeMock,
     registerProjectSlotProjectionsMock,
     registerProjectLifecycleMock,
@@ -294,6 +316,7 @@ const {
     initCrumbsModePushMock,
     initDeviceStateReconciliationMock,
     initTimelineViewReconciliationMock,
+    initElasticEditorSelectionFollowMock,
     initAudioBufferCacheAccessMock,
     initInputMonitoringProjectAccessMock,
     initLevainDeviceStateProjectAccessMock,
@@ -402,10 +425,14 @@ const {
         initCrumbsModePushMock: vi.fn(),
         initDeviceStateReconciliationMock: vi.fn(),
         initTimelineViewReconciliationMock: vi.fn(),
+        initElasticEditorSelectionFollowMock: vi.fn(),
         initAudioBufferCacheAccessMock: vi.fn(),
         initInputMonitoringProjectAccessMock: vi.fn(),
         initLevainDeviceStateProjectAccessMock: vi.fn(),
         setMidiLearnDependenciesMock: vi.fn(),
+        beginMappedDeviceParameterGestureMock: vi.fn(),
+        mappedDeviceParameterMock: vi.fn(),
+        createMappedDeviceParameterCoordinatorMock: vi.fn(),
         registerCrdtStorageRuntimeMock: vi.fn<() => void>(),
         registerProjectSlotProjectionsMock: vi.fn<() => void>(),
         registerProjectLifecycleMock: vi.fn<() => void>(),
@@ -518,6 +545,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
     setTrackGain: setTrackGainMock,
     setTrackPan: setTrackPanMock,
+    createMappedDeviceParameterGesture: vi.fn(() => beginMappedDeviceParameterGestureMock),
     setDeviceParameter: noop,
     getArrangementHandlers: sentinelHandlers('Arrangement'),
     initStalenessDetection: noop,
@@ -558,7 +586,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     configureOfflineMidiEventProjection: configureOfflineMidiProjectionMock,
     configureOfflinePpqEndpointProjection: configureOfflinePpqProjectionMock,
     configureOfflineYeastMidiProcessing: noop,
-    stopAllScheduled: noop,
+    stopAllScheduled: callbackWiring.stopAllScheduled,
     compileAudioGraphTopology: noop,
     configureRuntimeGraphProjectRevisionValidator: configureRuntimeGraphProjectRevisionValidatorMock,
     configureRuntimeGraphTopologyValidator: configureRuntimeGraphTopologyValidatorMock,
@@ -664,6 +692,7 @@ vi.mock('#/modules/CvGate/useCases', () => ({
 
 vi.mock('#/modules/ControlSurface/useCases', () => ({
     getControlSurfaceHandlers: sentinelHandlers('ControlSurface'),
+    createMappedDeviceParameterCoordinator: createMappedDeviceParameterCoordinatorMock,
     setMidiLearnDependencies: setMidiLearnDependenciesMock,
 }));
 
@@ -704,6 +733,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 vi.mock('#/modules/ElasticAudio/useCases', () => ({
     setElasticRootIdentityProvider: elasticRootMocks.install,
     setElasticSensitivityRootIdentityCapture: setElasticSensitivityRootIdentityCaptureMock,
+    initElasticEditorSelectionFollow: initElasticEditorSelectionFollowMock,
 }));
 
 vi.mock('#/modules/Crumbs/stores', async (importOriginal) => ({
@@ -770,6 +800,9 @@ vi.mock('#/modules/GrandBoule/useCases', () => ({
         throw new Error('bootstrap wiring fixture does not capture Grand Boule state');
     }),
     projectGrandBouleCalibrationToNativePatch: () => null,
+    projectGrandBouleMorphToNativePatch: () => {
+        throw new Error('bootstrap wiring fixture does not project Grand Boule morph state');
+    },
 }));
 
 vi.mock('#/modules/Grinder/stores', () => ({ updateGrinderTelemetry: noop }));
@@ -809,8 +842,9 @@ vi.mock('#/modules/MIDI/useCases', () => ({
     isValidMidiTimeStateRestorePlan: isValidMidiTimeStateRestorePlanMock,
     createChordPitchProjector: noop,
     createGrooveMidiEventProjector: noop,
-    projectClipControllerEvents: noop,
-    projectChannelBend: noop,
+    projectClipControllerEvents: offlineMidiProjections.projectClipControllerEvents,
+    projectChannelBend: offlineMidiProjections.projectChannelBend,
+    projectChasedRegisteredParameters: offlineMidiProjections.projectChasedRegisteredParameters,
     resolveMidiNoteArticulationId: () => null,
     shouldPlayMidiEvent: () => true,
     setWebMidiRealtimeProcessor: callbackWiring.setWebMidiRealtimeProcessor,
@@ -839,6 +873,7 @@ vi.mock('#/modules/Project/useCases', () => ({
     subscribeToProductionBriefChanges: briefAdmissionWiring.subscribeToProductionBriefChanges,
     getProjectHandlers: sentinelHandlers('Project'),
     initGrooveTemplateDirtyTracking: noop,
+    initMissingMediaTracking: noop,
     initPluginStateDirtyTracking: noop,
     initProjectDirtyTracking: noop,
     getDurableProjectOwnerId: getDurableProjectOwnerIdMock,
@@ -935,6 +970,7 @@ vi.mock('#/modules/Transport/useCases', () => ({
     setStopPlaybackCallback: callbackWiring.setStopPlaybackCallback,
     reconcileVcaRuntimeGain: reconcileVcaRuntimeGainMock,
     stopPlayback: callbackWiring.stopPlayback,
+    forgetHeldSynthVoices: callbackWiring.forgetHeldSynthVoices,
     repairRuntimeGraphFromProject: repairRuntimeGraphFromProjectMock,
 }));
 
@@ -956,7 +992,7 @@ vi.mock('#/modules/Yeast/stores', () => ({
 }));
 
 vi.mock('#/modules/Yeast/useCases', () => ({
-    configureYeastRuntime: noop,
+    configureYeastRuntime: callbackWiring.configureYeastRuntime,
     copyYeastRack: callbackWiring.copyYeastRack,
     createOfflineYeastMidiProcessor: noop,
     getYeastCommandDeviceTypes: () => ({}),
@@ -1040,6 +1076,7 @@ const fillCallsBeforeEntry = {
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock.mock.calls.length,
 };
 
+createMappedDeviceParameterCoordinatorMock.mockReturnValue(mappedDeviceParameterMock);
 bootstrapApplication();
 
 const raveModelBootCalls = [...initRaveModelsMock.mock.calls];
@@ -1222,6 +1259,17 @@ describe('bootstrap', () => {
         });
     });
 
+    it('stops scheduled sources and forgets held synth voices on a Yeast output panic', () => {
+        const [input] = callbackWiring.configureYeastRuntime.mock.calls[0] ?? [];
+        callbackWiring.stopAllScheduled.mockClear();
+        callbackWiring.forgetHeldSynthVoices.mockClear();
+
+        input?.panicOutputNotes();
+
+        expect(callbackWiring.stopAllScheduled).toHaveBeenCalledOnce();
+        expect(callbackWiring.forgetHeldSynthVoices).toHaveBeenCalledOnce();
+    });
+
     it('registers the Toaster-owned state factory for new devices', () => {
         expect(callbackWiring.setDeviceStateFactories).toHaveBeenCalledExactlyOnceWith({
             toaster: expect.any(Function),
@@ -1238,7 +1286,13 @@ describe('bootstrap', () => {
 
     it('hands the offline render the MIDI module’s own stored-controller and channel-bend projections', () => {
         expect(configureOfflineMidiProjectionMock).toHaveBeenCalledExactlyOnceWith(
-            expect.objectContaining({ projectClipControllers: noop, projectChannelBend: noop })
+            expect.objectContaining({
+                projectClipControllers: offlineMidiProjections.projectClipControllerEvents,
+                projectChannelBend: offlineMidiProjections.projectChannelBend,
+            })
+        );
+        expect(configureOfflineMidiProjectionMock.mock.invocationCallOrder[0] ?? Infinity).toBeLessThan(
+            registerProductionCommandHandlersMock.mock.invocationCallOrder[0] ?? Infinity
         );
     });
 
@@ -1579,6 +1633,33 @@ describe('bootstrap', () => {
         );
     });
 
+    it('wires learned device messages through the mapped gesture coordinator', () => {
+        expect(createMappedDeviceParameterGesture).toHaveBeenCalledExactlyOnceWith({
+            captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+            captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+        });
+        expect(createMappedDeviceParameterCoordinatorMock).toHaveBeenCalledExactlyOnceWith(
+            beginMappedDeviceParameterGestureMock
+        );
+        const dependencies = setMidiLearnDependenciesMock.mock.calls[0]?.[0] as {
+            setDeviceParameter: (sample: {
+                deviceId: string;
+                paramId: string;
+                value: number;
+                channel: number;
+                cc: number;
+            }) => void;
+        };
+        dependencies.setDeviceParameter({ deviceId: 'device', paramId: 'cutoff', value: 42, channel: 3, cc: 74 });
+        expect(mappedDeviceParameterMock).toHaveBeenCalledExactlyOnceWith({
+            deviceId: 'device',
+            paramId: 'cutoff',
+            value: 42,
+            channel: 3,
+            cc: 74,
+        });
+    });
+
     describe('offline instrument setup dispatch', () => {
         // The offline device chain hands every worklet-backed device to this sink
         // member; bootstrap is the only place that knows which device types have
@@ -1835,6 +1916,10 @@ describe('bootstrap', () => {
         // delete or a project load; without this registration the scroll offset
         // stays past the last row and the selection keeps ids of missing clips.
         expect(initTimelineViewReconciliationMock).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('registers the Elastic editor selection follow as an explicit boot step', () => {
+        expect(initElasticEditorSelectionFollowMock).toHaveBeenCalledExactlyOnceWith();
     });
 
     it('wires the Crumbs mode push to the shared event bus', () => {

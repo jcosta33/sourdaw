@@ -44,7 +44,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerCandidateId, advertisedAnswerIntake } from './answerWireFixture';
 
 registerDeviceEnginePorts();
 
@@ -52,38 +51,31 @@ const provider = vi.fn<(params: Record<string, unknown>) => Promise<unknown>>();
 const VOCAL_ID = 'track-lead-vocal';
 const QUESTION = 'What would you do to make the lead vocal warmer?';
 const RECIPE_TITLE = 'Chest-register lift with a softened upper shelf';
-const OFFER =
-    'Choose Propose this to prepare it for “Lead Vocal” as a proposal, using the middle of each authored window; nothing changes until you approve it.';
+const ANSWER_TEXT = `Try the catalog recipe “${RECIPE_TITLE}” on Lead Vocal to lift the chest register and soften the upper shelf.`;
 
 function discover(targetId: string | null, id = 'recipe'): ToolCallResult {
     return { id, name: 'recipe.discover', arguments: { descriptors: ['warm'], targetId, role: 'vocal', limit: 1 } };
 }
-function respond(statements: Array<Record<string, unknown>>): ToolCallResult {
-    return { id: 'answer', name: 'answer.respond', arguments: { intakeCallId: 'intake', statements } };
+function respond(answer: string, suggestion?: { callId: string; recipeId: string; targetId: string }): ToolCallResult {
+    const args: Record<string, unknown> = { answer, receiptIds: ['recipe'] };
+    if (suggestion !== undefined) {
+        args.suggestion = suggestion;
+    }
+    return { id: 'answer', name: 'answer.respond', arguments: args };
 }
 function response(calls: ToolCallResult[]) {
     return { choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(calls) } }] };
 }
-/**
- * The provider's scripted turns: a catalog-knowledge intake about the lead vocal, read from what was
- * advertised, then each turn.
- */
 function script(turns: ToolCallResult[][]): void {
-    provider.mockImplementationOnce(async (params) =>
-        response([
-            advertisedAnswerIntake(params, {
-                kind: 'catalog-knowledge',
-                scopeCandidateIds: [advertisedAnswerCandidateId(params, VOCAL_ID)],
-            }),
-        ])
-    );
     for (const calls of turns) {
         provider.mockResolvedValueOnce(response(calls));
     }
 }
-const RECIPE_STATEMENT = { kind: 'recipe', callId: 'recipe', recipeId: 'vocal-warm' };
+const RECIPE_SUGGESTION = { callId: 'recipe', recipeId: 'vocal-warm', targetId: VOCAL_ID };
 
-async function askForWarmth(turns: ToolCallResult[][] = [[discover(VOCAL_ID)], [respond([RECIPE_STATEMENT])]]) {
+async function askForWarmth(
+    turns: ToolCallResult[][] = [[discover(VOCAL_ID)], [respond(ANSWER_TEXT, RECIPE_SUGGESTION)]]
+) {
     script(turns);
     await sendChatMessage(QUESTION);
     const answer = chatStore.value?.messages.at(-1);
@@ -188,8 +180,7 @@ describe('AC-003 a question about what to change answers with a recipe-backed su
             projectRevision: captureProjectRevision(),
         });
         expect(answer.error).toBeUndefined();
-        expect(answer.content.startsWith(`The catalog recipe “${RECIPE_TITLE}”`)).toBe(true);
-        expect(answer.content.endsWith(OFFER)).toBe(true);
+        expect(answer.content).toBe(ANSWER_TEXT);
         expect(answer.pendingActionConfirmationId).toBeUndefined();
         expect(confirmations()).toEqual([]);
         expect(undoHistoryStore.value?.past ?? []).toEqual([]);
@@ -297,19 +288,18 @@ describe('AC-003 a question about what to change answers with a recipe-backed su
         );
     });
 
-    it('offers no suggestion for two recipe statements', async () => {
-        const answer = await askForWarmth([[discover(VOCAL_ID)], [respond([RECIPE_STATEMENT, RECIPE_STATEMENT])]]);
+    it('offers no suggestion when answer.respond omits suggestion', async () => {
+        const answer = await askForWarmth([[discover(VOCAL_ID)], [respond(ANSWER_TEXT)]]);
 
         expect(answer.error).toBeUndefined();
-        expect(answer.content.startsWith(`The catalog recipe “${RECIPE_TITLE}”`)).toBe(true);
+        expect(answer.content).toBe(ANSWER_TEXT);
         expect(answer.answerSuggestion).toBeUndefined();
-        expect(answer.content).not.toContain('Propose this');
         expect(await proposeAnswerSuggestion(answer.id)).toBe('unavailable');
         expect(confirmations()).toEqual([]);
     });
 
-    // Red when a recipe naming no role is offered as a change, though the offer must state the role it serves.
-    it('offers no suggestion for a recipe that names no role, on the track it was asked about', async () => {
+    // Red when a recipe naming no role is accepted as a suggestion, though the offer must state the role it serves.
+    it('refuses a suggestion for a recipe that names no role, on the track it was asked about', async () => {
         const roleLess = 'preset:fx-eq-high-cut:warm';
         const discovery: ToolCallResult = {
             id: 'recipe',
@@ -319,24 +309,27 @@ describe('AC-003 a question about what to change answers with a recipe-backed su
 
         const answer = await askForWarmth([
             [discovery],
-            [respond([{ kind: 'recipe', callId: 'recipe', recipeId: roleLess }])],
+            [respond('Factory preset high cut.', { callId: 'recipe', recipeId: roleLess, targetId: VOCAL_ID })],
+            [discovery],
+            [respond('Factory preset high cut.', { callId: 'recipe', recipeId: roleLess, targetId: VOCAL_ID })],
         ]);
 
-        expect(answer.error).toBeUndefined();
-        expect(answer.content).toContain('Factory preset');
+        expect(answer.error).toContain('Provider answer suggestion');
         expect(answer.answerSuggestion).toBeUndefined();
-        expect(answer.content).not.toContain('Propose this');
         expect(await proposeAnswerSuggestion(answer.id)).toBe('unavailable');
         expect(confirmations()).toEqual([]);
     });
 
-    it('offers no suggestion when discovery named no target', async () => {
-        const answer = await askForWarmth([[discover(null)], [respond([RECIPE_STATEMENT])]]);
+    it('refuses a suggestion when discovery named no target', async () => {
+        const answer = await askForWarmth([
+            [discover(null)],
+            [respond(ANSWER_TEXT, RECIPE_SUGGESTION)],
+            [discover(null)],
+            [respond(ANSWER_TEXT, RECIPE_SUGGESTION)],
+        ]);
 
-        expect(answer.error).toBeUndefined();
-        expect(answer.content.startsWith(`The catalog recipe “${RECIPE_TITLE}”`)).toBe(true);
+        expect(answer.error).toContain('Provider answer suggestion');
         expect(answer.answerSuggestion).toBeUndefined();
-        expect(answer.content).not.toContain('Propose this');
         expect(confirmations()).toEqual([]);
     });
 });

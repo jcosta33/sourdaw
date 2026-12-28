@@ -236,7 +236,7 @@ const FaustInstrumentLayout = ({ device, trackId, parameters }: DeviceLayoutProp
                 return (
                     <div key={title} className="mb-4">
                         <SectionHeader title={title} />
-                        <ParamCardGrid className="mt-1">
+                        <ParamCardGrid>
                             {params.map((param) => (
                                 <Param key={param.id} param={param} device={device} trackId={trackId} />
                             ))}

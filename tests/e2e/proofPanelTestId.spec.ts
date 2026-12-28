@@ -65,6 +65,20 @@ test.describe('Proof device — add to chain', () => {
             await expect(ceiling).toHaveAttribute('aria-valuenow', before);
         }
         await expect(page.getByRole('region', { name: 'Macros controls', exact: true })).toHaveCount(0);
+        const stages = selector.getByRole('group', { name: 'Processing stages in signal order' });
+        await expect(stages.getByRole('button')).toHaveText(['EQ', 'Dynamics', 'Imager', 'Exciter', 'Limiter']);
+        await selector.getByRole('button', { name: 'Signal Chain', exact: true }).click();
+        await page.getByRole('button', { name: 'Move Dynamics later in the chain' }).click();
+        await expect(page.getByRole('status').filter({ hasText: 'Signal chain order:' })).toHaveText(
+            'Signal chain order: EQ, Imager, Dynamics, Exciter, Limiter'
+        );
+        await expect(stages.getByRole('button')).toHaveText(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        const dynamics = stages.getByRole('button', { name: 'Dynamics', exact: true });
+        await dynamics.click();
+        await expect(dynamics).toHaveAttribute('aria-pressed', 'true');
+        await expect(stages.getByRole('button', { pressed: true })).toHaveCount(1);
+        await expect(page.getByRole('region', { name: 'Dynamics controls', exact: true })).toBeVisible();
+        await expect(ceiling).toHaveAttribute('aria-valuenow', before);
     });
 
     test('saved ceiling survives reopening while section selection is transient', async ({ page }) => {
@@ -204,7 +218,7 @@ test.describe('Proof device — add to chain', () => {
             // Track selection is transient and a folder reopen starts from no selection, so select
             // the saved track explicitly and require its device chain before opening the device.
             const restoredTrackList = reopened.getByRole('grid', { name: /Track list/i });
-            await restoredTrackList.getByText('MIDI 1', { exact: true }).click();
+            await restoredTrackList.getByText('MIDI 1', { exact: true }).click({ position: { x: 4, y: 6 } });
             const restoredInspector = reopened.getByRole('complementary', { name: 'Inspector panel' });
             const restoredProof = restoredInspector.getByText('Proof', { exact: false }).first();
             await expect(restoredProof).toBeVisible({ timeout: 15_000 });

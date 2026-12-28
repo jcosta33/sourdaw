@@ -169,7 +169,12 @@ function findOwningTrackId(clipId: string): string | undefined {
 function replayTargetMatches(clipId: string, expected: { owningTrackId: string; clip: unknown }): boolean {
     const owner = getTrackStoreState()?.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
     const clip = owner?.clips.find((candidate) => candidate.id === clipId);
-    return owner?.id === expected.owningTrackId && clip !== undefined && valuesEqual(clip, expected.clip);
+    return (
+        owner?.id === expected.owningTrackId &&
+        owner.frozen !== true &&
+        clip !== undefined &&
+        valuesEqual(clip, expected.clip)
+    );
 }
 
 function clipForSavedReplayComparison(
@@ -261,12 +266,13 @@ function redoTargetMatchesAtExecution(
 
 /**
  * Batch members of this handler must be mutually independent — no shared clip
- * target, no track removal inside a clip-member batch — because sequential
- * execution after a pre-state preflight cannot otherwise see a target another
- * member consumes: a second removeClip of the same clip would capture a second
- * restore inverse that re-appends a duplicate clip id, and a removeTrack of the
- * owning track would leave that inverse pointing at a track that no longer
- * exists, wedging the grouped undo that replays it.
+ * target, no prior track removal on the owning track, and no later track
+ * removal outside Redo replay — because sequential execution after a pre-state
+ * preflight cannot otherwise see a target another member consumes: a second
+ * removeClip of the same clip would capture a second restore inverse that
+ * re-appends a duplicate clip id, and a fresh removeTrack of the owning track
+ * would capture the track still holding this clip, wedging grouped undo. During
+ * Redo, a later `removeTrack` runs after this clip has already been removed.
  */
 function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerValidationContext): boolean {
     const otherMembers = context.actions.filter((_, index) => index !== context.actionIndex);
@@ -281,10 +287,20 @@ function batchMembersAreIndependent(action: RemoveClipAction, context: HandlerVa
     if (sharesClipTarget) {
         return false;
     }
-    const owningTrackId = findOwningTrackId(action.payload.clipId);
-    return (
-        !owningTrackId ||
-        !otherMembers.some((member) => member.type === 'removeTrack' && member.payload.trackId === owningTrackId)
+    const owningTrackId =
+        projectClipReplayPrefix(context.actions.slice(0, context.actionIndex))?.clips.find(
+            (owner) => owner.clip.id === action.payload.clipId
+        )?.owningTrackId ?? findOwningTrackId(action.payload.clipId);
+    if (!owningTrackId) {
+        return true;
+    }
+    const isRedo = pairedInverseForRedo(action)?.type === 'restoreClip';
+    return !context.actions.some(
+        (member, index) =>
+            index !== context.actionIndex &&
+            member.type === 'removeTrack' &&
+            member.payload.trackId === owningTrackId &&
+            (!isRedo || index < context.actionIndex)
     );
 }
 
@@ -402,6 +418,7 @@ function prepareRemovalCapturePublication(
 }
 
 export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'removeClip'>({
+    canReportConflict: true,
     admitForwardDispatch: admitWriteTargets((action: RemoveClipAction) => ({
         clipIds: [action.payload.clipId],
     })),
@@ -434,12 +451,16 @@ export const handleRemoveClip: ActionHandler<RemoveClipAction> = createHandler<'
     validationRefusalReason: findRemovalProtectionRefusal,
     execute: (alpha, context) => {
         const trackId = findOwningTrackId(alpha.payload.clipId);
+        const paired = pairedInverseForRedo(alpha);
         if (!trackId) {
+            preflightRedoTargets.delete(alpha);
             pendingInverseCaptures.delete(alpha);
             pendingRedoCaptures.delete(alpha);
+            if (paired?.type === 'restoreClip') {
+                return { status: 'conflict' };
+            }
             return { status: 'no-write' };
         }
-        const paired = pairedInverseForRedo(alpha);
         if (hasForeignPendingProjectWrites() || !redoTargetMatchesAtExecution(alpha, context, paired)) {
             preflightRedoTargets.delete(alpha);
             pendingInverseCaptures.delete(alpha);

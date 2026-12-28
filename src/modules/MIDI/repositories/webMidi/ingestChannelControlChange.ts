@@ -1,5 +1,4 @@
 import {
-    CC_RESET_ALL_CONTROLLERS,
     HIGH_RESOLUTION_MAX,
     SEVEN_BIT_MAX,
     clampSevenBit,
@@ -7,14 +6,12 @@ import {
     createMidiChannelControllerState,
     highResolutionMsbCcFor,
     isHighResolutionLsbCc,
-    isHeldPedalCc,
     isHighResolutionMsbCc,
     type MidiChannelControllerState,
 } from '../../models/MidiControllerState';
 import { applyRegisteredParameterChange } from '../../services/applyRegisteredParameterChange';
 
 import { channelControllerState } from './channelControllerState';
-import { heldPedalState } from './heldPedalState';
 
 type IngestChannelControlChangeInput = {
     /** Zero-based MIDI channel the message arrived on. */
@@ -62,16 +59,6 @@ function resolveChannelState(channel: number): MidiChannelControllerState {
     }
     const created = createMidiChannelControllerState();
     channelControllerState.set(channel, created);
-    return created;
-}
-
-function resolveHeldPedals(channel: number): Map<number, number> {
-    const existing = heldPedalState.get(channel);
-    if (existing) {
-        return existing;
-    }
-    const created = new Map<number, number>();
-    heldPedalState.set(channel, created);
     return created;
 }
 
@@ -168,15 +155,6 @@ export function ingestChannelControlChange({
 
     if (isHighResolutionLsbCc(cc)) {
         return ingestHighResolutionLsb(state, cc, byte);
-    }
-
-    if (isHeldPedalCc(cc)) {
-        resolveHeldPedals(channel).set(cc, byte);
-    } else if (cc === CC_RESET_ALL_CONTROLLERS) {
-        // The message that lifts every pedal; remembering one past it would
-        // press it back onto the next take. The wheel it recentres is
-        // recorded when the message is admitted (`admitResetAllControllers`).
-        heldPedalState.get(channel)?.clear();
     }
 
     return sevenBitResult(cc, byte);

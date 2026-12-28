@@ -99,6 +99,7 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     admitRecordingCaptureClock: vi.fn(),
     observeRecordingPassEntry: vi.fn(),
     discardRecording: vi.fn(),
+    placeRecordingClipStart: vi.fn((_clipId: string, openingBeat: number) => openingBeat),
     getTrackStoreState: mocks.getTrackStoreState,
     updateClip: mocks.updateClip,
     startRecording: mocks.startRecording,

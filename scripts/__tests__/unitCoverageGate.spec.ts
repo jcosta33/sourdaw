@@ -66,7 +66,7 @@ afterEach(() => {
     }
 });
 
-describe('PR unit coverage gate', () => {
+describe('unit coverage gate', () => {
     it('selects broad validation for a floor-only change', () => {
         const plan = selectValidationPlan(['scripts/unitCoverageFloors.json']);
         expect(plan).toMatchObject({ profile: 'broad' });
@@ -319,6 +319,7 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
             timeout: 30_000,
             env: {
                 ...process.env,
+                COVERAGE_MODE: 'pr',
                 BASE_SHA: base,
                 HEAD_SHA: head,
                 GITHUB_SHA: revision,
@@ -432,3 +433,176 @@ it('collects complementary Istanbul hits across disjoint roots and enforces floo
     expect(unexpected.status).toBe(1);
     expect(unexpected.stderr).toContain('exactly one report from each of the 8 unit shards');
 }, 45_000);
+
+it('gates a main commit against its first parent in explicit main mode', () => {
+    const root = temporaryRoot();
+    const input = join(root, 'input');
+    const output = join(root, 'output');
+    const summary = join(root, 'summary');
+    const checkout = join(root, 'checkout');
+    mkdirSync(join(checkout, 'src'), { recursive: true });
+    mkdirSync(join(checkout, 'scripts'), { recursive: true });
+    mkdirSync(input);
+    command(checkout, 'git', ['init', '-q', '-b', 'main']);
+    writeFileSync(join(checkout, 'src/main.ts'), 'export const stable = 1;\n');
+    const zeroFloors = { version: 1, lines: 0, statements: 0, branches: 0, functions: 0 };
+    writeFileSync(join(checkout, 'scripts/unitCoverageFloors.json'), JSON.stringify(zeroFloors));
+    const base = commit(checkout);
+    writeFileSync(join(checkout, 'src/main.ts'), 'export const stable = 1;\nexport const added = 2;\n');
+    let revision = commit(checkout);
+    const span = (line: number) => ({ start: { line, column: 0 }, end: { line, column: 20 } });
+    const writePackets = () => {
+        for (let shard = 1; shard <= shardCount; shard++) {
+            const sourceRoot = join(root, `isolated-${shard}`);
+            mkdirSync(join(sourceRoot, 'src'), { recursive: true });
+            const path = join(sourceRoot, 'src/main.ts');
+            writeFileSync(path, readFileSync(join(checkout, 'src/main.ts')));
+            writeFileSync(
+                join(input, `shard-${shard}.json`),
+                JSON.stringify({
+                    version: 1,
+                    shard,
+                    sourceRoot,
+                    revision,
+                    runId: '5',
+                    attempt: '1',
+                    elapsedMs: 1000,
+                    coverage: {
+                        [path]: {
+                            path,
+                            statementMap: { 0: span(1), 1: span(2) },
+                            s: { 0: 0, 1: 1 },
+                            fnMap: { 0: { name: 'added', decl: span(2), loc: span(2), line: 2 } },
+                            f: { 0: 1 },
+                            branchMap: { 0: { type: 'binary-expr', loc: span(2), locations: [span(2)], line: 2 } },
+                            b: { 0: [1] },
+                        },
+                    },
+                })
+            );
+        }
+    };
+    writePackets();
+    const runGate = (overrides: Record<string, string | undefined> = {}) => {
+        const env: Record<string, string | undefined> = {
+            ...process.env,
+            COVERAGE_MODE: 'main',
+            GITHUB_SHA: revision,
+            GITHUB_RUN_ID: '5',
+            GITHUB_RUN_ATTEMPT: '1',
+            GITHUB_STEP_SUMMARY: summary,
+            COVERAGE_SHARDS: input,
+            COVERAGE_REPORT: output,
+            // Main mode must ignore both PR event revisions.
+            BASE_SHA: 'b'.repeat(40),
+            HEAD_SHA: 'c'.repeat(40),
+            ...overrides,
+        };
+        for (const key of Object.keys(env)) {
+            if (env[key] === undefined) {
+                delete env[key];
+            }
+        }
+        return spawnSync(process.execPath, [rootScript], {
+            cwd: checkout,
+            encoding: 'utf8',
+            timeout: 30_000,
+            env,
+        });
+    };
+
+    const passed = runGate();
+    expect(passed.stderr).toBe('');
+    expect(passed.status).toBe(0);
+    const gate: { revision: Record<string, string>; changed: Record<string, unknown> } = JSON.parse(
+        readFileSync(join(output, 'gate.json'), 'utf8')
+    );
+    expect(gate.revision).toEqual({ tested: revision, base, head: revision, runId: '5', attempt: '1' });
+    expect(gate.changed).toEqual({ covered: 1, total: 1, uncovered: [] });
+    expect(readFileSync(summary, 'utf8')).toContain('### Unit coverage');
+    expect(readFileSync(summary, 'utf8')).toContain('Changed executable lines covered: 1 / 1');
+
+    // The same gate fails closed on a missing or extra shard report.
+    const shardEight = join(input, 'shard-8.json');
+    const saved = readFileSync(shardEight, 'utf8');
+    rmSync(shardEight);
+    const missing = runGate();
+    expect(missing.status).toBe(1);
+    expect(missing.stderr).toContain('exactly one report from each of the 8 unit shards');
+    writeFileSync(shardEight, saved);
+    writeFileSync(join(input, 'shard-9.json'), saved);
+    const extra = runGate();
+    expect(extra.status).toBe(1);
+    expect(extra.stderr).toContain('exactly one report from each of the 8 unit shards');
+    rmSync(join(input, 'shard-9.json'));
+
+    // The changed-line minimum still applies to the main commit's production delta.
+    for (let shard = 1; shard <= shardCount; shard++) {
+        const file = join(input, `shard-${shard}.json`);
+        const packet: { coverage: Record<string, { s: Record<string, number> }> } = JSON.parse(
+            readFileSync(file, 'utf8')
+        );
+        for (const fileCoverage of Object.values(packet.coverage)) {
+            fileCoverage.s['1'] = 0;
+        }
+        writeFileSync(file, JSON.stringify(packet));
+    }
+    const uncovered = runGate();
+    expect(uncovered.status).toBe(1);
+    expect(uncovered.stderr).toContain('Changed executable line coverage 0/1 is below 90%');
+    writePackets();
+
+    // A proposed floor above the measured main coverage still fails.
+    writeFileSync(join(checkout, 'scripts/unitCoverageFloors.json'), JSON.stringify({ ...zeroFloors, lines: 6000 }));
+    const floorRevision = commit(checkout);
+    revision = floorRevision;
+    writePackets();
+    const floorFailure = runGate();
+    expect(floorFailure.status).toBe(1);
+    expect(floorFailure.stderr).toContain('lines coverage 1/2 is below its 60.00% floor');
+
+    // The previous floor is the first parent's, so a main-mode decrease still fails.
+    writeFileSync(join(checkout, 'scripts/unitCoverageFloors.json'), JSON.stringify({ ...zeroFloors, lines: 4000 }));
+    const decreasedRevision = commit(checkout);
+    revision = decreasedRevision;
+    writePackets();
+    const floorDecrease = runGate();
+    expect(floorDecrease.status).toBe(1);
+    expect(floorDecrease.stderr).toContain('lines floor decreased from 60.00% to 40.00%');
+
+    // The checkout must be the tested GITHUB_SHA.
+    const mismatched = runGate({ GITHUB_SHA: base });
+    expect(mismatched.status).toBe(1);
+    expect(mismatched.stderr).toContain('Coverage checkout must be the tested main revision');
+
+    // A root commit has no first parent to diff against.
+    const orphan = temporaryRoot();
+    command(orphan, 'git', ['init', '-q', '-b', 'main']);
+    writeFileSync(join(orphan, 'root.ts'), 'export const root = 1;\n');
+    const rootCommit = commit(orphan);
+    const noParent = spawnSync(process.execPath, [rootScript], {
+        cwd: orphan,
+        encoding: 'utf8',
+        timeout: 30_000,
+        env: {
+            ...process.env,
+            COVERAGE_MODE: 'main',
+            GITHUB_SHA: rootCommit,
+            GITHUB_RUN_ID: '5',
+            GITHUB_RUN_ATTEMPT: '1',
+            GITHUB_STEP_SUMMARY: summary,
+            COVERAGE_SHARDS: input,
+            COVERAGE_REPORT: output,
+        },
+    });
+    expect(noParent.status).toBe(1);
+    expect(noParent.stderr).toContain('Coverage revision must be a main commit with a first parent');
+
+    // COVERAGE_MODE is required and must name one of the two modes.
+    const missingMode = runGate({ COVERAGE_MODE: undefined });
+    expect(missingMode.status).toBe(1);
+    expect(missingMode.stderr).toContain('Unit coverage requires COVERAGE_MODE');
+    const invalidMode = runGate({ COVERAGE_MODE: 'nightly' });
+    expect(invalidMode.status).toBe(1);
+    expect(invalidMode.stderr).toContain('Unit coverage COVERAGE_MODE must be pr or main');
+}, 60_000);

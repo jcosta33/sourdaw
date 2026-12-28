@@ -12,7 +12,8 @@
  * Every case parses the bytes `streamExport` committed, not the product's intent. A file that
  * another application opens must say what it holds:
  *   - WAV: Microsoft/IBM RIFF WAVE, the `fmt ` and `data` chunks; the RIFF size is the file
- *     length minus the 8-byte RIFF header; format tag 1 is integer PCM, 3 is IEEE float.
+ *     length minus the 8-byte RIFF header; format tag 1 is integer PCM, 3 is IEEE float. A
+ *     non-PCM format also needs a `fact` chunk whose dwSampleLength is frames per channel.
  *   - FLAC: the format specification (RFC 9639) fixes STREAMINFO as the first, 34-byte block
  *     after the "fLaC" marker: 20 bits of sample rate, 3 of channels - 1, 5 of bits per sample - 1
  *     and 36 of total samples.
@@ -24,8 +25,6 @@
  *     target at another rate is converted first and the header's input-sample-rate field, which
  *     is informational and records the rate of the PCM that was encoded, holds 48000. The output
  *     gain is 0: the product never asks a player to change level.
- *
- * Not asserted: a WAV `fact` chunk. That is a reported defect, not part of this contract.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
 
@@ -119,6 +118,8 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                     bitsPerSample: bitDepth,
                 });
                 expect(wav.dataSize).toBe(FRAMES * blockAlign);
+                expect(wav.chunkIds).toEqual(bitDepth === 32 ? ['fmt ', 'fact', 'data'] : ['fmt ', 'data']);
+                expect(wav.factSampleLength).toBe(bitDepth === 32 ? FRAMES : undefined);
                 expect(wav.dataOffset + wav.dataSize).toBeLessThanOrEqual(wav.fileLength);
                 const decoded = decodeBytes(decoder, bytes);
                 expect(decoded.channels).toBe(channels);
@@ -156,7 +157,6 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
     });
 
     describe('MP3', () => {
-        // The length is not asserted: an MP3 decoder returns codec delay and padding.
         const MPEG1 = 3;
         const LAYER_III = 1;
         const BITRATE_INDEX = { 128: 9, 192: 11 } as const;
@@ -181,6 +181,9 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
                 expect(frame.bitrateIndex).toBe(BITRATE_INDEX[kbps]);
                 // Mode 3 is a single channel; 0 stereo, 1 joint stereo and 2 dual channel are not.
                 expect(frame.channelMode === 3).toBe(channels === 1);
+                const decoded = decodeBytes(decoder, bytes);
+                expect(decoded.totalFrames).toBe(rate / 2);
+                expect(decoded.frames).toBe(rate / 2);
             }
         );
     });
@@ -228,9 +231,9 @@ describe.runIf(process.env.SOURDAW_EXPORT_CONFORMANCE === '1')('export conforman
         const RIGHT_HZ = 1250;
         const AMPLITUDE = 0.25;
         const MAX_CROSSTALK_DB = -100;
-        // Quantisation error of a 24-bit written file, including the product's slightly asymmetric
-        // positive scale (at most one LSB) and a half-LSB rounding step.
-        const QUANTISATION_LSB = 2;
+        // Undithered 24-bit error: half an LSB of rounding, plus the Float32 buffer a downmix is
+        // held in (half an ulp below 0.25 is 2^-27, a sixteenth of an LSB).
+        const QUANTISATION_LSB = 0.5 + 1 / 16;
         const formats = [
             { label: 'WAV 24-bit', format: 'wav' as const },
             { label: 'FLAC 24-bit', format: 'flac' as const },

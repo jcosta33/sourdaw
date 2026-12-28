@@ -59,6 +59,8 @@ export type EngineTransportPosition = {
     /** The native default input served a block for the installed monitor graph. */
     inputMonitorReady?: boolean;
     clapAuxReturnReadiness?: Readonly<Partial<Record<string, ClapAuxReturnReadiness>>>;
+    /** The native snapshot explicitly supplied every return, including an empty table. */
+    clapAuxReturnReadinessComplete?: true;
     tempo: number;
     timeSigNum: number;
     timeSigDenom: number;
@@ -157,36 +159,12 @@ export const stoppedEngineTransportPosition: EngineTransportPosition = {
     tunerTelemetry: {},
 };
 
-/**
- * One tempo segment, in seconds on the engine clock.
- *
- * Seconds rather than frames because the renderer does not know which sample
- * rate the engine's device actually opened; the native side derives frames
- * against the rate it is running at.
- */
-export type EngineTempoSegment = {
-    startSeconds: number;
-    beatsPerMinute: number;
-};
-
-export type EngineTimeSignatureSegment = {
-    startSeconds: number;
-    numerator: number;
-    denominator: number;
-};
-
-export type EngineLoopRegion = {
-    enabled: boolean;
-    startSeconds: number;
-    endSeconds: number;
-};
-
-/** Everything the engine's transport follows, as one replacing write. */
-export type EngineTransportMaps = {
-    tempo: EngineTempoSegment[];
-    timeSignature: EngineTimeSignatureSegment[];
-    loopRegion: EngineLoopRegion | null;
-};
+export type {
+    EngineLoopRegion,
+    EngineTempoSegment,
+    EngineTimeSignatureSegment,
+    EngineTransportMaps,
+} from './EngineTransportMaps';
 
 /** What the engine reports it did with a maps write. */
 export type EngineTransportMapsApplied = {

@@ -7,6 +7,7 @@
  */
 import { type ReactElement, useRef, useEffect, useLayoutEffect } from 'react';
 
+import { type ClosedProps } from '#/components/closedProps';
 import { resolveToken } from '#/utils/UI/resolveToken';
 
 type DistortionCurveProps = {
@@ -76,7 +77,7 @@ export const DistortionCurve = ({
     isGestureCurrent,
     onGestureCommit,
     onGestureCancel,
-}: DistortionCurveProps): ReactElement => {
+}: ClosedProps<DistortionCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const gestureRef = useRef<CurveGesture | null>(null);
     const isInteractive = !!onParamChange;

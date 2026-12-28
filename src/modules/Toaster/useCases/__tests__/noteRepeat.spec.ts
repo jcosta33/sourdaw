@@ -34,7 +34,7 @@ describe('startNoteRepeat', () => {
 
         startNoteRepeat('d1', 3, 90, 120, '1/4');
 
-        expect(triggerToasterPad).toHaveBeenCalledWith('d1', 3, 90);
+        expect(triggerToasterPad).toHaveBeenCalledWith('d1', 3, 90, undefined);
     });
 
     // Regression — two instances must hold independent sessions: stopping one

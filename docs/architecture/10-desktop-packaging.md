@@ -43,7 +43,7 @@ Setting `CARGO_BUILD_TARGET=wasm32-unknown-unknown` on that invocation must exit
 nonzero with `CARGO_BUILD_TARGET must be the native Cargo host ... or host-tuple`
 before compilation. Process-boundary doubles cover output routing and staging;
 they do not establish actual Windows or Linux compilation, loadability, or package
-acceptance. The CI native-parity job invokes this same CLI and requires the staged
+acceptance. The Nightly `native-parity` job invokes this same CLI and requires the staged
 addon before loading it for parity checks. The `Desktop package smoke` workflow
 exercises `desktop:build` on native runners and verifies the finished packages.
 

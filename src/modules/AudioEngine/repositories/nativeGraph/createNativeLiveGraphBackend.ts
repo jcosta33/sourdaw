@@ -28,9 +28,9 @@
  * The result keeps the same vocabulary
  * the offline backend's `apply` keeps: the contract has one failure vocabulary,
  * and a caller that must decide whether to engage the native engine reads a
- * reason either way. A *malformed* answer is not a failure the batch asked for,
- * so it throws — a caller cannot degrade sensibly against a seam it can no
- * longer read.
+ * reason either way. A live CLAP return removal preserves an exception after
+ * submission because the callback might have received it. A malformed answer
+ * also throws because the caller cannot act on an unreadable result.
  *
  * ── Material before the batch ────────────────────────────────────────────
  *
@@ -102,6 +102,33 @@ function rejected(
     attachedCrumbs: readonly AudioGraphAttachedCrumbsInstance[] = []
 ): Extract<AudioGraphApplyResult, { application: 'not-applied' }> {
     return { acceptance: 'rejected', application: 'not-applied', reason, attachedCrumbs };
+}
+
+class UnconfirmedLiveDisconnect extends Error {
+    constructor(error: unknown) {
+        super(reasonOf(error), { cause: error });
+    }
+}
+
+async function submitGraphCommands(
+    transport: NativeGraphTransport,
+    batch: ReturnType<typeof serializeAudioGraphCommandBatch>
+): Promise<unknown> {
+    try {
+        return await transport.applyGraphCommands({ batch });
+    } catch (error) {
+        if (batch.commands.some((command) => command.kind === 'disconnect-live-clap-aux-return')) {
+            // The callback could have detached the return before the IPC response failed.
+            throw new UnconfirmedLiveDisconnect(error);
+        }
+        throw error;
+    }
+}
+
+function canRejectAfterMaterialClosed(batch: AudioGraphCommandBatch): boolean {
+    return !batch.commands.some(
+        (command) => command.kind === 'disconnect-clap-aux-return' && command.connectedBatch !== undefined
+    );
 }
 
 function reasonOf(error: unknown): string {
@@ -287,6 +314,13 @@ function readNativeModelAdmission(
  * only when the batch itself asked for one — restating it from the request
  * would make an echo the caller can no longer distinguish from a claim.
  */
+function readOptionalLoopEnabled(value: unknown): { loopEnabled?: boolean } {
+    if (typeof value === 'boolean') {
+        return { loopEnabled: value };
+    }
+    return {};
+}
+
 function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): AudioGraphApplyResult {
     const payload = typeof value === 'object' && value !== null ? (value as Record<string, unknown>) : null;
     if (payload?.acceptance === 'rejected') {
@@ -329,6 +363,7 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
             ...correlation,
             runtimeRevision,
             ...admittedBatch,
+            ...readOptionalLoopEnabled(payload.loopEnabled),
             ...identity,
             reports,
             attachedPlugins: readAttachedPlugins(payload.attachedPlugins),
@@ -352,15 +387,28 @@ function readAppliedResult(value: unknown, batch: AudioGraphCommandBatch): Audio
     };
 }
 
-type NativeRollTransport = Readonly<{ positionSeconds: number; locate?: boolean; monitorShadowed?: boolean }>;
+type NativeRollTransport = Readonly<{
+    positionSeconds: number;
+    locate?: boolean;
+    monitorShadowed?: boolean;
+    /**
+     * Commands that ride the roll's own batch, after its `set-transport`: the
+     * engine banks them in the drain that rolls it, so they land behind every
+     * release the roll's locate owes.
+     */
+    followingCommands?: readonly AudioGraphCommand[];
+}>;
 
 function createNativeRollBatch(transport: NativeRollTransport): AudioGraphCommandBatch {
-    const { monitorShadowed, ...position } = transport;
+    const { monitorShadowed, followingCommands = [], ...position } = transport;
     const roll: AudioGraphCommand = { kind: 'set-transport', playing: true, ...position };
     if (monitorShadowed === undefined) {
-        return { schemaVersion: 1, commands: [roll] };
+        return { schemaVersion: 1, commands: [roll, ...followingCommands] };
     }
-    return { schemaVersion: 1, commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll] };
+    return {
+        schemaVersion: 1,
+        commands: [{ kind: 'set-monitor-shadow', shadowed: monitorShadowed }, roll, ...followingCommands],
+    };
 }
 
 function announceApplied(
@@ -372,6 +420,24 @@ function announceApplied(
         onBatchApplied?.();
     }
     return result;
+}
+
+function stageSampleBanks(
+    transport: NativeGraphTransport,
+    acquireNativeSampleBank: AcquireNativeSampleBank | undefined,
+    batch: AudioGraphCommandBatch,
+    backendId: string
+): ReturnType<typeof registerNativeSampleBanks> | undefined {
+    if (!acquireNativeSampleBank) {
+        return undefined;
+    }
+    return registerNativeSampleBanks({
+        transport,
+        commands: batch.commands,
+        acquire: acquireNativeSampleBank,
+        replaceTopology: batch.replaceTopology,
+        backendId,
+    });
 }
 
 export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
@@ -417,14 +483,9 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
                 let retained = false;
                 try {
-                    if (acquireNativeSampleBank) {
-                        await registerNativeSampleBanks({
-                            transport,
-                            commands: batch.commands,
-                            acquire: acquireNativeSampleBank,
-                            replaceTopology: batch.replaceTopology,
-                            backendId: claimBackendId,
-                        });
+                    const bankStage = stageSampleBanks(transport, acquireNativeSampleBank, batch, claimBackendId);
+                    if (bankStage) {
+                        await bankStage;
                     }
                     material.assertOpen();
                     let admittedBatch = batch;
@@ -441,8 +502,11 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                         material.assertCurrent(claim);
                         const serialized = serializeAudioGraphCommandBatch(admittedBatch, claim);
                         admissionUnknown = true;
-                        raw = await transport.applyGraphCommands({ batch: serialized });
+                        raw = await submitGraphCommands(transport, serialized);
                     } catch (error) {
+                        if (error instanceof UnconfirmedLiveDisconnect) {
+                            throw error;
+                        }
                         return refusalForError(error, admissionUnknown);
                     }
                     const result = readAppliedResult(raw, admittedBatch);
@@ -461,7 +525,11 @@ export function createNativeLiveGraphBackend(deps: NativeLiveGraphBackendDeps) {
                 }
             })
             .catch((error: unknown) =>
-                handleClosedConsumerError({ error, closed: material.isClosed(), admissionUnknown })
+                handleClosedConsumerError({
+                    error,
+                    closed: material.isClosed() && canRejectAfterMaterialClosed(batch),
+                    admissionUnknown,
+                })
             );
     }
 

@@ -1,4 +1,5 @@
 import { trackStore } from '#/modules/Arrangement/stores';
+import { derivedDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import { GAIN_TRIM_DB } from '#/utils/audioLevelLaw';
 import { valuesEqual } from '#/utils/structuralEquality';
 
@@ -67,6 +68,12 @@ function rustU8(value: number): number {
 function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
 }
+
+const AMOUNT_FIELDS = [
+    GLUTEN_PARAM_IDS.amount,
+    GLUTEN_PARAM_IDS.threshold,
+    GLUTEN_PARAM_IDS.ratio,
+] as const satisfies readonly NumericField[];
 
 type NumericField = (typeof NUMERIC_FIELDS)[number];
 
@@ -141,6 +148,14 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
 
     for (const field of NUMERIC_FIELDS) {
         patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
+    }
+
+    // Amount and the values it sets show what plays even when unsaved, so an undo moves them back.
+    for (const field of AMOUNT_FIELDS) {
+        if (!Object.hasOwn(encoded, field)) {
+            const played = derivedDeviceParameterValue(device.type, field, encoded) ?? DEFAULT_PATCH[field];
+            patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
+        }
     }
 
     for (const field of BOOLEAN_FIELDS) {

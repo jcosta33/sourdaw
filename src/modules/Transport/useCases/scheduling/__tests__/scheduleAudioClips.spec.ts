@@ -2163,6 +2163,7 @@ describe('scheduleAudioClips', () => {
         schedulerSession.pendingSeam = {
             seamAudioTime: 10.1,
             destinationBeat: 4,
+            endBeat: 12,
             anchorAudioTime: 9.9,
             anchorPosition: 11.8,
         };

@@ -34,6 +34,7 @@ import {
 import {
     closePluginGui,
     hasUnresolvedExternalPluginRestoreFailure,
+    findScannedPluginForDevice,
     isSupportedPluginFormat,
     openPluginGui,
 } from '#/modules/PluginHost/useCases';
@@ -87,39 +88,45 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
     const supportedExternalPlugins = pluginScanState.scannedPlugins.filter((plugin) =>
         isSupportedPluginFormat(plugin.format)
     );
-    const supportedExternalPluginIds = new Set(
-        supportedExternalPlugins.flatMap((plugin) =>
-            plugin.descriptor_id ? [plugin.id, plugin.descriptor_id] : [plugin.id]
-        )
-    );
     const unavailableExternalDeviceIds = new Set(
         track.devices
             .filter(
                 (device) =>
                     isExternalPluginDeviceType(device.type) &&
                     (!device.externalPluginId ||
-                        !supportedExternalPluginIds.has(device.externalPluginId) ||
+                        !findScannedPluginForDevice(device, supportedExternalPlugins) ||
                         (device.externalInstanceId
                             ? activationState.byInstanceId[device.externalInstanceId]?.status === 'error'
                             : false))
             )
             .map((device) => device.id)
     );
-    // An activation can succeed and still be degraded: a plugin loaded before
-    // the native engine started is 'active' and processes no audio, and it
-    // records why on the entry. The rack discriminates on 'error' alone, so
-    // without this the degraded plugin renders as a healthy one.
-    const degradedExternalDeviceMessages = new Map<string, string>(
+    // What the slot says about its activation: why a load or restore failed, or
+    // why a loaded plugin is degraded. A plugin loaded before the native engine
+    // started is 'active' and processes no audio, and records why on the entry.
+    const externalDeviceActivationMessages = new Map<string, string>(
         track.devices.flatMap((device): Array<[string, string]> => {
             const activation = device.externalInstanceId
                 ? activationState.byInstanceId[device.externalInstanceId]
                 : undefined;
-            if (!activation || activation.status === 'error' || !activation.message) {
+            if (!activation?.message) {
                 return [];
             }
             return [[device.id, activation.message]];
         })
     );
+
+    // Opacity cannot be undone by a child, so a dimmed slot that has something to say
+    // dims the parts around its message and leaves the message at full strength.
+    const slotDimming = (device: (typeof track.devices)[number]): { card?: string; part?: string } => {
+        if (!device.bypassed && !unavailableExternalDeviceIds.has(device.id)) {
+            return {};
+        }
+        if (externalDeviceActivationMessages.has(device.id)) {
+            return { part: 'opacity-50' };
+        }
+        return { card: 'opacity-50' };
+    };
 
     // Every external-plugin device that has an instance id. Having an id does not mean
     // the host holds the instance; each derivation below narrows by the status it needs.
@@ -201,7 +208,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
             />
             <DawHeaderBand
                 compact
-                className="mb-2 rounded-sm"
+                placement="inPanel"
                 title="Devices"
                 actions={
                     <Popover open={showDeviceMenu} onOpenChange={setShowDeviceMenu}>
@@ -221,7 +228,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             sideOffset={4}
                             role="menu"
                             aria-label="Add device"
-                            className="daw-floating-surface w-48 p-0 py-1 rounded-md"
+                            className="daw-floating-surface w-48 p-0 py-1"
                         >
                             <DawMenuSectionLabel>Effects</DawMenuSectionLabel>
                             {effectPlugins.map((plugin) => (
@@ -334,7 +341,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                 : 'Desktop app required'}
                                         </DawMenuDisabledRow>
                                     </TooltipTrigger>
-                                    <TooltipContent side="left" className="max-w-56 text-center">
+                                    <TooltipContent side="left">
                                         {platformCapabilities.hasNativePlugins
                                             ? 'Scan for plugins in Preferences → Plugin Paths'
                                             : DISABLED_REASONS.nativePlugins}
@@ -352,11 +359,11 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                             key={device.id}
                             data-testid={`device-card-${device.id}`}
                             title={
-                                editorFailureMessages.get(device.id) ?? degradedExternalDeviceMessages.get(device.id)
+                                editorFailureMessages.get(device.id) ?? externalDeviceActivationMessages.get(device.id)
                             }
                             className={cn(
-                                'flex items-center justify-between cursor-grab active:cursor-grabbing',
-                                device.bypassed || unavailableExternalDeviceIds.has(device.id) ? 'opacity-50' : ''
+                                'flex min-w-0 items-center justify-between cursor-grab active:cursor-grabbing',
+                                slotDimming(device).card
                             )}
                             onClick={(event) => {
                                 const descriptor = getPluginById(device.type);
@@ -395,9 +402,12 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                 }
                             }}
                         >
-                            <Row gap={1.5} className="pr-2">
+                            <Row gap={1.5} className="min-w-0 pr-2">
                                 <span
-                                    className="text-[10px] text-muted-foreground/50 select-none shrink-0"
+                                    className={cn(
+                                        'text-[10px] text-muted-foreground/50 select-none shrink-0',
+                                        slotDimming(device).part
+                                    )}
                                     aria-hidden="true"
                                 >
                                     <Stack gap={0.5}>
@@ -407,21 +417,36 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                     </Stack>
                                 </span>
                                 <div className="min-w-0">
-                                    <span className="text-xs text-foreground font-medium truncate">{device.name}</span>
+                                    <span
+                                        className={cn(
+                                            'text-xs text-foreground font-medium truncate',
+                                            slotDimming(device).part
+                                        )}
+                                    >
+                                        {device.name}
+                                    </span>
                                     {unavailableExternalDeviceIds.has(device.id) ? (
-                                        <span className="block text-[9px] text-muted-foreground">Unavailable</span>
-                                    ) : null}
-                                    {degradedExternalDeviceMessages.has(device.id) ? (
                                         <span
-                                            className="block text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
-                                            data-testid={`device-degraded-${device.id}`}
+                                            className={cn(
+                                                'block text-[9px] text-muted-foreground',
+                                                slotDimming(device).part
+                                            )}
                                         >
-                                            {degradedExternalDeviceMessages.get(device.id)}
+                                            Unavailable
+                                        </span>
+                                    ) : null}
+                                    {externalDeviceActivationMessages.has(device.id) ? (
+                                        <span
+                                            id={`device-activation-message-${device.id}`}
+                                            className="block break-words text-[length:var(--text-nano)] leading-tight text-[var(--color-state-warning)]"
+                                            data-testid={`device-activation-message-${device.id}`}
+                                        >
+                                            {externalDeviceActivationMessages.get(device.id)}
                                         </span>
                                     ) : null}
                                 </div>
                             </Row>
-                            <Row gap={0.5} shrink={false}>
+                            <Row gap={0.5} shrink={false} className={slotDimming(device).part}>
                                 <Button
                                     variant="ghost"
                                     size="icon-xs"
@@ -458,6 +483,11 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                 size="icon-xs"
                                                 className="h-6 w-6"
                                                 aria-label={`Retry ${device.name}`}
+                                                aria-describedby={
+                                                    externalDeviceActivationMessages.has(device.id)
+                                                        ? `device-activation-message-${device.id}`
+                                                        : undefined
+                                                }
                                                 onClick={(event) => {
                                                     event.stopPropagation();
                                                     projectTrackToLiveStrip({
@@ -492,7 +522,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                         : openPluginGui(device.externalInstanceId!));
                                                 }}
                                             >
-                                                <LayoutGrid className="size-3 text-primary" />
+                                                <LayoutGrid className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
@@ -520,7 +550,7 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                                                     stateReplaceInputRef.current?.click();
                                                 }}
                                             >
-                                                <FileUp className="size-3 text-primary" />
+                                                <FileUp className="size-3 text-text-secondary" />
                                             </Button>
                                         </TooltipTrigger>
                                         <TooltipContent side="top">
@@ -547,14 +577,15 @@ export const TrackDevicesSection = ({ track, onSelectDevice }: TrackDevicesSecti
                     ))}
                 </div>
             ) : (
-                <DawBlockedState
-                    compact
-                    className="mx-1"
-                    eyebrow="Device Rack"
-                    title="Nothing in the oven yet"
-                    description="Hit + to add an instrument, effect, utility, or analyzer."
-                    summary="The rack can host built-in effects, analyzers, and desktop plugins when available."
-                />
+                <div className="mx-1">
+                    <DawBlockedState
+                        compact
+                        eyebrow="Device Rack"
+                        title="Nothing in the oven yet"
+                        description="Hit + to add an instrument, effect, utility, or analyzer."
+                        summary="The rack can host built-in effects, analyzers, and desktop plugins when available."
+                    />
+                </div>
             )}
         </div>
     );

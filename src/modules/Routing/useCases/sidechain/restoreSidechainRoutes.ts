@@ -1,3 +1,5 @@
+import { resolveCapturedInsertionIndex } from '#/utils/resolveCapturedInsertionIndex';
+
 import { type SidechainRoute } from '../../models/SidechainRoute';
 import { sidechainStore } from '../../stores/sidechainStore';
 
@@ -7,6 +9,7 @@ type RestorableSidechainRoute = Readonly<SidechainRoute>;
 
 type RestoreSidechainRoutesOptions = {
     deferRuntimeEffect?: boolean;
+    capturedRouteOrder?: readonly string[];
 };
 
 function copyRoute(route: RestorableSidechainRoute): SidechainRoute {
@@ -32,10 +35,15 @@ export function restoreSidechainRoutes(
     const restored = [...state.routes];
     for (const route of routes) {
         if (!restored.some(({ id }) => id === route.id)) {
-            restored.push(copyRoute(route));
+            const routeIds = restored.map(({ id }) => id);
+            const index = resolveCapturedInsertionIndex(routeIds, route.id, options.capturedRouteOrder);
+            restored.splice(index, 0, copyRoute(route));
         }
     }
-    sidechainStore.set({ routes: restored });
+    // Writing an unchanged list would add the slot to a document that never had one.
+    if (restored.length !== state.routes.length) {
+        sidechainStore.set({ routes: restored });
+    }
 
     let runtimeEffectFinalized = false;
     function finalizeRuntimeEffect(): void {

@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    setDeviceParameter,
+    createMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -39,6 +39,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
     updateDevicePatch,
@@ -50,6 +51,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import {
+    captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     isValidAutomationTimeStateRestorePlan,
@@ -83,7 +85,7 @@ import {
     syncActionReplayMetadata,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
+import { createMappedDeviceParameterCoordinator, setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
     captureProjectRootIdentity,
     initBranchState,
@@ -96,6 +98,7 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { setCrumbsEventBus } from '#/modules/Crumbs/stores';
 import { initCrumbsDeviceStatePersistence, syncCrumbsNativeInstances } from '#/modules/Crumbs/useCases';
+import { initElasticEditorSelectionFollow } from '#/modules/ElasticAudio/useCases';
 import { findFermenterDevice, setFermenterMappedParam, setFermenterDependencies } from '#/modules/Fermenter/useCases';
 import { initGrandBouleDocumentReconciliation } from '#/modules/GrandBoule/useCases';
 import { initGrinderSubscribers } from '#/modules/Grinder/useCases';
@@ -114,6 +117,7 @@ import {
     agentCapabilityDiscoveryPort,
     getDurableProjectOwnerId,
     initGrooveTemplateDirtyTracking,
+    initMissingMediaTracking,
     initPluginStateDirtyTracking,
     initProjectDirtyTracking,
     setProjectIdentityTransitionDependencies,
@@ -134,6 +138,7 @@ import {
     reconcileVcaRuntimeGain,
     stopPlayback,
     repairRuntimeGraphFromProject,
+    forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
 import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
@@ -247,7 +252,12 @@ function wireModuleEventBuses(): void {
     });
     setYeastEventBus(eventBus);
     setCrumbsEventBus(eventBus);
-    configureYeastRuntime({ panicOutputNotes: stopAllScheduled });
+    configureYeastRuntime({
+        panicOutputNotes: () => {
+            stopAllScheduled();
+            forgetHeldSynthVoices();
+        },
+    });
     configureLevainZoneTableBuilder(buildLevainZoneTables);
 }
 
@@ -402,10 +412,15 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+        captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+        captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+    });
+    const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter,
+        setDeviceParameter: mappedDeviceParameter,
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,
@@ -480,11 +495,13 @@ function startProjectObservers(): void {
     });
     initStalenessDetection();
     initTimelineViewReconciliation();
+    initElasticEditorSelectionFollow();
 
     // Registered for the life of the process, so deadline-evidence reading has
     // main-thread long-task coverage from startup regardless of what is mounted.
     startMainThreadLongTaskObservation();
     initProjectDirtyTracking();
+    initMissingMediaTracking();
     initGrooveTemplateDirtyTracking();
     // Edits made inside a hosted plugin's own editor never pass through this app,
     // so no store changes and neither subscription above sees them.

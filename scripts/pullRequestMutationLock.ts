@@ -93,7 +93,6 @@ export type PullRequestReviewPublicationMutationBoundary = PullRequestRemoteMuta
         reviewerActorNodeId: string;
         afterApprovalId?: number;
     }) => void;
-    markDefinitiveNoMutationHttpStatus: (status: 422) => void;
 };
 
 export type PullRequestReviewPublicationMutationSerialization = <Value>(
@@ -231,9 +230,10 @@ type DeliveryMutationJournal = Extract<PullRequestMutationLockOwner, { version: 
 
 /**
  * The mutation journal is the one part of a v3 owner rewritten after acquisition, so it parses
- * under its own exact-key rule: a `definitiveNoMutationHttpStatus` attestation may appear only
- * beside a `remote-mutation-attempted` phase, and may only record 422 — the one create-review
- * answer that proves GitHub rejected the request during validation, before anything was created.
+ * under its own exact-key rule. HTTP 422 from the review POST is indeterminate (GitHub can return
+ * 422 while persisting the review), never proof of absence; the optional
+ * `definitiveNoMutationHttpStatus: 422` field is parsed solely so historical v3 lock blobs already
+ * in Git object stores remain readable for recovery and receipt replay.
  */
 function parseReviewPublicationMutationJournal(value: unknown): ReviewPublicationMutationJournal | undefined {
     if (typeof value !== 'object' || value === null) {
@@ -261,8 +261,9 @@ function parseReviewPublicationMutationJournal(value: unknown): ReviewPublicatio
 }
 
 /**
- * A delivery owner journals only the phase and its epoch: the review-publication attestation that a
- * 422 proved no mutation landed has no delivery equivalent, so it must not parse here.
+ * A delivery owner journals only the phase and its epoch: the legacy review-publication HTTP 422
+ * field (kept only for historical v3 blob readability) has no delivery equivalent and must not parse
+ * here.
  */
 function parseDeliveryMutationJournal(value: unknown): DeliveryMutationJournal | undefined {
     const journal = parseReviewPublicationMutationJournal(value);
@@ -451,8 +452,15 @@ export function readPullRequestMutationLockOwner(
     return parseMutationLockOwner(result.stdout, number);
 }
 
+const MUTATION_LOCK_REF_TIMEOUT_MS = 5_000;
+
 function updateMutationLockRef(primaryRoot: string, args: string[]): boolean {
-    const result = mutationLockGit(primaryRoot, ['update-ref', ...args]);
+    const result = mutationLockGit(primaryRoot, [
+        '-c',
+        `core.filesRefLockTimeout=${MUTATION_LOCK_REF_TIMEOUT_MS}`,
+        'update-ref',
+        ...args,
+    ]);
     if (result.error !== undefined) {
         throw result.error;
     }
@@ -653,7 +661,7 @@ function parsePosixProcessGroupRows(output: string): PosixProcessGroupRow[] {
     const rows: PosixProcessGroupRow[] = [];
     const seen = new Set<number>();
     for (const line of lines) {
-        const match = /^\s*([1-9][0-9]*)\s+([1-9][0-9]*)\s+(.+?)\s*$/u.exec(line);
+        const match = /^\s*([1-9][0-9]*)\s+(0|[1-9][0-9]*)\s+(.+?)\s*$/u.exec(line);
         if (match?.[1] === undefined || match[2] === undefined || match[3] === undefined) {
             fail('mutation lock process-group liveness is unreadable');
         }
@@ -664,7 +672,10 @@ function parsePosixProcessGroupRows(output: string): PosixProcessGroupRow[] {
             fail('mutation lock process-group liveness is unreadable');
         }
         seen.add(pid);
-        rows.push({ pid, pgid, startedAt });
+        // Linux kernel processes can have no process group.
+        if (pgid !== 0) {
+            rows.push({ pid, pgid, startedAt });
+        }
     }
     return rows;
 }
@@ -1063,22 +1074,6 @@ async function withPullRequestMutationLockImplementation<Value>(
                     });
                 }
                 remoteMutationAttempted = true;
-            },
-            markDefinitiveNoMutationHttpStatus: (status: 422) => {
-                const currentOwner = readPullRequestMutationLockOwner(primaryRoot, ownerOid, number);
-                if (isReviewPublicationPullRequestMutationLockOwner(currentOwner)) {
-                    if (currentOwner.mutation.phase !== 'remote-mutation-attempted') {
-                        fail(`PR #${number} review-publication lock records no remote mutation attempt to attest`);
-                    }
-                    ownerOid = replacePullRequestMutationLockOwner(primaryRoot, number, ownerOid, {
-                        ...currentOwner,
-                        mutation: {
-                            phase: currentOwner.mutation.phase,
-                            epoch: currentOwner.mutation.epoch + 1,
-                            definitiveNoMutationHttpStatus: status,
-                        },
-                    });
-                }
             },
             journalReviewPublication: ({ expectedHead, payloadDigest, reviewerActorNodeId, afterApprovalId }) => {
                 if (readPullRequestMutationLockOid(primaryRoot, lock.ref, number) !== ownerOid) {

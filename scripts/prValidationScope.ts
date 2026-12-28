@@ -5,7 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
 import { planPrLint } from './prLintPlan.ts';
-import { parseChangedPaths, readCheckoutDiff } from './prValidationScopeCheckout.ts';
+import { manifestDigest } from './prManifestDigest.ts';
+import {
+    canonicalChangedRecords,
+    parseChangedRecords,
+    parseChangedPaths,
+    readCheckoutDiff,
+    type ChangedRecord,
+} from './prValidationScopeCheckout.ts';
 import { REVIEW_TOOLING } from './reviewToolingScope.ts';
 
 export { parseChangedPaths } from './prValidationScopeCheckout.ts';
@@ -30,24 +37,25 @@ const OPERATIONAL_PACKAGE_SCRIPTS = new Map([
 ]);
 
 export type ValidationPlan = {
-    version: 1;
+    version: 2;
     profile: 'docs' | 'tooling' | 'broad';
-    codeql: boolean;
     reasons: { path: string; reason: string }[];
 };
 
-function isDocumentation(path: string): boolean {
+export type ValidationScopeManifest = ValidationPlan & {
+    base: string;
+    head: string;
+    checkout: string;
+    changes: ChangedRecord[];
+    diffSummary: string[];
+    lint: ReturnType<typeof planPrLint>;
+    digest: string;
+};
+
+export function isDocumentation(path: string): boolean {
     const docs = path.startsWith('docs/');
     const markdownDoc = path.endsWith('.md') && (docs || path.startsWith('.agents/') || !path.includes('/'));
     return markdownDoc || (docs && path.endsWith('.png'));
-}
-
-function needsCodeql(path: string): boolean {
-    return (
-        /\.(?:[cm]?[jt]sx?)$/.test(path) ||
-        path.startsWith('.github/') ||
-        /^(?:package\.json|pnpm-lock\.yaml|tsconfig[^/]*\.json|\.gitleaks\.toml)$/.test(path)
-    );
 }
 
 function isReviewTooling(path: string): boolean {
@@ -195,15 +203,13 @@ export function selectValidationPlan(paths: readonly string[], packageScriptOnly
         throw new Error('Changed path list is empty');
     }
     const reasons: ValidationPlan['reasons'] = [];
-    let codeql = false;
     let profile: ValidationPlan['profile'] = 'docs';
     for (const path of paths) {
         const selection = pathSelection(path, packageScriptOnly);
         reasons.push({ path, reason: selection.reason });
-        codeql ||= needsCodeql(path);
         profile = broaderProfile(profile, selection.profile);
     }
-    return { version: 1, profile, codeql, reasons };
+    return { version: 2, profile, reasons };
 }
 
 function main(): void {
@@ -216,7 +222,8 @@ function main(): void {
     }
     const root = process.cwd();
     const integration = readCheckoutDiff(root, base, head);
-    const { checkout, firstParent, diff } = integration;
+    const { checkout, firstParent, diff, diffSummary } = integration;
+    const changes = canonicalChangedRecords(parseChangedRecords(diff));
     const paths = parseChangedPaths(diff);
     const packageScriptOnly =
         paths.includes('package.json') && isOperationalPackageScriptChange(diff, firstParent, checkout);
@@ -225,9 +232,10 @@ function main(): void {
     );
     const plan = selectValidationPlan(paths, packageScriptOnly);
     const lint = planPrLint(root, head, integration);
-    const manifest = { ...plan, lint };
+    const content = { ...plan, base, head, checkout, changes, diffSummary, lint };
+    const manifest: ValidationScopeManifest = { ...content, digest: manifestDigest(content) };
     writeFileSync('pr-validation-scope.json', `${JSON.stringify(manifest, null, 2)}\n`);
-    appendFileSync(output, `profile=${plan.profile}\ncodeql=${plan.codeql}\nlint=${JSON.stringify(lint)}\n`);
+    appendFileSync(output, `profile=${plan.profile}\nlint=${JSON.stringify(lint)}\n`);
     console.log(JSON.stringify(manifest, null, 2));
 }
 

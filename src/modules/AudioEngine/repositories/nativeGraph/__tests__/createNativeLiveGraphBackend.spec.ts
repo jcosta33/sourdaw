@@ -89,6 +89,40 @@ describe('createNativeLiveGraphBackend', () => {
         backend.dispose();
     });
 
+    it('sends a monitor-shadowed roll as the shadow, then the transport, then the roll’s chase', async () => {
+        const applyGraphCommands = vi.fn<NativeGraphTransport['applyGraphCommands']>().mockResolvedValue({
+            acceptance: 'accepted',
+            application: 'applied',
+            runtimeRevision: 1,
+            reports: [],
+        });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+
+        await backend.rollAtFinalAdmission(2.5, () => ({
+            positionSeconds: 2.5,
+            monitorShadowed: true,
+            followingCommands: [
+                {
+                    kind: 'chase-midi-channel',
+                    target: { trackId: 'midi-1', deviceId: 'device-i-midi' },
+                    channel: 0,
+                    message: { kind: 'control-change', controller: 64, value: 127 },
+                },
+            ],
+        }));
+
+        const sent = applyGraphCommands.mock.calls[0]?.[0];
+        if (!sent) {
+            throw new Error('the roll sent no batch');
+        }
+        expect(sent.batch.commands.map((command) => command.kind)).toEqual([
+            'set-monitor-shadow',
+            'set-transport',
+            'chase-midi-channel',
+        ]);
+        backend.dispose();
+    });
+
     it('applies the serialized batch through apply_graph_commands', async () => {
         const applyGraphCommands = vi.fn().mockResolvedValue({
             acceptance: 'accepted',
@@ -450,6 +484,30 @@ describe('createNativeLiveGraphBackend', () => {
             reports: [{ kind: 'bus', id: 'bus-1', deviceIds: [] }],
             attachedCrumbs: [],
         });
+    });
+
+    it('keeps lost IPC distinct from the native refusal of an exact live return removal', async () => {
+        const command = {
+            kind: 'disconnect-clap-aux-return',
+            busId: 'return',
+            engineIncarnation: '12345678-1234-4234-8234-123456789abc:1',
+            connectedBatch: 6,
+        } as const;
+        const applyGraphCommands = vi.fn().mockRejectedValueOnce(new Error('IPC closed')).mockResolvedValueOnce({
+            acceptance: 'rejected',
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        const backend = createNativeLiveGraphBackend({ transport: stubTransport(applyGraphCommands) });
+        await expect(backend.apply({ schemaVersion: 1, commands: [command] })).rejects.toThrow('IPC closed');
+        await expect(backend.apply({ schemaVersion: 1, commands: [command] })).resolves.toMatchObject({
+            application: 'not-applied',
+            reason: 'native queue is busy',
+        });
+        expect(applyGraphCommands).toHaveBeenCalledWith({
+            batch: expect.objectContaining({ commands: [{ ...command, kind: 'disconnect-live-clap-aux-return' }] }),
+        });
+        backend.dispose();
     });
 
     it('turns a transport failure into a refusal, so a caller reads one failure vocabulary', async () => {
@@ -927,6 +985,54 @@ describe('native Grinder model receipt parser', () => {
             ],
         });
         expect(result).toMatchObject({ engineId: receipt.engineId, grinderModels: [receipt], admittedBatch: 3 });
+        backend.dispose();
+    });
+
+    const MAPS_BATCH: AudioGraphCommandBatch = {
+        schemaVersion: 1,
+        commands: [
+            {
+                kind: 'set-transport-maps',
+                maps: {
+                    tempo: [{ startSeconds: 0, beatsPerMinute: 120 }],
+                    timeSignature: [{ startSeconds: 0, numerator: 4, denominator: 4 }],
+                    loopRegion: { enabled: true, startSeconds: 2, endSeconds: 4 },
+                },
+            },
+        ],
+    };
+
+    it.each([true, false])('copies boolean loopEnabled (%s) from apply_graph_commands', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).toHaveProperty('loopEnabled', wireLoopEnabled);
+        backend.dispose();
+    });
+
+    it.each([undefined, 'true'])('omits absent or non-boolean loopEnabled (%s)', async (wireLoopEnabled) => {
+        const backend = createNativeLiveGraphBackend({
+            transport: stubTransport(async () => ({
+                acceptance: 'accepted',
+                application: 'applied',
+                runtimeRevision: 1,
+                admittedBatch: 4,
+                loopEnabled: wireLoopEnabled,
+                reports: [],
+            })),
+        });
+        const result = await backend.apply(MAPS_BATCH);
+        expect(result).toMatchObject({ acceptance: 'accepted', application: 'applied', admittedBatch: 4 });
+        expect(result).not.toHaveProperty('loopEnabled');
         backend.dispose();
     });
 });

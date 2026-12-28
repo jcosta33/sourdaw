@@ -52,6 +52,8 @@ type ChannelBendPoint = {
     channel: number;
     /** Whether the move bends only the notes of its own channel (`MidiPitchBend.channelScoped`). */
     channelScoped: boolean;
+    /** True on MPE switch rows: they apply to notes struck at or after the switch, not held notes. */
+    noteStartOnly?: true;
 };
 
 type PlacedBend = { point: ChannelBendPoint; clipIndex: number; rowIndex: number };
@@ -111,6 +113,9 @@ export function projectChannelBend({
             };
             if (bend.replayedAtLoopRestart) {
                 point.replayedAtLoopRestart = true;
+            }
+            if (bend.noteStartOnly === true) {
+                point.noteStartOnly = true;
             }
             placed.push({ point, clipIndex, rowIndex });
         }

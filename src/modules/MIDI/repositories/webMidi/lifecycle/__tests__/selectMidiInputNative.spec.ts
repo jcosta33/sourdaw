@@ -24,8 +24,8 @@ vi.mock('../../setNativeEventUnlisten', () => ({
 }));
 
 import { type WebMidiInputMessage } from '../../../../models/WebMidiTypes';
+import { admitHeldPedal } from '../../admitHeldPedal';
 import { heldPedalState } from '../../heldPedalState';
-import { ingestChannelControlChange } from '../../ingestChannelControlChange';
 import { memberExpressionState, setMemberExpression } from '../../memberExpressionState';
 import { selectMidiInputNative } from '../selectMidiInputNative';
 
@@ -57,7 +57,7 @@ describe('selectMidiInputNative', () => {
     });
 
     it('drops a held pedal when a native port is selected, so the next take is not seeded with it', async () => {
-        ingestChannelControlChange({ channel: 0, cc: 64, value: 127 });
+        admitHeldPedal(0, 64, 127);
         expect(heldPedalState.get(0)?.get(64)).toBe(127);
 
         await selectMidiInputNative({ portIndex: 2, onMidiMessage: vi.fn() });

@@ -45,6 +45,12 @@ function partProgrammeSource(part: ResolvedAudioPart) {
         part.gain,
         part.fadeInBeats,
         part.fadeOutBeats,
+        part.skipMicroFadeIn,
+        part.skipMicroFadeOut,
+        part.fadeInStartGain,
+        part.fadeInEndGain,
+        part.fadeOutStartGain,
+        part.fadeOutEndGain,
     ];
 }
 

@@ -222,7 +222,11 @@ export function createThreeBeatWitness(capacity: number) {
         pcm: new Float32Array(new SharedArrayBuffer(capacity * MIRROR_CHANNELS * Float32Array.BYTES_PER_ELEMENT)),
         stamps: new Int32Array(new SharedArrayBuffer((capacity + 1) * Int32Array.BYTES_PER_ELEMENT)),
     };
-    return { workletSource, primaryCallbacks, connectMirror, snapshot };
+    return { workletSource, primaryCallbacks, connectMirror, snapshot, startupProgress };
+
+    function startupProgress() {
+        return { frontier: Atomics.load(mirror.stamps, 0), callbackSequence: Atomics.load(mirrorCallbacks, 0) };
+    }
 
     function connectMirror(context: AudioContext, monitor: AudioNode): void {
         phaseStart = Math.ceil((context.currentTime * context.sampleRate) / 128) * 128 + PHASE_LOOKAHEAD;
