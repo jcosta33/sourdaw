@@ -12,9 +12,10 @@ type OpenCachedAudioBufferExportOutput = {
 };
 
 /**
- * Pin the audio these ids have now, to pack and stream it later: removing,
- * replacing or collecting it meanwhile cannot take it from `exportBuffers`.
- * Call `release` in a `finally`, once the writer has finished reading.
+ * Pin the export's reads: resident buffers stay referenced by `exportBuffers`,
+ * and stored rows for these ids are kept from removal or collection while the
+ * read is open. Call `release` in a `finally`, once the writer has finished
+ * reading.
  */
 export function openCachedAudioBufferExport({
     bufferIds,
