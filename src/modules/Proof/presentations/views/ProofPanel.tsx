@@ -718,8 +718,8 @@ const ProofMacros = ({
 
     return (
         <Stack grow gap={2} className="px-3 py-2">
-            <div className="grid w-full max-w-[56rem] min-w-0 gap-2 @3xl:grid-cols-[auto_minmax(0,1fr)]">
-                <Row align="start" className="justify-start">
+            <div className="grid w-full min-w-0 gap-2 @3xl:grid-cols-[minmax(9rem,1fr)_minmax(0,5fr)]">
+                <Row align="start" className="w-full min-w-0 justify-start">
                     <ProofTapMeter deviceId={deviceId} tapIndex={0} label="IN" />
                 </Row>
                 <div className="grid min-w-0 grid-cols-2 gap-2 @lg:grid-cols-3 @3xl:grid-cols-5">
@@ -734,7 +734,7 @@ const ProofMacros = ({
                                 aria-label={`${label} stage`}
                                 className="min-w-0 rounded border border-border/50 bg-surface-inset p-2"
                             >
-                                <div className="flex flex-col items-start gap-1 @3xl:flex-row @3xl:items-center @3xl:justify-between">
+                                <div className="flex flex-col items-stretch gap-2">
                                     <Button
                                         variant="bare"
                                         size="bare"
@@ -1183,47 +1183,49 @@ const MiniMeter = ({
     label?: string;
     meterName?: string;
 }): ReactElement => {
-    const height = 24;
-    const normalize = (db: number) => Math.max(0, Math.min(1, (db + 60) / 60));
-    const hL = normalize(peakL) * height;
-    const hR = normalize(peakR) * height;
     const accessibleName = `${meterName ?? label ?? 'Tap'} peak`;
     const clampDb = (db: number) => Math.round(Math.max(-60, Math.min(0, db)));
 
     return (
-        <Stack align="center" gap={0.5}>
+        <Stack gap={0.5} className="min-w-0 flex-1">
             {label ? <span className="text-xs text-foreground">{label}</span> : null}
-            <Row align="stretch" className="gap-px">
-                <div
-                    className="w-1 bg-surface-inset rounded-sm overflow-hidden"
-                    style={{ height }}
-                    role="meter"
-                    aria-label={`${accessibleName} left`}
-                    aria-valuemin={-60}
-                    aria-valuemax={0}
-                    aria-valuenow={clampDb(peakL)}
-                    aria-valuetext={`${clampDb(peakL)} dB`}
-                >
-                    <div
-                        className="w-full bg-[var(--color-accent-mint)] rounded-sm transition-all duration-75"
-                        style={{ height: hL, marginTop: height - hL }}
-                    />
-                </div>
-                <div
-                    className="w-1 bg-surface-inset rounded-sm overflow-hidden"
-                    style={{ height }}
-                    role="meter"
-                    aria-label={`${accessibleName} right`}
-                    aria-valuemin={-60}
-                    aria-valuemax={0}
-                    aria-valuenow={clampDb(peakR)}
-                    aria-valuetext={`${clampDb(peakR)} dB`}
-                >
-                    <div
-                        className="w-full bg-[var(--color-accent-mint)] rounded-sm transition-all duration-75"
-                        style={{ height: hR, marginTop: height - hR }}
-                    />
-                </div>
+            {(
+                [
+                    ['L', 'left', peakL],
+                    ['R', 'right', peakR],
+                ] as const
+            ).map(([channel, side, peak]) => {
+                const finitePeak = Number.isFinite(peak) ? peak : -100;
+                const value = clampDb(finitePeak);
+                const level = finitePeak <= -100 ? '−∞' : String(Math.round(finitePeak));
+                const fill = ((Math.max(-60, Math.min(0, finitePeak)) + 60) / 60) * 100;
+                return (
+                    <Row key={side} align="center" className="gap-1 text-xs">
+                        <span className="text-muted-foreground">{channel}</span>
+                        <div
+                            className="h-2 min-w-0 flex-1 overflow-hidden rounded-sm bg-surface-inset"
+                            role="meter"
+                            aria-label={`${accessibleName} ${side}`}
+                            aria-valuemin={-60}
+                            aria-valuemax={0}
+                            aria-valuenow={value}
+                            aria-valuetext={`${level} dB`}
+                        >
+                            <div
+                                className="h-full rounded-sm bg-[var(--color-accent-mint)] transition-all duration-75"
+                                style={{ width: `${fill}%` }}
+                            />
+                        </div>
+                        <span className="w-12 shrink-0 text-right font-mono tabular-nums text-foreground">
+                            {level} dB
+                        </span>
+                    </Row>
+                );
+            })}
+            <Row className="justify-between pl-3 pr-13 text-xs text-muted-foreground">
+                <span>−60</span>
+                <span>−30</span>
+                <span>0</span>
             </Row>
         </Stack>
     );
