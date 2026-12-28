@@ -781,7 +781,7 @@ describe('semantic light theme', () => {
         const statisticsSource =
             /const LoudnessStatistics =[\s\S]*?\n\};\n\nconst SECTIONS/u.exec(controlZoneSource)?.[0] ?? '';
         const labels = Array.from(statisticsSource.matchAll(/\['([^']+)',/gu), (match) => match[1]);
-        expect(labels).toEqual(['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']);
+        expect(labels).toEqual(['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']);
         const labelClass = /labelClassName="([^"]*)"/u.exec(statisticsSource)?.[1] ?? '';
         expect(labelClass).toContain('text-muted-foreground');
         expect(labelClass).not.toContain('text-muted-foreground/');

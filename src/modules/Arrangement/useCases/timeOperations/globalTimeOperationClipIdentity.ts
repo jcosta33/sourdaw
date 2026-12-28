@@ -1,3 +1,4 @@
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
 import { type Clip } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { type TrackState } from '../../repositories/track/getTrackState';
@@ -11,7 +12,6 @@ import {
     type ClipReplayIdentity,
     type DeleteGlobalTimeOperation,
     type GlobalTimeOperation,
-    type GlobalTimeReplayPlan,
     type NormalizedOwner,
     globalTimeOperationInput,
 } from './globalTimeOperationInput';
@@ -279,12 +279,12 @@ function allocateClipReplayPlan(
     const identities: ClipReplayIdentity[] = [];
     for (const request of requests) {
         const randomId = crypto.randomUUID();
-        let targetClipId = `clip-dt-${randomId.slice(0, 8)}`;
+        let targetClipId = `clip-dt-${randomId}`;
         if (request.role === 'insert-right') {
             targetClipId = `clip-it-${randomId.slice(0, 8)}`;
         }
         if (request.role === 'delete-discard') {
-            targetClipId = `clip-dt-discard-${randomId.slice(0, 8)}`;
+            targetClipId = `clip-dt-discard-${randomId}`;
         }
         if (request.role === 'duplicate-copy') {
             targetClipId = `clip-dup-${randomId}`;
