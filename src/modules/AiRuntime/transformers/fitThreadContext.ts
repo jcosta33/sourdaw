@@ -161,12 +161,14 @@ function addThreadRequest(
     };
 }
 
+type ThreadRequestFit = 'full' | 'question-only' | 'none';
+
 function tryAddThreadRequest(
     thread: ThreadContext,
     index: number,
     fitted: FittedThread,
     tryAdd: (candidate: FittedThread) => boolean
-): 'full' | 'question-only' | 'none' {
+): ThreadRequestFit {
     if (tryAdd(addThreadRequest(thread, index, fitted, true))) {
         return 'full';
     }
@@ -174,6 +176,34 @@ function tryAddThreadRequest(
         return 'none';
     }
     return tryAdd(addThreadRequest(thread, index, fitted, false)) ? 'question-only' : 'none';
+}
+
+function tryAddNewestThreadRequest(
+    thread: ThreadContext,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): ThreadRequestFit {
+    const index = thread.requests.length - 1;
+    if (index < 0) {
+        return 'full';
+    }
+    return tryAddThreadRequest(thread, index, fitted, tryAdd);
+}
+
+function tryAddOlderThreadRequests(
+    thread: ThreadContext,
+    newestAdded: ThreadRequestFit,
+    fitted: FittedThread,
+    tryAdd: (candidate: FittedThread) => boolean
+): void {
+    if (newestAdded !== 'full') {
+        return;
+    }
+    for (let index = thread.requests.length - 2; index >= 0; index--) {
+        if (tryAddThreadRequest(thread, index, fitted, tryAdd) !== 'full') {
+            break;
+        }
+    }
 }
 
 /**
@@ -240,10 +270,7 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
             }
         }
     };
-    const newestRequestIndex = thread.requests.length - 1;
-    const newestAdded =
-        newestRequestIndex < 0 ? 'full' : tryAddThreadRequest(thread, newestRequestIndex, fitted, tryAdd);
-    const requestsFit = newestAdded !== 'none';
+    const newestAdded = tryAddNewestThreadRequest(thread, fitted, tryAdd);
     for (const command of thread.pendingProposal?.commands ?? []) {
         tryAddCommand(command, (entry) => ({ ...fitted, pendingCommands: [...fitted.pendingCommands, entry] }));
     }
@@ -255,13 +282,7 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
     }
     tryAddCurrentReadings();
     tryAddCancelled();
-    if (requestsFit && newestAdded === 'full') {
-        for (let index = newestRequestIndex - 1; index >= 0; index--) {
-            if (tryAddThreadRequest(thread, index, fitted, tryAdd) !== 'full') {
-                break;
-            }
-        }
-    }
+    tryAddOlderThreadRequests(thread, newestAdded, fitted, tryAdd);
     const section = serializeSection(thread, fitted);
     return {
         section,
