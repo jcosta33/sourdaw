@@ -69,7 +69,7 @@ test('project replacement keeps Crumbs sample state with its owner', async ({ pa
     );
 
     async function open(index: number): Promise<void> {
-        const data = inputs[index];
+        const data = inputs.at(index);
         if (!data) {
             throw new Error('Missing project fixture');
         }

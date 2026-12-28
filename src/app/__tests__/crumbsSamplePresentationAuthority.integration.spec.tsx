@@ -172,7 +172,7 @@ async function setupAuthorityFixture({
     if (nativeEnabled) {
         Object.defineProperty(window, 'sourdaw', {
             configurable: true,
-            value: { invoke: native.invoke, listen: async () => () => {} } satisfies Pick<
+            value: { invoke: native.invoke, listen: () => () => {} } satisfies Pick<
                 SourdawDesktopBridge,
                 'invoke' | 'listen'
             >,
@@ -223,10 +223,7 @@ async function setupAuthorityFixture({
             };
         }
         if (command === 'load_sample') {
-            if (
-                input?.[2] !== undefined &&
-                (typeof input?.[0] !== 'string' || input[2] !== incarnations.get(input[0]))
-            ) {
+            if (input?.[2] !== undefined && (typeof input[0] !== 'string' || input[2] !== incarnations.get(input[0]))) {
                 throw new Error('Stale instance incarnation');
             }
             let sampleId = 2;
@@ -424,8 +421,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             native.invoke.mock.calls
                 .slice(beforeReplacement)
                 .some(
-                    ([command, input]) =>
-                        command === 'load_sample' && input?.[0] === deviceId && input?.[1] === '/a.wav'
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
                 )
         ).toBe(false);
     });
@@ -482,8 +478,8 @@ describe('Crumbs waveform authority from the actual application producer', () =>
                     ([command, input]) =>
                         command === 'load_sample' &&
                         input?.[0] === deviceId &&
-                        input?.[1] === '/b.wav' &&
-                        input?.[2] === bIncarnation
+                        input[1] === '/b.wav' &&
+                        input[2] === bIncarnation
                 )
             ).toBe(true);
         });
@@ -491,8 +487,7 @@ describe('Crumbs waveform authority from the actual application producer', () =>
             native.invoke.mock.calls
                 .slice(beforeReplacement)
                 .some(
-                    ([command, input]) =>
-                        command === 'load_sample' && input?.[0] === deviceId && input?.[1] === '/a.wav'
+                    ([command, input]) => command === 'load_sample' && input?.[0] === deviceId && input[1] === '/a.wav'
                 )
         ).toBe(false);
         expect(await screen.findByText('b.wav', { exact: true })).toBeInTheDocument();

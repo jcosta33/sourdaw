@@ -43,7 +43,8 @@ import type { CrumbsLoadResult } from '../../../models/CrumbsTypes';
 
 const whenProjectLoadsSettledMock = vi.hoisted(() => vi.fn<() => Promise<void>>());
 
-vi.mock('#/modules/CrdtDocument/useCases/whenProjectLoadsSettled', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     whenProjectLoadsSettled: whenProjectLoadsSettledMock,
 }));
 
