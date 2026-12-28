@@ -137,7 +137,7 @@ fn exercise_vst3_hosted_reload(engine_owned: bool) {
         host.bounded_reads.load(Ordering::SeqCst) >= before_hops + 3,
         "enumeration and display use bounded UI hops after the refused hop"
     );
-    assert_eq!(host.wrong_thread.load(Ordering::SeqCst), false);
+    assert!(!host.wrong_thread.load(Ordering::SeqCst));
     assert_eq!(
         adopted
             .instance
