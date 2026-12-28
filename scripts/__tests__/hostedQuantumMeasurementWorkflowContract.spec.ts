@@ -249,7 +249,7 @@ describe('WASM freshness shell selection', () => {
                 join(fallback, 'wasmFreshness.ts'),
                 "require('node:fs').appendFileSync(process.env.CALLS, 'fallback\\n');\n"
             );
-            for (const root of [source, control]) {
+            for (const root of [source, control, join(workspace, 'freshness-control')]) {
                 runGit(root, 'init', '--quiet');
                 runGit(root, 'config', 'user.name', 'Fixture');
                 runGit(root, 'config', 'user.email', 'fixture@example.invalid');
@@ -259,18 +259,35 @@ describe('WASM freshness shell selection', () => {
             }
             const base = runGit(control, 'rev-parse', 'HEAD');
             let head = runGit(source, 'rev-parse', 'HEAD');
-            const env = { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: base, CALLS: calls };
+            let workflowHead = runGit(join(workspace, 'freshness-control'), 'rev-parse', 'HEAD');
+            const env = { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: workflowHead, CALLS: calls };
             expect(runStep(workflow, step, source, env).status).toBe(0);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
             rmSync(join(fallback, 'wasmFreshness.ts'));
+            runGit(join(workspace, 'freshness-control'), 'add', '-A');
+            runGit(join(workspace, 'freshness-control'), 'commit', '--quiet', '-m', 'remove checker');
+            workflowHead = runGit(join(workspace, 'freshness-control'), 'rev-parse', 'HEAD');
+            env.WORKFLOW_SHA = workflowHead;
             const missing = runStep(workflow, step, source, env);
             expect(missing.status).not.toBe(0);
-            expect(missing.stderr).toContain(`WASM freshness checker missing from workflow revision ${base}`);
+            expect(missing.stderr).toContain(`WASM freshness checker missing from workflow revision ${workflowHead}`);
 
             mkdirSync(join(source, 'scripts'));
-            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
+            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(0);\n');
             runGit(source, 'add', '.');
             runGit(source, 'commit', '--quiet', '-m', 'source checker');
+            head = runGit(source, 'rev-parse', 'HEAD');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head, WORKFLOW_SHA: base }).status).not.toBe(0);
+            writeFileSync(join(workspace, 'freshness-control', 'untracked'), 'dirty');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
+            rmSync(join(workspace, 'freshness-control', 'untracked'));
+            writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'dirty');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
+            writeFileSync(join(workspace, 'freshness-control', 'tracked'), 'fixture');
+            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(0);
+            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
+            runGit(source, 'add', '-A');
+            runGit(source, 'commit', '--quiet', '-m', 'failing checker');
             head = runGit(source, 'rev-parse', 'HEAD');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(23);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');

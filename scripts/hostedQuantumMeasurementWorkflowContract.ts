@@ -323,7 +323,7 @@ function assertWasmFreshnessAdmission(named: (name: string) => UnknownRecord): v
     requireEqual(pins.shell, 'bash', 'the bash WASM freshness pins');
     requireRunDigest(
         pins,
-        '49b0dbc1fff27ae3972a42a8e1f3bc2e14d1cf83191ee88ecfae80855d73185f',
+        '1210943c2b15574e35eda8aa2702a23791527bdf6ac889b25dcf95859fd67ad0',
         'the exact WASM freshness pins selector'
     );
 
@@ -383,7 +383,7 @@ function assertWasmFreshnessAdmission(named: (name: string) => UnknownRecord): v
     requireEqual(check.shell, 'bash', 'the bash WASM freshness check');
     requireRunDigest(
         check,
-        'cc011dcda28b5a68b131fcff56e417b648f73657bea740d0906b62c10d62ef32',
+        '93e319d799077f83732e7b395cf7ff161e227b8b6463c96be818d7d09d25857f',
         'the exact WASM freshness check selector'
     );
     const expectedEnv = {
