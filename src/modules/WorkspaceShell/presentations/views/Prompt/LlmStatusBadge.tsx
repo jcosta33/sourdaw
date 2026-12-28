@@ -515,15 +515,35 @@ const ModelSetupPanel = ({
                             </p>
                         ) : null}
                         {backend === 'webllm' && !nothingFits && licenceNotice !== undefined ? (
-                            <Button
-                                variant="link"
-                                size="xs"
-                                type="button"
-                                className="h-auto justify-start px-1"
-                                onClick={() => window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank')}
-                            >
-                                Legal notices
-                            </Button>
+                            <div className="flex flex-wrap items-center gap-x-2">
+                                <Button
+                                    variant="link"
+                                    size="xs"
+                                    type="button"
+                                    className="h-auto justify-start px-1"
+                                    onClick={() => window.open('/legal/THIRD-PARTY-NOTICES.md', '_blank')}
+                                >
+                                    Legal notices
+                                </Button>
+                                <Button
+                                    variant="link"
+                                    size="xs"
+                                    type="button"
+                                    className="h-auto justify-start px-1"
+                                    onClick={() => window.open('/legal/Llama-3.1-LICENSE.txt', '_blank')}
+                                >
+                                    Llama 3.1 license
+                                </Button>
+                                <Button
+                                    variant="link"
+                                    size="xs"
+                                    type="button"
+                                    className="h-auto justify-start px-1"
+                                    onClick={() => window.open('/legal/Llama-3.1-ACCEPTABLE-USE-POLICY.txt', '_blank')}
+                                >
+                                    Acceptable Use Policy
+                                </Button>
+                            </div>
                         ) : null}
                         {nothingFits ? null : (
                             <Button
@@ -577,9 +597,7 @@ const ModelOption = ({ model, isSelected, onSelect }: ModelOptionProps): ReactEl
             </Row>
         </Row>
         {model.licenceNotice === undefined ? null : (
-            <span className="mt-1 block text-[9px] leading-relaxed text-muted-foreground/70">
-                {model.licenceNotice}
-            </span>
+            <span className="mt-1 block text-[11px] leading-relaxed text-muted-foreground">{model.licenceNotice}</span>
         )}
     </DawChooserCard>
 );
