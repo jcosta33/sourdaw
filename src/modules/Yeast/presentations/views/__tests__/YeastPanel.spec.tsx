@@ -613,7 +613,7 @@ describe('YeastPanel', () => {
                     name: 'Arpeggiator',
                     bypassed: false,
                     params: withArpPatternParams({ mode: 7 }, [
-                        { ...defaultStep() },
+                        defaultStep(),
                         { ...defaultStep(), active: false },
                         { ...defaultStep(), velocity: 40, velocityOverride: true },
                     ]),
@@ -805,7 +805,7 @@ describe('YeastPanel', () => {
                 processors: longer.processors.map((processor) => ({
                     ...processor,
                     params: withArpPatternParams({ mode: 7 }, [
-                        { ...defaultStep() },
+                        defaultStep(),
                         { ...defaultStep(), active: false },
                     ]),
                 })),
