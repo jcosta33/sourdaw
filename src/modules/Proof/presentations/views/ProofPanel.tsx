@@ -272,11 +272,17 @@ export const ProofPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             if (edit.isTransient !== true) {
                 acceptedPatchSnapshotRef.current = null;
             }
-            if (edit.key === 'limCeiling' || edit.key === 'limLookahead') {
+            if (edit.key === 'limCeiling') {
                 const requiresPreview = limiterPreviewTokenRef.current === token;
                 limiterPreviewTokenRef.current = edit.isTransient === true ? token : null;
-                const control = edit.key === 'limCeiling' ? proofLimiterCeiling : proofLimiterLookahead;
-                control.change(deviceId, edit.value, edit.isTransient === true, {
+                proofLimiterCeiling.change(deviceId, edit.value, edit.isTransient === true, {
+                    requiresPreview,
+                    onCommitted: acceptPatch,
+                });
+            } else if (edit.key === 'limLookahead') {
+                const requiresPreview = limiterPreviewTokenRef.current === token;
+                limiterPreviewTokenRef.current = edit.isTransient === true ? token : null;
+                proofLimiterLookahead.change(deviceId, edit.value, edit.isTransient === true, {
                     requiresPreview,
                     onCommitted: acceptPatch,
                 });

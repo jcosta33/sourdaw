@@ -649,39 +649,61 @@ function readTranslationSwitch(source: string): Map<string, string> {
     return new Map([...text.matchAll(arm)].map((match) => [match[1]!, match[2]!]));
 }
 
-/** Follow the panel's limiter control to the parameter passed to its owning action. */
-function readProofCeilingTranslation(panel: string): { key: string; parameterId: string } | null {
-    const panelFile = join(REPO_ROOT, panel);
-    const text = stripComments(readFileSync(panelFile, 'utf8'));
-    const branch = /if\s*\(edit\.key\s*===\s*'limCeiling'\s*\|\|[^)]*\)\s*\{/.exec(text);
+function readProofCeilingDispatch(text: string): string | null {
+    const branch = /if\s*\(edit\.key\s*===\s*'limCeiling'\)\s*\{/.exec(text);
     if (!branch) {
         return null;
     }
     const body = readBraced(text, branch.index + branch[0].length - 1);
-    const control = /const\s+(\w+)\s*=\s*edit\.key\s*===\s*'limCeiling'\s*\?\s*(\w+)\s*:/.exec(body);
-    if (!control || !new RegExp(`\\b${control[1]}\\.change\\s*\\(`).test(body)) {
+    const dispatch = /\b(\w+)\.change\s*\(deviceId,\s*edit\.value,/.exec(body);
+    return dispatch && !/\b(?:if|else|return)\b/.test(body) ? dispatch[1]! : null;
+}
+
+/** Follow the panel's ceiling dispatch to its owning action. */
+function readProofCeilingTranslation(panel: string): { key: string; parameterId: string } | null {
+    const panelFile = join(REPO_ROOT, panel);
+    const text = stripComments(readFileSync(panelFile, 'utf8'));
+    const name = readProofCeilingDispatch(text);
+    if (!name) {
         return null;
     }
-    const gestureFile = readImportedReferences(panelFile).importedFilePath(control[2]!);
+    const gestureFile = readImportedReferences(panelFile).importedFilePath(name);
     if (gestureFile === null) {
         return null;
     }
-    const gesture = stripComments(readFileSync(gestureFile, 'utf8')).replaceAll(/\s+/g, ' ');
-    const name = control[2]!;
+    const gesture = stripComments(readFileSync(gestureFile, 'utf8'));
+    const flat = gesture.replaceAll(/\s+/g, ' ');
     const binding = new RegExp(`export const ${name} = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),`).exec(
-        gesture
+        flat
     );
+    const method = /private async commitParameter\s*\(/.exec(gesture);
+    if (!method) {
+        return null;
+    }
+    const commit = readBraced(gesture, gesture.indexOf('{', method.index)).replaceAll(/\s+/g, ' ');
     const action =
         /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: this\.parameterId,/.test(
-            gesture
+            commit
         );
     const parameter = binding?.[1];
-    if (!action || !parameter || !/private readonly parameterId: string/.test(gesture)) {
+    if (!action || !parameter || !/private readonly parameterId: string/.test(flat)) {
         return null;
     }
     const parameterId = readImportedReferences(gestureFile).string(parameter);
     return parameterId === null ? null : { key: 'limCeiling', parameterId };
 }
+
+it('rejects a ceiling dispatch guarded by the lookahead key', () => {
+    const panel = stripComments(
+        readFileSync(join(REPO_ROOT, 'src/modules/Proof/presentations/views/ProofPanel.tsx'), 'utf8')
+    );
+    const changed = panel.replace(
+        'proofLimiterCeiling.change(',
+        "if (edit.key === 'limLookahead') proofLimiterCeiling.change("
+    );
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
 
 // ── Leg 2: knob travel ─────────────────────────────────────────────────────
 
