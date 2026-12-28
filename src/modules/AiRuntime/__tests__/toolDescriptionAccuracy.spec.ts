@@ -68,6 +68,7 @@ const TRANSFORM_EXAMPLE_MARKER = 'Valid complete document JSON text: ';
  */
 const RECEIPT_TERM_CITERS: Readonly<Record<string, readonly string[]>> = {
     callId: ['transform.compile', 'recipe.expand', 'analysis.measure', 'answer.respond'],
+    commandId: ['command.batch.propose'],
     nextCursor: ['device.factory-manifest.read'],
     'tool-receipt-too-large': ['device.factory-manifest.read'],
     'no-reference-loaded': ['analysis.compareReference'],
