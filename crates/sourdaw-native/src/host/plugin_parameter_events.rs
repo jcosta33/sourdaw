@@ -273,6 +273,14 @@ fn inactive_flush_admitted(runtime: &Arc<SharedHostedPlugin>) -> bool {
         .any(|(owner, _)| owner.ptr_eq(&Arc::downgrade(runtime)))
 }
 
+fn clear_inactive_flush_retry(runtime: &Arc<SharedHostedPlugin>) {
+    let owner = Arc::downgrade(runtime);
+    INACTIVE_FLUSH_RETRY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|(candidate, _)| !candidate.ptr_eq(&owner));
+}
+
 fn retry_inactive_flush(runtime: &Arc<SharedHostedPlugin>) {
     if runtime.ensure_public_control_allowed().is_err() {
         return;
@@ -315,7 +323,10 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
         });
         match pending {
             Ok(true) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
-            Ok(false) => answered = true,
+            Ok(false) => {
+                clear_inactive_flush_retry(&runtime);
+                answered = true;
+            }
             Err(error) => retry_unanswered_flush(&runtime, &instance_id, &error),
         }
     }
@@ -387,7 +398,10 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
         },
     );
     match reached {
-        Ok(InactiveFlushResult::Answered) => answered = true,
+        Ok(InactiveFlushResult::Answered) => {
+            clear_inactive_flush_retry(runtime);
+            answered = true;
+        }
         Ok(InactiveFlushResult::Stale) => {}
         Ok(InactiveFlushResult::Rescan | InactiveFlushResult::Replaced) => {
             signal_pending_parameter_flush()
@@ -732,6 +746,64 @@ mod tests {
         assert_eq!(sink.events().len(), 1);
         assert_eq!(sink.events()[0].1["events"][0]["value"], 0.25);
         drop(old_runtime);
+    }
+
+    #[test]
+    fn active_service_ends_an_old_inactive_retry_episode() {
+        use crate::host::plugin_host_requests::{registered_ui_thread_guard, use_ui_thread};
+        use crate::host::ui_thread::UiThread;
+        use daw_plugin_host::HostedRuntime;
+        use std::sync::atomic::Ordering;
+
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let _registered = registered_ui_thread_guard(None);
+        let mut wrapper = fixture_wrapper();
+        let observations = wrapper.install_engine_owned_flush_witness();
+        wrapper.deactivate_engine_owned_command_fixture();
+        observations[4].store(1, Ordering::Release);
+        wrapper.request_engine_owned_flush_witness();
+        let (instances, _, runtime) = instance_map(wrapper);
+        let sink = RecordingEventSink::default();
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 0);
+        {
+            let mut retries = INACTIVE_FLUSH_RETRY.lock().unwrap();
+            assert_eq!(retries.len(), 1);
+            retries[0].1 = Instant::now() + Duration::from_secs(60);
+        }
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                let HostedRuntime::Clap(wrapper) = plugin else {
+                    panic!("expected CLAP")
+                };
+                assert!(wrapper.activate_engine_owned_flush_witness());
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(sink.events().len(), 1);
+        observations[4].store(2, Ordering::Release);
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                let HostedRuntime::Clap(wrapper) = plugin else {
+                    panic!("expected CLAP")
+                };
+                wrapper.deactivate_engine_owned_command_fixture();
+                wrapper.request_engine_owned_flush_witness();
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        use_ui_thread(Arc::new(DedicatedUiWindowHost::start()) as Arc<dyn UiThread>);
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 2);
+        assert_eq!(sink.events().len(), 2);
+        assert_eq!(sink.events()[1].1["events"][0]["value"], 0.25);
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 2);
+        assert_eq!(sink.events().len(), 2);
     }
 
     #[test]
