@@ -30,7 +30,7 @@ export const StatusBar = (): ReactElement => {
         <footer
             aria-label="Application status"
             // The Audio status card makes it focusable only while it hands it the focus.
-            className="@container min-h-4 shrink-0 text-[11px] leading-4 tabular-nums text-text-tertiary focus:outline-none"
+            className="@container min-h-4 shrink-0 daw-panel-surface rounded-lg text-[11px] leading-4 tabular-nums text-text-tertiary focus:outline-none"
         >
             {/* As the footer narrows, latency leaves first, then the sample rate, both of which the card
                 holds. What still does not fit goes onto further lines of the same height, never cut off. */}

@@ -297,6 +297,15 @@ describe('StatusBar', () => {
     });
 
     describe('narrow footer', () => {
+        it('paints the footer as a shared sheet plate over its 16px text line', () => {
+            renderWithTooltip(<StatusBar />);
+
+            const footer = statusFooter();
+            expect(footer).toHaveClass('daw-panel-surface', 'rounded-lg', 'min-h-4', 'leading-4');
+            expect(footer).not.toHaveClass('h-4');
+            expect(footer.firstElementChild).toHaveClass('min-h-4');
+        });
+
         it('draws no compact mode and lets only latency and rate leave', () => {
             setViewportWidth(256);
             renderWithTooltip(<StatusBar />);
