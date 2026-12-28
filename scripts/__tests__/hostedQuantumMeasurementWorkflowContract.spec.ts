@@ -235,7 +235,8 @@ const ROOT_WORKING_DIRECTORY_STEPS = [
 
 describe('WASM freshness shell selection', () => {
     it.each(['Resolve pinned WASM toolchain', 'Verify WASM artifact freshness'])(
-        '%s uses the source checker when present and fails closed', (step) => {
+        '%s uses the source checker when present and fails closed',
+        (step) => {
             const workspace = createTemporaryDirectory('freshness-selector');
             const source = join(workspace, 'source');
             const control = join(workspace, 'control');
@@ -244,7 +245,10 @@ describe('WASM freshness shell selection', () => {
             mkdirSync(control);
             mkdirSync(fallback, { recursive: true });
             const calls = join(workspace, 'calls');
-            writeFileSync(join(fallback, 'wasmFreshness.ts'), "require('node:fs').appendFileSync(process.env.CALLS, 'fallback\\n');\n");
+            writeFileSync(
+                join(fallback, 'wasmFreshness.ts'),
+                "require('node:fs').appendFileSync(process.env.CALLS, 'fallback\\n');\n"
+            );
             for (const root of [source, control]) {
                 runGit(root, 'init', '--quiet');
                 runGit(root, 'config', 'user.name', 'Fixture');
@@ -258,9 +262,13 @@ describe('WASM freshness shell selection', () => {
             const env = { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: base, CALLS: calls };
             expect(runStep(workflow, step, source, env).status).toBe(0);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            rmSync(join(fallback, 'wasmFreshness.ts'));
+            const missing = runStep(workflow, step, source, env);
+            expect(missing.status).not.toBe(0);
+            expect(missing.stderr).toContain(`WASM freshness checker missing from workflow revision ${base}`);
 
             mkdirSync(join(source, 'scripts'));
-            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), "process.exit(23);\n");
+            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
             runGit(source, 'add', '.');
             runGit(source, 'commit', '--quiet', '-m', 'source checker');
             head = runGit(source, 'rev-parse', 'HEAD');

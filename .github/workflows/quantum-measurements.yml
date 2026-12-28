@@ -202,11 +202,13 @@ jobs:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
-          if [ "$(git -C ../control rev-parse HEAD)" != "$BASE_SHA" ]; then
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
             echo "Base control checkout does not match event base" >&2
             exit 1
           fi
-          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
             echo "Source checkout does not match event head" >&2
             exit 1
           fi
@@ -214,6 +216,10 @@ jobs:
           if [ -n "$entry" ]; then
             node scripts/wasmFreshness.ts pins
           else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
             node ../freshness-control/scripts/wasmFreshness.ts pins --source "$PWD"
           fi
 
@@ -249,11 +255,13 @@ jobs:
           WORKFLOW_SHA: ${{ github.workflow_sha }}
         run: |
           set -euo pipefail
-          if [ "$(git -C ../control rev-parse HEAD)" != "$BASE_SHA" ]; then
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
             echo "Base control checkout does not match event base" >&2
             exit 1
           fi
-          if [ "$(git rev-parse HEAD)" != "$HEAD_SHA" ]; then
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
             echo "Source checkout does not match event head" >&2
             exit 1
           fi
@@ -261,6 +269,10 @@ jobs:
           if [ -n "$entry" ]; then
             node scripts/wasmFreshness.ts check
           else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
             node ../freshness-control/scripts/wasmFreshness.ts check --source "$PWD"
           fi
 
