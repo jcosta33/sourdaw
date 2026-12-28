@@ -1,6 +1,6 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import { type startRecording } from '#/modules/Arrangement/useCases';
-import { isDesktopRuntime } from '#/utils/desktopBridge';
+import { isDesktopRuntime } from '#/utils/desktopRuntime';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getTransportState } from '../../repositories/transport/getTransportState';
