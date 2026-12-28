@@ -235,17 +235,18 @@ describe('a freeze whose clip Knead pitch state changes during the render', () =
         const liveState = trackStore.value!;
         trackStore.set({
             ...liveState,
-            tracks: liveState.tracks.map((candidate) =>
-                candidate.id === TRACK_ID
-                    ? {
-                          ...candidate,
-                          devices: [
-                              ...candidate.devices,
-                              { id: 'knead-1', name: 'Knead', type: 'knead', bypassed: false, parameterValues: {} },
-                          ],
-                      }
-                    : candidate
-            ),
+            tracks: liveState.tracks.map((candidate) => {
+                if (candidate.id !== TRACK_ID) {
+                    return candidate;
+                }
+                return {
+                    ...candidate,
+                    devices: [
+                        ...candidate.devices,
+                        { id: 'knead-1', name: 'Knead', type: 'knead', bypassed: false, parameterValues: {} },
+                    ],
+                };
+            }),
         });
         updateClipKneadState('first-clip', (kneadState) => ({
             ...kneadState,

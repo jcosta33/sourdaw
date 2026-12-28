@@ -84,7 +84,7 @@ describe('freeze staleness for a Knead pitch edit', () => {
         const unsubscribe = initStalenessDetection();
         const edited = trackWithKnead(6600);
         trackStore.set({ tracks: [{ ...withHash, clips: edited.clips }], selectedTrackId: null });
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await vi.waitFor(() => expect(updateTrack).toHaveBeenCalled());
 
         const call = vi.mocked(updateTrack).mock.calls[0];
         if (!call) {
