@@ -320,9 +320,35 @@ impl OfflineRenderer {
     ) -> Result<(Vec<f32>, Vec<f32>), OfflineRenderCancelled> {
         let mut left = vec![0.0f32; frames];
         let mut right = vec![0.0f32; frames];
-        match self.render_blocks(&mut left, &mut right, OFFLINE_BLOCK_FRAMES, Some(control)) {
+        self.render_controlled_into(&mut left, &mut right, control)?;
+        Ok((left, right))
+    }
+
+    /// [`Self::render_controlled`] into caller-owned planar buffers.
+    ///
+    /// A sectioned render keeps one fixed buffer pair for the whole programme
+    /// and reuses it section by section, so the render never allocates a
+    /// whole-programme span. The scheduler sums every strip into the caller's
+    /// pair rather than overwriting it: the caller clears the slices it is
+    /// about to render before calling, so a reused buffer never carries the
+    /// previous section's audio. The two slices are the same length; the
+    /// render advances by [`OFFLINE_BLOCK_FRAMES`], and a final slice shorter
+    /// than a block is rendered as its own final partial block, exactly as a
+    /// one-shot render of the same frames does.
+    pub fn render_controlled_into(
+        &mut self,
+        left: &mut [f32],
+        right: &mut [f32],
+        control: &OfflineRenderControl,
+    ) -> Result<(), OfflineRenderCancelled> {
+        assert_eq!(
+            left.len(),
+            right.len(),
+            "an offline render needs the same frame count on both channels"
+        );
+        match self.render_blocks(left, right, OFFLINE_BLOCK_FRAMES, Some(control)) {
             Some(cancelled) => Err(cancelled),
-            None => Ok((left, right)),
+            None => Ok(()),
         }
     }
 

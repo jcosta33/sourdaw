@@ -160,7 +160,8 @@ use crate::commands::graph_refusals::{
 use crate::commands::levain::LevainBankStore;
 use crate::commands::offline_plugins::{
     build_offline_instances, leaves_processing_on_drop, offline_note_store, InFlightRender,
-    OfflinePluginInstances, OfflinePluginSeams, ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
+    OfflinePluginInstances, OfflinePluginSeams, OfflineRenderError, OfflineRenderSessionHandle,
+    ScheduledNoteEvents, OFFLINE_NOTE_EVENT_CEILING,
 };
 use crate::host::native_bridge::{ControlVisit, SharedHostedPlugin};
 use crate::host::ui_thread::UiThread;
@@ -209,6 +210,8 @@ use std::sync::Weak;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod offline_session;
+
 /// Headroom the fader allows above unity, in decibels — the mirror of
 /// `FADER_HEADROOM_DB` in `src/utils/audioLevelLaw.ts`, the definition of
 /// record. Ableton Live and Logic stop at +6 dB; change this only in
@@ -254,13 +257,22 @@ const PROJECT_PAN_SCALE: f32 = 50.0;
 /// collide in the scheduler's shared effect table.
 const FIRST_GRAPH_EFFECT_ID: usize = 2_000_000;
 
-/// The one refusal-free ceiling on an offline render: ten minutes at 48 kHz.
-/// A null test renders windows, not albums, and an unbounded frame count is an
-/// unbounded allocation. The sample pool applies the same ceiling per channel
-/// on registration for the same reason: `register_timeline_sample` copies the
+/// The largest frame count one *single-reply* offline render accepts: ten
+/// minutes at 48 kHz. `render_graph_offline` allocates its whole output in one
+/// reply, so this bounds that allocation. It is not a programme-length limit
+/// on an export: the sectioned render sessions pull the same programme in
+/// fixed-size sections with no ceiling but the frame-count type's own. The
+/// sample pool applies the same single-reply ceiling per channel on
+/// registration for the same reason: `register_timeline_sample` copies the
 /// material it accepts, so an unbounded payload is an unbounded allocation
 /// twice over.
 pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
+
+/// The frames one sectioned render pulls at most per reply: 2048 offline
+/// blocks of [`daw_engine::offline::OFFLINE_BLOCK_FRAMES`]. A whole multiple
+/// keeps every block boundary, and therefore the rendered output, identical
+/// to a one-shot render of the same programme.
+pub(crate) const OFFLINE_SECTION_FRAMES: usize = 1_048_576;
 
 /// The text a trimmed render starts with when its requested frames fit the
 /// ceiling but the master's compensation head rendered ahead of them does not.
@@ -9154,9 +9166,44 @@ fn render_offline_ops(
     frames: usize,
     head: OfflineRenderHead,
     sample_rate: f32,
-    plugins: Option<&OfflinePluginInstances<'_>>,
-    render: &InFlightRender<'_>,
+    plugins: Option<&OfflinePluginInstances>,
+    render: &InFlightRender,
 ) -> Result<(Vec<f32>, Vec<f32>), GraphRefusal> {
+    let mut renderer = build_offline_renderer(ops, sample_rate, plugins)?;
+    let head_frames = settle_offline_head(&mut renderer, head);
+    let rendered_frames = frames + head_frames;
+    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
+        return Err(GraphRefusal::OfflineHeadPastCeiling {
+            frames,
+            head_frames,
+        });
+    }
+
+    // This thread processes every block, so it is every instance's audio
+    // thread, and the one that leaves their processing state — taken before
+    // the first block so no way out of the loop can skip it.
+    let leaving_processing = leaves_processing_on_drop(plugins);
+    let rendered = renderer.render_controlled(rendered_frames, render.control());
+    drop(leaving_processing);
+    let Ok((mut left, mut right)) = rendered else {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    };
+    left.drain(..head_frames);
+    right.drain(..head_frames);
+    let rendered = (left, right);
+    verify_offline_render(&renderer, plugins)?;
+    Ok(rendered)
+}
+
+/// Build the offline renderer over one mapped batch: the transport preamble,
+/// the offline instances the batch binds, and the batch's own commands. Shared
+/// by the one-shot render and the retained sectioned session, so both render
+/// the same graph with the same block-boundary behaviour.
+fn build_offline_renderer(
+    ops: Vec<GraphCommand>,
+    sample_rate: f32,
+    plugins: Option<&OfflinePluginInstances>,
+) -> Result<OfflineRenderer, GraphRefusal> {
     let plugin_commands = plugins.map_or(0, OfflinePluginInstances::command_count);
     // A render is playback by construction: the transport rolls from frame 0
     // unless the batch itself says otherwise (its own set-transport commands
@@ -9193,39 +9240,34 @@ fn render_offline_ops(
         }
         renderer.push(op).map_err(GraphRefusal::OfflineCommand)?;
     }
-    let head_frames = match head {
+    Ok(renderer)
+}
+
+/// Settle the mapped graph when the render trims the master's compensation
+/// head, and answer the head frames the session/one-shot must drop. The head
+/// is read once from the completely applied graph, before the first block.
+fn settle_offline_head(renderer: &mut OfflineRenderer, head: OfflineRenderHead) -> usize {
+    match head {
         OfflineRenderHead::EngineFrameZero => 0,
         OfflineRenderHead::MasterCompensationTrimmed => {
             renderer.settle_graph();
             renderer.master_summing_depth()
         }
-    };
-    let rendered_frames = frames + head_frames;
-    if rendered_frames > MAX_OFFLINE_RENDER_FRAMES {
-        return Err(GraphRefusal::OfflineHeadPastCeiling {
-            frames,
-            head_frames,
-        });
     }
+}
 
-    // This thread processes every block, so it is every instance's audio
-    // thread, and the one that leaves their processing state — taken before
-    // the first block so no way out of the loop can skip it.
-    let leaving_processing = leaves_processing_on_drop(plugins);
-    let rendered = renderer.render_controlled(rendered_frames, render.control());
-    drop(leaving_processing);
-    let Ok((mut left, mut right)) = rendered else {
-        return Err(GraphRefusal::OfflineRender(render.cancelled()));
-    };
-    left.drain(..head_frames);
-    right.drain(..head_frames);
-    let rendered = (left, right);
+/// Refuse a render the engine did not take whole, a plugin that missed or
+/// failed a block, or a note batch the graph dropped. Shared by the one-shot
+/// render and the sectioned session's finalisation.
+fn verify_offline_render(
+    renderer: &OfflineRenderer,
+    plugins: Option<&OfflinePluginInstances>,
+) -> Result<(), GraphRefusal> {
     if let Some(plugins) = plugins {
         plugins
             .ensure_every_block_processed()
             .map_err(GraphRefusal::OfflineRender)?;
     }
-
     // Belt and braces under refuse-don't-drop: `map_batch` refuses anything
     // the graph's fixed capacities could not take, so these counters stay
     // zero — but a nonzero counter means the engine dropped part of the
@@ -9256,7 +9298,7 @@ fn render_offline_ops(
             event_buffer_overflows: midi.scheduler_event_buffer_overflows,
         });
     }
-    Ok(rendered)
+    Ok(())
 }
 
 /// One offline render: map, apply, render — with no live engine involved.
@@ -9326,7 +9368,7 @@ pub async fn render_graph_offline(
     sample_rate: f64,
     render_id: Option<String>,
     prints_compensation_head: Option<bool>,
-    ui: &dyn UiThread,
+    ui: Arc<dyn UiThread>,
     state: &AppState,
 ) -> Result<Vec<u8>, String> {
     render_graph_offline_with(
@@ -9345,30 +9387,10 @@ pub async fn render_graph_offline(
     .map_err(|refusal| refusal.to_string())
 }
 
-/// What one offline render prints: how many frames, at which rate, and from
-/// which engine frame the answer starts.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct OfflineRenderRequest {
-    pub(crate) frames: u32,
-    pub(crate) sample_rate: f64,
-    pub(crate) head: OfflineRenderHead,
-}
-
-/// [`render_graph_offline`] over chosen plugin seams.
-pub(crate) async fn render_graph_offline_with(
-    batch: Value,
-    request: OfflineRenderRequest,
-    render_id: Option<String>,
-    ui: &dyn UiThread,
-    state: &AppState,
-    seams: &OfflinePluginSeams,
-) -> Result<Vec<u8>, GraphRefusal> {
-    let OfflineRenderRequest {
-        frames,
-        sample_rate,
-        head,
-    } = request;
-    let batch = parse_batch(batch)?;
+/// Parse and validate the parts of an offline request that are the same for a
+/// one-shot render and a sectioned session: the batch's live-only refusals and
+/// the export rate. The frame ceilings differ by entry point and stay there.
+fn validate_offline_batch(batch: &GraphBatchPayload, sample_rate: f64) -> Result<(), GraphRefusal> {
     if batch.commands.iter().any(|command| {
         matches!(
             command,
@@ -9388,6 +9410,53 @@ pub(crate) async fn render_graph_offline_with(
     if !OFFLINE_RENDER_SAMPLE_RATES.contains(&sample_rate) {
         return Err(GraphRefusal::OfflineSampleRateOutOfRange { sample_rate });
     }
+    Ok(())
+}
+
+/// Map one offline batch against the state's material stores under the shared
+/// lock order: timeline samples first, then levain banks.
+fn map_offline_batch_in_state(
+    batch: &GraphBatchPayload,
+    sample_rate: f32,
+    state: &AppState,
+    hosted: &mut HostedInstances,
+) -> Result<Vec<GraphCommand>, GraphRefusal> {
+    let samples = state
+        .timeline_samples
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
+    let mut levain_banks = state
+        .levain_banks
+        .lock()
+        .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
+    map_offline_batch(batch, &samples, &mut levain_banks, sample_rate, hosted)
+}
+
+/// What one offline render prints: how many frames, at which rate, and from
+/// which engine frame the answer starts.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct OfflineRenderRequest {
+    pub(crate) frames: u32,
+    pub(crate) sample_rate: f64,
+    pub(crate) head: OfflineRenderHead,
+}
+
+/// [`render_graph_offline`] over chosen plugin seams.
+pub(crate) async fn render_graph_offline_with(
+    batch: Value,
+    request: OfflineRenderRequest,
+    render_id: Option<String>,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+    seams: &OfflinePluginSeams,
+) -> Result<Vec<u8>, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
+    let batch = parse_batch(batch)?;
+    validate_offline_batch(&batch, sample_rate)?;
     let frames = frames as usize;
     if frames == 0 {
         return Err(GraphRefusal::OfflineFrameCountZero);
@@ -9411,23 +9480,7 @@ pub(crate) async fn render_graph_offline_with(
     // Lock order, here and in `apply_graph_commands` and `map_graph_batch`:
     // timeline samples first, then levain banks. All three sites take both, and
     // a site that took them the other way round would deadlock against these.
-    let ops = {
-        let samples = state
-            .timeline_samples
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("timeline samples", &error))?;
-        let mut levain_banks = state
-            .levain_banks
-            .lock()
-            .map_err(|error| GraphRefusal::lock_poisoned("levain banks", &error))?;
-        map_offline_batch(
-            &batch,
-            &samples,
-            &mut levain_banks,
-            sample_rate as f32,
-            &mut hosted,
-        )?
-    };
+    let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
     // A render cancelled before it starts builds no plugin instance.
     if render.control().is_cancelled() {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
@@ -9457,6 +9510,192 @@ pub(crate) async fn render_graph_offline_with(
         bytes.extend_from_slice(&right[index].to_le_bytes());
     }
     Ok(bytes)
+}
+
+/// Begin a sectioned native offline render, retaining one renderer, scheduler
+/// and offline-plugin-instance set for the whole programme.
+///
+/// The programme is rendered in fixed [`OFFLINE_SECTION_FRAMES`] sections by
+/// a dedicated worker thread; [`next_graph_offline_section`] pulls each section
+/// in order. The render is admitted under the same
+/// [`MAX_OFFLINE_RENDERS_IN_FLIGHT`](crate::commands::offline_plugins::MAX_OFFLINE_RENDERS_IN_FLIGHT)
+/// registry and cancellation law as [`render_graph_offline`], and the head is
+/// settled and read once here, then consumed from the front of the programme
+/// in bounded pieces as sections are pulled.
+///
+/// The answer is `{ "frames": <requested output frames> }`. There is no
+/// programme-length ceiling but the u32 frame count the wire carries.
+pub async fn begin_graph_offline(
+    batch: Value,
+    frames: u32,
+    sample_rate: f64,
+    render_id: String,
+    prints_compensation_head: Option<bool>,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+) -> Result<Value, String> {
+    begin_graph_offline_with(
+        batch,
+        OfflineRenderRequest {
+            frames,
+            sample_rate,
+            head: OfflineRenderHead::from_request(prints_compensation_head),
+        },
+        render_id,
+        ui,
+        state,
+        &OfflinePluginSeams::production(),
+    )
+    .await
+    .map_err(|refusal| refusal.to_string())
+}
+
+/// [`begin_graph_offline`] over chosen plugin seams.
+pub(crate) async fn begin_graph_offline_with(
+    batch: Value,
+    request: OfflineRenderRequest,
+    render_id: String,
+    ui: Arc<dyn UiThread>,
+    state: &AppState,
+    seams: &OfflinePluginSeams,
+) -> Result<Value, GraphRefusal> {
+    let OfflineRenderRequest {
+        frames,
+        sample_rate,
+        head,
+    } = request;
+    let batch = parse_batch(batch)?;
+    validate_offline_batch(&batch, sample_rate)?;
+    let frames = frames as usize;
+    if frames == 0 {
+        return Err(GraphRefusal::OfflineFrameCountZero);
+    }
+
+    let render = InFlightRender::begin(state, Some(render_id.clone()))
+        .map_err(GraphRefusal::OfflineRender)?;
+    #[cfg(test)]
+    if let Some(after_admission) = &seams.after_admission {
+        after_admission();
+    }
+    let mut hosted = HostedInstances::offline(state)?;
+    let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
+    // A render cancelled before it starts builds no plugin instance.
+    if render.control().is_cancelled() {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    }
+    #[cfg(test)]
+    if let Some(after_mapping) = &seams.after_mapping {
+        after_mapping(state);
+    }
+    let plugins = build_offline_instances(
+        &hosted.bound(),
+        sample_rate,
+        state,
+        Arc::clone(&ui),
+        seams,
+        &render,
+    )
+    .await
+    .map_err(GraphRefusal::OfflineRender)?;
+    let mut renderer = build_offline_renderer(ops, sample_rate as f32, Some(&plugins))?;
+    let head_frames = settle_offline_head(&mut renderer, head);
+    // The session may have been cancelled while it mapped or settled.
+    if render.control().is_cancelled() {
+        return Err(GraphRefusal::OfflineRender(render.cancelled()));
+    }
+
+    let (handle, queued) = OfflineRenderSessionHandle::new(render.shared_control());
+    let handle = Arc::new(handle);
+    {
+        let mut renders = state
+            .offline_renders
+            .lock()
+            .map_err(|error| GraphRefusal::lock_poisoned("offline renders", &error))?;
+        renders.add_session(render_id.clone(), Arc::clone(&handle));
+    }
+    let session = offline_session::SectionedOfflineRender::new(
+        renderer,
+        plugins,
+        render,
+        frames,
+        head_frames,
+    );
+    match offline_session::spawn_sectioned_render(
+        session,
+        render_id.clone(),
+        Arc::clone(&handle),
+        queued,
+        Arc::clone(&state.offline_renders),
+    ) {
+        Ok(_worker) => Ok(serde_json::json!({ "frames": frames })),
+        Err(error) => {
+            let mut renders = state
+                .offline_renders
+                .lock()
+                .map_err(|poisoned| GraphRefusal::lock_poisoned("offline renders", &poisoned))?;
+            renders.remove_session(&render_id, &handle);
+            Err(GraphRefusal::OfflineRender(
+                OfflineRenderError::SessionStart {
+                    cause: error.to_string(),
+                },
+            ))
+        }
+    }
+}
+
+/// Pull the next bounded section of the sectioned render under `render_id`.
+///
+/// Answers interleaved stereo f32 little-endian bytes for the next section of
+/// the requested output, after the compensation head has been consumed, or an
+/// error when the programme is cancelled, refused or the id has no session.
+/// Sections are sequential: a second pull while one is rendering is refused
+/// with `offline-render-session-busy`. The session drops itself, its plugin
+/// instances and its admission slot after the last frame, on an error, or on
+/// [`cancel_graph_offline`](crate::commands::offline_plugins::cancel_graph_offline).
+pub async fn next_graph_offline_section(
+    render_id: String,
+    state: &AppState,
+) -> Result<Vec<u8>, String> {
+    next_graph_offline_section_with(&render_id, state)
+}
+
+fn next_graph_offline_section_with(render_id: &str, state: &AppState) -> Result<Vec<u8>, String> {
+    let handle = state
+        .offline_renders
+        .lock()
+        .map_err(OfflineRenderError::lock("offline renders"))
+        .map_err(|error| error.to_string())?
+        .session(render_id)
+        .ok_or_else(|| OfflineRenderError::SessionUnknown {
+            render_id: render_id.to_string(),
+        })
+        .map_err(|error| error.to_string())?;
+    handle
+        .begin_pull(render_id)
+        .map_err(|error| error.to_string())?;
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    if handle.request_pull(reply).is_err() {
+        handle.end_pull();
+        return Err(OfflineRenderError::SessionUnknown {
+            render_id: render_id.to_string(),
+        }
+        .to_string());
+    }
+    let outcome = answer.recv().map_err(|_| {
+        if handle.control().is_cancelled() {
+            OfflineRenderError::Cancelled {
+                render_id: Some(render_id.to_string()),
+                frames: handle.control().rendered_frames(),
+            }
+        } else {
+            OfflineRenderError::SessionUnknown {
+                render_id: render_id.to_string(),
+            }
+        }
+        .to_string()
+    });
+    handle.end_pull();
+    outcome?
 }
 
 #[cfg(test)]
@@ -13566,7 +13805,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state
         ))
         .is_err());
@@ -24516,7 +24755,7 @@ mod tests {
             48000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         )
         .await
@@ -24561,7 +24800,7 @@ mod tests {
             48000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state
         )
         .await
@@ -24657,9 +24896,10 @@ mod tests {
             {"kind": "schedule-clip", "playback": {"trackId": "t1", "source": {"sourceId": "take", "materialVersion": "v2"},
                 "startTime": 4.0 / 48000.0, "sourceOffsetSeconds": 0, "durationSeconds": 4.0 / 48000.0, "playbackRate": 1, "gain": 1, "fade": {"microFadeSeconds": 0}}}
         ]});
-        let output = render_graph_offline(wire, 8, 48000.0, None, None, &NoWindowHost, &state)
-            .await
-            .unwrap();
+        let output =
+            render_graph_offline(wire, 8, 48000.0, None, None, Arc::new(NoWindowHost), &state)
+                .await
+                .unwrap();
         let first = f32::from_le_bytes(output[0..4].try_into().unwrap());
         let second = f32::from_le_bytes(output[32..36].try_into().unwrap());
         assert!(first > 0.0);
@@ -25148,7 +25388,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ));
         let err = rendered.expect_err("offline render must refuse set-transport-maps");
@@ -25282,7 +25522,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("base offline render");
@@ -25292,7 +25532,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unity VCA offline render");
@@ -25344,7 +25584,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("scaled VCA offline render");
@@ -25381,7 +25621,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("muted VCA offline render");
@@ -25439,7 +25679,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("solo + vca-fader offline render");
@@ -25815,7 +26055,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unassign from muted VCA offline render");
@@ -25856,7 +26096,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("strip-solo settled offline render");
@@ -25903,7 +26143,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unsoloed-before-solo-strip offline render");
@@ -25937,7 +26177,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("unsoloed-before-solo-vca offline render");
@@ -25985,7 +26225,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("fed-to-solo-bus offline render");
@@ -26034,7 +26274,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("fed-to-vca-solo-bus offline render");
@@ -26070,7 +26310,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("late-assign muted VCA offline render");
@@ -26106,7 +26346,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("late set-vca-mute offline render");
@@ -26142,7 +26382,7 @@ mod tests {
             48_000.0,
             None,
             None,
-            &NoWindowHost,
+            Arc::new(NoWindowHost),
             &state,
         ))
         .expect("remove muted VCA in same batch offline render");
@@ -26151,6 +26391,246 @@ mod tests {
             (left[0] - 0.5).abs() < 1e-6,
             "strip whose muted VCA was removed in same batch must start open at full amplitude on frame 0, got {}",
             left[0]
+        );
+    }
+
+    // ── The sectioned native render ─────────────────────────────────────
+
+    use std::sync::atomic::AtomicUsize;
+
+    static SECTIONED_TEST_RENDER: AtomicUsize = AtomicUsize::new(0);
+
+    fn sectioned_test_render_id() -> String {
+        format!(
+            "sectioned-test-{}",
+            SECTIONED_TEST_RENDER.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    /// Render a batch through the retained sectioned session, pulling until
+    /// the requested output is whole. An empty section is progress while the
+    /// compensation head is still being consumed.
+    fn render_sectioned_bytes(
+        state: &AppState,
+        batch: Value,
+        frames: u32,
+        sample_rate: f64,
+        head: OfflineRenderHead,
+    ) -> Result<Vec<u8>, String> {
+        let render_id = sectioned_test_render_id();
+        block_on_test(async {
+            begin_graph_offline_with(
+                batch,
+                OfflineRenderRequest {
+                    frames,
+                    sample_rate,
+                    head,
+                },
+                render_id.clone(),
+                Arc::new(NoWindowHost) as Arc<dyn UiThread>,
+                state,
+                &OfflinePluginSeams::production(),
+            )
+            .await
+            .map_err(|refusal| refusal.to_string())?;
+
+            let expected = frames as usize * 2 * 4;
+            let mut bytes = Vec::with_capacity(expected);
+            while bytes.len() < expected {
+                match next_graph_offline_section(render_id.clone(), state).await {
+                    Ok(section) => bytes.extend_from_slice(&section),
+                    Err(refusal) => return Err(refusal),
+                }
+            }
+            Ok(bytes)
+        })
+    }
+
+    /// Compare two interleaved stereo prints by frame, naming the first
+    /// disagreement instead of dumping the whole programme.
+    fn assert_prints_equal(actual: &[u8], expected: &[u8], what: &str) {
+        assert_eq!(actual.len(), expected.len(), "{what}: lengths differ");
+        for (frame, (actual, expected)) in actual
+            .chunks_exact(8)
+            .zip(expected.chunks_exact(8))
+            .enumerate()
+        {
+            if actual != expected {
+                let actual_left = f32::from_le_bytes([actual[0], actual[1], actual[2], actual[3]]);
+                let actual_right = f32::from_le_bytes([actual[4], actual[5], actual[6], actual[7]]);
+                let expected_left =
+                    f32::from_le_bytes([expected[0], expected[1], expected[2], expected[3]]);
+                let expected_right =
+                    f32::from_le_bytes([expected[4], expected[5], expected[6], expected[7]]);
+                panic!(
+                    "{what}: frame {frame} differs: sectioned {actual_left}/{actual_right}, \
+                     one-shot {expected_left}/{expected_right}"
+                );
+            }
+        }
+    }
+
+    /// A sample whose two channels vary every frame, so a section boundary
+    /// landing off by one frame shows in the comparison.
+    fn register_varying_sample(state: &AppState, source_id: &str, frames: usize) {
+        let mut bytes = Vec::with_capacity(frames * 2 * 4);
+        for frame in 0..frames {
+            let phase = (frame % 257) as f32 / 257.0;
+            let left = 0.25 + phase * 0.5;
+            let right = -(0.25 + phase * 0.25);
+            bytes.extend_from_slice(&left.to_le_bytes());
+            bytes.extend_from_slice(&right.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            source_id.to_string(),
+            48_000.0,
+            2,
+            bytes,
+            state,
+        ))
+        .expect("register varying sample");
+    }
+
+    fn clip_of_frames(track_id: &str, clip_id: &str, source_id: &str, frames: usize) -> Value {
+        json!({
+            "kind": "schedule-clip",
+            "playback": {
+                "trackId": track_id,
+                "clipId": clip_id,
+                "source": { "kind": "sample", "sourceId": source_id },
+                "startTime": 0.0,
+                "sourceOffsetSeconds": 0.0,
+                "durationSeconds": frames as f64 / 48_000.0,
+                "gain": 1.0,
+                "playbackRate": 1.0,
+                "fade": { "microFadeSeconds": 0.0 }
+            }
+        })
+    }
+
+    /// A sustained clip crossing one section boundary and ending inside the
+    /// next section prints sample-for-sample what the one-shot render prints.
+    #[test]
+    fn a_sectioned_print_matches_the_one_shot_print_across_a_section_boundary() {
+        let state = AppState::default();
+        let frames = OFFLINE_SECTION_FRAMES + 777;
+        register_varying_sample(&state, "src-section-ramp", frames);
+        let batch_json = json!({
+            "schemaVersion": 1,
+            "commands": [
+                track_strip("t1"),
+                clip_of_frames("t1", "c1", "src-section-ramp", frames)
+            ]
+        });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_eq!(sectioned.len(), frames * 2 * 4);
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the sectioned print must be the one-shot print, sample for sample",
+        );
+
+        let (left, _) = decode_interleaved_stereo(&sectioned);
+        assert!(
+            left[OFFLINE_SECTION_FRAMES] != 0.0,
+            "the clip sounds on the first frame after the section boundary"
+        );
+        assert!(
+            left[frames - 1] != 0.0,
+            "the clip sounds through its last frame"
+        );
+    }
+
+    /// A built-in effect with a tail: the clip ends inside the first section,
+    /// and the effect's tail rings across the boundary into the second. The
+    /// sectioned print must carry that ringing tail exactly like one-shot.
+    #[test]
+    fn a_sectioned_print_carries_a_builtin_effects_tail_across_the_boundary() {
+        let state = AppState::default();
+        let section_frames = OFFLINE_SECTION_FRAMES;
+        let frames = section_frames + 8_192;
+        let clip_frames = section_frames - 1_024;
+
+        let mut bytes = Vec::with_capacity(clip_frames * 2 * 4);
+        for frame in 0..clip_frames {
+            let sample = 0.5 * (2.0 * std::f32::consts::PI * 220.0 * frame as f32 / 48_000.0).sin();
+            bytes.extend_from_slice(&sample.to_le_bytes());
+            bytes.extend_from_slice(&sample.to_le_bytes());
+        }
+        block_on_test(register_timeline_sample(
+            "src-sustained-tone".to_string(),
+            48_000.0,
+            2,
+            bytes,
+            &state,
+        ))
+        .expect("register sustained tone");
+
+        let mut commands = strip_with_device("d-oven", "dutch-oven", json!({}));
+        commands
+            .as_array_mut()
+            .expect("a strip with its device")
+            .push(clip_of_frames(
+                "t1",
+                "c1",
+                "src-sustained-tone",
+                clip_frames,
+            ));
+        let batch_json = json!({ "schemaVersion": 1, "commands": commands });
+
+        let one_shot = block_on_test(render_graph_offline(
+            batch_json.clone(),
+            frames as u32,
+            48_000.0,
+            None,
+            None,
+            Arc::new(NoWindowHost),
+            &state,
+        ))
+        .expect("the one-shot print renders");
+
+        let sectioned = render_sectioned_bytes(
+            &state,
+            batch_json,
+            frames as u32,
+            48_000.0,
+            OfflineRenderHead::EngineFrameZero,
+        )
+        .expect("the sectioned print renders");
+
+        assert_prints_equal(
+            &sectioned,
+            &one_shot,
+            "the sectioned print must be the one-shot print, sample for sample",
+        );
+        let (left, _) = decode_interleaved_stereo(&sectioned);
+        assert!(
+            left[..clip_frames].iter().any(|sample| *sample != 0.0),
+            "the tone reaches the effect"
+        );
+        assert!(
+            left[section_frames..].iter().any(|sample| *sample != 0.0),
+            "the effect's tail rings on past the section boundary"
         );
     }
 }
