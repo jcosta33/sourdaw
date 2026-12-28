@@ -40,7 +40,9 @@ const allPackageIds = wasmArtifacts.packages.map((spec) => spec.id);
 
 function createGitFixture(existingRoot?: string): { root: string; base: string } {
     const root = existingRoot ?? mkdtempSync(join(tmpdir(), 'sourdaw-wasm-freshness-'));
-    if (existingRoot === undefined) directories.push(root);
+    if (existingRoot === undefined) {
+        directories.push(root);
+    }
     writeFileSync(
         join(root, 'Cargo.toml'),
         [
@@ -349,8 +351,9 @@ describe('workflow-controlled freshness CLI', () => {
         const repository = resolve(import.meta.dirname, '../..');
         for (const root of [source, control]) {
             mkdirSync(join(root, 'scripts'));
-            for (const script of scripts)
+            for (const script of scripts) {
                 copyFileSync(join(repository, 'scripts', script), join(root, 'scripts', script));
+            }
         }
         mkdirSync(join(source, 'public/wasm'), { recursive: true });
         writeFileSync(join(source, 'public/wasm/manifest.json'), '{}\n');

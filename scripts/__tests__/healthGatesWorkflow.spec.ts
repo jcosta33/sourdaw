@@ -595,7 +595,9 @@ describe('health-gate workflow contracts', () => {
             const quantumJob = getJob(quantum, 'quantum-measurements.yml', 'measure');
             const quantumSteps = toArray(quantumJob.steps, 'measurement steps').map((step) => toObject(step, 'step'));
             const freshness = quantumSteps.find((step) => step.name === 'Checkout WASM freshness control');
-            if (freshness === undefined) throw new Error('Missing freshness control checkout');
+            if (freshness === undefined) {
+                throw new Error('Missing freshness control checkout');
+            }
             freshness.with = { ...toObject(freshness.with, 'freshness checkout with'), 'persist-credentials': true };
             quantumJob.steps = quantumSteps;
             setJob(quantum, 'quantum-measurements.yml', 'measure', quantumJob);
