@@ -420,7 +420,7 @@
             ],
             "digests": [
                 "sha256:32019bdda9fc1d4353453aea6fe5142bd17819c087c12bdf6d8ce50ea018c532",
-                "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
+                "sha256:961f3867d55220a34e06d513162d6249e003823eb5c703063aa590cf96909742:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records",
