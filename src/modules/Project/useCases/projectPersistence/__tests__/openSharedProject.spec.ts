@@ -37,7 +37,6 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureDurableDocumentWitness: () => 'content',
     packageRootDocument: mocks.packageRootDocument,
     prepareExternalProjectDocument: () => Promise.resolve({ commit: () => undefined }),
-    settlePendingProjectWritesAndCaptureRevision: () => 'revision',
 }));
 vi.mock('#/modules/Transport/useCases', () => ({
     countSettledTakes: () => 0,

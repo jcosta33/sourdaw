@@ -684,7 +684,10 @@ describe('openSharedProject', () => {
         expect(trackNames()).toContain('Late track');
         expect(trackNames()).not.toContain('Host track');
         expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
-        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Save failed — your latest changes could not be persisted.',
+            'error'
+        );
         expect(mocks.notifyUser).toHaveBeenCalledWith(
             'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
             'warning'
