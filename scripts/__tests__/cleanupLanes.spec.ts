@@ -2659,6 +2659,81 @@ describe('Darwin cohort lane activity proof', () => {
         });
     });
 
+    it('keeps a missing cohort member unresolved when its liveness probe fails with EPERM', () => {
+        withDarwinPlatform(() => {
+            const member = 900088;
+            const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const originalKill = process.kill;
+            const probe = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+                if (pid === member && signal === 0) {
+                    throw Object.assign(new Error('operation not permitted'), { code: 'EPERM' });
+                }
+                return originalKill.call(process, pid, signal);
+            });
+            try {
+                const withMember = [identityRow(process.pid), identityRow(member)].join('\n');
+                const census = cohortShell({
+                    identities: (sample) => (sample % 3 === 0 ? withMember : identityRow(process.pid)),
+                    broad: () => catalog,
+                    targeted: () => '',
+                });
+                expect(() => laneIsActive('/repo/lane', census.shell, clock.clock)).toThrow(
+                    /^open-file inspection has an uncovered successor process$/
+                );
+                expect(census.broadCalls()).toBe(CENSUS_ATTEMPTS);
+                expect(census.lsofCalls()).toBe(CENSUS_ATTEMPTS * 2);
+                expect(census.selections()).toEqual(Array.from({ length: CENSUS_ATTEMPTS }, () => String(member)));
+                expect(probe.mock.calls.filter(([pid, signal]) => pid === member && signal === 0)).toHaveLength(
+                    CENSUS_ATTEMPTS * 2
+                );
+            } finally {
+                probe.mockRestore();
+            }
+        });
+    });
+
+    it('resolves a cohort member whose PID is a defunct foreign-user occupant', () => {
+        withDarwinPlatform(() => {
+            const member = 900089;
+            const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const withMember = [identityRow(process.pid), identityRow(member)].join('\n');
+            const foreignDefunct = [identityRow(process.pid), identityRowFor(uid + 1, member, 'Z', oldBirth)].join(
+                '\n'
+            );
+            const census = cohortShell({
+                identities: (sample) => (sample % 3 === 0 ? withMember : foreignDefunct),
+                broad: () => catalog,
+                targeted: () => {
+                    throw new Error('unexpected scoped inspection');
+                },
+            });
+            expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+            expect(census.broadCalls()).toBe(1);
+            expect(census.lsofCalls()).toBe(1);
+            expect(census.selections()).toEqual([]);
+        });
+    });
+
+    it('keeps a reaped PID unresolved when a same-birth foreign-user occupant exists', () => {
+        withDarwinPlatform(() => {
+            const member = reapedPid();
+            const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const withMember = [identityRow(process.pid), identityRow(member)].join('\n');
+            const foreignSameBirth = [identityRow(process.pid), identityRowFor(uid + 1, member, 'S', oldBirth)].join(
+                '\n'
+            );
+            const census = cohortShell({
+                identities: (sample) => (sample % 3 === 0 ? withMember : foreignSameBirth),
+                broad: () => catalog,
+                targeted: () => entry(member, '/repo/lane'),
+            });
+            expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(true);
+            expect(census.broadCalls()).toBe(1);
+            expect(census.lsofCalls()).toBe(2);
+            expect(census.selections()).toEqual([String(member)]);
+        });
+    });
+
     it.each(['defunct', 'gone'] as const)(
         'detects a holder reusing a PID after a %s predecessor when the holder is live in the cohort',
         (predecessor) => {
