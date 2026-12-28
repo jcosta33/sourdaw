@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+import { describe, expect, it } from 'vitest';
+
+import { readGrandBouleRadiationBindings } from './grandBouleRadiationBindings';
+
+const views = join(process.cwd(), 'src/modules/GrandBoule/presentations/views');
+const sources = {
+    sections: readFileSync(join(views, 'GrandBoulePanelSections.tsx'), 'utf8'),
+    panel: readFileSync(join(views, 'GrandBoulePanel.tsx'), 'utf8'),
+    hook: readFileSync(join(views, 'useGrandBoulePanel.ts'), 'utf8'),
+    actions: readFileSync(join(views, 'grandBoulePanelActions.ts'), 'utf8'),
+    primitives: readFileSync(join(views, 'GrandBouleSectionPrimitives.tsx'), 'utf8'),
+};
+
+describe('Grand Boule radiation knob bindings', () => {
+    it('follows the rendered knob through the panel actions to the radiation parameter', () => {
+        const bindings = readGrandBouleRadiationBindings(sources);
+        expect([...bindings.values()]).toStrictEqual(['lidPosition']);
+        const start = [...bindings.keys()][0]!;
+        expect(sources.sections.slice(start)).toMatch(/^<Knob\s+value=\{panel\.config\.lidPosition\}/);
+    });
+
+    it('rejects a knob wired to the microphone action', () => {
+        const sections = sources.sections.replace(
+            'onChange={panel.actions.setLidPosition}',
+            'onChange={panel.actions.setMicPosition}'
+        );
+        expect(sections).not.toBe(sources.sections);
+        expect([...readGrandBouleRadiationBindings({ ...sources, sections }).values()]).toStrictEqual([]);
+    });
+
+    it('rejects a callback writing a different parameter or use case', () => {
+        const actions = sources.actions.replace("paramId: 'lidPosition'", "paramId: 'micPosition'");
+        expect(actions).not.toBe(sources.actions);
+        expect([...readGrandBouleRadiationBindings({ ...sources, actions }).values()]).toStrictEqual([]);
+        const wrongAction = sources.actions.replace(
+            'setLidPosition: (value: number, isTransient?: boolean) =>\n            setGrandBouleRadiationParam(',
+            'setLidPosition: (value: number, isTransient?: boolean) =>\n            anotherAction('
+        );
+        expect(wrongAction).not.toBe(sources.actions);
+        expect([...readGrandBouleRadiationBindings({ ...sources, actions: wrongAction }).values()]).toStrictEqual([]);
+    });
+
+    it('rejects a disconnected card, action factory, or knob wrapper', () => {
+        const panel = sources.panel.replace(
+            '<GrandBouleRadiationCard panel={panel} />',
+            '<GrandBouleRadiationCard panel={otherPanel} />'
+        );
+        const hook = sources.hook.replace(
+            'const actions = createGrandBoulePanelActions(',
+            'const actions = otherActions('
+        );
+        const primitives = sources.primitives.replace('onChange={onChange}', 'onChange={otherChange}');
+        expect(panel).not.toBe(sources.panel);
+        expect(hook).not.toBe(sources.hook);
+        expect(primitives).not.toBe(sources.primitives);
+        for (const changed of [
+            { ...sources, panel },
+            { ...sources, hook },
+            { ...sources, primitives },
+        ]) {
+            expect([...readGrandBouleRadiationBindings(changed).values()]).toStrictEqual([]);
+        }
+    });
+});

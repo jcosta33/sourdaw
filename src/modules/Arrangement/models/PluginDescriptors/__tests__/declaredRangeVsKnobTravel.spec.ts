@@ -12,6 +12,8 @@ import {
 
 import { BUILTIN_PLUGINS } from '../../DeviceParameter';
 
+import { readGrandBouleRadiationBindings } from './grandBouleRadiationBindings';
+
 /**
  * A control's declared range and its actual UI travel can disagree, and nothing
  * in this repo noticed.
@@ -694,6 +696,27 @@ function readKnobsFromFile(file: string): {
 } {
     const source = stripComments(readFileSync(file, 'utf8'));
     const references = readImportedReferences(file);
+    const grandBouleBindings = file.endsWith('/GrandBoule/presentations/views/GrandBoulePanelSections.tsx')
+        ? readGrandBouleRadiationBindings({
+              sections: source,
+              panel: readFileSync(
+                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBoulePanel.tsx'),
+                  'utf8'
+              ),
+              hook: readFileSync(
+                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/useGrandBoulePanel.ts'),
+                  'utf8'
+              ),
+              actions: readFileSync(
+                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/grandBoulePanelActions.ts'),
+                  'utf8'
+              ),
+              primitives: readFileSync(
+                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBouleSectionPrimitives.tsx'),
+                  'utf8'
+              ),
+          })
+        : new Map<number, string>();
     const bound: KnobTravel[] = [];
     let unbound = 0;
     const tagStart = /<([A-Z]\w*)/g;
@@ -704,8 +727,11 @@ function readKnobsFromFile(file: string): {
             const min = readNumericBound(readAttribute(tag, 'min'), references);
             const max = readNumericBound(readAttribute(tag, 'max'), references);
             if (min !== null && max !== null) {
-                let paramId: string | null = null;
+                let paramId: string | null = grandBouleBindings.get(match.index) ?? null;
                 for (const attribute of BINDING_ATTRIBUTES) {
+                    if (paramId !== null) {
+                        break;
+                    }
                     paramId = readBoundParamId(readAttribute(tag, attribute), references);
                     if (paramId !== null) {
                         break;
@@ -2693,8 +2719,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
                 'satEnabled',
                 'truePeak',
             ],
-            // Including a `masterGain` on a shipped `max={2}` knob — #1474's
-            // exact shape, uncovered, because the id is in the function name.
+            // The radiation card's Lid binding is followed through the panel actions.
+            // The other mix controls use separate setters and the mic is a selector.
             'grand-boule': ['masterGain', 'micPosition', 'soundboardSend', 'sympatheticSend'],
         });
     });
@@ -2713,8 +2739,8 @@ describe('declared parameter range agrees with the knob that drives it', () => {
             // (`Tuner/models/A4Reference.ts`), which leg 2 could not read at all
             // until it learned to follow imported references — the control used
             // to be skipped whole rather than counted. Its id lives in the
-            // function name (`setA4Reference`), the same deliberately-unread
-            // shape as GrandBoule's, so it stays unbound rather than guessed.
+            // function name (`setA4Reference`), a deliberately unread
+            // shape, so it stays unbound rather than guessed.
             'native-scoring': 1,
             fermenter: 8,
             // The morph position in ToasterPanel is persisted kit state, not a
