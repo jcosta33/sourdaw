@@ -3,11 +3,40 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { transportStore } from '#/modules/Transport/stores';
 
 import { type AutomationPoint } from '../../models/Automation';
+import { automationStore } from '../../stores/automationStore';
 
 import { commitRecordedPass } from './commitRecordedPass';
 import { latencyCompensatedBeat } from './latencyCompensatedBeat';
 import { makeKey } from './makeKey';
-import { RECORDING_MODES, activeRecording, pendingOwners, pendingPoints, touchActive } from './recordingSessionState';
+import {
+    type RecordingSession,
+    RECORDING_MODES,
+    activeRecording,
+    pendingOwners,
+    pendingPoints,
+    touchActive,
+} from './recordingSessionState';
+
+function captureGestureBaseline(session: RecordingSession, mode: string): void {
+    if (mode !== 'touch' || session.touchGesture === true) {
+        return;
+    }
+
+    const lane = automationStore.value?.lanes.find(
+        (candidate) => candidate.trackId === session.trackId && candidate.parameterId === session.parameterId
+    );
+    if (lane) {
+        session.gestureBaseline = structuredClone(lane.points);
+        session.gestureLaneSnapshot = {
+            points: structuredClone(lane.points),
+            origins: lane.points.map((_, index) => ({ kind: 'baseline' as const, baselineSlot: index })),
+        };
+    } else {
+        session.gestureBaseline = undefined;
+        session.gestureLaneSnapshot = undefined;
+    }
+    session.touchGesture = true;
+}
 
 export function recordAutomationValue(
     trackId: string,
@@ -57,6 +86,10 @@ export function recordAutomationValue(
     const tempo = session.tempoAtStart;
 
     const compensatedBeat = latencyCompensatedBeat(beat, trackId, tempo);
+
+    // A loop wrap flushes this gesture's earlier lap into the lane, so the
+    // return must sample the curve the gesture began from.
+    captureGestureBaseline(session, track.automationMode);
 
     // A loop wrap ends the pass. Every pass used to accumulate into one buffer,
     // which made it non-monotonic in beat the moment the playhead jumped back:
