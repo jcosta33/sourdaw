@@ -20,7 +20,7 @@ import { valueWhenParameterIsAbsent } from '../../models/ValueWhenParameterIsAbs
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { describeParameterOutcome } from './describeParameterOutcome';
 import { planReplayLinkedValues } from './planReplayLinkedValues';
@@ -298,7 +298,7 @@ function handleGuardedSetDeviceParameter(
             automationRecordingPolicy: action.payload.automationRecordingPolicy,
         }
     );
-    return toHandlerExecutionResult(didWrite);
+    return toGuardedHandlerExecutionResult(didWrite, { guarded: hasExecutionGuards(action) });
 }
 
 function createRuntimeParameterRollbackFailure(input: {
@@ -509,6 +509,7 @@ function describeSetDeviceParameter(alpha: { payload: DescribePayload }, context
 }
 
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined &&
         action.payload.expectedDeviceType !== undefined &&
