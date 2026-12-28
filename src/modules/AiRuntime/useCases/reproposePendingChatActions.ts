@@ -21,14 +21,15 @@ import { compileSelectedSubset } from './agentRequestOrchestration/compileSelect
 import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePreviewedCard';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
 import { prepareRefreshedMetricProof } from './agentRequestOrchestration/prepareRefreshedMetricProof';
-import { proofRefreshStillCurrent } from './agentRequestOrchestration/proofRefreshStillCurrent';
 import { projectPreparedStemSubsetGoalState } from './agentRequestOrchestration/projectPreparedStemSubsetGoalState';
+import { proofRefreshStillCurrent } from './agentRequestOrchestration/proofRefreshStillCurrent';
 import { readRePreviewedPlannedLines } from './agentRequestOrchestration/readRePreviewedPlannedLines';
 import { readVibeRunBriefDrift } from './agentRequestOrchestration/readVibeRunBriefDrift';
 import { reportRePreviewRefusal } from './agentRequestOrchestration/reportRePreviewRefusal';
 import { restorePreviewRecipeSource } from './agentRequestOrchestration/restorePreviewRecipeSource';
 import { retireSupersededConfirmation } from './agentRequestOrchestration/retireSupersededConfirmation';
 import { revalidateApprovedMatchSelectors } from './agentRequestOrchestration/revalidateApprovedMatchSelectors';
+import { selectIncludedReproposalPlan } from './agentRequestOrchestration/selectIncludedReproposalPlan';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { bindMetricGoalsToBatch } from './bindMetricGoalsToBatch';
@@ -196,31 +197,6 @@ function resolveCarriedSelection(
         return { status: 'rejected', reason: revalidation.detail };
     }
     return { status: 'carried', affectedIds, matchSelectorPredicates };
-}
-
-/** The actions and labels the included commands came from, by their position in the replaced proposal. */
-function selectIncludedPlan(
-    confirmation: PendingAppActionConfirmation,
-    originalCommandIds: readonly string[],
-    includedOriginalCommandIds: readonly string[]
-) {
-    // `compilePendingActionCommandEnvelopes` emits one command per planned action in order, so
-    // an original command's position is its action's position in the proposal being replaced.
-    const includedCommandIds = new Set(includedOriginalCommandIds);
-    const includedActionIndexes = originalCommandIds.flatMap((commandId, index) =>
-        includedCommandIds.has(commandId) ? [index] : []
-    );
-    return {
-        includedActionIndexes,
-        actions: includedActionIndexes.flatMap((index) => {
-            const action = confirmation.actions[index];
-            return action ? [action] : [];
-        }),
-        actionLabels: includedActionIndexes.flatMap((index) => {
-            const label = confirmation.actionLabels[index];
-            return label === undefined ? [] : [label];
-        }),
-    };
 }
 
 /**
@@ -391,7 +367,7 @@ function prepareReproposal(input: ReproposePendingChatActionsInput) {
     const { parsed: parsedRefreshed, refreshed } = rebound;
     const approval = rebound.approval;
 
-    const { actions, actionLabels, includedActionIndexes } = selectIncludedPlan(
+    const { actions, actionLabels, includedActionIndexes } = selectIncludedReproposalPlan(
         confirmation,
         originalCommandIds,
         includedOriginalCommandIds
