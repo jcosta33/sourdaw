@@ -794,6 +794,27 @@ describe('YeastPanel', () => {
             expect(outside).toHaveFocus();
         });
 
+        it('recovers focus when the pattern shrinks while the arpeggiator stays', () => {
+            const longer = patternState(3);
+            storeMock.yeastState = longer;
+            const view = render(<YeastPanel />);
+            screen.getByRole('button', { name: 'Step 3 note selector' }).focus();
+
+            storeMock.yeastState = {
+                ...longer,
+                processors: longer.processors.map((processor) => ({
+                    ...processor,
+                    params: withArpPatternParams({ mode: 7 }, [
+                        { ...defaultStep() },
+                        { ...defaultStep(), active: false },
+                    ]),
+                })),
+            };
+            view.rerender(<YeastPanel />);
+
+            expect(screen.getByRole('combobox', { name: 'Mode' })).toHaveFocus();
+        });
+
         it('offers no pattern surface on Phrase without an arpeggiator', () => {
             storeMock.yeastState = { processors: [], uiLevel: 5 };
 
