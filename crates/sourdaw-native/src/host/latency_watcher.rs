@@ -420,6 +420,18 @@ fn serve_wakes_and_hints(
 }
 
 #[cfg(test)]
+pub(crate) fn sweep_registered_for_test(
+    engine_plugins: &EnginePlugins,
+    engine: &Engine,
+    events: &dyn EventSink,
+) {
+    if take_pending_latency_requery_signal() {
+        let ui = registered_ui_thread();
+        service_pending_restarts(ui.as_deref(), engine_plugins, engine, events);
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
 

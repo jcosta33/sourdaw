@@ -65,9 +65,11 @@ import {
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { captureGlutenFeedAuthority } from './captureGlutenFeedAuthority';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
 import { publishNativeTunerTelemetry } from './publishNativeTunerTelemetry';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from './pumpNativeLiveMidiWriter';
@@ -204,6 +206,7 @@ export function pollNativeEnginePlayheadOnce(): void {
     nativeEnginePlayheadFeed.inFlightEpoch = epoch;
     const auxiliary = nativeClapAuxReturnStatusStore.value;
     const sentSeconds = performance.now() / 1000;
+    const glutenAuthority = captureGlutenFeedAuthority();
     void getEngineTransportPosition()
         .then((reading) => {
             // A reading that lands after its own run ended belongs to a session
@@ -214,6 +217,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             }
             publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
+            observeGlutenModulationRecovery(reading, epoch, sentSeconds, glutenAuthority);
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner
             // on a native strip goes on analysing whatever reaches its input

@@ -6144,6 +6144,15 @@ describe('fresh reviewer dossier publication', () => {
         return parsed;
     }
 
+    /** Replaces the review document's exhaustion reason in an existing fixture bundle. */
+    function replaceModelExhaustionReason(reviewPath: string, reason: string): void {
+        const raw = readJsonFile(reviewPath);
+        if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+            throw new Error('review.json fixture must be a JSON object');
+        }
+        writeFileSync(reviewPath, JSON.stringify({ ...raw, modelExhaustion: reason }));
+    }
+
     function refusalMessage(run: () => unknown): string {
         try {
             run();
@@ -7153,6 +7162,136 @@ describe('fresh reviewer dossier publication', () => {
             fixture.port.sameModelBlindSessionsPolicy = () => false;
             try {
                 expect(publishReview(number, fixture.port)).toBe(99);
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it('records the bounded exhaustion reason on the durable fallback draws', () => {
+            const reason = 'every other harness on this machine is logged out or broken';
+            const draws: ReviewDraw[] = [
+                {
+                    stance: 'correctness',
+                    reviewerModel: 'gpt-6-luna',
+                    tier: 'standard',
+                    outcome: 'clean',
+                    session: { id: 'private-fallback-0', headSha: head },
+                },
+                { stance: 'test-validity', reviewerModel: 'gpt-5.6-terra', tier: 'standard', outcome: 'clean' },
+                { stance: 'stale binding', reviewerModel: 'gpt-6-luna', tier: 'standard', outcome: 'clean' },
+            ];
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Same-model fallback: reviewed on gpt-6-luna after the other harnesses were unavailable.',
+                    modelExhaustion: reason,
+                    draws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => false;
+            try {
+                expect(publishReview(number, fixture.port)).toBe(99);
+                const persisted = parseReviewDossier(fixture.readDossier());
+                const stances = completedStances(persisted);
+                expect(stances.map((stance) => stance.reviewerModel)).toEqual([
+                    'gpt-6-luna',
+                    'gpt-5.6-terra',
+                    'gpt-6-luna',
+                ]);
+                expect(
+                    stances.filter((stance) => stance.reviewerModel === 'gpt-6-luna').map((stance) => stance.exhaustion)
+                ).toEqual([reason, reason]);
+                expect(stances.find((stance) => stance.reviewerModel === 'gpt-5.6-terra')?.exhaustion).toBeUndefined();
+                const rawEvents = (fixture.readDossier() as { events: Record<string, unknown>[] }).events;
+                const nonMatched = rawEvents.find(
+                    (event) => event.kind === 'stance-completed' && event.reviewerModel === 'gpt-5.6-terra'
+                );
+                expect(nonMatched).toBeDefined();
+                expect(nonMatched).not.toHaveProperty('exhaustion');
+                expect(persisted.limitations).toEqual([]);
+                expect(JSON.stringify(persisted)).not.toContain('private-fallback-');
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it('does not invent an exhaustion event on an opted-in blind-session same-model review', () => {
+            const draws = defaultDraws.map((draw, index) => ({
+                ...draw,
+                session: { id: `private-blind-${index}`, headSha: head },
+            }));
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    modelExhaustion: 'stale reason from an earlier round',
+                    draws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => true;
+            fixture.port.assertApprovalContext = () => ({ ...approvalContext(head, number), baseSha: base });
+            try {
+                expect(publishReview(number, fixture.port)).toBe(99);
+                const dossier = fixture.readDossier() as { events: Record<string, unknown>[]; limitations: string[] };
+                const stanceEvents = dossier.events.filter((event) => event.kind === 'stance-completed');
+                expect(stanceEvents).toHaveLength(draws.length);
+                expect(stanceEvents.every((event) => !('exhaustion' in event))).toBe(true);
+                expect(dossier.limitations).toEqual([]);
+                expect(JSON.stringify(dossier)).not.toContain('private-blind-');
+                expect(JSON.stringify(dossier)).not.toContain('stale reason from an earlier round');
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it('refuses an older-base same-model fallback with no modelExhaustion reason before dossier writes', () => {
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Reviewed with (gpt-6-luna).',
+                    draws: defaultDraws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => false;
+            try {
+                expect(refusedBeforeSideEffects(fixture)).toMatch(/modelExhaustion/u);
+            } finally {
+                removeTemporaryDirectory(fixture.root);
+            }
+        });
+
+        it('refuses a same-head replay whose exhaustion reason changed and preserves the dossier', () => {
+            const reason = 'every other harness on this machine is logged out or broken';
+            const fixture = dossierFixture({
+                plan: riskPlan(),
+                labels: [{ name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' }],
+                document: {
+                    ...reviewDocument,
+                    reviewerModel: 'gpt-6-luna',
+                    body: 'Same-model fallback: reviewed on gpt-6-luna after the other harnesses were unavailable.',
+                    modelExhaustion: reason,
+                    draws: defaultDraws,
+                },
+            });
+            fixture.port.sameModelBlindSessionsPolicy = () => false;
+            try {
+                expect(publishReview(number, fixture.port)).toBe(99);
+                const dossierPath = join(fixture.bundle, 'dossier.json');
+                const before = readFileSync(dossierPath, 'utf8');
+                const reviewPath = join(fixture.bundle, 'review.json');
+                replaceModelExhaustionReason(reviewPath, 'a different reason');
+
+                expect(() => publishReview(number, fixture.port)).toThrow(/modelExhaustion mismatch/u);
+                expect(readFileSync(dossierPath, 'utf8')).toBe(before);
             } finally {
                 removeTemporaryDirectory(fixture.root);
             }
@@ -8999,19 +9138,48 @@ describe('fresh reviewer dossier publication', () => {
         }
     });
 
-    it('keeps the whole-round fallback working when the dossier draws carry no authoring-model draw', () => {
+    it('keeps the whole-round fallback working and records its reason as a round limitation', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
         const fixture = dossierFixture({
             plan: riskPlan(),
             labels: [{ name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' }],
             document: {
                 ...reviewDocument,
                 body: 'Whole-round fallback: reviewed on claude-sonnet-4.5 after every other harness was unavailable.',
-                modelExhaustion: 'every other harness on this machine is logged out or broken',
+                modelExhaustion: reason,
             },
         });
         try {
             expect(publishReview(number, fixture.port)).toBe(99);
             expect(fixture.posted.review?.event).toBe('APPROVE');
+            const persisted = parseReviewDossier(fixture.readDossier());
+            expect(completedStances(persisted).every((stance) => stance.exhaustion === undefined)).toBe(true);
+            expect(persisted.limitations).toEqual([`same-model reviewer fallback: ${reason}`]);
+        } finally {
+            removeTemporaryDirectory(fixture.root);
+        }
+    });
+
+    it('refuses a same-head replay whose whole-round fallback reason changed and preserves the dossier', () => {
+        const reason = 'every other harness on this machine is logged out or broken';
+        const fixture = dossierFixture({
+            plan: riskPlan(),
+            labels: [{ name: 'claude-sonnet-4.5', description: 'Authored by claude-sonnet-4.5' }],
+            document: {
+                ...reviewDocument,
+                body: 'Whole-round fallback: reviewed on claude-sonnet-4.5 after every other harness was unavailable.',
+                modelExhaustion: reason,
+            },
+        });
+        try {
+            expect(publishReview(number, fixture.port)).toBe(99);
+            const dossierPath = join(fixture.bundle, 'dossier.json');
+            const before = readFileSync(dossierPath, 'utf8');
+            const reviewPath = join(fixture.bundle, 'review.json');
+            replaceModelExhaustionReason(reviewPath, 'a different reason');
+
+            expect(() => publishReview(number, fixture.port)).toThrow(/modelExhaustion mismatch for round limitation/u);
+            expect(readFileSync(dossierPath, 'utf8')).toBe(before);
         } finally {
             removeTemporaryDirectory(fixture.root);
         }
