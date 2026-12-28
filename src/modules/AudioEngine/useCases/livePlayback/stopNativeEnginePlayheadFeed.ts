@@ -1,5 +1,7 @@
 import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
+import { getAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
+
 import { nativeEnginePlayheadFeed, NATIVE_ENGINE_PLAYHEAD_FEED_ID } from './nativeEnginePlayheadFeedState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
 import { resetGlutenModulationRecovery } from './resetGlutenModulationRecovery';
@@ -23,4 +25,8 @@ export function stopNativeEnginePlayheadFeed(): void {
     nativeEnginePlayheadFeed.reading = null;
     nativeRecordingCaptureClockState.reset();
     animationScheduler.unregister(NATIVE_ENGINE_PLAYHEAD_FEED_ID);
+    // No poll remains to publish the empty map that ends this source. Clear it
+    // through the same sink the poll publishes through, so the panel falls back
+    // to the web twin instead of holding the last native reading.
+    getAudioDeviceRuntimeSink().updateNativeFermenterTelemetry({});
 }
