@@ -102,6 +102,20 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
     }),
     isMidiTransformDevice: (deviceType: string) => deviceType === 'yeast',
 }));
+
+const { mixerSnapshotStoreMock, savedMixerSnapshots } = vi.hoisted(() => {
+    const savedMixerSnapshots = {
+        snapshots: [
+            {
+                id: 'mix-bridge',
+                name: 'Bridge',
+                createdAt: 4,
+                channels: [{ trackId: 'master', gain: 0.7, pan: 10, muted: false, soloed: true }],
+            },
+        ],
+    };
+    return { mixerSnapshotStoreMock: { value: structuredClone(savedMixerSnapshots) }, savedMixerSnapshots };
+});
 vi.mock('#/modules/Arrangement/stores', () => ({
     // `subscribe` is required: loading the real Yeast stores module
     // subscribes to the track store at import time.
@@ -112,6 +126,7 @@ vi.mock('#/modules/Arrangement/stores', () => ({
         subscribe: () => () => undefined,
     },
     markerStore: { value: { markers: [] } },
+    mixerSnapshotStore: mixerSnapshotStoreMock,
     takeLaneStore: { value: undefined },
     adjustmentLayerStore: { value: { layers: [] } },
     gainEnvelopeStore: { value: { envelopes: {} } },
@@ -266,6 +281,7 @@ describe('exportProjectFile', () => {
         audioRuntime.release.mockClear();
         captureExternalPluginStatesMock.mockClear();
         trackStoreMock.value = { tracks: [] };
+        mixerSnapshotStoreMock.value = structuredClone(savedMixerSnapshots);
     });
 
     it.each([
@@ -300,7 +316,7 @@ describe('exportProjectFile', () => {
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(NOT_READY, 'error');
     });
 
-    it('writes the compatible canonical-ID version and discloses the live-only setup', async () => {
+    it('writes the canonical-ID version with mixer snapshots and discloses the live-only setup', async () => {
         pluginStateEditCount.record();
 
         await expect(exportProjectFile()).resolves.toBe('written');
@@ -311,6 +327,7 @@ describe('exportProjectFile', () => {
         );
         expect(captured.entryOrder.at(-1)).toBe('manifest.json');
         expect(captured.snapshot.version).toBe(CANONICAL_PROJECT_ID_VERSION);
+        expect(captured.snapshot.mixerSnapshots).toEqual(savedMixerSnapshots);
         expect(captured.snapshot.audioBuffers).toBeUndefined();
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successMessage('P.sourdaw'), 'info');
     });
@@ -521,6 +538,7 @@ describe('exportProjectFile', () => {
         const exporting = exportProjectFile();
         await vi.waitFor(() => expect(audioRuntime.exportBuffers).toHaveBeenCalledTimes(1));
         projectState.name = 'Renamed later';
+        mixerSnapshotStoreMock.value.snapshots.length = 0;
         audioRuntime.changedSinceSnapshot.value = true;
         audio.resolve({});
 
@@ -530,6 +548,7 @@ describe('exportProjectFile', () => {
             vi.mocked(downloadProjectFile).mock.calls[0]![0].writeBundle
         );
         expect(captured.snapshot.meta.name).toBe('P');
+        expect(captured.snapshot.mixerSnapshots).toEqual(savedMixerSnapshots);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(
             `${successMessage('P.sourdaw')} ${CHANGES_SENTENCE}`,
             'info'

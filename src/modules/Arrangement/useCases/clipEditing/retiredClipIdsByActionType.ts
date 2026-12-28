@@ -256,6 +256,8 @@ const retiredClipIdsByActionType: {
     restoreClipLoopLength: retiresNoClip,
     createGrooveTemplate: retiresNoClip,
     renameGrooveTemplate: retiresNoClip,
+    editMixerSnapshot: retiresNoClip,
+    applyMixerSnapshot: retiresNoClip,
     restoreGrooveTemplateName: retiresNoClip,
     deleteGrooveTemplate: retiresNoClip,
     restoreDeletedGrooveTemplate: retiresNoClip,

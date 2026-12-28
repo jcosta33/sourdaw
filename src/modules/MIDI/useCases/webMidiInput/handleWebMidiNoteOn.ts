@@ -27,6 +27,7 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { applyHeldNoteExpression } from './applyHeldNoteExpression';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
+import { prepareMonitoredSynthVoice } from './prepareMonitoredSynthVoice';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
@@ -38,15 +39,9 @@ import { resolveLiveInputNoteReceiver } from './resolveLiveInputNoteReceiver';
 import { resolveNativeNoteSink } from './resolveNativeNoteSink';
 import { resolveOpeningNoteExpression } from './resolveOpeningNoteExpression';
 import { retireDrainOfRemovedYeast } from './retireDrainOfRemovedYeast';
+import { HOLD_UNTIL_NOTE_OFF_SECONDS, startMonitoredWebMidiSynthNote } from './startMonitoredWebMidiSynthNote';
 import { calibrateNativeLiveVelocity, velocityCalibration } from './velocityCalibration';
 import { voiceYeastNoteOn } from './voiceYeastNoteOn';
-
-/**
- * Duration sentinel handed to `scheduleNote` when a live note must sustain
- * until its note-off arrives: 60 seconds is far longer than any held note, and
- * the note-off path tears the voice down regardless.
- */
-const HOLD_UNTIL_NOTE_OFF_SECONDS = 60;
 
 let nextNoteInstanceSerial = 0;
 
@@ -562,7 +557,26 @@ export const handleWebMidiNoteOn = inject({
             // The built-in synth, set from the track's synth device when it is the
             // receiver and from its defaults when the chain holds no instrument
             // live input can voice.
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const storedParams = deps.getSynthParamsForTrack(targetTrackId);
+            if (transport?.isPlaying && receiver?.kind === 'builtin-synth') {
+                const startMonitored = prepareMonitoredSynthVoice(instrumentTrackId, receiver.device.id);
+                if (startMonitored) {
+                    const started = startMonitoredWebMidiSynthNote({
+                        startMonitored,
+                        context: engine.context,
+                        destination: strip.gainNode,
+                        dispatchFrame,
+                        compensationDelay: deps.getCompensationDelay(instrumentTrackId),
+                        velocity,
+                        params: storedParams,
+                        openingDetuneCents,
+                        noteData,
+                    });
+                    if (started) {
+                        return;
+                    }
+                }
+            }
             oscillator = deps.scheduleNote(
                 engine.context,
                 strip.gainNode,
@@ -570,18 +584,13 @@ export const handleWebMidiNoteOn = inject({
                 dispatchTime,
                 HOLD_UNTIL_NOTE_OFF_SECONDS,
                 velocity,
-                synthParams
+                storedParams
             );
 
             if (oscillator) {
                 noteData.osc = oscillator;
-                // A live bend moves only this returned oscillator's detune, so a
-                // held wheel starts the same oscillator and nothing a later bend
-                // cannot move: scheduling it through `synthParams.detune` would
-                // also bend the second oscillator, which stays bent after the
-                // wheel is centred.
                 if (openingDetuneCents !== undefined) {
-                    oscillator.detune.setValueAtTime(synthParams.detune + openingDetuneCents, dispatchTime);
+                    oscillator.detune.setValueAtTime(storedParams.detune + openingDetuneCents, dispatchTime);
                 }
             }
         }
