@@ -76,7 +76,7 @@ async function flush_pending_frame(): Promise<void> {
 }
 
 async function reset_store_and_doc(): Promise<void> {
-    transportStore.set({ ...defaultTransportState });
+    transportStore.set(defaultTransportState);
     await flush_pending_frame();
     clear_fake_doc();
     mutation_count = 0;
@@ -131,17 +131,28 @@ describe('transportStore', () => {
         expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
 
-        const notifications: TransportState[] = [];
-        const unsubscribe = transportStore.subscribe(() => notifications.push({ ...transportStore.value }));
+        const notifications: Pick<TransportState, 'tempo' | 'playheadPosition'>[] = [];
+        const unsubscribe = transportStore.subscribe(() => {
+            notifications.push({
+                tempo: transportStore.value.tempo,
+                playheadPosition: transportStore.value.playheadPosition,
+            });
+        });
         transaction.abort();
         unsubscribe();
         expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
         expect(mutation_count).toBe(mutationsBeforePark);
         expect(notifications).toContainEqual(expect.objectContaining({ tempo: 123, playheadPosition: 0 }));
-        const immediately = { ...transportStore.value };
+        const immediately = {
+            tempo: transportStore.value.tempo,
+            playheadPosition: transportStore.value.playheadPosition,
+        };
         const rawImmediately = structuredClone(fake_doc.transport);
         await flush_pending_frame();
-        const afterFrame = { ...transportStore.value };
+        const afterFrame = {
+            tempo: transportStore.value.tempo,
+            playheadPosition: transportStore.value.playheadPosition,
+        };
         const rawAfterFrame = structuredClone(fake_doc.transport);
 
         expect({ immediately, rawImmediately, afterFrame, rawAfterFrame }).toMatchObject({
@@ -149,6 +160,28 @@ describe('transportStore', () => {
             rawImmediately: { tempo: 123 },
             afterFrame: { tempo: 123, playheadPosition: 0 },
             rawAfterFrame: { tempo: 123 },
+        });
+    });
+
+    it('does not carry another pending owner’s overdub state when parking', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, overdubEnabled: false });
+        await flush_pending_frame();
+        const first = runWithAutomergeStorageTransaction(undefined, () => {
+            transportStore.set({ ...transportStore.value, tempo: 130, playheadPosition: 4, overdubEnabled: false });
+        });
+        const second = runWithAutomergeStorageTransaction(undefined, () => {
+            transportStore.set({ ...transportStore.value, tempo: 140, playheadPosition: 8, overdubEnabled: true });
+        });
+        const pending = countPendingAutomergeStorageWrites();
+        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        expect(transportStore.value).toMatchObject({ tempo: 140, playheadPosition: 0, overdubEnabled: true });
+        expect(countPendingAutomergeStorageWrites()).toBe(pending);
+
+        first.commit();
+        second.abort();
+        expect({ visible: transportStore.value, raw: fake_doc.transport }).toMatchObject({
+            visible: { tempo: 130, playheadPosition: 0, overdubEnabled: false },
+            raw: { tempo: 130 },
         });
     });
 

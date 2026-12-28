@@ -14644,11 +14644,6 @@
             "count": 6
         }
     },
-    "src/modules/Transport/stores/__tests__/transportStore.spec.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 1
-        }
-    },
     "src/modules/Transport/stores/__tests__/transportStoreDeep.spec.ts": {
         "sourdaw-craft/no-useless-clone-spread": {
             "count": 1

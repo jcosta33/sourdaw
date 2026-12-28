@@ -2448,7 +2448,21 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
         // A later owner may already be visible. Only this owner's view (with
         // explicit local edits projected into it) belongs in its committed baseline.
-        const localValue = preserveLocalRuntimeStateOnRecompute ? pending.value : cachedValue;
+        const selectLocalValue = (): TData | null => {
+            if (preserveLocalRuntimeStateOnRecompute) {
+                return pending.value;
+            }
+            if (options?.projectLocalRuntimeUpdatesAcrossOwners) {
+                if (committedCacheRevision > pending.revision) {
+                    return committedCacheValue;
+                }
+                if (cachedRevision > committedCacheRevision && cachedRevision !== pending.revision) {
+                    return pending.value;
+                }
+            }
+            return cachedValue;
+        };
+        const localValue = selectLocalValue();
         const projectionPurpose = pending.revision === cachedRevision ? 'visible' : 'baseline';
         let projected: TData | null;
         if (decoded === undefined) {
@@ -2462,7 +2476,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 settleStaleCommittedWrite(pending, claimRevision);
                 return;
             }
-            const currentLocalValue = preserveLocalRuntimeStateOnRecompute ? pending.value : cachedValue;
+            const currentLocalValue = selectLocalValue();
             if (projected !== null && currentLocalValue !== null && projectCommittedLocalState) {
                 projected = projectCommittedLocalState({ authorityValue: projected, localValue: currentLocalValue });
             }
