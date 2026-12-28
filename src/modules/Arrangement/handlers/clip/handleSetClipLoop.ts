@@ -22,6 +22,19 @@ function readLoopLengthAfterToggle(clip: Clip, enabled: boolean): number | null 
     return usableLoopLength(written.loopLength);
 }
 
+function nextLoopAnchor(
+    clip: { startBeat: number; loopOriginBeat?: number } | undefined,
+    enabled: boolean
+): number | null {
+    if (!clip) {
+        return null;
+    }
+    if (enabled) {
+        return clip.startBeat;
+    }
+    return clip.loopOriginBeat ?? null;
+}
+
 /**
  * The loop states a toggle moves between.
  *
@@ -30,8 +43,8 @@ function readLoopLengthAfterToggle(clip: Clip, enabled: boolean): number | null 
  * the undo removes the key a forward action minted instead of leaving it on a
  * never-looped clip. An anchorless entry would decode as legacy and replay the
  * mint — a disable's undo on a never-anchored clip would enable-and-mint
- * (#5198). The enable restamp stays the fresh-enable law, so the next state
- * never records one.
+ * (#5198). The next state records its anchor: an enable records the restamped
+ * startBeat, while a disable retains the existing anchor or null.
  *
  * Both carry the length only when the toggle changes it. Redo writes back the
  * length the enable leaves, which no restamp derives for a restore.
@@ -42,7 +55,7 @@ function readToggleStates(clip: Clip, enabled: boolean) {
         enabled: clip.loopEnabled ?? false,
         loopOriginBeat: clip.loopOriginBeat ?? null,
     };
-    const nextState = { present: true, enabled };
+    const nextState = { present: true, enabled, loopOriginBeat: nextLoopAnchor(clip, enabled) };
     const lengthBefore = usableLoopLength(clip.loopLength);
     const lengthAfter = readLoopLengthAfterToggle(clip, enabled);
     if (Object.is(lengthBefore, lengthAfter)) {

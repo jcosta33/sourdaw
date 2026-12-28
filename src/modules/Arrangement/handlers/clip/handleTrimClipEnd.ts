@@ -11,6 +11,7 @@ import { isTrimClipEndSessionEntry } from './isTrimClipEndSessionEntry';
 import { readPlannedClip } from './readPlannedClip';
 
 export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => alpha.payload.expectedEndBeat !== undefined,
     validate: (alpha, context) =>
         admitsBatchClipEdit(alpha, alpha.payload.expectedEndBeat !== undefined, context) &&
@@ -30,7 +31,11 @@ export const handleTrimClipEnd = createHandler<'trimClipEnd'>({
                 return { status: 'conflict' };
             }
         }
-        return toHandlerExecutionResult(trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, loopWrite));
+        const didWrite = trimClipEnd(alpha.payload.clipId, alpha.payload.newEndBeat, loopWrite);
+        if (!didWrite && alpha.payload.expectedEndBeat !== undefined) {
+            return { status: 'conflict' };
+        }
+        return toHandlerExecutionResult(didWrite);
     },
     describe: (alpha, context) => {
         const label = 'Trim clip end';

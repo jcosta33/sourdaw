@@ -1,10 +1,8 @@
-# ADR 0020: Terminal provider planning rejections
+# Architecture ADR 0020: Terminal provider planning rejections
 
-**Status:** Partially superseded by ADR 0037
+**Status:** Accepted
 
-> Historical scope: references to the retired native language-model route are superseded by ADR 0037. The hosted-provider rejection contract remains accepted.
-
-**Amended by:** ADR 0036 for universal terminal stream semantics.
+**Amended by:** Architecture ADR 0036 for universal terminal stream semantics.
 
 ## Context
 

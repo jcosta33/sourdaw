@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 
 import { setClipLoop } from '../../useCases/clipLoop/setClipLoop';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { isRestoreClipLoopPayload } from './isClipLoopSessionEntry';
 
@@ -16,12 +16,24 @@ function statesMatch(left: ClipLoopState, right: ClipLoopState): boolean {
     return left.present === right.present && left.enabled === right.enabled;
 }
 
+function anchorMatchesExpected(
+    clip: { loopOriginBeat?: number },
+    expected: { loopOriginBeat?: number | null }
+): boolean {
+    return expected.loopOriginBeat === undefined || (clip.loopOriginBeat ?? null) === expected.loopOriginBeat;
+}
+
 export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
+    canReportConflict: true,
     execute: (action) => {
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        if (!clip || !statesMatch(readClipLoopState(clip), action.payload.expected)) {
+        if (
+            !clip ||
+            !statesMatch(readClipLoopState(clip), action.payload.expected) ||
+            !anchorMatchesExpected(clip, action.payload.expected)
+        ) {
             return { status: 'conflict' };
         }
 
@@ -40,8 +52,11 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         if (replacement.loopLength !== undefined && holdsRecordedLength) {
             loopLengthWrite = replacement.loopLength;
         }
-        return toHandlerExecutionResult(
-            setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat, loopLengthWrite)
+        return toGuardedHandlerExecutionResult(
+            setClipLoop(action.payload.clipId, enabled, replacement.loopOriginBeat, loopLengthWrite),
+            {
+                guarded: true,
+            }
         );
     },
     describe: () => ({ label: 'Restore clip loop state', inverseAction: null }),
@@ -49,11 +64,24 @@ export const handleRestoreClipLoop = createHandler<'restoreClipLoop'>({
         const clip = getTrackStoreState()
             ?.tracks.flatMap((track) => track.clips)
             .find((candidate) => candidate.id === action.payload.clipId);
-        if (!clip || !statesMatch(readClipLoopState(clip), action.payload.replacement)) {
+        if (
+            !clip ||
+            !statesMatch(readClipLoopState(clip), action.payload.expected) ||
+            !anchorMatchesExpected(clip, action.payload.expected)
+        ) {
+            return false;
+        }
+        if (
+            action.payload.replacement.loopOriginBeat !== undefined &&
+            (clip.loopOriginBeat ?? null) !== action.payload.replacement.loopOriginBeat
+        ) {
             return false;
         }
         const replacementLength = action.payload.replacement.loopLength;
-        return replacementLength === undefined || Object.is(clip.loopLength ?? null, replacementLength);
+        return (
+            statesMatch(readClipLoopState(clip), action.payload.replacement) &&
+            (replacementLength === undefined || Object.is(clip.loopLength ?? null, replacementLength))
+        );
     },
     validateSessionActionArguments: isRestoreClipLoopPayload,
     undoable: false,
