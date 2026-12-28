@@ -115,6 +115,7 @@ describe('timelineTools', () => {
 
     describe('handleDrawTool', () => {
         it('should update drawDragRef and select track if track is hit', () => {
+            vi.mocked(hitTestClip).mockReturnValue(null);
             vi.mocked(hitTestTrack).mockReturnValue('t1');
             const track = { id: 't1', kind: 'audio', clips: [] };
             trackStoreMock.state = { tracks: [track] };
@@ -293,7 +294,7 @@ describe('timelineTools', () => {
             expect(stamped).toBeCloseTo(0.3, 9);
         });
 
-        it('falls through to track selection when the clip is not inline-editing', () => {
+        it('selects the track but starts no clip draw on an existing non-inline clip', () => {
             const hit: ClipHitResult = { clipId: 'c1', trackId: 't1' };
             vi.mocked(hitTestClip).mockReturnValue(hit);
             vi.mocked(hitTestTrack).mockReturnValue('t1');
@@ -305,7 +306,31 @@ describe('timelineTools', () => {
             handleDrawTool(0, 10, 4, ref);
 
             expect(commitInlineMidiNoteCreate).not.toHaveBeenCalled();
-            expect(ref.current).toEqual({ trackId: 't1', startBeat: 4, clipType: 'audio' });
+            expect(selectTrack).toHaveBeenCalledWith('t1');
+            expect(ref.current).toBeNull();
+        });
+
+        it('arms no clip draw for either press of a draw-mode double-click on an existing midi clip', () => {
+            const hit: ClipHitResult = { clipId: 'c1', trackId: 't1' };
+            vi.mocked(hitTestClip).mockReturnValue(hit);
+            vi.mocked(hitTestTrack).mockReturnValue('t1');
+            trackStoreMock.state = {
+                tracks: [
+                    {
+                        id: 't1',
+                        kind: 'midi',
+                        clips: [{ id: 'c1', startBeat: 0, endBeat: 16, type: 'midi' }],
+                    },
+                ],
+            };
+            const ref = { current: null };
+
+            handleDrawTool(400, 10, 4, ref);
+            handleDrawTool(400, 10, 4, ref);
+
+            expect(ref.current).toBeNull();
+            expect(selectTrack).toHaveBeenCalledTimes(2);
+            expect(selectTrack).toHaveBeenCalledWith('t1');
         });
 
         it('records a midi clipType for midi tracks on the draw-drag fallback', () => {

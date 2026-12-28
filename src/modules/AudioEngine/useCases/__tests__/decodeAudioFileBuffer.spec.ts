@@ -96,6 +96,45 @@ describe('decodeAudioFileBuffer', () => {
         vi.unstubAllGlobals();
     });
 
+    it('aborts when cancellation arrives after PCM conversion before its continuation', async () => {
+        const bytes = new Uint8Array(46);
+        bytes.set(makeWavHeader(48_000));
+        const view = new DataView(bytes.buffer);
+        view.setUint32(4, 38, true);
+        view.setUint32(40, 2, true);
+        const controller = new AbortController();
+        const original = audioEngine.context.createBuffer;
+        const create = vi.spyOn(audioEngine.context, 'createBuffer').mockImplementation((...args) => {
+            queueMicrotask(() => controller.abort());
+            return original(...args);
+        });
+        try {
+            await expect(
+                decodeAudioFileBuffer(makeFile('pcm.wav', bytes), { signal: controller.signal })
+            ).rejects.toMatchObject({ name: 'AbortError' });
+            expect(mocks.decodeAudioData).not.toHaveBeenCalled();
+            expect(mocks.decodeAudioBytesWasm).not.toHaveBeenCalled();
+        } finally {
+            create.mockRestore();
+        }
+    });
+
+    it('decodes complete PCM16 at native rate and resamples only when needed', async () => {
+        const bytes = new Uint8Array(48);
+        bytes.set(makeWavHeader(44_100));
+        const view = new DataView(bytes.buffer);
+        view.setUint32(4, 40, true);
+        view.setUint32(40, 4, true);
+        view.setInt16(44, -32768, true);
+        view.setInt16(46, 20000, true);
+        mocks.offlineDecodeAudioData.mockResolvedValue(makeToneBuffer(44_100, 1000, 0.1));
+        const result = await decodeAudioFileBuffer(makeFile('audio.bin', bytes));
+        expect(result.sampleRate).toBe(48_000);
+        expect(result.length).toBe(4_800);
+        expect(mocks.decodeAudioData).not.toHaveBeenCalled();
+        expect(mocks.offlineDecodeAudioData).toHaveBeenCalledOnce();
+    });
+
     it('returns the Web Audio result without writing it to the project cache', async () => {
         const webBuffer = { duration: 2, sampleRate: 48_000, length: 96_000, numberOfChannels: 2 } as AudioBuffer;
         mocks.decodeAudioData.mockResolvedValue(webBuffer);

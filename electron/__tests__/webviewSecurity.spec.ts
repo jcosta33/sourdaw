@@ -45,7 +45,6 @@ vi.mock('electron', () => ({
 }));
 
 const DEV_SERVER = 'http://localhost:5173';
-const MAGENTA_DDSP_CSP_SOURCE = 'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/';
 const indexHtml = readFileSync(join(import.meta.dirname, '../../index.html'), 'utf8');
 const origins = [APP_ORIGIN, DEV_SERVER];
 
@@ -138,10 +137,11 @@ describe('the production Content-Security-Policy', () => {
             // a user-run OpenAI-compatible LLM server (a hosted https provider
             // streams through the native gateway over IPC, which no CSP directive
             // governs), Hugging Face plus its CDN redirect hosts for Kokoro/WebLLM
-            // model artifacts, raw.githubusercontent.com for the MLC wasm runtime,
-            // and only the exact Magenta DDSP checkpoint path whose artifacts are
-            // sha256-pinned. A host with no consumer stays out, and a bare `https:`
-            // is an open exfiltration channel that must never return.
+            // model artifacts, and raw.githubusercontent.com for the MLC wasm
+            // runtime. Magenta checkpoint origins are absent because DDSP
+            // checkpoint downloads are withheld from release. A host with no
+            // consumer stays out, and a bare `https:` is an open exfiltration
+            // channel that must never return.
             expect(directives.get('connect-src')).toEqual([
                 "'self'",
                 'http://localhost:*',
@@ -150,7 +150,6 @@ describe('the production Content-Security-Policy', () => {
                 'https://*.huggingface.co',
                 'https://*.hf.co',
                 'https://raw.githubusercontent.com',
-                MAGENTA_DDSP_CSP_SOURCE,
             ]);
             for (const broadSource of [
                 'https://storage.googleapis.com',
@@ -159,6 +158,7 @@ describe('the production Content-Security-Policy', () => {
                 'https://*.googleapis.com',
                 'https://storage.googleapis.com/magentadata/js/checkpoints/',
                 'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/*',
+                'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/',
             ]) {
                 expect(directives.get('connect-src')).not.toContain(broadSource);
             }
@@ -173,9 +173,10 @@ describe('the production Content-Security-Policy', () => {
         }
     );
 
-    it('keeps the exact Magenta DDSP egress source aligned with release admission', () => {
+    it('refuses the Magenta DDSP checkpoint origin while release admission is closed', () => {
         const connectSources = new Set<string>(directives.get('connect-src') ?? []);
-        expect(connectSources.has(MAGENTA_DDSP_CSP_SOURCE)).toBe(MODEL_RELEASE_ADMISSION.ddsp);
+        expect(MODEL_RELEASE_ADMISSION.ddsp).toBe(false);
+        expect(connectSources.has('https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/')).toBe(false);
     });
 
     it('closes the directives an injected document would reach for', () => {
