@@ -766,19 +766,21 @@ describe('resourceGuard command execution, pressure, timeout, and recovery', { t
                 },
                 processHost: {
                     platform: () => process.platform,
-                    processTable: () =>
-                        childPid === undefined
-                            ? []
-                            : [
-                                  {
-                                      pid: childPid,
-                                      parentPid: process.pid,
-                                      processGroupId: childPid,
-                                      rssBytes: GIB,
-                                      sessionOwned: false,
-                                      command: 'node',
-                                  },
-                              ],
+                    processTable: () => {
+                        if (childPid === undefined) {
+                            return [];
+                        }
+                        return [
+                            {
+                                pid: childPid,
+                                parentPid: process.pid,
+                                processGroupId: childPid,
+                                rssBytes: GIB,
+                                sessionOwned: false,
+                                command: 'node',
+                            },
+                        ];
+                    },
                     processStartedAt: (pid) => {
                         const out = spawnSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
                             encoding: 'utf8',
