@@ -229,6 +229,7 @@ function isProjectBundleSizeLimitError(error: unknown): boolean {
         error.message === 'ZIP archive exceeds maximum supported size' ||
         error.message.startsWith('ZIP archive byte limit exceeds ') ||
         error.message.startsWith('ZIP entry exceeds uncompressed byte limit: ') ||
+        error.message.startsWith('ZIP entry count exceeds ') ||
         error.message.includes('exceeds 32-bit ZIP limit') ||
         error.message.includes('exceeds 32-bit RIFF size limit') ||
         error.message.includes('WAV byte rate exceeds 32-bit limit')
