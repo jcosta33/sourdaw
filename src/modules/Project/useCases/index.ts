@@ -95,8 +95,6 @@ export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
 export { readYeastDeviceControls } from './readYeastDeviceControls';
 
-export {
-    readYeastCommandGrounding,
-    parseYeastCommandArpPattern,
-    isYeastCommandScalarValue,
-} from './readYeastCommandGrounding';
+export { readYeastCommandGrounding } from './readYeastCommandGrounding';
+export { parseYeastCommandArpPattern } from './parseYeastCommandArpPattern';
+export { isYeastCommandScalarValue } from './isYeastCommandScalarValue';

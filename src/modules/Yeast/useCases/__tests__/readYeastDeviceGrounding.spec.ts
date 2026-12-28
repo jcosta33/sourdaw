@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { defaultStep, MAX_ARP_PATTERN_LENGTH } from '../../models/ArpPattern';
-import { parseYeastArpPattern } from '../readYeastDeviceGrounding';
+import { parseYeastArpPattern } from '../parseYeastArpPattern';
 
 describe('strict Yeast command pattern admission', () => {
     it('accepts exact codec-supported steps and returns an independent copy', () => {

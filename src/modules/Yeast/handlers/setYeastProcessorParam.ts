@@ -3,8 +3,8 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
 import { isProcessorScalarValue } from '../models/ProcessorScalarControls';
+import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
 import { type YeastProcessorInfo } from '../stores/yeastStore';
 import {
     CHORD_MEMORY_COMMAND_PARAMS,

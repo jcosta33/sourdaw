@@ -2,7 +2,7 @@ import { type AppActionType } from '#/utils/handlerContract';
 
 import { type CommandApplicationAssignedId } from '../models/VersionedCommandEnvelope';
 
-import { isYeastProcessorApplicationId } from './yeastProcessorApplicationId';
+import { isYeastProcessorApplicationId } from './isYeastProcessorApplicationId';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);

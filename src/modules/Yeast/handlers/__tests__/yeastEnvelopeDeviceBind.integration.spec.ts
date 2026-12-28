@@ -21,10 +21,10 @@ import {
 } from '#/modules/Command/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
-import { readYeastDeviceScalarControls } from '../../useCases/readYeastDeviceScalarControls';
-import { readYeastDeviceGrounding } from '../../useCases/readYeastDeviceGrounding';
 import { decodeArpPatternParams } from '../../models/ArpPattern';
+import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { readYeastDeviceGrounding } from '../../useCases/readYeastDeviceGrounding';
+import { readYeastDeviceScalarControls } from '../../useCases/readYeastDeviceScalarControls';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
@@ -280,7 +280,9 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
     it('round-trips guarded atomic scalar edits from absent and explicit defaults', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
-        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction(addProcessorAction({ deviceId }));
+        }
         flushAutomergeStorageWrites();
         clearUndoHistory();
         const beforeA = structuredClone(readYeastRack(DEVICE_A));
@@ -354,7 +356,9 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
     it('round-trips a guarded same-field atomic sequence from absence', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
-        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction(addProcessorAction({ deviceId }));
+        }
         flushAutomergeStorageWrites();
         clearUndoHistory();
         const beforeA = structuredClone(readYeastRack(DEVICE_A));
@@ -397,7 +401,9 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
     it('refuses invalid or stale guarded scalar values while preserving legacy out-of-range replay', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
-        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction(addProcessorAction({ deviceId }));
+        }
         flushAutomergeStorageWrites();
         clearUndoHistory();
         const beforeA = structuredClone(readYeastRack(DEVICE_A));
@@ -557,7 +563,9 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
     it('refuses stale presence and value even when the requested scalar equals the live value', async () => {
         seedTwoYeastTracksSelectedA();
         setActiveYeastDevice(DEVICE_A);
-        for (const deviceId of [DEVICE_A, DEVICE_B]) await executeAppAction(addProcessorAction({ deviceId }));
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction(addProcessorAction({ deviceId }));
+        }
         await executeAppAction({
             type: 'setYeastProcessorParam',
             payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 0 },

@@ -42,26 +42,26 @@ import {
     projectPianoRollTakeNotes,
 } from '#/modules/MIDI/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
-import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
-import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import {
     defaultTransportState,
     tempoMapStore,
     timeSignatureMapStore,
     transportStore,
 } from '#/modules/Transport/stores';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 
-import { yeastScalarReadPort } from '../../ports/yeastScalarReadPort';
-import { yeastGroundingPort } from '../../ports/yeastGroundingPort';
 import { createDefaultProductionBrief } from '../../models/ProductionBrief';
 import { CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
+import { yeastGroundingPort } from '../../ports/yeastGroundingPort';
+import { yeastScalarReadPort } from '../../ports/yeastScalarReadPort';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { bindMusicalContentQuery } from '../bindMusicalContentQuery';
 import { captureMusicalContentBinding } from '../captureMusicalContentBinding';
 import { getSemanticProjectIndexDiagnostics } from '../getSemanticProjectIndexDiagnostics';
 import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInput';
-import { readYeastDeviceControls } from '../readYeastDeviceControls';
 import { readYeastCommandGrounding } from '../readYeastCommandGrounding';
+import { readYeastDeviceControls } from '../readYeastDeviceControls';
 import { resolveMusicalContentReadScope } from '../resolveMusicalContentReadScope';
 import { semanticProjectIndex } from '../semanticProjectIndex';
 import { querySemanticProject } from '../semanticProjectQueries';
@@ -313,7 +313,9 @@ describe('semantic project queries', () => {
         };
         const parsed = parseSemanticProjectQueryInput(input);
         expect(parsed.status).toBe('valid');
-        if (parsed.status !== 'valid') throw new Error('Expected valid scoped query');
+        if (parsed.status !== 'valid') {
+            throw new Error('Expected valid scoped query');
+        }
         expect(readYeastDeviceControls('device-b')).toMatchObject({
             deviceId: 'device-b',
             trackId: 'track-b',
@@ -339,7 +341,9 @@ describe('semantic project queries', () => {
             rackIndex: 0,
         });
         const opaqueId = first.items[0]?.id;
-        if (!opaqueId) throw new Error('Expected scoped processor row ID');
+        if (!opaqueId) {
+            throw new Error('Expected scoped processor row ID');
+        }
         expect(querySemanticProject({ type: 'object', filters: { stableId: opaqueId } }).items).toEqual(first.items);
         expect(querySemanticProject({ type: 'object', filters: { stableId: 'duplicate' } }).items).toEqual([]);
         expect(
@@ -349,7 +353,7 @@ describe('semantic project queries', () => {
             []
         );
         expect(
-            querySemanticProject({ type: 'object', filters: { stableId: '[\"device-b\", \"duplicate\"]' } }).items
+            querySemanticProject({ type: 'object', filters: { stableId: '["device-b", "duplicate"]' } }).items
         ).toEqual([]);
         expect(querySemanticProject({ type: 'object', filters: { stableId: '[malformed' } }).items).toEqual([]);
         expect(first.nextCursor).toBeTruthy();
@@ -420,7 +424,7 @@ describe('semantic project queries', () => {
         yeastScalarReadPort.configure(() => ({
             deviceId: 'device-port',
             processorTypes: [],
-            processors: [processor('x'.repeat(300) + 'a'), processor('x'.repeat(300) + 'b'), processor('safe')],
+            processors: [processor(`${'x'.repeat(300)}a`), processor(`${'x'.repeat(300)}b`), processor('safe')],
         }));
         const result = querySemanticProject(query);
         expect(result.items.map((item) => item.processorId)).toEqual(['safe']);

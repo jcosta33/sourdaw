@@ -28,9 +28,6 @@ import {
     compileProviderAdapterInstallation,
     OPENAI_RESPONSES_ADAPTER_ID,
 } from '../../../repositories/providerAdapterRegistry';
-import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
-import { getProjectContext } from '../../getProjectContext';
-import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
@@ -38,8 +35,11 @@ import {
 import { createTrack } from '../../__tests__/trackFixture';
 import { agentRunLifecycle } from '../../agentRunLifecycle';
 import { runApplicationOwnedToolLoop } from '../../applicationOwnedToolLoop';
+import { compileArbitraryCommandList } from '../../compileArbitraryCommandList';
 import { getApplicationOwnedToolSchemas } from '../../getApplicationOwnedToolSchemas';
 import { getPlanningProviderToolSchemas } from '../../getPlanningProviderToolSchemas';
+import { getProjectContext } from '../../getProjectContext';
+import { groundCompiledCommandBatch } from '../../groundCompiledCommandBatch';
 import {
     VIBE_BATCH_VALUE_CHOOSE_TOOL_NAME,
     VIBE_BATCH_VALUE_TOOLS,
@@ -358,7 +358,9 @@ describe('scripted provider protocol through the application-owned planning loop
                 page: { limit: 1 },
             };
             const firstPage = querySemanticProject(scopedQuery);
-            if (!firstPage.nextCursor) throw new Error('Expected a second rack page');
+            if (!firstPage.nextCursor) {
+                throw new Error('Expected a second rack page');
+            }
             const plan = {
                 semantic: { classification: 'simple', uncertainty: [] },
                 objective: 'Bypass the named arp',
@@ -424,7 +426,9 @@ describe('scripted provider protocol through the application-owned planning loop
             );
             const result = await runScriptedLoop({ transport: 'openai-compatible' });
             expect(result.status).toBe('complete');
-            if (result.status !== 'complete') throw new Error(`Scripted loop failed: ${result.reason}`);
+            if (result.status !== 'complete') {
+                throw new Error(`Scripted loop failed: ${result.reason}`);
+            }
             expect(refusals).toEqual([]);
             expect(readOfferedToolNames('openai-compatible', requests[0]!)).toContain('project_query');
             expect(readOfferedToolNames('openai-compatible', requests[1]!)).toContain('project_query');
@@ -456,8 +460,9 @@ describe('scripted provider protocol through the application-owned planning loop
                 !isRecord(rackReceipt.data) ||
                 !Array.isArray(rackReceipt.data.items) ||
                 !isRecord(rackReceipt.data.items[0])
-            )
+            ) {
                 throw new Error('Expected scoped rack receipt');
+            }
             expect(rackReceipt.data.items[0].id).not.toBe('same-id');
             expect(JSON.stringify(rackReceipt.data)).not.toContain('expectedBypassed');
             expect(JSON.stringify(rackReceipt.data)).not.toContain('snapshot');
@@ -468,8 +473,9 @@ describe('scripted provider protocol through the application-owned planning loop
             const context = getProjectContext();
             const revision = captureProjectRevision();
             const compiled = compileArbitraryCommandList({ calls: result.toolCalls, context, revision });
-            if (compiled.status !== 'accepted' || !compiled.compilerEvidence)
+            if (compiled.status !== 'accepted' || !compiled.compilerEvidence) {
                 throw new Error(`Structured proposal did not compile: ${JSON.stringify(compiled)}`);
+            }
             const grounded = groundCompiledCommandBatch({
                 prompt: 'Bypass the named arp',
                 toolCalls: compiled.compilerEvidence.commands,

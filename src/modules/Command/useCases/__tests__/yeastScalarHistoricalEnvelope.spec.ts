@@ -37,7 +37,9 @@ describe('Yeast scalar versioned history compatibility', () => {
         });
         const parsed = parseVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope));
         expect(parsed.status).toBe('valid');
-        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
         expect(parsed.envelope.arguments).toEqual(payload);
     });
 });

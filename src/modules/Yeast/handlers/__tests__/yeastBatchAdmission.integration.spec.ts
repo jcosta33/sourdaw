@@ -27,11 +27,11 @@ import { type YeastArpStepSnapshot } from '../../events/yeastAppActions';
 import { decodeArpPatternParams } from '../../models/ArpPattern';
 import { PROCESSOR_PARAM_DEFAULTS } from '../../models/ProcessorCatalog';
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
 import { reorderYeastProcessor } from '../../useCases/reorderYeastProcessor';
 import { setYeastArpPattern } from '../../useCases/setYeastArpPattern';
 import { setYeastProcessorBypass } from '../../useCases/setYeastProcessorBypass';
 import { setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
-import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
 import { handleAddYeastProcessor } from '../addYeastProcessor';
 import { handleRemoveYeastProcessor } from '../removeYeastProcessor';
 
@@ -571,7 +571,9 @@ describe('Yeast processor edit admission and replay', () => {
         );
         const described = handleAddYeastProcessor.describe(add, { actions: [add], actionIndex: 0 });
         const inverse = described.inverseAction;
-        if (inverse?.type !== 'removeYeastProcessor') throw new Error('Expected remove inverse');
+        if (inverse?.type !== 'removeYeastProcessor') {
+            throw new Error('Expected remove inverse');
+        }
         expect(
             handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
         ).toBe(true);
@@ -626,7 +628,9 @@ describe('Yeast processor edit admission and replay', () => {
         expect((await executeAppActionBatch([stale], ATOMIC_OPTIONS)).status).toBe('rejected');
         expect(snapshotRack()).toEqual(before);
         const state = yeastStore.value;
-        if (!state) throw new Error('Expected rack');
+        if (!state) {
+            throw new Error('Expected rack');
+        }
         yeastStore.set({ ...state, processors: [...state.processors, structuredClone(processor('arp-1'))] });
         const duplicated = snapshotRack();
         const duplicate: AppAction = {
@@ -647,7 +651,9 @@ describe('Yeast processor edit admission and replay', () => {
         await seed();
         const before = snapshotRack();
         const defaultGate = PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate;
-        if (defaultGate === undefined) throw new Error('Expected arpeggiator gate default');
+        if (defaultGate === undefined) {
+            throw new Error('Expected arpeggiator gate default');
+        }
         const result = await executeAppActionBatch(
             [
                 {
@@ -676,7 +682,9 @@ describe('Yeast processor edit admission and replay', () => {
         fillAudioEngineToken();
         await seed();
         const currentGain = trackStore.value?.tracks[0]?.gain;
-        if (currentGain === undefined) throw new Error('Expected track gain');
+        if (currentGain === undefined) {
+            throw new Error('Expected track gain');
+        }
         const result = await executeAppActionBatch(
             [
                 {

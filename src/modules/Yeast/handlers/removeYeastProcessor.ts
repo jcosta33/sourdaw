@@ -2,8 +2,6 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
-import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
-
 import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignments';
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 
@@ -16,6 +14,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
 
 export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>({
     // Conflicts when the live processor no longer matches `expectedProcessor`

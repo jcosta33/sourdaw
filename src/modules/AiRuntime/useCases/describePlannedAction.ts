@@ -134,10 +134,12 @@ type YeastProcessorAction = Extract<
 >;
 
 function describeYeastChange(action: YeastProcessorAction): string {
-    if (action.type === 'setYeastProcessorBypass')
+    if (action.type === 'setYeastProcessorBypass') {
         return action.payload.bypassed ? 'Bypass Yeast processor' : 'Re-enable Yeast processor';
-    if (action.type === 'reorderYeastProcessor')
+    }
+    if (action.type === 'reorderYeastProcessor') {
         return `Move Yeast processor to position ${String(action.payload.toIndex + 1)}`;
+    }
     if (action.type === 'setYeastArpPattern') {
         const count = action.payload.steps.length;
         return `Set Yeast arp pattern (${String(count)} ${count === 1 ? 'step' : 'steps'})`;
@@ -147,12 +149,15 @@ function describeYeastChange(action: YeastProcessorAction): string {
 
 function describeYeastProcessorAction(action: YeastProcessorAction, context: ProjectContext): string {
     const { deviceId, processorId } = action.payload;
-    if (!deviceId) return describeYeastChange(action);
+    if (!deviceId) {
+        return describeYeastChange(action);
+    }
     const owner = context.tracks.flatMap((track) =>
         track.devices.filter((device) => device.id === deviceId).map((device) => ({ track, device }))
     );
-    if (owner.length !== 1 || !owner[0])
+    if (owner.length !== 1 || !owner[0]) {
         return `${describeYeastChange(action)} on Yeast rack (${deviceId}), processor (${processorId})`;
+    }
     const { track, device } = owner[0];
     const processorName =
         action.type === 'addYeastProcessor'

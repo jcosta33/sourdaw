@@ -14,7 +14,8 @@ import {
 } from '../models/SemanticProjectQuery';
 
 import { parseSemanticProjectQueryInput } from './parseSemanticProjectQueryInput';
-import { readYeastProcessorQueryItemById, readYeastProcessorQueryItems } from './readYeastProcessorQueryItems';
+import { readYeastProcessorQueryItemById } from './readYeastProcessorQueryItemById';
+import { readYeastProcessorQueryItems } from './readYeastProcessorQueryItems';
 import { semanticProjectIndex } from './semanticProjectIndex';
 import { semanticProjectQueryBounding } from './semanticProjectQueryBounding';
 import { semanticProjectQueryItems, type RetainedSemanticSnapshot } from './semanticProjectQueryItems';

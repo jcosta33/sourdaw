@@ -4,9 +4,6 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction, type HandlerValidationContext } from '#/utils/handlerContract';
 
-import { createYeastProcessorSnapshot } from './createYeastProcessorSnapshot';
-import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
-
 import { type YeastProcessorSnapshot } from '../events/yeastAppActions';
 import { type ProcessorType } from '../models/ProcessorCatalog';
 import { createInitialYeastProcessorParams } from '../models/YeastProcessorInitialParams';
@@ -14,6 +11,7 @@ import { addYeastProcessor } from '../useCases/addYeastProcessor';
 import { commitYeastDeviceRack } from '../useCases/commitYeastDeviceRack';
 import { restoreYeastGrooveAssignments } from '../useCases/restoreYeastGrooveAssignments';
 
+import { createYeastProcessorSnapshot } from './createYeastProcessorSnapshot';
 import {
     type AddressedRack,
     bindFreshRackDevice,
@@ -24,6 +22,7 @@ import {
     resolveAddRack,
     withRackDevice,
 } from './rackState';
+import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
 
 type AddAction = Extract<AppAction, { type: 'addYeastProcessor' }>;
 type RemoveAction = Extract<AppAction, { type: 'removeYeastProcessor' }>;

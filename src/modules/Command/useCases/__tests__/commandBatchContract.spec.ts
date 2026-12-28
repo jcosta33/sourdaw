@@ -14,10 +14,8 @@ import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
 import { commandProjectRevisionPort } from '../commandProjectRevisionPort';
 import { compileVersionedCommandBatchEnvelope } from '../compileVersionedCommandBatchEnvelope';
 import { createExecutionCommandEnvelope } from '../createExecutionCommandEnvelope';
-import {
-    parseProviderVersionedCommandBatchEnvelope,
-    parseVersionedCommandBatchEnvelope,
-} from '../parseVersionedCommandBatchEnvelope';
+import { parseProviderVersionedCommandBatchEnvelope } from '../parseProviderVersionedCommandBatchEnvelope';
+import { parseVersionedCommandBatchEnvelope } from '../parseVersionedCommandBatchEnvelope';
 import { parseVersionedCommandEnvelope } from '../parseVersionedCommandEnvelope';
 import { resolveVersionedCommandBatchBindings } from '../resolveVersionedCommandBatchBindings';
 import { serializeVersionedCommandBatchEnvelope } from '../serializeVersionedCommandBatchEnvelope';

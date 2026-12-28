@@ -1101,7 +1101,9 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
     it('accepts exact application-bound remove and arp guards while retaining legacy shapes', () => {
         const remove = PAYLOAD_VALIDATORS.removeYeastProcessor;
         const arp = PAYLOAD_VALIDATORS.setYeastArpPattern;
-        if (remove === 'unchecked' || arp === 'unchecked') throw new Error('Expected validators');
+        if (remove === 'unchecked' || arp === 'unchecked') {
+            throw new Error('Expected validators');
+        }
         const step = {
             active: true,
             stepType: 'note',
@@ -1142,7 +1144,9 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
 
     it('accepts scalar presence guards without accepting incomplete or delete-bearing provider actions', () => {
         const validate = PAYLOAD_VALIDATORS.setYeastProcessorParam;
-        if (validate === 'unchecked') throw new Error('Expected validator');
+        if (validate === 'unchecked') {
+            throw new Error('Expected validator');
+        }
         const base = { deviceId: 'device-b', processorId: 'processor', paramId: 'strum_ms', value: 42 };
         expect(validate({ processorId: 'processor', paramId: 'strum_ms', value: 42 })).toBe(true);
         expect(validate({ ...base, expectedValuePresent: false })).toBe(true);
@@ -1155,7 +1159,9 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
     it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
         const add = PAYLOAD_VALIDATORS.addYeastProcessor;
         const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;
-        if (add === 'unchecked' || reorder === 'unchecked') throw new Error('Expected validators');
+        if (add === 'unchecked' || reorder === 'unchecked') {
+            throw new Error('Expected validators');
+        }
         expect(add({ deviceId: 'device-b', processorId: 'new', type: 'arpeggiator', name: 'Arp' })).toBe(true);
         expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1, expectedOrder: ['one', 'two'] })).toBe(
             true
@@ -1165,7 +1171,9 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
 
     it('accepts application-bound Yeast bypass guards without accepting incomplete guards', () => {
         const validate = PAYLOAD_VALIDATORS.setYeastProcessorBypass;
-        if (validate === 'unchecked') throw new Error('Expected a validator');
+        if (validate === 'unchecked') {
+            throw new Error('Expected a validator');
+        }
         expect(
             validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true, expectedBypassed: false })
         ).toBe(true);

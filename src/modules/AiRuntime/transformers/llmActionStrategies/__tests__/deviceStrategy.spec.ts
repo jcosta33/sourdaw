@@ -292,8 +292,9 @@ describe('deviceStrategy', () => {
             { deviceId: 'device-b', type: 'missing', name: 'Arp' },
             { deviceId: 'device-b', type: 'arpeggiator', name: '  ' },
             { deviceId: 'device-b', type: 'arpeggiator', name: 'Arp', processorId: 'supplied' },
-        ])
+        ]) {
             expect(run('addYeastProcessor', args)).toMatchObject({ reason: expect.any(String) });
+        }
         for (const args of [
             { deviceId: 'device-a', processorId: 'second', toIndex: 0 },
             { deviceId: 'device-b', processorId: 'missing', toIndex: 0 },
@@ -303,8 +304,9 @@ describe('deviceStrategy', () => {
             { deviceId: 'device-b', processorId: '$other', toIndex: 0 },
             { deviceId: '$device', processorId: 'duplicate', toIndex: 0 },
             { deviceId: 'device-b', processorId: 'duplicate', toIndex: 0, expectedOrder: [] },
-        ])
+        ]) {
             expect(run('reorderYeastProcessor', args)).toMatchObject({ reason: expect.any(String) });
+        }
     });
 
     it('returns null for a name owned by another family', () => {

@@ -373,8 +373,9 @@ const deviceStrategyDefinitions = [
                 item.snapshot.id === args.processorId ? [{ item, position }] : []
             );
             const match = matches[0];
-            if (matches.length !== 1 || !match)
+            if (matches.length !== 1 || !match) {
                 return rejection(index, call.name, 'Expected one existing processor on the named Yeast rack');
+            }
             return {
                 type: 'removeYeastProcessor',
                 payload: {
@@ -412,12 +413,14 @@ const deviceStrategyDefinitions = [
                 grounding.deviceId !== rack.deviceId ||
                 grounding.trackId !== rack.trackId ||
                 grounding.trackFrozen
-            )
+            ) {
                 return rejection(index, call.name, 'Expected an unfrozen Yeast rack and a valid pattern');
+            }
             const matches = grounding.processors.filter((item) => item.snapshot.id === args.processorId);
             const match = matches[0];
-            if (matches.length !== 1 || !match || match.snapshot.type !== 'arpeggiator' || !match.arpSteps)
+            if (matches.length !== 1 || !match || match.snapshot.type !== 'arpeggiator' || !match.arpSteps) {
                 return rejection(index, call.name, 'Expected one existing arpeggiator on the named Yeast rack');
+            }
             return {
                 type: 'setYeastArpPattern',
                 payload: {
