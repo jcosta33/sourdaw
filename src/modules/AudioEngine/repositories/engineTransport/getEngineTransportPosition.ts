@@ -132,16 +132,9 @@ function asFermenterReading(value: unknown): NativeFermenterReading | null {
         return null;
     }
 
-    const rawScope = entry.scope;
-    if (!Array.isArray(rawScope) || rawScope.length !== FERMENTER_TELEMETRY_SCOPE_SAMPLES) {
+    const scope = finiteNumberArray(entry.scope, FERMENTER_TELEMETRY_SCOPE_SAMPLES);
+    if (scope === null) {
         return null;
-    }
-    const scope: number[] = [];
-    for (const sample of rawScope) {
-        if (typeof sample !== 'number' || !Number.isFinite(sample)) {
-            return null;
-        }
-        scope.push(sample);
     }
     return { activeVoices, peakL, peakR, scope };
 }
@@ -149,6 +142,22 @@ function asFermenterReading(value: unknown): NativeFermenterReading | null {
 /** A finite number as itself, and `null` for anything else. */
 function finiteNumber(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** A fixed-length array of finite numbers as it stands, or `null` for anything else. */
+function finiteNumberArray(value: unknown, length: number): number[] | null {
+    if (!Array.isArray(value) || value.length !== length) {
+        return null;
+    }
+    const numbers: number[] = [];
+    for (const sample of value) {
+        const number = finiteNumber(sample);
+        if (number === null) {
+            return null;
+        }
+        numbers.push(number);
+    }
+    return numbers;
 }
 
 function record(value: unknown): Record<string, unknown> | null {

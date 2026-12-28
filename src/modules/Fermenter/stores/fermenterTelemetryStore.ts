@@ -106,7 +106,7 @@ export function acquireFermenterTelemetry(deviceId: string): {
  * stay recorded and show again once the native source stops carrying them.
  */
 export function updateNativeFermenterTelemetry(readings: Readonly<Record<string, FermenterTelemetry>>): void {
-    nativeReadings = { ...readings };
+    nativeReadings = readings;
     store.set(visibleReadings());
 }
 
