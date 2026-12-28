@@ -3478,6 +3478,15 @@ describe('release inventory', () => {
                     id: string;
                     costSite: string;
                     stats: { median: number; floor: number };
+                    dutyCycle: {
+                        periodQuanta: number;
+                        amortisedFloorMs: number;
+                        tickFloorMs: number;
+                        idleFloorMs: number;
+                        amortisedMeanMs: number;
+                        tickCostMs: number;
+                        idleCostMs: number;
+                    } | null;
                     medianTrustworthy: boolean;
                     calibration: {
                         segments: number;
@@ -3664,6 +3673,26 @@ describe('release inventory', () => {
                 write(data);
                 expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
             }
+            const stripped = valid();
+            Object.assign(member(stripped, 'knead'), { dutyCycle: null });
+            const repriced = stripped.referenceProject.audioThread.reduce(
+                (total, [id, count]) => total + member(stripped, id).stats.median * count,
+                0
+            );
+            Object.assign(stripped.referenceProject, {
+                audioUpperBoundMs: repriced,
+                audioWorstQuantumUpperMs: repriced,
+            });
+            write(stripped);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty cycle');
+            const alteredDutyFloor = valid();
+            const knead = member(alteredDutyFloor, 'knead');
+            if (knead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            knead.dutyCycle.amortisedFloorMs = 0.02;
+            write(alteredDutyFloor);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {
