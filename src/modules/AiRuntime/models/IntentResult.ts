@@ -82,6 +82,7 @@ export type IntentResult = {
      * confirmation; whether that card is still pending is checked again where the replacement persists.
      */
     refines?: string;
+    removePendingCreations?: string[];
     /** Protections resolved from the request chain and structured proposal scope. */
     protectionFacts?: ProposalProtectionFacts;
 };

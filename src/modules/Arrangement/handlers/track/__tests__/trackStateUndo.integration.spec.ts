@@ -68,6 +68,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isNativeProgrammeOutputOwned: () => false,
         setTrackVcaMultiplier: vi.fn(),
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         configureAudioDeviceRuntimeSink: actual.configureAudioDeviceRuntimeSink,
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,

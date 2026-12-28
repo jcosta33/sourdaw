@@ -16,6 +16,11 @@ import { appendFileSync, realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
 import { selectWasmPackagesForRebuild } from './hostedWasmArtifacts.ts';
+import {
+    admitHostedWasmCheckouts,
+    loadHostedWasmSourceContext,
+    type HostedWasmSourceContext,
+} from './hostedWasmSourceContext.ts';
 import { wasmArtifacts, type WasmPackageSpec } from './wasm-artifacts.ts';
 
 const manifestPath = 'public/wasm/manifest.json';
@@ -90,19 +95,20 @@ function changedWorktreePaths(capture: Capture): string[] {
     ].flatMap((output) => output.split('\0').filter(Boolean));
 }
 
-function writePins(): void {
+function writePins(
+    toolkit: Pick<HostedWasmSourceContext['toolkit'], 'rustToolchainChannel' | 'pinnedToolchain'> = wasmArtifacts
+): void {
     const output = process.env.GITHUB_OUTPUT;
     if (!output) {
         throw new Error('Missing GitHub step output path');
     }
     appendFileSync(
         output,
-        `rust-toolchain=${wasmArtifacts.rustToolchainChannel()}\nwasm-pack=${wasmArtifacts.pinnedToolchain.wasmPack}\n`
+        `rust-toolchain=${toolkit.rustToolchainChannel()}\nwasm-pack=${toolkit.pinnedToolchain.wasmPack}\n`
     );
 }
 
-function check(): void {
-    const root = wasmArtifacts.repoRoot;
+function check(root = wasmArtifacts.repoRoot): void {
     const { BASE_SHA: base, HEAD_SHA: head } = process.env;
     if (!base || !head || !shaPattern.test(base) || !shaPattern.test(head)) {
         throw new Error('WASM freshness check requires immutable BASE_SHA and HEAD_SHA revisions');
@@ -148,18 +154,47 @@ function check(): void {
     process.exitCode = 1;
 }
 
-function main(): void {
+async function main(): Promise<void> {
     const mode = process.argv[2];
-    if (process.argv.length !== 3 || (mode !== 'check' && mode !== 'pins')) {
-        throw new Error('Usage: wasmFreshness.ts check|pins');
+    if ((mode !== 'check' && mode !== 'pins') || (process.argv.length !== 3 && process.argv.length !== 5)) {
+        throw new Error('Usage: wasmFreshness.ts check|pins [--source <absolute-path>]');
     }
-    if (mode === 'pins') {
-        writePins();
+    if (process.argv.length === 3) {
+        if (mode === 'pins') {
+            writePins();
+        } else {
+            check();
+        }
         return;
     }
-    check();
+    const sourceRoot = process.argv[4];
+    const { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: workflow } = process.env;
+    if (
+        process.argv[3] !== '--source' ||
+        !sourceRoot ||
+        !base ||
+        !head ||
+        !workflow ||
+        !shaPattern.test(base) ||
+        !shaPattern.test(head) ||
+        !shaPattern.test(workflow)
+    ) {
+        throw new Error('Control mode requires --source and immutable BASE_SHA, HEAD_SHA and WORKFLOW_SHA');
+    }
+    const admitted = admitHostedWasmCheckouts({
+        controlRoot: wasmArtifacts.repoRoot,
+        sourceRoot,
+        workflowSha: workflow,
+        sourceSha: head,
+    });
+    const source = await loadHostedWasmSourceContext(admitted.sourceRoot);
+    if (mode === 'pins') {
+        writePins(source.toolkit);
+    } else {
+        check(source.root);
+    }
 }
 
 if (process.argv[1] !== undefined && realpathSync(process.argv[1]) === realpathSync(fileURLToPath(import.meta.url))) {
-    main();
+    await main();
 }

@@ -1079,14 +1079,6 @@
             "count": 1
         }
     },
-    "src/components/daw/DawContextMenuSurface.tsx": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 1
-        }
-    },
     "src/components/daw/DawGridHeaderCell.tsx": {
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 1
@@ -4487,9 +4479,6 @@
     "src/modules/Arrangement/models/PluginDescriptors/__tests__/descriptorEngineParamWeld.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 4
         }
     },
     "src/modules/Arrangement/models/PluginDescriptors/__tests__/fermenterParamMetadataWeld.spec.ts": {
@@ -4560,7 +4549,7 @@
             "count": 1
         },
         "eslint/max-depth": {
-            "count": 5
+            "count": 4
         },
         "eslint/max-lines-per-function": {
             "count": 2
@@ -6741,9 +6730,6 @@
         }
     },
     "src/modules/AudioEngine/presentations/views/PluginScanSettings.tsx": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "eslint/max-lines-per-function": {
             "count": 1
         }
@@ -8780,11 +8766,6 @@
         }
     },
     "src/modules/Automation/useCases/modulation/computeModulatorValue.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
-    "src/modules/Automation/useCases/modulation/offlineModulatorSchedule.ts": {
         "eslint/complexity": {
             "count": 1
         }
@@ -12827,9 +12808,6 @@
         "eslint/complexity": {
             "count": 1
         },
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 4
-        },
         "sourdaw-craft/no-control-flow-ternary": {
             "count": 2
         }
@@ -14452,11 +14430,6 @@
         },
         "typescript/no-non-null-assertion": {
             "count": 1
-        }
-    },
-    "src/modules/TimelineEditor/presentations/views/Timeline/__tests__/ChordTrackLane.spec.tsx": {
-        "vitest/expect-expect": {
-            "count": 2
         }
     },
     "src/modules/TimelineEditor/presentations/views/TimelineMinimapResizeHandle.tsx": {

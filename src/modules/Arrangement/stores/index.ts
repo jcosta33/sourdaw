@@ -110,3 +110,5 @@ export type { WarpStateStoreState } from './warpStates';
 export { mixerSnapshotProjectRevisionStore } from './mixerSnapshotProjectRevisionStore';
 export { mixerSnapshotStore } from './mixerSnapshotStore';
 export type { MixerSnapshotState } from './mixerSnapshotStore';
+
+export { readDeviceParameterPreview, subscribeDeviceParameterPreview } from './deviceParameterGesturePreview';

@@ -1,5 +1,6 @@
 import { type Track } from '#/modules/Arrangement/stores';
 import { type automationStore } from '#/modules/Automation/stores';
+import { type buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { projectBuiltinSynthAutomation } from '#/utils/builtinSynthAutomation';
 
 import { createExportError } from '../../errors/ExportError';
@@ -20,6 +21,7 @@ type SynthAutomationLane = NonNullable<(typeof automationStore)['value']>['lanes
 type CreateOfflineSynthAutomationInput = {
     track: Track;
     lanes: readonly SynthAutomationLane[];
+    modulators: ReturnType<typeof buildOfflineModulatorPlans>;
     /** The stored settings, or null for a track the built-in synth does not voice. */
     params: AutomatedNoteInput['params'] | null;
     includeAutomation: boolean;
@@ -43,6 +45,7 @@ type FollowedSynthNote = Pick<AutomatedNoteInput, 'followedParams'> & { valueAt:
 export function createOfflineSynthAutomation({
     track,
     lanes,
+    modulators,
     params,
     includeAutomation,
     deviceParameterLaw,
@@ -65,6 +68,7 @@ export function createOfflineSynthAutomation({
         synthDeviceId: synth.id,
         clips: track.clips,
         lanes,
+        modulators,
         evaluateAutomationValue: evaluateAutomationValue ?? (() => null),
         acceptsParameter: (device, parameterId) =>
             deviceParameterLaw.acceptsAutomation({ deviceId: device.id, deviceType: device.type, parameterId }),
@@ -80,12 +84,13 @@ export function createOfflineSynthAutomation({
     });
 
     return (startBeat, endBeat) => {
-        const followedParams = projection?.parametersDrivenDuring(startBeat, endBeat);
-        if (!projection || !followedParams || followedParams.size === 0) {
+        const parameters = projection?.parametersForNote(startBeat, endBeat);
+        if (!projection || !parameters || parameters.followedParams.size === 0) {
             return null;
         }
+        const { laneParams, followedParams } = parameters;
         // Playing the stored settings instead would export a take the musician never heard.
-        if (!evaluateAutomationValue || !beatAtSecondsFromAnchor) {
+        if ((laneParams.size > 0 && !evaluateAutomationValue) || !beatAtSecondsFromAnchor) {
             throw createExportError('The automation on the built-in synth cannot be read for this render');
         }
         // The voice reads every parameter at one point before the next, so one inversion serves them all.
@@ -99,7 +104,8 @@ export function createOfflineSynthAutomation({
                     const seconds = regionStartSeconds + time - compensationDelaySeconds + 0.5 / sampleRate;
                     read = { time, beat: beatAtSecondsFromAnchor(changes, 0, seconds, defaultTempo) };
                 }
-                return projection.valueAtBeat(param, read.beat);
+                const base = laneParams.has(param) ? projection.valueAtBeat(param, read.beat) : params[param];
+                return projection.modulatedValueAtBeat(param, read.beat, base);
             },
         };
     };
