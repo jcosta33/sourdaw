@@ -11,7 +11,7 @@ import {
 import { executeUserAppAction, pushUndoEntry, redo, undo } from '#/modules/Command/useCases';
 
 import { getAllClipIds } from '../../../selectionHelpers/getAllClipIds';
-import { selectedClipDuplicateShortcut } from '../clipShortcuts/selectedClipDuplicateShortcut';
+import { selectedClipDuplicateShortcut } from '../../clipShortcuts/selectedClipDuplicateShortcut';
 
 // ── Undo / redo ──────────────────────────────────────
 function handleUndo(): boolean {

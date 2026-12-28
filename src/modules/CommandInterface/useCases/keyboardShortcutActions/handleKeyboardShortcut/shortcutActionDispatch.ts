@@ -1,13 +1,15 @@
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
-import type { ShortcutAction } from '../../../stores/shortcutStore';
+import { selectedClipDuplicateShortcut } from '../clipShortcuts/selectedClipDuplicateShortcut';
+
 import { aiLeaderShortcut } from './aiLeaderChord';
 import { editingCallbackShortcuts } from './callbackShortcuts/editingCallbackShortcuts';
 import { ghostClipCallbackShortcuts } from './callbackShortcuts/ghostClipCallbackShortcuts';
 import { loopStationPadShortcut } from './callbackShortcuts/loopStationPadCallbackShortcuts';
 import { playbackCallbackShortcuts } from './callbackShortcuts/playbackCallbackShortcuts';
 import { workspaceCallbackShortcuts } from './callbackShortcuts/workspaceCallbackShortcuts';
-import { selectedClipDuplicateShortcut } from './clipShortcuts/selectedClipDuplicateShortcut';
+
+import type { ShortcutAction } from '../../../stores/shortcutStore';
 
 type CallbackHandler = (key: string) => boolean;
 

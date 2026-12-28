@@ -1,7 +1,7 @@
 import { isLoopStationPadDefinitionId, isLoopStationPlayPadDefinitionId } from '../../../models/LoopStationPadShortcut';
 import { canonicalShortcutKey, parseShortcutCombo } from '../../../models/ShortcutCombo';
-import type { ShortcutAction, ShortcutDefinition } from '../../../stores/shortcutStore';
 
+import type { ShortcutAction, ShortcutDefinition } from '../../../stores/shortcutStore';
 import type { KeyDescriptor } from './keyDescriptor';
 
 // Held keys re-fire keydown with `repeat: true`. Toggles and one-shots must
@@ -111,30 +111,41 @@ function admitsDefinition(
     return true;
 }
 
+// V has no keyboard voice-admission path. Microphone start accepts
+// only the one-use token issued from the voice control's trusted UI
+// event. An armed Loop Station still owns V as a pad.
+function isBareVoiceKey(desc: KeyDescriptor, loopStationArmed: boolean): boolean {
+    const { key, mod, shift, alt, repeat } = desc;
+    return key === 'v' && !mod && !shift && !alt && !repeat && !loopStationArmed;
+}
+
+function definitionMatches(
+    desc: KeyDescriptor,
+    definition: ShortcutDefinition,
+    customMappings: Record<string, string[]>
+): boolean {
+    const keys = customMappings[definition.id] ?? definition.defaultKeys;
+    return matches(desc, keys);
+}
+
 export function resolveShortcut(
     desc: KeyDescriptor,
     definitions: ShortcutDefinition[],
     customMappings: Record<string, string[]>,
     loopStationArmed: boolean
 ): ShortcutResolution {
-    const { key, mod, shift, alt, repeat, keyTarget } = desc;
-
-    // V has no keyboard voice-admission path. Microphone start accepts
-    // only the one-use token issued from the voice control's trusted UI
-    // event. An armed Loop Station still owns V as a pad.
-    if (key === 'v' && !mod && !shift && !alt && !repeat && !loopStationArmed) {
+    if (isBareVoiceKey(desc, loopStationArmed)) {
         return { kind: 'stop' };
     }
 
     for (const def of dispatchOrder(definitions, loopStationArmed)) {
-        const keys = customMappings[def.id] ?? def.defaultKeys;
-        if (!matches(desc, keys)) {
+        if (!definitionMatches(desc, def, customMappings)) {
             continue;
         }
-        if (!admitsDefinition(def, keyTarget, loopStationArmed)) {
+        if (!admitsDefinition(def, desc.keyTarget, loopStationArmed)) {
             continue;
         }
-        if (repeat && !REPEATABLE_ON_HOLD_SHORTCUT_IDS.has(def.id)) {
+        if (desc.repeat && !REPEATABLE_ON_HOLD_SHORTCUT_IDS.has(def.id)) {
             return { kind: 'consume' };
         }
         return { kind: 'execute', action: def.action };
@@ -144,7 +155,7 @@ export function resolveShortcut(
     // one exception (`mod+k` → command palette) already matched
     // above via its `allowedInInput` flag — and in note editors, whose
     // admitted shortcuts, like the device editor's, are all definitions.
-    if (keyTarget !== 'workspace') {
+    if (desc.keyTarget !== 'workspace') {
         return { kind: 'stop' };
     }
 

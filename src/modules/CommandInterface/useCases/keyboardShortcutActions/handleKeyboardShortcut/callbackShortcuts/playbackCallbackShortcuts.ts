@@ -15,7 +15,7 @@ import { isDragGestureActive } from '#/utils/UI/activeDragGesture';
 
 import { getSelectedGhostClipId } from './ghostClipCallbackShortcuts';
 
-function handleStopPlayback(key: string): boolean {
+function dismissesActiveSurface(key: string): boolean {
     // Escape cancels an in-progress timeline gesture first:
     // the gesture discards its preview (no history entry) and
     // the key does not fall through to transport stop.
@@ -36,6 +36,10 @@ function handleStopPlayback(key: string): boolean {
         closeCollaborationPanel();
         return true;
     }
+    return false;
+}
+
+function clearSelectionForStop(): boolean | null {
     // R-E1.2: Escape dismisses selected ghost clip first
     const ghostId = getSelectedGhostClipId();
     if (ghostId) {
@@ -54,9 +58,23 @@ function handleStopPlayback(key: string): boolean {
         clearClipSelection();
         return false;
     }
+    return null;
+}
+
+function hasActiveLoopStationSlot(): boolean {
     const loopState = loopStationStore.value;
-    const hasActiveSlot = (loopState?.slots ?? []).some((slot) => slot.state !== 'empty' && slot.state !== 'stopped');
-    if (hasActiveSlot) {
+    return (loopState?.slots ?? []).some((slot) => slot.state !== 'empty' && slot.state !== 'stopped');
+}
+
+function handleStopPlayback(key: string): boolean {
+    if (dismissesActiveSurface(key)) {
+        return true;
+    }
+    const selection = clearSelectionForStop();
+    if (selection !== null) {
+        return selection;
+    }
+    if (hasActiveLoopStationSlot()) {
         stopAllSlots();
         return true;
     }

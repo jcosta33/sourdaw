@@ -3,11 +3,13 @@ import { CommandEventBus } from '#/modules/Command/useCases';
 import { loopStationStore } from '#/modules/SessionLauncher/stores';
 
 import { shortcutStore } from '../../../stores/shortcutStore';
+
 import { aiLeaderShortcut } from './aiLeaderChord';
-import type { KeyDescriptor } from './keyDescriptor';
-import { resolveShortcut } from './shortcutAdmission';
 import { executeShortcutAction } from './shortcutActionDispatch';
+import { resolveShortcut } from './shortcutAdmission';
 import { handleWorkspaceKeyShortcut } from './workspaceKeyShortcuts';
+
+import type { KeyDescriptor } from './keyDescriptor';
 
 export type { KeyDescriptor, KeyTarget } from './keyDescriptor';
 
@@ -29,15 +31,15 @@ export const handleKeydown = inject({ eventBus: CommandEventBus })(({ eventBus }
         const loopStationArmed = loopStationStore.value?.armed === true;
 
         const resolved = resolveShortcut(desc, definitions, customMappings, loopStationArmed);
-        switch (resolved.kind) {
-            case 'execute':
-                return executeShortcutAction(resolved.action, desc.key);
-            case 'consume':
-                return true;
-            case 'stop':
-                return false;
-            case 'fallthrough':
-                return handleWorkspaceKeyShortcut(desc, eventBus);
+        if (resolved.kind === 'execute') {
+            return executeShortcutAction(resolved.action, desc.key);
         }
+        if (resolved.kind === 'consume') {
+            return true;
+        }
+        if (resolved.kind === 'stop') {
+            return false;
+        }
+        return handleWorkspaceKeyShortcut(desc, eventBus);
     };
 });

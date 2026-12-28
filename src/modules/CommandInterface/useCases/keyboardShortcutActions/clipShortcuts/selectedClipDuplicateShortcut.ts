@@ -1,9 +1,10 @@
 import { clipSelectionStore } from '#/modules/Arrangement/stores';
 import { executeUndoableDuplicateTimeRange } from '#/modules/Arrangement/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
-import type { AppAction } from '#/utils/handlerContract';
 
-import { enqueueClipDuplicate } from '../../clipShortcuts/enqueueClipDuplicate';
+import { enqueueClipDuplicate } from './enqueueClipDuplicate';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 function duplicateTimeRange(startBeat: number, endBeat: number): void {
     const transaction = executeUndoableDuplicateTimeRange(startBeat, endBeat);

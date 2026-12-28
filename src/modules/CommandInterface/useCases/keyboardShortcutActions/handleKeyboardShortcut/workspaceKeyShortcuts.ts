@@ -1,10 +1,11 @@
 import { getLastClipEndBeat } from '#/modules/Arrangement/useCases';
-import type { CommandEventBus } from '#/modules/Command/useCases';
 import { seekPlayhead } from '#/modules/Transport/useCases';
 import { getToolForKeyPress, setEditingTool, startToolSwap } from '#/modules/WorkspaceShell/useCases';
 
 import { goToNextMarker } from '../../selectionHelpers/goToNextMarker';
 import { goToPreviousMarker } from '../../selectionHelpers/goToPreviousMarker';
+
+import type { CommandEventBus } from '#/modules/Command/useCases';
 import type { KeyDescriptor } from './keyDescriptor';
 
 function handleSimpleKeys(desc: KeyDescriptor, eventBus: CommandEventBus): boolean {
