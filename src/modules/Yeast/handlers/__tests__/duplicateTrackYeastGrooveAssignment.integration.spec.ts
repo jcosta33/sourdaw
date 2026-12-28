@@ -166,8 +166,14 @@ describe('duplicating a track whose Yeast rack has a Groove processor', () => {
             sourceProcessors.map((processor) => processor.type)
         );
 
-        const copiedA = grooveProcessorId(copyProcessors, sourceProcessors.findIndex(({ id }) => id === GROOVE_A_ID));
-        const copiedB = grooveProcessorId(copyProcessors, sourceProcessors.findIndex(({ id }) => id === GROOVE_B_ID));
+        const copiedA = grooveProcessorId(
+            copyProcessors,
+            sourceProcessors.findIndex(({ id }) => id === GROOVE_A_ID)
+        );
+        const copiedB = grooveProcessorId(
+            copyProcessors,
+            sourceProcessors.findIndex(({ id }) => id === GROOVE_B_ID)
+        );
         expect(copiedA).not.toBe(copiedB);
         expect([copiedA, copiedB]).not.toContain(GROOVE_A_ID);
         expect([copiedA, copiedB]).not.toContain(GROOVE_B_ID);
@@ -197,9 +203,7 @@ describe('duplicating a track whose Yeast rack has a Groove processor', () => {
             amount: 0.35,
         });
         expect(
-            grooveTemplateStore.value?.assignments.filter(
-                (assignment) => assignment.consumerType === 'yeast-processor'
-            )
+            grooveTemplateStore.value?.assignments.filter((assignment) => assignment.consumerType === 'yeast-processor')
         ).toHaveLength(4);
 
         expect(toJS(document)).toMatchObject({
