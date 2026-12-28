@@ -444,7 +444,6 @@ export function getAgentToolCatalogSchemas(): readonly ToolSchema[] {
                         'With refines only, list pending commandId values the musician explicitly asks to remove. Keep every other pending creation in the replacement.',
                 },
                 requiresConfirmation: {
-                    type: 'boolean',
                     enum: [true],
                     description:
                         'For a single addMarker or addSection only, set true when the musician explicitly asks to review it before applying.',
