@@ -274,6 +274,20 @@ function retainsPlacedMedia(result: BatchResult): boolean {
     return result.status === 'committed' || result.status === 'committed-with-warning' || result.status === 'ambiguous';
 }
 
+function releaseAuditionStage(staged: StagedAsset | undefined, transfer: AssetTransfer): void {
+    if (!staged) return;
+    if (staged.release) {
+        staged.release();
+        return;
+    }
+    transfer?.releaseStagedAsset(staged.leaseId);
+}
+
+function auditionStageFailure(failure: string): ApplyAgentAuditionCandidateResult {
+    if (failure) return { status: 'rejected', reason: 'asset-staging-failed', detail: failure };
+    return { status: 'rejected', reason: 'asset-staging-failed' };
+}
+
 export async function applyAgentAuditionCandidate({
     receipt,
     trackId,
@@ -295,24 +309,12 @@ export async function applyAgentAuditionCandidate({
     const assetTransfer = getAssetTransfer();
     const clipName = receipt.candidate.displayName;
     const staged = await stageAuditionedAsset(assetTransfer, verified, clipName);
+    if (staged && 'failure' in staged) return auditionStageFailure(staged.failure);
     if (!canCommitProject()) {
-        if (staged && !('failure' in staged)) {
-            if (staged.release) {
-                staged.release();
-            } else {
-                assetTransfer?.releaseStagedAsset(staged.leaseId);
-            }
-        }
+        releaseAuditionStage(staged, assetTransfer);
         return { status: 'rejected', reason: 'project-write-refused' };
     }
-    if (staged && 'failure' in staged) {
-        return staged.failure
-            ? { status: 'rejected', reason: 'asset-staging-failed', detail: staged.failure }
-            : { status: 'rejected', reason: 'asset-staging-failed' };
-    }
-    if (staged?.warning && canCommitProject()) {
-        notifyUser(staged.warning, 'warning');
-    }
+    if (staged?.warning) notifyUser(staged.warning, 'warning');
 
     const plan: PlacementPlan = {
         canCommitProject,

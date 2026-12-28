@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
-import { audioBufferToWav, getWavByteLength } from '../wavEncoder';
+import { getWavByteLength } from '../getWavByteLength';
+import { audioBufferToWav } from '../wavEncoder';
 
 function createMockAudioBuffer(channels: number, length: number, sampleRate: number): AudioBuffer {
     const data = Array.from({ length: channels }, () => new Float32Array(length));

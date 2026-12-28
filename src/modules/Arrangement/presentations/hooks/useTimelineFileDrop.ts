@@ -363,19 +363,11 @@ export const useTimelineFileDrop = ({
                     const stagedAsset = await assetTransfer?.stageLocalAsset(file, file.name);
                     stagedAssetLeaseId = stagedAsset?.leaseId;
                     if (!authority.isCurrent()) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
                     const targetPlan = resolveAudioTarget(file.name.replace(/\.[^.]+$/, ''));
                     if (!targetPlan) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
 
@@ -401,10 +393,6 @@ export const useTimelineFileDrop = ({
                     );
 
                     if (!retainedCreation(batchResult)) {
-                        if (stagedAsset) {
-                            assetTransfer?.releaseStagedAsset(stagedAsset.leaseId);
-                        }
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     committed = true;
@@ -414,18 +402,14 @@ export const useTimelineFileDrop = ({
 
                     currentBeat += durationBeats;
                 } catch {
-                    if (!committed) {
-                        if (stagedAssetLeaseId) {
-                            assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
-                        }
-                        if (decoded) {
-                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
-                        }
-                    }
                     if (authority.isCurrent()) {
                         notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
                     }
                 } finally {
+                    if (!committed) {
+                        if (stagedAssetLeaseId) assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
+                        if (decoded) discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
+                    }
                     hold.release();
                 }
             }

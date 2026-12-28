@@ -6,7 +6,7 @@ export { leaveSession } from './collaboration/leaveSession';
 export { broadcastPresence } from './collaboration/broadcastPresence';
 export { onPresence } from './collaboration/onPresence';
 export { getAssetTransfer } from './collaboration/getAssetTransfer';
-export { isCurrentAssetTransfer } from './collaboration/getAssetTransfer';
+export { isCurrentAssetTransfer } from './collaboration/isCurrentAssetTransfer';
 export { MAX_ASSET_SIZE } from '../models/CollaborationTypes';
 export { SharedAssetSizeError } from './SharedAssetSizeError';
 export { captureProjectOriginalMedia } from './captureProjectOriginalMedia';

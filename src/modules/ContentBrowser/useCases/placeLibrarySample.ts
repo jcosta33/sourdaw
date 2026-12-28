@@ -359,9 +359,12 @@ async function promoteCommittedSample(
     if (!prepared.assetLeaseId) {
         return;
     }
-    const promoted = prepared.promoteAsset
-        ? prepared.promoteAsset()
-        : assetTransfer?.promoteStagedAsset(prepared.assetLeaseId) === true;
+    let promoted = false;
+    if (prepared.promoteAsset) {
+        promoted = prepared.promoteAsset();
+    } else {
+        promoted = assetTransfer?.promoteStagedAsset(prepared.assetLeaseId) === true;
+    }
     const fullyCommitted = batchResult?.status === 'committed' || batchResult?.status === 'committed-with-warning';
     if (promoted && prepared.rememberRawFileBinding && fullyCommitted && authority.isCurrent()) {
         await prepared.rememberRawFileBinding().catch(() => false);
@@ -442,6 +445,11 @@ async function commitPreparedPlacement(
  * failure there explains itself and leaves the project untouched. A staged
  * asset is promoted once on commit and released on every other path.
  */
+function notifyPreparedWarning(prepared: PreparedSample, authority: Authority): void {
+    if (!authority.isCurrent()) return;
+    if (prepared.assetWarning) notifyUser(prepared.assetWarning, 'warning');
+}
+
 export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promise<void> {
     const { sample, authority, readTempo } = input;
     if (sample.timing?.mode === 'sync' && isDesktopRuntime()) {
@@ -475,9 +483,7 @@ export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promis
         }
         const preparedSample = preparation.prepared;
         prepared = preparedSample;
-        if (preparedSample.assetWarning && authority.isCurrent()) {
-            notifyUser(preparedSample.assetWarning, 'warning');
-        }
+        notifyPreparedWarning(preparedSample, authority);
         const batchResult = await commitPreparedPlacement(input, preparedSample);
         if (!retainedCreation(batchResult)) {
             releasePrepared(preparedSample, assetTransfer);
