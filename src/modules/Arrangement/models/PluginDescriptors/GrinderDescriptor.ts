@@ -109,11 +109,21 @@ const GRINDER_DESCRIPTOR_DATA: PluginDescriptor = {
     category: 'effect',
     hasCustomUI: true,
     // The panel projects these coordinates from DEFAULT_PATCH until the first edit.
+    // The engine runs each pedal chain in these implicit positions when an order
+    // key is absent, so a write of that key can undo back to its absence.
     undeclaredParameterDefaults: {
         mic1PositionX: 0.3,
         mic1PositionY: 0.1,
         mic2PositionX: 0.6,
         mic2PositionY: 0.1,
+        preCompressorOrder: 0,
+        preOverdriveOrder: 1,
+        preDistortionOrder: 2,
+        preFuzzOrder: 3,
+        postCompressorOrder: 0,
+        postOverdriveOrder: 1,
+        postDistortionOrder: 2,
+        postFuzzOrder: 3,
     },
     parameters: GRINDER_PARAMS.map((param) => {
         const latencyChangesWithParameter = GRINDER_LATENCY_CHANGING_PARAMETERS.has(param.id);

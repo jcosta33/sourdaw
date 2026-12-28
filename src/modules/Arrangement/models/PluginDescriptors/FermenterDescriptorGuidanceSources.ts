@@ -138,11 +138,11 @@ export const FERMENTER_SOURCE_PARAMETER_GUIDANCE: Readonly<Record<string, Device
     // ── Time-domain warp ──────────────────────────────────────────────────
     warpMode: parameterGuidance(
         'Warp algorithm',
-        'Selects 0 off, 1 sync, 2 reduction, 3 squeeze, 4 bend, 5 formant, 6 fold; stops at 4 as fold reaches 3.4 × full scale and formant’s phase moves only on engine 0 and engine 1 with unisonVoices 1.',
+        'Selects 0 off, 1 sync, 2 reduction, 3 squeeze, 4 bend, 5 formant, 6 fold; stops at 4 as fold reaches 3.4 × full scale. Sync and formant use a moving phase on every engine.',
         0,
         4,
         [
-            'Needs warpAmount above 0.001; sync and formant’s phase is frozen on oscEngine 2–6 and engine 1 with unisonVoices above 1, so they only alter gain or offset.',
+            'Needs warpAmount above 0.001; engines 0–1 use the playing oscillator or unison phase, engines 2–6 use a per-note phase advanced at the played frequency.',
         ],
         ['Squeeze adds a 2 × amount − 1 DC bias, toward −1 at low amounts.'],
         noExternalModulation

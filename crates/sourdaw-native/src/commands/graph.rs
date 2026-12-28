@@ -181,10 +181,10 @@ use daw_engine::plugin_slot::{
     MidiChannelMessage, MidiControlEvent, MidiNoteEvent, PITCH_BEND_MAX,
 };
 use daw_engine::scheduler::{
-    precedence_first, BuiltinEffectType, GrandBoulePreviewEvent, GraphCommand,
-    GraphProgressSnapshot, GrinderModelUpdate, PluginCore, ScoringReading, ScoringTelemetry,
-    StockBitcrusherBody, StockDelayBody, StockEqBody, StockFilterBody, StockGainBody,
-    TIMELINE_CHAIN_SLOT_BUDGET,
+    precedence_first, BuiltinEffectType, FermenterReading, FermenterTelemetry,
+    GrandBoulePreviewEvent, GraphCommand, GraphProgressSnapshot, GrinderModelUpdate, PluginCore,
+    ScoringReading, ScoringTelemetry, StockBitcrusherBody, StockDelayBody, StockEqBody,
+    StockFilterBody, StockGainBody, TIMELINE_CHAIN_SLOT_BUDGET,
 };
 use daw_engine::timeline::{
     AutomationEvent, AutomationTarget, AutomationWrite, BuiltinParamName, ChainEntry,
@@ -1878,6 +1878,13 @@ struct DeviceEntry {
     /// that registers the body moves it onto the ring and that is the last
     /// moment this thread holds it.
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    /// The meter and voice-count handle of the Fermenter body this device is,
+    /// and `None` for every other device.
+    ///
+    /// Carried for the same reason as [`Self::scoring_telemetry`]: the body is
+    /// moved onto the command ring at registration, so the registry keeps the
+    /// handle it can read while the audio thread writes it.
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 impl DeviceEntry {
@@ -2388,6 +2395,26 @@ impl GraphRegistry {
             .filter_map(|(device_id, entry)| {
                 entry
                     .scoring_telemetry
+                    .as_ref()
+                    .map(|telemetry| (device_id.clone(), telemetry.snapshot()))
+            })
+            .collect()
+    }
+
+    /// What every Fermenter body this registry holds last rendered, keyed by
+    /// the device id the app knows it by.
+    ///
+    /// Keyed for every such device the registry knows, on whatever strip and
+    /// carried or not — the same law [`Self::scoring_readings`] states: the
+    /// renderer decides which readings it may trust from its own carried set,
+    /// and a map that dropped the uncarried ones would leave a missing entry
+    /// meaning either "no such device" or "not yours to read".
+    pub(crate) fn fermenter_readings(&self) -> BTreeMap<String, FermenterReading> {
+        self.devices
+            .iter()
+            .filter_map(|(device_id, entry)| {
+                entry
+                    .fermenter_telemetry
                     .as_ref()
                     .map(|telemetry| (device_id.clone(), telemetry.snapshot()))
             })
@@ -4341,15 +4368,17 @@ const CRUMBS_DEVICE_TYPE: &str = "builtin-crumbs";
 /// body is — an instrument is a `Generator`, whose output the chain sums in,
 /// and everything else an `Effect` that processes the signal in place.
 ///
-/// `scoring_telemetry` is a tuner body's reading handle, carried out to the
-/// registry entry because the core it was cloned from is moved onto the
-/// command ring in this same function. Every other device carries `None`.
+/// `scoring_telemetry` and `fermenter_telemetry` are a Tuner body's reading
+/// handle and a Fermenter body's meter handle, carried out to the registry
+/// entry because the core they were cloned from is moved onto the command ring
+/// in this same function. Every other device carries `None`.
 #[derive(Clone, Debug)]
 struct MappedDevice {
     effect_id: usize,
     origin: DeviceOrigin,
     chain_kind: DeviceKind,
     scoring_telemetry: Option<Arc<ScoringTelemetry>>,
+    fermenter_telemetry: Option<Arc<FermenterTelemetry>>,
 }
 
 /// What mapping a device reads from the batch around it and what it extends:
@@ -4433,6 +4462,7 @@ fn map_device(
             origin: DeviceOrigin::Hosted,
             chain_kind,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4495,6 +4525,7 @@ fn map_device(
             // (`run_device_chain`, `crates/daw-engine/src/timeline.rs:2954-2982`).
             chain_kind: DeviceKind::Generator,
             scoring_telemetry: None,
+            fermenter_telemetry: None,
         }));
     }
 
@@ -4816,6 +4847,7 @@ fn map_device(
     // holds it: the registration below moves the body onto the ring, and
     // nothing control-side can reach into it afterwards.
     let scoring_telemetry = core.scoring_telemetry();
+    let fermenter_telemetry = core.fermenter_telemetry();
     ops.push(GraphCommand::AddDetachedEffect(
         effect_id,
         core,
@@ -4858,6 +4890,7 @@ fn map_device(
         origin: DeviceOrigin::Builtin(builtin),
         chain_kind: builtin_chain_kind(builtin),
         scoring_telemetry,
+        fermenter_telemetry,
     }))
 }
 
@@ -5735,6 +5768,7 @@ fn map_command(
                         strip_id: track_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -5873,6 +5907,7 @@ fn map_command(
                         strip_id: bus_id.clone(),
                         origin: mapped.origin,
                         scoring_telemetry: mapped.scoring_telemetry,
+                        fermenter_telemetry: mapped.fermenter_telemetry,
                     },
                 );
                 built_device_ids.push(device.id.clone());
@@ -6265,6 +6300,7 @@ fn map_command(
                     strip_id: track_id.clone(),
                     origin: mapped.origin,
                     scoring_telemetry: mapped.scoring_telemetry,
+                    fermenter_telemetry: mapped.fermenter_telemetry,
                 },
             );
             registry
@@ -11732,6 +11768,7 @@ mod tests {
                     strip_id: "t1".to_string(),
                     origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                     scoring_telemetry: None,
+                    fermenter_telemetry: None,
                 },
             );
         }
@@ -15171,6 +15208,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Knead),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 
@@ -15271,6 +15309,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Fermenter),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15372,6 +15411,7 @@ mod tests {
                 strip_id: track_id.clone(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::GrandBoule),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         let samples = TimelineSamplePool::default();
@@ -15468,6 +15508,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(builtin),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -16163,6 +16204,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Hosted,
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -21402,6 +21444,69 @@ mod tests {
         );
     }
 
+    /// The registry keeps a meter handle for every Fermenter device it maps,
+    /// and for no other device.
+    ///
+    /// This is the seam the transport poll reads. Without an entry the panel
+    /// has nowhere to read the meter or voice count from at all, and an entry
+    /// for a body that publishes nothing would report a Fermenter on a strip
+    /// that carries none. A freshly mapped device reads silent because its
+    /// body has not rendered a block yet: what the map carries is what the
+    /// audio thread last published, never a value the mapper supplied for it.
+    #[test]
+    fn the_registry_holds_a_reading_handle_for_each_fermenter_device_and_no_other() {
+        let mut registry = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-ferm", "fermenter", json!({}))),
+            &mut registry,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a fermenter device has a native body");
+
+        let readings = registry.fermenter_readings();
+        let reading = readings
+            .get("d-ferm")
+            .expect("the mapped fermenter device must hold a telemetry handle");
+        assert_eq!(reading.active_voices, 0);
+        assert_eq!(reading.peak_l, 0.0);
+        assert_eq!(reading.peak_r, 0.0);
+        assert!(reading.scope.iter().all(|sample| *sample == 0.0));
+        assert!(
+            registry.scoring_readings().is_empty(),
+            "a fermenter device published a tuner reading: {:?}",
+            registry.scoring_readings()
+        );
+
+        let mut gluten_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-glu", "gluten", json!({}))),
+            &mut gluten_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a gluten device has a native body");
+        assert!(
+            gluten_only.fermenter_readings().is_empty(),
+            "a strip carrying no fermenter published readings: {:?}",
+            gluten_only.fermenter_readings()
+        );
+
+        let mut tuner_only = GraphRegistry::default();
+        map_unbound_batch(
+            &batch(strip_with_device("d-tuner", "native-scoring", json!({}))),
+            &mut tuner_only,
+            &sample_pool(),
+            48_000.0,
+        )
+        .expect("a scoring device has a native body");
+        assert!(
+            tuner_only.fermenter_readings().is_empty(),
+            "a tuner device published fermenter readings: {:?}",
+            tuner_only.fermenter_readings()
+        );
+    }
+
     /// A contributing strip carrying one built-in device over `material`,
     /// rendered offline, built with `parameter_values` as its patch.
     ///
@@ -22560,6 +22665,7 @@ mod tests {
                 strip_id: track_id.to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Bacteria),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
         registry
@@ -22707,6 +22813,7 @@ mod tests {
                 strip_id: "t1".to_string(),
                 origin: DeviceOrigin::Builtin(BuiltinEffectType::Gluten),
                 scoring_telemetry: None,
+                fermenter_telemetry: None,
             },
         );
 

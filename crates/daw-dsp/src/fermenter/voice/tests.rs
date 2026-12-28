@@ -439,3 +439,162 @@ fn switching_a_unison_patch_to_fm_still_renders_fm() {
     );
     assert!(peak_delta(&fm_l, &fm_r) == 0.0, "plain FM must render mono");
 }
+
+// ── Time-domain warp phase must move on every engine (#9395) ────────────
+//
+// Sync and Formant read an oscillator's phase. On several engines that phase
+// belonged to an oscillator the render branch had not ticked, so it stayed at
+// zero for the whole note: Sync became gain*(1 - amount) and Formant became
+// gain*(1 + 0.5*amount). These probes render the audio and compare it with a
+// fresh identical voice whose warp is off.
+
+const WARP_SYNC: u8 = 1;
+const WARP_FORMANT: u8 = 5;
+
+/// Render the measurement window of a fresh voice for one engine and unison
+/// count, with the chosen time-domain warp.
+fn render_warped(engine: u8, unison_voices: usize, warp_mode: u8, warp_amount: f32) -> Vec<f32> {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    let mut voice = sounding_voice(engine, 69);
+    voice.set_unison(unison_voices, 15.0, 0.5);
+    let mod_matrix = ModMatrix::new();
+    let params = VoiceParams {
+        tables: &tables,
+        base_cutoff: 18_000.0,
+        resonance: 0.5,
+        filter_mode: FilterMode::Lowpass,
+        filter_drive: 0.0,
+        filter_keytrack: 0.0,
+        lfo_rate: 0.0,
+        lfo_shape: 0,
+        lfo_filter_amount: 0.0,
+        mod_matrix: &mod_matrix,
+        sample_rate: SAMPLE_RATE,
+        osc_level: 0.8,
+        osc_coarse: 0.0,
+        osc_fine: 0.0,
+        filter_model: 0,
+        mseg_to_filter: 0.0,
+        seq_rate: 4.0,
+        seq_to_pitch: 0.0,
+        per_voice_drive: 0.0,
+        warp_mode,
+        warp_amount,
+        audio_mod_rate: 0.0,
+        audio_mod_depth: 0.0,
+        audio_mod_target: 0,
+        chaos_amount: 0.0,
+        chaos_speed: 1.0,
+    };
+    let mut left = vec![0.0f32; BLOCK];
+    let mut right = vec![0.0f32; BLOCK];
+    let mut out = Vec::with_capacity((WARMUP_BLOCKS + MEASURE_BLOCKS) * BLOCK);
+    for _ in 0..WARMUP_BLOCKS + MEASURE_BLOCKS {
+        left.fill(0.0);
+        right.fill(0.0);
+        voice.render(&mut left, &mut right, &params);
+        out.extend_from_slice(&left);
+    }
+    out
+}
+
+fn warp_rms(samples: &[f32]) -> f32 {
+    (samples.iter().map(|s| s * s).sum::<f32>() / samples.len() as f32).sqrt()
+}
+
+fn warp_rms_difference(left: &[f32], right: &[f32]) -> f32 {
+    assert_eq!(left.len(), right.len());
+    (left
+        .iter()
+        .zip(right)
+        .map(|(a, b)| {
+            let difference = a - b;
+            difference * difference
+        })
+        .sum::<f32>()
+        / left.len() as f32)
+        .sqrt()
+}
+
+/// Sync at full amount must still make sound on every engine: with a frozen
+/// phase it is exactly `input * (1 - 1) == 0`. Wavetable and one-voice Analog
+/// are the positive controls that already worked.
+#[test]
+fn time_domain_sync_keeps_sounding_on_every_engine() {
+    let mut silent = Vec::new();
+    for engine in 0..=6 {
+        for unison_voices in [1_usize, 4] {
+            let label = format!("engine {engine}, unison {unison_voices}");
+            let baseline = render_warped(engine, unison_voices, 0, 0.0);
+            let baseline_rms = warp_rms(&baseline[WARMUP_BLOCKS * BLOCK..]);
+            assert!(
+                baseline_rms > 1e-3,
+                "fixture: {label} must sound with warp off; RMS {baseline_rms}"
+            );
+
+            let sync = render_warped(engine, unison_voices, WARP_SYNC, 1.0);
+            let sync_rms = warp_rms(&sync[WARMUP_BLOCKS * BLOCK..]);
+            if sync_rms < baseline_rms * 0.05 {
+                silent.push(format!(
+                    "{label}: Sync RMS {sync_rms:.6} against warp-off RMS {baseline_rms:.6}"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        silent.is_empty(),
+        "Sync at amount 1.0 collapsed to silence, so its phase never moved: {}",
+        silent.join("; ")
+    );
+}
+
+/// Formant at full amount must change the timbre, not merely raise gain. With
+/// a frozen phase at zero it is exactly `input * 1.5`; a moving phase
+/// modulates the input instead. The comparison is rendered audio against the
+/// same voice with warp off, scaled by that frozen-phase gain.
+#[test]
+fn time_domain_formant_changes_the_tone_on_every_engine() {
+    let mut gain_only = Vec::new();
+    for engine in 0..=6 {
+        for unison_voices in [1_usize, 4] {
+            let label = format!("engine {engine}, unison {unison_voices}");
+            let baseline = render_warped(engine, unison_voices, 0, 0.0);
+            let baseline_window = &baseline[WARMUP_BLOCKS * BLOCK..];
+            let baseline_rms = warp_rms(baseline_window);
+            assert!(
+                baseline_rms > 1e-3,
+                "fixture: {label} must sound with warp off; RMS {baseline_rms}"
+            );
+
+            let formant = render_warped(engine, unison_voices, WARP_FORMANT, 1.0);
+            let formant_window = &formant[WARMUP_BLOCKS * BLOCK..];
+            let formant_rms = warp_rms(formant_window);
+            assert!(
+                formant_rms > 1e-4,
+                "fixture: {label} Formant must sound; RMS {formant_rms}"
+            );
+
+            let frozen_phase: Vec<f32> =
+                baseline_window.iter().map(|sample| sample * 1.5).collect();
+            let difference_rms = warp_rms_difference(formant_window, &frozen_phase);
+            if difference_rms < baseline_rms * 0.02 {
+                gain_only.push(format!(
+                    "{label}: difference RMS {difference_rms:.6} against warp-off RMS \
+                     {baseline_rms:.6}"
+                ));
+            }
+        }
+    }
+
+    assert!(
+        gain_only.is_empty(),
+        "Formant at amount 1.0 was only a 1.5x gain, so its phase never moved: {}",
+        gain_only.join("; ")
+    );
+}
