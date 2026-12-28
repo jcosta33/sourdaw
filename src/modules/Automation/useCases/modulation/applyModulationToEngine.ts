@@ -289,6 +289,17 @@ function shouldDeliverModulation({
     return !hadPrev || isDiscontinuity || moved || competing || requested;
 }
 
+function takeModulationDiscontinuity(discontinuityEpoch: number | undefined): boolean {
+    const isDiscontinuity =
+        discontinuityEpoch !== undefined &&
+        modulationSlewEpoch.last !== undefined &&
+        discontinuityEpoch !== modulationSlewEpoch.last;
+    if (discontinuityEpoch !== undefined) {
+        modulationSlewEpoch.last = discontinuityEpoch;
+    }
+    return isDiscontinuity;
+}
+
 export function applyModulationToEngine(
     currentBeat: number,
     discontinuityEpoch?: number,
@@ -308,13 +319,7 @@ export function applyModulationToEngine(
     // discontinuity (seek, loop-wrap, follow-action jump) instead of gliding
     // ~90ms from the pre-jump smoothed value. The scheduler passes its
     // discontinuity epoch; a change means a jump.
-    const isDiscontinuity =
-        discontinuityEpoch !== undefined &&
-        modulationSlewEpoch.last !== undefined &&
-        discontinuityEpoch !== modulationSlewEpoch.last;
-    if (discontinuityEpoch !== undefined) {
-        modulationSlewEpoch.last = discontinuityEpoch;
-    }
+    const isDiscontinuity = takeModulationDiscontinuity(discontinuityEpoch);
     indexAutomatedBases(currentBeat, deviceReadBeats);
 
     for (const modulator of state.modulators) {

@@ -8,10 +8,10 @@ import { resolveLinkedLane } from '#/utils/automationLaneLink';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
 import { automationState } from './automationState';
-import { resolveZeroSpanDuplicateTrackLanes } from './applyAutomation';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceReadBeatByTrack } from './deviceReadBeatByTrack';
+import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
 
 export function readOwnedAppliedAutomationValue(
     trackId: string,
@@ -41,29 +41,41 @@ function readCurrentTarget(
     const tracks = new Map((trackStore.value?.tracks ?? []).map((item) => [item.id, item]));
     const suppressed = resolveZeroSpanDuplicateTrackLanes(lanes, tracks);
     for (const lane of lanes) {
-        if (suppressed.has(lane.id)) continue;
-        if (!isCurrentDriver(lane, track, track.id)) {
+        if (suppressed.has(lane.id)) {
             continue;
         }
-        const receipt = automationState.deliveredLanes.get(lane.id);
-        if (!receipt || receipt.trackId !== track.id || receipt.deviceId !== deviceId || receipt.paramId !== paramId) {
-            continue;
-        }
-        const index = resolveDeviceAutomationTargetIndex(
-            lane.parameterId,
-            track.devices,
-            deviceAcceptsAutomationParameter
-        );
-        const device = track.devices[index];
-        if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) {
-            continue;
-        }
-        const owner = resolveEligibleDeviceWriteTarget(deviceId);
-        if (owner.status === 'eligible' && owner.trackId === track.id) {
-            value = receipt.value;
+        const delivered = readLaneTarget(lane, track, deviceId, paramId);
+        if (delivered !== undefined) {
+            value = delivered;
         }
     }
+
     return value;
+}
+
+function readLaneTarget(
+    lane: NonNullable<typeof automationStore.value>['lanes'][number],
+    track: NonNullable<typeof trackStore.value>['tracks'][number],
+    deviceId: string,
+    paramId: string
+): number | undefined {
+    if (!isCurrentDriver(lane, track, track.id)) {
+        return undefined;
+    }
+    const receipt = automationState.deliveredLanes.get(lane.id);
+    if (!receipt || receipt.trackId !== track.id || receipt.deviceId !== deviceId || receipt.paramId !== paramId) {
+        return undefined;
+    }
+    const index = resolveDeviceAutomationTargetIndex(lane.parameterId, track.devices, deviceAcceptsAutomationParameter);
+    const device = track.devices[index];
+    if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) {
+        return undefined;
+    }
+    const owner = resolveEligibleDeviceWriteTarget(deviceId);
+    if (owner.status !== 'eligible' || owner.trackId !== track.id) {
+        return undefined;
+    }
+    return receipt.value;
 }
 
 function isCurrentDriver(

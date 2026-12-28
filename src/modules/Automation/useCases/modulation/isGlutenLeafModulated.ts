@@ -12,6 +12,15 @@ function matchesMapping(mapping: Mapping, trackId: string, deviceId: string, par
     );
 }
 
+function isEligibleMapping(mapping: Mapping, trackId: string, deviceId: string, paramId: string): boolean {
+    if (!matchesMapping(mapping, trackId, deviceId, paramId)) {
+        return false;
+    }
+    const binding = resolveModulationBinding(mapping);
+    const owner = resolveEligibleDeviceWriteTarget(deviceId);
+    return binding?.deviceType === 'gluten' && owner.status === 'eligible' && owner.trackId === trackId;
+}
+
 export function isGlutenLeafModulated(trackId: string, deviceId: string, paramId: string): boolean {
     if (paramId !== 'amount' && paramId !== 'threshold' && paramId !== 'ratio') {
         return false;
@@ -21,12 +30,7 @@ export function isGlutenLeafModulated(trackId: string, deviceId: string, paramId
             continue;
         }
         for (const mapping of modulator.mappings) {
-            if (!matchesMapping(mapping, trackId, deviceId, paramId)) {
-                continue;
-            }
-            const binding = resolveModulationBinding(mapping);
-            const owner = resolveEligibleDeviceWriteTarget(deviceId);
-            if (binding?.deviceType === 'gluten' && owner.status === 'eligible' && owner.trackId === trackId) {
+            if (isEligibleMapping(mapping, trackId, deviceId, paramId)) {
                 return true;
             }
         }

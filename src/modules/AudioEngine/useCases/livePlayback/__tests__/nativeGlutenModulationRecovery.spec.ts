@@ -11,15 +11,13 @@ import {
 
 import { type AudioGraphBackend, type AudioGraphDeviceParameterTarget } from '../../../models/AudioGraphBackend';
 import { type EngineTransportPosition } from '../../../models/EngineTransportPosition';
+import { captureGlutenFeedAuthority } from '../captureGlutenFeedAuthority';
+import { captureGlutenRecoveryWitness } from '../captureGlutenRecoveryWitness';
+import { clearGlutenModulationRecovery } from '../clearGlutenModulationRecovery';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
-import {
-    captureGlutenFeedAuthority,
-    captureGlutenRecoveryWitness,
-    clearGlutenModulationRecovery,
-    observeGlutenModulationRecovery,
-    recordGlutenModulationRefusal,
-    resetGlutenModulationRecovery,
-} from '../nativeGlutenModulationRecovery';
+import { observeGlutenModulationRecovery } from '../observeGlutenModulationRecovery';
+import { recordGlutenModulationRefusal } from '../recordGlutenModulationRefusal';
+import { resetGlutenModulationRecovery } from '../resetGlutenModulationRecovery';
 
 const leaf: AudioGraphDeviceParameterTarget = {
     kind: 'device-parameter',
@@ -110,9 +108,15 @@ describe('native Gluten modulation recovery authority', () => {
     it.each(['incarnation', 'disabled', 'accepted', 'session', 'stalled'] as const)(
         'drops or withholds %s recovery',
         (scenario) => {
-            if (scenario === 'disabled') modulationStore.set({ modulators: [] });
-            if (scenario === 'accepted') clearGlutenModulationRecovery(leaf);
-            if (scenario === 'session') nativeLiveGraphSession.rearmEpoch += 1;
+            if (scenario === 'disabled') {
+                modulationStore.set({ modulators: [] });
+            }
+            if (scenario === 'accepted') {
+                clearGlutenModulationRecovery(leaf);
+            }
+            if (scenario === 'session') {
+                nativeLiveGraphSession.rearmEpoch += 1;
+            }
             const resumed = {
                 ...reading,
                 running: scenario !== 'stalled',
@@ -134,10 +138,16 @@ describe('native Gluten modulation recovery authority', () => {
         );
         if (scenario === 'disabled') {
             modulationStore.set({ modulators: [] });
-            if (original) modulationStore.set(original);
+            if (original) {
+                modulationStore.set(original);
+            }
         }
-        if (scenario === 'accepted') clearGlutenModulationRecovery(leaf);
-        if (scenario === 'session') nativeLiveGraphSession.rearmEpoch += 1;
+        if (scenario === 'accepted') {
+            clearGlutenModulationRecovery(leaf);
+        }
+        if (scenario === 'session') {
+            nativeLiveGraphSession.rearmEpoch += 1;
+        }
         applyModulationToEngine(1, 100);
         expect(write).not.toHaveBeenCalled();
     });

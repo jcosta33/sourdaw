@@ -2,7 +2,7 @@ import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { nativeEnginePlayheadFeed, NATIVE_ENGINE_PLAYHEAD_FEED_ID } from './nativeEnginePlayheadFeedState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
-import { resetGlutenModulationRecovery } from './nativeGlutenModulationRecovery';
+import { resetGlutenModulationRecovery } from './resetGlutenModulationRecovery';
 
 /**
  * Stop reading, and forget the last position read.

@@ -65,10 +65,11 @@ import {
     setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { captureGlutenFeedAuthority } from './captureGlutenFeedAuthority';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
-import { captureGlutenFeedAuthority, observeGlutenModulationRecovery } from './nativeGlutenModulationRecovery';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
 import { publishNativeTunerTelemetry } from './publishNativeTunerTelemetry';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from './pumpNativeLiveMidiWriter';

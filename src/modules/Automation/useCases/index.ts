@@ -88,4 +88,5 @@ export { createOfflineAutomationEvaluator } from './automation/createOfflineAuto
 
 export { readActiveModulationValue } from './modulation/readActiveModulationValue';
 export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
-export { requestModulationRedelivery, cancelModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';

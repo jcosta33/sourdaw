@@ -8,7 +8,3 @@ export function requestModulationRedelivery(
 ): void {
     modulationRedelivery.set(`${trackId} ${deviceId} ${paramId}`, isCurrent);
 }
-
-export function cancelModulationRedelivery(trackId: string, deviceId: string, paramId: string): void {
-    modulationRedelivery.delete(`${trackId} ${deviceId} ${paramId}`);
-}

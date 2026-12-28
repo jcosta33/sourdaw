@@ -435,10 +435,10 @@ describe('Gluten Amount automation release', () => {
         applyModulationToEngine(1, epoch, appliedAutomationBases);
         automationStore.set({ lanes: [earlier, { ...later, enabled: false }] });
         updateModulator('lfo-amount', { enabled: false });
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
         applyAutomation(1);
         applyAutomation(1);
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
     });
 
@@ -449,9 +449,9 @@ describe('Gluten Amount automation release', () => {
         applyAutomation(1);
         automationStore.set({ lanes: [earlier] });
         applyAutomation(1);
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
         applyAutomation(1);
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
     });
 
     it('reasserts the material lane when a duplicate becomes zero-span on a tick', () => {
@@ -476,7 +476,7 @@ describe('Gluten Amount automation release', () => {
         automationStore.set({ lanes: [earlier, { ...later, points: [later.points[0]!] }] });
         applyAutomation(1);
         applyAutomation(1);
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
     });
 
     it('hands a duplicate reduced to one point back to the material lane', () => {
@@ -503,10 +503,10 @@ describe('Gluten Amount automation release', () => {
         applyModulationToEngine(1, epoch, appliedAutomationBases);
         automationStore.set({ lanes: [earlier, { ...later, points: [later.points[0]!] }] });
         updateModulator('lfo-amount', { enabled: false });
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
         applyAutomation(1);
         applyAutomation(1);
-        expect(writes.filter(([name]) => name === 'threshold').at(-1)?.[1]).toBe(-12);
+        expect(writes.findLast(([name]) => name === 'threshold')?.[1]).toBe(-12);
     });
 
     it('returns Amount to the still-driving flat automation after modulation releases', () => {

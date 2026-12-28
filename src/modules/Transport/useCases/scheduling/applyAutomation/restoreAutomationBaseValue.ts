@@ -157,6 +157,33 @@ export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInpu
     restoreDeviceAutomationBaseValue(input);
 }
 
+function restoreLeaf({
+    input,
+    device,
+    paramId,
+    trackId,
+    delivered,
+}: {
+    input: RestoreAutomationBaseValueInput;
+    device: RestoreTargetDevice;
+    paramId: string;
+    trackId: string;
+    delivered: number;
+}): void {
+    const active = input.linkedRelease?.readValue(device.id, paramId);
+    const value = active?.value ?? delivered;
+    const runtimeWriter = deviceRuntimeParameterWriters.read('restoreAutomationBaseValue', device.type);
+    if (active && isDeviceCarriedByNativeSession(trackId, device.id, 'signal-path')) {
+        holdWebFallbackDeviceParam(trackId, device.id, runtimeWriter?.engineParameterName(paramId) ?? paramId, value);
+        return;
+    }
+    if (runtimeWriter !== null) {
+        runtimeWriter.write({ deviceId: device.id, paramId, value });
+        return;
+    }
+    updateDeviceParam(trackId, device.id, paramId, value);
+}
+
 function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
     const { lane, track } = input;
     const deviceIndex = resolveDeviceAutomationTargetIndex(
@@ -226,29 +253,11 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             }
             return;
         }
-        function restoreLeaf(): void {
-            const active = input.linkedRelease?.readValue(device.id, paramId);
-            const value = active?.value ?? delivered;
-            const runtimeWriter = deviceRuntimeParameterWriters.read('restoreAutomationBaseValue', device.type);
-            if (active && isDeviceCarriedByNativeSession(targetOwner.trackId, device.id, 'signal-path')) {
-                holdWebFallbackDeviceParam(
-                    targetOwner.trackId,
-                    device.id,
-                    runtimeWriter?.engineParameterName(paramId) ?? paramId,
-                    value
-                );
-                return;
-            }
-            if (runtimeWriter !== null) {
-                runtimeWriter.write({ deviceId: device.id, paramId, value });
-                return;
-            }
-            updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, paramId, value);
-        }
+        const restore = () => restoreLeaf({ input, device, paramId, trackId: targetOwner.trackId, delivered });
         if (input.linkedRelease) {
-            input.linkedRelease.defer(restoreLeaf);
+            input.linkedRelease.defer(restore);
         } else {
-            restoreLeaf();
+            restore();
         }
         return;
     }
