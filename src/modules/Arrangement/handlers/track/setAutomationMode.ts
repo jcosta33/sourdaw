@@ -46,11 +46,13 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         const wasTouch = track.automationMode === 'touch';
         setAutomationMode(action.payload.trackId, action.payload.mode, { deferTouchFinalization: true });
         if (wasTouch && action.payload.mode === 'read' && context?.executionMode !== 'isolated-preview') {
-            const finalize = () => finalizeDeferredTouchAutomation(action.payload.trackId);
+            function finalizeAfterCommit(): void {
+                finalizeDeferredTouchAutomation(action.payload.trackId);
+            }
             return {
                 status: 'written',
-                afterCommit: finalize,
-                afterAmbiguousCommit: finalize,
+                afterCommit: finalizeAfterCommit,
+                afterAmbiguousCommit: finalizeAfterCommit,
             };
         }
         return { status: 'written' };

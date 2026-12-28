@@ -305,6 +305,63 @@ function mergeGestureLane(
     };
 }
 
+type OldLaneEvent = {
+    point: AutomationPoint;
+    anchor: number;
+    baselineSlot: number | null;
+};
+
+type SlotOldLaneEvent = OldLaneEvent & { baselineSlot: number };
+
+/**
+ * Order tied events by their baseline provenance, not by a gesture carrier's
+ * current live index: a carrier that moved past a surviving tied point must not
+ * invert the old lane's order. Peer-only points have no baseline slot, so they
+ * keep their live anchor order and are inserted relative to the slot events.
+ */
+function orderTiedOldLaneEvents(events: readonly OldLaneEvent[]): OldLaneEvent[] {
+    const slotEvents = events
+        .filter((event): event is SlotOldLaneEvent => event.baselineSlot !== null)
+        .sort((left, right) => left.baselineSlot - right.baselineSlot || left.anchor - right.anchor);
+    const anchorEvents = events
+        .filter((event) => event.baselineSlot === null)
+        .sort((left, right) => left.anchor - right.anchor);
+    const ordered: OldLaneEvent[] = [...slotEvents];
+    for (const [index, event] of anchorEvents.entries()) {
+        let before = 0;
+        for (const slotEvent of slotEvents) {
+            if (slotEvent.anchor < event.anchor) {
+                before += 1;
+            }
+        }
+        ordered.splice(before + index, 0, event);
+    }
+    return ordered;
+}
+
+function orderOldLaneEvents(events: readonly OldLaneEvent[]): OldLaneEvent[] {
+    const byBeat = [...events].sort((left, right) => left.point.beat - right.point.beat);
+    const ordered: OldLaneEvent[] = [];
+    let index = 0;
+    while (index < byBeat.length) {
+        const beat = byBeat[index]?.point.beat;
+        if (beat === undefined) {
+            break;
+        }
+        const tied: OldLaneEvent[] = [];
+        while (index < byBeat.length) {
+            const event = byBeat[index];
+            if (event === undefined || event.point.beat !== beat) {
+                break;
+            }
+            tied.push(event);
+            index += 1;
+        }
+        ordered.push(...orderTiedOldLaneEvents(tied));
+    }
+    return ordered;
+}
+
 /**
  * Rebuild the pre-gesture lane from what actually survived in the live lane.
  * A non-gesture point is the peer's current value at that baseline slot. A
@@ -321,34 +378,31 @@ function reconciledOldLane(lane: GestureLane, baseline: readonly AutomationPoint
     }
 
     const restoredSlots = new Set<number>();
-    const events: Array<{ point: AutomationPoint; anchor: number }> = [];
+    const events: OldLaneEvent[] = [];
     for (const [actualIndex, point] of lane.points.entries()) {
         const origin = lane.origins[actualIndex];
         if (origin === undefined) {
             throw new Error('gesture point has no origin');
         }
         if (origin.kind !== 'gesture') {
-            events.push({ point, anchor: actualIndex });
+            events.push({ point, anchor: actualIndex, baselineSlot: origin.baselineSlot });
             continue;
         }
-        if (origin.baselineSlot === null || oldSlotPresent.has(origin.baselineSlot)) {
+        const slot = origin.baselineSlot;
+        if (slot === null || oldSlotPresent.has(slot)) {
             continue;
         }
-        if (restoredSlots.has(origin.baselineSlot)) {
+        if (restoredSlots.has(slot)) {
             continue;
         }
-        const baselinePoint = baseline[origin.baselineSlot];
+        const baselinePoint = baseline[slot];
         if (baselinePoint === undefined) {
             continue;
         }
-        restoredSlots.add(origin.baselineSlot);
-        events.push({ point: baselinePoint, anchor: actualIndex });
+        restoredSlots.add(slot);
+        events.push({ point: baselinePoint, anchor: actualIndex, baselineSlot: slot });
     }
-    events.sort((left, right) => {
-        const beatOrder = left.point.beat - right.point.beat;
-        return beatOrder !== 0 ? beatOrder : left.anchor - right.anchor;
-    });
-    return events.map((event) => event.point);
+    return orderOldLaneEvents(events).map((event) => event.point);
 }
 
 type ReleasedGesturePlan = {
