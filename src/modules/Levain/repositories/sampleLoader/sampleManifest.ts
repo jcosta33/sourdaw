@@ -331,14 +331,17 @@ function parseLegatoTransition(value: unknown, path: string, micCount: number): 
         throw new TypeError(`${path}.micId must be an integer from 0 through ${micCount - 1}`);
     }
 
-    return Object.freeze({
+    const transition: ManifestLegatoTransition = {
         file: value.file,
         interval: value.interval,
         transitionType: value.transitionType,
         dynamic: value.dynamic,
-        ...(value.micId !== undefined ? { micId: value.micId } : {}),
         crossfadeOutMs: value.crossfadeOutMs,
-    });
+    };
+    if (value.micId !== undefined) {
+        transition.micId = value.micId;
+    }
+    return Object.freeze(transition);
 }
 
 function parseArticulation(value: unknown, path: string): ManifestArticulation {
