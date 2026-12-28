@@ -414,7 +414,7 @@ function notifyPartialHostedBusProcessing(input: {
             }
             for (const plugin of plugins) {
                 lines.push(
-                    `"${source.name}" plays through Web Audio and misses "${plugin.name}" on "${busTrack.name}".`
+                    `When clips on "${source.name}" play through Web Audio, they will miss "${plugin.name}" on "${busTrack.name}".`
                 );
             }
         }

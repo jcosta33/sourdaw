@@ -6206,7 +6206,7 @@ describe('hosted bus contributions at session start', () => {
         );
         expect(mocks.carriedClaims.at(-1)?.ids).toEqual(['audio-2']);
         expect(mocks.notifyUser.mock.calls).toContainEqual([
-            '"Web source" plays through Web Audio and misses "device-i1" on "Hosted Return".',
+            'When clips on "Web source" play through Web Audio, they will miss "device-i1" on "Hosted Return".',
             'warning',
         ]);
     });
@@ -6221,7 +6221,7 @@ describe('hosted bus contributions at session start', () => {
         await startWithBusFeeders(true, { separateSilentPlugin: true, busName: 'Changed Return' });
         const messages = mocks.notifyUser.mock.calls.map(([message]) => message);
         expect(messages.filter((message) => message.includes('Plugins silent until'))).toHaveLength(1);
-        expect(messages.filter((message) => message.includes('plays through Web Audio'))).toHaveLength(2);
+        expect(messages.filter((message) => message.includes('play through Web Audio'))).toHaveLength(2);
         expect(messages.at(-1)).toContain('Changed Return');
     });
 
