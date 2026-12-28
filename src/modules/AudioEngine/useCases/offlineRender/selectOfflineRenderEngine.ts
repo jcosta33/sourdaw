@@ -60,10 +60,8 @@
  * omits a solo-gated track from `scheduledTracks` rather than solo-gating
  * the strip, matching the web path.
  *
- * Ahead of every content gate sit the two limits the native renderer really
- * has: the u32 frame count its wire carries, and — only for a programme past
- * the single-reply allocation bound — the sectioned render commands an older
- * native host may not expose. There is no programme-length refusal: a long
+ * Ahead of every content gate sits the single native limit a frame count can
+ * meet: the u32 the wire carries. There is no programme-length refusal: a long
  * programme streams through `begin_graph_offline` and
  * `next_graph_offline_section`.
  *

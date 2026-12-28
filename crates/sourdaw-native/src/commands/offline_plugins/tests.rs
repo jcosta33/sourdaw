@@ -7131,6 +7131,95 @@ fn quit_cancels_an_idle_sectioned_render_and_waits_for_its_plugin_to_release() {
         .is_empty());
 }
 
+/// A renderer replacement that lands after a sectioned begin has mapped,
+/// built and settled its hosted instance but before the session is registered
+/// must abort that begin: no session is registered, no worker spawns, the
+/// plugin is released on the UI thread and the admission slot is given back.
+/// Two such replacements recover both slots, and a fresh begin succeeds.
+fn a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-pre-registration-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let generation_before = state.session_generation();
+
+    for cycle in 0..2 {
+        seams.after_settle = Some(Box::new(|state: &AppState| {
+            state.begin_renderer_session();
+        }));
+        let render_id = sectioned_render_id(&format!("pre-registration-{cycle}"));
+        let refusal = request_sectioned(
+            batch(impulse_track(json!([fx_device()]))),
+            (OFFLINE_SECTION_FRAMES + 1) as u32,
+            OfflineRenderHead::EngineFrameZero,
+            &render_id,
+            &state,
+            &ui,
+            &seams,
+        )
+        .expect_err("a replacement before registration aborts the begin");
+        assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "the aborted begin retains no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "the aborted begin gives its slot back"
+        );
+    }
+    assert_eq!(
+        state.session_generation(),
+        generation_before + 2,
+        "two replacements advanced the generation"
+    );
+
+    seams.after_settle = None;
+    let fresh_id = sectioned_render_id("pre-registration-fresh");
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &fresh_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("a fresh-id begin succeeds after both aborted begins");
+    cancel_graph_offline(fresh_id.clone(), &state).expect("the fresh cancel lands");
+    wait_until_render_released(&state, &fresh_id);
+
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        6,
+        "two aborted constructions and one fresh construction, each released on the UI thread"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+#[test]
+fn a_renderer_replacement_before_registration_aborts_a_clap_sectioned_begin() {
+    a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(Format::Clap);
+}
+
+#[test]
+fn a_renderer_replacement_before_registration_aborts_a_vst3_sectioned_begin() {
+    a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(Format::Vst3);
+}
+
 /// A renderer replacement loses every render id the old renderer held. Each
 /// retained sectioned session must be cancelled by the actual replacement
 /// path, release its worker's renderer, plugin instance and admission slot,

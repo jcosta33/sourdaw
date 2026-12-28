@@ -9611,16 +9611,30 @@ pub(crate) async fn begin_graph_offline_with(
         return Err(GraphRefusal::OfflineFrameCountZero);
     }
 
+    let session_generation = state.session_generation();
     let render = InFlightRender::begin(state, Some(render_id.clone()))
         .map_err(GraphRefusal::OfflineRender)?;
+    // A replacement between admission and registration would bump the
+    // generation without seeing a session to cancel. Recheck it at each point
+    // this begin can yield, and finally under the registry lock that would
+    // register the session.
+    let replaced = |render: &InFlightRender| {
+        if state.session_generation() != session_generation {
+            render.control().cancel();
+            true
+        } else {
+            false
+        }
+    };
     #[cfg(test)]
     if let Some(after_admission) = &seams.after_admission {
         after_admission();
     }
     let mut hosted = HostedInstances::offline(state)?;
     let ops = map_offline_batch_in_state(&batch, sample_rate as f32, state, &mut hosted)?;
-    // A render cancelled before it starts builds no plugin instance.
-    if render.control().is_cancelled() {
+    // A render cancelled before it starts — or one whose renderer was
+    // replaced while it mapped — builds no plugin instance.
+    if render.control().is_cancelled() || replaced(&render) {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     }
     #[cfg(test)]
@@ -9639,8 +9653,10 @@ pub(crate) async fn begin_graph_offline_with(
     .map_err(GraphRefusal::OfflineRender)?;
     let mut renderer = build_offline_renderer(ops, sample_rate as f32, Some(&plugins))?;
     let head_frames = settle_offline_head(&mut renderer, head);
-    // The session may have been cancelled while it mapped or settled.
-    if render.control().is_cancelled() {
+    // The session may have been cancelled, or its renderer replaced, while it
+    // mapped or settled. The final lock-held check below closes the window
+    // after this one.
+    if render.control().is_cancelled() || replaced(&render) {
         return Err(GraphRefusal::OfflineRender(render.cancelled()));
     }
     #[cfg(test)]
@@ -9660,12 +9676,16 @@ pub(crate) async fn begin_graph_offline_with(
             .offline_renders
             .lock()
             .map_err(|error| GraphRefusal::lock_poisoned("offline renders", &error))?;
-        renders.add_session(render_id.clone(), Arc::clone(&handle));
-        if render.control().is_cancelled() {
-            renders.remove_session(&render_id, &handle);
+        if replaced(&render) {
             true
         } else {
-            false
+            renders.add_session(render_id.clone(), Arc::clone(&handle));
+            if render.control().is_cancelled() {
+                renders.remove_session(&render_id, &handle);
+                true
+            } else {
+                false
+            }
         }
     };
     if cancelled_while_registering {
