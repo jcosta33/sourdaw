@@ -26,8 +26,6 @@ import {
     hasCrdtDoc,
     mutateCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
-import { setlistStore, type SetlistItem, type SetlistState } from '#/modules/Setlist/stores';
-import { getSetlistHandlers, goToItem, reorderSetlistItems, updateSetlistItem } from '#/modules/Setlist/useCases';
 import {
     defaultTransportState,
     playheadPositionRef,
@@ -39,7 +37,12 @@ import {
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { projectAudioLoopPassSegments } from '#/utils/audioSourceTime';
 
+import { setlistStore, type SetlistItem, type SetlistState } from '../../../stores/setlistStore';
+import { getSetlistHandlers } from '../../getSetlistHandlers';
 import { advanceSetlistItemEnd } from '../advanceSetlistItemEnd';
+import { goToItem } from '../goToItem';
+import { reorderSetlistItems } from '../reorderSetlistItems';
+import { updateSetlistItem } from '../updateSetlistItem';
 
 const BASE_BPM = 80;
 const LEGACY_AUDIO_OFFSET_BEATS = 8;

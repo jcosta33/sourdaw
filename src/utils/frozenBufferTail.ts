@@ -86,10 +86,23 @@ export const LEGACY_FREEZE_MIN_TAIL_BEATS = 4;
  * played live now runs them through the chain. A frozen track's content hash is
  * unchanged by this, so only the version can mark such a take stale.
  *
+ * Version 4 keeps a frozen track's outgoing sends live. Earlier freezes baked
+ * the track's send returns into the frozen buffer while replay also attaches
+ * that buffer at `preFaderTap` and feeds the same sends live, doubling every
+ * send return. A frozen track's content hash does not capture this rule change,
+ * so only the version can mark prior takes stale for re-freeze.
+ *
+ * Version 5 is #9068. Freezes now apply a clip's uncommitted Knead pitch edits,
+ * and the native renderer declines projects whose new render rule includes
+ * those edits. A buffer baked before this rule holds the unshifted pitch while
+ * the same project now plays and exports the edit, and an existing take's
+ * stored hash cannot reveal the difference. Only the version can mark prior
+ * takes stale for re-freeze.
+ *
  * Bounced clips and exported stems carry no version at all and are outside this
  * mechanism entirely. They can only be handled in the release note.
  */
-export const FREEZE_BAKE_VERSION = 3;
+export const FREEZE_BAKE_VERSION = 5;
 
 /**
  * Floor for an unknown baked tail, in seconds.

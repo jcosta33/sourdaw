@@ -1,10 +1,10 @@
-# ADR 0022: LLM track deletion
+# Architecture ADR 0022: LLM track deletion
 
 **Status:** Accepted
 
 ## Context
 
-ADR 0016 kept `removeTrack` outside provider tool plans until destructive authorization and confirmation were designed. The AppAction handler now snapshots and restores the removed track, ordering, selection, routing, sidechains, modulation, automation, MIDI, take lanes, and committed runtime graph. ADR 0021 also binds pending AppAction proposals to the complete project revision. Meanwhile, the local prompt parser can already propose `removeTrack`, leaving provider planning and the fast path with different admission rules.
+Architecture ADR 0016 kept `removeTrack` outside provider tool plans until destructive authorization and confirmation were designed. The AppAction handler now snapshots and restores the removed track, ordering, selection, routing, sidechains, modulation, automation, MIDI, take lanes, and committed runtime graph. Architecture ADR 0021 also binds pending AppAction proposals to the complete project revision. Meanwhile, the local prompt parser can already propose `removeTrack`, leaving provider planning and the fast path with different admission rules.
 
 ## Decision
 

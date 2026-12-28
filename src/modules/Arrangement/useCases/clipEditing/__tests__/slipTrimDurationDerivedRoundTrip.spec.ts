@@ -5,7 +5,6 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { type Clip, defaultTrackState, trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -29,7 +28,10 @@ import { type AppAction } from '#/utils/handlerContract';
 import { handleSlipClipContent } from '../../../handlers/clip/handleSlipClipContent';
 import { handleTrimClipStart } from '../../../handlers/clip/handleTrimClipStart';
 import { createTrack } from '../../../models/Track';
+import { defaultTrackState, trackStore } from '../../../stores/trackStore';
 import { trimClipStart } from '../trimClipStart';
+
+import type { Clip } from '../../../stores/trackStore';
 
 /**
  * #5512 — a slip whose undo rides the trim undo on a duration-derived loop.
@@ -188,8 +190,8 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
 
     it('restores the post-slip state byte-exactly at the trim undo alone', () => {
         // The mid-chain observable: undoing the wrap-crossing trim must put
-        // back the exact state the slip produced — offset 7, rows lifted to
-        // 8..11 — not a re-derived phase of the restored duration.
+        // back the exact state the slip produced — offset 7, loopOriginBeat -7,
+        // and unmoved rows [0, 1, 2, 3].
         seed([durationDerivedLoopedClip('c-loop')]);
         const slipInverse = slipAndKeepInverse('c-loop');
         const trimInverse = trimAndKeepInverse('c-loop');
@@ -199,11 +201,13 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
         const restored = readClip('c-loop');
         expect(restored.startBeat).toBe(0);
         expect(restored.midiOffsetBeats).toBe(7);
-        expect(storedNoteBeats('c-loop')).toEqual([8, 9, 10, 11]);
-        expect(storedPressBeats('c-loop')).toEqual([8]);
+        expect(restored.loopOriginBeat).toBe(-7);
+        expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
+        expect(storedPressBeats('c-loop')).toEqual([0]);
         expect(audibleStoredNotes(restored)).toBe(4);
         expect(handleSlipClipContent.execute(slipInverse)).toEqual({ status: 'written' });
         expect(readClip('c-loop').midiOffsetBeats).toBe(0);
+        expect(readClip('c-loop').loopOriginBeat).toBe(0);
         expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
     });
 
@@ -218,12 +222,14 @@ describe('a slip-then-trim undo chain round-trips the stored figures (#5512)', (
 
         expect(handleTrimClipStart.execute(trimInverse)).toEqual({ status: 'written' });
         expect(readClip('c-loop').midiOffsetBeats).toBe(3);
-        expect(storedNoteBeats('c-loop')).toEqual([4, 5, 6, 7]);
-        expect(storedPressBeats('c-loop')).toEqual([4]);
+        expect(readClip('c-loop').loopOriginBeat).toBe(-3);
+        expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
+        expect(storedPressBeats('c-loop')).toEqual([0]);
 
         expect(handleSlipClipContent.execute(slipInverse)).toEqual({ status: 'written' });
         const restored = readClip('c-loop');
         expect(restored.midiOffsetBeats).toBe(0);
+        expect(restored.loopOriginBeat).toBe(0);
         expect(storedNoteBeats('c-loop')).toEqual([0, 1, 2, 3]);
         expect(storedPressBeats('c-loop')).toEqual([0]);
         expect(audibleStoredNotes(restored)).toBe(4);
@@ -246,7 +252,7 @@ describe('a non-finite restored offset capture drops to the absent behavior (#55
         // duration-derived length 6, and a zero row shift.
         seed([durationDerivedLoopedClip('c-loop')]);
 
-        expect(trimClipStart('c-loop', 2, undefined, Number.POSITIVE_INFINITY)).toBe(true);
+        expect(trimClipStart('c-loop', 2, undefined, undefined, Number.POSITIVE_INFINITY)).toBe(true);
 
         const restored = readClip('c-loop');
         expect(Number.isFinite(restored.midiOffsetBeats)).toBe(true);
@@ -332,7 +338,7 @@ describe('finite captured offsets refuse unsafe derived MIDI coordinates', () =>
         const documentBefore = JSON.stringify(getCrdtDoc('root'));
         const historyBefore = structuredClone(undoHistoryStore.value);
 
-        expect(trimClipStart('c-loop', 0, undefined, Number.MAX_VALUE)).toBe(false);
+        expect(trimClipStart('c-loop', 0, undefined, undefined, Number.MAX_VALUE)).toBe(false);
         expect(trackStore.value).toBe(tracksBefore);
         expect(midiStore.value).toBe(midiBefore);
         expect(handleTrimClipStart.execute(action)).toEqual({ status: 'conflict' });

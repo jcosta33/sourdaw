@@ -1,10 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
-import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
+import {
+    configureAutomergeStoragePort,
+    flushAutomergeStorageWrites,
+} from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, takeLaneStore, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 import {
     createCrdtDoc,
+    getCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
@@ -13,6 +17,8 @@ import { loopStationProjectRevisionStore } from '#/modules/SessionLauncher/store
 import { tempoProjectRevisionStore } from '#/modules/Transport/stores';
 
 import { defaultProjectStoreState, projectStore } from '../../../../stores/projectStore';
+import { setProjectKeyRoot } from '../../../setProjectKeyRoot';
+import { setProjectScaleName } from '../../../setProjectScaleName';
 import { initProjectDirtyTracking } from '../initProjectDirtyTracking';
 
 describe('project dirty tracking subscriptions', () => {
@@ -27,7 +33,9 @@ describe('project dirty tracking subscriptions', () => {
         projectStore.set({ ...structuredClone(defaultProjectStoreState), loading: false, initialized: true });
         trackStore.set(structuredClone(defaultTrackState));
         takeLaneStore.set({ lanes: [] });
+        flushAutomergeStorageWrites();
         dispose = initProjectDirtyTracking(loopStationProjectRevisionStore.subscribe);
+        expect(projectStore.value?.dirty).toBe(false);
     });
 
     afterEach(() => {
@@ -72,6 +80,24 @@ describe('project dirty tracking subscriptions', () => {
         expect(projectStore.value?.dirty).toBe(false);
         publishLoopCommit();
         expect(projectStore.value?.dirty).toBe(true);
+    });
+
+    it('marks dirty after committing a key-root change to project metadata', () => {
+        expect(projectStore.value?.dirty).toBe(false);
+        setProjectKeyRoot(7);
+        flushAutomergeStorageWrites();
+
+        expect(projectStore.value).toMatchObject({ keyRoot: 7, dirty: true });
+        expect(getCrdtDoc<{ projectMeta: { keyRoot: number } }>('root')?.projectMeta.keyRoot).toBe(7);
+    });
+
+    it('marks dirty after committing a scale-name change to project metadata', () => {
+        expect(projectStore.value?.dirty).toBe(false);
+        setProjectScaleName('dorian');
+        flushAutomergeStorageWrites();
+
+        expect(projectStore.value).toMatchObject({ scaleName: 'dorian', dirty: true });
+        expect(getCrdtDoc<{ projectMeta: { scaleName: string } }>('root')?.projectMeta.scaleName).toBe('dorian');
     });
 
     it('suppresses track, take-lane, tempo and committed loop dirty notifications throughout project loading', () => {

@@ -4,6 +4,8 @@ import {
     getCompensationDelay,
     getFactoryDrumKitByIndex,
     isDeviceCarriedByNativeSession,
+    releaseNativeLiveHolds,
+    sendNativeLiveMidiChannel,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
     takesCarriedNativeNotes,
@@ -15,6 +17,7 @@ import { WebMidiEventBus } from '../../repositories/webMidi/webMidiEventBus';
 import { appendRecordedMidiNote } from '../appendRecordedMidiNote';
 import { createMidiNote } from '../createMidiNote';
 import { bufferRecordedMidiCC } from '../recordedControllerTake/bufferRecordedMidiCC';
+import { bufferRecordedMidiNote } from '../recordedControllerTake/bufferRecordedMidiNote';
 import { bufferRecordedMidiPitchBend } from '../recordedControllerTake/bufferRecordedMidiPitchBend';
 import { stepRecordNoteOff } from '../stepRecording/stepRecordNoteOff';
 import { stepRecordNoteOn } from '../stepRecording/stepRecordNoteOn';
@@ -121,6 +124,7 @@ export const midiMessageHandlerDependencies = {
     appendRecordedMidiNote,
     applyMidiMappings,
     bufferRecordedMidiCC,
+    bufferRecordedMidiNote,
     bufferRecordedMidiPitchBend,
     completeMidiLearn,
     createMidiNote,
@@ -136,9 +140,11 @@ export const midiMessageHandlerDependencies = {
     panicLiveNotes,
     playheadPositionRef,
     processRealtimeMidiInput,
+    releaseNativeLiveHolds,
     scheduleDrumKitNote,
     scheduleKitNote,
     scheduleNote,
+    sendNativeLiveMidiChannel,
     sendNativeLiveMidiControl,
     sendNativeLiveMidiNote,
     stepRecordNoteOff,

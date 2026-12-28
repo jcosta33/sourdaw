@@ -1,12 +1,13 @@
 import { type AdmitOfflineFaustNotes, type OfflineFaustNote } from '#/infra/audioWorklet/offlineFaustMessages';
 import { requestWorkletReady } from '#/infra/audioWorklet/requestWorkletReady';
 
-import { offlineFaustNotePlans } from './offlineFaustNotePlans';
+import { registerOfflineWorkletPlan } from './offlineWorkletPlans';
 import { resolveOfflineSuspendPoint } from './resolveOfflineSuspendPoint';
 
 export function createOfflineFaustNotePlan(ctx: OfflineAudioContext, node: AudioWorkletNode) {
     let notes: OfflineFaustNote[] = [];
     let accepting = true;
+    let unregister: (() => void) | undefined;
     const lifetime = new AbortController();
     const { promise: runtimeFailure, reject } = Promise.withResolvers<never>();
     function onProcessorError(): void {
@@ -26,7 +27,7 @@ export function createOfflineFaustNotePlan(ctx: OfflineAudioContext, node: Audio
         notes = [];
         const stopped = AbortSignal.any([signal, lifetime.signal]);
         await Promise.race([
-            requestWorkletReady(node, request, 'Faust offline note admission', stopped),
+            requestWorkletReady(node, request, 'Faust offline note admission', { signal: stopped }),
             runtimeFailure,
         ]);
     }
@@ -43,19 +44,14 @@ export function createOfflineFaustNotePlan(ctx: OfflineAudioContext, node: Audio
             }
 
             if (notes.length === 0) {
-                let plans = offlineFaustNotePlans.get(ctx);
-                if (plans === undefined) {
-                    plans = new Map();
-                    offlineFaustNotePlans.set(ctx, plans);
-                }
-                plans.set(node, admit);
+                unregister = registerOfflineWorkletPlan(ctx, node, admit);
             }
             notes.push({ ...note, frame });
         },
         dispose(): void {
             accepting = false;
             notes = [];
-            offlineFaustNotePlans.get(ctx)?.delete(node);
+            unregister?.();
             lifetime.abort(new Error('Faust offline node was disposed'));
             node.removeEventListener('processorerror', onProcessorError);
         },

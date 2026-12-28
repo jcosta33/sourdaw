@@ -36,6 +36,50 @@ function testClip(overrides: Partial<Clip> & Pick<Clip, 'id'>): Clip {
 }
 
 describe('resolveClipsWithComping', () => {
+    it('filters half-open windows before copying ordinary clips without cropping survivors', () => {
+        mocks.takeLaneStoreValue.value = null;
+        const outside = testClip({ id: 'outside', startBeat: 8, endBeat: 10 });
+        const copied = vi.fn(() => 'outside');
+        Object.defineProperty(outside, 'name', { enumerable: true, get: copied });
+        const clips = [
+            testClip({ id: 'ends', startBeat: 0, endBeat: 2 }),
+            testClip({ id: 'spans', startBeat: 1, endBeat: 7 }),
+            outside,
+        ];
+        const result = resolveClipsWithComping('t1', clips, { fromBeat: 2, toBeat: 8 });
+        expect(result.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([['spans', 1, 7]]);
+        expect(copied).not.toHaveBeenCalled();
+    });
+
+    it('filters fully resolved active comp and base tiles without cropping them', () => {
+        const source = {
+            startBeat: 0,
+            audioOffsetSeconds: 0,
+            audioLoopStartSeconds: 0,
+            audioLoopPassEntrySeconds: 0,
+            audioLoopPassOriginBeat: 0,
+            loopOriginBeat: 0,
+            loopLength: 4,
+        };
+        mocks.takeLaneStoreValue.value = {
+            lanes: [
+                {
+                    id: 'lane',
+                    trackId: 't1',
+                    takes: [{ id: 'take', clipId: 'audio', name: 'take', startBeat: 0, endBeat: 8, selected: true }],
+                    activeCompRegions: [{ startBeat: 2, endBeat: 4, takeId: 'take' }],
+                    baseGapAudioSources: [{ clipId: 'audio', startBeat: 4, endBeat: 8, audioSource: source }],
+                },
+            ],
+        };
+        const clips = [testClip({ id: 'audio', type: 'audio', audioBufferId: 'buffer', startBeat: 0, endBeat: 8 })];
+        const full = resolveClipsWithComping('t1', clips);
+        expect(full.length).toBeGreaterThan(1);
+        expect(resolveClipsWithComping('t1', clips, { fromBeat: 3, toBeat: 5 })).toEqual(
+            full.filter((clip) => clip.startBeat < 5 && clip.endBeat > 3)
+        );
+    });
+
     it('adds region bounds equal to clip bounds when lane store is empty', () => {
         mocks.takeLaneStoreValue.value = null;
 

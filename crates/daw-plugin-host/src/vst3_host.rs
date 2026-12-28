@@ -32,14 +32,16 @@
 
 use crate::parameter_events::{
     signal_pending_parameter_flush, PluginParameterEvent, PluginParameterEventQueue,
+    ProcessorReportProducer,
 };
 use crate::traits::{
-    HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest, PluginHostRequestNotifier,
+    signal_pending_process_refusal, HostParameterUpdate, LatencyChangeNotifier, PluginHostRequest,
+    PluginHostRequestNotifier,
 };
 use std::collections::BTreeMap;
 use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{
-    AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, Ordering,
+    fence, AtomicBool, AtomicI32, AtomicPtr, AtomicU32, AtomicU64, AtomicU8, Ordering,
 };
 use std::sync::{Arc, Mutex, OnceLock};
 use vst3::com_scrape_types::Guid;
@@ -80,9 +82,23 @@ const MAX_DEFERRED_MESSAGES: usize = 32;
 pub const COMPONENT_RESTART_FLAGS: int32 =
     RestartFlags_::kIoChanged | RestartFlags_::kReloadComponent;
 
+/// The `restartComponent` flags answered by reading the controller again with
+/// the component left active: `kParamTitlesChanged` may change which parameters
+/// are read-only, `kMidiCCAssignmentChanged` what each controller drives.
+const RE_READ_RESTART_FLAGS: int32 =
+    RestartFlags_::kParamTitlesChanged | RestartFlags_::kMidiCCAssignmentChanged;
+
 const SLOT_EMPTY: u8 = 0;
 const SLOT_WRITING: u8 = 1;
 const SLOT_READY: u8 = 2;
+
+/// A processor's reported value as the host accepts it: VST3 parameters are
+/// normalised, so a finite value is clamped to `0..=1`. A non-finite one is
+/// refused, as `performEdit` refuses one: the renderer rejects a whole batch
+/// that carries one, gesture ends with it.
+pub(crate) fn accepted_processor_report(value: ParamValue) -> Option<ParamValue> {
+    value.is_finite().then(|| value.clamp(0.0, 1.0))
+}
 
 // ── Parameter gestures ──────────────────────────────────────────────────
 
@@ -132,6 +148,8 @@ struct WaitingValue {
 struct ParameterGestureQueue {
     slots: [GestureSlot; MAX_PARAMETER_GESTURES],
     next_sequence: AtomicU64,
+    /// Values meant for this queue that nothing kept.
+    dropped: AtomicU32,
 }
 
 impl ParameterGestureQueue {
@@ -139,6 +157,18 @@ impl ParameterGestureQueue {
         Self {
             slots: std::array::from_fn(|_| GestureSlot::new()),
             next_sequence: AtomicU64::new(0),
+            dropped: AtomicU32::new(0),
+        }
+    }
+
+    /// Count `lost` values and, on the first ones, ask the control path to
+    /// report them. Lock-free and allocation-free.
+    fn count_dropped(&self, lost: u32) {
+        if lost == 0 {
+            return;
+        }
+        if self.dropped.fetch_add(lost, Ordering::AcqRel) == 0 {
+            signal_pending_process_refusal();
         }
     }
 
@@ -184,7 +214,9 @@ impl ParameterGestureQueue {
         // run. Retry the overwrite once — a slot may have been claimed by this
         // same parameter in between — and otherwise drop the gesture, which is
         // the only option that does not allocate here.
-        self.overwrite(param_id, value_bits);
+        if !self.overwrite(param_id, value_bits) {
+            self.count_dropped(1);
+        }
     }
 
     /// Replace the value waiting for `param_id`, if one is. Only ever that
@@ -489,6 +521,9 @@ pub struct Vst3HostState {
     /// The `restartComponent` flags that need a deactivate/reactivate cycle
     /// this host has not yet run: `kIoChanged` and `kReloadComponent`.
     component_restart: AtomicI32,
+    /// Whether a [`RE_READ_RESTART_FLAGS`] flag is waiting. Apart from
+    /// `component_restart`, whose pending state silences the detector input.
+    re_read_pending: AtomicBool,
     /// Every `restartComponent` flag this host does not act on, accumulated.
     ///
     /// Recorded rather than ignored: a flag nobody handles and nobody counted is
@@ -524,25 +559,32 @@ pub struct Vst3HostState {
 
 impl Default for Vst3HostState {
     fn default() -> Self {
-        Self {
+        Self::with_processor_producer().0
+    }
+}
+
+impl Vst3HostState {
+    pub fn with_processor_producer() -> (Self, ProcessorReportProducer) {
+        let (parameter_events, processor_reports) =
+            PluginParameterEventQueue::default_with_processor_producer();
+        let state = Self {
             latency_dirty: AtomicBool::new(false),
             parameter_values_dirty: AtomicBool::new(false),
             parameter_titles_dirty: AtomicBool::new(false),
             parameters_rescan: AtomicBool::new(false),
             component_restart: AtomicI32::new(0),
+            re_read_pending: AtomicBool::new(false),
             unhandled_restart_flags: AtomicI32::new(0),
             state_dirty: AtomicBool::new(false),
             latency_notifier: OnceLock::new(),
             request_notifier: OnceLock::new(),
             gestures: ParameterGestureQueue::new(),
-            parameter_events: Arc::new(PluginParameterEventQueue::default()),
+            parameter_events: Arc::new(parameter_events),
             controller_updates: ParameterGestureQueue::new(),
             deferred_messages: std::array::from_fn(|_| DeferredMessage::new()),
-        }
+        };
+        (state, processor_reports)
     }
-}
-
-impl Vst3HostState {
     /// Install the wake fired when this plugin flags a latency change. First
     /// install wins, so the wake cannot be hijacked mid-life.
     pub fn set_latency_notifier(&self, notifier: LatencyChangeNotifier) -> bool {
@@ -552,8 +594,22 @@ impl Vst3HostState {
     /// Install the wake fired for every plugin-initiated ask this host answers
     /// off the calling thread. First install wins; a second call changes
     /// nothing and reports `false`, so the wake cannot be hijacked mid-life.
+    ///
+    /// A re-read or a component restart asked for before this install had no
+    /// wake to carry it, so one is sent here.
     pub fn set_request_notifier(&self, notifier: PluginHostRequestNotifier) -> bool {
-        self.request_notifier.set(notifier).is_ok()
+        if self.request_notifier.set(notifier).is_err() {
+            return false;
+        }
+        // Pairs with the fence in `record_restart`: a request raised on another
+        // thread during this install is seen by one side or both.
+        fence(Ordering::SeqCst);
+        if self.re_read_pending.load(Ordering::Acquire) || self.component_restart_pending() {
+            if let Some(notify) = self.request_notifier.get() {
+                notify(PluginHostRequest::ComponentRestart);
+            }
+        }
+        true
     }
 
     /// Record that the plugin's own state changed, then wake the observer.
@@ -622,6 +678,36 @@ impl Vst3HostState {
         self.component_restart.swap(0, Ordering::AcqRel)
     }
 
+    /// Whether a request to read the controller again is waiting.
+    pub(crate) fn re_read_is_pending(&self) -> bool {
+        self.re_read_pending.load(Ordering::Acquire)
+    }
+
+    /// Read and clear the request to read the controller again.
+    pub(crate) fn take_pending_re_read(&self) -> bool {
+        self.re_read_pending.swap(false, Ordering::AcqRel)
+    }
+
+    /// Writes and editor edits the processor will never take. Each
+    /// refused write counts, not each distinct parameter; what an offline,
+    /// inactive or layout-refused instance still holds when it drops counts
+    /// once per waiting parameter.
+    pub fn dropped_parameter_edits(&self) -> u32 {
+        self.gestures.dropped.load(Ordering::Acquire)
+    }
+
+    /// Processor reports that will never reach the controller: the output list
+    /// or the store waiting for the control path had no room. Each refused
+    /// report counts, not each distinct parameter.
+    pub fn dropped_controller_updates(&self) -> u32 {
+        self.controller_updates.dropped.load(Ordering::Acquire)
+    }
+
+    /// Count reports refused before they reached the store. **Audio thread.**
+    pub(crate) fn add_dropped_controller_updates(&self, lost: u32) {
+        self.controller_updates.count_dropped(lost);
+    }
+
     /// The restart flags this host has been asked for and does not act on.
     pub fn unhandled_restart_flags(&self) -> i32 {
         self.unhandled_restart_flags.load(Ordering::Acquire)
@@ -653,12 +739,26 @@ impl Vst3HostState {
         self.gestures.record(param_id, value);
     }
 
+    /// Count writes the wrapper gave up on. **RT-safe.**
+    pub(crate) fn add_dropped_parameter_edits(&self, lost: u32) {
+        self.gestures.count_dropped(lost);
+    }
+
     /// Drop every write waiting for the processor, host writes and editor
     /// gestures alike. **Control path**, once the plugin has accepted a
     /// restored state: a write made before the load would otherwise reach the
     /// next block and revert its parameter to the pre-load value.
     pub fn discard_parameter_edits(&self) {
         self.gestures.discard_waiting();
+    }
+
+    /// Empty the writes still waiting and count them as lost, once per
+    /// parameter. **Control path**, when no further block will take them.
+    pub(crate) fn drop_waiting_parameter_edits(&self) {
+        let mut waiting = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        let lost = self.gestures.drain(&mut waiting);
+        self.gestures
+            .count_dropped(u32::try_from(lost).unwrap_or(u32::MAX));
     }
 
     /// Record that the plugin opened an edit on one parameter.
@@ -682,18 +782,21 @@ impl Vst3HostState {
     /// meter's every movement as an edit would mark the project dirty on every
     /// block it moves.
     ///
-    /// A non-finite value is refused, as `performEdit` refuses one: it is no
-    /// value the controller can hold, and the renderer rejects a whole batch
-    /// that carries one, gesture ends with it.
-    pub fn record_processor_output(&self, param_id: ParamID, value: ParamValue, observed: bool) {
-        if !value.is_finite() {
+    /// The value is taken as [`accepted_processor_report`] reads it.
+    pub fn record_processor_output(
+        &self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+        processor_reports: &mut ProcessorReportProducer,
+    ) {
+        let Some(value) = accepted_processor_report(value) else {
             return;
-        }
+        };
         self.controller_updates.record(param_id, value);
         signal_pending_parameter_flush();
         if observed {
-            self.parameter_events
-                .push_processor_report(PluginParameterEvent::value(param_id, value));
+            processor_reports.push(PluginParameterEvent::value(param_id, value));
         }
     }
 
@@ -747,10 +850,14 @@ impl Vst3HostState {
             self.component_restart
                 .fetch_or(reactivating, Ordering::AcqRel);
         }
+        let re_reading = flags & RE_READ_RESTART_FLAGS != 0;
+        if re_reading {
+            self.re_read_pending.store(true, Ordering::Release);
+        }
 
         let handled = RestartFlags_::kLatencyChanged
             | RestartFlags_::kParamValuesChanged
-            | RestartFlags_::kParamTitlesChanged
+            | RE_READ_RESTART_FLAGS
             | COMPONENT_RESTART_FLAGS;
         self.unhandled_restart_flags
             .fetch_or(flags & !handled, Ordering::AcqRel);
@@ -771,7 +878,12 @@ impl Vst3HostState {
         if flags & (RestartFlags_::kParamValuesChanged | RestartFlags_::kParamTitlesChanged) != 0 {
             self.request_parameters_rescan();
         }
-        if reactivating != 0 {
+        // A re-read is carried by the component restart because that runs on
+        // the UI thread, which VST3 binds the controller to; the parameter
+        // rescan runs on a watcher thread.
+        if reactivating != 0 || re_reading {
+            // Pairs with the fence in `set_request_notifier`.
+            fence(Ordering::SeqCst);
             if let Some(notify) = self.request_notifier.get() {
                 notify(PluginHostRequest::ComponentRestart);
             }
@@ -1345,16 +1457,29 @@ pub struct Vst3HostContext {
     pub state: std::sync::Arc<Vst3HostState>,
     application: ComWrapper<Vst3HostApplication>,
     handler: ComWrapper<Vst3ComponentHandler>,
+    processor_reports: ProcessorReportProducer,
 }
 
 impl Vst3HostContext {
     pub fn new() -> Self {
-        let state = std::sync::Arc::new(Vst3HostState::default());
+        let (state, processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
         Self {
             application: ComWrapper::new(Vst3HostApplication),
             handler: ComWrapper::new(Vst3ComponentHandler::new(std::sync::Arc::clone(&state))),
             state,
+            processor_reports,
         }
+    }
+
+    pub fn record_processor_output(
+        &mut self,
+        param_id: ParamID,
+        value: ParamValue,
+        observed: bool,
+    ) {
+        self.state
+            .record_processor_output(param_id, value, observed, &mut self.processor_reports);
     }
 
     /// The `FUnknown` a plugin is `initialize`d with.
@@ -1393,7 +1518,10 @@ impl Default for Vst3HostContext {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::parameter_events::PARAMETER_EVENT_CAPACITY;
+    use std::collections::HashSet;
     use std::sync::{Arc, Mutex};
+
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
 
@@ -1558,10 +1686,10 @@ mod tests {
 
     #[test]
     fn a_non_finite_processor_value_reaches_neither_the_controller_nor_the_observers() {
-        let state = Vst3HostState::default();
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
 
         for poison in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
-            state.record_processor_output(4, poison, true);
+            state.record_processor_output(4, poison, true, &mut processor_reports);
         }
 
         let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
@@ -1574,9 +1702,10 @@ mod tests {
     #[test]
     fn the_edit_handler_and_the_processor_report_concurrently_without_losing_an_event() {
         const EACH: u32 = 400;
-        let state = std::sync::Arc::new(Vst3HostState::default());
+        let (state, mut processor_reports) = Vst3HostState::with_processor_producer();
+        let state = std::sync::Arc::new(state);
         let editor = std::sync::Arc::clone(&state);
-        let processor = std::sync::Arc::clone(&state);
+        let state_for_proc = std::sync::Arc::clone(&state);
 
         std::thread::scope(|scope| {
             scope.spawn(move || {
@@ -1586,7 +1715,12 @@ mod tests {
             });
             scope.spawn(move || {
                 for index in 0..EACH {
-                    processor.record_processor_output(2, f64::from(index), true);
+                    state_for_proc.record_processor_output(
+                        2,
+                        f64::from(index) / f64::from(EACH),
+                        true,
+                        &mut processor_reports,
+                    );
                 }
             });
         });
@@ -1606,7 +1740,137 @@ mod tests {
         };
         let expected: Vec<f64> = (0..EACH).map(f64::from).collect();
         assert_eq!(lane(1), expected, "every edit, in order");
-        assert_eq!(lane(2), expected, "every processor report, in order");
+        let reported: Vec<f64> = expected
+            .iter()
+            .map(|index| index / f64::from(EACH))
+            .collect();
+        assert_eq!(lane(2), reported, "every processor report, in order");
+    }
+
+    #[test]
+    fn concurrent_handler_edits_from_multiple_threads_never_lose_or_corrupt_events() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const EDITS_PER_THREAD: usize = 400;
+        const TOTAL_EDITS: usize = THREADS * EDITS_PER_THREAD;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for i in 0..EDITS_PER_THREAD {
+                    let param_id = (t as u32) * 1000 + (i as u32);
+                    let val = f64::from(i as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and
+                    // `performEdit` takes plain values.
+                    let res = unsafe { h.performEdit(param_id, val) };
+                    assert_eq!(res, kResultOk);
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        let dropped = state.parameter_event_queue().take_dropped();
+
+        assert_eq!(events.len() + dropped as usize, TOTAL_EDITS);
+        assert_eq!(events.len(), PARAMETER_EVENT_CAPACITY);
+
+        let mut pairs = HashSet::new();
+        for ev in &events {
+            assert!(pairs.insert((ev.param_id, ev.value.to_bits())));
+        }
+        assert_eq!(pairs.len(), events.len());
+
+        for t in 0..THREADS {
+            let seq: Vec<u32> = events
+                .iter()
+                .filter(|ev| ev.param_id / 1000 == t as u32)
+                .map(|ev| {
+                    let idx = ev.param_id % 1000;
+                    assert_eq!(ev.value.to_bits(), f64::from(idx).to_bits());
+                    idx
+                })
+                .collect();
+            assert!(seq.windows(2).all(|w| w[0] < w[1]));
+        }
+    }
+
+    #[test]
+    fn concurrent_handler_gestures_preserve_per_thread_order_and_brackets() {
+        use std::sync::{Arc, Barrier};
+
+        const THREADS: usize = 2;
+        const GESTURES_PER_THREAD: usize = 40;
+        const EVENTS_PER_GESTURE: usize = 5;
+        const TOTAL_EVENTS: usize = THREADS * GESTURES_PER_THREAD * EVENTS_PER_GESTURE;
+
+        let state = Arc::new(Vst3HostState::default());
+        let barrier = Arc::new(Barrier::new(THREADS));
+        let mut handles = vec![];
+
+        for t in 0..THREADS {
+            let h = Vst3ComponentHandler::new(Arc::clone(&state));
+            let b = Arc::clone(&barrier);
+            handles.push(std::thread::spawn(move || {
+                b.wait();
+                for g in 0..GESTURES_PER_THREAD {
+                    let id = (t as u32) * 100 + (g as u32);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `beginEdit` takes a plain value.
+                    let begin_res = unsafe { h.beginEdit(id) };
+                    assert_eq!(begin_res, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p1 = unsafe { h.performEdit(id, 0.1) };
+                    assert_eq!(p1, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p2 = unsafe { h.performEdit(id, 0.5) };
+                    assert_eq!(p2, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `performEdit` takes plain values.
+                    let p3 = unsafe { h.performEdit(id, 0.9) };
+                    assert_eq!(p3, kResultOk);
+                    // SAFETY: `h` is a live `Vst3ComponentHandler` wrapper and `endEdit` takes a plain value.
+                    let end_res = unsafe { h.endEdit(id) };
+                    assert_eq!(end_res, kResultOk);
+                }
+            }));
+        }
+
+        for h in handles {
+            h.join().unwrap();
+        }
+
+        let mut events = Vec::new();
+        state.parameter_event_queue().drain(&mut events);
+        assert_eq!(state.parameter_event_queue().take_dropped(), 0);
+        assert_eq!(events.len(), TOTAL_EVENTS);
+
+        for t in 0..THREADS {
+            let actual: Vec<PluginParameterEvent> = events
+                .iter()
+                .copied()
+                .filter(|ev| ev.param_id / 100 == t as u32)
+                .collect();
+            let mut expected = Vec::with_capacity(GESTURES_PER_THREAD * EVENTS_PER_GESTURE);
+            for g in 0..GESTURES_PER_THREAD {
+                let id = (t as u32) * 100 + (g as u32);
+                expected.push(PluginParameterEvent::gesture_begin(id));
+                expected.push(PluginParameterEvent::value(id, 0.1));
+                expected.push(PluginParameterEvent::value(id, 0.5));
+                expected.push(PluginParameterEvent::value(id, 0.9));
+                expected.push(PluginParameterEvent::gesture_end(id));
+            }
+            assert_eq!(actual, expected);
+        }
     }
 
     thread_local! {
@@ -1807,7 +2071,7 @@ mod tests {
     #[test]
     fn restart_flags_are_split_into_handled_and_recorded_unhandled() {
         let state = Vst3HostState::default();
-        let unhandled = RestartFlags_::kMidiCCAssignmentChanged;
+        let unhandled = RestartFlags_::kRoutingInfoChanged;
 
         state.record_restart(
             RestartFlags_::kParamValuesChanged
@@ -1844,6 +2108,92 @@ mod tests {
         );
         assert_eq!(context.state.take_component_restart(), 0, "take clears");
         assert_eq!(context.state.unhandled_restart_flags(), 0);
+    }
+
+    /// The wrapper re-reads what these name from the controller, on the thread a
+    /// component restart is carried to, with no reactivation cycle: the
+    /// detector input, which a pending restart silences, stays live.
+    #[test]
+    fn a_title_or_controller_map_change_wakes_a_component_restart_with_no_reactivation() {
+        for flag in [
+            RestartFlags_::kParamTitlesChanged,
+            RestartFlags_::kMidiCCAssignmentChanged,
+        ] {
+            let (context, requests) = context_with_request_log();
+
+            context.state.record_restart(flag);
+
+            let wakes = requests
+                .lock()
+                .expect("request log")
+                .iter()
+                .filter(|request| **request == PluginHostRequest::ComponentRestart)
+                .count();
+            assert_eq!(wakes, 1, "component restart wakes for flag {flag:#x}");
+            assert!(!context.state.component_restart_pending());
+            assert_eq!(context.state.take_component_restart(), 0);
+            assert_eq!(context.state.unhandled_restart_flags(), 0);
+        }
+    }
+
+    /// A re-read asked for before the wake is installed is carried by the
+    /// install.
+    #[test]
+    fn installing_the_wake_carries_a_re_read_already_waiting() {
+        for (flags, expected) in [
+            (
+                RestartFlags_::kParamTitlesChanged,
+                &[PluginHostRequest::ComponentRestart][..],
+            ),
+            (RestartFlags_::kLatencyChanged, &[][..]),
+        ] {
+            let context = Vst3HostContext::new();
+            context.state.record_restart(flags);
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&requests);
+
+            assert!(context.state.set_request_notifier(Box::new(move |request| {
+                recorded.lock().expect("request log").push(request);
+            })));
+
+            assert_eq!(
+                requests.lock().expect("request log").as_slice(),
+                expected,
+                "flag {flags:#x}"
+            );
+        }
+    }
+
+    /// A bus or reload restart raised before the wake is installed is carried
+    /// by the install.
+    #[test]
+    fn installing_the_wake_carries_a_component_restart_already_waiting() {
+        let one = &[PluginHostRequest::ComponentRestart][..];
+        for (flags, expected) in [
+            (RestartFlags_::kIoChanged, one),
+            (RestartFlags_::kReloadComponent, one),
+            (
+                RestartFlags_::kIoChanged | RestartFlags_::kParamTitlesChanged,
+                one,
+            ),
+            (RestartFlags_::kLatencyChanged, &[][..]),
+            (0, &[][..]),
+        ] {
+            let context = Vst3HostContext::new();
+            context.state.record_restart(flags);
+            let requests = Arc::new(Mutex::new(Vec::new()));
+            let recorded = Arc::clone(&requests);
+
+            assert!(context.state.set_request_notifier(Box::new(move |request| {
+                recorded.lock().expect("request log").push(request);
+            })));
+
+            assert_eq!(
+                requests.lock().expect("request log").as_slice(),
+                expected,
+                "flag {flags:#x}"
+            );
+        }
     }
 
     /// A program change inside the plugin changes values the host's copy of

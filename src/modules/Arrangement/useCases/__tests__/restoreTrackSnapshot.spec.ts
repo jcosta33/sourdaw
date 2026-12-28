@@ -52,6 +52,27 @@ describe('restoreTrackSnapshot', () => {
         });
     });
 
+    it('preserves freezing status and progress on the generic restore path', () => {
+        restoreTrackSnapshot({
+            tracks: [
+                {
+                    id: 'running-track',
+                    name: 'Running Track',
+                    kind: 'audio',
+                    frozen: false,
+                    freezeState: { status: 'freezing', freezeId: 'active-freeze', renderProgress: 0.5 },
+                },
+            ],
+            selectedTrackId: 'running-track',
+        });
+
+        expect(trackStore.value?.tracks[0]?.freezeState).toEqual({
+            status: 'freezing',
+            freezeId: 'active-freeze',
+            renderProgress: 0.5,
+        });
+    });
+
     it('breaks a parent cycle in a saved arrangement as it becomes the live tracks, keeping every track', () => {
         restoreTrackSnapshot({
             tracks: [

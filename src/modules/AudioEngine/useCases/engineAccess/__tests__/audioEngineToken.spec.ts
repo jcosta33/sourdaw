@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { Container } from '#/infra/di/Container';
 
-import { audioEngine } from '../../../repositories/createWebAudioEngine';
 import { registerAudioEngine } from '../audioEngineToken';
+import { createAudioEngine } from '../createAudioEngine';
 import { readAudioEngine } from '../readAudioEngine';
 
 describe('audioEngineToken', () => {
@@ -15,10 +15,22 @@ describe('audioEngineToken', () => {
         expect(() => readAudioEngine()).toThrow(/registerDeviceEnginePorts in src\/app\/registerDeviceEnginePorts\.ts/);
     });
 
-    it('returns the module engine after registration, and a second fill keeps it', () => {
-        registerAudioEngine();
-        registerAudioEngine();
+    it('returns the engine that was registered', () => {
+        const engine = createAudioEngine();
 
-        expect(readAudioEngine()).toBe(audioEngine);
+        registerAudioEngine(engine);
+
+        expect(readAudioEngine()).toBe(engine);
+    });
+
+    it('returns the second engine once a second one is registered', () => {
+        const first = createAudioEngine();
+        const second = createAudioEngine();
+        registerAudioEngine(first);
+
+        registerAudioEngine(second);
+
+        expect(readAudioEngine()).toBe(second);
+        expect(readAudioEngine()).not.toBe(first);
     });
 });

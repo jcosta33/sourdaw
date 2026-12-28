@@ -6,6 +6,7 @@ import {
     getAudioContext,
     getCachedAudioBuffer,
     getCompensationDelay,
+    holdAudioBufferForSession,
     openCachedAudioBufferHold,
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
@@ -136,7 +137,7 @@ function observeOverdub(entry: Omit<Pass, 'token' | 'finishing' | 'firstFrame'>)
         )
         .catch((error: unknown) => fail(pass, error));
     void capture.terminal.then((result) => publish(pass, result)).catch((error: unknown) => fail(pass, error));
-    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing' }));
+    updateLoopSlot(slotId, (current) => ({ ...current, state: 'overdubbing', overdubHistory: 'pending' }));
 }
 
 function currentSlot(pass: Pass): LoopSlot | undefined {
@@ -242,7 +243,11 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     const hold = openCachedAudioBufferHold();
     const publication = { holdTransferred: false };
     let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
+    const snapshotHold = openCachedAudioBufferHold();
+    const snapshotId = pass.bufferId;
     try {
+        snapshotHold.retain(snapshotId);
+        holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
         hold.retain(layerId);
         cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
         const prepared = playback.prepareBufferReplacement(mixed);
@@ -266,10 +271,23 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                 const previousHold = pass.owner.cacheHold;
                 pass.owner.cacheHold = hold;
                 pass.owner.bufferId = layerId;
-                pass.owner.preOverdub = snapshot;
+                const oldHistory = pass.owner.history;
+                pass.owner.history = {
+                    bufferId: snapshotId,
+                    cacheHold: snapshotHold,
+                    layers: slot.layers,
+                    direction: 'undo',
+                    root: pass.root,
+                };
                 delete pass.owner.overdub;
-                updateLoopSlot(slot.id, (current) => ({ ...current, ...committed, state: 'playing' }));
+                updateLoopSlot(slot.id, (current) => ({
+                    ...current,
+                    ...committed,
+                    state: 'playing',
+                    overdubHistory: 'undo',
+                }));
                 previousHold.release();
+                oldHistory?.cacheHold.release();
             },
         });
         if (!publication.holdTransferred && currentSlot(pass)) {
@@ -277,7 +295,7 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
         }
     } finally {
         if (!publication.holdTransferred) {
-            runAllEffects([() => replacement?.cancel(), () => hold.release()]);
+            runAllEffects([() => replacement?.cancel(), () => hold.release(), () => snapshotHold.release()]);
         }
     }
 }
@@ -292,7 +310,11 @@ function fail(pass: Pass, error: unknown): void {
     } catch (cleanupError) {
         logger.error(new Error('Loop Station overdub cleanup failed', { cause: cleanupError }));
     }
-    updateLoopSlot(pass.slotId, (slot) => ({ ...slot, state: 'playing' }));
+    updateLoopSlot(pass.slotId, (slot) => ({
+        ...slot,
+        state: 'playing',
+        overdubHistory: pass.owner.history?.direction,
+    }));
     reportFailure(error);
 }
 

@@ -42,7 +42,6 @@ import {
     recordingMidiSourceBeatAt,
     isRecordingMidiInputExcluded,
 } from '#/modules/Arrangement/useCases';
-import { audioEngine } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -75,6 +74,7 @@ import { playheadClockRef, playheadWrapCountRef, transportStore } from '#/module
 import { projectPpqEndpoints } from '#/modules/Transport/useCases';
 
 import { type DeviceNodeEntry } from '../../buildDeviceChain';
+import { readAudioEngine } from '../../engineAccess/readAudioEngine';
 import { builtinSynthVoice } from '../../scheduling/builtinSynthVoice';
 import { schedulePendingSuspends } from '../schedulePendingSuspends';
 import { scheduleTrackClips } from '../scheduleTrackClips';
@@ -243,6 +243,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
             trackPanNode: {} as StereoPannerNode,
             destination: {} as AudioNode,
             durationSeconds: 60,
+            regionEndSeconds: 60,
             defaultTempo: 120,
             changes: [],
             projections: {
@@ -326,7 +327,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
         playheadWrapCountRef.current = 1;
         const send = (beat: number, ...bytes: number[]): void => {
             playheadClockRef.hold = { generation: 123, beat };
-            expect(captureEventPositionAt({ audioTime: audioEngine.context.currentTime })).toEqual({
+            expect(captureEventPositionAt({ audioTime: readAudioEngine().context.currentTime })).toEqual({
                 beat,
                 passIndex: 1,
             });
@@ -396,6 +397,7 @@ describe('a recorded controller-only take, rendered by the offline export schedu
     });
 
     it('renders captured selected-pass bends and a neutral carry after the source is split', async () => {
+        const audioEngine = readAudioEngine();
         const previousContext = audioEngine.context;
         vi.stubGlobal(
             'AudioWorkletNode',

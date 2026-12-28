@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach, afterEach, type Mock } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { logger } from '#/infra/logger/appLogger';
 
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { startInputMonitoring } from '../inputMonitoring';
 import { inputMonitoringSession } from '../inputMonitoringSession';
 import { stopInputMonitoring } from '../stopInputMonitoring';
@@ -36,14 +38,16 @@ const originalMediaDevices = globalThis.navigator.mediaDevices;
 
 vi.mock('#/infra/logger/appLogger', () => ({ logger: { error: vi.fn() } }));
 
-vi.mock('../../createWebAudioEngine', () => ({
-    audioEngine: {
-        context: {
-            createMediaStreamSource,
-        },
-        ensureTrackStrip,
+const audioEngine = {
+    context: {
+        createMediaStreamSource,
     },
-}));
+    ensureTrackStrip,
+} as unknown as AudioEngine;
+
+beforeEach(() => {
+    fillAudioEngineToken(audioEngine);
+});
 
 function createMockStream(tracks: MockMediaStreamTrack[] = [], id?: string): MockMediaStream {
     return { id, getTracks: vi.fn(() => tracks) };

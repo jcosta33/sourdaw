@@ -22,6 +22,10 @@ function isMidiNoteEditSupportPath(path: string): boolean {
     return path.startsWith('guard.') && path !== 'guard.trackId';
 }
 
+function isGlobalTimeReplayPlanSupportPath(path: string): boolean {
+    return path === 'replayPlan' || path.startsWith('replayPlan.');
+}
+
 /** The arguments paths an action derives from a source it promotes, which carry no intent of their own. */
 const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportPathPredicate | null } = {
     importStemSet: noSupportPath,
@@ -190,6 +194,7 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     importMidiFile: noSupportPath,
     normalizeClip: noSupportPath,
     relinkClipAudioSources: noSupportPath,
+    setClipDenoiseAudio: noSupportPath,
     reverseClip: noSupportPath,
     restoreReversedClip: noSupportPath,
     glueClips: noSupportPath,
@@ -286,9 +291,9 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     clearSolos: noSupportPath,
     restoreTrackSoloStates: noSupportPath,
     setTrackNotes: noSupportPath,
-    deleteTime: noSupportPath,
+    deleteTime: isGlobalTimeReplayPlanSupportPath,
     insertTime: noSupportPath,
-    duplicateTimeRange: noSupportPath,
+    duplicateTimeRange: isGlobalTimeReplayPlanSupportPath,
     restoreTimeOperationState: noSupportPath,
     restoreTrackHeights: noSupportPath,
     restoreTrackGroupMemberships: noSupportPath,
@@ -313,12 +318,9 @@ const DERIVED_SOURCE_SUPPORT_PATHS: { readonly [Type in AppActionType]: SupportP
     createProjectFromTemplate: noSupportPath,
     setProductionBrief: noSupportPath,
     repairProjectData: noSupportPath,
-    createVcaGroup: noSupportPath,
-    assignToVca: noSupportPath,
-    removeFromVca: noSupportPath,
-    setVcaGain: noSupportPath,
-    restoreLegacyVcaState: noSupportPath,
+    setProjectTuning: noSupportPath,
     setMidiOutput: noSupportPath,
+    setTrackVca: noSupportPath,
     clearMidiOutput: noSupportPath,
     restoreMidiOutput: noSupportPath,
     addNotes: noSupportPath,

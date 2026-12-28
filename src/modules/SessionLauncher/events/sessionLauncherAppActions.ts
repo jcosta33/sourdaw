@@ -9,7 +9,12 @@ type EditLoopStationSlot =
     | { kind: 'completeTake'; slotId: string; token: string };
 
 export type SessionLauncherAppAction =
-    | { type: 'toggleLoopRecord'; payload: { slotId: string; feedback?: number } }
+    | {
+          type: 'toggleLoopRecord';
+          payload:
+              | { slotId: string; feedback?: number; direction?: never }
+              | { slotId: string; direction: 'undo' | 'redo'; feedback?: never };
+      }
     | { type: 'editLoopStationSlot'; payload: EditLoopStationSlot }
     | { type: 'triggerScene'; payload: { column: number } };
 

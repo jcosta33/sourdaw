@@ -66,10 +66,10 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     ),
     clipSelectionStore: { value: { selectedClipId: null, selectedClipIds: [], marqueeSelection: null } },
     readMusicalRange: vi.fn(),
-    zoomTimeline: vi.fn(),
 }));
 
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    zoomTimelineBy: vi.fn(),
     acceptGhostClip: vi.fn(),
     dismissGhostClip: vi.fn(),
     deleteTimeRange: vi.fn(),
@@ -80,6 +80,8 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     captureRetiredTakeLanes: vi.fn(() => []),
     restoreTakesForClip: vi.fn(),
     clearClipSelection: vi.fn(),
+    deleteClips: vi.fn(() => Promise.resolve(true)),
+    duplicateSelectedClipsForward: vi.fn(() => Promise.resolve(true)),
     selectAllClips: vi.fn(),
     selectClipWithFocus: vi.fn(),
     setClipSelection: vi.fn(),

@@ -114,11 +114,11 @@ export const FERMENTER_SHAPING_PARAMETER_GUIDANCE: Readonly<Record<string, Devic
     ),
     ampRelease: parameterGuidance(
         'Amplitude release time constant',
-        'Falls from the note-off level with ampRelease as time constant; the voice stays allocated until below 1e−8, about 18 × ampRelease from full level.',
+        'Falls from the note-off level with ampRelease as time constant; the voice stays allocated until below 1e−5, about 11.5 × ampRelease from full level.',
         0.02,
         1.5,
         ['Ends the voice on every engine, cutting a longer filterRelease; it is also the tail length.'],
-        ['From full level at 1.5 s a voice stays allocated about 28 s, so fast passages start stealing voices.'],
+        ['From full level at 1.5 s a voice stays allocated about 17.3 s, so fast passages start stealing voices.'],
         noExternalModulation
     ),
 

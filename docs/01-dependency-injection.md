@@ -4,7 +4,7 @@ Business-layer code wires **mockable** collaborators through **`inject()`** from
 
 **Canonical reference:** `docs/architecture/03-typescript-module.md` §4.11 — _Dependency injection with `inject()`_.
 
-When the module tier order or a cycle forbids importing a collaborator, the consuming module declares a registered port that `src/app` fills, per [ADR 0065](../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md).
+Prefer a static import when permitted or a parameter when the caller already holds the collaborator. When the module tier order or a cycle forbids importing a collaborator, the consuming module declares a registered port that `src/app` fills, per [ADR 0065](../.agents/decisions/0065-cross-module-dependencies-are-registered-ports.md). An unfilled read refuses with its registrar named. Composition calls fills explicitly. Owned runtime slots and optional product state have their own semantics.
 
 **Testing:** `docs/06-testing.md` §5 — use **`injectDependencies()`** for inject-map keys; `vi.mock` is OK for static repo imports that are not in the map.
 
@@ -35,7 +35,7 @@ Rules, dependency map shapes (classes, nested injectables, plain functions), and
 
 `src/infra/di/Container.ts` is a sync registry for **singleton** values keyed by **class** or other `DependencyKey`s. Call **`Container.register(token, value)`** once at app startup — never inside a use case, store, or component. There is no `getInstance()`; import `Container` and use `register`, `get`, `set`, `clear` as defined in that module.
 
-App wiring starts from **`src/app/registerDependencies.ts`** (imported first from **`src/app/bootstrap.ts`**). `inject()` resolves class tokens from the container when they appear in a dependency map; plain functions and module exports (repos, `eventBus`, nested injectables) are wired per §4.11.
+App singleton construction lives in **`src/app/registerDependencies.ts`**, which exports the shared `eventBus` and `logger`. **`src/app/bootstrap.ts`** imports those instances and wires them into module-owned dependency ports before runtime subscribers start. `inject()` resolves class tokens from the container when they appear in a dependency map; plain functions and module exports (repos, `eventBus`, nested injectables) are wired per §4.11.
 
 ### Tokens
 

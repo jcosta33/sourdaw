@@ -71,12 +71,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         isMidiTransformDevice: actual.isMidiTransformDevice,
         applyNoteExpression: apply_note_expression,
         builtinSynthVoice: { read: () => synthVoices },
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_swap.replacement ?? engine_double,
         getCompensationDelay: () => 0,
         getDefaultBendRangeSemitones: () => 48,
         getFactoryDrumKitByIndex: () => null,
         isDeviceCarriedByNativeSession: () => false,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: (type: string) => type === 'fermenter',
@@ -101,7 +104,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 // the AudioEngine barrel this spec mocks whole, so the one port the note-on
 // route reads is filled here with the calibration the root composes: the
 // played Grand Boule's own store.
-const { applyVelocityCurve, createGrandBouleStore } = await import('#/modules/GrandBoule/stores');
+const { applyVelocityCurve, createDefaultGrandBouleState, createGrandBouleStore } =
+    await import('#/modules/GrandBoule/stores');
 const { velocityCalibration } = await import('../velocityCalibration');
 velocityCalibration.configure({
     calibratedVelocity: (deviceId, velocity) => {
@@ -113,6 +117,8 @@ const { getSynthParamsFromDevices, scheduleNote } = await import('#/modules/Synt
 const { handleWebMidiNoteOn } = await import('../handleWebMidiNoteOn');
 const { handleWebMidiNoteOff } = await import('../handleWebMidiNoteOff');
 const { handleWebMidiPitchBend } = await import('../handleWebMidiPitchBend');
+const { handleWebMidiChannelPressure } = await import('../handleWebMidiChannelPressure');
+const { handleWebMidiCC } = await import('../handleWebMidiCC');
 const { activeNotes, channelToNote } = await import('../../../repositories/webMidi/state');
 const { admitPitchBend } = await import('../../../repositories/webMidi/admitPitchBend');
 const { memberExpressionState } = await import('../../../repositories/webMidi/memberExpressionState');
@@ -421,6 +427,89 @@ describe('handleWebMidiNoteOn', () => {
         });
     });
 
+    it('calibrates each transformed Grand Boule attack while preserving the raw key and release', async () => {
+        const store = createGrandBouleStore('gb-yeast-calibrated');
+        const initial = createDefaultGrandBouleState();
+        store.set({ ...initial, midiCalibration: { ...initial.midiCalibration, velocityCurveExponent: 2 } });
+
+        const noteOn = vi.fn();
+        const noteOff = vi.fn();
+        const processInput = vi.fn(async (input: RealtimeMidiInput): Promise<TestMidiEvent[]> => {
+            if (input.isNoteOn) {
+                return [{ timeSamples: 96_240, kind: { type: 'noteOn', channel: 3, note: 67, velocity: 64 } }];
+            }
+            return [
+                { timeSamples: 96_480, kind: { type: 'noteOff', channel: 3, note: 67 } },
+                { timeSamples: 96_500, kind: { type: 'noteOn', channel: 3, note: 69, velocity: 32 } },
+                { timeSamples: 96_600, kind: { type: 'noteOff', channel: 3, note: 69 } },
+            ];
+        });
+        const emitted: Array<{ type: string; payload: Record<string, unknown> }> = [];
+        const eventBus = {
+            emit: (type: string, payload: Record<string, unknown>) => {
+                emitted.push({ type, payload });
+                return Promise.resolve();
+            },
+            on: () => () => {},
+        };
+        const getTrackStoreState = () => ({
+            tracks: [
+                {
+                    id: 'track-1',
+                    devices: [
+                        { id: 'yeast-1', type: 'yeast' },
+                        { id: 'gb-yeast-calibrated', type: 'grand-boule' },
+                    ],
+                },
+            ],
+            selectedTrackId: 'track-1',
+        });
+        const noteOffHandler = handleWebMidiNoteOff._factory({
+            ...make_dependencies({ getTrackStoreState, processRealtimeMidiInput: processInput }),
+            getCompensationDelay: () => 0,
+            stepRecordNoteOff: () => {},
+            eventBus,
+        });
+        const fn = handleWebMidiNoteOn._factory(
+            make_dependencies({
+                getTrackStoreState,
+                processRealtimeMidiInput: processInput,
+                handleWebMidiNoteOff: noteOffHandler,
+                eventBus,
+            })
+        );
+        const strip = {
+            gainNode: {},
+            deviceNodes: [
+                {
+                    type: 'grand-boule',
+                    deviceId: 'gb-yeast-calibrated',
+                    grandBouleControls: { ready: true, noteOn, noteOff },
+                },
+            ],
+        };
+        ensure_track_strip.mockReturnValue(strip);
+        get_track_strip.mockReturnValue(strip);
+
+        await fn(3, 60, 100);
+
+        expect(processInput).toHaveBeenCalledWith(expect.objectContaining({ velocity: 100, channel: 3 }));
+        expect(noteOn).toHaveBeenNthCalledWith(1, 67, (64 / 127) ** 2, 96_240, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 67, velocity: (64 / 127) ** 2 },
+        });
+        await noteOffHandler(3, 60, 45 / 127);
+        expect(processInput).toHaveBeenLastCalledWith(expect.objectContaining({ isNoteOn: false, velocity: 0 }));
+        expect(noteOn).toHaveBeenNthCalledWith(2, 69, (32 / 127) ** 2, 96_500, 3);
+        expect(emitted).toContainEqual({
+            type: 'midi.noteOn',
+            payload: { deviceId: 'gb-yeast-calibrated', midiNote: 69, velocity: (32 / 127) ** 2 },
+        });
+        expect(noteOff).toHaveBeenCalledWith(67, 96_480, 45 / 127, 3);
+        expect(noteOff).toHaveBeenCalledWith(69, 96_600, 45 / 127, 3);
+    });
+
     it('should await the Yeast runtime before routing transformed note-ons', async () => {
         const grand_boule_note_on = vi.fn<(note: number, velocity: number, sampleFrame?: number) => void>();
         const fn = handleWebMidiNoteOn._factory(
@@ -467,6 +556,7 @@ describe('handleWebMidiNoteOn', () => {
             playheadPositionRef: { current: 0 },
             createMidiNote: () => ({ id: 'unused', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }),
             appendRecordedMidiNote: () => {},
+            bufferRecordedMidiNote: () => {},
             getSynthParamsForTrack: () => ({ release: 0.3 }),
             processRealtimeMidiInput,
             stepRecordNoteOff: () => {},
@@ -1130,16 +1220,285 @@ describe('handleWebMidiNoteOn', () => {
             });
         });
 
+        function makeCcHandler() {
+            return handleWebMidiCC._factory({
+                ...make_dependencies(),
+                getMidiLearnState: () => ({
+                    mappingsSchemaVersion: 1,
+                    mappings: [],
+                    isLearning: false,
+                    learningTarget: null,
+                }),
+                completeMidiLearn: () => {},
+                applyMidiMappings: () => {},
+                panicLiveNotes: () => {},
+                releaseNativeLiveHolds: async () => undefined,
+                sendNativeLiveMidiControl: async () => true,
+                getCompensationDelay: () => 0,
+                bufferRecordedMidiCC: () => {},
+                bufferRecordedMidiPitchBend: () => {},
+                sendNativeLiveMidiChannel: async () => true,
+            });
+        }
+
         it('leaves an MPE member note carrying its own bend to that bend', async () => {
             mpe_enabled.value = true;
-            const fn = stripWithNoteOn('levain', vi.fn());
+            const note_on = vi.fn();
+            const fn = stripWithNoteOn('levain', note_on);
             holdWheelUp(0);
             bendWheel(3, 0, 100);
             apply_note_expression.mockClear();
 
-            await fn(3, 64, 90);
+            try {
+                await fn(3, 64, 90);
+            } finally {
+                memberExpressionState.clear();
+            }
 
-            expect(apply_note_expression).not.toHaveBeenCalled();
+            expect(apply_note_expression).toHaveBeenCalledTimes(1);
+            expect(apply_note_expression).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                note: 64,
+                channel: 3,
+                expression: { pitchBend: 4608, pressure: undefined, slide: undefined },
+                bendRangeSemitones: 48,
+                sampleFrame: LIVE_DISPATCH_FRAME,
+            });
+            expect(note_on.mock.invocationCallOrder[0]).toBeLessThan(
+                apply_note_expression.mock.invocationCallOrder.at(-1) ?? 0
+            );
+        });
+
+        it.each(['fermenter', 'grand-boule', 'levain'] as const)(
+            'posts an MPE member note’s opening bend, pressure, and slide on %s after note-on when the master wheel is centred',
+            async (deviceType) => {
+                mpe_enabled.value = true;
+                const note_on = vi.fn();
+                const fn = stripWithNoteOn(deviceType, note_on);
+                declareBendRange(3, 24);
+                memberExpressionState.set(3, { pressure: 80, slide: 30 });
+                bendWheel(3, 0, 100);
+                apply_note_expression.mockClear();
+
+                try {
+                    await fn(3, 64, 90);
+                } finally {
+                    memberExpressionState.clear();
+                }
+
+                expect(apply_note_expression).toHaveBeenCalledTimes(1);
+                expect(apply_note_expression).toHaveBeenCalledWith({
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4608, pressure: 80, slide: 30 },
+                    bendRangeSemitones: 24,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                expect(note_on.mock.invocationCallOrder[0]).toBeLessThan(
+                    apply_note_expression.mock.invocationCallOrder.at(-1) ?? 0
+                );
+            }
+        );
+
+        it('posts opening pressure and slide on an MPE member note when both member and master wheels are centred', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            memberExpressionState.set(3, { pressure: 80, slide: 30 });
+
+            try {
+                await fn(3, 64, 90);
+            } finally {
+                memberExpressionState.clear();
+            }
+
+            expect(apply_note_expression).toHaveBeenCalledTimes(1);
+            expect(apply_note_expression).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                note: 64,
+                channel: 3,
+                expression: { pitchBend: undefined, pressure: 80, slide: 30 },
+                sampleFrame: LIVE_DISPATCH_FRAME,
+            });
+        });
+
+        it('starts the built-in synth oscillator detuned by an MPE member note’s own opening bend', async () => {
+            mpe_enabled.value = true;
+            const set_value_at_time = vi.fn();
+            const schedule_note = vi.fn((..._args: unknown[]) => ({
+                _env: { gain: {} },
+                detune: { setValueAtTime: set_value_at_time },
+            }));
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getSynthParamsForTrack: () => ({ detune: 5, release: 0.3 }),
+                    scheduleNote: schedule_note,
+                })
+            );
+            ensure_track_strip.mockReturnValue({ gainNode: {}, deviceNodes: [] });
+            declareBendRange(3, 12);
+            bendWheel(3, 0, 96);
+
+            try {
+                await fn(3, 60, 100);
+            } finally {
+                memberExpressionState.clear();
+            }
+
+            expect(set_value_at_time).toHaveBeenCalledExactlyOnceWith(605, LIVE_DISPATCH_FRAME / 48_000);
+        });
+
+        it('preserves a master-wheel bend across subsequent member pressure and slide without recording it on the note', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            const cc = makeCcHandler();
+            holdWheelUp(0);
+
+            try {
+                await fn(3, 64, 90);
+                apply_note_expression.mockClear();
+
+                handleWebMidiChannelPressure(3, 96);
+                cc(3, 74, 52);
+            } finally {
+                memberExpressionState.clear();
+            }
+
+            expect(apply_note_expression).toHaveBeenNthCalledWith(1, {
+                trackId: 'track-1',
+                note: 64,
+                channel: 3,
+                expression: { pitchBend: 4096, pressure: 96, slide: undefined },
+                bendRangeSemitones: 2,
+                sampleFrame: LIVE_DISPATCH_FRAME,
+            });
+            expect(apply_note_expression).toHaveBeenNthCalledWith(2, {
+                trackId: 'track-1',
+                note: 64,
+                channel: 3,
+                expression: { pitchBend: 4096, pressure: 96, slide: 52 },
+                bendRangeSemitones: 2,
+                sampleFrame: LIVE_DISPATCH_FRAME,
+            });
+            expect(activeNotes.get(createWebMidiNoteKey(3, 64))?.pitchBend).toBeUndefined();
+        });
+
+        it('tracks whichever bend (master wheel vs member bend) is currently sounding across later pressure and slide', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            const cc = makeCcHandler();
+            bendWheel(3, 0, 100);
+
+            try {
+                await fn(3, 64, 90);
+
+                bendWheel(0, 0, 32);
+                apply_note_expression.mockClear();
+
+                handleWebMidiChannelPressure(3, 96);
+                cc(3, 74, 52);
+
+                expect(apply_note_expression).toHaveBeenNthCalledWith(1, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: -4096, pressure: 96, slide: undefined },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                expect(apply_note_expression).toHaveBeenNthCalledWith(2, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: -4096, pressure: 96, slide: 52 },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+
+                bendWheel(3, 0, 80);
+                apply_note_expression.mockClear();
+
+                handleWebMidiChannelPressure(3, 110);
+
+                expect(apply_note_expression).toHaveBeenCalledExactlyOnceWith({
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 2048, pressure: 110, slide: 52 },
+                    bendRangeSemitones: 48,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+            } finally {
+                memberExpressionState.clear();
+            }
+        });
+
+        it('falls back to the zone master wheel when a member channel previously centered its own bend', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            const cc = makeCcHandler();
+            bendWheel(3, 0, 96);
+            bendWheel(3, 0, 64);
+            holdWheelUp(0);
+            apply_note_expression.mockClear();
+
+            try {
+                await fn(3, 64, 90);
+
+                expect(apply_note_expression).toHaveBeenCalledExactlyOnceWith({
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: undefined, slide: undefined },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                const noteData = activeNotes.get(createWebMidiNoteKey(3, 64));
+                expect(noteData?.pitchBend).toBeUndefined();
+                expect(noteData?.pitchBendRangeSemitones).toBeUndefined();
+
+                apply_note_expression.mockClear();
+                handleWebMidiChannelPressure(3, 96);
+                cc(3, 74, 52);
+
+                expect(apply_note_expression).toHaveBeenNthCalledWith(1, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: 96, slide: undefined },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+                expect(apply_note_expression).toHaveBeenNthCalledWith(2, {
+                    trackId: 'track-1',
+                    note: 64,
+                    channel: 3,
+                    expression: { pitchBend: 4096, pressure: 96, slide: 52 },
+                    bendRangeSemitones: 2,
+                    sampleFrame: LIVE_DISPATCH_FRAME,
+                });
+            } finally {
+                memberExpressionState.clear();
+            }
+        });
+
+        it('treats a centered pre-note-on member bend as unbent when the master wheel is also centered', async () => {
+            mpe_enabled.value = true;
+            const fn = stripWithNoteOn('levain', vi.fn());
+            bendWheel(3, 0, 96);
+            bendWheel(3, 0, 64);
+            apply_note_expression.mockClear();
+
+            try {
+                await fn(3, 64, 90);
+
+                expect(apply_note_expression).not.toHaveBeenCalled();
+                const noteData = activeNotes.get(createWebMidiNoteKey(3, 64));
+                expect(noteData?.pitchBend).toBeUndefined();
+                expect(noteData?.pitchBendRangeSemitones).toBeUndefined();
+            } finally {
+                memberExpressionState.clear();
+            }
         });
     });
 
@@ -1354,6 +1713,7 @@ describe('handleWebMidiNoteOn', () => {
                 playheadPositionRef: { current: 0 },
                 createMidiNote: () => ({ id: 'unused', pitch: 60, startBeat: 0, duration: 1, velocity: 100 }),
                 appendRecordedMidiNote: () => {},
+                bufferRecordedMidiNote: () => {},
                 getSynthParamsForTrack: () => ({ release: 0.3 }),
                 processRealtimeMidiInput: async () => [],
                 stepRecordNoteOff: () => {},
@@ -1563,6 +1923,90 @@ describe('handleWebMidiNoteOn', () => {
     });
 
     describe('native-carried instrument', () => {
+        it('calibrates carried Grand Boule velocity while preserving raw input', async () => {
+            const store = createGrandBouleStore('native-calibrated');
+            const initial = createDefaultGrandBouleState();
+            store.set({ ...initial, midiCalibration: { ...initial.midiCalibration, velocityCurveExponent: 2 } });
+            const send = vi.fn(async () => true);
+            const step = vi.fn();
+            const webNote = vi.fn();
+            const fn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [{ id: 'track-1', devices: [{ id: 'native-calibrated', type: 'grand-boule' }] }],
+                        selectedTrackId: 'track-1',
+                    }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
+                    sendNativeLiveMidiNote: send,
+                    stepRecordNoteOn: step,
+                })
+            );
+            ensure_track_strip.mockReturnValue({
+                gainNode: {},
+                deviceNodes: [
+                    {
+                        type: 'grand-boule',
+                        deviceId: 'native-calibrated',
+                        grandBouleControls: { ready: true, noteOn: webNote },
+                    },
+                ],
+            });
+            mpe_enabled.value = true;
+
+            await fn(3, 60, 64);
+
+            expect(send).toHaveBeenCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-calibrated',
+                note: 60,
+                velocity: 32,
+                channel: 3,
+                isNoteOn: true,
+            });
+            expect(activeNotes.get(createWebMidiNoteKey(3, 60))?.velocity).toBe(64);
+            expect(step).toHaveBeenCalledWith(60, 64);
+            expect(webNote).not.toHaveBeenCalled();
+
+            await fn(3, 61, 1);
+            expect(send).toHaveBeenLastCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-calibrated',
+                note: 61,
+                velocity: 0,
+                channel: 3,
+                isNoteOn: true,
+            });
+
+            const release = vi.fn(async () => {});
+            const defaultFn = handleWebMidiNoteOn._factory(
+                make_dependencies({
+                    getTrackStoreState: () => ({
+                        tracks: [{ id: 'track-1', devices: [{ id: 'native-default', type: 'grand-boule' }] }],
+                        selectedTrackId: 'track-1',
+                    }),
+                    isDeviceCarriedByNativeSession: () => true,
+                    takesCarriedNativeNotes: (type: string) => type === 'grand-boule',
+                    sendNativeLiveMidiNote: send,
+                    handleWebMidiNoteOff: release,
+                })
+            );
+
+            await defaultFn(4, 62, 127);
+            expect(send).toHaveBeenLastCalledWith({
+                trackId: 'track-1',
+                deviceId: 'native-default',
+                note: 62,
+                velocity: 127,
+                channel: 4,
+                isNoteOn: true,
+            });
+            const count = send.mock.calls.length;
+            await defaultFn(4, 62, 0);
+            expect(release).toHaveBeenCalledWith(4, 62, 0, undefined);
+            expect(send).toHaveBeenCalledTimes(count);
+        });
+
         it('sends a note-on to a carried hosted instrument instead of voicing it on Web Audio', async () => {
             const send_native_live_midi_note = vi.fn(async () => true);
             const schedule_note = vi.fn(() => null);

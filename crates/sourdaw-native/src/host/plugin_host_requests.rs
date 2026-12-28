@@ -36,7 +36,10 @@
 //! A VST3 `restartComponent` asking for a bus change or a reload is routed
 //! here too: the plugin raises it on the UI thread, which may allocate, and
 //! the restart it asks for is carried back to the UI thread from here, because
-//! every lifecycle call in it is one the format makes there.
+//! every lifecycle call in it is one the format makes there. A change of
+//! parameter titles or MIDI controller assignments takes the same route with
+//! no lifecycle call, because reading the controller again belongs to that
+//! thread too.
 //!
 //! This watcher serves engine-owned instances only, which is where the wake is
 //! installed. An instance the native engine never took records a state change
@@ -46,7 +49,10 @@
 //! the command-owned store too, so its resize, show and hide are answered.
 
 use crate::events::{EventSink, EventSinkExt};
-use crate::host::native_bridge::{PluginControlError, PluginControlRefusal, SharedHostedPlugin};
+use crate::host::native_bridge::{
+    merge_parameter_text, PluginControlError, PluginControlRefusal, SharedHostedPlugin,
+    PARAMETER_TEXT_BUDGET,
+};
 use crate::host::plugin_editor_asks::{EditorWindowThread, EDITOR_DRAIN_HOP_DEADLINE};
 use crate::host::ui_thread::{UiThread, UiThreadError};
 use crate::host::{
@@ -64,7 +70,7 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Wire event name. The TS listener mirrors this string verbatim — never rename.
 pub const PLUGIN_STATE_DIRTY_EVENT: &str = "plugin-state-dirty";
@@ -337,6 +343,11 @@ pub fn apply_pending_editor_resizes(
 /// The resize drain's retry rule; see [`EditorDrainRetry`].
 static RESIZE_RETRY: EditorDrainRetry = EditorDrainRetry::new("editor resize");
 
+#[cfg(test)]
+pub(crate) fn resize_retry() -> &'static EditorDrainRetry {
+    &RESIZE_RETRY
+}
+
 /// Apply one instance's pending resize where its window lives.
 ///
 /// Moving the window waits for the window server's answer on the shell's
@@ -385,28 +396,38 @@ fn rescan_parameters(
     instance_id: &str,
     engine_plugins: &EnginePlugins,
     events: &dyn EventSink,
-) -> Result<(), PluginControlRefusal> {
+    ui: &dyn UiThread,
+) -> Result<(), HostRequestError> {
     let rescanned = runtime
-        .with_control(CONTROL_TIMEOUT, |plugin| {
+        .control_visit()
+        .map_err(PluginControlError::Refused)?
+        .on_ui_thread_within(ui, EDITOR_DRAIN_HOP_DEADLINE, CONTROL_TIMEOUT, |plugin| {
             if !plugin.take_parameters_rescan() {
-                return Ok::<_, std::convert::Infallible>(None);
+                return None;
             }
-            Ok(Some(plugin.get_parameters()))
+            Some(plugin.get_parameters())
         })
-        .map_err(PluginControlError::into_refusal);
-    let reached_plugin = rescanned.as_ref().map(|_| ()).map_err(Clone::clone);
+        .map_err(HostRequestError::from)?;
 
-    if let Some(parameters) = rescanned_parameters(instance_id, rescanned) {
-        cache_parameters(engine_plugins, instance_id, parameters);
-        events.emit(
-            PLUGIN_PARAMETERS_RESCANNED_EVENT,
-            PluginParametersRescanned {
-                instance_id: instance_id.to_string(),
-            },
-        );
+    if let Some(mut parameters) = rescanned {
+        cache_parameters(engine_plugins, instance_id, runtime, parameters.clone());
+        runtime.fill_parameter_text_on_ui_thread(&mut parameters, PARAMETER_TEXT_BUDGET, ui);
+        cache_parameter_text(engine_plugins, instance_id, runtime, &parameters);
+        let current = runtime_for_instance(engine_plugins, instance_id, "parameter rescan");
+        if current
+            .as_deref()
+            .is_some_and(|current| std::ptr::eq(current, runtime))
+        {
+            events.emit(
+                PLUGIN_PARAMETERS_RESCANNED_EVENT,
+                PluginParametersRescanned {
+                    instance_id: instance_id.to_string(),
+                },
+            );
+        }
     }
 
-    reached_plugin
+    Ok(())
 }
 
 /// Decide what one rescan wake should publish and cache.
@@ -441,6 +462,7 @@ pub fn rescanned_parameters(
 fn cache_parameters(
     engine_plugins: &EnginePlugins,
     instance_id: &str,
+    runtime: &SharedHostedPlugin,
     parameters: Vec<daw_plugin_host::PluginParameter>,
 ) {
     let Ok(mut guard) = engine_plugins.lock() else {
@@ -450,7 +472,33 @@ fn cache_parameters(
         return;
     };
     if let Some(instance) = guard.get_mut(instance_id) {
-        instance.parameters = parameters;
+        if std::ptr::eq(&*instance.runtime, runtime) {
+            instance.parameters = parameters;
+        }
+    }
+}
+
+/// Merge the text a pass read into the cached list, where the cached value is
+/// still the one the text was read for. See [`merge_parameter_text`].
+///
+/// An unload+reload during the text pass leaves a different runtime under the
+/// same id; text read from the runtime that is gone is not that record's text.
+fn cache_parameter_text(
+    engine_plugins: &EnginePlugins,
+    instance_id: &str,
+    runtime: &SharedHostedPlugin,
+    texted: &[daw_plugin_host::PluginParameter],
+) {
+    let Ok(mut guard) = engine_plugins.lock() else {
+        eprintln!(
+            "[Plugin] parameter text failed to lock engine_plugins for instance {instance_id}"
+        );
+        return;
+    };
+    if let Some(instance) = guard.get_mut(instance_id) {
+        if std::ptr::eq(&*instance.runtime, runtime) {
+            merge_parameter_text(&mut instance.parameters, texted);
+        }
     }
 }
 
@@ -540,6 +588,49 @@ pub(crate) fn registered_ui_thread() -> Option<Arc<dyn UiThread>> {
         .clone()
 }
 
+/// Check a UI registration without parking the shell thread.
+pub(crate) fn is_registered_ui_thread(ui: &Arc<dyn UiThread>) -> Result<bool, ()> {
+    let registered = UI_THREAD.try_read().map_err(|_| ())?;
+    Ok(registered
+        .as_ref()
+        .is_some_and(|current| Arc::ptr_eq(current, ui)))
+}
+
+#[cfg(test)]
+static UI_THREAD_TEST_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(test)]
+pub(crate) struct RegisteredUiGuard {
+    previous: Option<Arc<dyn UiThread>>,
+    _guard: std::sync::MutexGuard<'static, ()>,
+}
+
+#[cfg(test)]
+impl Drop for RegisteredUiGuard {
+    fn drop(&mut self) {
+        *UI_THREAD
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = self.previous.take();
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn registered_ui_thread_guard(ui: Option<Arc<dyn UiThread>>) -> RegisteredUiGuard {
+    let guard = UI_THREAD_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let previous = std::mem::replace(
+        &mut *UI_THREAD
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        ui,
+    );
+    RegisteredUiGuard {
+        previous,
+        _guard: guard,
+    }
+}
+
 /// Carry a recorded bus or reload restart out on the UI thread.
 ///
 /// A layout the host cannot route is not a failed follow-up: the instance
@@ -606,15 +697,38 @@ fn serve_wakes_and_hints(
     engine_plugins: &EnginePlugins,
     events: &dyn EventSink,
 ) {
+    let mut pending_rescans = HashMap::new();
     loop {
         let disconnected = match receiver.recv_timeout(MAIN_THREAD_CALLBACK_POLL) {
             Ok(queued) => {
-                serve_channel_wake(queued, engine_plugins, events);
+                let prior_owner = if queued.1 == PluginHostRequest::ParametersRescan {
+                    runtime_for_instance(engine_plugins, &queued.0, "parameter rescan")
+                } else {
+                    None
+                };
+                let id = queued.0.clone();
+                if let Some((id, runtime)) = serve_channel_wake(queued, engine_plugins, events) {
+                    let pending = pending_rescans
+                        .entry(id)
+                        .or_insert_with(|| PendingRescan::new(Arc::clone(&runtime)));
+                    if !pending.runtime.ptr_eq(&Arc::downgrade(&runtime)) {
+                        *pending = PendingRescan::new(runtime);
+                    }
+                } else if let Some(owner) = prior_owner {
+                    if pending_rescans
+                        .get(&id)
+                        .is_some_and(|pending| pending.runtime.ptr_eq(&Arc::downgrade(&owner)))
+                    {
+                        pending_rescans.remove(&id);
+                    }
+                }
                 false
             }
             Err(RecvTimeoutError::Timeout) => false,
             Err(RecvTimeoutError::Disconnected) => true,
         };
+
+        service_pending_rescans(&mut pending_rescans, engine_plugins, events, Instant::now());
 
         if take_pending_main_thread_callback_signal() {
             service_pending_main_thread_callbacks(engine_plugins);
@@ -626,17 +740,80 @@ fn serve_wakes_and_hints(
     }
 }
 
-/// Carry one channel wake out, and queue it again if it asks for a retry.
+/// A rescan that could not reach its UI thread. The runtime identity fences
+/// retries against an unload and replacement under the same instance id.
+struct PendingRescan {
+    runtime: std::sync::Weak<SharedHostedPlugin>,
+    next_attempt: Instant,
+    delay: Duration,
+}
+
+impl PendingRescan {
+    fn new(runtime: Arc<SharedHostedPlugin>) -> Self {
+        Self {
+            runtime: Arc::downgrade(&runtime),
+            next_attempt: Instant::now() + MAIN_THREAD_CALLBACK_POLL,
+            delay: MAIN_THREAD_CALLBACK_POLL,
+        }
+    }
+
+    fn defer(&mut self, now: Instant) {
+        self.delay = (self.delay * 2).min(Duration::from_millis(512));
+        self.next_attempt = now + self.delay;
+    }
+}
+
+fn service_pending_rescans(
+    pending: &mut HashMap<String, PendingRescan>,
+    engine_plugins: &EnginePlugins,
+    events: &dyn EventSink,
+    now: Instant,
+) {
+    pending.retain(|id, request| {
+        let Some(current) = runtime_for_instance(engine_plugins, id, "parameter rescan retry")
+        else {
+            return false;
+        };
+        if !request.runtime.ptr_eq(&Arc::downgrade(&current))
+            || current.ensure_public_control_allowed().is_err()
+        {
+            return false;
+        }
+        if now < request.next_attempt {
+            return true;
+        }
+        if carry_request(
+            &current,
+            id,
+            PluginHostRequest::ParametersRescan,
+            engine_plugins,
+            events,
+        )
+        .is_ok()
+        {
+            return false;
+        }
+        request.defer(now.max(Instant::now()));
+        true
+    });
+}
+
+/// Carry one channel wake out. A refused rescan is returned for timed retry.
 fn serve_channel_wake(
     queued: QueuedRequest,
     engine_plugins: &EnginePlugins,
     events: &dyn EventSink,
-) {
-    let Some(runtime) = runtime_for_instance(engine_plugins, &queued.0, "plugin host request")
-    else {
-        // Unloaded between the plugin's callback and this wake.
-        return;
-    };
+) -> Option<(String, Arc<SharedHostedPlugin>)> {
+    let runtime = runtime_for_instance(engine_plugins, &queued.0, "plugin host request")?;
+
+    if queued.1 == PluginHostRequest::ParametersRescan {
+        if carry_request(&runtime, &queued.0, queued.1, engine_plugins, events).is_err()
+            && runtime.ensure_public_control_allowed().is_ok()
+        {
+            return Some((queued.0, runtime));
+        }
+        return None;
+    }
 
     let again = serve_queued_request(
         queued,
@@ -649,6 +826,7 @@ fn serve_channel_wake(
     if let Some(queued) = again {
         queue_request(queued);
     }
+    None
 }
 
 /// Carry one ask out to the follow-up that answers it.
@@ -664,8 +842,12 @@ fn carry_request(
             report_state_change(runtime, instance_id, events).map_err(HostRequestError::from)
         }
         PluginHostRequest::ParametersRescan => {
-            rescan_parameters(runtime, instance_id, engine_plugins, events)
-                .map_err(HostRequestError::from)
+            let Some(ui) = registered_ui_thread() else {
+                return Err(HostRequestError::UiThread(UiThreadError::Shell(
+                    "No UI thread registered for parameter rescan".to_string(),
+                )));
+            };
+            rescan_parameters(runtime, instance_id, engine_plugins, events, ui.as_ref())
         }
         PluginHostRequest::ComponentRestart => {
             restart_component(runtime, instance_id, registered_ui_thread().as_deref())
@@ -715,22 +897,6 @@ mod tests {
             1,
             "the restart runs on the UI thread, never on the watcher"
         );
-    }
-
-    /// The registered UI thread is process-wide, so every test here that
-    /// registers or clears it takes this first.
-    static UI_THREAD_TEST_LOCK: Mutex<()> = Mutex::new(());
-
-    fn registered_ui_thread_guard(
-        ui: Option<Arc<dyn UiThread>>,
-    ) -> std::sync::MutexGuard<'static, ()> {
-        let guard = UI_THREAD_TEST_LOCK
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        *UI_THREAD
-            .write()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = ui;
-        guard
     }
 
     #[test]
@@ -1177,9 +1343,20 @@ mod tests {
         parameters: Vec<daw_plugin_host::PluginParameter>,
         asked_for_a_rescan: bool,
     ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
+        rescan_fixture_observing(parameters, asked_for_a_rescan, None)
+    }
+
+    fn rescan_fixture_observing(
+        parameters: Vec<daw_plugin_host::PluginParameter>,
+        asked_for_a_rescan: bool,
+        observe_vendor_calls: Option<Box<dyn Fn() + Send + Sync>>,
+    ) -> (EnginePlugins, Arc<SharedHostedPlugin>) {
         let mut wrapper =
             ClapWrapper::new_engine_owned_command_fixture("Rescan Fixture", vec![], false);
         wrapper.set_engine_owned_command_fixture_parameters(parameters);
+        if let Some(observe) = observe_vendor_calls {
+            wrapper.observe_engine_owned_command_fixture_vendor_calls(observe);
+        }
         if asked_for_a_rescan {
             wrapper
                 .engine_owned_command_fixture_host_state()
@@ -1217,6 +1394,316 @@ mod tests {
             .collect()
     }
 
+    #[test]
+    fn a_rescan_wake_calls_the_vendor_on_the_registered_ui_thread() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let observed = Arc::clone(&calls);
+        let mut parameter = fixture_parameter(3);
+        parameter.display_text = Some("2.50 kHz".to_string());
+        let (plugins, _) = rescan_fixture_observing(
+            vec![parameter],
+            true,
+            Some(Box::new(move || {
+                observed
+                    .lock()
+                    .expect("vendor calls")
+                    .push(std::thread::current().id());
+            })),
+        );
+        let events = Arc::new(RecordingEventSink::default());
+        let worker_plugins = Arc::clone(&plugins);
+        let worker_events = Arc::clone(&events);
+        let worker = std::thread::spawn(move || {
+            serve_channel_wake(
+                ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+                &worker_plugins,
+                worker_events.as_ref(),
+            );
+            std::thread::current().id()
+        });
+        let worker_id = worker.join().expect("watcher completes");
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
+        let guard = plugins.lock().expect("plugins");
+        assert_eq!(
+            guard["inst-1"].parameters[0].display_text.as_deref(),
+            Some("2.50 kHz")
+        );
+        drop(guard);
+        assert_eq!(events.events().len(), 1);
+        let calls = calls.lock().expect("vendor calls");
+        assert_eq!(calls.len(), 2);
+        assert_ne!(worker_id, ui.thread_id);
+        assert_eq!(
+            calls.as_slice(),
+            &[ui.thread_id, ui.thread_id],
+            "enumeration and text must run on the UI thread"
+        );
+    }
+
+    #[test]
+    fn a_pending_rescan_resumes_when_the_ui_returns() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let _registered = registered_ui_thread_guard(None);
+        let (plugins, runtime) = rescan_fixture(vec![fixture_parameter(3)], true);
+        let events = RecordingEventSink::default();
+        let (id, owner) = serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+            &plugins,
+            &events,
+        )
+        .expect("the unavailable UI leaves a retry");
+        let mut pending = HashMap::from([(id, PendingRescan::new(owner))]);
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending["inst-1"].next_attempt > due);
+        assert!(events.events().is_empty());
+
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        use_ui_thread(ui as Arc<dyn UiThread>);
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending.is_empty());
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
+        assert_eq!(events.events().len(), 1);
+        assert!(runtime
+            .with_control(CONTROL_TIMEOUT, |plugin| {
+                Ok::<_, std::convert::Infallible>(!plugin.take_parameters_rescan())
+            })
+            .expect("control is available"));
+    }
+
+    struct UnpumpedUiThread {
+        queue: crate::host::ui_thread::PostedUiThread,
+        posted: Mutex<std::sync::mpsc::Sender<Duration>>,
+    }
+
+    impl UiThread for UnpumpedUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            self.run_on_ui_thread_within(task, CONTROL_TIMEOUT)
+        }
+
+        fn run_on_ui_thread_within(
+            &self,
+            task: &Arc<crate::host::ui_thread::UiThreadTask>,
+            deadline: Duration,
+        ) -> Result<(), UiThreadError> {
+            self.queue.post_and_wait_within(task, deadline, || {
+                self.posted
+                    .lock()
+                    .expect("posted")
+                    .send(deadline)
+                    .expect("announce post");
+                Ok(())
+            })
+        }
+    }
+
+    #[test]
+    fn an_unpumped_rescan_withdraws_before_other_watcher_work_and_resumes() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let (posted, received) = std::sync::mpsc::channel();
+        let ui = Arc::new(UnpumpedUiThread {
+            queue: crate::host::ui_thread::PostedUiThread::new(CONTROL_TIMEOUT),
+            posted: Mutex::new(posted),
+        });
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        let (plugins, _) = rescan_fixture_observing(
+            vec![fixture_parameter(3)],
+            true,
+            Some(Box::new(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })),
+        );
+        let events = RecordingEventSink::default();
+        let (id, runtime) = serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+            &plugins,
+            &events,
+        )
+        .expect("un*pumped UI withdraws the request");
+        assert_eq!(
+            received.try_recv().expect("the UI accepted the task"),
+            EDITOR_DRAIN_HOP_DEADLINE
+        );
+        let mut pending = HashMap::from([(id, PendingRescan::new(runtime))]);
+        let wrapper = ClapWrapper::new_engine_owned_command_fixture("Dirty Fixture", vec![], false);
+        wrapper
+            .engine_owned_command_fixture_host_state()
+            .mark_state_dirty();
+        let (other, _) = rescan_fixture(vec![], false);
+        let mut record = other
+            .lock()
+            .expect("other")
+            .remove("inst-1")
+            .expect("record");
+        record.runtime = Arc::new(SharedHostedPlugin::new(wrapper.into()));
+        plugins
+            .lock()
+            .expect("plugins")
+            .insert("inst-2".to_string(), record);
+        serve_channel_wake(
+            ("inst-2".to_string(), PluginHostRequest::StateDirty, 0),
+            &plugins,
+            &events,
+        );
+        let dirty = vec![(
+            PLUGIN_STATE_DIRTY_EVENT.to_string(),
+            serde_json::json!({"instance_id": "inst-2"}),
+        )];
+        assert_eq!(events.events(), dirty);
+        ui.queue.drain();
+        let stale_start = Instant::now() - Duration::from_secs(1);
+        pending.get_mut("inst-1").expect("pending").next_attempt = stale_start;
+        let before_retry = Instant::now();
+        service_pending_rescans(&mut pending, &plugins, &events, stale_start);
+        let request = &pending["inst-1"];
+        assert!(request.next_attempt >= before_retry + request.delay);
+        ui.queue.drain();
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![1]);
+        assert_eq!(events.events(), dirty);
+
+        use_ui_thread(Arc::new(DedicatedUiWindowHost::start()));
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending.is_empty());
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
+        assert_eq!(
+            events.events(),
+            vec![
+                dirty[0].clone(),
+                (
+                    PLUGIN_PARAMETERS_RESCANNED_EVENT.to_string(),
+                    serde_json::json!({"instance_id": "inst-1"})
+                ),
+            ]
+        );
+    }
+
+    struct WithdrawingUiThread;
+
+    impl UiThread for WithdrawingUiThread {
+        fn is_ui_thread(&self) -> bool {
+            false
+        }
+
+        fn run_on_ui_thread(
+            &self,
+            _task: &Arc<crate::host::ui_thread::UiThreadTask>,
+        ) -> Result<(), UiThreadError> {
+            Err(UiThreadError::NotRunInTime)
+        }
+    }
+
+    #[test]
+    fn a_withdrawn_rescan_resumes_on_the_next_ui_visit() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let _registered = registered_ui_thread_guard(Some(Arc::new(WithdrawingUiThread)));
+        let (plugins, _) = rescan_fixture(vec![fixture_parameter(3)], true);
+        let events = RecordingEventSink::default();
+        let (id, owner) = serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+            &plugins,
+            &events,
+        )
+        .expect("withdrawn UI leaves a retry");
+        let mut pending = HashMap::from([(id, PendingRescan::new(owner))]);
+        assert!(events.events().is_empty());
+        use_ui_thread(Arc::new(DedicatedUiWindowHost::start()));
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending.is_empty());
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![3]);
+        assert_eq!(events.events().len(), 1);
+    }
+
+    #[test]
+    fn a_pending_rescan_does_not_visit_a_replacement_runtime() {
+        let (plugins, runtime) = rescan_fixture(vec![fixture_parameter(3)], true);
+        let (replacement, replacement_runtime) = rescan_fixture(vec![fixture_parameter(4)], true);
+        let replacement = replacement
+            .lock()
+            .expect("replacement")
+            .remove("inst-1")
+            .expect("record");
+        plugins
+            .lock()
+            .expect("plugins")
+            .insert("inst-1".to_string(), replacement);
+        runtime.retire();
+        let mut pending = HashMap::from([("inst-1".to_string(), PendingRescan::new(runtime))]);
+        let events = RecordingEventSink::default();
+        let due = pending["inst-1"].next_attempt;
+        service_pending_rescans(&mut pending, &plugins, &events, due);
+        assert!(pending.is_empty());
+        assert!(events.events().is_empty());
+        assert!(replacement_runtime
+            .with_control(CONTROL_TIMEOUT, |plugin| {
+                Ok::<_, std::convert::Infallible>(plugin.take_parameters_rescan())
+            })
+            .expect("replacement remains live"));
+    }
+
+    #[test]
+    fn a_rescan_without_a_ui_thread_leaves_the_request_pending() {
+        let _registered = registered_ui_thread_guard(None);
+        let (plugins, runtime) = rescan_fixture(vec![fixture_parameter(3)], true);
+        let events = RecordingEventSink::default();
+
+        assert!(carry_request(
+            &runtime,
+            "inst-1",
+            PluginHostRequest::ParametersRescan,
+            &plugins,
+            &events
+        )
+        .is_err());
+        assert!(runtime
+            .with_control(CONTROL_TIMEOUT, |plugin| {
+                Ok::<_, std::convert::Infallible>(plugin.take_parameters_rescan())
+            })
+            .expect("control is available"));
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![1]);
+        assert!(events.events().is_empty());
+    }
+
+    #[test]
+    fn a_rescan_wake_without_a_request_does_not_call_the_vendor() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(ui as Arc<dyn UiThread>));
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let observed = Arc::clone(&calls);
+        let (plugins, _) = rescan_fixture_observing(
+            vec![fixture_parameter(3)],
+            false,
+            Some(Box::new(move || {
+                observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            })),
+        );
+        let events = RecordingEventSink::default();
+        serve_channel_wake(
+            ("inst-1".to_string(), PluginHostRequest::ParametersRescan, 0),
+            &plugins,
+            &events,
+        );
+        assert_eq!(cached_ids(&plugins, "inst-1"), vec![1]);
+        assert!(events.events().is_empty());
+        assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 0);
+    }
+
     /// The cached list is what the automation menu and lane range resolution
     /// read, so a rescan that published its event without replacing the cache
     /// would leave every caller on the contract the plugin just abandoned.
@@ -1225,7 +1712,14 @@ mod tests {
         let (engine_plugins, runtime) = rescan_fixture(vec![fixture_parameter(3)], true);
         let sink = RecordingEventSink::default();
 
-        assert!(rescan_parameters(&runtime, "inst-1", &engine_plugins, &sink).is_ok());
+        assert!(rescan_parameters(
+            &runtime,
+            "inst-1",
+            &engine_plugins,
+            &sink,
+            &CountingUiThread::default()
+        )
+        .is_ok());
 
         assert_eq!(cached_ids(&engine_plugins, "inst-1"), vec![3]);
         assert_eq!(
@@ -1237,6 +1731,356 @@ mod tests {
         );
     }
 
+    /// The cached list is what the frontend re-reads after the rescan event, and
+    /// an enumeration never carries text, so the rescan has to ask the plugin
+    /// for it before caching.
+    #[test]
+    fn a_rescan_caches_the_contract_with_the_plugins_text() {
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture(vec![shaped], true);
+        let sink = RecordingEventSink::default();
+
+        assert!(rescan_parameters(
+            &runtime,
+            "inst-1",
+            &engine_plugins,
+            &sink,
+            &CountingUiThread::default()
+        )
+        .is_ok());
+
+        let cached_text: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(cached_text, vec![Some("2.50 kHz".to_string())]);
+    }
+
+    /// The rescan's text pass blocks inside its first text read, a parameter
+    /// write lands in the cache, and the pass is released. The write is newer
+    /// than the contract the pass was reading, and its text is not the new
+    /// value's.
+    #[test]
+    fn a_rescan_keeps_a_parameter_write_that_lands_during_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(
+                &runtime,
+                "inst-1",
+                &engine_plugins,
+                sink.as_ref(),
+                &CountingUiThread::default(),
+            )
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            go.send(()).expect("the text read awaits its release");
+            let instance = guard.get_mut("inst-1").expect("the instance is in the map");
+            instance.parameters[0].value = 0.9;
+            instance.parameters[0].display_text = None;
+        }
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        let cached: Vec<(f64, Option<String>)> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| (parameter.value, parameter.display_text.clone()))
+            .collect();
+        assert_eq!(
+            cached,
+            vec![(0.9, None)],
+            "a write during the text pass keeps its value and takes no text read for the old one"
+        );
+    }
+
+    /// The frontend re-reads the list when the rescan event arrives, so the
+    /// event must not go out while the text pass is still reading: that first
+    /// re-read would find no text. The pass is parked at its first text read,
+    /// no event may have been emitted, and releasing it emits exactly one.
+    #[test]
+    fn a_rescan_emits_its_event_only_after_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(
+                &runtime,
+                "inst-1",
+                &engine_plugins,
+                sink.as_ref(),
+                &CountingUiThread::default(),
+            )
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let events_during_the_pass = sink.events();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            events_during_the_pass,
+            Vec::new(),
+            "no event goes out while the text pass is still reading"
+        );
+        assert_eq!(sink.events().len(), 1, "the event follows the text pass");
+    }
+
+    /// The rescan's text pass blocks inside its first text read. A rescan means
+    /// the plugin may have renamed or rescaled its controls, so the text cached
+    /// for an entry whose value is unchanged is suspect and is not carried
+    /// into the cache while the pass runs.
+    #[test]
+    fn a_rescan_does_not_carry_the_cached_text_of_an_unchanged_value_during_its_text_pass() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            let instance = guard.get_mut("inst-1").expect("the instance is in the map");
+            let mut seeded = fixture_parameter(3);
+            seeded.display_text = Some("old text".to_string());
+            instance.parameters = vec![seeded];
+        }
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(
+                &runtime,
+                "inst-1",
+                &engine_plugins,
+                sink.as_ref(),
+                &CountingUiThread::default(),
+            )
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let during_the_pass: Vec<Option<String>> = engine_plugins
+            .lock()
+            .expect("engine_plugins lock")
+            .get("inst-1")
+            .expect("the instance is in the map")
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        go.send(()).expect("the text read awaits its release");
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        assert_eq!(
+            during_the_pass,
+            vec![None],
+            "a rescanned contract is cached without the text of the one it replaced"
+        );
+    }
+
+    /// The rescan's text pass blocks inside its first text read, the instance
+    /// is unloaded and reloaded under the same id, and the pass is released.
+    /// The new record holds a different runtime, so text read from the old one
+    /// must not land on it even though the parameter id and value match.
+    #[test]
+    fn a_rescan_text_pass_does_not_text_a_record_reloaded_under_the_same_id() {
+        let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let counting = Arc::clone(&calls);
+        let (started, text_read_started) = std::sync::mpsc::channel::<()>();
+        let (go, text_read_may_finish) = std::sync::mpsc::channel::<()>();
+        let started = Mutex::new(started);
+        let text_read_may_finish = Mutex::new(text_read_may_finish);
+        let mut shaped = fixture_parameter(3);
+        shaped.display_text = Some("2.50 kHz".to_string());
+        let (engine_plugins, runtime) = rescan_fixture_observing(
+            vec![shaped],
+            true,
+            Some(Box::new(move || {
+                // Call 0 is the enumeration, 1 the first text read.
+                if counting.fetch_add(1, std::sync::atomic::Ordering::SeqCst) != 1 {
+                    return;
+                }
+                started
+                    .lock()
+                    .expect("the started channel is free")
+                    .send(())
+                    .expect("the test thread awaits the text read");
+                text_read_may_finish
+                    .lock()
+                    .expect("the go channel is free")
+                    .recv()
+                    .expect("the test thread releases the text read");
+            })),
+        );
+        let sink = Arc::new(RecordingEventSink::default());
+
+        let rescanning = (
+            Arc::clone(&runtime),
+            Arc::clone(&engine_plugins),
+            Arc::clone(&sink),
+        );
+        let rescan = std::thread::spawn(move || {
+            let (runtime, engine_plugins, sink) = rescanning;
+            rescan_parameters(
+                &runtime,
+                "inst-1",
+                &engine_plugins,
+                sink.as_ref(),
+                &CountingUiThread::default(),
+            )
+        });
+        text_read_started
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the rescan reaches its text pass");
+        let mut reloaded_wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("Reloaded Fixture", vec![], false);
+        reloaded_wrapper.set_engine_owned_command_fixture_parameters(vec![fixture_parameter(3)]);
+        let reloaded_parameters = reloaded_wrapper.get_parameters();
+        let reloaded_runtime = Arc::new(SharedHostedPlugin::new(reloaded_wrapper.into()));
+        {
+            let mut guard = engine_plugins.lock().expect("engine_plugins lock");
+            go.send(()).expect("the text read awaits its release");
+            guard.remove("inst-1");
+            guard.insert(
+                "inst-1".to_string(),
+                EnginePluginInstanceData {
+                    engine_plugin_id: 12,
+                    runtime: Arc::clone(&reloaded_runtime),
+                    name: "Reloaded Fixture".to_string(),
+                    parameters: reloaded_parameters,
+                    has_gui: false,
+                    chain_kind: DeviceKind::Effect,
+                    parameter_events: None,
+                    load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+                },
+            );
+        }
+        assert!(rescan.join().expect("the rescan must not panic").is_ok());
+
+        let guard = engine_plugins.lock().expect("engine_plugins lock");
+        let record = guard.get("inst-1").expect("the instance is in the map");
+        assert!(Arc::ptr_eq(&record.runtime, &reloaded_runtime));
+        let cached_text: Vec<Option<String>> = record
+            .parameters
+            .iter()
+            .map(|parameter| parameter.display_text.clone())
+            .collect();
+        assert_eq!(
+            cached_text,
+            vec![None],
+            "text read from the unloaded runtime must not land on the reloaded record"
+        );
+    }
+
     /// A wake whose flag another visit already consumed must leave both alone: a
     /// re-read nobody asked for would replace the cache on every duplicate wake
     /// and have the frontend re-fetch for no change.
@@ -1245,7 +2089,14 @@ mod tests {
         let (engine_plugins, runtime) = rescan_fixture(vec![fixture_parameter(3)], false);
         let sink = RecordingEventSink::default();
 
-        assert!(rescan_parameters(&runtime, "inst-1", &engine_plugins, &sink).is_ok());
+        assert!(rescan_parameters(
+            &runtime,
+            "inst-1",
+            &engine_plugins,
+            &sink,
+            &CountingUiThread::default()
+        )
+        .is_ok());
 
         assert_eq!(cached_ids(&engine_plugins, "inst-1"), vec![1]);
         assert_eq!(sink.events(), Vec::new());

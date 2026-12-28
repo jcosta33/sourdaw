@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 
 import { controlRoomStore } from '#/modules/ControlRoom/stores';
 import { getControlRoomHandlers, syncControlRoomMonitoring } from '#/modules/ControlRoom/useCases';
+import { isFaustModule as matchesFaustModule } from '#/modules/PluginHost/useCases';
 import { dbToGain } from '#/utils/audioLevelLaw';
 
 import { composeWebAudioEngine } from '../createWebAudioEngine';
@@ -281,7 +282,7 @@ function createDrivenEngine(): DrivenEngine {
     const context = new ListeningFixtureContext();
     // The fixture is structurally the BaseAudioContext the engine asks for;
     // this is the same boundary cast every audio fixture here makes.
-    const engine = composeWebAudioEngine(context as unknown as AudioContext).engine;
+    const engine = composeWebAudioEngine(matchesFaustModule, context as unknown as AudioContext).engine;
     // Unity fader so observed amplitudes are exact ratios of the programme.
     (engine.masterGainNode as unknown as FixtureGainNode).gain.value = 1;
     // The real ControlRoom sync, named onto this fixture engine — the app

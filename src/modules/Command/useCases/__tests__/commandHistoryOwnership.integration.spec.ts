@@ -1,6 +1,8 @@
+import { applyChanges, clone, decodeChange, getChanges, getHistory } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+    captureAutomergeStorageTransactionScope,
     configureAutomergeStoragePort,
     createAutomergeStorage,
     flushAutomergeStorageWrites,
@@ -22,8 +24,10 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
+import { AppActionCommittedError } from '../../errors/AppActionExecutionError';
 import { hasActionReplayCapability, registerActionReplayCapability } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { macroStore } from '../../stores/macroStore';
 import { undoStore } from '../../stores/undoStore';
 import { setActionHistoryMetadataPort } from '../actionHistoryMetadataPort';
 import { commandBatchPreflightPort } from '../commandBatchPreflightPort';
@@ -36,9 +40,11 @@ import { executeAppActionBatch } from '../executeAppActionBatch';
 import { executeVersionedCommandBatchEnvelope } from '../executeVersionedCommandBatchEnvelope';
 import { getActionReplayStatus } from '../getActionReplayStatus';
 import { issueCommandApprovalBinding } from '../issueCommandApprovalBinding';
+import { redo } from '../redo';
 import { resetActionReplayAuthority } from '../resetActionReplayAuthority';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 import { syncActionReplayMetadata } from '../syncActionReplayMetadata';
+import { undo } from '../undo';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -189,6 +195,80 @@ describe('command-owned durable history publication', () => {
         });
         return { result, finalized, unavailable };
     }
+
+    it('keeps the outer change label after an overlapping rejection without labeling an unscoped write', async () => {
+        const beforeRejection = createAutomergeStorage<{ value: number }>('root', 'beforeRejection');
+        const unrelated = createAutomergeStorage<{ value: number }>('root', 'unrelatedMetadataTest');
+        const release = Promise.withResolvers<void>();
+        const started = Promise.withResolvers<void>();
+        clearHandlerRegistry();
+        registerHandlerMap({
+            setTempo: {
+                undoable: true,
+                describe: () => ({ label: 'Outer tempo', inverseAction: { type: 'setTempo', payload: { bpm: 120 } } }),
+                execute: async (action) => {
+                    const scope = captureAutomergeStorageTransactionScope();
+                    started.resolve();
+                    await release.promise;
+                    scope(() => tempo.set({ bpm: action.payload.bpm }));
+                },
+            },
+            togglePlayback: {
+                undoable: true,
+                describe: () => ({ label: 'Rejected inner' }),
+                execute: () => {
+                    throw new Error('inner rejected');
+                },
+            },
+        });
+        const before = getHistory(getCrdtDoc('root')!).length;
+        const outer = executeAppAction({ type: 'setTempo', payload: { bpm: 128 } });
+        try {
+            await started.promise;
+            beforeRejection.set({ value: 1 });
+            flushAutomergeStorageWrites();
+            await expect(executeAppAction({ type: 'togglePlayback' })).rejects.toThrow('inner rejected');
+            unrelated.set({ value: 1 });
+            flushAutomergeStorageWrites();
+        } finally {
+            release.resolve();
+            await outer;
+        }
+        const changes = getHistory(getCrdtDoc('root')!)
+            .slice(before)
+            .map(({ change }) => change.message);
+        expect(changes).toEqual([null, null, 'Outer tempo']);
+        expect(actionHistoryStore.value?.entries.map(({ label }) => label)).toEqual(['Outer tempo']);
+        expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('publishes a grouped label once while preserving member history, undo, and remote replay', async () => {
+        const before = clone(getCrdtDoc('root')!);
+        await expect(
+            executeAppActionBatch(
+                [
+                    { type: 'setTempo', payload: { bpm: 128 } },
+                    { type: 'setTempo', payload: { bpm: 132 } },
+                ],
+                { groupId: 'tempo-group', groupLabel: 'Tempo group' }
+            )
+        ).resolves.toMatchObject({ status: 'committed' });
+        const after = getCrdtDoc('root')!;
+        const changes = getChanges(before, after);
+        expect(changes).toHaveLength(1);
+        expect(decodeChange(changes[0]!).message).toBe('Tempo group');
+        const [remote] = applyChanges(clone(before), changes);
+        expect(remote.historyTempo).toEqual({ bpm: 132 });
+        expect(remote.actionHistory).toEqual(after.actionHistory);
+        expect(actionHistoryStore.value?.entries).toMatchObject([
+            { label: 'Set tempo', actionKind: 'setTempo', groupId: 'tempo-group', groupLabel: 'Tempo group' },
+            { label: 'Set tempo', actionKind: 'setTempo', groupId: 'tempo-group', groupLabel: 'Tempo group' },
+        ]);
+        await undo();
+        expect(tempo.get()).toEqual({ bpm: 120 });
+        await redo();
+        expect(tempo.get()).toEqual({ bpm: 132 });
+    });
 
     it('keeps single-command history within the handler publication owner', async () => {
         let ownsCommand: (() => boolean) | undefined;
@@ -441,6 +521,135 @@ describe('command-owned durable history publication', () => {
             for (const id of entryIds) {
                 expect(getActionReplayStatus(id)).toEqual({ status: 'unavailable' });
             }
+        }
+    );
+
+    async function runSingleCommitExpectingCommittedError(onCommitted?: () => void): Promise<void> {
+        await expect(
+            executeAppAction({ type: 'setTempo', payload: { bpm: 128 } }, { onCommitted })
+        ).rejects.toBeInstanceOf(AppActionCommittedError);
+        expect(tempo.get()).toEqual({ bpm: 128 });
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(actionHistoryStore.value?.entries).toHaveLength(1);
+    }
+
+    async function runAtomicCommitExpectingObserverWarning(onCommitted?: () => void): Promise<void> {
+        const result = await executeAppActionBatch(
+            [
+                { type: 'setTempo', payload: { bpm: 128 } },
+                { type: 'setTempo', payload: { bpm: 132 } },
+            ],
+            { groupId: 'tempo-group', groupLabel: 'Tempo group', onCommitted }
+        );
+        expect(result).toMatchObject({
+            status: 'committed-with-warning',
+            warningDetails: [expect.objectContaining({ kind: 'observer' })],
+        });
+        expect(tempo.get()).toEqual({ bpm: 132 });
+        expect(undoStore.value?.past).toHaveLength(2);
+        expect(actionHistoryStore.value?.entries).toHaveLength(2);
+    }
+
+    const committedFailureRunners = {
+        single: runSingleCommitExpectingCommittedError,
+        atomic: runAtomicCommitExpectingObserverWarning,
+    } as const;
+
+    async function assertCommittedWithUndoAndReplay(
+        kind: 'single' | 'atomic',
+        onCommitted?: () => void
+    ): Promise<void> {
+        await committedFailureRunners[kind](onCommitted);
+
+        const entries = actionHistoryStore.value?.entries ?? [];
+        expect(entries.length).toBeGreaterThan(0);
+        for (const entry of entries) {
+            expect(getActionReplayStatus(entry.id)).toEqual({ status: 'ready' });
+        }
+
+        await undo();
+        expect(tempo.get()).toEqual({ bpm: 120 });
+    }
+
+    type IntegrationObserverSnapshot = {
+        readonly undoPastLength: number | undefined;
+        readonly historyEntryIds: readonly string[];
+        readonly replayStatuses: ReadonlyArray<ReturnType<typeof getActionReplayStatus>>;
+    };
+
+    function capturePublishedHistorySnapshot(): IntegrationObserverSnapshot {
+        const historyEntries = actionHistoryStore.value?.entries ?? [];
+        return {
+            undoPastLength: undoStore.value?.past.length,
+            historyEntryIds: historyEntries.map((entry) => entry.id),
+            replayStatuses: historyEntries.map((entry) => getActionReplayStatus(entry.id)),
+        };
+    }
+
+    function expectPublishedHistorySnapshot(
+        snapshot: IntegrationObserverSnapshot | undefined,
+        expectedCount: number
+    ): void {
+        expect(snapshot).toEqual({
+            undoPastLength: expectedCount,
+            historyEntryIds: Array.from({ length: expectedCount }, () => expect.any(String)),
+            replayStatuses: Array.from({ length: expectedCount }, () => ({ status: 'ready' })),
+        });
+    }
+
+    it.each(['single', 'atomic'] as const)(
+        'publishes durable mutation, undo entry, replay capability, and real undo when onCommitted throws on %s commit',
+        async (kind) => {
+            const expectedCount = kind === 'single' ? 1 : 2;
+            let onCommittedSnapshot: IntegrationObserverSnapshot | undefined;
+            const macroSnapshots: IntegrationObserverSnapshot[] = [];
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            const setMacroSpy = vi.spyOn(macroStore, 'set').mockImplementation(() => {
+                macroSnapshots.push(capturePublishedHistorySnapshot());
+            });
+
+            try {
+                await assertCommittedWithUndoAndReplay(kind, () => {
+                    onCommittedSnapshot = capturePublishedHistorySnapshot();
+                    throw new Error('committed observer failed');
+                });
+            } finally {
+                setMacroSpy.mockRestore();
+                macroStore.set({ macros: [], recording: false, currentRecording: [] });
+            }
+
+            expectPublishedHistorySnapshot(onCommittedSnapshot, expectedCount);
+            expect(macroSnapshots).toHaveLength(expectedCount);
+            for (const macroSnapshot of macroSnapshots) {
+                expectPublishedHistorySnapshot(macroSnapshot, expectedCount);
+            }
+        }
+    );
+
+    it.each(['single', 'atomic'] as const)(
+        'publishes durable mutation, undo entry, replay capability, and real undo when macro recording throws on %s commit',
+        async (kind) => {
+            const expectedCount = kind === 'single' ? 1 : 2;
+            let onCommittedSnapshot: IntegrationObserverSnapshot | undefined;
+            const macroSnapshots: IntegrationObserverSnapshot[] = [];
+            macroStore.set({ macros: [], recording: true, currentRecording: [] });
+            const setMacroSpy = vi.spyOn(macroStore, 'set').mockImplementation(() => {
+                macroSnapshots.push(capturePublishedHistorySnapshot());
+                throw new Error('macro recording failed');
+            });
+
+            try {
+                await assertCommittedWithUndoAndReplay(kind, () => {
+                    onCommittedSnapshot = capturePublishedHistorySnapshot();
+                });
+            } finally {
+                setMacroSpy.mockRestore();
+                macroStore.set({ macros: [], recording: false, currentRecording: [] });
+            }
+
+            expectPublishedHistorySnapshot(onCommittedSnapshot, expectedCount);
+            expect(macroSnapshots).toHaveLength(1);
+            expectPublishedHistorySnapshot(macroSnapshots[0], expectedCount);
         }
     );
 });

@@ -1,4 +1,5 @@
 import { isDeviceReleaseAdmitted } from '#/infra/release/deviceReleaseAdmission';
+import { isFaustModule } from '#/modules/PluginHost/useCases';
 
 import { findReleasedWasmDescriptor } from '../engine/wasmDeviceRegistry';
 import {
@@ -19,7 +20,7 @@ function runtimeComponent(deviceType: string): AgentBuiltinDeviceRuntime | null 
     }
 
     const webAudioFactory = BUILTIN_DEVICE_NODE_FACTORIES.find((factory) => factory.type === deviceType);
-    const wasmDescriptor = webAudioFactory ? undefined : findReleasedWasmDescriptor(deviceType);
+    const wasmDescriptor = webAudioFactory ? undefined : findReleasedWasmDescriptor(deviceType, isFaustModule);
     const nativeDspFactory = webAudioFactory ? undefined : findReleasedNativeDspDeviceFactory(deviceType);
     const live: DeviceRuntimeLiveFacts | undefined = webAudioFactory?.runtime.live ?? wasmDescriptor?.runtime;
     const offline: DeviceRuntimeOfflineFacts | undefined =

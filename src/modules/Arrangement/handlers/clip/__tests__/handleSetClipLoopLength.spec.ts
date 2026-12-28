@@ -1,18 +1,24 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore } from '#/modules/Arrangement/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { trackStore } from '../../../stores/trackStore';
+import { handleRestoreClipLoopLength } from '../handleRestoreClipLoopLength';
 import { handleSetClipLoopLength } from '../handleSetClipLoopLength';
 
 const mocks = vi.hoisted(() => ({
     setClipLoopLength: vi.fn(),
+    restoreClipLoopLength: vi.fn(),
 }));
 
 vi.mock('../../../useCases/clipLoop/setClipLoopLength', () => ({
     setClipLoopLength: mocks.setClipLoopLength,
+}));
+
+vi.mock('../../../useCases/clipLoop/restoreClipLoopLength', () => ({
+    restoreClipLoopLength: mocks.restoreClipLoopLength,
 }));
 
 describe('handleSetClipLoopLength', () => {
@@ -58,5 +64,20 @@ describe('handleSetClipLoopLength', () => {
 
     it('is undoable', () => {
         expect(handleSetClipLoopLength.undoable).toBe(true);
+    });
+
+    it('returns conflict from handleRestoreClipLoopLength when guarded writer returns false', () => {
+        mocks.restoreClipLoopLength.mockReturnValue(false);
+
+        const result = handleRestoreClipLoopLength.execute({
+            type: 'restoreClipLoopLength',
+            payload: {
+                clipId: 'c1',
+                expected: { present: true, value: 2 },
+                replacement: { present: true, value: 4 },
+            },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
     });
 });

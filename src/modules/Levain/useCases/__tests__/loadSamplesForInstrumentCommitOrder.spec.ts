@@ -19,10 +19,10 @@ vi.mock('../../repositories/sampleLoader/fetchAndDecode', () => {
 });
 
 import { createDefaultPatch, type MicPositionType } from '../../models/LevainPatch';
+import { configureLevainZoneTableBuilder } from '../../ports/configureLevainZoneTableBuilder';
 import { decodedBankResource } from '../../repositories/sampleLoader/decodedBankResource';
 import { defaultLevainState, levainStore } from '../../stores/levainStore';
 import { autoLoadLevainSamples } from '../autoLoadSamples';
-import { configureLevainZoneTableBuilder } from '../configureLevainZoneTableBuilder';
 import { createLevainBridge } from '../levainParamBridge/helpers';
 
 // ---------------------------------------------------------------------------
@@ -138,15 +138,31 @@ function makeSequencedPort(replies: ReplyMode[]): {
         if (!isRecord(message) || typeof message.loadToken !== 'number') {
             return;
         }
+        if (message.type === 'zoneDescriptorChunk') {
+            queueMicrotask(() =>
+                emit({ type: 'zoneDescriptorChunkWritten', loadToken: message.loadToken, start: message.start })
+            );
+            return;
+        }
         if (message.type === 'sampleChunk' || message.type === 'zoneTableChunk') {
             // The real processor answers each chunk it writes; the loader's
             // realm-wide chunk budget waits for these.
             queueMicrotask(() => {
-                emit({
-                    type: message.type === 'sampleChunk' ? 'sampleChunkWritten' : 'zoneTableChunkWritten',
-                    loadToken: message.loadToken,
-                    sampleId: message.sampleId,
-                });
+                if (message.type === 'sampleChunk') {
+                    emit({
+                        type: 'sampleChunkWritten',
+                        loadToken: message.loadToken,
+                        sampleId: message.sampleId,
+                        floatOffset: message.floatOffset,
+                    });
+                } else {
+                    emit({
+                        type: 'zoneTableChunkWritten',
+                        loadToken: message.loadToken,
+                        table: message.table,
+                        start: message.start,
+                    });
+                }
             });
             return;
         }
@@ -301,7 +317,12 @@ describe('loadSamplesForInstrument — real autoLoadLevainSamples + real loader,
 
         await expect(bridge.loadSamplesForInstrument(deviceId, 'trumpet')).resolves.toBe('ready');
         expect(levainStore.value?.[deviceId]?.loadedMicPositions).toEqual([null, 'room']);
-        expect(port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'addZone', micId: 1 }));
+        expect(port.postMessage).toHaveBeenCalledWith(
+            expect.objectContaining({
+                type: 'zoneDescriptorChunk',
+                descriptors: expect.arrayContaining([expect.objectContaining({ micId: 1 })]),
+            })
+        );
         expect(port.postMessage).toHaveBeenCalledWith(
             expect.objectContaining({ type: 'reserveZoneTables', numMics: 2 })
         );

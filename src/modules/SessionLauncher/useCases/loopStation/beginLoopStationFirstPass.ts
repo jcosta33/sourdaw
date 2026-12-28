@@ -9,8 +9,12 @@ import {
     startLoopStationCapture,
 } from '#/modules/AudioEngine/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
-import { DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
-import { beatAtSecondsFromAnchor } from '#/modules/Transport/useCases';
+import { captureGestureClock, DEFAULT_TEMPO_BPM, tempoMapStore, transportStore } from '#/modules/Transport/stores';
+import {
+    beatAtSecondsFromAnchor,
+    createMusicalPositionProjector,
+    secondsBetweenBeats,
+} from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getNextLayerId } from '../../repositories/loopStationIdCounter/getNextLayerId';
@@ -34,14 +38,16 @@ type CompletedCapture = Extract<CaptureTerminal, { kind: 'completed' }>;
 type RecordClock = ReturnType<typeof createLoopRecordClock>;
 type Boundary = ReturnType<RecordClock['nextBoundary']>;
 type QuantizedPass = { clock: RecordClock; start: Boundary };
+type CaptureEnd = { frame: number; lengthBeats: number };
+type FixedEnd = { kind: 'absolute'; end: CaptureEnd } | { kind: 'relative'; frames: number; lengthBeats: number };
+type RecordPlan = { quantized: QuantizedPass | null; fixed: FixedEnd | null };
 type FirstPassTiming = {
     context: AudioContext;
     playbackDelay: number;
     anchorBeat: number;
     tempo: number;
     tempoChanges: Parameters<typeof beatAtSecondsFromAnchor>[0];
-    quantized: QuantizedPass | null;
-};
+} & RecordPlan;
 
 export const beginLoopStationFirstPass = inject({ startCapture: startLoopStationCapture })(
     ({ startCapture }) =>
@@ -82,21 +88,49 @@ function readFirstPassTiming(slot: LoopSlot, root: ReturnType<typeof captureProj
     const context = getAudioContext();
     const playbackDelay =
         (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(slot.trackId);
-    const quantized = transport?.isPlaying ? planQuantizedPass(slot, context, root) : null;
-    return { context, playbackDelay, anchorBeat, tempo, tempoChanges, quantized };
+    const plan = readRecordPlan(slot, context, root);
+    return { context, playbackDelay, anchorBeat, tempo, tempoChanges, ...plan };
 }
 
-function planQuantizedPass(
+function readRecordPlan(
     slot: LoopSlot,
     context: AudioContext,
     root: ReturnType<typeof captureProjectRootIdentity>
-): QuantizedPass | null {
+): RecordPlan {
     const station = loopStationStore.value;
-    if (!station?.syncToTransport || station.recordQuantization === 'off' || !slot.quantize) {
-        return null;
+    const bars = station?.fixedLoopLengthBars ?? 0;
+    if (
+        transportStore.value?.isPlaying &&
+        station?.syncToTransport &&
+        station.recordQuantization !== 'off' &&
+        slot.quantize
+    ) {
+        return planQuantizedPass(createLoopRecordClock(context, root), bars);
     }
-    const clock = createLoopRecordClock(context, root);
-    return { clock, start: clock.nextBoundary() };
+    return { quantized: null, fixed: bars > 0 ? planImmediateFixedPass(context.sampleRate, bars) : null };
+}
+
+function planQuantizedPass(clock: RecordClock, bars: number): RecordPlan {
+    if (bars === 0) {
+        return { quantized: { clock, start: clock.nextBoundary() }, fixed: null };
+    }
+    const { start, end } = clock.fixedBoundaries(bars);
+    return {
+        quantized: { clock, start },
+        fixed: { kind: 'absolute', end: { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) } },
+    };
+}
+
+function planImmediateFixedPass(sampleRate: number, bars: number): FixedEnd {
+    const { beat } = captureGestureClock();
+    const { bpm, timeSigNum, timeSigDen } = createMusicalPositionProjector()(beat);
+    // A free pass measures full bars in the tempo and meter in force at Record.
+    const lengthBeats = bars * timeSigNum * (4 / timeSigDen);
+    const frames = Math.round(secondsBetweenBeats([], 0, lengthBeats, bpm) * sampleRate);
+    if (!Number.isSafeInteger(frames) || frames <= 0) {
+        throw new Error('The selected loop length is outside the capture clock.');
+    }
+    return { kind: 'relative', frames, lengthBeats };
 }
 
 function findArmedAudioTrack(trackId: string) {
@@ -113,7 +147,7 @@ type FirstPass = {
     owner: LoopSlotCapture;
     timing: FirstPassTiming;
     firstFrame: FirstFrame | null;
-    end: Boundary | undefined;
+    end: CaptureEnd | undefined;
     finishing: boolean;
     unsubscribeClock: (() => void) | undefined;
 };
@@ -173,34 +207,60 @@ function failCapture(pass: FirstPass, error: unknown): void {
 }
 
 function finishFirstPass(pass: FirstPass): void {
-    const {
-        slotId,
-        capture,
-        timing: { quantized },
-    } = pass;
-    if (!ownsCurrentPass(pass) || pass.finishing || (quantized && pass.firstFrame === null)) {
+    const { fixed, quantized } = pass.timing;
+    if (fixed || !ownsCurrentPass(pass) || pass.finishing || (quantized && pass.firstFrame === null)) {
         return;
     }
     try {
-        const end = quantized?.clock.nextBoundary(quantized.start);
-        pass.end = end;
-        pass.finishing = true;
-        updateLoopSlot(slotId, (current) => ({ ...current, state: end ? 'queuedFinish' : 'finishing' }));
-        if (end) {
-            capture.stop(end.frame);
-        } else {
-            capture.stop();
-        }
+        requestFinish(pass, quantized ? nextManualEnd(quantized) : undefined);
     } catch (error) {
         failCapture(pass, error);
     }
+}
+
+function nextManualEnd({ clock, start }: QuantizedPass): CaptureEnd {
+    const end = clock.nextBoundary(start);
+    return { frame: end.frame, lengthBeats: clock.lengthBeats(start, end) };
+}
+
+function requestFinish(pass: FirstPass, end: CaptureEnd | undefined): void {
+    pass.end = end;
+    pass.finishing = true;
+    updateLoopSlot(pass.slotId, (current) => ({ ...current, state: end ? 'queuedFinish' : 'finishing' }));
+    if (end) {
+        pass.capture.stop(end.frame);
+        return;
+    }
+    pass.capture.stop();
+}
+
+function resolveFixedEnd(fixed: FixedEnd, sampleZeroContextFrame: number): CaptureEnd {
+    if (fixed.kind === 'absolute') {
+        return fixed.end;
+    }
+    return { frame: sampleZeroContextFrame + fixed.frames, lengthBeats: fixed.lengthBeats };
+}
+
+function finishAtFixedEnd(pass: FirstPass, fixed: FixedEnd, firstFrame: FirstFrame): void {
+    const { sampleRate, sampleZeroContextFrame } = firstFrame;
+    const end = resolveFixedEnd(fixed, sampleZeroContextFrame);
+    if (
+        sampleRate !== pass.timing.context.sampleRate ||
+        !Number.isSafeInteger(sampleZeroContextFrame) ||
+        sampleZeroContextFrame < 0 ||
+        !Number.isSafeInteger(end.frame) ||
+        end.frame <= sampleZeroContextFrame
+    ) {
+        throw new Error('The fixed Finish does not follow the admitted first PCM frame.');
+    }
+    requestFinish(pass, end);
 }
 
 async function publishFirstFrame(pass: FirstPass): Promise<void> {
     const {
         capture,
         slotId,
-        timing: { quantized },
+        timing: { fixed, quantized },
     } = pass;
     let frame: FirstFrame;
     try {
@@ -216,6 +276,10 @@ async function publishFirstFrame(pass: FirstPass): Promise<void> {
         throw new Error('The first PCM frame missed the selected Record boundary.');
     }
     pass.firstFrame = frame;
+    if (fixed) {
+        finishAtFixedEnd(pass, fixed, frame);
+        return;
+    }
     if (!pass.finishing) {
         updateLoopSlot(slotId, (current) => ({ ...current, state: 'recording' }));
     }
@@ -229,7 +293,6 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
     }
     const result = validateTerminalCapture(pass, terminal);
     const { end } = pass;
-    const { quantized } = timing;
     const buffer = prepareCapturedLoop({
         buffer: result.buffer,
         compensationSeconds: timing.playbackDelay + (result.inputLatencySeconds ?? 0),
@@ -238,9 +301,8 @@ async function publishTerminal(pass: FirstPass): Promise<void> {
     if (!buffer) {
         throw new Error('Loop Station captured no audio after latency compensation.');
     }
-    const selectedBeats = quantized && end ? quantized.clock.lengthBeats(quantized.start, end) : null;
     pass.unsubscribeClock?.();
-    await installCapturedLoop(pass, buffer, selectedBeats);
+    await installCapturedLoop(pass, buffer, end?.lengthBeats ?? null);
 }
 
 function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): CompletedCapture {
@@ -253,8 +315,7 @@ function validateTerminalCapture(pass: FirstPass, result: CaptureTerminal): Comp
     if (!matchesAdmittedCapture(result, firstFrame, timing.context, trackId)) {
         throw new Error('Loop Station did not receive PCM from its admitted track and clock.');
     }
-    const { quantized } = timing;
-    if (quantized && (end === undefined || result.buffer.length !== end.frame - quantized.start.frame)) {
+    if (end && result.buffer.length !== end.frame - result.sampleZeroContextFrame) {
         throw new Error('The captured PCM did not cover the selected bars.');
     }
     return result;
@@ -282,7 +343,7 @@ function matchesAdmittedCapture(
 async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selectedBeats: number | null): Promise<void> {
     const {
         slotId,
-        timing: { tempoChanges, anchorBeat, tempo, quantized },
+        timing: { tempoChanges, anchorBeat, tempo, quantized, fixed },
     } = pass;
     const slot = loopStationStore.value?.slots.find((candidate) => candidate.id === slotId);
     if (!slot) {
@@ -318,7 +379,7 @@ async function installCapturedLoop(pass: FirstPass, buffer: AudioBuffer, selecte
                     ...committed,
                     state: selectedBeats === null ? 'stopped' : 'ready',
                 }));
-                if (!quantized) {
+                if (!quantized || fixed) {
                     triggerSlot(slotId);
                 }
             },

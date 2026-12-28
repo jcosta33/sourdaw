@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { handleMoveClips } from '../handleMoveClips';
+import { handleRestoreClipMoves } from '../handleRestoreClipMoves';
 
 const mocks = vi.hoisted(() => ({
     getTrackStoreState: vi.fn(),
@@ -97,6 +98,7 @@ describe('handleMoveClips', () => {
 
         expect(handleMoveClips.execute(action)).toEqual({ status: 'no-write' });
         expect(desc.inverseAction).toBeNull();
+        expect(desc.redoAction).toBeUndefined();
         expect(mocks.rippleMoveClip).toHaveBeenCalledTimes(1);
         expect(mocks.moveClip).not.toHaveBeenCalled();
     });
@@ -134,14 +136,30 @@ describe('handleMoveClips', () => {
         expect(mocks.rippleMoveClip).not.toHaveBeenCalled();
     });
 
-    it('finalizes the inverse to the exact pre-gesture placements and first-wins neighbor shifts', () => {
+    it('finalizes the inverse to the exact pre-gesture placements and first-wins neighbor shifts while excluding moved clips', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                        { id: 'c3', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+                { id: 't2', clips: [] },
+            ],
+        });
         const firstPlan = {
-            gapClosedClips: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            gapClosedClips: [
+                { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
+                { clipId: 'c3', origStartBeat: 8, origEndBeat: 12 },
+            ],
             destinationOpenedClips: [],
         };
         const secondPlan = {
             gapClosedClips: [],
-            destinationOpenedClips: [{ clipId: 'c2', origStartBeat: 7, origEndBeat: 11 }],
+            destinationOpenedClips: [{ clipId: 'c3', origStartBeat: 10, origEndBeat: 14 }],
         };
         mocks.planRippleMove.mockReturnValueOnce(firstPlan).mockReturnValueOnce(secondPlan);
 
@@ -162,9 +180,269 @@ describe('handleMoveClips', () => {
                     { clipId: 'c1', trackId: 't1', startBeat: 0 },
                     { clipId: 'c2', trackId: 't1', startBeat: 4 },
                 ],
-                // The first plan's record of c2 wins: later plans see positions
-                // an earlier ripple move already shifted.
+                // Moved clips (c1, c2) are restored by movedClips and omitted from neighborShifts;
+                // unmoved neighbor c3 keeps its true pre-gesture origin rather than a shifted intermediate.
+                neighborShifts: [{ clipId: 'c3', origStartBeat: 8, origEndBeat: 12 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
+            },
+        });
+    });
+
+    it('records a guarded restoreClipMoves redo that expects the pre-gesture placement and targets the post-gesture one', () => {
+        type MovingClip = { id: string; startBeat: number; endBeat: number };
+        const liveState: { tracks: { id: string; clips: MovingClip[] }[] } = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+                { id: 't2', clips: [] },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.moveClip.mockImplementation((clipId: string, trackId: string, startBeat: number) => {
+            const source = liveState.tracks.find((track) => track.clips.some((clip) => clip.id === clipId));
+            const target = liveState.tracks.find((track) => track.id === trackId);
+            const clip = source?.clips.find((candidate) => candidate.id === clipId);
+            if (!source || !target || !clip) {
+                return false;
+            }
+            const duration = clip.endBeat - clip.startBeat;
+            source.clips = source.clips.filter((candidate) => candidate.id !== clipId);
+            target.clips.push({ id: clipId, startBeat, endBeat: startBeat + duration });
+            return true;
+        });
+
+        const action = moveAction([{ clipId: 'c1', trackId: 't2', startBeat: 6 }]);
+        const desc = handleMoveClips.describe(action);
+        expect(handleMoveClips.execute(action)).toEqual({ status: 'written' });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [],
+                expectedPlacements: [{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }],
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }],
+                neighborShifts: [],
+                expectedPlacements: [{ clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 }],
+            },
+        });
+    });
+
+    it('mirrors ripple neighbor shifts into the guarded redo', () => {
+        type MovingClip = { id: string; startBeat: number; endBeat: number };
+        const liveState: { tracks: { id: string; clips: MovingClip[] }[] } = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.planRippleMove.mockReturnValue({
+            gapClosedClips: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            destinationOpenedClips: [],
+        });
+        mocks.rippleMoveClip.mockImplementation(
+            ({ clipId, newStartBeat }: { clipId: string; newStartBeat: number }) => {
+                const clips = liveState.tracks[0]!.clips;
+                const moved = clips.find((clip) => clip.id === clipId)!;
+                const duration = moved.endBeat - moved.startBeat;
+                moved.startBeat = newStartBeat;
+                moved.endBeat = newStartBeat + duration;
+                const neighbor = clips.find((clip) => clip.id === 'c2')!;
+                neighbor.startBeat = 0;
+                neighbor.endBeat = 4;
+                return true;
+            }
+        );
+
+        const action = moveAction([{ clipId: 'c1', trackId: 't1', startBeat: 6 }], true);
+        const desc = handleMoveClips.describe(action);
+        expect(handleMoveClips.execute(action)).toEqual({ status: 'written' });
+
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
                 neighborShifts: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 6, endBeat: 10 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 0, endBeat: 4 },
+                ],
+            },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 6 }],
+                neighborShifts: [{ clipId: 'c2', origStartBeat: 0, origEndBeat: 4 }],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 },
+                ],
+            },
+        });
+    });
+
+    it('plans subsequent legs from live clip coordinates and skips planning on a no-op leg', () => {
+        const liveState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                        { id: 'c3', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.planRippleMove.mockReturnValueOnce({
+            gapClosedClips: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            destinationOpenedClips: [],
+        });
+        mocks.rippleMoveClip.mockImplementationOnce(() => {
+            // Simulate Leg 1 moving c1 -> [4, 8) and rippling c2 -> [0, 4).
+            liveState.tracks[0]!.clips[0] = { id: 'c1', startBeat: 4, endBeat: 8 };
+            liveState.tracks[0]!.clips[1] = { id: 'c2', startBeat: 0, endBeat: 4 };
+            return true;
+        });
+
+        const action = moveAction(
+            [
+                { clipId: 'c1', trackId: 't1', startBeat: 4 },
+                { clipId: 'c2', trackId: 't1', startBeat: 0 },
+            ],
+            true
+        );
+        const desc = handleMoveClips.describe(action);
+        void handleMoveClips.execute(action);
+
+        // Leg 2 sees c2 already at target 0: it records c2's origin without calling planRippleMove or rippleMoveClip.
+        expect(mocks.planRippleMove).toHaveBeenCalledTimes(1);
+        expect(mocks.rippleMoveClip).toHaveBeenCalledTimes(1);
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4 },
+                ],
+                neighborShifts: [],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 0, endBeat: 4 },
+                ],
+            },
+        });
+    });
+
+    it('anchors a subsequent cross-track move on the collateral-rippled beat while preserving pre-gesture anchors elsewhere', () => {
+        const liveState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                        { id: 'c3', startBeat: 8, endBeat: 12 },
+                    ],
+                },
+                { id: 't2', clips: [] },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.planRippleMove.mockReturnValueOnce({
+            gapClosedClips: [{ clipId: 'c2', origStartBeat: 4, origEndBeat: 8 }],
+            destinationOpenedClips: [],
+        });
+        mocks.rippleMoveClip.mockImplementationOnce(() => {
+            // Simulate Leg 1 moving c1 -> [4, 8) and rippling collateral c2 -> [0, 4)
+            // (which already shifted c2's clip-scoped automation by -4).
+            liveState.tracks[0]!.clips[0] = { id: 'c1', startBeat: 4, endBeat: 8 };
+            liveState.tracks[0]!.clips[1] = { id: 'c2', startBeat: 0, endBeat: 4 };
+            return true;
+        });
+
+        const action = moveAction(
+            [
+                { clipId: 'c1', trackId: 't1', startBeat: 4 },
+                { clipId: 'c2', trackId: 't2', startBeat: 10 },
+                { clipId: 'c3', trackId: 't2', startBeat: 14 },
+            ],
+            true
+        );
+        const desc = handleMoveClips.describe(action);
+        void handleMoveClips.execute(action);
+
+        // c2 was shifted -4 by Leg 1's ripple (anchor 4 + (-4) = 0); unrippled c3 keeps origin 8.
+        expect(mocks.moveClip).toHaveBeenCalledWith('c2', 't2', 10, 0);
+        expect(mocks.moveClip).toHaveBeenCalledWith('c3', 't2', 14, 8);
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8 },
+                ],
+                neighborShifts: [],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 4, endBeat: 8 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c3', trackId: 't1', startBeat: 8, endBeat: 12 },
+                ],
+            },
+        });
+    });
+
+    it('omits net-zero clips in both sets while retaining gap-close-only and destination-open-only shifts', () => {
+        const plan = {
+            gapClosedClips: [
+                { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
+                { clipId: 'c3', origStartBeat: 8, origEndBeat: 12 },
+            ],
+            destinationOpenedClips: [
+                { clipId: 'c3', origStartBeat: 8, origEndBeat: 12 },
+                { clipId: 'c4', origStartBeat: 12, origEndBeat: 16 },
+            ],
+        };
+        mocks.planRippleMove.mockReturnValue(plan);
+        const action = moveAction([{ clipId: 'c1', trackId: 't1', startBeat: 4 }], true);
+        const desc = handleMoveClips.describe(action);
+        void handleMoveClips.execute(action);
+
+        expect(desc.inverseAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'c1', trackId: 't1', startBeat: 0 }],
+                neighborShifts: [
+                    { clipId: 'c2', origStartBeat: 4, origEndBeat: 8 },
+                    { clipId: 'c4', origStartBeat: 12, origEndBeat: 16 },
+                ],
+                expectedPlacements: [
+                    { clipId: 'c1', trackId: 't1', startBeat: 0, endBeat: 4 },
+                    { clipId: 'c2', trackId: 't1', startBeat: 4, endBeat: 8 },
+                ],
             },
         });
     });
@@ -195,5 +473,52 @@ describe('handleMoveClips', () => {
 
     it('is undoable', () => {
         expect(handleMoveClips.undoable).toBe(true);
+    });
+
+    it('refuses undo of moveClips when a collaborator moved a moved clip or shifted neighbor before undo', () => {
+        const liveState = {
+            tracks: [
+                {
+                    id: 't1',
+                    clips: [
+                        { id: 'c1', startBeat: 0, endBeat: 4 },
+                        { id: 'c2', startBeat: 4, endBeat: 8 },
+                    ],
+                },
+                { id: 't2', clips: [] as { id: string; startBeat: number; endBeat: number }[] },
+            ],
+        };
+        mocks.getTrackStoreState.mockImplementation(() => liveState);
+        mocks.moveClip.mockImplementation((clipId: string, trackId: string, startBeat: number) => {
+            const sourceTrack = liveState.tracks.find((t) => t.clips.some((c) => c.id === clipId));
+            const clip = sourceTrack?.clips.find((c) => c.id === clipId);
+            if (!sourceTrack || !clip) {
+                return false;
+            }
+            const duration = clip.endBeat - clip.startBeat;
+            sourceTrack.clips = sourceTrack.clips.filter((c) => c.id !== clipId);
+            liveState.tracks
+                .find((t) => t.id === trackId)!
+                .clips.push({
+                    id: clipId,
+                    startBeat,
+                    endBeat: startBeat + duration,
+                });
+            return true;
+        });
+
+        const action = moveAction([{ clipId: 'c1', trackId: 't2', startBeat: 6 }]);
+        const desc = handleMoveClips.describe(action);
+        expect(handleMoveClips.execute(action)).toEqual({ status: 'written' });
+
+        // Collaborator moves c1 from [6, 10) to [12, 16) before undo runs.
+        liveState.tracks[1]!.clips[0] = { id: 'c1', startBeat: 12, endBeat: 16 };
+        mocks.moveClip.mockClear();
+
+        const restoreResult = handleRestoreClipMoves.execute(
+            desc.inverseAction! as Extract<import('#/utils/handlerContract').AppAction, { type: 'restoreClipMoves' }>
+        );
+        expect(restoreResult).toEqual({ status: 'conflict' });
+        expect(mocks.moveClip).not.toHaveBeenCalled();
     });
 });

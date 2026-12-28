@@ -5,8 +5,10 @@ import { type TimeOperationRestorePlanSnapshot } from '../../events/arrangementC
 import { deleteTime } from '../../useCases/timeOperations/deleteTime';
 import { reverseRestorePlan } from '../../useCases/timeOperations/reverseRestorePlan';
 
-import { findBeatRangeRefusal, findTimeOperationProtectionRefusal } from './findTimeOperationRefusal';
+import { findBeatRangeRefusal } from './findTimeOperationRefusal';
+import { isMaterializedTimeOperationPayload, materializeTimeOperationReplayPlan } from './timeOperationReplayPlan';
 import { isDeleteTimeSessionEntry } from './validateClipEditSessionEntries';
+import { admitWriteTargets, findWriteProtectionRefusal, type WriteTargets } from './writeProtection';
 
 type RestoreTimeOperationStateAction = {
     type: 'restoreTimeOperationState';
@@ -45,9 +47,13 @@ function toRestorePlanSnapshot(plan: unknown): TimeOperationRestorePlanSnapshot 
 
 type DeleteTimeAction = Extract<AppAction, { type: 'deleteTime' }>;
 
+function declareWriteTargets(action: DeleteTimeAction): WriteTargets {
+    return { movesClipsEndingAfterBeat: action.payload.startBeat };
+}
+
 function findRefusal(action: DeleteTimeAction): string | null {
     const { startBeat, endBeat } = action.payload;
-    return findBeatRangeRefusal(startBeat, endBeat) ?? findTimeOperationProtectionRefusal({ fromBeat: startBeat });
+    return findBeatRangeRefusal(startBeat, endBeat) ?? findWriteProtectionRefusal(declareWriteTargets(action));
 }
 
 export const handleDeleteTime = createHandler<'deleteTime'>({
@@ -56,8 +62,20 @@ export const handleDeleteTime = createHandler<'deleteTime'>({
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
     validateSessionEntry: isDeleteTimeSessionEntry,
+    admitForwardDispatch: admitWriteTargets(declareWriteTargets),
+    // A range the operation rejects writes nothing, so it returns silently before protection is judged.
+    isNoop: (action) => findBeatRangeRefusal(action.payload.startBeat, action.payload.endBeat) !== null,
+    materializeCommandArgumentsAt: 'admission',
+    materializeCommandArguments: materializeTimeOperationReplayPlan,
+    validateMaterializedCommandArguments: (payload) => isMaterializedTimeOperationPayload('deleteTime', payload),
     execute: (action) => {
-        const result = deleteTime(action.payload.startBeat, action.payload.endBeat);
+        const { startBeat, endBeat, replayPlan } = action.payload;
+        let result: ReturnType<typeof deleteTime>;
+        if (replayPlan === undefined) {
+            result = deleteTime(startBeat, endBeat);
+        } else {
+            result = deleteTime(startBeat, endBeat, replayPlan);
+        }
         const pending = pendingDescriptions.get(action);
         if (result.status !== 'applied') {
             // Nothing moved: recording an undo entry here would let a user "undo" a

@@ -1,6 +1,6 @@
 # State management
 
-This document explains our approach to client-side state management for UI and domain state. For server state, use TanStack Query (installed and wired via `src/app/queryClient.ts`; no call sites yet — treat this as the adopted direction, not current usage). For cross-domain UI updates, use [domain events](./04-events.md).
+This document explains our approach to client-side state management for UI and domain state. For server state and other fetched data, use TanStack Query, installed and wired via `src/app/queryClient.ts` and mounted by `QueryClientProvider` in `src/app/App.tsx`. The current query reads the user's Fermenter patches (`loadUserPatches` in `src/modules/Fermenter/presentations/views/FermenterPanel.tsx`); saving a patch invalidates that query key. Treat wider adoption as gradual. For cross-domain UI updates, use [domain events](./04-events.md).
 
 ---
 
@@ -16,7 +16,9 @@ Our custom `Store` (factory at `#/infra/store/createStore`, React bind at `#/inf
 
 ## Cross-module store contracts
 
-Business-layer stores (located at `ModuleName/stores/`, outside `presentations/`) are **cross-module read contracts**. Import only via the **`#/modules/<M>/stores` barrel** (never a deep file path). Other modules may **subscribe/read**; they must **not** call `store.set` on a foreign store — write through the owning module’s use cases or `executeAppAction`. Owning-module use cases may read/write their own store. Presentation **hooks/views** bind with `useStore`; leaf **components** should receive data via props (same-module store imports from components are machine-banned; prefer views/hooks).
+Business-layer stores (located at `ModuleName/stores/`, outside `presentations/`) are **cross-module read contracts**. Import only via the **`#/modules/<M>/stores` barrel** (never a deep file path). Other modules may **subscribe/read**; they must **not** call `store.set` on a foreign store — write through the owning module’s use cases or `executeAppAction`. Owning-module use cases may read/write their own store. Cross-module relative timeline zoom uses Arrangement’s synchronous `zoomTimelineBy` view operation; it does not create project history. Presentation **hooks/views** bind with `useStore`; leaf **components** should receive data via props (same-module store imports from components are machine-banned; prefer views/hooks).
+
+A foreign store writer remains a write capability when imported by name or alias. Reads through the store contract are permitted. Arrangement owns clip warp writes, including Elastic marker commands and their undo/redo. The ElasticAudio warp writer boundary spec checks named imports and namespace member or destructured access to its listed Arrangement writers. Other writer capability enforcement is review only.
 
 Presentation-layer stores (located at `ModuleName/presentations/stores/`) are **module-private**. They hold UI preferences (zoom, sidebar state, panel layout) and are never imported by another module.
 
@@ -43,7 +45,7 @@ This section provides a practical guide to creating, persisting, and subscribing
 
 ### 1. Define and create the store
 
-A store is a module-level singleton from `createStore` (`#/infra/store/createStore`).
+A store is a module-level singleton from `createStore` (`#/infra/store/createStore`). Put an observable runtime store in its owning module’s `stores/` layer; keep it private when only that module reads it. For browser preferences with no subscribers, use the owning repository’s storage adapter through use cases instead of creating a disposable store.
 
 ```typescript
 // Illustrative — e.g. WorkspaceShell/stores/workspaceStore.ts
@@ -88,7 +90,7 @@ export const useWorkspacePreferences = (): WorkspacePreferences => {
 
 Pass a storage adapter into `createStore` when persistence is required (see `#/infra/store/storage/*`). Prefer project patterns already used by WorkspaceShell/Arrangement stores over ad-hoc `localStorage` access.
 
-Persisted blobs must hydrate through a validator: pass `createStore({ sanitize })` so a stored value is re-validated on load and rewritten if it has drifted. The dangerous case is a **present-but-invalid** blob, not a missing one -- an empty store simply seeds `initialData`, but a blob whose shape no longer matches the current schema will hydrate straight into live state unless `sanitize` narrows or discards it first.
+Persisted blobs must hydrate through a validator: pass `createStore({ sanitize })` so a stored value is re-validated on load. Ordinary local adapters rewrite the backing value when the sanitized result differs. Shared document stores only project the sanitized result to their read view and intentionally leave the stored content intact rather than deleting it, so a validator that cannot recognize a row cannot destroy it for peers. Versioned local stores can opt into that same preserve-source projection. The dangerous case is a **present-but-invalid** blob, not a missing one -- an empty store simply seeds `initialData`, but a blob whose shape no longer matches the current schema will hydrate straight into live state unless `sanitize` narrows or discards it first.
 
 ### 4. Update the store through the owning write path
 
@@ -144,4 +146,4 @@ export const PanelHeader = ({ title }: { title: string }): ReactElement => {
 
 ## Async and server state
 
-Use TanStack Query for fetched data with loading, caching, invalidation, or refetch semantics (once adoption begins — no call sites exist yet). Sourdaw does not have a `ReadonlyStore` API; do not invent one or put server data in a vanilla store.
+Use TanStack Query for fetched data with loading, caching, invalidation, or refetch semantics. The current call site reads the user's Fermenter patches and invalidates the query when the patch-save flow succeeds. Sourdaw's store read contract is `ReadableStore<TData>` from `#/infra/store/types`, which `useStore` accepts; use that contract instead of inventing a `ReadonlyStore` type or putting server data in a vanilla store.

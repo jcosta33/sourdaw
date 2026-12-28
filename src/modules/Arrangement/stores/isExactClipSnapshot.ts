@@ -1,4 +1,5 @@
 import { hasValidAudioSourceState } from '#/utils/audioSourceTime';
+import { isNormalizedFadeGain } from '#/utils/clipFadeEnvelope';
 import { isRecord } from '#/utils/structuralEquality';
 
 import type { Clip } from '../models/Track';
@@ -52,6 +53,8 @@ function isKneadState(value: unknown): boolean {
 
 const optionalClipFields: Record<string, (value: unknown) => boolean> = {
     audioBufferId: (value) => typeof value === 'string',
+    originalAudioBufferId: (value) => typeof value === 'string',
+    denoisedAudioBufferId: (value) => typeof value === 'string',
     fileId: (value) => typeof value === 'string',
     assetHash: (value) => typeof value === 'string',
     audioOffsetBeats: isFiniteNumber,
@@ -82,6 +85,12 @@ const optionalClipFields: Record<string, (value: unknown) => boolean> = {
     sourceScaleName: (value) => typeof value === 'string',
     overrides: (value) => isRecord(value) && Object.values(value).every((entry) => typeof entry === 'boolean'),
     kneadState: isKneadState,
+    skipMicroFadeIn: (value) => typeof value === 'boolean',
+    skipMicroFadeOut: (value) => typeof value === 'boolean',
+    fadeInStartGain: isNormalizedFadeGain,
+    fadeInEndGain: isNormalizedFadeGain,
+    fadeOutStartGain: isNormalizedFadeGain,
+    fadeOutEndGain: isNormalizedFadeGain,
 };
 
 const requiredClipFields = new Set([

@@ -4,7 +4,7 @@ import { markOfflineFaustNoteTarget } from '#/infra/audioWorklet/offlineFaustNot
 
 import { createFaustDevice } from '../../faustDeviceFactory';
 import { makeOfflineFrameScheduler } from '../makeOfflineFrameScheduler';
-import { prepareOfflineFaustNotes } from '../prepareOfflineFaustNotes';
+import { prepareOfflineWorkletPlans } from '../prepareOfflineWorkletPlans';
 
 const SAMPLE_RATE = 48_000;
 // Far below half a sample frame (1 / 96_000 s), so the two times stay in one frame.
@@ -137,7 +137,7 @@ describe('makeOfflineFrameScheduler — one scheduler per OfflineAudioContext', 
         device!.wamControls!.keyOn!(0, 60, 100, 1);
         device!.wamControls!.keyOff!(7, 72, 0, 1);
         makeOfflineFrameScheduler(ctx)(1, write);
-        const admitted = prepareOfflineFaustNotes(ctx, {
+        const admitted = prepareOfflineWorkletPlans(ctx, {
             isCancelled: () => false,
             createCancelError: () => new Error('cancelled'),
         });

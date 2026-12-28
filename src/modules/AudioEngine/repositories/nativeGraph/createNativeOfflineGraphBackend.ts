@@ -170,6 +170,7 @@ const UNSUPPORTED_COMMAND_REASONS: Partial<Record<AudioGraphCommand['kind'], str
     'release-grand-boule-preview': 'a Grand Boule preview requires a live native graph',
     'set-monitor-shadow': 'an offline render has no monitor to shadow: its output is the file, not a speaker',
     'set-master-gain': 'an offline render applies the master level itself, from the project',
+    'set-transport-maps': 'an offline render has a fixed tempo map and no live loop region',
 };
 
 function describeUnsupported(command: AudioGraphCommand): string | null {

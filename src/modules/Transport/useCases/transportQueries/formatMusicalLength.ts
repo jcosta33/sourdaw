@@ -1,9 +1,9 @@
-import { formatBarBeatSixteenthLength } from '../../models/MusicalPositionFormat';
+import { formatMeasuredMusicalLength } from '../../models/MusicalPositionFormat';
 
 import { measureMusicalLength } from './measureMusicalLength';
 import { type MeterInput } from './meterInput';
 
-/** A span starting at `startBeat` as 0-based `bars.beats.sixteenths` of duration. */
+/** Format a span in its meter or in quarter notes when its beat unit changes. */
 export function formatMusicalLength(input: MeterInput & { startBeat: number; lengthBeats: number }): string {
-    return formatBarBeatSixteenthLength(measureMusicalLength(input));
+    return formatMeasuredMusicalLength(measureMusicalLength(input));
 }

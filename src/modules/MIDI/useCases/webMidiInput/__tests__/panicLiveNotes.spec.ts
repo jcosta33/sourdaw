@@ -35,7 +35,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
-        audioEngine: {},
+        AudioEngineToken: {},
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         sendNativeLiveMidiControl: send_native_live_midi_control,
         sendNativeLiveMidiNote: send_native_live_midi_note,
@@ -44,7 +44,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
 
 const { panicLiveNotes } = await import('../panicLiveNotes');
 
-type AudioEngine = (typeof import('#/modules/AudioEngine/useCases'))['audioEngine'];
+type AudioEngine = ReturnType<(typeof import('#/modules/AudioEngine/useCases'))['readAudioEngine']>;
 type PanicEngine = Pick<AudioEngine, 'getTrackStrip'> & { context: { currentTime: number } };
 
 let engine: PanicEngine;
@@ -194,6 +194,7 @@ describe('panicLiveNotes', () => {
 
         panicLiveNotes();
 
+        expect(get_track_strip).toHaveBeenCalledWith('track-1');
         expect(grand_boule_controls.calls).toEqual([
             'allNotesOff',
             'setSustain 0',
@@ -211,6 +212,7 @@ describe('panicLiveNotes', () => {
 
         panicLiveNotes();
 
+        expect(get_track_strip).toHaveBeenCalledWith('track-1');
         expect(grand_boule_controls.calls).toEqual([]);
     });
 });

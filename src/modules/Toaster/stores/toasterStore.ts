@@ -174,6 +174,17 @@ export function unregisterToasterDevice(deviceId: string): void {
     deviceLifetimes.delete(deviceId);
 }
 
+export function getToasterLifecycleDeviceIds(): string[] {
+    const ids = new Set<string>(Object.keys(toasterStore.value ?? {}));
+    for (const deviceId of Object.keys(pendingPadSelectionStore.value ?? {})) {
+        ids.add(deviceId);
+    }
+    for (const deviceId of pendingKitUpdates.keys()) {
+        ids.add(deviceId);
+    }
+    return [...ids];
+}
+
 /**
  * Clears the module-level registration bookkeeping (deferred kit writes and
  * retired ids). Called when module stores are reset for a project switch:

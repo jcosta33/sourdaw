@@ -13,11 +13,18 @@
  *   { type: 'bypass', bypassed }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ScoringInstance } from '../wasm/scoring.js';
 
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminant, restated from the app-side owner
@@ -49,7 +56,9 @@ class ScoringProcessor extends AudioWorkletProcessor {
     _instance: ScoringInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _bypassed = false;
     /**
      * Whether the polyphonic string tracker is enabled (the `poly` param).
@@ -163,6 +172,7 @@ class ScoringProcessor extends AudioWorkletProcessor {
     }
 
     process(inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         const input = inputs[0];
         const output = outputs[0];
 
@@ -205,18 +215,21 @@ class ScoringProcessor extends AudioWorkletProcessor {
         }
         this._telemetryStale = true;
 
-        try {
-            const inst = this._instance;
-            const rightIn = input[1] ?? in0;
-            const out0 = output[0];
-            const out1 = output[1];
-            if (!inst || !out0) {
-                return true;
-            }
-            if (frames > 1024 || rightIn.length < frames || out0.length < frames || (out1 && out1.length < frames)) {
-                throw new RangeError('ScoringProcessor received an invalid render span');
-            }
+        const inst = this._instance;
+        const rightIn = input[1] ?? in0;
+        const out0 = output[0];
+        const out1 = output[1];
+        if (!inst || !out0) {
+            return true;
+        }
+        if (frames > 1024 || rightIn.length < frames || out0.length < frames || (out1 && out1.length < frames)) {
+            this._faulted = true;
+            this._passthrough(input, output);
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'invalid-span');
+            return true;
+        }
 
+        try {
             const leftPtr = inst.get_left_ptr();
             const rightPtr = inst.get_right_ptr();
             const inputMemory = this._memory?.buffer;
@@ -294,9 +307,9 @@ class ScoringProcessor extends AudioWorkletProcessor {
                     endTelemetryPublish(this._sabSeqView);
                 }
             }
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             if (input && output) {
                 this._passthrough(input, output);
             }

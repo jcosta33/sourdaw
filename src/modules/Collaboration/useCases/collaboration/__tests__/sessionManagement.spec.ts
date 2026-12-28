@@ -11,9 +11,9 @@ import {
     type PeerMessage,
 } from '../../../models/CollaborationTypes';
 import { DOC_ID_ASSET } from '../../../models/SyncChannelConstants';
+import { configureCollaborationAssetOwner } from '../../../ports/collaborationAssetOwner';
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { createSession } from '../createSession';
-import { configureCollaborationAssetOwner } from '../getCollaborationAssetOwnerId';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
 import { onPresence } from '../onPresence';
@@ -190,6 +190,7 @@ const audioEngineMock = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     cacheAudioBuffer: vi.fn(),
+    decodePcm16Wav: vi.fn(),
 }));
 
 const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -346,6 +347,7 @@ vi.mock('#/modules/Project/stores', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    decodePcm16Wav: audioEngineMock.decodePcm16Wav,
     getAudioContext: audioEngineMock.getAudioContext,
     getCachedAudioBuffer: audioEngineMock.getCachedAudioBuffer,
     cacheAudioBuffer: audioEngineMock.cacheAudioBuffer,
@@ -505,6 +507,7 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        audioEngineMock.decodePcm16Wav.mockReturnValue(null);
         peerConnectionMock.instances.length = 0;
         automergeSyncMock.instances.length = 0;
         assetTransferMock.instances.length = 0;
@@ -1577,6 +1580,124 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(latestPeerManager().removePeer).toHaveBeenCalledWith('peer-2');
         });
 
+        it('ends the joined session when the host leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+            const callsWhileConnected = latestPeerManager().broadcastPresence.mock.calls.length;
+            expect(callsWhileConnected).toBeGreaterThan(0);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'host-1',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(latestPeerManager().removePeer).toHaveBeenCalledWith('host-1');
+            expect(collaborationStore.value?.connectionStatus).toBe('disconnected');
+            expect(collaborationStore.value?.error).toMatch(/host disconnected/i);
+            expect(collaborationStore.value?.error).toMatch(/session has ended/i);
+            expect(collaborationStore.value?.error).toMatch(/local copy of the project is intact/i);
+            // The ending is not an auto-leave: the local copy and the Leave action stay.
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            vi.advanceTimersByTime(1000);
+            expect(latestPeerManager().broadcastPresence).toHaveBeenCalledTimes(callsWhileConnected);
+
+            await leaveSession();
+
+            expect(collaborationStore.value).toMatchObject({
+                isEnabled: false,
+                sessionId: null,
+                connectionStatus: 'disconnected',
+                error: null,
+                peers: [],
+            });
+        });
+
+        it('keeps the joined session running when a non-host peer leaves via a self-issued peer-leave message', async () => {
+            vi.useFakeTimers();
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            latestPeerManager().getConnectedPeerIds.mockReturnValue(['host-1', 'peer-2']);
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+            sessionRuntimePrimitives.startPlayheadBroadcast();
+            vi.advanceTimersByTime(250);
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+
+            const callsAfterLeave = latestPeerManager().broadcastPresence.mock.calls.length;
+            vi.advanceTimersByTime(250);
+            expect(latestPeerManager().broadcastPresence.mock.calls.length).toBeGreaterThan(callsAfterLeave);
+        });
+
+        it('ignores a third-party peer-leave that names the host', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: false,
+                    localPeerId: 'local-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'host-1', isHost: true }), makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'host-1' },
+            });
+
+            expect(collaborationStore.value?.peers.map((peer) => peer.id)).toEqual(['host-1', 'peer-2']);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+        });
+
+        it('does not end the host session when a joined peer leaves via a self-issued peer-leave message', async () => {
+            await sessionRuntimePrimitives.initialize('project-owner-1');
+            collaborationStore.set(
+                makeState({
+                    isHost: true,
+                    localPeerId: 'host-1',
+                    connectionStatus: 'connected',
+                    peers: [makePeer({ id: 'peer-2' })],
+                })
+            );
+
+            latestPeerManager().callbacks.onMessage({
+                peerId: 'peer-2',
+                message: { type: 'peer-leave', peerId: 'peer-2' },
+            });
+
+            expect(collaborationStore.value?.peers).toEqual([]);
+            expect(collaborationStore.value?.connectionStatus).toBe('connected');
+            expect(collaborationStore.value?.error).toBeNull();
+            expect(collaborationStore.value?.isEnabled).toBe(true);
+        });
+
         it('ignores a peer-leave message impersonating a different peer', async () => {
             await sessionRuntimePrimitives.initialize('project-owner-1');
             collaborationStore.set(makeState({ peers: [makePeer({ id: 'peer-2' })] }));
@@ -2538,6 +2659,36 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(trackStoreMock.subscriberCount()).toBe(1);
             expect(latestAssetTransfer().getAsset).toHaveBeenCalledWith('hash-1');
         });
+
+        it.each([true, false])(
+            'publishes exact peer decode when selected (%s), otherwise uses browser decode',
+            async (exact) => {
+                const pcm = makeAudioBuffer();
+                const browserBuffer = makeAudioBuffer();
+                const browserDecode = vi.fn().mockResolvedValue(browserBuffer);
+                const context = { sampleRate: 48_000, decodeAudioData: browserDecode };
+                const cache = new Map<string, AudioBuffer>();
+                audioEngineMock.decodePcm16Wav.mockReturnValue(exact ? Promise.resolve(pcm) : null);
+                audioEngineMock.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+                    cache.get(bufferId)
+                );
+                audioEngineMock.cacheAudioBuffer.mockImplementation(
+                    ({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => cache.set(bufferId, buffer)
+                );
+                audioEngineMock.getAudioContext.mockReturnValue(context);
+                assetTransferMock.initialBlob = new Blob([new Uint8Array([1, 2, 3])]);
+                trackStoreMock.value = {
+                    tracks: [{ id: 'track-1', clips: [{ id: 'clip-1', assetHash: 'hash-1', audioBufferId: 'buf-1' }] }],
+                };
+                await sessionRuntimePrimitives.initialize('project-owner-1');
+                await vi.waitFor(() => expect(cache.has('buf-1')).toBe(true));
+                expect(audioEngineMock.decodePcm16Wav).toHaveBeenCalledWith(expect.any(ArrayBuffer), context, {
+                    shouldContinue: expect.any(Function),
+                });
+                expect(cache.get('buf-1')).toBe(exact ? pcm : browserBuffer);
+                expect(browserDecode).toHaveBeenCalledTimes(exact ? 0 : 1);
+            }
+        );
 
         it('removes the alias subscriber when initial session setup fails', async () => {
             trackStoreMock.value = {

@@ -2,6 +2,7 @@ import { type ExecuteOptions } from '#/utils/handlerContract';
 
 import { type AppActionCommittedError } from '../errors/AppActionExecutionError';
 import { isActionEntry, type UndoEntry } from '../models/UndoEntry';
+import { getUndoEditEpoch, getUndoHistoryEpoch } from '../stores/undoHistoryEpoch';
 import { undoStore } from '../stores/undoStore';
 
 import { commitRevertedEntries } from './commitRevertedEntries';
@@ -37,42 +38,63 @@ function holdsEveryGroupApplied(
     );
 }
 
-async function revertActionGroupsAtomicallyImpl(
+type AtomicRevertEntriesResult =
+    | { readonly ok: true; readonly entries: readonly UndoEntry[] }
+    | { readonly ok: false; readonly refusal: AtomicActionGroupRevert };
+
+function resolveAtomicRevertEntries(
     requestedGroupIds: readonly string[],
-    options: AtomicActionGroupRevertOptions | undefined
-): Promise<AtomicActionGroupRevert> {
-    const state = undoStore.value;
+    state: typeof undoStore.value
+): AtomicRevertEntriesResult {
     const groupIds = new Set(requestedGroupIds);
     const entries = (state?.past ?? []).filter((entry) => isMemberOf(groupIds, entry));
     if (!holdsEveryGroupApplied(groupIds, entries, state?.future ?? [])) {
         return {
-            status: 'refused',
-            reason: 'not-applied',
-            detail: 'The undo history does not hold the group applied whole',
+            ok: false,
+            refusal: {
+                status: 'refused',
+                reason: 'not-applied',
+                detail: 'The undo history does not hold the group applied whole',
+            },
         };
     }
     if (!entries.every((entry) => isActionEntry(entry) && entry.inverseAction !== null)) {
         return {
-            status: 'refused',
-            reason: 'not-replayable',
-            detail: 'Part of the group has no inverse command to replay',
+            ok: false,
+            refusal: {
+                status: 'refused',
+                reason: 'not-replayable',
+                detail: 'Part of the group has no inverse command to replay',
+            },
         };
     }
-    let historyFinalized = false;
-    const finalizeHistory = () => {
-        if (historyFinalized) {
-            return;
-        }
-        // History follows publication before an asynchronous effect can clear it or a later
-        // musician edit can invalidate its Redo, including an ambiguous publication's effects.
-        historyFinalized = true;
-        commitRevertedEntries(entries);
-    };
-    const outcome = await executeActionGroupUndo(entries, {
-        ...options,
-        onCommitted: finalizeHistory,
-        onAmbiguousCommit: finalizeHistory,
-    });
+    return { ok: true, entries };
+}
+
+type SettleAtomicRevertInput = {
+    readonly outcome: Awaited<ReturnType<typeof executeActionGroupUndo>>;
+    readonly historyFinalized: boolean;
+    readonly startEpoch: number;
+    readonly initialState: typeof undoStore.value;
+    readonly options: AtomicActionGroupRevertOptions | undefined;
+    readonly finalizeHistory: () => void;
+};
+
+function settleAtomicRevertOutcome({
+    outcome,
+    historyFinalized,
+    startEpoch,
+    initialState,
+    options,
+    finalizeHistory,
+}: SettleAtomicRevertInput): AtomicActionGroupRevert {
+    if (!historyFinalized && getUndoHistoryEpoch() !== startEpoch) {
+        return {
+            status: 'refused',
+            reason: 'not-applied',
+            detail: 'The undo history changed before the group could be reverted',
+        };
+    }
     if (outcome.status === 'conflict') {
         return {
             status: 'refused',
@@ -97,7 +119,7 @@ async function revertActionGroupsAtomicallyImpl(
                 detail: 'The project state has changed since the group was applied',
             };
         }
-        if (undoStore.value !== state) {
+        if (undoStore.value !== initialState) {
             return {
                 status: 'refused',
                 reason: 'not-applied',
@@ -107,6 +129,45 @@ async function revertActionGroupsAtomicallyImpl(
         finalizeHistory();
     }
     return { status: 'reverted', warning: outcome.status === 'committed' ? readCommittedWarning(outcome.error) : null };
+}
+
+async function revertActionGroupsAtomicallyImpl(
+    requestedGroupIds: readonly string[],
+    options: AtomicActionGroupRevertOptions | undefined
+): Promise<AtomicActionGroupRevert> {
+    const state = undoStore.value;
+    const startEpoch = getUndoHistoryEpoch();
+    const startEditEpoch = getUndoEditEpoch();
+    const resolved = resolveAtomicRevertEntries(requestedGroupIds, state);
+    if (!resolved.ok) {
+        return resolved.refusal;
+    }
+
+    const { entries } = resolved;
+    let historyFinalized = false;
+    const finalizeHistory = () => {
+        if (historyFinalized) {
+            return;
+        }
+        // History follows publication before an asynchronous effect can clear it or a later
+        // musician edit can invalidate its Redo, including an ambiguous publication's effects.
+        historyFinalized = true;
+        commitRevertedEntries(entries, { startEpoch, startEditEpoch, initialPast: state?.past ?? [] });
+    };
+    const outcome = await executeActionGroupUndo(entries, {
+        ...options,
+        startEpoch,
+        onCommitted: finalizeHistory,
+        onAmbiguousCommit: finalizeHistory,
+    });
+    return settleAtomicRevertOutcome({
+        outcome,
+        historyFinalized,
+        startEpoch,
+        initialState: state,
+        options,
+        finalizeHistory,
+    });
 }
 
 /**

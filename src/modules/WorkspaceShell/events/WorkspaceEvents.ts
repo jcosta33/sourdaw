@@ -1,7 +1,11 @@
 import type { PreferencesSection } from '#/modules/Preferences/events';
 
 /** Payload for the unified device-panel event — one event for every panel open. */
-export type ShowDevicePanelGenericPayload = { deviceType: string; deviceId: string | null };
+export type ShowDevicePanelGenericPayload = {
+    deviceType: string;
+    deviceId: string | null;
+    openingPointer?: { x: number; y: number; pointerType?: string };
+};
 
 // The dialog-service payload contracts (ui.notify / ui.confirm / ui.prompt) now
 // live in #/utils/Notification/notificationEventBus alongside their producers,

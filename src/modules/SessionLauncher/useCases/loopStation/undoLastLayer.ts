@@ -8,7 +8,7 @@ export function undoLastLayer(slotId: string): Promise<void> {
     const state = loopStationStore.value;
     const pad = state?.slots.find((candidate) => candidate.id === slotId);
     const layer = pad?.layers.at(-1);
-    if (!state || !pad || !layer || layer.mixedOverdub) {
+    if (!state || !pad || pad.overdubHistory || !layer || layer.mixedOverdub) {
         return Promise.resolve();
     }
     const committed = committedLoopStationStore.value?.slots.find((candidate) => candidate.id === slotId);

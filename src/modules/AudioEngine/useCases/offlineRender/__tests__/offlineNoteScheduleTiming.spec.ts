@@ -29,11 +29,10 @@ import { type PendingExpressionWorkletEvent, type PendingNoteWorkletEvent } from
 // and Grand Boule really take `(note, velocity, sampleFrame?, channel?)`. All
 // four slots are `number`, so the swap type-checked. What it destroyed was
 // *when* the note sounds, so that is what this spec measures: a note scheduled
-// for a later frame must not be dispatched to the engine until the render block
-// that contains that frame.
+// for a later frame must be dispatched after rendering up to that frame.
 
 const HEAP_BYTES = 64 * 1024;
-const OUT_LEFT_PTR = 0;
+const OUT_LEFT_PTR = 256;
 const OUT_RIGHT_PTR = 4096;
 const BLOCK_FRAMES = 128;
 
@@ -42,10 +41,11 @@ const OFFLINE_SAMPLE_RATE = 1000;
 
 const memory: GrowableMemory = createGrowableMemory(HEAP_BYTES);
 
-/** Which render block was in flight when the engine actually voiced a note. */
 let currentBlock = -1;
+/** Absolute frame of the next sample the processor asks the DSP to render. */
+let engineFrame = 0;
 
-type Dispatch = { note: number; velocity: number; channel: number; block: number };
+type Dispatch = { note: number; velocity: number; channel: number; frame: number };
 const dispatches: Dispatch[] = [];
 type ExpressionDispatch = {
     note: number;
@@ -53,7 +53,7 @@ type ExpressionDispatch = {
     bendSemitones: number;
     pressure: number;
     slide: number;
-    block: number;
+    frame: number;
 };
 const expressionDispatches: ExpressionDispatch[] = [];
 
@@ -62,14 +62,14 @@ const engineEvents: string[] = [];
 
 class LevainInstanceMock {
     note_on(note: number, velocity: number): void {
-        dispatches.push({ note, velocity, channel: 0, block: currentBlock });
+        dispatches.push({ note, velocity, channel: 0, frame: engineFrame });
     }
     note_on_with_channel(note: number, velocity: number, channel: number): void {
-        dispatches.push({ note, velocity, channel, block: currentBlock });
+        dispatches.push({ note, velocity, channel, frame: engineFrame });
         engineEvents.push(`note:${String(note)}`);
     }
     note_expression(note: number, channel: number, bendSemitones: number, pressure: number, slide: number): void {
-        expressionDispatches.push({ note, channel, bendSemitones, pressure, slide, block: currentBlock });
+        expressionDispatches.push({ note, channel, bendSemitones, pressure, slide, frame: engineFrame });
         engineEvents.push(`expr:${String(note)}`);
     }
     note_off(_note: number): void {}
@@ -78,7 +78,14 @@ class LevainInstanceMock {
     set_param(_name: string, _value: number): void {}
     handle_cc(_cc: number, _value: number): void {}
     set_instrument(_id: string): void {}
+    begin_render_quantum(): boolean {
+        return true;
+    }
+    process_render_span(frames: number): number {
+        return this.process(frames);
+    }
     process(frames: number): number {
+        engineFrame += frames;
         const left = new RealFloat32Array(memory.buffer, OUT_LEFT_PTR, frames);
         const right = new RealFloat32Array(memory.buffer, OUT_RIGHT_PTR, frames);
         left.fill(0);
@@ -177,6 +184,7 @@ function renderBlock(processor: LevainProcessorLike): void {
     currentBlock += 1;
     vi.stubGlobal('currentFrame', currentBlock * BLOCK_FRAMES);
     processor.process([], [makeChannels(2, BLOCK_FRAMES)]);
+    expect(engineFrame).toBe((currentBlock + 1) * BLOCK_FRAMES);
 }
 
 async function buildLevainStrategy(): Promise<NativeDspDeviceStrategy> {
@@ -240,10 +248,11 @@ describe('offline note scheduling reaches the engine at the scheduled frame', ()
         expressionDispatches.length = 0;
         engineEvents.length = 0;
         currentBlock = -1;
+        engineFrame = 0;
         vi.stubGlobal('currentFrame', 0);
     });
 
-    it('holds each note until the render block that contains its frame', async () => {
+    it('renders up to each scheduled note frame before dispatching it', async () => {
         const processor = await startProcessor();
         const strategy = await buildLevainStrategy();
         const offlineCtx = { sampleRate: OFFLINE_SAMPLE_RATE } as unknown as OfflineAudioContext;
@@ -262,9 +271,9 @@ describe('offline note scheduling reaches the engine at the scheduled frame', ()
             renderBlock(processor);
         }
 
-        expect(dispatches.map(({ note, block }) => ({ note, block }))).toEqual([
-            { note: 60, block: 1 },
-            { note: 64, block: 3 },
+        expect(dispatches.map(({ note, frame }) => ({ note, frame }))).toEqual([
+            { note: 60, frame: 200 },
+            { note: 64, frame: 500 },
         ]);
     });
 
@@ -282,10 +291,10 @@ describe('offline note scheduling reaches the engine at the scheduled frame', ()
         // the base channel. `note_on_with_channel` takes a `u8`, so a frame
         // number here is truncated into a real member channel and the voice
         // becomes unreachable to channel-addressed release and expression.
-        expect(dispatches).toEqual([{ note: 60, velocity: 90, channel: 0, block: 1 }]);
+        expect(dispatches).toEqual([{ note: 60, velocity: 90, channel: 0, frame: 200 }]);
     });
 
-    it('bends a note in the block that carries it, after the voice exists', async () => {
+    it('bends a note on its scheduled sample after the voice exists', async () => {
         const processor = await startProcessor();
         const strategy = await buildLevainStrategy();
         const offlineCtx = { sampleRate: OFFLINE_SAMPLE_RATE } as unknown as OfflineAudioContext;
@@ -313,7 +322,7 @@ describe('offline note scheduling reaches the engine at the scheduled frame', ()
         // note-on first.
         expect({ engineEvents, expressionDispatches }).toEqual({
             engineEvents: ['note:60', 'expr:60'],
-            expressionDispatches: [{ note: 60, channel: 3, bendSemitones: -3, pressure: 0.25, slide: 0.5, block: 1 }],
+            expressionDispatches: [{ note: 60, channel: 3, bendSemitones: -3, pressure: 0.25, slide: 0.5, frame: 200 }],
         });
     });
 });

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { activeRecordingRef } from '#/modules/Arrangement/stores';
 import {
     defaultTransportState,
     playheadPositionRef,
@@ -69,7 +70,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         scheduleDeviceKeyOff: vi.fn(),
     };
     return {
-        audioEngine: engine_double,
+        AudioEngineToken: engine_double,
         readAudioEngine: () => engine_double,
         applyNoteExpression: () => {},
         getCompensationDelay: () => 0,
@@ -85,10 +86,15 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         resolveDrumKitOutputGain: actual.resolveDrumKitOutputGain,
         resolveLiveNoteControls: actual.resolveLiveNoteControls,
         resolveNoteReceivingInstrument: actual.resolveNoteReceivingInstrument,
+        sendNativeLiveMidiChannel: async () => true,
+        releaseNativeLiveHolds: async () => undefined,
+        discardNativeLiveHoldReleases: async () => undefined,
         sendNativeLiveMidiControl: async () => true,
         sendNativeLiveMidiNote: async () => true,
         takesCarriedNativeNotes: () => false,
         startFaustNote: vi.fn(() => () => {}),
+        builtinSynthVoice: { read: vi.fn() },
+        resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
     };
 });
 
@@ -103,6 +109,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         forgetRetiredPluginInstances: actual.forgetRetiredPluginInstances,
         getFaustModuleLatencyMs: actual.getFaustModuleLatencyMs,
         isFaustModule: actual.isFaustModule,
+        findScannedPluginForDevice: actual.findScannedPluginForDevice,
         markExternalPluginEngineAttached: actual.markExternalPluginEngineAttached,
         readExternalPluginStatesBeforeEngineRetire: actual.readExternalPluginStatesBeforeEngineRetire,
         registerBuiltinFaustDSP: actual.registerBuiltinFaustDSP,
@@ -152,6 +159,7 @@ function make_dependencies(
             velocity: 100,
         }),
         appendRecordedMidiNote: () => {},
+        bufferRecordedMidiNote: () => {},
         bufferRecordedMidiCC: () => {},
         bufferRecordedMidiPitchBend: () => {},
         getSynthParamsForTrack: () => ({ release: 0.3 }),
@@ -175,6 +183,7 @@ const LIVE_DISPATCH_FRAME = 96_128;
 const LIVE_DISPATCH_TIME = LIVE_DISPATCH_FRAME / 48_000;
 describe('handleWebMidiNoteOff', () => {
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
         get_track_strip.mockReset();
@@ -182,6 +191,10 @@ describe('handleWebMidiNoteOff', () => {
         audio_clock.currentTime = 2;
         audio_clock.baseLatency = 0;
         audio_clock.outputLatency = 0;
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('should append recorded notes through the MIDI-owned append use case', async () => {
@@ -992,12 +1005,15 @@ describe('handleWebMidiNoteOff', () => {
         // Two abutting clips share beat 8. An inclusive end bound makes both
         // ranges match, so `find` returns whichever is first in array order —
         // here the clip that has already ended.
+        activeRecordingRef.current = [];
         const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
+        const buffer_recorded_midi_note = vi.fn<(input: { clipId: string; note: { id: string } }) => void>();
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 0, duration: 2, velocity: 100 }));
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({
                 createMidiNote: create_midi_note,
                 appendRecordedMidiNote: append_recorded_midi_note,
+                bufferRecordedMidiNote: buffer_recorded_midi_note,
                 getTransportStoreValue: () => ({
                     isRecording: true,
                     overdubEnabled: true,
@@ -1033,7 +1049,8 @@ describe('handleWebMidiNoteOff', () => {
 
         await fn(0, 60, 0);
 
-        expect(append_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
+        expect(append_recorded_midi_note).not.toHaveBeenCalled();
+        expect(buffer_recorded_midi_note).toHaveBeenCalledWith(expect.objectContaining({ clipId: 'clip-late' }));
         // Clip-relative origin follows the resolved clip: beat 8 minus the
         // late clip's start (0), not minus the early clip's start (8).
         expect(create_midi_note).toHaveBeenCalledWith(60, 0, expect.any(Number), 100);
@@ -1159,6 +1176,36 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
     });
 
+    it('retains captured MPE expression when a held note is released after MPE is switched off', async () => {
+        mpe_enabled.value = false;
+        const captured: Array<{ note: Record<string, unknown> }> = [];
+        const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
+        const append_recorded_midi_note = vi.fn<(input: { clipId: string; note: Record<string, unknown> }) => void>(
+            (input) => {
+                captured.push({ note: input.note });
+            }
+        );
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
+        );
+        activeNotes.set(createWebMidiNoteKey(1, 60), {
+            channel: 1,
+            note: 60,
+            velocity: 80,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 1,
+            startBeat: 4,
+            pitchBend: -4096,
+            pitchBendRangeSemitones: 12,
+        });
+
+        await fn(1, 60, 0);
+
+        expect(captured[0]?.note.pitchBend).toBe(-4096);
+        expect(captured[0]?.note.pitchBendRangeSemitones).toBe(12);
+    });
+
     it('leaves the range absent when the note carries no bend at all', async () => {
         mpe_enabled.value = true;
         const captured: Array<{ note: Record<string, unknown> }> = [];
@@ -1187,7 +1234,7 @@ describe('handleWebMidiNoteOff', () => {
         expect(captured[0]?.note.pitchBendRangeSemitones).toBeUndefined();
     });
 
-    it('does not attach MPE expression when MPE is disabled', async () => {
+    it('does not attach MPE expression when the note captured none', async () => {
         mpe_enabled.value = false;
         const captured: Array<{ note: Record<string, unknown> }> = [];
         const create_midi_note = vi.fn(() => ({ id: 'n', pitch: 60, startBeat: 4, duration: 2, velocity: 80 }));
@@ -1199,8 +1246,6 @@ describe('handleWebMidiNoteOff', () => {
         const fn = handleWebMidiNoteOff._factory(
             make_dependencies({ createMidiNote: create_midi_note, appendRecordedMidiNote: append_recorded_midi_note })
         );
-        // Even though the live note carried expression, MPE is off so the recorded note must
-        // carry only pitch/start/duration/velocity.
         activeNotes.set(createWebMidiNoteKey(0, 60), {
             channel: 0,
             note: 60,
@@ -1209,9 +1254,6 @@ describe('handleWebMidiNoteOff', () => {
             instrumentTrackId: 'track-1',
             startTime: 1,
             startBeat: 4,
-            pressure: 42,
-            slide: 30,
-            pitchBend: -100,
         });
 
         await fn(0, 60, 0);
@@ -1609,6 +1651,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     }
 
     beforeEach(() => {
+        activeRecordingRef.current = ['clip-1', 'clip-punch'];
         activeNotes.clear();
         channelToNote.clear();
         resetChannelControllerState();
@@ -1618,6 +1661,10 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         audio_clock.outputLatency = 0;
         recorded = [];
         setUp();
+    });
+
+    afterEach(() => {
+        activeRecordingRef.current = [];
     });
 
     it('keeps direct member gestures at their admitted onset and offsets while predecessor release waits', async () => {

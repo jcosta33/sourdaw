@@ -1,4 +1,4 @@
-# ADR 0017: LLM routing and send commands
+# Architecture ADR 0017: LLM routing and send commands
 
 **Status:** Accepted
 

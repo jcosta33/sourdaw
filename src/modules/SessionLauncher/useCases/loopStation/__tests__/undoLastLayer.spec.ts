@@ -20,7 +20,7 @@ function emptyLoopState(): LoopStationState {
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     };
 }
 
@@ -95,6 +95,7 @@ describe('undoLastLayer', () => {
         await undoLastLayer('s1');
 
         expect(loopStationStore.set).not.toHaveBeenCalled();
+        expect(loopStationStoreMock.value.slots[0]).toMatchObject({ state: 'empty', layers: [] });
     });
 
     it('drops only the top layer and keeps the current state when other layers remain', async () => {

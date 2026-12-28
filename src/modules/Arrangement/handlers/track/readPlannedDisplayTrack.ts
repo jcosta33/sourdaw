@@ -2,6 +2,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 
 import { type Track } from '../../stores/trackStore';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
+import { readCreatedTrackIdFromAction } from '../../useCases/readCreatedTrackIdFromAction';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 import { trackCreationByActionType } from '../trackCreationByActionType';
 
@@ -17,23 +18,6 @@ export function readPlannedDisplayTrack(trackId: string, context?: HandlerValida
     return getTrackStoreState()?.tracks.find((track) => track.id === trackId) ?? null;
 }
 
-/** The id a `planned` creator gives its track, or null when the payload leaves it to execute time. */
-function readPlannedCreatedTrackId(action: AppAction): string | null {
-    if (action.type === 'addTrack') {
-        return action.payload.id ?? null;
-    }
-    if (action.type === 'createBus') {
-        return action.payload.busId ?? null;
-    }
-    if (action.type === 'createFolder') {
-        return action.payload.folderTrackId ?? null;
-    }
-    if (action.type === 'duplicateTrack') {
-        return action.payload.targetTrackId ?? null;
-    }
-    return action.type === 'restoreTrack' ? action.payload.trackId : null;
-}
-
 function describeUnplannableCreation(actionType: string): string {
     return `${actionType} creates a track whose id is not known before it runs, so the batch's track list cannot be planned`;
 }
@@ -46,7 +30,7 @@ function readTrackIdAfter(trackIds: readonly string[], action: AppAction): reado
     if (creation === 'none') {
         return trackIds;
     }
-    const createdId = creation === 'planned' ? readPlannedCreatedTrackId(action) : null;
+    const createdId = creation === 'planned' ? (readCreatedTrackIdFromAction(action) ?? null) : null;
     if (createdId === null) {
         throw new Error(describeUnplannableCreation(action.type));
     }

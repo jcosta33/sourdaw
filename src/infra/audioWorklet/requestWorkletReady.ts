@@ -1,13 +1,18 @@
 import { createReadyHandshake } from './workletInitShared';
 
+type WorkletReadyOptions = {
+    signal?: AbortSignal;
+    readyMessageType?: string;
+};
+
 export async function requestWorkletReady(
     node: AudioWorkletNode,
     request: object,
     operation: string,
-    signal?: AbortSignal
+    { signal, readyMessageType }: WorkletReadyOptions = {}
 ): Promise<void> {
     signal?.throwIfAborted();
-    const handshake = createReadyHandshake({ pluginName: operation });
+    const handshake = createReadyHandshake({ pluginName: operation, readyMessageType });
     const onMessage = (event: MessageEvent): void => {
         handshake.onMessage(event);
     };

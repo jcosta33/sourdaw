@@ -254,6 +254,18 @@ describe('splitClip', () => {
         }
     });
 
+    it('leaves no fade on the split edges and keeps each outer fade on its own fragment', () => {
+        const clip = ClipDummy.create({ id: 'c1', startBeat: 0, endBeat: 8, fadeInBeats: 1.5, fadeOutBeats: 2.5 });
+        mocks.getTrackState.mockReturnValue(makeState([clip]));
+
+        splitClip('c1', 4);
+
+        expect(newTrackState().tracks[0]!.clips).toMatchObject([
+            { id: 'c1', fadeInBeats: 1.5, fadeOutBeats: 0 },
+            { id: 'new-clip-right', fadeInBeats: 0, fadeOutBeats: 2.5 },
+        ]);
+    });
+
     it('clones populated override and knead payloads independently for both split fragments', () => {
         const source = makeClip('c1', 0, 4);
         source.overrides = { gain: true };

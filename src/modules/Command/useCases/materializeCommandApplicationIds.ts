@@ -150,6 +150,9 @@ function materializeByIdRule(action: AppAction): MaterializedCommandApplicationI
             applicationAssignedIds: [{ argument: rule.argument, value: existingValue }],
         };
     }
+    if ((action.type === 'addMarker' || action.type === 'addSection') && payload.expectedAbsent === true) {
+        return { action, applicationAssignedIds: [] };
+    }
 
     const cloned = structuredClone(action);
     const clonedPayload: unknown = 'payload' in cloned ? cloned.payload : undefined;
@@ -336,6 +339,7 @@ const applicationIdMaterializerByActionType: {
     importMidiFile: materializeByIdRule,
     normalizeClip: materializeByIdRule,
     relinkClipAudioSources: materializeByIdRule,
+    setClipDenoiseAudio: materializeByIdRule,
     reverseClip: materializeByIdRule,
     restoreReversedClip: materializeByIdRule,
     glueClips: materializeByIdRule,
@@ -459,12 +463,9 @@ const applicationIdMaterializerByActionType: {
     createProjectFromTemplate: materializeByIdRule,
     setProductionBrief: materializeByIdRule,
     repairProjectData: materializeByIdRule,
-    createVcaGroup: materializeByIdRule,
-    assignToVca: materializeByIdRule,
-    removeFromVca: materializeByIdRule,
-    setVcaGain: materializeByIdRule,
-    restoreLegacyVcaState: materializeByIdRule,
+    setProjectTuning: materializeByIdRule,
     setMidiOutput: materializeByIdRule,
+    setTrackVca: materializeByIdRule,
     clearMidiOutput: materializeByIdRule,
     restoreMidiOutput: materializeByIdRule,
     addNotes: materializeNestedNoteIds,

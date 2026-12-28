@@ -148,6 +148,17 @@ function compileRecipeCard(trackIds: readonly string[], vocalCutDb: number) {
         actionLabels: actions.map((action) => action.type),
         context: getProjectContext(),
         intent: PROMPT,
+        recordedConstraints: {
+            constraints: [
+                {
+                    constraintId: 'vocal-intimacy-v1',
+                    clause: 'keep the vocal intimate',
+                    scope: { kind: 'tracks', trackIds: ['vocal'] },
+                    protection: { kind: 'exclude-dimension', dimension: 'ambience' },
+                },
+            ],
+            unsupported: [],
+        },
         projectRevision: captureProjectRevision(),
         runId: RUN_ID,
         group: { groupId: 'metric-goal-preview-renders', groupLabel: PROMPT },

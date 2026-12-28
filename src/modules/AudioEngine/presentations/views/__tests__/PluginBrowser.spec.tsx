@@ -45,13 +45,6 @@ vi.mock('#/utils/platformCapabilities', () => ({
     DISABLED_REASONS: { nativePlugins: 'Native plugins require desktop app' },
 }));
 
-// Mock Tooltip components
-vi.mock('#/components/ui/tooltip', () => ({
-    Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipContent: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-    TooltipTrigger: ({ children }: { children: React.ReactNode }) => <>{children}</>,
-}));
-
 const { useStore } = await import('#/infra/store/useStore');
 const { startPluginScan } = await import('#/modules/PluginHost/useCases');
 const { executeUserAppAction } = await import('#/modules/Command/useCases');
@@ -194,7 +187,7 @@ describe('PluginBrowser', () => {
         (getPlatformCapabilities as ReturnType<typeof vi.fn>).mockReturnValue({ hasNativePlugins: false });
         render(<PluginBrowser selectedTrackId={null} searchQuery="" />);
         expect(screen.getByText('CLAP and VST®3 plugins')).toBeInTheDocument();
-        expect(screen.getByText('Desktop app required')).toBeInTheDocument();
+        expect(screen.getByText('Native plugins require desktop app')).toBeInTheDocument();
     });
 
     it('does not advertise unsupported scanned plugin formats', () => {

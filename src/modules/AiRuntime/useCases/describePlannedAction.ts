@@ -6,6 +6,7 @@ import { resolveMarkerColorName } from '#/utils/markerColorPalette';
 import { type ProjectContext } from '../models/ProjectContext';
 import { findContextClip } from '../transformers/findContextClip';
 
+import { describeAddedChord } from './plannedActionDescriptions/describeAddedChord';
 import { describeAddedDevice } from './plannedActionDescriptions/describeAddedDevice';
 import { describeArpeggio } from './plannedActionDescriptions/describeArpeggio';
 import { describeClipLoopLength } from './plannedActionDescriptions/describeClipLoopLength';
@@ -328,6 +329,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     importMidiFile: describeFromRegistry,
     normalizeClip: describeNormalizedClip,
     relinkClipAudioSources: describeFromRegistry,
+    setClipDenoiseAudio: describeFromRegistry,
     reverseClip: describeFromRegistry,
     restoreReversedClip: describeFromRegistry,
     glueClips: describeGluedClips,
@@ -455,12 +457,9 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     createProjectFromTemplate: describeFromRegistry,
     setProductionBrief: describeFromRegistry,
     repairProjectData: describeFromRegistry,
-    createVcaGroup: describeFromRegistry,
-    assignToVca: describeFromRegistry,
-    removeFromVca: describeFromRegistry,
-    setVcaGain: describeFromRegistry,
-    restoreLegacyVcaState: describeFromRegistry,
+    setProjectTuning: describeFromRegistry,
     setMidiOutput: describeFromRegistry,
+    setTrackVca: describeFromRegistry,
     clearMidiOutput: describeFromRegistry,
     restoreMidiOutput: describeFromRegistry,
     addNotes: describeFromRegistry,
@@ -469,7 +468,7 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     generateBassline: describeFromRegistry,
     replayGeneratedMidi: describeFromRegistry,
     autoOrganizeProject: describeFromRegistry,
-    addChordEvent: describeFromRegistry,
+    addChordEvent: (action, context) => describeAddedChord(action, context) ?? describeAction(action),
     moveChordEvent: describeFromRegistry,
     updateChordEvent: describeFromRegistry,
     removeChordEvent: describeFromRegistry,

@@ -24,9 +24,13 @@ export type ArrangementDeviceAppAction =
               expectedDeviceIds?: readonly string[];
               /** Internal AI replay guard. Provider payloads cannot set this field. */
               expectedFrozen?: boolean;
+              /** Application-owned creation state, captured so redo does not revoice the device. */
+              initialDeviceState?: DeviceStateChunkSnapshot;
+              /** Captured by the application when creating a Bacteria device. */
+              initialBacteriaLinearCrossoverRevision?: 2;
           };
       }
-    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean } }
+    | { type: 'bypassDevice'; payload: { deviceId: string; bypassed: boolean; expectedBypassed?: boolean } }
     | {
           type: 'removeDevice';
           payload: {
@@ -45,6 +49,7 @@ export type ArrangementDeviceAppAction =
               deviceSnapshot: DeviceSnapshot;
               deviceIndex: number;
               expectedDeviceIds?: readonly string[];
+              expectedFrozen?: boolean;
               /** Raw owner retired by a locally recorded Grinder removal. */
               removedOwner?: DeviceOwnerIncarnation;
               /** Internal grouped-history context for compositionally restoring sibling devices. */
@@ -92,6 +97,12 @@ export type ArrangementDeviceAppAction =
               expectedTrackFrozen?: boolean;
               /** Internal replay flag: restore the parameter map to an absent property. */
               deleteParameter?: boolean;
+              /**
+               * Internal replay values for the parameters set along with this one (Gluten's
+               * Amount sets Threshold and Ratio): what to write and what must be there now.
+               * `null` is an absent property.
+               */
+              linkedValues?: Readonly<Record<string, Readonly<{ value: number | null; expectedValue: number | null }>>>;
               automationRecordingPolicy?: AutomationRecordingPolicy;
           };
       }
@@ -104,6 +115,7 @@ export type ArrangementDeviceAppAction =
                     stateChunk: string;
                     expectedInstanceId: string;
                     expectedStateChunk: string | null;
+                    portableId?: string;
                 }
               | { intent: 'replacement'; deviceId: string; stateChunk: string };
       }

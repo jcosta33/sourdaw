@@ -20,7 +20,7 @@ describe('audioDeviceRuntimeSink', () => {
 
     it('refuses a read before the composition root has filled the port, naming the registrar', () => {
         expect(() => sinkModule.getAudioDeviceRuntimeSink()).toThrow(
-            /audio device runtime sink is not registered.*configureAudioDeviceRuntimeSink.*src\/app\/bootstrap\.ts/
+            /audio device runtime sink is not registered.*configureAudioDeviceRuntimeSink.*src\/app\/configureDeviceRuntimeSink\.ts/
         );
     });
 

@@ -1,3 +1,5 @@
+import { type AppAction } from '#/utils/handlerContract';
+
 import { type ActionOf, footprintQueries, type ProductionBriefActionFootprint } from './productionBriefFootprint';
 
 const { findClip, lanePoints } = footprintQueries;
@@ -75,9 +77,23 @@ function rippleDeleteMovesObject(
     );
 }
 
+function chordTrackEditAffectsMidiClip(
+    _action: AppAction,
+    objectId: string,
+    footprint: ProductionBriefActionFootprint
+): boolean {
+    const clip = findClip(objectId, footprint);
+    if (clip?.type !== 'midi') {
+        return false;
+    }
+    const track = footprint.tracks?.tracks.find((candidate) => candidate.id === clip.trackId);
+    return track?.followChordTrack === true;
+}
+
 export const indirectMutationRules = {
     none: (): boolean => false,
     insertedTimeMovesObject,
     deletedTimeMovesObject,
     rippleDeleteMovesObject,
+    chordTrackEditAffectsMidiClip,
 };

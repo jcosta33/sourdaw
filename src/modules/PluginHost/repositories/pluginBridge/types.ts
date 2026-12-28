@@ -7,10 +7,16 @@ import { type QuarantinedPlugin, type ScannedPlugin } from '../../models/Scanned
 export type PluginParameter = {
     id: number;
     name: string;
-    value: number;
-    default_value: number;
-    min_value: number;
-    max_value: number;
+    /**
+     * The four numbers are `f64` host-side and `serde_json` sends a NaN or an
+     * infinity as `null`, so they are typed as the wire answers. The absence is
+     * resolved once, at the boundary that owns the DTO
+     * (`toExternalPluginParameters`), to a non-finite number.
+     */
+    value: number | null;
+    default_value: number | null;
+    min_value: number | null;
+    max_value: number | null;
     /**
      * The host declares this `Option<String>`, and a format that reports no unit
      * for a parameter sends `null`. Typed as the wire actually answers, so the
@@ -31,6 +37,7 @@ export type PluginParameter = {
 };
 
 export type PluginInstance = {
+    disposition?: 'loaded' | 'adopted';
     instance_id: string;
     plugin_id: string;
     name: string;
@@ -148,6 +155,12 @@ export type PluginTailReadResult = { kind: 'answered'; readings: PluginTailReadi
  */
 export type PluginGuiClosed = {
     instance_id: string;
+    /**
+     * The host window label of the opening the OS closed. A newer opening of
+     * the same instance has its own label, so a late report for an older
+     * window does not close the editor now on screen.
+     */
+    window_label: string;
 };
 
 /**
@@ -234,6 +247,12 @@ export type PluginGuiInfo = {
     is_open: boolean;
     width: number;
     height: number;
+    /**
+     * The host window label of the editor this answer opened. The OS-close
+     * report names the same label, which is how a late answer is told from the
+     * editor that replaced it.
+     */
+    window_label: string;
 };
 
 /**

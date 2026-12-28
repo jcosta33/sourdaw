@@ -1,3 +1,4 @@
+import { toggleMarkerLockInState } from '../../models/WarpMarkerEdits';
 import { getStoredWarpState } from '../../stores/warpStates';
 
 import { commitClipWarpState } from './commitClipWarpState';
@@ -7,10 +8,5 @@ export async function toggleWarpMarkerLock(clipId: string, markerId: string): Pr
     if (!current?.markers.some((marker) => marker.id === markerId)) {
         return;
     }
-    await commitClipWarpState(clipId, {
-        ...current,
-        markers: current.markers.map((marker) =>
-            marker.id === markerId ? { ...marker, locked: !(marker.locked ?? false) } : marker
-        ),
-    });
+    await commitClipWarpState(clipId, toggleMarkerLockInState(current, markerId));
 }

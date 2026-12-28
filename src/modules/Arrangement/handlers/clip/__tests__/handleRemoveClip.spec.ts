@@ -1,7 +1,11 @@
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { undoHistoryStore } from '#/modules/Command/stores';
 import { LEGACY_MIDI_PROBABILITY_SEED, type MidiStoreState } from '#/modules/MIDI/stores';
+import { type AppAction } from '#/utils/handlerContract';
 
+import { ClipDummy } from '../../../__tests__/ClipDummy';
+import { TrackDummy } from '../../../__tests__/TrackDummy';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { type rippleDeleteClips } from '../../../useCases/rippleDelete/rippleDeleteClips';
 import { handleRemoveClip } from '../handleRemoveClip';
@@ -69,6 +73,7 @@ vi.mock('../../../useCases/rippleDelete/rippleDeleteClips', () => ({
 vi.mock('../../../stores/timelineEditingStore', () => ({ timelineEditingStore: mocks.timelineEditingStore }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     commitRedoInverseCapture: vi.fn(),
@@ -101,14 +106,15 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     getCrdtDocIds: vi.fn(() => ['root']),
 }));
 
-vi.mock('#/modules/MIDI/useCases', async () => ({
-    isExactMidiClipDataActionSnapshot: (
-        await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases')
-    ).isExactMidiClipDataActionSnapshot,
-    decodeMidiClipDataSnapshots: vi.fn(() => null),
-    getMidiStoreState: mocks.getMidiStoreState,
-    removeMidiClipData: mocks.removeMidiClipData,
-}));
+vi.mock('#/modules/MIDI/useCases', async () => {
+    const actual = await vi.importActual<typeof import('#/modules/MIDI/useCases')>('#/modules/MIDI/useCases');
+    return {
+        isExactMidiClipDataActionSnapshot: actual.isExactMidiClipDataActionSnapshot,
+        decodeMidiClipDataSnapshots: actual.decodeMidiClipDataSnapshots,
+        getMidiStoreState: mocks.getMidiStoreState,
+        removeMidiClipData: mocks.removeMidiClipData,
+    };
+});
 
 vi.mock('../../../stores/clipSatelliteState', () => ({
     readClipSatelliteEntry: mocks.readClipSatelliteEntry,
@@ -136,6 +142,7 @@ describe('handleRemoveClip', () => {
     });
 
     afterEach(() => {
+        undoHistoryStore.set({ past: [], future: [] });
         takeLaneStore.set({ lanes: [] });
     });
 
@@ -404,6 +411,139 @@ describe('handleRemoveClip', () => {
             expect(desc.inverseAction.payload.midiPitchBendSnapshot).toEqual([
                 { id: 'pb1', value: 256, beat: 0.75, channel: 1 },
             ]);
+        });
+    });
+
+    describe('validate', () => {
+        function restoreTrackActionFor(
+            track: ReturnType<typeof TrackDummy.create>
+        ): Extract<AppAction, { type: 'restoreTrack' }> {
+            return {
+                type: 'restoreTrack',
+                payload: {
+                    trackId: track.id,
+                    trackSnapshot: track,
+                    trackName: track.name,
+                    trackKind: track.kind,
+                    trackGain: track.gain,
+                    trackParentId: track.parentId,
+                    trackIndex: 0,
+                    wasSelected: false,
+                    routingPatches: [],
+                    automationLaneSnapshots: [],
+                    clipSatellites: [],
+                    midiNotesByClipId: {},
+                    midiCcByClipId: {},
+                    midiPitchBendByClipId: {},
+                    takeLaneSnapshots: [],
+                    sidechainRouteSnapshots: [],
+                    ownedModulatorSnapshots: [],
+                    incomingModulationMappingSnapshots: [],
+                },
+            };
+        }
+
+        function restoreClipInverseFor(
+            clip: ReturnType<typeof ClipDummy.create>,
+            trackId: string
+        ): Extract<AppAction, { type: 'restoreClip' }> {
+            return {
+                type: 'restoreClip',
+                payload: {
+                    clipId: clip.id,
+                    trackId,
+                    clipSnapshot: clip,
+                    clipIndex: 0,
+                    clipOrder: [clip.id],
+                    ripplePlan: null,
+                    midiNotesSnapshot: null,
+                    midiCcSnapshot: null,
+                    midiPitchBendSnapshot: null,
+                    retiredTakeLanes: [],
+                    retiredTakeSourceProof: { changeHash: '', memberId: '' },
+                },
+            };
+        }
+
+        it('returns false for a non-Redo [removeClip, removeTrack(owningTrack)] batch at actionIndex 0', () => {
+            const clip = ClipDummy.create({ id: 'c1', trackId: 't1', type: 'midi', startBeat: 0, endBeat: 4 });
+            const track = TrackDummy.create({ id: 't1', kind: 'midi', clips: [clip] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const removeClipAction: AppAction = { type: 'removeClip', payload: { clipId: 'c1', ripple: false } };
+            const removeTrackAction: AppAction = { type: 'removeTrack', payload: { trackId: 't1' } };
+
+            expect(
+                handleRemoveClip.validate?.(removeClipAction, {
+                    actions: [removeClipAction, removeTrackAction],
+                    actionIndex: 0,
+                })
+            ).toBe(false);
+        });
+
+        it('returns false for an out-of-order Redo batch where removeTrack precedes removeClip, while allowing in-order Redo', () => {
+            const clip = ClipDummy.create({ id: 'c1', trackId: 't1', type: 'midi', startBeat: 0, endBeat: 4 });
+            const track = TrackDummy.create({ id: 't1', kind: 'midi', clips: [clip] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [track] });
+
+            const removeClipAction: AppAction = { type: 'removeClip', payload: { clipId: 'c1', ripple: false } };
+            const removeTrackAction: AppAction = { type: 'removeTrack', payload: { trackId: 't1' } };
+            const restoreTrackAction = restoreTrackActionFor(track);
+            const restoreClipAction = restoreClipInverseFor(clip, 't1');
+
+            undoHistoryStore.set({
+                past: [],
+                future: [
+                    {
+                        kind: 'action',
+                        id: 'undo-remove-clip',
+                        label: 'Remove clip',
+                        timestamp: 1,
+                        source: 'manual',
+                        action: removeClipAction,
+                        inverseAction: restoreClipAction,
+                        redoAction: removeClipAction,
+                    },
+                ],
+            });
+
+            expect(
+                handleRemoveClip.validate?.(removeClipAction, {
+                    actions: [removeTrackAction, removeClipAction],
+                    actionIndex: 1,
+                })
+            ).toBe(false);
+
+            expect(
+                handleRemoveClip.validate?.(removeClipAction, {
+                    actions: [removeTrackAction, restoreTrackAction, removeClipAction],
+                    actionIndex: 2,
+                })
+            ).toBe(false);
+
+            expect(
+                handleRemoveClip.validate?.(removeClipAction, {
+                    actions: [removeClipAction, removeTrackAction],
+                    actionIndex: 0,
+                })
+            ).toBe(true);
+        });
+
+        it('returns false for [restoreTrack, removeClip, removeTrack(restoredTrack)] when the clip is absent from live stores', () => {
+            const clip = ClipDummy.create({ id: 'c1', trackId: 't1', type: 'midi', startBeat: 0, endBeat: 4 });
+            const restoredTrack = TrackDummy.create({ id: 't1', kind: 'midi', clips: [clip] });
+            mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+            const restoreTrackAction = restoreTrackActionFor(restoredTrack);
+            const removeClipAction: AppAction = { type: 'removeClip', payload: { clipId: 'c1', ripple: false } };
+            const removeTrackAction: AppAction = { type: 'removeTrack', payload: { trackId: 't1' } };
+
+            expect(
+                handleRemoveClip.validate?.(removeClipAction, {
+                    actions: [restoreTrackAction, removeClipAction, removeTrackAction],
+                    actionIndex: 1,
+                })
+            ).toBe(false);
         });
     });
 

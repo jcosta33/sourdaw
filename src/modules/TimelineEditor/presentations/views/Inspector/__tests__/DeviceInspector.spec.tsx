@@ -343,6 +343,43 @@ describe('DeviceInspector', () => {
         );
     });
 
+    it.each([
+        {
+            type: 'faust-minimoog-lead',
+            paramIds:
+                'glide,lfo_rate,lfo_depth,detune,osc3,cutoff,resonance,env_amount,attack,decay,sustain,release,gain,freq,gate',
+        },
+        {
+            type: 'faust-acid-bass-303',
+            paramIds: 'lfo_rate,lfo_depth,cutoff,resonance,envmod,decay,slide,drive,gain,freq,gate',
+        },
+        {
+            type: 'faust-morphing-synth',
+            paramIds: 'morph,attack,decay,sustain,release,gain,freq,gate',
+        },
+        {
+            type: 'faust-additive-synth',
+            paramIds: 'rolloff,gain,freq,gate',
+        },
+        {
+            type: 'faust-physical-model-string',
+            paramIds: 'damping,excitation,body,gain,freq,gate',
+        },
+    ])('resolves every declared control for a $type device from the real registry', async ({ type, paramIds }) => {
+        const actual = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
+            '#/modules/Arrangement/useCases'
+        );
+        mockGetBuiltinPlugins.mockImplementation(actual.getBuiltinPlugins);
+        render(
+            <DeviceInspector
+                device={makeDevice({ id: `device-${type}`, name: 'Instrument', type, parameterValues: { gain: 0.35 } })}
+                trackId="track-1"
+                onBack={mockOnBack}
+            />
+        );
+        expect(screen.getByTestId('generic-layout').getAttribute('data-param-ids')).toBe(paramIds);
+    });
+
     // A project saved before the Faust builds were renamed stores the builtin's
     // name beside the Faust type; the type decides, never the shared name.
     it.each([
@@ -351,7 +388,7 @@ describe('DeviceInspector', () => {
             name: 'De-esser',
             paramIds: 'threshold,frequency,bandwidth,ratio,reduction,listen',
         },
-        { type: 'faust-stereo-widener', name: 'Stereo Widener', paramIds: 'width,mono_bass' },
+        { type: 'faust-stereo-widener', name: 'Stereo Widener', paramIds: 'width,mono_bass,mono_bass_steep' },
     ])('opens a stored $type named "$name" with that type\'s own parameters', async ({ type, name, paramIds }) => {
         const actual = await vi.importActual<typeof import('#/modules/Arrangement/useCases')>(
             '#/modules/Arrangement/useCases'

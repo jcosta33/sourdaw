@@ -189,7 +189,7 @@ function runtimePorts() {
     return { ports, run };
 }
 
-describe('required unit account isolation', () => {
+describe('isolated unit account', () => {
     it('admits a private execution copy when the new UID cannot search original checkout ancestry', () => {
         const { ports, run } = setupPorts();
         const original = run.getMockImplementation();
@@ -350,9 +350,14 @@ describe('required unit account isolation', () => {
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
         expect(
-            launchUnitPhase(`${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`, 'shard', '3/6', ports)
+            launchUnitPhase(
+                `${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`,
+                'coverage-shard',
+                '3/8',
+                ports
+            )
         ).toBe(7);
-        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['-e', 'shard', '3/6']));
+        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['-e', 'coverage-shard', '3/8']));
         const metadata = ports.metadata;
         ports.metadata = (path) => {
             if (path.endsWith('.json')) {
@@ -386,8 +391,8 @@ describe('required unit account isolation', () => {
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(0);
-        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['coverage-shard', '3/6']));
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '8/8', ports)).toBe(0);
+        expect(run.mock.calls[1]?.[1]).toEqual(expect.arrayContaining(['coverage-shard', '8/8']));
         const [headFile, headArgs] = run.mock.calls.find(([, args]) => args.includes('/usr/bin/head')) ?? [];
         expect(headFile).toBe('/usr/bin/sudo');
         expect(headArgs).toEqual(
@@ -403,14 +408,14 @@ describe('required unit account isolation', () => {
         expect(headArgs).not.toContain('/runner-temp');
         expect(ports.mkdir).toHaveBeenCalledWith('/runner-temp/unit-coverage-shard', 0o700);
         const [path, packet, mode] = write.mock.calls[0] ?? [];
-        expect(path).toBe('/runner-temp/unit-coverage-shard/shard-3.json');
+        expect(path).toBe('/runner-temp/unit-coverage-shard/shard-8.json');
         expect(mode).toBe(0o600);
         expect(JSON.parse(packet ?? '')).toEqual({
             version: 1,
             revision: sourceHead,
             runId: '1891',
             attempt: '2',
-            shard: 3,
+            shard: 8,
             sourceRoot: context.workspace,
             elapsedMs: expect.any(Number),
             coverage: report,
@@ -423,16 +428,30 @@ describe('required unit account isolation', () => {
             }
             return original?.(file, args, options) ?? { status: 1, stdout: '', stderr: '' };
         });
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(7);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '8/8', ports)).toBe(7);
         const failureCalls = run.mock.calls.slice(successfulCallCount);
         expect(failureCalls.filter(([file]) => file === '/usr/bin/sudo')).toHaveLength(1);
         expect(failureCalls.some(([, args]) => args.includes('/usr/bin/head'))).toBe(false);
         expect(write).toHaveBeenCalledTimes(1);
     });
 
-    it('activates PR coverage placement only in the final Istanbul shard child', () => {
+    it('rejects a six-shard coverage export even after a successful child', () => {
+        const { ports, run, write } = setupPorts();
+        const contextPath = `${root}/.agents/guard-storage-fixtures/unit-account-${nonce}.json`;
+        ports.env.RUNNER_TEMP = '/runner-temp';
+        ports.env.GITHUB_RUN_ID = '1891';
+        ports.env.GITHUB_RUN_ATTEMPT = '2';
+
+        expect(() => launchUnitPhase(contextPath, 'coverage-shard', '6/6', ports)).toThrow(
+            'unit coverage export identity is invalid'
+        );
+        expect(run.mock.calls.some(([, args]) => args.includes('/usr/bin/head'))).toBe(false);
+        expect(write).not.toHaveBeenCalled();
+    });
+
+    it('activates measured coverage placement only in the final Istanbul shard child', () => {
         const { ports, run } = runtimePorts();
-        expect(runUnitPhase(context, 'coverage-shard', '2/6', ports)).toBe(0);
+        expect(runUnitPhase(context, 'coverage-shard', '8/8', ports)).toBe(0);
         const standardOptions = { cwd: context.workspace, env: ports.env, inheritOutput: true };
         const guardOptions = { ...standardOptions, env: { ...ports.env, VITEST_MAX_WORKERS: '1' } };
         expect(run.mock.calls).toEqual([
@@ -442,22 +461,35 @@ describe('required unit account isolation', () => {
                 [
                     'run',
                     'test:run',
-                    '--shard=2/6',
+                    '--shard=8/8',
                     ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`),
                     '--coverage',
                     '--coverage.provider=istanbul',
                     '--coverage.reporter=json',
                     `--coverage.reportsDirectory=${context.temp}/unit-coverage-shard`,
                 ],
-                { ...standardOptions, env: { ...ports.env, SOURDAW_PR_UNIT_COVERAGE_SHARD: '1' } },
+                {
+                    ...standardOptions,
+                    env: {
+                        ...ports.env,
+                        SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
+                        SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: sourceHead,
+                    },
+                },
             ],
         ]);
+    });
+
+    it('rejects the removed plain shard phase before running pnpm', () => {
+        const { ports, run } = runtimePorts();
+        expect(() => runUnitPhase(context, 'shard', '1/8', ports)).toThrow('unit isolation phase is invalid');
+        expect(run).not.toHaveBeenCalled();
     });
 
     it('rejects a coverage placement marker supplied before runtime identity admission', () => {
         const { ports, run } = runtimePorts();
         ports.env.SOURDAW_PR_UNIT_COVERAGE_SHARD = '1';
-        expect(() => runUnitPhase(context, 'coverage-shard', '2/6', ports)).toThrow(
+        expect(() => runUnitPhase(context, 'coverage-shard', '8/8', ports)).toThrow(
             'unit runtime isolation environment is invalid'
         );
         expect(run).not.toHaveBeenCalled();
@@ -484,7 +516,7 @@ describe('required unit account isolation', () => {
         expect(setup.run.mock.calls.some(([, args]) => args.includes('install'))).toBe(false);
     });
 
-    it.each(['1/6', '2/6', '3/6', '4/6', '5/6', '6/6'])(
+    it.each(['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8'])(
         'proves all three whole guard specs sequentially before parallel shard %s under the same account and store',
         (shard) => {
             const { ports, run } = runtimePorts();
@@ -494,7 +526,7 @@ describe('required unit account isolation', () => {
             run.mockReturnValueOnce({ status: 9, stdout: '', stderr: '' });
             const receipt = vi.spyOn(console, 'info').mockImplementation(() => {});
             try {
-                expect(runUnitPhase(context, 'shard', shard, ports)).toBe(9);
+                expect(runUnitPhase(context, 'coverage-shard', shard, ports)).toBe(9);
                 expect(run.mock.calls).toEqual([
                     ...sequentialGuardSpecs.map((spec) => [
                         context.pnpm,
@@ -512,17 +544,25 @@ describe('required unit account isolation', () => {
                             'test:run',
                             `--shard=${shard}`,
                             ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`),
+                            '--coverage',
+                            '--coverage.provider=istanbul',
+                            '--coverage.reporter=json',
+                            `--coverage.reportsDirectory=${context.temp}/unit-coverage-shard`,
                         ],
                         {
                             cwd: context.workspace,
-                            env: ports.env,
+                            env: {
+                                ...ports.env,
+                                SOURDAW_PR_UNIT_COVERAGE_SHARD: '1',
+                                SOURDAW_PR_UNIT_COVERAGE_SOURCE_HEAD: sourceHead,
+                            },
                             inheritOutput: true,
                         },
                     ],
                 ]);
                 expect(receipt.mock.calls.map(([message]) => message)).toEqual([
                     'unit isolation admitted: uid=20000 gid=20000 groups=empty caps=empty no-new-privs=1 phase=storage',
-                    `unit isolation admitted: uid=20000 gid=20000 groups=empty caps=empty no-new-privs=1 phase=shard shard=${shard}`,
+                    `unit isolation admitted: uid=20000 gid=20000 groups=empty caps=empty no-new-privs=1 phase=coverage-shard shard=${shard}`,
                 ]);
             } finally {
                 receipt.mockRestore();
@@ -545,11 +585,11 @@ describe('required unit account isolation', () => {
             run.mockReturnValueOnce({ status: guardStatus, stdout: '', stderr: '' });
             const receipt = vi.spyOn(console, 'info').mockImplementation(() => {});
             try {
-                expect(runUnitPhase(context, 'shard', '1/6', ports)).toBe(guardStatus ?? 1);
+                expect(runUnitPhase(context, 'coverage-shard', '1/8', ports)).toBe(guardStatus ?? 1);
                 expect(run.mock.calls.map(([file, args]) => [file, args])).toEqual(
                     sequentialGuardSpecs.slice(0, index + 1).map((spec) => [context.pnpm, ['run', 'test:run', spec]])
                 );
-                expect(receipt).not.toHaveBeenCalledWith(expect.stringContaining('phase=shard'));
+                expect(receipt).not.toHaveBeenCalledWith(expect.stringContaining('phase=coverage-shard'));
             } finally {
                 receipt.mockRestore();
             }
@@ -562,17 +602,21 @@ describe('required unit account isolation', () => {
             run.mockReturnValueOnce({ status: 0, stdout: '', stderr: '' });
         }
         run.mockReturnValueOnce({ status: null, stdout: '', stderr: '' });
-        expect(runUnitPhase(context, 'shard', '2/6', ports)).toBe(1);
+        expect(runUnitPhase(context, 'coverage-shard', '2/8', ports)).toBe(1);
         expect(run).toHaveBeenCalledTimes(4);
         expect(run.mock.calls[3]?.[1]).toEqual([
             'run',
             'test:run',
-            '--shard=2/6',
+            '--shard=2/8',
             ...sequentialGuardSpecs.map((spec) => `--exclude=${spec}`),
+            '--coverage',
+            '--coverage.provider=istanbul',
+            '--coverage.reporter=json',
+            `--coverage.reportsDirectory=${context.temp}/unit-coverage-shard`,
         ]);
     });
 
-    it('collects all three guard specs sequentially and every other selected file once across six shards', () => {
+    it('collects all three guard specs sequentially and every other selected file once across eight shards', () => {
         const targets = [
             ...sequentialGuardSpecs,
             'scripts/__tests__/runIsolatedUnitShard.spec.ts',
@@ -604,7 +648,7 @@ describe('required unit account isolation', () => {
                 {
                     cwd: repository,
                     encoding: 'utf8',
-                    timeout: 20_000,
+                    timeout: 30_000,
                 }
             );
             expect(result.error).toBeUndefined();
@@ -616,16 +660,16 @@ describe('required unit account isolation', () => {
         expect(control).toEqual([...targets].sort());
         const sharded: string[] = [];
         let isolated: string[] = [];
-        for (const shard of ['1/6', '2/6', '3/6', '4/6', '5/6', '6/6']) {
+        for (const shard of ['1/8', '2/8', '3/8', '4/8', '5/8', '6/8', '7/8', '8/8']) {
             const { ports, run } = runtimePorts();
-            expect(runUnitPhase(context, 'shard', shard, ports)).toBe(0);
+            expect(runUnitPhase(context, 'coverage-shard', shard, ports)).toBe(0);
             const commands = run.mock.calls.map(([, args]) => args.slice(2));
             expect(run).toHaveBeenCalledTimes(4);
             const shardArgs = commands[3];
             if (shardArgs === undefined) {
                 throw new Error('all three guard and normal shard producers are required');
             }
-            if (shard === '1/6') {
+            if (shard === '1/8') {
                 isolated = commands.slice(0, 3).flatMap((args) => collect(args));
             }
             const selected = collect([...shardArgs, ...targets]);
@@ -637,7 +681,7 @@ describe('required unit account isolation', () => {
         expect(isolated).toEqual(sequentialGuardSpecs);
         expect(sharded.sort()).toEqual(control.filter((path) => !sequentialGuardSpecs.includes(path)));
         expect([...isolated, ...sharded].sort()).toEqual(control);
-    }, 60_000);
+    }, 120_000);
 
     it('runs frozen install and the unconditional zero-assertion wrapper only after real identity admission, propagating failure', () => {
         const { ports, run } = runtimePorts();
@@ -649,12 +693,12 @@ describe('required unit account isolation', () => {
                 context.pnpm,
                 ['install', '--frozen-lockfile', '--store-dir', context.store],
             ]);
-            expect(runUnitPhase(context, 'shard', '6/6', ports)).toBe(9);
+            expect(runUnitPhase(context, 'coverage-shard', '6/8', ports)).toBe(9);
             expect(run.mock.calls[1]?.slice(0, 2)).toEqual([
                 context.pnpm,
                 ['run', 'test:run', 'scripts/__tests__/resourceGuardStorage.spec.ts'],
             ]);
-            expect(receipt).not.toHaveBeenCalledWith(expect.stringContaining('phase=shard'));
+            expect(receipt).not.toHaveBeenCalledWith(expect.stringContaining('phase=coverage-shard'));
             expect(ports.executable).toHaveBeenCalledWith(context.node);
             expect(ports.executable).toHaveBeenCalledWith(context.pnpm);
         } finally {
@@ -752,7 +796,7 @@ describe('required unit account isolation', () => {
                 actualContext.store,
             ]);
             expect(runUnitPhase(actualContext, 'verify', undefined, ports)).toBe(0);
-            expect(runUnitPhase(actualContext, 'shard', '3/6', ports)).toBe(0);
+            expect(runUnitPhase(actualContext, 'coverage-shard', '3/8', ports)).toBe(0);
             expect(observations).toEqual(
                 Array.from({ length: 6 }, () => ({ version: pinnedVersion, store: actualContext.store }))
             );
@@ -762,14 +806,19 @@ describe('required unit account isolation', () => {
         }
     }, 20_000);
 
-    it.each(['1/6 --context=/private', '--shard=1/6', '1/4', '7/6'])(
-        'rejects invalid or embedded Vitest shard %s before launching pnpm',
-        (shard) => {
-            const { ports, run } = runtimePorts();
-            expect(() => runUnitPhase(context, 'shard', shard, ports)).toThrow('unit shard must remain one of six');
-            expect(run).not.toHaveBeenCalled();
-        }
-    );
+    it.each([
+        ['coverage-shard', '1/8 --context=/private', 8],
+        ['coverage-shard', '--shard=1/8', 8],
+        ['coverage-shard', '1/4', 8],
+        ['coverage-shard', '9/8', 8],
+        ['coverage-shard', '6/6', 8],
+    ])('rejects %s %s before launching pnpm', (phase, shard, count) => {
+        const { ports, run } = runtimePorts();
+        expect(() => runUnitPhase(context, phase, shard, ports)).toThrow(
+            `unit ${phase} requires a shard index from 1 through ${count} with count ${count}`
+        );
+        expect(run).not.toHaveBeenCalled();
+    });
 
     it.each([
         'UID',
@@ -922,12 +971,12 @@ describe('isolated account sweep after a unit phase', () => {
     it('prints nothing and issues no kill when the account owns nothing after a passing phase', () => {
         const { ports, killCalls, output, order, censusCalls } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports)).toBe(0);
 
         expect(censusCalls).toEqual([censusArguments]);
         expect(killCalls()).toEqual([]);
         expect(output().filter((line) => line.includes('left running') || line.includes('sweep'))).toEqual([]);
-        expect(order).toEqual(['phase', 'census']);
+        expect(order).toEqual(['phase', 'census', 'export']);
     });
 
     it('lists each leftover and kills once as the isolated account, then keeps the passing status', () => {
@@ -936,7 +985,7 @@ describe('isolated account sweep after a unit phase', () => {
             table(ownRow, ...foreignRows),
         ]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports)).toBe(0);
 
         expect(output().filter((line) => line.startsWith('left running:'))).toEqual([
             'left running: 4242 03:11 vitest',
@@ -950,7 +999,7 @@ describe('isolated account sweep after a unit phase', () => {
         );
         expect(args?.slice(-5)).toEqual(['/usr/bin/kill', ...killArguments]);
         expect(args?.join(' ')).not.toMatch(/\b(4242|4300)\b/);
-        expect(order).toEqual(['phase', 'census', 'kill', 'census']);
+        expect(order).toEqual(['phase', 'census', 'kill', 'census', 'export']);
     });
 
     it('fails a passing phase when a process of the account survives the bounded re-census', () => {
@@ -959,7 +1008,7 @@ describe('isolated account sweep after a unit phase', () => {
             table(ownRow, stragglers[0]!),
         ]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports)).not.toBe(0);
 
         expect(killCalls()).toHaveLength(1);
         expect(output().some((line) => line.startsWith('still running after sweep: 4242 03:11 vitest'))).toBe(true);
@@ -990,7 +1039,7 @@ describe('isolated account sweep after a unit phase', () => {
     ])('fails the phase with one line and kills nothing on %s', (_name, census) => {
         const { ports, killCalls, output } = sweepScenario(0, [census]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports)).not.toBe(0);
 
         expect(killCalls()).toEqual([]);
         expect(output().filter((line) => line.includes('process census'))).toHaveLength(1);
@@ -999,7 +1048,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('never lists or kills for rows owned by the runner, root, or another account', () => {
         const { ports, killCalls, output } = sweepScenario(0, [table(ownRow, ...foreignRows)]);
 
-        expect(launchUnitPhase(contextPath, 'shard', '1/6', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports)).toBe(0);
 
         expect(killCalls()).toEqual([]);
         expect(output().join('\n')).not.toMatch(/runner|systemd|other-job/);
@@ -1008,7 +1057,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('does not let a process name inject a second output line', () => {
         const { ports, output } = sweepScenario(0, [table(ownRow, '4242 20000 03:11 a::error::x\tb'), table(ownRow)]);
 
-        launchUnitPhase(contextPath, 'shard', '1/6', ports);
+        launchUnitPhase(contextPath, 'coverage-shard', '1/8', ports);
 
         expect(output()).toContain('left running: 4242 03:11 a::error::x?b');
     });
@@ -1016,7 +1065,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('sweeps a coverage shard before the coverage export, and exports only after a clean sweep', () => {
         const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!), table(ownRow)]);
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '8/8', ports)).toBe(0);
 
         expect(order).toEqual(['phase', 'census', 'kill', 'census', 'export']);
         expect(write).toHaveBeenCalledTimes(1);
@@ -1025,7 +1074,7 @@ describe('isolated account sweep after a unit phase', () => {
     it('exports no coverage when the sweep fails', () => {
         const { ports, order, write } = sweepScenario(0, [table(ownRow, stragglers[0]!)]);
 
-        expect(launchUnitPhase(contextPath, 'coverage-shard', '3/6', ports)).not.toBe(0);
+        expect(launchUnitPhase(contextPath, 'coverage-shard', '8/8', ports)).not.toBe(0);
 
         expect(order).not.toContain('export');
         expect(write).not.toHaveBeenCalled();
@@ -1294,7 +1343,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
             killGraceMs: 50,
         });
 
-        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '3/6', harness.monitoredPorts);
+        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '8/8', harness.monitoredPorts);
         expect(harness.spawnCalls).toHaveLength(1);
         expect(harness.spawnCalls[0]?.file).toBe('/usr/bin/sudo');
         expect(harness.spawnCalls[0]?.stdio).toBe('inherit');
@@ -1348,7 +1397,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
         async (signal) => {
             const harness = createMonitoredHarness();
 
-            const running = launchMonitoredUnitPhase(contextPath, 'shard', '2/6', harness.monitoredPorts);
+            const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '2/8', harness.monitoredPorts);
             harness.emitSignal(signal);
 
             const status = await running;
@@ -1384,7 +1433,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
             ],
         });
 
-        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '3/6', harness.monitoredPorts);
+        const running = launchMonitoredUnitPhase(contextPath, 'coverage-shard', '8/8', harness.monitoredPorts);
         harness.setNow(200);
         harness.tickPoll();
         harness.setNow(500);
@@ -1404,7 +1453,7 @@ describe('monitored unit phase watchdog and signal diagnostics', () => {
         expect(harness.wasCleared()).toBe(true);
         expect(harness.unsubscribedSignals().sort()).toEqual(['SIGINT', 'SIGTERM']);
         expect(harness.write).toHaveBeenCalledWith(
-            '/runner-temp/unit-coverage-shard/shard-3.json',
+            '/runner-temp/unit-coverage-shard/shard-8.json',
             expect.any(String),
             0o600
         );

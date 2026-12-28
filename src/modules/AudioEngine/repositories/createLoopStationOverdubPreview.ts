@@ -1,3 +1,4 @@
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { loopStationOverdubProcessorUrl } from '../engine/workletProcessorUrls';
@@ -7,7 +8,7 @@ import {
     overdubControl,
     overdubPosition,
 } from '../models/LoopStationOverdubPages';
-import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../models/RecordingRingProtocol';
 
 import type { OverdubCaptureRing, OverdubPreviewInit, OverdubPreviewReply } from '../models/LoopStationOverdubPages';
 

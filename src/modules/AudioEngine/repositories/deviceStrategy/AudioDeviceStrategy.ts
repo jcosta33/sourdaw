@@ -206,9 +206,15 @@ export type AudioDeviceStrategy = {
     destroy?(): void;
 };
 
+export type OfflineDeviceHydrationHook = (input: {
+    port: MessagePort;
+    applyPatch?: (patch: Record<string, unknown>) => void;
+}) => Promise<void>;
+
 export type DeviceCreator = (
     ctx: BaseAudioContext,
-    device: Device
+    device: Device,
+    hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
 ) => Promise<AudioDeviceStrategy> | AudioDeviceStrategy;
 
 export class DeviceFactoryRegistry {
@@ -219,11 +225,19 @@ export class DeviceFactoryRegistry {
         this.matchers.push({ test: isMatch, creator });
     }
 
-    async createDevice(ctx: BaseAudioContext, device: Device): Promise<AudioDeviceStrategy> {
+    async createDevice(
+        ctx: BaseAudioContext,
+        device: Device,
+        hydrateBeforeOfflineSetup?: OfflineDeviceHydrationHook
+    ): Promise<AudioDeviceStrategy> {
         for (const matcher of this.matchers) {
-            if (matcher.test(device.type)) {
+            if (!matcher.test(device.type)) {
+                continue;
+            }
+            if (hydrateBeforeOfflineSetup === undefined) {
                 return matcher.creator(ctx, device);
             }
+            return matcher.creator(ctx, device, hydrateBeforeOfflineSetup);
         }
         throw new UnsupportedDeviceTypeError(device.type, 'no registered factory matches this device type');
     }

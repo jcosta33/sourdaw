@@ -1,3 +1,12 @@
+import {
+    BEATS_PER_BAR,
+    BPM,
+    DRUM,
+    PITCH,
+    SEQUENCE_PATTERN,
+    SEQUENCE_STEP,
+} from '../../demoProjects/concretePulse/concretePulseConstants';
+
 export type PreviewVoice = 'kick' | 'snare' | 'hat' | 'bass' | 'lead' | 'pad' | 'chord' | 'pluck';
 
 export type PreviewEvent = {
@@ -282,6 +291,48 @@ const nebulaDrift: TemplatePreview = {
     ],
 };
 
+const concretePulse: TemplatePreview = {
+    templateId: 'demo-concrete-pulse',
+    bpm: BPM,
+    bars: 2,
+    events: [
+        ...Array.from({ length: 8 }, (_, beat) => ({
+            beat,
+            duration: 0.22,
+            pitch: DRUM.kick,
+            velocity: 118,
+            voice: 'kick' as const,
+        })),
+        ...Array.from({ length: 8 }, (_, index) => ({
+            beat: index + 0.5,
+            duration: 0.16,
+            pitch: PITCH.F2,
+            velocity: 96,
+            voice: 'bass' as const,
+        })),
+        ...Array.from({ length: 16 }, (_, index) => ({
+            beat: index * 0.5,
+            duration: 0.08,
+            pitch: DRUM.closedHat,
+            velocity: index % 2 === 0 ? 52 : 76,
+            voice: 'hat' as const,
+        })),
+        ...[0, 1].flatMap((bar) =>
+            SEQUENCE_PATTERN.map((pitch, index) => ({
+                beat: bar * BEATS_PER_BAR + index * SEQUENCE_STEP,
+                duration: 0.2,
+                pitch,
+                velocity: index % 4 === 0 ? 96 : 74,
+                voice: 'lead' as const,
+            }))
+        ),
+        { beat: 1.5, duration: 0.35, pitch: PITCH.F3, velocity: 72, voice: 'chord' },
+        { beat: 1.5, duration: 0.35, pitch: PITCH.C4, velocity: 66, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: PITCH.Ab3, velocity: 72, voice: 'chord' },
+        { beat: 5.5, duration: 0.35, pitch: PITCH.Eb4, velocity: 66, voice: 'chord' },
+    ],
+};
+
 export const previewLoops: Record<string, TemplatePreview> = {
     'pop-song': popSong,
     'hiphop-trap': hipHopTrap,
@@ -293,6 +344,7 @@ export const previewLoops: Record<string, TemplatePreview> = {
     'singer-songwriter': singerSongwriter,
     ambient,
     'demo-nebula-drift': nebulaDrift,
+    'demo-concrete-pulse': concretePulse,
 };
 
 export function getPreviewLoop(templateId: string): TemplatePreview | null {

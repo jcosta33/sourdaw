@@ -2,7 +2,7 @@
 
 This guide defines coding conventions and patterns for clarity, consistency, and maintainability.
 
-> **See also:** [Modern JS & Rust primitives](./modern-primitives.md) — current-edition language primitives (ES2024–2026 / Rust 2024) to prefer on hot, RT-audio, and interop paths.
+> **See also:** [Modern JS & Rust primitives](./modern-primitives.md) — current-edition language primitives (ES2024–2026 / Rust 1.85+, edition 2021) to prefer on hot, RT-audio, and interop paths.
 
 ## TypeScript soundness
 
@@ -107,7 +107,6 @@ export const PanKnob = ({ panLeft, panRight }: PanAmount): ReactElement => {
 - **No manual memoization**: The [React Compiler](https://react.dev/learn/react-compiler) handles memoization automatically at build time. Do not use `useMemo`, `useCallback`, or `React.memo` manually -- the compiler inserts optimal memoization for you. Existing manual calls are harmless (the compiler skips already-memoized code) but should be removed when touching a file.
 - **No `forwardRef`**: In React 19, `ref` is a regular prop. Destructure it directly instead of wrapping with `forwardRef`.
 - **Prefer `use()` over `useContext`**: The `use()` hook replaces `useContext` for reading context. It can be called conditionally and also reads Promises for Suspense-based patterns.
-- **No manual form state**: The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)); forms without it use local component state (`useState`).
 
 ```tsx
 // ❌ Bad: Manual memoization (the React Compiler handles this automatically)
@@ -210,29 +209,6 @@ export const ProjectDetailsSuspense = ({ id }: { id: string }) => {
     const { project } = useProjectDetailsSuspense(id);
     return <div>{project.name}</div>;
 };
-
-// ❌ Bad: Managing forms with custom state
-export const EmailForm = () => {
-    const [email, setEmail] = useState('');
-    const [error, setError] = useState<string | null>(null);
-
-    const handleSubmit = (e: React.FormEvent) => {
-        e.preventDefault();
-        if (!/^[^@]+@[^@]+\.[^@]+$/.test(email)) {
-            setError('Invalid email');
-            return;
-        }
-        submit({ email });
-    };
-
-    return (
-        <form onSubmit={handleSubmit}>
-            <input value={email} onChange={(e) => setEmail(e.target.value)} />
-            {error ? <span>{error}</span> : null}
-            <button type="submit">Save</button>
-        </form>
-    );
-};
 ```
 
 ## Naming conventions
@@ -304,6 +280,10 @@ export class trackRepository {
 ---
 
 ## React patterns
+
+### Forms
+
+The documented target is a React Hook Form + Zod stack ([forms](./02-forms.md)). That stack is not adopted yet, so current forms use local component state (`useState`).
 
 ### Component typing
 
@@ -793,16 +773,16 @@ file in the same change.
 - **React**: No class components; no default React import; JSX uses double quotes; no `forwardRef` (use `ref` as a prop); no manual `useMemo`/`useCallback`/`React.memo` (the React Compiler handles memoization).
 - **DOM**: Prefer `textContent` over `innerText`. ([`unicorn/prefer-dom-node-text-content`](https://github.com/sindresorhus/eslint-plugin-unicorn/blob/main/docs/rules/prefer-dom-node-text-content.md))
 - **Imports**: Enforce group order and alphabetical sort. ([`import/order`](https://github.com/import-js/eslint-plugin-import/blob/main/docs/rules/order.md))
-- **Storage**: Do not use `localStorage` directly; persist via `Store` with `LocalStorageStorage`. This is enforced by a custom lint rule. ([`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax))
+- **Storage**: Do not use `localStorage` directly; go through a storage adapter in `src/infra/store/storage/` (for example `createLocalStorage` passed to `createStore`) or a repository. This is enforced by a custom lint rule. ([`no-restricted-syntax`](https://eslint.org/docs/latest/rules/no-restricted-syntax))
 - **File size**: A file holds at most 600 non-blank, non-comment lines, so a reviewer can hold the whole file in their head; past that, split it by responsibility. ([`max-lines`](https://eslint.org/docs/latest/rules/max-lines))
 - **Function size**: In ordinary product TypeScript under `src/`, use at most 80 non-blank, non-comment lines per function, including IIFEs. The historical check elsewhere keeps its ceiling of 100. Decompose longer functions by responsibility, per _Semantic decomposition_ above. ([`max-lines-per-function`](https://eslint.org/docs/latest/rules/max-lines-per-function))
 - **Nesting depth**: Control-flow blocks nest at most 4 deep; deeper nesting buries the happy path and calls for the guard clauses and early returns covered under _Prefer explicit control flow_. ([`max-depth`](https://eslint.org/docs/latest/rules/max-depth))
 - **Cyclomatic complexity**: In ordinary product TypeScript under `src/`, keep a function at 12 or below. The historical check elsewhere keeps its ceiling of 20. Split complex branching by responsibility. ([`complexity`](https://eslint.org/docs/latest/rules/complexity))
-- **Burn-down baseline**: Files that already exceed one of the four limits above are listed in `eslint.size-baseline.mjs`, which holds those files to `warn` instead of `error` so they keep reporting without failing the build. A file leaves the list only once it complies with all four rules; no file is ever added, and `scripts/checkSizeBaselineShrinks.ts` (run in CI) refuses any path absent from the merge base's list.
+- **Burn-down baseline**: Files that already exceed one of the four limits above are listed in `.oxlint-plugins.json`, which holds those files to `warn` instead of `error` so they keep reporting without failing the build. A file leaves the list only once it complies with all four rules; no file is ever added, and `scripts/checkSizeBaselineShrinks.ts` (run in CI) refuses any path absent from the merge base's list.
 - **Baseline line ceilings**: Because `warn` alone would let a baselined file grow without bound, each baselined file may not exceed its recorded line ceiling in `scripts/lintSizeCeilings.json`, where a file's line count is its number of newline characters. A file over 600 lines is recorded at its line count plus 50, a fixed headroom granted once; a file within 600 lines is recorded at 600, so the ratchet never lets a short file newly exceed `max-lines`. A ceiling more than 100 lines above the ceiling the file's current length earns is stale and must be lowered to that value. Ceilings are never raised: `scripts/checkSizeBaselineShrinks.ts` refuses any new or raised figure in `scripts/lintSizeCeilings.json` against the merge base. An over-ceiling file is fixed by moving code into a new file, which the size rules hold. Generated files named in the exemption list in `scripts/lintSizeCeilings.ts` carry no ceiling, because their size follows their generator's input. `scripts/__tests__/lintSizeBaseline.spec.ts` enforces that no file exceeds its ceiling, that no ceiling is stale, that the ceilings file lists each non-exempt baseline path exactly once in sorted order, and that each exemption names an existing generator stated in the exempt file's header.
-- **oxlint burn-down baselines**: Some oxlint rules run at `error` while files that already violated them at promotion are exempt. Each such rule has one override at the end of `.oxlintrc.json` that turns it `off` for an exact, sorted list of file paths, so every other file, new ones included, is held to the rule. A path leaves once its file complies, and none is ever added; `scripts/__tests__/oxlintWarnLevels.spec.ts` fails when a listed path is a glob, unsorted, or no longer exists.
+- **oxlint burn-down baselines**: Some oxlint rules run at `error` while files that already violated them at promotion are exempt. Each such rule has one override at the end of `.oxlintrc.json` that turns it `off` for an exact, sorted list of file paths, so every other file, new ones included, is held to the rule. A path leaves once its file complies, and none is ever added. `scripts/checkSizeBaselineShrinks.ts` compares rule and path exemptions with the merge base and protects their enforcement. `scripts/__tests__/oxlintWarnLevels.spec.ts` fails when a listed path is a glob, unsorted, or no longer exists. Retire the override when its last path leaves.
 - **Suppressed violations**: Every other ESLint rule is configured at `error`. Violations that predate a rule's promotion are recorded per file and rule in `eslint-suppressions.json`, ESLint's native bulk-suppressions file, which the lint gate reads. A file that gains one violation beyond its recorded count fails, as does any violation in a file the record does not name. The record only shrinks: after fixing a suppressed violation, run ESLint on the file with `--prune-suppressions` (the gate fails until the count matches), and never regenerate it with `--suppress-all` or `--suppress-rule` to admit a new violation. Because two pull requests can each be green alone yet leave a file's recorded figure wrong once both land, `pnpm deliver` refuses a pull request when `main` has, since it branched, touched a file the pull request also touched and any lint ledger (this record, a burn-down baseline, or a size ceiling) names, where touching means editing the file or changing what a ledger records for it, until a `ledger-measurement.yml` run has measured that exact head merged into current `main`, or into an older `main` that has crossed nothing since; `pnpm deliver` dispatches the run itself, on a branch of its own at the measured `main` commit.
-- **Dependency-boundary baselines**: `.dependency-cruiser-known-violations.json` and its `-contract-reexports`, `-worker-spawns`, `-reachability`, `-types` and `-tests` siblings hold rows whose `from` names a file, which `scripts/check-dependency-boundaries.mjs` compares exactly. Delivery treats them like the other lint ledgers: it refuses a pull request when `main` and the pull request both changed a file that a row names, or changed that file's rows, since their merge base, until a ledger measurement admits the pair.
+- **Dependency boundaries**: the main, worker-spawn, reachability, type and test gates allow no debt. The contract re-export ledger is required and compared exactly. Delivery also reads historical boundary baselines across Git trees to detect ledger crossings.
 - **Quality counts**: `oxlint-quality-baseline.json` counts existing findings by file and rule. A new quality rule may record measured findings from unchanged files tracked at the merge base. After activation, reduce or remove a count when the finding goes away. In modified TypeScript files with a recorded complexity finding, an over-cap named top-level function declaration or direct `const` function binding cannot increase its native Oxlint score when its path, name, and declaration kind match the merge base. The [lint guide](../scripts/lint/README.md) lists the pilot scope and fix limits.
 
 ### Review checks
@@ -874,20 +854,29 @@ export const TrackCard = ({ track, onTrackSelect }: TrackCardProps): ReactElemen
         return <div>This track has been removed</div>;
     }
 
-    const handleTrackClick = () => {
+    const handleTrackSelect = () => {
         onTrackSelect(track.id);
+    };
+
+    const handleToggleExpanded = () => {
+        setIsExpanded((expanded) => !expanded);
     };
 
     const formattedVolume = `${track.volume.toFixed(2)} dB`;
 
     return (
-        <div onClick={handleTrackClick}>
-            <h3>{track.name}</h3>
+        <article>
+            <h3>
+                <button type="button" onClick={handleTrackSelect}>
+                    {track.name}
+                </button>
+            </h3>
             <p>{formattedVolume}</p>
-            {isExpanded ? (
-                <div>{track.kind}</div>
-            ) : undefined}
-        </div>
+            <button type="button" aria-expanded={isExpanded} onClick={handleToggleExpanded}>
+                {isExpanded ? 'Hide details' : 'Show details'}
+            </button>
+            {isExpanded ? <div>{track.kind}</div> : undefined}
+        </article>
     );
 };
 ```

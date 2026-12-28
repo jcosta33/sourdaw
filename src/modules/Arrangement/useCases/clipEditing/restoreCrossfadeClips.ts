@@ -1,3 +1,4 @@
+import { copyPartialFadeEndpoints, isNormalizedFadeGain, stripPartialFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { loopOriginEntry } from '#/utils/clipLoopOrigin';
 
 import { type Clip } from '../../models/Track';
@@ -9,6 +10,9 @@ import { captureClipAudioSource, type ClipAudioSourceFields } from './clipAudioS
 import { isSameClipAudioSource } from './isSameClipAudioSource';
 import { replaceClipAudioSource } from './replaceClipAudioSource';
 
+type PartialFadeOutCapture = { fadeOutStartGain?: number; fadeOutEndGain?: number };
+type PartialFadeInCapture = { fadeInStartGain?: number; fadeInEndGain?: number };
+
 type CrossfadeClipsSnapshot = {
     clipAEndBeat: number;
     clipAFadeOutBeats: number;
@@ -18,6 +22,8 @@ type CrossfadeClipsSnapshot = {
     clipBMidiOffsetBeats?: number;
     clipBLoopOriginBeat?: number;
     clipBAudioSource?: ClipAudioSourceFields;
+    clipAPartialFadeOut?: PartialFadeOutCapture;
+    clipBPartialFadeIn?: PartialFadeInCapture;
 };
 
 type RestoreCrossfadeClipsInput = {
@@ -26,38 +32,63 @@ type RestoreCrossfadeClipsInput = {
     replacement: CrossfadeClipsSnapshot;
 };
 
-function isValidSnapshot(replacement: CrossfadeClipsSnapshot): boolean {
-    if (
-        !Number.isFinite(replacement.clipAEndBeat) ||
-        !Number.isFinite(replacement.clipAFadeOutBeats) ||
-        !Number.isFinite(replacement.clipBStartBeat) ||
-        !Number.isFinite(replacement.clipBFadeInBeats) ||
-        replacement.clipAFadeOutBeats < 0 ||
-        replacement.clipBFadeInBeats < 0
-    ) {
-        return false;
+function hasValidOptionalFadeGains(entry: Record<string, unknown> | undefined): boolean {
+    if (entry === undefined) {
+        return true;
     }
-    if (replacement.clipBAudioOffsetBeats !== undefined && !Number.isFinite(replacement.clipBAudioOffsetBeats)) {
-        return false;
-    }
-    if (replacement.clipBMidiOffsetBeats !== undefined && !Number.isFinite(replacement.clipBMidiOffsetBeats)) {
-        return false;
-    }
-    if (replacement.clipBLoopOriginBeat !== undefined && !Number.isFinite(replacement.clipBLoopOriginBeat)) {
-        return false;
-    }
-    return true;
+    return Object.values(entry).every((value) => value === undefined || isNormalizedFadeGain(value));
 }
 
-function snapshotDiffers(
-    clipA: { endBeat: number; fadeOutBeats: number },
-    clipB: Clip,
-    replacement: CrossfadeClipsSnapshot
-): boolean {
+function hasValidOptionalNumbers(replacement: CrossfadeClipsSnapshot): boolean {
+    return (
+        (replacement.clipBAudioOffsetBeats === undefined || Number.isFinite(replacement.clipBAudioOffsetBeats)) &&
+        (replacement.clipBMidiOffsetBeats === undefined || Number.isFinite(replacement.clipBMidiOffsetBeats)) &&
+        (replacement.clipBLoopOriginBeat === undefined || Number.isFinite(replacement.clipBLoopOriginBeat))
+    );
+}
+
+function isValidSnapshot(replacement: CrossfadeClipsSnapshot): boolean {
+    const requiredValid =
+        Number.isFinite(replacement.clipAEndBeat) &&
+        Number.isFinite(replacement.clipAFadeOutBeats) &&
+        Number.isFinite(replacement.clipBStartBeat) &&
+        Number.isFinite(replacement.clipBFadeInBeats) &&
+        replacement.clipAFadeOutBeats >= 0 &&
+        replacement.clipBFadeInBeats >= 0;
+    return (
+        requiredValid &&
+        hasValidOptionalNumbers(replacement) &&
+        hasValidOptionalFadeGains(replacement.clipAPartialFadeOut) &&
+        hasValidOptionalFadeGains(replacement.clipBPartialFadeIn)
+    );
+}
+
+function partialFadeSidesDiffer(clipA: Clip, clipB: Clip, replacement: CrossfadeClipsSnapshot): boolean {
+    if (
+        replacement.clipAPartialFadeOut !== undefined &&
+        (clipA.fadeOutStartGain !== replacement.clipAPartialFadeOut.fadeOutStartGain ||
+            clipA.fadeOutEndGain !== replacement.clipAPartialFadeOut.fadeOutEndGain)
+    ) {
+        return true;
+    }
+    if (
+        replacement.clipBPartialFadeIn !== undefined &&
+        (clipB.fadeInStartGain !== replacement.clipBPartialFadeIn.fadeInStartGain ||
+            clipB.fadeInEndGain !== replacement.clipBPartialFadeIn.fadeInEndGain)
+    ) {
+        return true;
+    }
+    return false;
+}
+
+function snapshotDiffers(clipA: Clip, clipB: Clip, replacement: CrossfadeClipsSnapshot): boolean {
     if (clipA.endBeat !== replacement.clipAEndBeat || clipA.fadeOutBeats !== replacement.clipAFadeOutBeats) {
         return true;
     }
     if (clipB.startBeat !== replacement.clipBStartBeat || clipB.fadeInBeats !== replacement.clipBFadeInBeats) {
+        return true;
+    }
+    if (partialFadeSidesDiffer(clipA, clipB, replacement)) {
         return true;
     }
     if (
@@ -109,16 +140,22 @@ export function restoreCrossfadeClips({ clipAId, clipBId, replacement }: Restore
         ...track,
         clips: track.clips.map((clip) => {
             if (clip.id === clipAId) {
-                return {
+                const updated: Clip = {
                     ...clip,
                     endBeat: replacement.clipAEndBeat,
                     fadeOutBeats: replacement.clipAFadeOutBeats,
                 };
+                if (replacement.clipAPartialFadeOut !== undefined) {
+                    const stripped = stripPartialFadeEndpoints(updated, { fadeIn: false, fadeOut: true });
+                    copyPartialFadeEndpoints(replacement.clipAPartialFadeOut, stripped);
+                    return stripped;
+                }
+                return updated;
             }
             if (clip.id === clipBId) {
                 const sourced = clipBAudioSource ? replaceClipAudioSource(clip, clipBAudioSource) : clip;
                 const base = sourced ?? clip;
-                const updated = {
+                const updated: Clip = {
                     ...base,
                     startBeat: replacement.clipBStartBeat,
                     fadeInBeats: replacement.clipBFadeInBeats,
@@ -134,6 +171,11 @@ export function restoreCrossfadeClips({ clipAId, clipBId, replacement }: Restore
                 }
                 if (replacement.clipBMidiOffsetBeats !== undefined) {
                     updated.midiOffsetBeats = replacement.clipBMidiOffsetBeats;
+                }
+                if (replacement.clipBPartialFadeIn !== undefined) {
+                    const stripped = stripPartialFadeEndpoints(updated, { fadeIn: true, fadeOut: false });
+                    copyPartialFadeEndpoints(replacement.clipBPartialFadeIn, stripped);
+                    return stripped;
                 }
                 return updated;
             }

@@ -4,11 +4,10 @@ import { createMockAudioContext, type MockAudioContext } from '#/helpers/__tests
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 
 import { setAudioDeviceRuntimeSink } from '../../engine/audioDeviceRuntimeSink';
-
 import {
     createAudioEngineTopologyTestHarness as createAudioEngine,
     type AudioEngineTopologyTestHarness,
-} from './createAudioEngineTopologyTestHarness';
+} from '../../useCases/__tests__/createAudioEngineTopologyTestHarness';
 
 import type { CrumbsNodeResult } from '../../engine/CrumbsNode';
 import type { DeviceContentLoadOutcome } from '../../engine/deviceReadinessDiagnostics';

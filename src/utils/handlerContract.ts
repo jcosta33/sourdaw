@@ -85,6 +85,8 @@ export type HandlerExecutionResult = {
     reason?: string;
     /** With `conflict`: the refusal reflects a transient runtime state, not a diverged document, so undo and redo keep the entry in place and step over nothing. */
     blocked?: true;
+    /** With `conflict`: the handler already showed this refusal to the user, so callers must not show a second notification. */
+    reported?: true;
     /** Only a written project result may supply a commit guard. */
     commitValidation?: HandlerCommitValidation;
 } & HandlerDeferredEffects;
@@ -124,12 +126,26 @@ export type HandlerValidationContext = {
     };
 };
 
+/**
+ * What `isNoop` may read about its dispatch: whether it replays recorded history, and during
+ * atomic-batch preflight the batch `actions`, `actionIndex`, and `signal` so `isNoop` can project
+ * the same prefix state as `describe`. Execution-time and single-dispatch calls omit `actions`
+ * and `actionIndex` so `isNoop` reads live state. A missing context means the stricter replay
+ * reading.
+ */
+export type HandlerNoopContext = Pick<HandlerValidationContext, 'replaysRecordedHistory'> &
+    Partial<Pick<HandlerValidationContext, 'actions' | 'actionIndex' | 'signal'>>;
+
 export type HandlerMaterializationContext = Pick<
     HandlerValidationContext,
     'actions' | 'actionIndex' | 'undoEntryId' | 'recordedRedo'
 > & {
     /** Previously prepared actions; the full raw caller batch remains in `actions`. */
     readonly preparedPrefix?: readonly AppAction[];
+    /** True when the dispatch authenticates a caller-supplied command envelope digest. */
+    readonly hasCommandEnvelope?: boolean;
+    /** The single action is a previously recorded undo, redo, revert, or macro step. */
+    readonly replaysRecordedAction?: boolean;
 };
 
 /** Neutral persisted-history shape supplied to an owning handler after Command
@@ -174,6 +190,19 @@ type ActionHandlerCommon<Action extends AppAction> = {
     validate?: (action: Action, context: HandlerValidationContext) => boolean;
     /** Why `validate` refused, read only after it has, so the batch conflict names the owner's reason rather than the bare operation. */
     validationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Side-effect free, and read in the atomic preflight only when the action has no inverse. It names why the
+     * action is refused there, so the batch reports that reason instead of the compensation gap. It returns
+     * non-null only when `validate` would refuse the same action in the same context.
+     */
+    compensationRefusalReason?: (action: Action, context: HandlerValidationContext) => string | null;
+    /**
+     * Why a new forward dispatch of this action must not write the clips and tracks it targets (a locked clip,
+     * a frozen track), or null when it may. `executeAppAction` asks it once, after admission and before
+     * `describe`; undo, redo, revert and macro replay skip it. It is a protection check only: `validate`
+     * is still never consulted on a lone dispatch.
+     */
+    admitForwardDispatch?: (action: Action) => string | null;
     /** Explicit action-specific proof that authoritative validation can safely reapply this action after target divergence. */
     canReapplyAfterDivergence?: (action: Action, context?: HandlerValidationContext) => boolean;
     /**
@@ -205,6 +234,15 @@ type ActionHandlerCommon<Action extends AppAction> = {
     /** Capture an owner-provided rollback for non-CRDT pre-commit state before dispatch begins. */
     prepareAbort?: (action: Action, context?: HandlerValidationContext) => HandlerAfterCommit;
     /**
+     * Reserves the runtime state this handler's `describe` needs for one described
+     * action and returns its synchronous release. A batch calls it once per described
+     * occurrence immediately before `describe`, and runs the returned release exactly
+     * once when the batch is finished with that described action — after any execution
+     * attempt, or on refusal, cancellation or preparation failure. Handlers without
+     * this hook keep their describe behaviour.
+     */
+    leaseDescription?: (action: Action) => () => void;
+    /**
      * Called with this inverse action once a redo has replayed the entry it inverts.
      *
      * A forward replay re-creates what its inverse removes, and the state that
@@ -220,7 +258,7 @@ type ActionHandlerCommon<Action extends AppAction> = {
      */
     afterRedoReplay?: (action: Action) => void;
     /** True when the canonical action is already reflected in project truth. */
-    isNoop?: (action: Action) => boolean;
+    isNoop?: (action: Action, context?: HandlerNoopContext) => boolean;
     /** Owner-provided relationship validation for a persisted forward/inverse/redo entry. */
     validateSessionEntry?: (entry: HandlerSessionActionEntry) => boolean;
     /**

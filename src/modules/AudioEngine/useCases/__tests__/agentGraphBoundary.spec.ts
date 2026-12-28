@@ -6,15 +6,16 @@ import { BACTERIA_BAND_PARAMETER_IDS } from '#/utils/bacteriaParameterReplay';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { createBacteriaRuntimeParameterIds } from '../../models/BacteriaRuntimeControl';
-import {
-    createAudioEngineTopologyTestHarness,
-    type AudioEngineTopologyTestHarness,
-} from '../../repositories/__tests__/createAudioEngineTopologyTestHarness';
 import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
 import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
 import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
 import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
 import { renderOffline } from '../renderOffline';
+
+import {
+    createAudioEngineTopologyTestHarness,
+    type AudioEngineTopologyTestHarness,
+} from './createAudioEngineTopologyTestHarness';
 
 const previewSeamMocks = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
@@ -315,6 +316,27 @@ describe('agent runtime graph boundary', () => {
                                 type: 'bacteria',
                                 parameterIds: SAVED_BACTERIA_BASE_PARAMETER_IDS,
                             },
+                        ],
+                    },
+                ],
+            },
+        });
+    });
+
+    it('compiles an expanded saved Bacteria topology with its construction revision', () => {
+        const parameterIds = [...SAVED_BACTERIA_PRESET_PARAMETER_IDS, 'linearCrossoverRevision'].sort((left, right) =>
+            left.localeCompare(right)
+        );
+
+        expect(compileRuntimeGraphDelta(createSavedBacteriaInitialization(parameterIds))).toMatchObject({
+            status: 'compiled',
+            delta: {
+                command: 'initialize-track-strip',
+                nodes: [
+                    {
+                        devices: [
+                            { id: 'bacteria-preset', parameterIds },
+                            { id: 'bacteria-sentinel', parameterIds: SAVED_BACTERIA_BASE_PARAMETER_IDS },
                         ],
                     },
                 ],

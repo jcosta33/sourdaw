@@ -47,6 +47,7 @@ export type LoopSlot = {
     lengthBeats: number;
     /** Resident cache identity for the committed loop. */
     audioBufferId?: string;
+    overdubHistory?: 'undo' | 'redo' | 'pending';
     /** Overdub layers */
     layers: LoopLayer[];
     /** Number of times the loop has repeated */
@@ -71,8 +72,8 @@ export type LoopStationState = {
     syncToTransport: boolean;
     /** Musical quantum for manual first passes while synced and rolling. */
     recordQuantization?: 'bar' | 'off';
-    /** Fixed loop length in beats (0 = auto-detect from first recording) */
-    fixedLoopLength: number;
+    /** Runtime first-pass length in physical bars (0 = manual Finish). */
+    fixedLoopLengthBars: number;
 };
 
 export const loopStationStore = createStore<LoopStationState>({
@@ -83,6 +84,6 @@ export const loopStationStore = createStore<LoopStationState>({
         armed: false,
         syncToTransport: true,
         recordQuantization: 'bar',
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     },
 });

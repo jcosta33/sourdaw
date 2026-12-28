@@ -29,20 +29,29 @@ use crate::host::ui_thread::UiThreadTask;
 use crate::state::{EnginePluginInstanceData, PluginRegistryEntry, TimelineSample};
 use daw_engine::timeline::DeviceKind;
 use daw_plugin_host::vst3_wrapper::{decode_state as decode_vst3_container, format_class_id};
-use daw_plugin_host::{ClapWrapper, HostParameterUpdate, ProcessingGate, Vst3Wrapper};
+use daw_plugin_host::{
+    AudioPlugin, ClapWrapper, HostMidiEvent, HostMidiMessage, HostParameterUpdate,
+    PluginParameterEvent, ProcessingGate, Vst3Wrapper,
+};
 use serde_json::{json, Value};
 use sourdaw_harness_fx::state::{decode, RecordedState, MODE_NEVER_SET};
 use sourdaw_harness_fx::{
     CLAP_HARD_REALTIME_PLUGIN_ID, CLAP_INSTRUMENT_PLUGIN_ID, CLAP_PLUGIN_ID,
     CLAP_PROCESS_ERROR_PLUGIN_ID, CLAP_START_REFUSED_PLUGIN_ID, ECHO_FRAMES, FAILING_PROCESS_CALL,
-    GAIN_PARAM_ID, LATENCY_FRAMES, VST3_CLASS_ID, VST3_INSTRUMENT_CLASS_ID,
+    GAIN_PARAM_ID, IO_CHANGED_ON_RESTORE_PARAM_ID, LATENCY_FRAMES, MODULATED_PARAM_ID,
+    REMAP_CC1_PARAM_ID, VST3_CLASS_ID, VST3_EMITTER_CLASS_ID, VST3_INSTRUMENT_CLASS_ID,
     VST3_PROCESS_ERROR_CLASS_ID, VST3_START_REFUSED_CLASS_ID,
 };
 use std::cell::RefCell;
+use std::env;
+use std::ffi::OsString;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{mpsc, Mutex};
+use std::process::Command;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{mpsc, Mutex, OnceLock};
 use std::thread::{self, ThreadId};
+use std::time::{Instant, SystemTime};
 
 const LIVE_RATE: f64 = 48_000.0;
 const EXPORT_RATE: f64 = 44_100.0;
@@ -67,23 +76,228 @@ enum Format {
 
 // ── The fixture plugin on disk ──────────────────────────────────────────
 
-/// The cdylib this test binary's build produced as a dev-dependency, found
-/// the way `sourdaw-harness-fx`'s own tests find it.
-fn built_cdylib_path() -> PathBuf {
-    let test_binary = std::env::current_exe().expect("the test binary path should resolve");
-    let deps_dir = test_binary
-        .parent()
-        .expect("the test binary should live in a deps directory");
-    let in_deps = deps_dir.join(cdylib_file_name());
-    if in_deps.exists() {
-        return in_deps;
-    }
-    deps_dir
-        .parent()
-        .expect("the deps directory should live in a profile directory")
-        .join(cdylib_file_name())
+static CDYLIB_PATH: OnceLock<PathBuf> = OnceLock::new();
+
+/// The private snapshot of the built cdylib this process tests against,
+/// cached once per test process. Concurrent inner `cargo build` runs refresh
+/// Cargo's top-level cdylib link non-atomically, so tests copy the resolved
+/// artifact into their own immutable temp snapshot instead of reading or
+/// loading Cargo's shared link after other processes may replace it.
+fn built_cdylib_path() -> &'static Path {
+    CDYLIB_PATH.get_or_init(discover_built_cdylib).as_path()
 }
 
+/// Resolves the built cdylib through Cargo's JSON artifact stream and copies
+/// it once into a private per-process temp snapshot. Relocate Cargo's target
+/// dir with the `CARGO_TARGET_DIR` environment variable (inherited by the inner
+/// build); Cargo does not propagate an outer `--target-dir` CLI flag to test
+/// processes.
+fn discover_built_cdylib() -> PathBuf {
+    let cargo = env::var_os("CARGO").unwrap_or_else(|| OsString::from(env!("CARGO")));
+    let manifest_path = std::fs::canonicalize(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../sourdaw-harness-fx/Cargo.toml"),
+    )
+    .expect("the harness-fx manifest path should resolve");
+
+    let mut command = Command::new(cargo);
+    command.args(["build", "--lib", "--manifest-path"]);
+    command.arg(&manifest_path);
+    command.args([
+        "--locked",
+        "--offline",
+        "--message-format=json-render-diagnostics",
+    ]);
+    if !cfg!(debug_assertions) {
+        command.arg("--release");
+    }
+
+    let output = command
+        .output()
+        .expect("cargo build should execute to locate the harness-fx cdylib");
+    assert!(
+        output.status.success(),
+        "cargo build failed with status {}: {}",
+        output.status,
+        String::from_utf8_lossy(&output.stderr)
+    );
+
+    let stdout = String::from_utf8(output.stdout)
+        .expect("cargo --message-format=json-render-diagnostics stdout should be valid UTF-8");
+    let cargo_artifact_path =
+        parse_cdylib_artifact_from_cargo_json(&stdout, &manifest_path, cdylib_file_name())
+            .expect("could not resolve the built harness-fx cdylib from cargo JSON");
+    snapshot_cdylib(&cargo_artifact_path)
+}
+
+fn snapshot_cdylib(cargo_artifact_path: &Path) -> PathBuf {
+    let unique_nanos = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .expect("the system clock should be after the unix epoch")
+        .as_nanos();
+    let dir = env::temp_dir().join(format!(
+        "sourdaw-harness-fx-snapshot-{}-{unique_nanos}",
+        std::process::id()
+    ));
+    fs::create_dir_all(&dir).expect("the snapshot directory should be created");
+    let snapshot_path = dir.join(cdylib_file_name());
+
+    let start = Instant::now();
+    let deadline = Duration::from_secs(10);
+    let copy_result: Result<(), String> = loop {
+        match fs::copy(cargo_artifact_path, &snapshot_path) {
+            Ok(_) => break Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if start.elapsed() >= deadline {
+                    break Err(format!(
+                        "timed out after {deadline:?} copying cdylib snapshot from {cargo_artifact_path:?} to {snapshot_path:?}: {error}"
+                    ));
+                }
+                std::thread::sleep(Duration::from_millis(25));
+            }
+            Err(error) => {
+                break Err(format!(
+                    "failed to copy cdylib snapshot from {cargo_artifact_path:?} to {snapshot_path:?}: {error}"
+                ));
+            }
+        }
+    };
+    copy_result.expect("the cdylib snapshot copy should succeed");
+
+    let length = fs::metadata(&snapshot_path)
+        .expect("the snapshot metadata should resolve")
+        .len();
+    assert!(
+        length > 0,
+        "the snapshot cdylib must not be empty: {snapshot_path:?}"
+    );
+    snapshot_path
+}
+
+fn parse_cdylib_artifact_from_cargo_json(
+    stdout: &str,
+    expected_manifest_path: &Path,
+    expected_file_name: &str,
+) -> Result<PathBuf, String> {
+    let mut build_succeeded: Option<bool> = None;
+    let mut matches: Vec<PathBuf> = Vec::new();
+
+    for (index, line) in stdout.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let value: serde_json::Value = serde_json::from_str(trimmed)
+            .map_err(|error| format!("line {} is not valid JSON: {error}", index + 1))?;
+        let Some(fields) = value.as_object() else {
+            return Err(format!("line {} is not a JSON object", index + 1));
+        };
+
+        let Some(reason) = fields.get("reason").and_then(serde_json::Value::as_str) else {
+            continue;
+        };
+
+        if reason == "build-finished" {
+            let Some(success) = fields.get("success").and_then(serde_json::Value::as_bool) else {
+                return Err(format!(
+                    "line {} build-finished message is missing boolean 'success'",
+                    index + 1
+                ));
+            };
+            build_succeeded = Some(success);
+            continue;
+        }
+
+        if reason != "compiler-artifact" {
+            continue;
+        }
+
+        let Some(manifest_path) = fields
+            .get("manifest_path")
+            .and_then(serde_json::Value::as_str)
+        else {
+            continue;
+        };
+        if !manifest_paths_match(Path::new(manifest_path), expected_manifest_path) {
+            continue;
+        }
+
+        let Some(profile) = fields.get("profile").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        if profile.get("test").and_then(serde_json::Value::as_bool) != Some(false) {
+            continue;
+        }
+
+        let Some(target) = fields.get("target").and_then(serde_json::Value::as_object) else {
+            continue;
+        };
+        if !json_array_contains_str(target.get("crate_types"), "cdylib")
+            || !json_array_contains_str(target.get("kind"), "cdylib")
+        {
+            continue;
+        }
+
+        let Some(filenames) = fields
+            .get("filenames")
+            .and_then(serde_json::Value::as_array)
+        else {
+            continue;
+        };
+        for filename in filenames {
+            if let Some(path) = filename.as_str() {
+                if file_name_any_separator(path) == Some(expected_file_name) {
+                    matches.push(PathBuf::from(path));
+                }
+            }
+        }
+    }
+
+    match build_succeeded {
+        Some(true) => {}
+        Some(false) => {
+            return Err("cargo reported build-finished with success=false".to_owned());
+        }
+        None => {
+            return Err("cargo JSON output did not include a build-finished message".to_owned());
+        }
+    }
+
+    match matches.len() {
+        1 => Ok(matches.remove(0)),
+        0 => Err(format!(
+            "expected one cdylib artifact named '{expected_file_name}' for {expected_manifest_path:?}, found none"
+        )),
+        count => Err(format!(
+            "expected one cdylib artifact named '{expected_file_name}' for {expected_manifest_path:?}, found {count}: {matches:?}"
+        )),
+    }
+}
+
+fn manifest_paths_match(actual: &Path, expected: &Path) -> bool {
+    match (
+        std::fs::canonicalize(actual),
+        std::fs::canonicalize(expected),
+    ) {
+        (Ok(actual_canonical), Ok(expected_canonical)) => actual_canonical == expected_canonical,
+        _ => actual == expected,
+    }
+}
+
+fn json_array_contains_str(value: Option<&serde_json::Value>, expected: &str) -> bool {
+    value
+        .and_then(serde_json::Value::as_array)
+        .is_some_and(|items| items.iter().any(|item| item.as_str() == Some(expected)))
+}
+
+fn file_name_any_separator(path: &str) -> Option<&str> {
+    let file_name = path.rsplit(['/', '\\']).next()?;
+    if file_name.is_empty() {
+        None
+    } else {
+        Some(file_name)
+    }
+}
 fn cdylib_file_name() -> &'static str {
     if cfg!(target_os = "macos") {
         "libsourdaw_harness_fx.dylib"
@@ -121,9 +335,9 @@ impl InstalledFx {
             "the fixture cdylib must be built: {source:?}"
         );
         let clap_path = root.join("HarnessFx.clap");
-        std::fs::copy(&source, &clap_path).expect("the cdylib copies into the .clap path");
+        std::fs::copy(source, &clap_path).expect("the cdylib copies into the .clap path");
         let vst3_bundle = root.join("HarnessFx.vst3");
-        install_vst3_module(&source, &vst3_bundle);
+        install_vst3_module(source, &vst3_bundle);
         Self {
             root,
             clap_path,
@@ -181,6 +395,7 @@ impl InstalledFx {
             after_admission: None,
             after_mapping: None,
             before_restore: None,
+            before_re_read: None,
             before_runtime_gate: None,
         }
     }
@@ -3417,6 +3632,149 @@ fn mixed_rack_device_output_matches_export_with_vst3_latency_and_tail() {
     mixed_rack_device_output_matches_export(Format::Vst3);
 }
 
+fn monitored_crusher_receives_stereo_input() {
+    const BLOCK: usize = 512;
+    const MARKER: usize = 128;
+    let (engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let state = AppState::default();
+    *state.engine.lock().unwrap() = Some(engine);
+    let result = block_on_test(apply_graph_commands(
+        batch(vec![
+            strip(
+                "wet",
+                json!([
+                    { "id": "crusher", "type": "builtin-bitcrusher", "bypassed": false,
+                      "parameterValues": { "bits": 2, "rate": 1, "mix": 1 } },
+                ]),
+            ),
+            json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": true }),
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        ]),
+        &state,
+        &CrumbsState::default(),
+    ))
+    .unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    let mut input = vec![0.0; 2 * BLOCK];
+    for _ in 0..4 {
+        output.deliver_input(&input, 2).unwrap();
+    }
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+    input[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.23, -0.63]);
+    output.deliver_input(&input, 2).unwrap();
+    let mut expected = vec![0.0; 2 * BLOCK];
+    expected[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.25, -0.75]);
+    assert_frames_equal(output.render_pcm(BLOCK).unwrap(), &expected);
+}
+
+fn monitored_mixed_rack_preserves_order_and_hosted_tail(format: Format) {
+    const BLOCK: usize = 512;
+    const MARKER: usize = 128;
+    monitored_crusher_receives_stereo_input();
+    let fx = InstalledFx::create(&format!("monitored-mixed-rack-{format:?}"));
+    let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+    let (state, hosted) = state_with_live_fx(&fx, format);
+    engine
+        .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+        .expect("register the hosted effect");
+    engine
+        .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+        .expect("declare the hosted latency");
+    *state.engine.lock().unwrap() = Some(engine);
+    let crumbs = CrumbsState::default();
+    let graph = batch(vec![
+        strip(
+            "wet",
+            json!([
+                { "id": "crusher", "type": "builtin-bitcrusher", "bypassed": false,
+                  "parameterValues": { "bits": 2, "rate": 1, "mix": 1 } },
+                fx_device(),
+            ]),
+        ),
+        json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": true }),
+        json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+    ]);
+    let result = block_on_test(apply_graph_commands(graph, &state, &crumbs)).unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    let silence = vec![0.0; 2 * BLOCK];
+    for _ in 0..4 {
+        output.deliver_input(&silence, 2).unwrap();
+    }
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .unwrap();
+    assert_eq!(position.input_monitor_ready, Some(true));
+    let mut input = vec![0.0; 2 * BLOCK];
+    input[2 * MARKER..2 * MARKER + 2].copy_from_slice(&[0.23, -0.63]);
+    let mut expected = vec![0.0; 4 * BLOCK];
+    for (frame, scale) in [
+        (MARKER + LATENCY_FRAMES, 1.0),
+        (MARKER + LATENCY_FRAMES + ECHO_FRAMES, 0.5),
+    ] {
+        expected[2 * frame..2 * frame + 2].copy_from_slice(&[0.0625 * scale, -0.1875 * scale]);
+    }
+    for _ in 0..2 {
+        output.deliver_input(&input, 2).unwrap();
+        let mut pcm = output.render_pcm(BLOCK).unwrap().to_vec();
+        output.deliver_input(&silence, 2).unwrap();
+        pcm.extend_from_slice(output.render_pcm(BLOCK).unwrap());
+        let markers: Vec<_> = pcm
+            .iter()
+            .enumerate()
+            .filter(|(_, sample)| **sample != 0.0)
+            .collect();
+        assert!(
+            pcm == expected,
+            "observed nonzero interleaved samples {markers:?}"
+        );
+    }
+    let position =
+        block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+            .unwrap();
+    assert_eq!(position.input_monitor_ready, Some(true));
+    assert_eq!(position.playhead_frame, (5 * BLOCK) as f64);
+    let result = block_on_test(apply_graph_commands(
+        batch(vec![
+            json!({ "kind": "set-track-input-monitoring", "trackId": "wet", "enabled": false }),
+        ]),
+        &state,
+        &crumbs,
+    ))
+    .unwrap();
+    assert_eq!(result["application"], "applied", "{result}");
+    output.service_owner_commands();
+    assert!(matches!(
+        output.deliver_input(&input, 2),
+        Err(daw_engine::audio_thread::CaptureFixtureError::InputNotOpen)
+    ));
+    assert!(output
+        .render_pcm(BLOCK)
+        .unwrap()
+        .iter()
+        .all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn monitored_mixed_rack_preserves_clap_order_and_hosted_tail() {
+    monitored_mixed_rack_preserves_order_and_hosted_tail(Format::Clap);
+}
+
+#[test]
+fn monitored_mixed_rack_preserves_vst3_order_and_hosted_tail() {
+    monitored_mixed_rack_preserves_order_and_hosted_tail(Format::Vst3);
+}
+
 fn delay_and_bitcrusher_mixed_rack_matches_export(format: Format) {
     const CALLBACK_FRAMES: usize = 128;
     // The 2.5x decimator grabs at frame 510 and holds through the 512 seam.
@@ -3665,6 +4023,167 @@ fn rolling_bus_edits_preserve_clap_latency_and_tail() {
 #[test]
 fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
     assert_rolling_bus_edits_preserve_hosted_latency(Format::Vst3);
+}
+
+fn assert_rolling_hosted_tail_splice(format: Format) {
+    const BLOCK: usize = 1_024;
+    const STAGES: usize = 12;
+    const FRAMES: usize = (STAGES + 1) * BLOCK;
+    const WET: [[f32; 2]; 2] = [[0.03125, -0.0625], [-0.125, 0.03125]];
+    const DRY: [f32; 2] = [0.015625, 0.0625];
+
+    let edits = ["bus", "return", "master"]
+        .into_iter()
+        .flat_map(|track| [
+            json!({ "kind": "insert-device", "trackId": track, "index": 0,
+                "device": { "id": "stock-gain", "type": "builtin-gain", "bypassed": false,
+                            "parameterValues": { "gain_db": 20 } } }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": true }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": false }),
+            json!({ "kind": "remove-device", "trackId": track, "deviceId": "stock-gain" }),
+        ])
+        .collect::<Vec<_>>();
+
+    let render = |with_edits: bool| {
+        let fx = InstalledFx::create(&format!("rolling-tail-splice-{format:?}-{with_edits}"));
+        let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(128, false).unwrap();
+        let (state, hosted) = state_with_live_fx(&fx, format);
+        let crumbs = CrumbsState::default();
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .unwrap();
+        engine
+            .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+            .unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        for (id, pulse) in [("wet-a", WET[0]), ("wet-b", WET[1]), ("dry-marker", DRY)] {
+            state.timeline_samples.lock().unwrap().insert(
+                id.into(),
+                TimelineSample {
+                    left: vec![pulse[0], 0.0].into(),
+                    right: vec![pulse[1], 0.0].into(),
+                    sample_rate: LIVE_RATE as f32,
+                },
+            );
+        }
+        let bus = |id| {
+            json!({ "kind": "create-bus-strip", "busId": id, "name": id,
+            "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false })
+        };
+        let to_master = |id| {
+            json!({ "kind": "set-track-output", "trackId": id,
+            "target": { "kind": "track", "trackId": "master" } })
+        };
+        let mut setup = vec![
+            strip("wet", json!([fx_device()])),
+            strip("dry", json!([])),
+            strip("master", json!([])),
+            bus("bus"),
+            bus("return"),
+            json!({ "kind": "set-track-output", "trackId": "wet", "target": { "kind": "bus", "busId": "bus" } }),
+            json!({ "kind": "add-send", "trackId": "bus", "busId": "return", "tap": "post-fader", "level": 0.5 }),
+            to_master("dry"),
+            to_master("bus"),
+            to_master("return"),
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        ];
+        // Both wet markers enter before the edit; their delayed outputs straddle it.
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            for (track, source, at) in [
+                ("wet", "wet-a", boundary - 300),
+                ("wet", "wet-b", boundary - 32),
+                ("dry", "dry-marker", boundary - 12),
+            ] {
+                setup.push(json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": track, "source": { "sourceId": source },
+                    "startTime": at as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+                    "fade": { "microFadeSeconds": 0 }
+                } }));
+            }
+        }
+        let apply = |commands| {
+            let answer =
+                block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).unwrap();
+            assert_eq!(answer["application"], "applied", "{answer}");
+        };
+        apply(setup);
+        let mut pcm = Vec::with_capacity(2 * FRAMES);
+        for block in 0..=STAGES {
+            if with_edits && block > 0 {
+                apply(vec![edits[block - 1].clone()]);
+            }
+            output.service_owner_commands();
+            pcm.extend_from_slice(output.render_pcm(BLOCK).unwrap());
+            let position =
+                block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                    .unwrap();
+            assert!(position.playing, "{format:?} block {block}");
+            assert_eq!(position.playhead_frame, ((block + 1) * BLOCK) as f64);
+        }
+        pcm
+    };
+    let expected = |with_edits: bool| {
+        let mut pcm = vec![0.0_f32; 2 * FRAMES];
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            let active = with_edits && (stage % 4 == 0 || stage % 4 == 2);
+            let previous_active = with_edits && (stage % 4 == 1 || stage % 4 == 3);
+            let amplified = [15.0, 6.0, 15.0][stage / 4];
+            let wet_gain = if active { amplified } else { 1.5 };
+            let previous_gain = if previous_active { amplified } else { 1.5 };
+            let dry_gain = if active && stage / 4 == 2 { 10.0 } else { 1.0 };
+            for (pulse, at) in [(WET[0], boundary - 300), (WET[1], boundary - 32)] {
+                let direct = at + LATENCY_FRAMES;
+                let direct_gain = if direct < boundary {
+                    previous_gain
+                } else {
+                    wet_gain
+                };
+                for (frame, gain) in [
+                    (direct, direct_gain),
+                    (direct + ECHO_FRAMES, wet_gain * 0.5),
+                ] {
+                    for channel in 0..2 {
+                        pcm[2 * frame + channel] += pulse[channel] * LIVE_GAIN as f32 * gain;
+                    }
+                }
+            }
+            for channel in 0..2 {
+                pcm[2 * (boundary - 12 + LATENCY_FRAMES) + channel] += DRY[channel] * dry_gain;
+            }
+        }
+        pcm
+    };
+    for with_edits in [false, true] {
+        let actual = render(with_edits);
+        let expected = expected(with_edits);
+        assert_eq!(actual.len(), expected.len());
+        let (actual, actual_remainder) = actual.as_chunks::<2>();
+        let (expected, expected_remainder) = expected.as_chunks::<2>();
+        assert!(actual_remainder.is_empty());
+        assert!(expected_remainder.is_empty());
+        for (frame, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+            for channel in 0..2 {
+                assert_eq!(
+                    actual[channel], expected[channel],
+                    "{format:?} edits={with_edits} frame={frame} channel={channel}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rolling_hosted_tail_splice_clap() {
+    assert_rolling_hosted_tail_splice(Format::Clap);
+}
+
+#[test]
+fn rolling_hosted_tail_splice_vst3() {
+    assert_rolling_hosted_tail_splice(Format::Vst3);
 }
 
 /// The notes land on the one device the batch addresses: the same render with
@@ -4169,42 +4688,89 @@ fn a_cancel_between_the_capture_and_the_first_construction_runs_no_ui_task() {
     assert_eq!(ui.tasks_run(), 0, "no UI-thread task ran");
 }
 
-/// Set by [`enter_then_read_live_state`] once the capture is under way.
-static CAPTURE_ENTERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Whether this thread's live-state capture reports its gate wait's cancel
+    /// reads; set by [`watch_gate_wait_then_read_live_state`].
+    static GATE_WAIT_WATCHED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
-fn enter_then_read_live_state(
+/// Set once a watched capture's gate wait has read the cancel and found none.
+static GATE_WAIT_READ_NO_CANCEL: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Called by [`read_live_state`]'s gate-wait closure with each cancel read.
+/// The gate wait calls that closure only after a failed take of the held gate,
+/// so a read that found no cancel proves the capture is waiting on the gate and
+/// that only a later read can see a cancel sent after it.
+pub(super) fn note_gate_wait_cancel_read(cancelled: bool) {
+    if GATE_WAIT_WATCHED.get() && !cancelled {
+        GATE_WAIT_READ_NO_CANCEL.store(true, Ordering::SeqCst);
+    }
+}
+
+fn watch_gate_wait_then_read_live_state(
     runtime: &SharedHostedPlugin,
     state: &AppState,
     render_control: &OfflineRenderControl,
 ) -> Result<Vec<u8>, PluginCommandError> {
-    CAPTURE_ENTERED.store(true, Ordering::SeqCst);
-    read_live_state(runtime, state, render_control)
+    GATE_WAIT_WATCHED.set(true);
+    let read = read_live_state(runtime, state, render_control);
+    GATE_WAIT_WATCHED.set(false);
+    read
 }
 
 /// A capture waiting on the live instance's held control gate ends once the
-/// render is cancelled, instead of waiting out the control timeout.
+/// render is cancelled, while the gate is still held.
+///
+/// The cancel is sent only once the gate wait has read it and found none, so
+/// only a later read in that wait can end it. The hold then lets go on its own
+/// `HELD_AFTER_CANCEL` after the cancel, inside the instance's gate deadline,
+/// so a wait the cancel did not end takes the gate and the render returns only
+/// after the gate is free. The observable is that ordering: the render has
+/// returned and the gate is still held. A correct run still fails if the render
+/// takes longer than `REACHES_GATE_WITHIN` to start waiting on the gate, or
+/// longer than `HELD_AFTER_CANCEL` from the cancel to the gate probe.
 #[test]
 fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
-    const HELD_FOR: Duration = Duration::from_secs(10);
-    const CUT_SHORT_WITHIN: Duration = Duration::from_millis(500);
+    const REACHES_GATE_WITHIN: Duration = Duration::from_secs(20);
+    const HELD_AFTER_CANCEL: Duration = Duration::from_secs(20);
+    const GATE_DEADLINE: Duration = Duration::from_secs(60);
+    const _: () = assert!(
+        REACHES_GATE_WITHIN.as_secs() + HELD_AFTER_CANCEL.as_secs() < GATE_DEADLINE.as_secs()
+    );
     let fx = InstalledFx::create("cancel-held-gate");
-    let (state, live) = state_with_live_fx(&fx, Format::Clap);
+    let state = AppState::default();
+    let descriptor = processing_class(Format::Clap);
+    let live = Arc::new(
+        SharedHostedPlugin::new(live_runtime(&fx, Format::Clap, &descriptor))
+            .with_control_gate_deadline(GATE_DEADLINE),
+    );
+    record_engine_instance(
+        &state,
+        Arc::clone(&live),
+        fx.load_resolution(Format::Clap, &descriptor),
+        DeviceKind::Effect,
+        ENGINE_PLUGIN_ID,
+    );
+    register_material(&state);
     let ui = RecordingUiThread::start();
-    CAPTURE_ENTERED.store(false, Ordering::SeqCst);
+    GATE_WAIT_READ_NO_CANCEL.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
-    seams.capture_state = enter_then_read_live_state;
+    seams.capture_state = watch_gate_wait_then_read_live_state;
     let (holding, hold_reached) = mpsc::channel::<()>();
-    let (release_hold, hold_released) = mpsc::channel::<()>();
+    let (cancel_sent, cancel_reached) = mpsc::channel::<()>();
+    let (release, released) = mpsc::channel::<()>();
 
-    let (outcome, cut_short_in) = thread::scope(|scope| {
+    let (outcome, gate_after_render) = thread::scope(|scope| {
         let held = &live;
         scope.spawn(move || {
-            held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
+            let _ = held.with_control(OFFLINE_CONTROL_TIMEOUT, |_| {
                 holding.send(()).expect("the test is watching the hold");
-                let _ = hold_released.recv_timeout(HELD_FOR);
+                if cancel_reached.recv_timeout(REACHES_GATE_WITHIN).is_ok() {
+                    let _ = released.recv_timeout(HELD_AFTER_CANCEL);
+                }
                 Ok::<_, std::convert::Infallible>(())
-            })
-            .expect("the hold runs");
+            });
         });
         hold_reached
             .recv_timeout(Duration::from_secs(10))
@@ -4218,23 +4784,33 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
                 Some("render-held-gate"),
             )
         });
-        while !CAPTURE_ENTERED.load(Ordering::SeqCst) {
-            assert!(!rendering.is_finished(), "the render ended before capture");
+        while !GATE_WAIT_READ_NO_CANCEL.load(Ordering::SeqCst) {
+            assert!(
+                !rendering.is_finished(),
+                "the render ended before its capture waited on the held gate"
+            );
             thread::yield_now();
         }
         cancel_graph_offline("render-held-gate".to_string(), &state).expect("the cancel lands");
-        let cancelled_at = std::time::Instant::now();
+        let _ = cancel_sent.send(());
         let outcome = rendering.join().expect("the render thread returns");
-        let cut_short_in = cancelled_at.elapsed();
-        release_hold.send(()).expect("the hold is waiting");
-        (outcome, cut_short_in)
+        let gate_after_render = live.try_with_control(Duration::from_millis(10), |_| {
+            Ok::<_, std::convert::Infallible>(())
+        });
+        let _ = release.send(());
+        (outcome, gate_after_render)
     });
 
     let refusal = outcome.expect_err("a render cancelled while capturing returns no print");
     assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
     assert!(
-        cut_short_in < CUT_SHORT_WITHIN,
-        "the cancel ended the wait on the held gate: {cut_short_in:?}"
+        matches!(
+            gate_after_render,
+            Err(crate::host::native_bridge::PluginControlError::Refused(
+                PluginControlRefusal::GateBusy { .. }
+            ))
+        ),
+        "the render returned while the hold still had the gate: {gate_after_render:?}"
     );
     assert_eq!(ui.tasks_run(), 0, "no instance was constructed");
 }
@@ -5157,3 +5733,499 @@ fn a_cancelled_render_answers_in_the_text_the_renderer_matches() {
         "offline-render-cancelled: render was cancelled after 0 frames; nothing was returned"
     );
 }
+
+// ── A restore that changes what the controller answers ──────────────────
+
+fn state_with_live_emitter(fx: &InstalledFx) -> (AppState, Arc<SharedHostedPlugin>) {
+    let descriptor = format_class_id(&VST3_EMITTER_CLASS_ID);
+    state_with_live_class(fx, Format::Vst3, &descriptor)
+}
+
+/// Write one of the emitter's controller switches, on the UI thread.
+fn switch_emitter(live: &SharedHostedPlugin, ui: &RecordingUiThread, param_id: u32) {
+    live.with_control_on_ui_thread(Duration::from_secs(2), ui, move |plugin| {
+        plugin.set_parameter(param_id, 1.0);
+    })
+    .expect("the switch is written on the UI thread");
+}
+
+/// What the emitter reports for one block carrying the mod wheel at 64: half
+/// that value for the modulated control while CC1 drives `Drive`, a quarter
+/// once CC1 has moved.
+fn mod_wheel_reports(runtime: &SharedHostedPlugin) -> Vec<PluginParameterEvent> {
+    runtime
+        .with_control(Duration::from_secs(2), |plugin| {
+            let queue = plugin
+                .parameter_event_queue()
+                .expect("a VST3 instance reports parameter events");
+            let mut events = Vec::new();
+            queue.drain(&mut events);
+            events.clear();
+            let silence = [0.0f32; 64];
+            let (mut left, mut right) = ([0.0f32; 64], [0.0f32; 64]);
+            HostedPluginRuntime::process_with_midi_and_parameters(
+                plugin,
+                &[&silence, &silence],
+                &mut [&mut left, &mut right],
+                64,
+                &[HostMidiEvent {
+                    message: HostMidiMessage::ControlChange {
+                        controller: 1,
+                        value: 64,
+                    },
+                    ..HostMidiEvent::default()
+                }],
+                &[],
+            );
+            queue.drain(&mut events);
+            Ok::<_, String>(events)
+        })
+        .expect("the instance processes a block")
+}
+
+fn modulated_at(share: f64) -> Vec<PluginParameterEvent> {
+    vec![PluginParameterEvent::value(
+        MODULATED_PARAM_ID,
+        64.0 / 127.0 * share,
+    )]
+}
+
+#[test]
+fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
+    let fx = InstalledFx::create("restore-remap");
+    let (state, live) = state_with_live_emitter(&fx);
+    let ui = RecordingUiThread::start();
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
+    live.with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+        plugin.apply_component_restart().map(|_| ())
+    })
+    .expect("the live instance answers")
+    .expect("the live re-read runs");
+    let live_reports = mod_wheel_reports(&live);
+    assert_eq!(live_reports, modulated_at(0.25), "the live mapping moved");
+
+    let mut seams = fx.seams();
+    let offline_reports = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&offline_reports);
+    seams.after_build = Some(Box::new(move |runtimes: &[Arc<SharedHostedPlugin>]| {
+        *recorded.lock().expect("reports") = mod_wheel_reports(&runtimes[0]);
+    }));
+
+    render(
+        batch(impulse_track(json!([fx_device()]))),
+        &state,
+        &ui,
+        &seams,
+        None,
+    )
+    .expect("the emitter renders offline");
+
+    assert_eq!(*offline_reports.lock().expect("reports"), live_reports);
+}
+
+#[test]
+fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivation() {
+    let fx = InstalledFx::create("restore-io-changed");
+    let (state, live) = state_with_live_emitter(&fx);
+    let ui = RecordingUiThread::start();
+    switch_emitter(&live, &ui, IO_CHANGED_ON_RESTORE_PARAM_ID);
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
+
+    let mut seams = fx.seams();
+    let observed = Arc::new(Mutex::new(None));
+    let recorded = Arc::clone(&observed);
+    seams.after_build = Some(Box::new(move |runtimes: &[Arc<SharedHostedPlugin>]| {
+        let chunk = runtimes[0]
+            .get_state_after_pending_parameters_drain(Duration::from_secs(2))
+            .expect("the offline instance gives its state");
+        let activations = decode_vst3_container(&chunk).expect("a VST3 container").0[1];
+        // Read first: the call below would read the controller again itself.
+        let reports = mod_wheel_reports(&runtimes[0]);
+        let was_waiting = runtimes[0]
+            .with_control(Duration::from_secs(2), |plugin| {
+                plugin.apply_component_restart()
+            })
+            .expect("the offline instance restarts when asked");
+        *recorded.lock().expect("observed") = Some((activations, was_waiting, reports));
+    }));
+
+    render(
+        batch(impulse_track(json!([fx_device()]))),
+        &state,
+        &ui,
+        &seams,
+        None,
+    )
+    .expect("a waiting bus change does not fail the export");
+
+    assert_eq!(
+        *observed.lock().expect("observed"),
+        Some((1, true, modulated_at(0.25))),
+        "activated once by construction, the mapping re-read and the bus change still waiting"
+    );
+}
+
+/// A cancel that lands once a restore has left a re-read due posts nothing to
+/// the UI thread, whose answer a quit does not wait for.
+#[test]
+fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
+    let fx = InstalledFx::create("cancel-before-re-read");
+    let (state, live) = state_with_live_emitter(&fx);
+    let ui = RecordingUiThread::start();
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
+    let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
+    let shell = StallingUiThread {
+        ui: &ui,
+        stalled: Arc::new(AtomicBool::new(true)),
+        queued: Arc::clone(&queued),
+    };
+    let (reading, re_read_reached) = mpsc::channel::<()>();
+    let (release_re_read, re_read_released) = mpsc::channel::<()>();
+    let re_read_handshake = Mutex::new((reading, re_read_released));
+    let mut seams = fx.seams();
+    seams.before_re_read = Some(Box::new(move || {
+        let (reading, re_read_released) = &*re_read_handshake.lock().expect("handshake");
+        reading.send(()).expect("the test is watching the build");
+        re_read_released
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the test releases the re-read");
+    }));
+
+    let outcome = thread::scope(|scope| {
+        let building = scope.spawn(|| {
+            render(
+                batch(impulse_track(json!([fx_device()]))),
+                &state,
+                &shell,
+                &seams,
+                Some("render-re-read"),
+            )
+        });
+        re_read_reached
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the restore leaves a re-read due");
+        cancel_graph_offline("render-re-read".to_string(), &state).expect("the cancel lands");
+        release_re_read.send(()).expect("the build is waiting");
+        building.join().expect("the build thread returns")
+    });
+
+    let refusal = outcome.expect_err("a render cancelled before its re-read returns no print");
+    assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    assert_eq!(
+        queued.lock().expect("queued").len(),
+        0,
+        "no call with a deadline reached the UI thread"
+    );
+}
+
+/// A shell that, once `stalled` is set, does not start the next call that
+/// carries a deadline: the call is withdrawn unrun and stays in `queued` for
+/// the queue's next turn.
+struct StallingUiThread<'a> {
+    ui: &'a RecordingUiThread,
+    stalled: Arc<AtomicBool>,
+    queued: Arc<Mutex<Vec<Arc<UiThreadTask>>>>,
+}
+
+impl UiThread for StallingUiThread<'_> {
+    fn is_ui_thread(&self) -> bool {
+        self.ui.is_ui_thread()
+    }
+
+    fn run_on_ui_thread(
+        &self,
+        task: &Arc<UiThreadTask>,
+    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
+        self.ui.run_on_ui_thread(task)
+    }
+
+    fn run_on_ui_thread_within(
+        &self,
+        task: &Arc<UiThreadTask>,
+        _deadline: Duration,
+    ) -> Result<(), crate::host::ui_thread::UiThreadError> {
+        if !self.stalled.swap(false, Ordering::SeqCst) {
+            return self.run_on_ui_thread(task);
+        }
+        self.queued.lock().expect("queued").push(Arc::clone(task));
+        assert!(task.withdraw(), "nothing has started the call");
+        Err(crate::host::ui_thread::UiThreadError::NotRunInTime)
+    }
+}
+
+#[test]
+fn a_re_read_the_ui_thread_does_not_start_in_time_leaves_the_export_its_map() {
+    let fx = InstalledFx::create("restore-stalled");
+    let (state, live) = state_with_live_emitter(&fx);
+    let ui = RecordingUiThread::start();
+    switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
+    let stalled = Arc::new(AtomicBool::new(false));
+    let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
+    let shell = StallingUiThread {
+        ui: &ui,
+        stalled: Arc::clone(&stalled),
+        queued: Arc::clone(&queued),
+    };
+
+    let mut seams = fx.seams();
+    seams.before_restore = Some(Box::new(move || stalled.store(true, Ordering::SeqCst)));
+    let observed = Arc::new(Mutex::new(None));
+    let recorded = Arc::clone(&observed);
+    seams.after_build = Some(Box::new(move |runtimes: &[Arc<SharedHostedPlugin>]| {
+        let late = std::mem::take(&mut *queued.lock().expect("queued"));
+        for task in &late {
+            task.run();
+        }
+        *recorded.lock().expect("observed") = Some((late.len(), mod_wheel_reports(&runtimes[0])));
+    }));
+
+    render(
+        batch(impulse_track(json!([fx_device()]))),
+        &state,
+        &shell,
+        &seams,
+        None,
+    )
+    .expect("a re-read that did not run does not fail the export");
+
+    assert_eq!(
+        *observed.lock().expect("observed"),
+        Some((1, modulated_at(0.5))),
+        "one call was withdrawn, and the export keeps the map it was built with"
+    );
+}
+
+#[cfg(test)]
+mod cargo_json_artifact_tests {
+    use super::*;
+
+    const MANIFEST: &str = "/workspace/crates/sourdaw-harness-fx/Cargo.toml";
+    const OTHER_MANIFEST: &str = "/workspace/crates/other-crate/Cargo.toml";
+
+    #[test]
+    fn cdylib_path_is_a_private_existing_snapshot() {
+        let first = built_cdylib_path();
+        let second = built_cdylib_path();
+        assert_eq!(first, second, "the snapshot path should be cached once");
+
+        assert!(first.exists(), "the snapshot should exist: {first:?}");
+        let length = first
+            .metadata()
+            .expect("the snapshot metadata should resolve")
+            .len();
+        assert!(length > 0, "the snapshot should not be empty: {first:?}");
+
+        let parent_name = first
+            .parent()
+            .and_then(Path::file_name)
+            .and_then(|name| name.to_str())
+            .expect("the snapshot parent directory should have a utf8 name");
+        assert!(
+            parent_name.starts_with("sourdaw-harness-fx-snapshot-"),
+            "the snapshot should live in its own private directory, found {first:?}"
+        );
+        std::fs::read(first).expect("the snapshot bytes should be readable");
+    }
+
+    #[test]
+    fn resolves_cdylib_from_dependency_and_rlib_stream() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/other-crate/Cargo.toml","target":{"kind":["lib"],"crate_types":["lib"],"name":"other"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libother.rlib"]}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib","rlib"],"crate_types":["cdylib","rlib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.rlib","/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let resolved = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect("should resolve the cdylib artifact");
+        assert_eq!(
+            resolved,
+            PathBuf::from("/workspace/target/debug/deps/libsourdaw_harness_fx.dylib")
+        );
+    }
+
+    #[test]
+    fn resolves_windows_cdylib_with_escaped_backslashes() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"C:\\workspace\\crates\\sourdaw-harness-fx\\Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["C:\\workspace\\target\\debug\\sourdaw_harness_fx.dll.lib","C:\\workspace\\target\\debug\\sourdaw_harness_fx.dll","C:\\workspace\\target\\debug\\libsourdaw_harness_fx.rlib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let resolved = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(r"C:\workspace\crates\sourdaw-harness-fx\Cargo.toml"),
+            "sourdaw_harness_fx.dll",
+        )
+        .expect("should resolve the Windows DLL artifact");
+        assert_eq!(
+            resolved,
+            PathBuf::from(r"C:\workspace\target\debug\sourdaw_harness_fx.dll")
+        );
+    }
+
+    #[test]
+    fn rejects_missing_cdylib_artifact() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["rlib"],"crate_types":["rlib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.rlib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.so",
+        )
+        .expect_err("should reject missing cdylib");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_ambiguous_cdylib_artifacts() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject ambiguous cdylib matches");
+        assert!(error.contains("found 2"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_test_profile_artifacts() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":true},"filenames":["/workspace/target/debug/deps/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject profile.test=true artifacts");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_cdylib_from_another_manifest() {
+        let stdout = [
+            format!(
+                r#"{{"reason":"compiler-artifact","manifest_path":"{OTHER_MANIFEST}","target":{{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"}},"profile":{{"test":false}},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}}"#
+            ),
+            r#"{"reason":"build-finished","success":true}"#.to_owned(),
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject artifact from another manifest");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_failed_or_missing_build_finished() {
+        let artifact = r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["cdylib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#;
+
+        let failed_stdout =
+            format!("{artifact}\n{{\"reason\":\"build-finished\",\"success\":false}}");
+        let failed_error = parse_cdylib_artifact_from_cargo_json(
+            &failed_stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject build-finished success=false");
+        assert!(
+            failed_error.contains("success=false"),
+            "unexpected error: {failed_error}"
+        );
+
+        let missing_error = parse_cdylib_artifact_from_cargo_json(
+            artifact,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject missing build-finished");
+        assert!(
+            missing_error.contains("build-finished"),
+            "unexpected error: {missing_error}"
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_json() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            "{not valid json",
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject malformed JSON");
+        assert!(
+            error.contains("not valid JSON"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_cdylib_crate_type_when_target_kind_is_rlib() {
+        let stdout = [
+            r#"{"reason":"compiler-artifact","manifest_path":"/workspace/crates/sourdaw-harness-fx/Cargo.toml","target":{"kind":["rlib"],"crate_types":["cdylib"],"name":"sourdaw_harness_fx"},"profile":{"test":false},"filenames":["/workspace/target/debug/libsourdaw_harness_fx.dylib"]}"#,
+            r#"{"reason":"build-finished","success":true}"#,
+        ]
+        .join("\n");
+
+        let error = parse_cdylib_artifact_from_cargo_json(
+            &stdout,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject target kind rlib even if crate_types includes cdylib");
+        assert!(error.contains("found none"), "unexpected error: {error}");
+    }
+
+    #[test]
+    fn rejects_non_object_json_line() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            "[]",
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject non-object JSON line");
+        assert!(
+            error.contains("not a JSON object"),
+            "unexpected error: {error}"
+        );
+    }
+
+    #[test]
+    fn rejects_trailing_garbage_after_json() {
+        let error = parse_cdylib_artifact_from_cargo_json(
+            r#"{"reason":"build-finished","success":true} trailing"#,
+            Path::new(MANIFEST),
+            "libsourdaw_harness_fx.dylib",
+        )
+        .expect_err("should reject trailing garbage after valid JSON");
+        assert!(
+            error.contains("not valid JSON"),
+            "unexpected error: {error}"
+        );
+    }
+}
+
+mod hosted_reload;

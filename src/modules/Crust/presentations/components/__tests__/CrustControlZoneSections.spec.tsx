@@ -1,8 +1,9 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 
 import { type CrustPatch, DEFAULT_CRUST_PATCH } from '../../../models/CrustPatch';
-import { CrustControlZone, CrustStyleControls } from '../CrustControlZone';
+import { CrustControlZone } from '../CrustControlZone';
+import { CrustLimiterModeControls } from '../CrustLimiterModeControls';
 
 function selectSection(name: string): void {
     fireEvent.change(screen.getByRole('combobox', { name: 'Crust section' }), { target: { value: name } });
@@ -32,7 +33,7 @@ function renderZone(
 describe('Crust style', () => {
     it('marks the tile matching the current style as pressed and forwards clicks to setParam', () => {
         const setParam = vi.fn();
-        render(<CrustStyleControls patch={{ ...DEFAULT_CRUST_PATCH, style: 'punchy' }} setParam={setParam} />);
+        render(<CrustLimiterModeControls patch={{ ...DEFAULT_CRUST_PATCH, style: 'punchy' }} setParam={setParam} />);
 
         expect(screen.getByRole('button', { name: 'Style PUNCHY' })).toHaveAttribute('aria-pressed', 'true');
         expect(screen.getByRole('button', { name: 'Style TRANSPARENT' })).toHaveAttribute('aria-pressed', 'false');
@@ -49,10 +50,18 @@ describe('Crust style', () => {
 
 describe('CrustControlZone Limiter', () => {
     it('marks Wall pressed when the patch style is loud and algorithm is wall', () => {
-        renderZone('Limiter', { style: 'loud', algorithm: 'wall' });
+        render(
+            <CrustLimiterModeControls
+                patch={{ ...DEFAULT_CRUST_PATCH, style: 'loud', algorithm: 'wall' }}
+                setParam={vi.fn()}
+            />
+        );
 
-        expect(screen.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'true');
-        expect(screen.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'false');
+        expect(screen.getByRole('group', { name: 'Limiter style' })).toBeInTheDocument();
+        expect(screen.getByRole('group', { name: 'Limiter algorithm' })).toBeInTheDocument();
+        const algorithm = within(screen.getByRole('group', { name: 'Limiter algorithm' }));
+        expect(algorithm.getByRole('button', { name: 'Wall' })).toHaveAttribute('aria-pressed', 'true');
+        expect(algorithm.getByRole('button', { name: 'Transparent' })).toHaveAttribute('aria-pressed', 'false');
     });
 });
 
@@ -112,7 +121,7 @@ describe('CrustControlZone Dither', () => {
     });
 
     it('shows the output-bit-depth chips once dither is enabled and forwards clicks to setParam', () => {
-        const { setParam } = renderZone('Dither', { dither: 'tpdf24', outputBitDepth: 16 });
+        const { setParam } = renderZone('Dither', { dither: 'powr2', outputBitDepth: 16 });
 
         fireEvent.click(screen.getByRole('button', { name: '24-bit' }));
 
@@ -144,9 +153,26 @@ describe('CrustControlZone Loudness', () => {
     it('uses an opaque semantic role for every loudness label', () => {
         renderZone('Loudness');
 
-        for (const label of ['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']) {
+        for (const label of ['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']) {
             expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
             expect(screen.getByText(label)).not.toHaveClass('text-muted-foreground/40');
+        }
+    });
+
+    it('labels live readings separately from the held true peak', () => {
+        renderZone('Loudness');
+
+        for (const [label, value] of [
+            ['ST Live', '-13.6 LUFS'],
+            ['MOM Live', '-12.1 LUFS'],
+            ['GR Live', '-2.3 dB'],
+            ['TP Max', '-0.8 dBTP'],
+        ] as const) {
+            expect(screen.getByText(label).parentElement).toHaveTextContent(value);
+        }
+
+        for (const label of ['ST Max', 'MOM Max', 'GR Max']) {
+            expect(screen.queryByText(label)).not.toBeInTheDocument();
         }
     });
 
@@ -162,7 +188,7 @@ describe('CrustControlZone Loudness', () => {
 });
 
 it.each([
-    ['Limiter', ['Algorithm', 'Clean ceiling, no color', 'Lookahead', 'Attack', 'Release', 'Link Trans', 'Link Rel']],
+    ['Limiter', ['Lookahead', 'Attack', 'Release', 'Link Trans', 'Link Rel']],
     ['Saturation', ['Drive', 'Mix']],
     ['Routing', ['Multi-band', 'Stereo', 'SC HPF', 'HPF']],
     ['Dither', ['Dithering']],

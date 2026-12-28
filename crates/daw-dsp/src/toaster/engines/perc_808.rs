@@ -32,6 +32,9 @@ const CLAVE_DECAY_S: f32 = 0.02; // 20ms natural ring
 // Rimshot
 const RIM_DECAY_S: f32 = 0.01; // 10ms
 
+const TONE_SPLIT_HZ: f32 = 1_800.0;
+const MAX_TONE_MIX: f32 = 0.8;
+
 // Maracas
 const MARACAS_DECAY_MIN_S: f32 = 0.025;
 const MARACAS_DECAY_MAX_S: f32 = 0.035;
@@ -64,6 +67,11 @@ pub struct Perc808Engine {
     // Shared amplitude envelope
     amp_env: f32,
     amp_decay_coeff: f32,
+
+    // Attenuating spectral tilt for shaped Clave and Rimshot hits.
+    tone_mix: f32,
+    tone_coeff: f32,
+    tone_low: f32,
 
     // Noise (for maracas)
     noise_state: u32,
@@ -125,6 +133,9 @@ impl Perc808Engine {
             rim_hpf_prev: 0.0,
             amp_env: 0.0,
             amp_decay_coeff: 0.0,
+            tone_mix: 0.0,
+            tone_coeff: 0.0,
+            tone_low: 0.0,
             noise_state: 0x87654321,
             dc_block: DcBlocker::new(sample_rate),
             decay: 0.5,
@@ -134,7 +145,7 @@ impl Perc808Engine {
         }
     }
 
-    pub fn trigger(&mut self, velocity: f32, sample_rate: f32) {
+    pub fn trigger(&mut self, velocity: f32, sample_rate: f32, percussion_tone: Option<f32>) {
         self.sample_rate = sample_rate;
         self.active = true;
         self.amp_env = velocity;
@@ -147,7 +158,27 @@ impl Perc808Engine {
                 MARACAS_DECAY_MIN_S + self.decay * (MARACAS_DECAY_MAX_S - MARACAS_DECAY_MIN_S)
             }
         };
-        self.amp_decay_coeff = (-1.0 / (decay_s * sample_rate)).exp();
+        let percussion_tone = match self.mode {
+            Perc808Mode::Clave | Perc808Mode::Rimshot => percussion_tone,
+            _ => None,
+        };
+        let decay_scale =
+            if percussion_tone.is_some() && self.decay.is_finite() && self.decay != 0.5 {
+                (self.decay * 2.0 - 1.0).exp2()
+            } else {
+                1.0
+            };
+        self.amp_decay_coeff = (-1.0 / ((decay_s * decay_scale) * sample_rate)).exp();
+
+        self.tone_mix = percussion_tone
+            .filter(|tone| tone.is_finite())
+            .map_or(0.0, |tone| {
+                (tone.clamp(0.0, 1.0) * 2.0 - 1.0) * MAX_TONE_MIX
+            });
+        self.tone_low = 0.0;
+        if self.tone_mix != 0.0 {
+            self.tone_coeff = 1.0 - (-core::f32::consts::TAU * TONE_SPLIT_HZ / sample_rate).exp();
+        }
 
         // Reset state
         match self.mode {
@@ -194,7 +225,19 @@ impl Perc808Engine {
             self.active = false;
         }
 
-        output
+        if self.tone_mix == 0.0 {
+            return output;
+        }
+
+        self.tone_low += self.tone_coeff * (output - self.tone_low);
+        flush_denormal_in_place(&mut self.tone_low);
+        let wet = if self.tone_mix < 0.0 {
+            self.tone_low
+        } else {
+            // Bound the high-pass output even when the input and low pass have opposite signs.
+            (output - self.tone_low) * 0.5
+        };
+        output + self.tone_mix.abs() * (wet - output)
     }
 
     #[inline]
@@ -310,7 +353,7 @@ mod tests {
             ("maracas", Perc808Mode::Maracas),
         ] {
             let mut engine = Perc808Engine::new(sample_rate, mode.1);
-            engine.trigger(1.0, sample_rate);
+            engine.trigger(1.0, sample_rate, None);
 
             for i in 0..24_000 {
                 let s = engine.tick(sample_rate);

@@ -50,6 +50,23 @@ describe('pluginBridge repository', () => {
             });
             expect(result).toEqual(mockInstance);
         });
+
+        it('passes the committed device and digest of the decoded saved bytes to native activation', async () => {
+            vi.mocked(isDesktopRuntime).mockReturnValue(true);
+            vi.mocked(desktopInvoke).mockResolvedValue({ disposition: 'adopted' });
+
+            await loadPlugin('p1', 'i1', { projectId: 'project', deviceId: 'device', stateChunk: 'c2F2ZWQ=' });
+
+            expect(desktopInvoke).toHaveBeenCalledWith('load_plugin', {
+                pluginId: 'p1',
+                instanceId: 'i1',
+                reload: {
+                    projectId: 'project',
+                    deviceId: 'device',
+                    savedStateSha256: 'd81c55f49c5bb0d36bc11e3966ec4efab66f8dfefbbc1761161ca9d230e5466a',
+                },
+            });
+        });
     });
 
     describe('unloadPlugin', () => {

@@ -30,7 +30,7 @@ type BatchExecutionObservation = {
     reason?: string;
     warning?: string;
     warningDetails?: ReadonlyArray<{
-        kind: 'semantic-cleanup' | 'observer' | 'history' | 'external-effect';
+        kind: 'observer' | 'history' | 'external-effect';
         message: string;
         commandId?: string;
         pendingEffect?: {

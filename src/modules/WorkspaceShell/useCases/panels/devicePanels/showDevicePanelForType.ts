@@ -1,5 +1,6 @@
 import { inject } from '#/infra/di/inject';
 
+import { type ShowDevicePanelGenericPayload } from '../../../events/WorkspaceEvents';
 import { devicePanelKindOf } from '../../../models/DevicePanelByDeviceType';
 import { WorkspaceEventBus } from '../../workspaceEventBus';
 
@@ -11,11 +12,16 @@ import { WorkspaceEventBus } from '../../workspaceEventBus';
  */
 export const showDevicePanelForType = inject({ eventBus: WorkspaceEventBus })(
     ({ eventBus }) =>
-        function showDevicePanelForType(deviceType: string, deviceId: string): void {
+        function showDevicePanelForType(
+            deviceType: string,
+            deviceId: string,
+            openingPointer?: ShowDevicePanelGenericPayload['openingPointer']
+        ): void {
             if (devicePanelKindOf(deviceType) === null) {
                 return;
             }
 
-            void eventBus.emit('panel.showDevice', { deviceType, deviceId });
+            const payload = openingPointer ? { deviceType, deviceId, openingPointer } : { deviceType, deviceId };
+            void eventBus.emit('panel.showDevice', payload);
         }
 );

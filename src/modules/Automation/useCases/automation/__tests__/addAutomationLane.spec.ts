@@ -19,7 +19,7 @@ function resolveParameterRange(input: ParameterRangeInput): ParameterRange {
     return currentResolveRange(input);
 }
 
-setAutomationParameterRangeResolver(resolveParameterRange);
+setAutomationParameterRangeResolver(resolveParameterRange, () => null);
 
 describe('addAutomationLane', () => {
     beforeEach(() => {

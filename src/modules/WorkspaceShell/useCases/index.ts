@@ -1,3 +1,4 @@
+export { openAllProjectsDialog } from './dialogs/openAllProjectsDialog';
 export { openExportDialog } from './dialogs/openExportDialog';
 export { openPreferencesDialog } from './dialogs/openPreferencesDialog';
 export { dismissAlphaNotice } from './dismissAlphaNotice';
@@ -68,4 +69,5 @@ export { updateWorkspaceState } from './workspaceState';
 // ── Window Chrome ─────────────────────────────────────────────────────────────
 
 export { windowChromeControls } from './windowChrome';
+export { startWindowVisibilityObservation } from './windowVisibility';
 export { nativeApplicationMenu } from './nativeApplicationMenu';

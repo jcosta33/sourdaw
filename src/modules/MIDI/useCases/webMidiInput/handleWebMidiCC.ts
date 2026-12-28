@@ -1,9 +1,10 @@
 import { inject } from '#/infra/di/inject';
-import { applyNoteExpression, readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
+import { readAudioEngine, resolveStoredControllerHosting } from '#/modules/AudioEngine/useCases';
 
 import {
     CC_ALL_NOTES_OFF,
     CC_ALL_SOUND_OFF,
+    isControllerCc,
     isDataEntryCc,
     MPE_FIRST_MEMBER_CHANNEL,
 } from '../../models/MidiControllerState';
@@ -18,20 +19,109 @@ import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 import { isRegisteredParameterController } from '../../services/registeredParameterState';
 import { readLiveRegisteredStateRows } from '../recordedControllerTake/readLiveRegisteredStateRows';
 
-import { isCapturedByMidiLearn } from './isCapturedByMidiLearn';
+import { applyHeldNoteExpression } from './applyHeldNoteExpression';
+import { forwardLiveChannelMessageToHostedSink } from './forwardLiveChannelMessageToHostedSink';
+import { isCapturedByMidiLearn, type MidiLearnSnapshot } from './isCapturedByMidiLearn';
+import { isOwnedByMidiMapping } from './isOwnedByMidiMapping';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
+import { readPedalLift } from './readPedalLift';
 import { recordChannelEvent } from './recordChannelEvent';
 import { admitsRecordedControlChange } from './recordedControlChangeAdmission';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
+import { releaseLiveHoldsReportingFailure, type LiveHoldReleaseDependencies } from './releaseLiveHoldsReportingFailure';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';
 import { resolveDeviceNode } from './resolveDeviceNode';
 import { resolveInputDispatchFrame } from './resolveInputDispatchFrame';
-import { resolveInputEventTime, type CapturedInputEventTime } from './resolveInputEventTime';
+import {
+    resolveInputEventTime,
+    type AdmittedControlChange,
+    type CapturedInputEventTime,
+} from './resolveInputEventTime';
 import { routePedalToBodies } from './routePedalToBodies';
 
 const CC_CHANNEL_VOLUME = 7;
 const CC_PAN = 10;
 const PAN_RANGE = 50;
+
+/**
+ * Whether the raw controller also goes through to the hosted instrument (MIDI
+ * thru). The decoder's verdict comes first: an RPN select and a data entry are
+ * consumed there, and the instrument reads them as the keyboard sent them. A
+ * controller something here acts on instead stays here, by the resolved number
+ * an LSB reports: Channel Volume and Pan drive the track's fader and pan, and a
+ * controller a MIDI Learn mapping owns drives its mapped parameter. Sending
+ * either on as well would apply the move twice. A pedal the instrument already
+ * holds stays down when its controller stops going through, until a lift or
+ * Reset All Controllers reaches it, so a lift that is withheld asks the engine
+ * to release that pedal on its channel instead ({@link releaseWithheldPedalLift}).
+ */
+function passesThroughToHostedSink(
+    learnState: MidiLearnSnapshot,
+    channel: number,
+    cc: number,
+    controlChange: Readonly<{ consumed: boolean; cc: number }>
+): boolean {
+    if (controlChange.consumed || !isControllerCc(cc)) {
+        return true;
+    }
+    if (controlChange.cc === CC_CHANNEL_VOLUME || controlChange.cc === CC_PAN) {
+        return false;
+    }
+    return !isOwnedByMidiMapping(learnState, channel, controlChange.cc);
+}
+
+/**
+ * A pedal lift that MIDI Learn or a mapping keeps from the hosted instrument
+ * would leave the pedal the instrument holds down, so the engine is asked to
+ * release that pedal on its channel. A press, or a controller that is no pedal,
+ * asks for nothing.
+ */
+function releaseWithheldPedalLift(
+    deps: LiveHoldReleaseDependencies,
+    input: Readonly<{ channel: number; cc: number; value: number }>
+): void {
+    const lift = readPedalLift(input.cc, input.value);
+    if (lift) {
+        void releaseLiveHoldsReportingFailure(deps, { channel: input.channel, ...lift });
+    }
+}
+
+function readAdmittedControlChange(
+    timeStamp: number | CapturedInputEventTime | undefined
+): AdmittedControlChange | undefined {
+    if (typeof timeStamp === 'object') {
+        return timeStamp.admittedControlChange;
+    }
+    return undefined;
+}
+
+function readEarlierBendRange(
+    input: Readonly<{
+        admitted: AdmittedControlChange | undefined;
+        mpeEnabled: boolean;
+        channel: number;
+        cc: number;
+        hasActiveBend: boolean;
+    }>
+): number | undefined {
+    if (!input.mpeEnabled || input.channel < MPE_FIRST_MEMBER_CHANNEL || !isDataEntryCc(input.cc)) {
+        return undefined;
+    }
+    if (!input.hasActiveBend) {
+        return undefined;
+    }
+    if (input.admitted) {
+        return input.admitted.earlierBendRange;
+    }
+    return resolveBendRangeSemitones({ channel: input.channel, mpeEnabled: input.mpeEnabled });
+}
+
+function readNextBendRange(admitted: AdmittedControlChange | undefined, channel: number, mpeEnabled: boolean): number {
+    if (admitted?.bendRangeSemitones !== undefined) {
+        return admitted.bendRangeSemitones;
+    }
+    return resolveBendRangeSemitones({ channel, mpeEnabled });
+}
 
 export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
     (deps) =>
@@ -43,6 +133,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
         ): void {
             const learnState = deps.getMidiLearnState();
             if (isCapturedByMidiLearn(learnState)) {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
                 deps.completeMidiLearn(channel, cc);
                 return;
             }
@@ -55,30 +146,41 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             // would let a controller declaring its bend range also move
             // whatever the user mapped to controller 6.
             const mpeEnabled = getMpeEnabled();
+            const admitted = readAdmittedControlChange(timeStamp);
             const heldNoteKey = channelToNote.get(channel);
             const heldNote = heldNoteKey === undefined ? undefined : activeNotes.get(heldNoteKey);
             let pendingBend: number | undefined;
             if (pendingMemberAdmission.has(channel)) {
                 pendingBend = memberExpressionState.get(channel)?.pitchBend;
             }
-            let earlierBendRange: number | undefined;
-            if (
-                mpeEnabled &&
-                channel >= MPE_FIRST_MEMBER_CHANNEL &&
-                isDataEntryCc(cc) &&
-                (heldNote?.pitchBend !== undefined || pendingBend !== undefined)
-            ) {
-                earlierBendRange = resolveBendRangeSemitones({ channel, mpeEnabled });
-            }
+            const earlierBendRange = readEarlierBendRange({
+                admitted,
+                mpeEnabled,
+                channel,
+                cc,
+                hasActiveBend: heldNote?.pitchBend !== undefined || pendingBend !== undefined,
+            });
             // Only a message to the RPN/NRPN machine moves the registered-parameter state, and a take's
             // first row into a clip needs the state from before that row's own message.
             let registeredStateBefore: MidiCC[] | undefined;
-            if (isRegisteredParameterController(cc)) {
+            if (!admitted && isRegisteredParameterController(cc)) {
                 registeredStateBefore = readLiveRegisteredStateRows();
             }
-            const controlChange = ingestChannelControlChange({ channel, cc, value });
+            let controlChange = admitted?.controlChange;
+            if (!controlChange) {
+                controlChange = ingestChannelControlChange({ channel, cc, value });
+            }
+
+            if (passesThroughToHostedSink(learnState, channel, cc, controlChange)) {
+                forwardLiveChannelMessageToHostedSink(deps, {
+                    channel,
+                    message: { kind: 'control-change', controller: cc, value },
+                });
+            } else {
+                releaseWithheldPedalLift(deps, { channel, cc, value });
+            }
             if (controlChange.consumed && earlierBendRange !== undefined) {
-                const bendRangeSemitones = resolveBendRangeSemitones({ channel, mpeEnabled });
+                const bendRangeSemitones = readNextBendRange(admitted, channel, mpeEnabled);
                 if (bendRangeSemitones !== earlierBendRange) {
                     const eventTime = resolveInputEventTime({ timeStamp });
                     if (heldNote?.pitchBend !== undefined) {
@@ -106,6 +208,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
             // the decoded meaning. What the take admits is decided by the one
             // rule the take's starting pedal state is read by as well.
             if (
+                !admitted &&
                 admitsRecordedControlChange({
                     learnState,
                     mpeEnabled,
@@ -150,21 +253,7 @@ export const handleWebMidiCC = inject(midiMessageHandlerDependencies)(
                         noteData.slide = value;
                         // Reach the instrument voice through the one expression
                         // surface the scheduled path also uses (audit MD-2).
-                        applyNoteExpression({
-                            trackId: noteData.instrumentTrackId,
-                            note: noteData.note,
-                            channel: noteData.channel,
-                            expression: {
-                                pitchBend: noteData.pitchBend,
-                                pressure: noteData.pressure,
-                                slide: noteData.slide,
-                            },
-                            // Expression now shares the note events' serial
-                            // tail (audit MD-3), so it can be voiced a turn or
-                            // more after it arrived. Addressing its own arrival
-                            // frame keeps it landing where it was performed.
-                            sampleFrame: resolveInputDispatchFrame({ eventTime }),
-                        });
+                        applyHeldNoteExpression(noteData, resolveInputDispatchFrame({ eventTime }));
                     }
                 }
                 return;

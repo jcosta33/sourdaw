@@ -8,6 +8,7 @@
  *   { type: 'init' }
  *   { type: 'noteOn', pad, velocity, note, sampleFrame? }
  *   { type: 'noteOff', pad, sampleFrame? }
+ *   { type: 'admit-offline-toaster-notes', notes }
  *   { type: 'scheduledHit', pad, velocity, note, sampleFrame, padParams: [{ id, value }] }
  *   { type: 'cancelScheduled' }
  *   { type: 'fillState', active }
@@ -17,12 +18,28 @@
  *   { type: 'resetPadDryRouting' }
  */
 
+import {
+    advanceWorkletFrameClock,
+    createWorkletFrameClock,
+    nextWorkletFrame,
+    WORKLET_RENDER_QUANTUM_FRAMES,
+} from '#/infra/audioWorklet/workletFrameClock';
+
 import { TOASTER_AUTOMATION_PARAM_IDS } from '../models/ToasterAutomationParams';
 import { mapToasterKitParamToDspParam } from '../models/ToasterKitParamNames';
+import {
+    TOASTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitToasterOfflineNotes,
+    type ToasterNoteMessage,
+    type ToasterOfflineNote,
+} from '../models/ToasterOfflineNotes';
+import { PAD_PARAM_MAP } from '../models/ToasterPadParamNames';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, ToasterInstance } from '../wasm/daw_dsp.js';
 
+import { assertToasterOfflineNoteOrder } from './assertToasterOfflineNoteOrder';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
+import { createProcessFault, reportProcessFault } from './workletProcessFault';
 
 /**
  * Port message discriminant, restated from the app-side owner
@@ -120,27 +137,6 @@ function isContiguousAutomationSchedule(value: unknown): value is ParamAutomatio
     return true;
 }
 
-/** Map camelCase pad param names from TypeScript to snake_case for Rust. */
-const PAD_PARAM_MAP: Record<string, string> = {
-    volume: 'volume',
-    pan: 'pan',
-    muted: 'muted',
-    soloed: 'soloed',
-    chokeGroup: 'choke_group',
-    tune: 'tune',
-    decay: 'decay',
-    tone: 'tone',
-    drive: 'drive',
-    filterCutoff: 'filter_cutoff',
-    filterResonance: 'filter_resonance',
-    sendReverb: 'send_reverb',
-    sendDelay: 'send_delay',
-    transientAttack: 'transient_attack',
-    transientSustain: 'transient_sustain',
-    busRoute: 'bus_route',
-    engineType: 'engine_type',
-};
-
 function toEngineKitParamValue(name: string, value: number): number {
     // ToasterKit persists delayTime in milliseconds; StereoDelay::set_param
     // consumes seconds and multiplies by sample rate. Both the live camelCase
@@ -155,8 +151,7 @@ type ToasterMsg =
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'dispose' }
-    | { type: 'noteOn'; pad: number; velocity: number; note?: number; sampleFrame?: number }
-    | { type: 'noteOff'; pad: number; sampleFrame?: number }
+    | ToasterNoteMessage
     | {
           type: 'scheduledHit';
           pad: number;
@@ -181,8 +176,7 @@ type ToasterMsg =
     | { type: 'resetPadDryRouting' };
 
 type ToasterQueued =
-    | { type: 'noteOn'; pad: number; velocity: number; note?: number; sampleFrame: number }
-    | { type: 'noteOff'; pad: number; sampleFrame: number }
+    | ToasterOfflineNote
     | {
           type: 'scheduledHit';
           pad: number;
@@ -197,7 +191,9 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _instance: ToasterInstance | null = null;
     _memory: WebAssembly.Memory | null = null;
     _ready = false;
+    _clock = createWorkletFrameClock();
     _faulted = false;
+    _processFault = createProcessFault();
     _queue: ToasterQueued[] = [];
     _queueHead = 0;
     _fillActive = false;
@@ -208,11 +204,12 @@ class ToasterProcessor extends AudioWorkletProcessor {
     _telemetrySeqView: Int32Array | null = null;
     _lastLifecycleState = -1;
     _disposed = false;
+    _offlineNotesAdmitted = false;
 
     constructor(...args: unknown[]) {
         super();
         let wasmModule = resolveProcessorWasmModule(args[0]);
-        this.port.onmessage = (event: MessageEvent<ToasterMsg>) => {
+        this.port.onmessage = (event: MessageEvent<ToasterMsg | AdmitToasterOfflineNotes>) => {
             const msg = event.data;
             try {
                 if (msg.type === 'dispose') {
@@ -232,6 +229,8 @@ class ToasterProcessor extends AudioWorkletProcessor {
                     }
                     this._initWasm(wasmModule);
                     wasmModule = null;
+                } else if (msg.type === 'admit-offline-toaster-notes') {
+                    this._admitOfflineNotes(msg.notes);
                 } else if (this._ready && !this._faulted) {
                     this._handleMessage(msg);
                 }
@@ -249,6 +248,24 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 });
             }
         };
+    }
+
+    _admitOfflineNotes(notes: ToasterOfflineNote[]): void {
+        if (this._disposed || this._faulted || !this._ready) {
+            throw new Error('Toaster offline processor is unavailable');
+        }
+        if (this._clock.started || currentFrame !== 0) {
+            throw new Error('Toaster offline notes arrived after rendering started');
+        }
+        if (this._offlineNotesAdmitted || this._queue.length > 0) {
+            throw new Error('Toaster offline notes were already queued');
+        }
+        assertToasterOfflineNoteOrder(notes);
+        // The port owns this structured clone. Adopt its ordered queue before
+        // acknowledging; processing retains the same render-quantum dispatch.
+        this._queue = notes;
+        this._offlineNotesAdmitted = true;
+        this.port.postMessage({ type: TOASTER_OFFLINE_NOTES_ADMITTED });
     }
 
     _initWasm(wasmModule: WebAssembly.Module): void {
@@ -310,7 +327,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
             return;
         }
         if (msg.type === 'noteOn' || msg.type === 'noteOff' || msg.type === 'scheduledHit') {
-            if (msg.sampleFrame !== undefined && msg.sampleFrame > currentFrame) {
+            if (msg.sampleFrame !== undefined && msg.sampleFrame > nextWorkletFrame(this._clock, currentFrame)) {
                 this._enqueue({ ...msg, sampleFrame: msg.sampleFrame });
                 return;
             }
@@ -461,6 +478,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
     }
 
     process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
+        const blockStart = advanceWorkletFrameClock(this._clock, currentFrame, WORKLET_RENDER_QUANTUM_FRAMES);
         if (this._disposed) {
             return false;
         }
@@ -493,7 +511,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
         }
 
         try {
-            const blockEndFrame = currentFrame + frames;
+            const blockEndFrame = blockStart + frames;
             this._drainQueue(blockEndFrame);
             const inst = this._instance;
             const mem = this._memory?.buffer;
@@ -501,7 +519,7 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 return true;
             }
 
-            this._applyParamAutomation(currentFrame);
+            this._applyParamAutomation(blockStart);
             const lifecycleState = inst.lifecycle_state();
             if (lifecycleState === PROCESS_LIFECYCLE_SLEEP) {
                 inst.advance_silence(frames);
@@ -549,9 +567,18 @@ class ToasterProcessor extends AudioWorkletProcessor {
                 }
             }
             this._publishLifecycle(inst.lifecycle_state());
-        } catch (error) {
+        } catch {
             this._faulted = true;
-            this.port.postMessage({ type: 'error', message: String(error) });
+            for (let outputIndex = 0; outputIndex < outputs.length; outputIndex++) {
+                const output = outputs[outputIndex];
+                if (!output) {
+                    continue;
+                }
+                for (let channelIndex = 0; channelIndex < output.length; channelIndex++) {
+                    output[channelIndex]?.fill(0);
+                }
+            }
+            reportProcessFault(this.port, this._processFault, this._clock.frame, 'process-failed');
             return false;
         }
 

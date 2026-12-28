@@ -377,8 +377,10 @@ describe('CrumbsPanel', () => {
         await waitFor(() => expect(armRecordingMock).toHaveBeenCalledOnce());
         emitRecording({ phase: 'waiting' });
         expect(screen.getByText('Waiting...')).toBeInTheDocument();
+        expect(screen.getByText('Waiting...').previousElementSibling).not.toHaveClass('icon-dot');
         emitRecording({ phase: 'recording', revision: '2' });
         expect(screen.getByText('Recording...')).toBeInTheDocument();
+        expect(screen.getByText('Recording...').previousElementSibling).toHaveClass('icon-dot');
     });
 
     it('keeps Finishing until the accepted Stop reaches terminal state', async () => {
@@ -467,6 +469,28 @@ describe('CrumbsPanel', () => {
 
         expect(screen.getByText('Slices')).toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Auto-detect slices' })).toBeInTheDocument();
+    });
+
+    it('keeps auto-detect slices unavailable with a sample-drop cue until a sample is loaded', () => {
+        setMode(DEVICE, 'slice');
+        const { unmount } = render(<CrumbsPanel deviceId={DEVICE} />);
+
+        const empty = screen.getByRole('button', { name: 'Auto-detect slices' });
+        expect(empty).toBeDisabled();
+        expect(empty).toHaveAccessibleDescription('Drop a sample to auto-detect slices.');
+        expect(screen.getByRole('region', { name: 'Slices' })).toContainElement(
+            screen.getByText('Drop a sample to auto-detect slices.')
+        );
+        unmount();
+
+        setActiveSample(DEVICE, seedSample());
+        render(<CrumbsPanel deviceId={DEVICE} />);
+
+        const loaded = screen.getByRole('button', { name: 'Auto-detect slices' });
+        expect(loaded).toBeEnabled();
+        expect(screen.getByRole('region', { name: 'Slices' })).not.toHaveTextContent(
+            'Drop a sample to auto-detect slices.'
+        );
     });
 
     it('offers loop-point detection only once a sample is loaded', () => {

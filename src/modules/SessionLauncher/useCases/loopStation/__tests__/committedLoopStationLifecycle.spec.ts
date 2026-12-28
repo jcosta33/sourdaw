@@ -55,7 +55,7 @@ function setPads(...slots: LoopSlot[]): void {
         armed: false,
         activeScene: 0,
         sceneCount: 8,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
         syncToTransport: true,
     });
 }
