@@ -1,7 +1,9 @@
 use super::plugin_error::PluginCommandError;
 use super::plugin_types::HostBackend;
 use super::registry::{authorize_plugin_file, refuse_if_quarantined, VettedRegistryEntry};
-use crate::host::hosted_reload::{HostedPluginDocument, HostedVst3Stream, Vst3Baseline};
+use crate::host::hosted_reload::{
+    hosted_document_cut, HostedPluginDocument, HostedVst3Stream, Vst3Baseline,
+};
 use crate::host::native_bridge::{SharedHostedPlugin, PARAMETER_TEXT_BUDGET};
 use crate::host::plugin_host_requests::{
     is_registered_ui_thread, registered_ui_thread, ui_registration_revision,
@@ -203,6 +205,9 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
     if !std::ptr::addr_eq(windows_host as &dyn UiThread, Arc::as_ptr(&ui)) {
         return Ok(None);
     }
+    let document_revision = Arc::clone(&state.hosted_document_revision);
+    let document_cut = hosted_document_cut(&document_revision);
+    let lifecycle_cut = stream.write_fence.lifecycle.quiescent_cut();
     let before = LentRef::new(state);
     let after = LentRef::new(state);
     let document = document.clone();
@@ -232,6 +237,8 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
         let current_after = unsafe { after.with(|state| document.is_current(state)) };
         let baseline = match (
             ui_revision,
+            document_cut,
+            lifecycle_cut,
             source_cut,
             write_cut,
             roster_revision,
@@ -240,6 +247,8 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
         ) {
             (
                 Some(ui_revision),
+                Some(document_cut),
+                Some(lifecycle_cut),
                 Some(source_cut),
                 Some(write_cut),
                 Some(roster_revision),
@@ -249,6 +258,8 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
                 && current_after
                 && is_registered_ui_thread(&ui) == Ok(true)
                 && ui_registration_revision() == Some(ui_revision)
+                && hosted_document_cut(&document_revision) == Some(document_cut)
+                && stream.write_fence.lifecycle.quiescent_cut() == Some(lifecycle_cut)
                 && !runtime.has_pending_vst3_controller_updates()
                 && !runtime.has_pending_vst3_controller_refresh()
                 && report_witness.cut() == Some(report_cut)
@@ -263,6 +274,9 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
                     parameters: parameters.clone(),
                     source_cut,
                     write_cut,
+                    lifecycle_cut,
+                    document_revision,
+                    document_cut,
                     roster_revision,
                     report_cut,
                     report_witness,

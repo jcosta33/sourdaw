@@ -4,6 +4,54 @@ use super::support::*;
 use super::*;
 
 #[test]
+fn vst3_lifecycle_validity_withholds_overlapping_turns_and_never_revives_old_cuts() {
+    use crate::host::hosted_reload::{Vst3ValidityFence, Vst3WriteFence};
+
+    let fence = Arc::new(Vst3WriteFence::default());
+    let wrapper = ClapWrapper::new_engine_owned_command_fixture(
+        "inert lifecycle scaffold",
+        Vec::new(),
+        false,
+    );
+    let mut shared = SharedHostedPlugin::new(wrapper);
+    shared.vst3_write_fence = Some(Arc::clone(&fence));
+    let original = fence.lifecycle.quiescent_cut().unwrap();
+    let held = fence.lifecycle.enter().unwrap();
+    assert_eq!(fence.lifecycle.quiescent_cut(), None);
+    shared.begin_unload();
+    assert_eq!(fence.lifecycle.quiescent_cut(), None);
+    shared.cancel_unload();
+    assert_eq!(fence.lifecycle.quiescent_cut(), None);
+    drop(held);
+    let after_unload = fence.lifecycle.quiescent_cut().unwrap();
+    assert!(after_unload > original);
+    assert!(shared.ensure_public_control_allowed().is_ok());
+
+    shared.mark_unresponsive();
+    let after_refusal = fence.lifecycle.quiescent_cut().unwrap();
+    assert!(after_refusal > after_unload);
+    shared.recover_if_unresponsive();
+    assert_eq!(fence.lifecycle.quiescent_cut(), Some(after_refusal));
+    assert_ne!(fence.lifecycle.quiescent_cut(), Some(original));
+    let _ticket = shared.begin_state_restore();
+    assert!(fence
+        .lifecycle
+        .quiescent_cut()
+        .is_some_and(|cut| cut > after_refusal));
+    let before_retire = fence.lifecycle.quiescent_cut().unwrap();
+    shared.retire();
+    assert!(fence
+        .lifecycle
+        .quiescent_cut()
+        .is_some_and(|cut| cut > before_retire));
+
+    let terminal = Vst3ValidityFence::terminal_fixture();
+    assert_eq!(terminal.quiescent_cut(), None);
+    assert!(terminal.enter().is_none());
+    assert_eq!(terminal.quiescent_cut(), None);
+}
+
+#[test]
 fn beginning_an_unload_asks_the_audio_thread_to_stop_processing() {
     let wrapper = ClapWrapper::new_engine_owned_command_fixture("fixture", Vec::new(), false);
     let shared = SharedHostedPlugin::new(wrapper);

@@ -60,33 +60,66 @@ pub(crate) struct HostedReloadIdentity {
 
 const VST3_WRITE_LIMIT: usize = usize::MAX / 2;
 
+pub(crate) fn hosted_document_cut(revision: &AtomicUsize) -> Option<usize> {
+    let revision = revision.load(Ordering::SeqCst);
+    (revision < usize::MAX - 3 && revision % 2 == 0).then_some(revision)
+}
+
 #[derive(Default)]
-pub(crate) struct Vst3WriteFence {
+pub(crate) struct Vst3ValidityFence {
     issued: AtomicUsize,
     settled: AtomicUsize,
 }
 
-pub(crate) struct Vst3WriteTurn<'a>(&'a Vst3WriteFence);
+pub(crate) struct Vst3ValidityTurn<'a>(&'a Vst3ValidityFence);
 
-impl Drop for Vst3WriteTurn<'_> {
+impl Drop for Vst3ValidityTurn<'_> {
     fn drop(&mut self) {
         self.0.settled.fetch_add(1, Ordering::SeqCst);
     }
 }
 
-impl Vst3WriteFence {
-    pub fn enter(&self) -> Option<Vst3WriteTurn<'_>> {
+impl Vst3ValidityFence {
+    #[cfg(test)]
+    pub(crate) fn terminal_fixture() -> Self {
+        Self {
+            issued: AtomicUsize::new(VST3_WRITE_LIMIT),
+            settled: AtomicUsize::new(VST3_WRITE_LIMIT),
+        }
+    }
+
+    pub fn enter(&self) -> Option<Vst3ValidityTurn<'_>> {
         if self.issued.load(Ordering::SeqCst) >= VST3_WRITE_LIMIT {
             return None;
         }
         self.issued.fetch_add(1, Ordering::SeqCst);
-        Some(Vst3WriteTurn(self))
+        Some(Vst3ValidityTurn(self))
     }
 
     pub fn quiescent_cut(&self) -> Option<usize> {
+        // An issuance between these samples changes the second; later changes require a recheck.
         let settled = self.settled.load(Ordering::SeqCst);
         let issued = self.issued.load(Ordering::SeqCst);
         (settled == issued && issued < VST3_WRITE_LIMIT).then_some(issued)
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct Vst3WriteFence {
+    writes: Vst3ValidityFence,
+    pub lifecycle: Vst3ValidityFence,
+    pub transfer: Vst3ValidityFence,
+}
+
+pub(crate) type Vst3WriteTurn<'a> = Vst3ValidityTurn<'a>;
+
+impl Vst3WriteFence {
+    pub fn enter(&self) -> Option<Vst3WriteTurn<'_>> {
+        self.writes.enter()
+    }
+
+    pub fn quiescent_cut(&self) -> Option<usize> {
+        self.writes.quiescent_cut()
     }
 }
 
@@ -95,6 +128,9 @@ pub(crate) struct Vst3Baseline {
     pub parameters: Vec<daw_plugin_host::PluginParameter>,
     pub source_cut: usize,
     pub write_cut: usize,
+    pub lifecycle_cut: usize,
+    pub document_revision: Arc<AtomicUsize>,
+    pub document_cut: usize,
     pub roster_revision: usize,
     pub report_cut: (u64, u32),
     pub report_witness: daw_plugin_host::vst3_host::Vst3ControllerReportWitness,
@@ -107,6 +143,7 @@ pub(crate) struct Vst3ReadonlyCoverage {
     pub baseline: Arc<Vst3Baseline>,
     pub report_through: (u64, u32),
     pub source_through: usize,
+    pub transfer_cut: usize,
 }
 
 #[derive(Clone, Copy)]
@@ -152,17 +189,21 @@ impl HostedVst3Stream {
     /// Reject known-stale evidence; a consumer still needs an owner-qualified control seam.
     pub fn eligible_baseline(&self) -> Option<&Vst3Baseline> {
         let baseline = self.baseline.as_deref()?;
-        let ui = baseline.ui_registration.upgrade()?;
-        if is_registered_ui_thread(&ui) != Ok(true)
-            || ui_registration_revision() != Some(baseline.ui_revision)
-            || self.queue.vst3_quiescent_cut() != Some(baseline.source_cut)
-            || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
-            || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
-            || baseline.report_witness.cut() != Some(baseline.report_cut)
-        {
-            return None;
-        }
-        Some(baseline)
+        self.baseline_is_current(baseline).then_some(baseline)
+    }
+
+    pub(crate) fn baseline_is_current(&self, baseline: &Vst3Baseline) -> bool {
+        let Some(ui) = baseline.ui_registration.upgrade() else {
+            return false;
+        };
+        is_registered_ui_thread(&ui) == Ok(true)
+            && ui_registration_revision() == Some(baseline.ui_revision)
+            && self.queue.vst3_quiescent_cut() == Some(baseline.source_cut)
+            && self.write_fence.quiescent_cut() == Some(baseline.write_cut)
+            && self.write_fence.lifecycle.quiescent_cut() == Some(baseline.lifecycle_cut)
+            && hosted_document_cut(&baseline.document_revision) == Some(baseline.document_cut)
+            && self.queue.vst3_roster_revision() == Some(baseline.roster_revision)
+            && baseline.report_witness.cut() == Some(baseline.report_cut)
     }
 
     pub fn install_baseline(&mut self, baseline: Vst3Baseline) {
@@ -187,8 +228,12 @@ impl HostedVst3Stream {
             let source = cohort.source_cut?;
             let roster = cohort.roster_revision?;
             let targets = cohort.targets.get(..cohort.target_count)?;
+            let transfer_cut = self.write_fence.transfer.quiescent_cut()?;
             let (expected, source_through) = match &self.readonly_coverage {
-                Some(coverage) if Arc::ptr_eq(&coverage.baseline, baseline) => {
+                Some(coverage)
+                    if Arc::ptr_eq(&coverage.baseline, baseline)
+                        && coverage.transfer_cut == transfer_cut =>
+                {
                     (coverage.report_through, coverage.source_through)
                 }
                 Some(_) => return None,
@@ -206,6 +251,9 @@ impl HostedVst3Stream {
                 || self.queue.vst3_quiescent_cut() != Some(source)
                 || self.queue.vst3_roster_revision() != Some(roster)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+                || self.write_fence.lifecycle.quiescent_cut() != Some(baseline.lifecycle_cut)
+                || hosted_document_cut(&baseline.document_revision) != Some(baseline.document_cut)
+                || self.write_fence.transfer.quiescent_cut() != Some(transfer_cut)
                 || !baseline.report_witness.same_queue(witness)
                 || witness.cut() != Some(current)
                 || !targets.iter().all(|target| {
@@ -225,6 +273,7 @@ impl HostedVst3Stream {
                 baseline: Arc::clone(baseline),
                 report_through: current,
                 source_through: source,
+                transfer_cut,
             })
         })();
         let accepted = next.is_some();
@@ -253,6 +302,9 @@ impl HostedVst3Stream {
                 || is_registered_ui_thread(&ui) != Ok(true)
                 || ui_registration_revision() != Some(baseline.ui_revision)
                 || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+                || self.write_fence.lifecycle.quiescent_cut() != Some(baseline.lifecycle_cut)
+                || hosted_document_cut(&baseline.document_revision) != Some(baseline.document_cut)
+                || self.write_fence.transfer.quiescent_cut() != Some(coverage.transfer_cut)
                 || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
                 || baseline.report_witness.cut() != Some(coverage.report_through)
             {

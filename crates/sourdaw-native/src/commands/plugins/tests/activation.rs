@@ -557,6 +557,29 @@ fn load_plugin_starts_no_text_read_once_the_text_budget_is_spent() {
 }
 
 #[test]
+fn vst3_hosted_document_terminal_revision_withholds_private_authority() {
+    use crate::host::hosted_reload::hosted_document_cut;
+    use std::sync::atomic::Ordering;
+
+    let state = AppState::default();
+    state
+        .hosted_document_revision
+        .store(usize::MAX - 3, Ordering::SeqCst);
+    assert_eq!(hosted_document_cut(&state.hosted_document_revision), None);
+    let document = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "document".into(),
+    };
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .unwrap();
+    assert!(document.is_current(&state));
+    assert_eq!(hosted_document_cut(&state.hosted_document_revision), None);
+    state.set_hosted_plugin_document(None).unwrap();
+    assert_eq!(hosted_document_cut(&state.hosted_document_revision), None);
+}
+
+#[test]
 fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
     use crate::commands::plugins::host_runtime::inspect_fresh_vst3_on_ui_thread;
     use crate::commands::plugins::hosted_recovery::prepare_hosted_recovery;
@@ -622,6 +645,16 @@ fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
     let vetted = record.load_resolution.clone();
     let mut stream = stream;
     stream.install_baseline(baseline);
+    let old_snapshot = stream.starting_baseline().unwrap();
+    assert!(stream.baseline_is_current(&old_snapshot));
+    state
+        .set_hosted_plugin_document(Some(current.clone()))
+        .unwrap();
+    state.set_hosted_plugin_document(Some(old.clone())).unwrap();
+    assert!(
+        !stream.baseline_is_current(&old_snapshot),
+        "A→B→A cannot revive the old document snapshot"
+    );
     let old_stream = stream.id.clone();
     let fence = Arc::clone(&stream.write_fence);
     let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
@@ -658,9 +691,17 @@ fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
     )
     .unwrap()
     .unwrap();
+    let before_transfer = fence.transfer.quiescent_cut().unwrap();
     let adopted =
         crate::block_on_test(recovery.complete(&state, &current, &plugin_id, &instance_id, &*ui))
             .unwrap();
+    assert!(
+        fence
+            .transfer
+            .quiescent_cut()
+            .is_some_and(|cut| cut > before_transfer),
+        "same-queue adoption invalidates old requests"
+    );
     assert_eq!(adopted.parameters[0].value, 0.2);
     let new_stream = adopted.vst3_stream_id.unwrap();
     assert_ne!(old_stream, new_stream);
@@ -675,7 +716,25 @@ fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
     state_bytes = fixture.state_for_gain(0.35);
     request.saved_state_sha256 = Some(state_digest(&state_bytes));
     fixture.refuse_controller_component_state(true);
+    let pre_restore_snapshot = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .unwrap();
     let refused = PluginStateRestore::begin(&state, "instance", &current).unwrap();
+    assert!(
+        !receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .baseline_is_current(&pre_restore_snapshot),
+        "an old clone cannot take the new restore cut"
+    );
     let refused_application = refused.apply(&state, &state_bytes, &current).unwrap();
     assert!(refused_application.baseline.is_none());
     assert_eq!(fixture.processor_gain(), 0.35);
@@ -725,6 +784,16 @@ fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
         )
         .unwrap();
     drop(qualified);
+    assert!(
+        !receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .baseline_is_current(&pre_restore_snapshot),
+        "a later accepted restore cannot revive a previously captured snapshot"
+    );
     let held_document = HostedPluginDocument {
         window_id: "window".into(),
         document_id: "held".into(),

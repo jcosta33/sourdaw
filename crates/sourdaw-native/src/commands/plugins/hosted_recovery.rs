@@ -4,6 +4,7 @@ use super::plugin_error::PluginCommandError;
 use super::plugin_types::PluginInstance;
 use super::registry::VettedRegistryEntry;
 use crate::host::dormant_attach_wake::RuntimeClone;
+use crate::host::hosted_reload::hosted_document_cut;
 use crate::host::hosted_reload::HostedPluginDocument;
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::hosted_reload::HostedReloadRequest;
@@ -73,6 +74,10 @@ pub(crate) fn wrap_hosted_runtime(
                 .map(|stream| Arc::clone(&stream.write_fence))
         })
     });
+    let transfer_fence = wrapper.vst3_write_fence.clone();
+    let _transfer = transfer_fence
+        .as_ref()
+        .and_then(|fence| fence.transfer.enter());
     wrapper.reload_receipt = receipt;
     wrapper
 }
@@ -210,6 +215,8 @@ impl HostedRecovery {
         } else {
             None
         };
+        let document_revision = Arc::clone(&state.hosted_document_revision);
+        let document_cut = hosted_document_cut(&document_revision);
         let (mut instance, read_live_parameters, baseline) = if self.controller_reads_on_ui_thread {
             let state_ref = LentRef::new(state);
             let read_document = document.clone();
@@ -231,6 +238,11 @@ impl HostedRecovery {
                     }?;
                     let cuts = original_stream.as_ref().and_then(|stream| {
                         let prior = stream.starting_baseline()?;
+                        let document_cut = document_cut?;
+                        let lifecycle_cut = stream.write_fence.lifecycle.quiescent_cut()?;
+                        if prior.lifecycle_cut != lifecycle_cut {
+                            return None;
+                        }
                         let ui_revision = ui_registration_revision()?;
                         let source = stream.queue.vst3_quiescent_cut()?;
                         let roster = stream.queue.vst3_roster_revision()?;
@@ -248,6 +260,8 @@ impl HostedRecovery {
                         (same_fence
                             && is_registered_ui_thread(ui) == Ok(true)
                             && ui_registration_revision() == Some(ui_revision)
+                            && hosted_document_cut(&document_revision) == Some(document_cut)
+                            && stream.write_fence.lifecycle.quiescent_cut() == Some(lifecycle_cut)
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh())
@@ -259,6 +273,8 @@ impl HostedRecovery {
                             report_witness,
                             report_cut,
                             ui_revision,
+                            document_cut,
+                            lifecycle_cut,
                         ))
                     });
                     let (instance, read_live) = inspect_retained_runtime(
@@ -278,12 +294,17 @@ impl HostedRecovery {
                                 report_witness,
                                 report_cut,
                                 ui_revision,
+                                document_cut,
+                                lifecycle_cut,
                             )),
                             Some(stream),
                             Some(ui),
                         ) if read_live
                             && is_registered_ui_thread(ui) == Ok(true)
                             && ui_registration_revision() == Some(ui_revision)
+                            && hosted_document_cut(&document_revision) == Some(document_cut)
+                            && stream.write_fence.lifecycle.quiescent_cut()
+                                == Some(lifecycle_cut)
                             && !read_runtime.has_pending_parameter_writes()
                             && !plugin.has_pending_vst3_controller_updates()
                             && !plugin.has_pending_vst3_controller_refresh()
@@ -303,6 +324,9 @@ impl HostedRecovery {
                                     parameters: instance.parameters.clone(),
                                     source_cut,
                                     write_cut,
+                                    lifecycle_cut,
+                                    document_revision: Arc::clone(&document_revision),
+                                    document_cut,
                                     roster_revision,
                                     report_cut,
                                     report_witness,
@@ -500,6 +524,13 @@ impl HostedRecovery {
                 && stream.queue.vst3_quiescent_cut() == Some(baseline.source_cut)
                 && stream.write_fence.quiescent_cut() == Some(baseline.write_cut)
         });
+        let transfer_fence = receipt
+            .vst3_stream
+            .as_ref()
+            .map(|stream| Arc::clone(&stream.write_fence));
+        let _transfer = transfer_fence
+            .as_ref()
+            .and_then(|fence| fence.transfer.enter());
         receipt.vst3_stream = successor_stream;
         receipt.owner = document.clone();
         if let (Some(stream), Some((_, _, baseline))) = (&mut receipt.vst3_stream, baseline) {

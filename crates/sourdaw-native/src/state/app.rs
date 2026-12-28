@@ -110,6 +110,7 @@ pub struct AppState {
     pub session_generation: Arc<AtomicU64>,
     pub(crate) hosted_plugin_document:
         RwLock<Option<crate::host::hosted_reload::HostedPluginDocument>>,
+    pub(crate) hosted_document_revision: Arc<AtomicUsize>,
     /// Set once by the quit cascade, after which the dormant re-attach worker
     /// takes nothing from this state. A plain flag, so its position reorders
     /// no teardown. See `commands::dormant_reattach::close_dormant_reattach`.
@@ -151,7 +152,20 @@ impl AppState {
             .hosted_plugin_document
             .write()
             .map_err(|error| format!("Hosted plugin document is unavailable: {error}"))?;
+        let revision = self.hosted_document_revision.load(Ordering::SeqCst);
+        let next = if revision % 2 != 0 || revision >= usize::MAX - 3 {
+            self.hosted_document_revision
+                .store(usize::MAX, Ordering::SeqCst);
+            None
+        } else {
+            self.hosted_document_revision
+                .store(revision + 1, Ordering::SeqCst);
+            Some(revision + 2)
+        };
         *current = document;
+        if let Some(next) = next {
+            self.hosted_document_revision.store(next, Ordering::SeqCst);
+        }
         Ok(())
     }
 
@@ -184,6 +198,7 @@ impl Default for AppState {
     fn default() -> Self {
         Self {
             hosted_plugin_document: RwLock::new(None),
+            hosted_document_revision: Arc::new(AtomicUsize::new(0)),
             engine: Arc::new(Mutex::new(None)),
             plugins: Arc::new(Mutex::new(HashMap::new())),
             engine_plugins: Arc::new(Mutex::new(HashMap::new())),

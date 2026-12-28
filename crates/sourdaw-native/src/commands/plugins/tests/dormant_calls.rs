@@ -556,6 +556,54 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .unwrap()
         .eligible_baseline()
         .is_some();
+    drop(restore);
+    let aba_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    state
+        .set_hosted_plugin_document(Some(HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "other".into(),
+        }))
+        .unwrap();
+    state
+        .set_hosted_plugin_document(Some(document.clone()))
+        .unwrap();
+    let aba_result = aba_restore.apply(&state, &bytes, &document).unwrap();
+    let aba_ordinary_succeeded = aba_result.ordinary_parameters.is_none();
+    let aba_candidate_withheld = aba_result.baseline.is_none();
+    drop(aba_restore);
+    let other_state = AppState::default();
+    for _ in 0..3 {
+        other_state
+            .set_hosted_plugin_document(Some(document.clone()))
+            .unwrap();
+    }
+    assert_eq!(
+        crate::host::hosted_reload::hosted_document_cut(&state.hosted_document_revision),
+        crate::host::hosted_reload::hosted_document_cut(&other_state.hosted_document_revision)
+    );
+    let other_document_restore =
+        PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let other_document_result = other_document_restore
+        .apply(&other_state, &bytes, &document)
+        .unwrap();
+    let other_document_withheld = other_document_result.ordinary_parameters.is_none()
+        && other_document_result.baseline.is_none();
+    drop(other_document_restore);
+    let after_aba = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let after_aba_result = after_aba.apply(&state, &bytes, &document).unwrap();
+    let after_aba_candidate = after_aba_result.baseline.is_some();
+    after_aba
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            after_aba_result.baseline,
+        )
+        .unwrap();
+    let _ = fixture.take_normalized_getter_threads();
+    drop(after_aba);
     let roster_before = receipt
         .lock()
         .unwrap()
@@ -593,7 +641,6 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .unwrap()
         .queue
         .vst3_roster_revision();
-    drop(restore);
     let pending_refresh = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
     let pending_refresh_result = pending_refresh.apply(&state, &bytes, &document).unwrap();
     let pending_refresh_withheld = pending_refresh_result.baseline.is_none();
@@ -985,6 +1032,28 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .eligible_baseline()
         .is_none();
     drop(after_publish);
+    let attach_restore = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let attach_restore_result = attach_restore.apply(&state, &bytes, &document).unwrap();
+    attach_restore
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            attach_restore_result.baseline,
+        )
+        .unwrap();
+    let before_attach_baseline = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .unwrap();
+    let before_attach_transfer = fence.transfer.quiescent_cut().unwrap();
+    drop(attach_restore);
     drop(slot);
     drop(runtime);
 
@@ -1023,6 +1092,15 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     drop(attached_runtime);
     let dormant_removed = !state.plugins.lock().unwrap().contains_key("dormant-vst3");
     let attached_count = attached.len();
+    let after_attach_transfer = fence.transfer.quiescent_cut();
+    let baseline_preserved_after_attach = {
+        let receipt = receipt.lock().unwrap();
+        let stream = receipt.vst3_stream.as_ref().unwrap();
+        stream
+            .starting_baseline()
+            .is_some_and(|current| Arc::ptr_eq(&current, &before_attach_baseline))
+            && stream.baseline_is_current(&before_attach_baseline)
+    };
     ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
         drop(commands);
         drop(retired);
@@ -1031,6 +1109,14 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     }))
     .unwrap();
 
+    assert!(
+        aba_ordinary_succeeded
+            && aba_candidate_withheld
+            && other_document_withheld
+            && after_aba_candidate
+    );
+    assert!(after_attach_transfer.is_some_and(|cut| cut > before_attach_transfer));
+    assert!(baseline_preserved_after_attach);
     assert_eq!(processor, 0.35);
     assert_eq!(controller, 0.35);
     assert!(ordinary_was_none);

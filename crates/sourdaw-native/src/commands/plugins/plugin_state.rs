@@ -4,7 +4,7 @@ use super::plugin_error::PluginCommandError;
 use super::unload::dormant_plugin_runtime;
 use crate::host::dormant_attach_wake::RuntimeClone;
 use crate::host::hosted_reload::state_digest;
-use crate::host::hosted_reload::{HostedPluginDocument, Vst3Baseline};
+use crate::host::hosted_reload::{hosted_document_cut, HostedPluginDocument, Vst3Baseline};
 use crate::host::native_bridge::merge_parameter_text;
 use crate::host::native_bridge::with_unchanged_text_carried;
 use crate::host::native_bridge::PluginControlError;
@@ -96,6 +96,9 @@ pub(crate) struct PluginStateRestore {
     pub(crate) runtime: RuntimeClone,
     pub(crate) engine_owned: bool,
     pub(crate) ticket: u64,
+    document_revision: Arc<std::sync::atomic::AtomicUsize>,
+    document_cut: Option<usize>,
+    lifecycle_cut: Option<usize>,
 }
 
 impl PluginStateRestore {
@@ -110,6 +113,8 @@ impl PluginStateRestore {
         let _current_document = document
             .guard_current(state)
             .ok_or(PluginCommandError::HostedDocumentChanged)?;
+        let document_revision = Arc::clone(&state.hosted_document_revision);
+        let document_cut = hosted_document_cut(&document_revision);
         let (runtime, engine_owned) =
             if let Some(runtime) = dormant_plugin_runtime(state, instance_id)? {
                 (runtime, false)
@@ -141,10 +146,17 @@ impl PluginStateRestore {
             }
         }
         let ticket = runtime.begin_state_restore();
+        let lifecycle_cut = runtime
+            .vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.lifecycle.quiescent_cut());
         Ok(Self {
             runtime,
             engine_owned,
             ticket,
+            document_revision,
+            document_cut,
+            lifecycle_cut,
         })
     }
 
@@ -224,12 +236,22 @@ impl PluginStateRestore {
             return Err(PluginCommandError::HostedRestoreSuperseded);
         };
         let mut baseline = None;
-        if let (Some(true), Some(source_cut), Some(write_cut), Some(roster_revision), Some(ui)) = (
+        if let (
+            Some(true),
+            Some(source_cut),
+            Some(write_cut),
+            Some(roster_revision),
+            Some(ui),
+            Some(document_cut),
+            Some(lifecycle_cut),
+        ) = (
             controller_accepted,
             source_cut,
             write_cut,
             roster_revision,
             registered_ui_thread(),
+            self.document_cut,
+            self.lifecycle_cut,
         ) {
             let ui_registration = Arc::downgrade(&ui);
             let registered = Arc::clone(&ui);
@@ -237,6 +259,10 @@ impl PluginStateRestore {
             let state_before = LentRef::new(state);
             let state_after = LentRef::new(state);
             let runtime = Arc::clone(&self.runtime);
+            let document_revision = Arc::clone(&self.document_revision);
+            let same_document_revision =
+                Arc::ptr_eq(&document_revision, &state.hosted_document_revision);
+            let read_document_revision = Arc::clone(&document_revision);
             let ticket = self.ticket;
             let read_stream = stream.clone();
             let read = visit.on_ui_thread_within(ui.as_ref(), timeout, timeout, move |plugin| {
@@ -248,6 +274,9 @@ impl PluginStateRestore {
                     unsafe { state_before.with(|state| read_document.is_current(state)) };
                 if is_registered_ui_thread(&registered) != Ok(true)
                     || ui_registration_revision() != Some(ui_revision)
+                    || !same_document_revision
+                    || hosted_document_cut(&read_document_revision) != Some(document_cut)
+                    || read_stream.write_fence.lifecycle.quiescent_cut() != Some(lifecycle_cut)
                     || !current_before
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
@@ -266,6 +295,9 @@ impl PluginStateRestore {
                     unsafe { state_after.with(|state| read_document.is_current(state)) };
                 if is_registered_ui_thread(&registered) != Ok(true)
                     || ui_registration_revision() != Some(ui_revision)
+                    || !same_document_revision
+                    || hosted_document_cut(&read_document_revision) != Some(document_cut)
+                    || read_stream.write_fence.lifecycle.quiescent_cut() != Some(lifecycle_cut)
                     || !current_after
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
@@ -290,6 +322,9 @@ impl PluginStateRestore {
                         parameters,
                         source_cut,
                         write_cut,
+                        lifecycle_cut,
+                        document_revision,
+                        document_cut,
                         roster_revision,
                         report_cut,
                         report_witness,

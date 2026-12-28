@@ -554,6 +554,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     }
 
     pub(crate) fn begin_state_restore(&self) -> u64 {
+        let _validity = self
+            .vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.lifecycle.enter());
         self.restore_ticket
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1)
@@ -601,6 +605,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// processing state on its first block after the withdrawal. The instance
     /// stays in the scheduler until the unload finishes, so that block arrives.
     pub fn begin_unload(&self) {
+        let _validity = self
+            .vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.lifecycle.enter());
         self.lifecycle.begin_unload();
         fence(Ordering::SeqCst);
         self.processing.request_stop();
@@ -628,6 +636,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     }
 
     pub fn retire(&self) {
+        let _validity = self
+            .vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.lifecycle.enter());
         self.lifecycle.retire();
     }
 
@@ -1145,6 +1157,10 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
     /// runtime — wrapper, plugin and library — stays allocated until that call
     /// returns, or for the rest of the process if it never does.
     pub(super) fn mark_unresponsive(&self) {
+        let _validity = self
+            .vst3_write_fence
+            .as_ref()
+            .and_then(|fence| fence.lifecycle.enter());
         self.processing.request_stop();
         if self.lifecycle.mark_unresponsive() {
             eprintln!(
