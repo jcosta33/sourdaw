@@ -204,7 +204,10 @@ function reportOpenedProject(shared: OpenedShared, received: Doc<unknown>): void
     if (!isOpenProject(received)) {
         return;
     }
-    runtime.state.openedSharedProject = shared;
+    const session = collaborationStore.value;
+    if (session?.isEnabled === true && session.isHost === false) {
+        runtime.state.openedSharedProject = shared;
+    }
     announceOpenedProject(shared);
 }
 

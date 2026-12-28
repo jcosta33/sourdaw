@@ -149,6 +149,7 @@ export async function joinSession(inviteString: string, name: string): Promise<s
             }
         }
         if (joinAttemptAuthority.isCurrent(joinAttempt) && ownsInstalledRuntime) {
+            runtime.state.openedSharedProject = null;
             collaborationStore.set({
                 isEnabled: false,
                 sessionId: null,

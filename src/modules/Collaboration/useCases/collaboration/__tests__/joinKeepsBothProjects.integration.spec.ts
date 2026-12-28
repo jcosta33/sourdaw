@@ -39,6 +39,7 @@ import { configureSharedProjectOpener } from '../../../ports/sharedProjectOpener
 import { collaborationStore } from '../../../stores/collaborationStore';
 import { createPeerSyncMessages } from '../../__tests__/peerSyncHandshake';
 import { broadcastPresence } from '../broadcastPresence';
+import { createSession } from '../createSession';
 import { joinSession } from '../joinSession';
 import { leaveSession } from '../leaveSession';
 import { sessionRuntimePrimitives } from '../sessionManagement';
@@ -353,6 +354,7 @@ describe('joining with a project already open', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        sessionRuntimePrimitives.state.openedSharedProject = null;
         wire.sent.length = 0;
         wire.connections.length = 0;
         wire.deliverToHost = null;
@@ -368,6 +370,7 @@ describe('joining with a project already open', () => {
 
     afterEach(async () => {
         await leaveSession({ announceKeptProject: false });
+        sessionRuntimePrimitives.state.openedSharedProject = null;
         for (const connection of wire.connections) {
             connection.closed = true;
         }
@@ -486,8 +489,26 @@ describe('joining with a project already open', () => {
         await vi.waitFor(() => expect(notifyUser).toHaveBeenCalled());
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(entered, 'info');
         expect(collaborationStore.value?.isEnabled).toBe(false);
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
         expect(save(host.document)).toEqual(hostBytes);
         expect(headsNamedToTheHost().filter((head) => changeHashes(joinerProject).includes(head))).toEqual([]);
+    });
+
+    it('does not carry a late switch report into a later host session', async () => {
+        createHost(clone(hostProject));
+        const { answer } = await switchWithoutAnswering();
+
+        await leaveSession();
+        answer();
+        await vi.waitFor(() => expect(notifyUser).toHaveBeenCalledWith(entered, 'info'));
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+
+        await createSession('Alice');
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+        vi.mocked(notifyUser).mockClear();
+        await leaveSession();
+
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('names the shared project once when a second join starts after the switch', async () => {
@@ -708,6 +729,39 @@ describe('joining with a project already open', () => {
         await vi.waitFor(() => expect(collaborationStore.value?.isEnabled).toBe(false));
 
         expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+    });
+
+    it('clears a leftover opened-project fact when there is no session to leave', async () => {
+        sessionRuntimePrimitives.state.openedSharedProject = { ownProjectSaved: true };
+
+        await leaveSession({ announceKeptProject: false });
+
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+    });
+
+    it('clears a leftover opened-project fact when a host session starts without a session owner', async () => {
+        createHost(clone(hostProject));
+        sessionRuntimePrimitives.state.openedSharedProject = { ownProjectSaved: true };
+
+        await createSession('Alice');
+
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+    });
+
+    it('does not carry a failed invite into a later host session', async () => {
+        createHost(clone(hostProject));
+        await connect();
+        await untilLive();
+
+        await expect(joinSession('', 'Alice')).rejects.toThrow('Invite string is empty');
+
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+        await createSession('Alice');
+        expect(sessionRuntimePrimitives.state.openedSharedProject).toBeNull();
+        vi.mocked(notifyUser).mockClear();
+        await leaveSession();
+
+        expect(notifyUser).not.toHaveBeenCalled();
     });
 
     it('opens a project that shares a first change but has another project ID', async () => {

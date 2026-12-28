@@ -886,6 +886,7 @@ function cleanupSubsystems(
         return false;
     }
     if (!targetOwner) {
+        sessionState.openedSharedProject = null;
         return true;
     }
     retireSessionOwner(targetOwner);

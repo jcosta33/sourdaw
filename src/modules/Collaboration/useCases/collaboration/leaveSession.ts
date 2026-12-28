@@ -14,6 +14,7 @@ export async function leaveSession({
         const owner = runtime.captureOwner();
         const state = collaborationStore.value;
         if (!owner && !state?.isEnabled) {
+            runtime.state.openedSharedProject = null;
             await runtime.settleRetainedTeardown();
             return;
         }
