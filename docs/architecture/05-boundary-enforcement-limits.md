@@ -80,7 +80,8 @@ the real worker's synchronous-hang deadline in a subprocess and its cleanup thro
    its rules see them alongside value edges (for example `no-usecase-type-exports-on-index` filters
    to `type-only`). The **types cruise**
    (`scripts/boundaries/dependency-cruiser.types.cjs`) is a second pass that applies the selected
-   boundary rules to `dependencyTypes: ['type-only']` as `<rule>-type-only`, plus scoped Oxlint
+   boundary rules to `dependencyTypes: ['type-only']` as type-only twins (`<rule>-type-only`, except
+   `no-usecase-type-exports-on-index` keeps its name), plus scoped Oxlint
    `sourdaw/no-type-only-private-module-import`. A deep type import from `src/app`/`src/routes` is
    caught by the main `external-module-contracts-only` rule and by its types-cruise twin.
 

@@ -14,6 +14,8 @@ It explains:
 
 This document is the source of truth for **Rust backend topology and runtime/backend responsibility boundaries**.
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 It complements:
 
 - `DAW System Architecture` — system-level invariants and runtime model
@@ -261,7 +263,7 @@ Examples from the current module tree:
 - Dynamics, limiting, and mastering: `crust/` (true-peak limiter, bands, oversampling,
   saturator), `gluten/` (bus compressor), and `proof/` (mastering chain and metering, including
   `proof/true_peak.rs` and `proof/metering/`).
-- Shared primitives and parameter laws: `primitives/` and `params/`.
+- Shared primitives and parameter laws: `primitives/` and `params.rs`.
 
 ### Rule
 
