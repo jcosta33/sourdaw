@@ -72,6 +72,10 @@ function useBacteriaPanelUi() {
     const [pickerOpen, setPickerOpen] = useState(false);
     const searchRef = useRef<HTMLInputElement>(null);
 
+    const setSearchInput = (element: HTMLInputElement | null): void => {
+        searchRef.current = element;
+    };
+
     const closePicker = (): void => {
         searchRef.current?.focus();
         setPresetQuery('');
@@ -125,7 +129,7 @@ function useBacteriaPanelUi() {
         pickerOpen,
         instanceId,
         pickerId,
-        searchRef,
+        setSearchInput,
         closePicker,
         openPicker,
         changePresetQuery,
