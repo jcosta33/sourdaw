@@ -546,13 +546,15 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
                 return lintLedgerRead;
             }
             if (joined.includes('pr view')) {
-                return JSON.stringify(
-                    shellPullRequest(
-                        args.includes('43')
-                            ? child
-                            : pullRequest({ headRefOid: 'a'.repeat(40), ...(primaryMerged ? { state: 'MERGED' } : {}) })
-                    )
-                );
+                if (args.includes('43')) {
+                    return JSON.stringify(shellPullRequest(child));
+                }
+                if (primaryMerged) {
+                    return JSON.stringify(
+                        shellPullRequest(pullRequest({ headRefOid: 'a'.repeat(40), state: 'MERGED' }))
+                    );
+                }
+                return JSON.stringify(shellPullRequest(pullRequest({ headRefOid: 'a'.repeat(40) })));
             }
             if (joined.includes('mergedBy{__typename')) {
                 return shellMergedByGraphql({ __typename: 'Bot', id: AUTHOR_BOT_NODE_ID });
@@ -1925,22 +1927,25 @@ describe('pull-request delivery', () => {
         const { port, calls, tracker, persistedReceiptAuthority, receipts } = fakePort({ dependentSets: [[], []] });
         fixtureHeadForPort.set(port, () => head);
         let merged = false;
-        port.pullRequest = () =>
-            pullRequest({
-                headRefOid: head,
-                ...(merged ? { state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID } : {}),
-            });
+        port.pullRequest = () => {
+            if (merged) {
+                return pullRequest({ headRefOid: head, state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID });
+            }
+            return pullRequest({ headRefOid: head });
+        };
         port.liveDeliveryTarget = () => ({ head, main: MEASURED_MAIN });
         const shell: ShellRunner = {
-            capture: (_command, args) =>
-                args.includes('repos/jcosta33/sourdaw')
-                    ? mergeSettings({
-                          allow_merge_commit: false,
-                          allow_rebase_merge: false,
-                          allow_squash_merge: true,
-                          delete_branch_on_merge: false,
-                      })
-                    : liveTargetResponse(head, 'c'.repeat(40)),
+            capture: (_command, args) => {
+                if (args.includes('repos/jcosta33/sourdaw')) {
+                    return mergeSettings({
+                        allow_merge_commit: false,
+                        allow_rebase_merge: false,
+                        allow_squash_merge: true,
+                        delete_branch_on_merge: false,
+                    });
+                }
+                return liveTargetResponse(head, 'c'.repeat(40));
+            },
             run: () => expect.fail('unexpected write'),
         };
         port.merge = shellPort('jcosta33/sourdaw', shell, {
@@ -2027,11 +2032,9 @@ describe('pull-request delivery', () => {
         let observations = 0;
         port.liveDeliveryTarget = () => ({ head: 'head', main: observations++ === 0 ? MEASURED_MAIN : newer });
         port.lintLedgerCrossing = (pair) => ({ main: pair.main, mergeBase: pair.main, paths: [] });
+        const cacheReads: string[][] = [];
         port.verifyStaleBaseSpecs = (pair, verified) => {
-            if (pair.main === newer) {
-                expect(verified?.has(`${MEASURED_MAIN}:head`)).toBe(true);
-                expect(verified?.has(`${newer}:head`)).toBe(false);
-            }
+            cacheReads.push(Array.from(verified ?? []));
             return {
                 status: pair.main === newer ? 'skipped-already-verified' : 'passed',
                 mainOid: pair.main,
@@ -2044,6 +2047,7 @@ describe('pull-request delivery', () => {
         expect(() => deliverPullRequest(42, port, tracker)).toThrow(
             'stale-base proof has a different main or lacks verification'
         );
+        expect(cacheReads).toEqual([[], [`${MEASURED_MAIN}:head`]]);
         expect(calls.some((call) => call.startsWith('add-receipt:') || call.startsWith('merge:'))).toBe(false);
     });
 
