@@ -185,7 +185,16 @@ describe('faustInstrumentPresets', () => {
         // `PluginDescriptors/__tests__/FaustEffectDescriptors.spec.ts`.
         const realParamsByDevice = scanRealFaustDeviceParams();
         const mismatches: string[] = [];
-        for (const deviceType of ['faust-rhodes', 'faust-fm-synth', 'faust-supersaw-unison']) {
+        for (const deviceType of [
+            'faust-rhodes',
+            'faust-fm-synth',
+            'faust-supersaw-unison',
+            'faust-minimoog-lead',
+            'faust-acid-bass-303',
+            'faust-morphing-synth',
+            'faust-additive-synth',
+            'faust-physical-model-string',
+        ]) {
             const descriptor = getPluginById(deviceType);
             if (!descriptor) {
                 throw new Error(`Expected a plugin descriptor for ${deviceType}`);
@@ -215,6 +224,11 @@ describe('faustInstrumentPresets', () => {
                 if (parameter.defaultValue !== entry.defaultValue) {
                     mismatches.push(
                         `${deviceType}/${parameterId}: declared default ${parameter.defaultValue} != registered ${entry.defaultValue}`
+                    );
+                }
+                if (parameter.name !== entry.label) {
+                    mismatches.push(
+                        `${deviceType}/${parameterId}: declared name ${parameter.name} != registered ${entry.label ?? 'none'}`
                     );
                 }
                 if ((parameter.scaling ?? undefined) !== (entry.scaling ?? undefined)) {

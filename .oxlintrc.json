@@ -1001,7 +1001,6 @@
                 "src/modules/AudioEngine/repositories/devices/reverbDelay/helpers.ts",
                 "src/modules/AudioEngine/repositories/devices/reverbDelay/reverbImpulse.ts",
                 "src/modules/AudioEngine/repositories/nativeGraph/nativeTimelineMaterialLeases.ts",
-                "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts",
                 "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts",
                 "src/modules/AudioEngine/repositories/offlineScheduler/mergeAutomationEventStreams.ts",
                 "src/modules/AudioEngine/stores/audioBufferCache.ts",
