@@ -872,4 +872,112 @@ describe('Bacteria snapshot persistence round-trip', () => {
             waitSpy.mockRestore();
         }
     });
+
+    it('keeps an externally changed corner when capturing another corner with no panel mounted', async () => {
+        const saved: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.4 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.6 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.8 } },
+        ];
+        const chunk = toBacteriaModAssignmentsState(ROWS);
+        seedBacteriaTrack([
+            device(
+                DEVICE,
+                { mix: 0.5, band0_drive: 25, band0_filterCutoff: 8000 },
+                {
+                    version: 1,
+                    data: {
+                        ...chunk.data,
+                        ...toBacteriaSnapshotsState(saved).data,
+                        exportMetadata: { label: 'Guitar' },
+                    },
+                }
+            ),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+
+        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        await waitFor(() => expect(bacteriaStore.value?.[DEVICE]?.patch.snapshots).toEqual(saved));
+        view.unmount();
+
+        const externallyChanged = saved.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.99 } } : snapshot
+        );
+        await act(async () => {
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: DEVICE,
+                    state: {
+                        version: 1,
+                        data: {
+                            ...chunk.data,
+                            ...toBacteriaSnapshotsState(externallyChanged).data,
+                            exportMetadata: { label: 'Guitar' },
+                        },
+                    },
+                },
+            });
+        });
+
+        act(() => {
+            captureBacteriaSnapshot(DEVICE, 1);
+        });
+
+        await waitFor(() => {
+            expect(fromBacteriaSnapshotsState(rawDevice(DEVICE).deviceState)?.[1]?.paramValues).toMatchObject({
+                mix: 0.5,
+            });
+        });
+
+        expect(fromBacteriaSnapshotsState(rawDevice(DEVICE).deviceState)?.[0]?.paramValues).toEqual({ mix: 0.99 });
+    });
+
+    it('writes morph scalars from an externally changed corner with no panel mounted', async () => {
+        const saved: BacteriaSnapshot[] = [
+            { id: 'A', name: 'A', paramValues: { mix: 0.2, band0_drive: 10 } },
+            { id: 'B', name: 'B', paramValues: { mix: 0.8, band0_drive: 90 } },
+            { id: 'C', name: 'C', paramValues: { mix: 0.4, band0_drive: 20 } },
+            { id: 'D', name: 'D', paramValues: { mix: 0.8, band0_drive: 80 } },
+        ];
+        seedBacteriaTrack([
+            device(DEVICE, { mix: 0.5, band0_drive: 25 }, toBacteriaSnapshotsState(saved)),
+            device(SENTINEL, { mix: 0.42 }),
+        ]);
+
+        const view = render(<BacteriaPanel deviceId={DEVICE} />);
+        await waitFor(() => expect(bacteriaStore.value?.[DEVICE]?.patch.snapshots).toEqual(saved));
+        view.unmount();
+
+        const externallyChanged = saved.map((snapshot, index) =>
+            index === 0 ? { ...snapshot, paramValues: { mix: 0.95, band0_drive: 70 } } : snapshot
+        );
+        await act(async () => {
+            await executeAppAction({
+                type: 'setDeviceState',
+                payload: {
+                    deviceId: DEVICE,
+                    state: { version: 1, data: toBacteriaSnapshotsState(externallyChanged).data },
+                },
+            });
+        });
+
+        scalar.mockClear();
+        persistSpy.mockClear();
+        act(() => {
+            applyBacteriaMorphWithAudio(DEVICE, 0, 0);
+            flushRaf();
+        });
+
+        const mixCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'mix');
+        const driveCall = scalar.mock.calls.find(([t, d, key]) => t === TRACK && d === DEVICE && key === 'band0_drive');
+        expect(mixCall?.[3]).toBeCloseTo(0.95, 6);
+        expect(driveCall?.[3]).toBeCloseTo(70, 6);
+
+        const persistedMix = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'mix');
+        const persistedDrive = persistSpy.mock.calls.find(([d, key]) => d === DEVICE && key === 'band0_drive');
+        expect(persistedMix?.[2]).toBeCloseTo(0.95, 6);
+        expect(persistedDrive?.[2]).toBeCloseTo(70, 6);
+    });
 });

@@ -3,13 +3,13 @@ import { inject } from '#/infra/di/inject';
 import {
     bacteriaStore,
     getBacteriaState,
-    isBacteriaPatchHydrated,
     loadBacteriaPatch,
     markBacteriaPatchHydrated,
     setBacteriaSnapshotValues,
 } from '../../stores/bacteriaStore';
 import { findProjectDeviceState } from '../findProjectDeviceState';
 import { hydrateBacteriaPatchFromProject } from '../hydrateBacteriaPatchFromProject';
+import { isBacteriaPatchHydratedFromCurrentProject } from '../isBacteriaPatchHydratedFromCurrentProject';
 
 import { bacteriaParamBridgeDependencies } from './bacteriaParamBridgeDependencies';
 import { flattenPatchParams } from './flattenPatchParams';
@@ -36,7 +36,7 @@ export const captureBacteriaSnapshot = inject(bacteriaParamBridgeDependencies)(
             if (cornerIndex < 0 || cornerIndex >= MORPH_CORNER_COUNT) {
                 return;
             }
-            if (!isBacteriaPatchHydrated(deviceId)) {
+            if (!isBacteriaPatchHydratedFromCurrentProject(deviceId)) {
                 hydrateBacteriaPatchFromProject(deviceId);
             }
             if (!(deviceId in (bacteriaStore.value ?? {}))) {
