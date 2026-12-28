@@ -2845,7 +2845,12 @@ function adoptionReservationPort(
             const fetchedHead = withIsolatedReadGitTransport(
                 { capture: (args) => git(args), run: (args) => run(args) },
                 (transport) => {
-                    transport.run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, `refs/heads/${record.pullRequest.branch}`]);
+                    transport.run([
+                        'fetch',
+                        '--no-tags',
+                        GITHUB_HTTPS_REMOTE,
+                        `refs/heads/${record.pullRequest.branch}`,
+                    ]);
                     return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
                 }
             );
