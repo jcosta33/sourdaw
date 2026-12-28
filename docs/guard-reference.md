@@ -213,10 +213,10 @@ tests at the current lane head, rerun the failed run with a corrected filter:
 pnpm guard --recover --replace-test-filter '<corrected filter>'
 ```
 
-Run it from the stopped lane, or invoke the updated checkout's `scripts/resourceGuard.ts` by
-absolute path with `node` while keeping the stopped lane as the working directory. The flag is valid
-only with `--recover`, may appear once, and cannot be combined with `--replace-lint-target` or an
-explicit proof after `--`. No `--clear-receipt` option exists.
+Run it from the lane whose receipt was recorded, or invoke the updated checkout's
+`scripts/resourceGuard.ts` by absolute path with `node` while keeping that lane as the working
+directory. The flag is valid only with `--recover`, may appear once, and cannot be combined with
+`--replace-lint-target` or an explicit proof after `--`. No `--clear-receipt` option exists.
 
 An eligible receipt is active, records `command: 'pnpm'` and `args[0]: 'test:run'`, has at least one
 positional test target, and contains exactly one test-name filter in one of the forms `-t <value>`,
@@ -258,7 +258,9 @@ Only after an empty array and a fresh lane re-detection matching the start `prim
 ...` through the existing guarded recovery path. The `pnpm test:run` zero-test wrapper exits
 non-zero unless real assertions execute, so a clean corrected exit proves the corrected filter
 selected and executed at least one real test that passed. Any corrected exit failure, zero-test
-exit, signal or guard stop leaves the lane stopped. After a clean corrected exit the guard
+exit, signal or guard stop preserves the guard-failure receipt and does not clear it. A preserved
+receipt older than the current head does not block ordinary guarded verification at that head;
+normal verification and admission rules are unchanged. After a clean corrected exit the guard
 re-detects the lane again and requires the same identity and head before clearing; if the lane or
 head moved, or the lane is no longer detected, it emits the guarded result, reports that the
 corrected evidence is not at the current lane head, and returns 1 without clearing.

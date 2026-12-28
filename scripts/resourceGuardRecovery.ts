@@ -192,7 +192,7 @@ export async function runTestFilterSelectionProof(
         if (!isCleanExit(proofResult)) {
             options.emitGuardedResult('pnpm exec vitest list', proofResult, options.showOutput);
             options.error(
-                `guard: test-name filter selection proof failed; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                `guard: test-name filter selection proof failed; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
             );
             return { status: 'refused', exitCode: 1 };
         }
@@ -201,7 +201,7 @@ export async function runTestFilterSelectionProof(
             listedExecutableTests = parseVitestListJson(readFileSync(join(proofDirectory, 'selection.json'), 'utf8'));
         } catch {
             options.error(
-                `guard: test-name filter selection proof did not produce a provable test list; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                `guard: test-name filter selection proof did not produce a provable test list; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
             );
             return { status: 'refused', exitCode: 1 };
         }
@@ -214,7 +214,7 @@ export async function runTestFilterSelectionProof(
         const laneAfterProof = options.detectLane(options.detectLaneCwd);
         if (!sameLaneIdentity(lane, laneAfterProof)) {
             options.error(
-                `guard: lane identity or head changed during the test-name filter selection proof; corrected test-filter evidence is not at the current lane head; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                `guard: lane identity or head changed during the test-name filter selection proof; corrected test-filter evidence is not at the current lane head; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
             );
             return { status: 'refused', exitCode: 1 };
         }

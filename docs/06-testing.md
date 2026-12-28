@@ -1005,7 +1005,7 @@ retains the output tail by default. Use `--show-output` for full output.
 
 If a stopped receipt records a `pnpm test:run` test-name filter that selects no
 executable tests at the current lane head, rerun the corrected filter under the
-same guarded admission from the stopped lane:
+same guarded admission from the receipt's lane:
 
 ```sh
 pnpm guard --recover --replace-test-filter '<corrected filter>'

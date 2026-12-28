@@ -299,6 +299,39 @@ async function expectStaleIdentityRefusal(
     expect(receiptBytes(fixture)).toBe(originalBytes);
 }
 
+async function expectStaleIdentityAfterCorrectedRun(
+    fixture: LaneFixture,
+    mutate: (lane: DetectedLane) => DetectedLane | undefined
+): Promise<void> {
+    const receipt = makeReceipt(fixture, {
+        command: 'pnpm',
+        args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+    });
+    const originalBytes = writeReceipt(fixture, receipt);
+    let detections = 0;
+
+    const { code, calls, errors } = await executeRoute(
+        fixture,
+        ['--recover', '--replace-test-filter', CORRECTED_FILTER],
+        async (input) => {
+            if (isVitestListCall(input.command, input.args)) {
+                writeFileSync(oracleJsonPath(input.args), '[]', 'utf8');
+            }
+            return cleanResult(input.maxRssBytes);
+        },
+        () => {
+            const detection = detections;
+            detections += 1;
+            return detection < 2 ? fixture.lane : mutate(fixture.lane);
+        }
+    );
+
+    expect(code).toBe(1);
+    expect(calls).toHaveLength(2);
+    expect(errors[0]).toContain('corrected test-filter evidence is not at the current lane head');
+    expect(receiptBytes(fixture)).toBe(originalBytes);
+}
+
 async function expectNewerReceiptPreserved(replaceAt: 'selection proof' | 'corrected run'): Promise<void> {
     const fixture = createLaneFixture();
     const receipt = makeReceipt(fixture, {
@@ -463,6 +496,19 @@ describe('resourceGuard audited test-filter recovery', () => {
         );
     });
 
+    it('keeps equals signs inside recorded and corrected inline --testNamePattern= filters', async () => {
+        const fixture = createLaneFixture();
+        const recordedFilter = 'export graph = soloed source';
+        const correctedFilter = 'export graph = soloed source > exact = title';
+        await expectPositiveRecovery(
+            fixture,
+            ['test:run', TEST_TARGET, `--testNamePattern=${recordedFilter}`],
+            ['test:run', TEST_TARGET, `--testNamePattern=${correctedFilter}`],
+            recordedFilter,
+            correctedFilter
+        );
+    });
+
     it('runs the selection proof from the lane root while the corrected run keeps the recorded cwd', async () => {
         const fixture = createLaneFixture();
         const receiptCwd = join(fixture.worktreePath, 'scripts');
@@ -521,6 +567,65 @@ describe('resourceGuard audited test-filter recovery', () => {
         expect(errors[0]).toContain(`recorded test-name filter '${RECORDED_FILTER}' still selects 1 executable test`);
         expect(errors[0]).toContain('refusing corrected test filter');
         expect(receiptBytes(fixture)).toBe(originalBytes);
+    });
+
+    it('runs the proof and corrected command under the receipt profile when no override is given', async () => {
+        const fixture = createLaneFixture();
+        const receipt = makeReceipt(fixture, {
+            profile: 'broad',
+            command: 'pnpm',
+            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+        });
+        writeReceipt(fixture, receipt);
+
+        const { code, calls, errors } = await executeRoute(
+            fixture,
+            ['--recover', '--replace-test-filter', CORRECTED_FILTER],
+            async (input) => {
+                if (isVitestListCall(input.command, input.args)) {
+                    writeFileSync(oracleJsonPath(input.args), '[]', 'utf8');
+                }
+                return cleanResult(input.maxRssBytes);
+            }
+        );
+
+        expect(code).toBe(0);
+        expect(errors).toEqual([]);
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.profile).toBe('broad');
+        expect(calls[1]?.profile).toBe('broad');
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
+
+    it('applies explicit profile and max-rss overrides to both the proof and corrected calls', async () => {
+        const fixture = createLaneFixture();
+        const receipt = makeReceipt(fixture, {
+            profile: 'broad',
+            maxRssBytes: 8192 * MIB,
+            command: 'pnpm',
+            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+        });
+        writeReceipt(fixture, receipt);
+
+        const { code, calls, errors } = await executeRoute(
+            fixture,
+            ['--recover', '--replace-test-filter', CORRECTED_FILTER, '--profile', 'focused', '--max-rss-mib', '512'],
+            async (input) => {
+                if (isVitestListCall(input.command, input.args)) {
+                    writeFileSync(oracleJsonPath(input.args), '[]', 'utf8');
+                }
+                return cleanResult(input.maxRssBytes);
+            }
+        );
+
+        expect(code).toBe(0);
+        expect(errors).toEqual([]);
+        expect(calls).toHaveLength(2);
+        expect(calls[0]?.profile).toBe('focused');
+        expect(calls[1]?.profile).toBe('focused');
+        expect(calls[0]?.maxRssBytes).toBe(512 * MIB);
+        expect(calls[1]?.maxRssBytes).toBe(512 * MIB);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
     });
 
     it('leaves the receipt unresolved when ordinary --recover replay hits the zero-test guard exit', async () => {
@@ -648,6 +753,36 @@ describe('resourceGuard audited test-filter recovery', () => {
         expect(receiptBytes(fixture)).toBe(originalBytes);
     });
 
+    it.each<[string, 'timeout' | 'leak' | 'memory']>([
+        ['timeout', 'timeout'],
+        ['leak', 'leak'],
+        ['memory', 'memory'],
+    ])('preserves the original receipt when the selection proof reports %s with exit 0', async (_label, reason) => {
+        const fixture = createLaneFixture();
+        const receipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
+        });
+        const originalBytes = writeReceipt(fixture, receipt);
+
+        const { code, calls, errors } = await executeRoute(
+            fixture,
+            ['--recover', '--replace-test-filter', CORRECTED_FILTER],
+            async (input) => ({
+                ...cleanResult(input.maxRssBytes),
+                code: 0,
+                signal: null,
+                reason,
+                output: '',
+            })
+        );
+
+        expect(code).toBe(1);
+        expect(calls).toHaveLength(1);
+        expect(errors[0]).toContain('selection proof failed');
+        expect(receiptBytes(fixture)).toBe(originalBytes);
+    });
+
     it('refuses when the selection proof does not write its JSON result', async () => {
         const fixture = createLaneFixture();
         const receipt = makeReceipt(fixture, {
@@ -734,6 +869,24 @@ describe('resourceGuard audited test-filter recovery', () => {
         });
     });
 
+    it('preserves the original receipt when the corrected run reports a timeout with exit 0', async () => {
+        await expectReceiptPreservedOnCorrectedFailure({
+            code: 0,
+            signal: null,
+            reason: 'timeout',
+            output: '',
+        });
+    });
+
+    it('preserves the original receipt when the corrected run reports a leak with exit 0', async () => {
+        await expectReceiptPreservedOnCorrectedFailure({
+            code: 0,
+            signal: null,
+            reason: 'leak',
+            output: '',
+        });
+    });
+
     it('refuses corrected evidence when the lane head changes during the selection proof', async () => {
         const fixture = createLaneFixture();
         await expectStaleIdentityRefusal(fixture, (lane) => ({ ...lane, headSha: DESCENDANT_HEAD }));
@@ -767,33 +920,47 @@ describe('resourceGuard audited test-filter recovery', () => {
 
     it('refuses corrected evidence when the lane head changes during the corrected run', async () => {
         const fixture = createLaneFixture();
-        const receipt = makeReceipt(fixture, {
-            command: 'pnpm',
-            args: ['test:run', TEST_TARGET, '-t', RECORDED_FILTER],
-        });
-        const originalBytes = writeReceipt(fixture, receipt);
-        let detections = 0;
+        await expectStaleIdentityAfterCorrectedRun(fixture, (lane) => ({
+            ...lane,
+            headSha: DESCENDANT_HEAD,
+        }));
+    });
 
-        const { code, calls, errors } = await executeRoute(
-            fixture,
-            ['--recover', '--replace-test-filter', CORRECTED_FILTER],
-            async (input) => {
-                if (isVitestListCall(input.command, input.args)) {
-                    writeFileSync(oracleJsonPath(input.args), '[]', 'utf8');
-                }
-                return cleanResult(input.maxRssBytes);
-            },
-            () => {
-                const detection = detections;
-                detections += 1;
-                return detection < 2 ? fixture.lane : { ...fixture.lane, headSha: DESCENDANT_HEAD };
-            }
-        );
+    it('refuses corrected evidence when the primary root changes during the corrected run', async () => {
+        const fixture = createLaneFixture();
+        await expectStaleIdentityAfterCorrectedRun(fixture, (lane) => ({
+            ...lane,
+            primaryRoot: join(fixture.primaryRoot, 'moved'),
+        }));
+    });
 
-        expect(code).toBe(1);
-        expect(calls).toHaveLength(2);
-        expect(errors[0]).toContain('corrected test-filter evidence is not at the current lane head');
-        expect(receiptBytes(fixture)).toBe(originalBytes);
+    it('refuses corrected evidence when the lane name changes during the corrected run', async () => {
+        const fixture = createLaneFixture();
+        await expectStaleIdentityAfterCorrectedRun(fixture, (lane) => ({
+            ...lane,
+            laneName: 'fix-8923-other',
+        }));
+    });
+
+    it('refuses corrected evidence when the branch changes during the corrected run', async () => {
+        const fixture = createLaneFixture();
+        await expectStaleIdentityAfterCorrectedRun(fixture, (lane) => ({
+            ...lane,
+            branch: 'fix/8923/other',
+        }));
+    });
+
+    it('refuses corrected evidence when the worktree path changes during the corrected run', async () => {
+        const fixture = createLaneFixture();
+        await expectStaleIdentityAfterCorrectedRun(fixture, (lane) => ({
+            ...lane,
+            worktreePath: join(fixture.worktreePath, 'moved'),
+        }));
+    });
+
+    it('refuses corrected evidence when the lane is no longer detected after the corrected run', async () => {
+        const fixture = createLaneFixture();
+        await expectStaleIdentityAfterCorrectedRun(fixture, () => undefined);
     });
 
     it('refuses a receipt whose recorded lane differs from the detected lane before spawning', async () => {
@@ -954,6 +1121,22 @@ describe('resourceGuard audited test-filter recovery', () => {
             'multiple test-name filters',
         ],
         ['a missing filter value', ['test:run', TEST_TARGET, '-t'], 'missing test-name filter value'],
+        ['an empty recorded filter', ['test:run', TEST_TARGET, '-t', ''], 'test-name filter must not be empty'],
+        [
+            'a flag-like recorded filter',
+            ['test:run', TEST_TARGET, '-t', '-flag'],
+            "test-name filter must not start with '-'",
+        ],
+        [
+            'an empty inline --testNamePattern= filter',
+            ['test:run', TEST_TARGET, '--testNamePattern='],
+            'test-name filter must not be empty',
+        ],
+        [
+            'a recorded positional target with a control character',
+            ['test:run', `${TEST_TARGET}\n`, '-t', RECORDED_FILTER],
+            'positional test target must not contain control characters',
+        ],
         [
             'the unsupported -t= form',
             ['test:run', TEST_TARGET, `-t=${RECORDED_FILTER}`],
@@ -1036,6 +1219,13 @@ describe('resourceGuard audited test-filter recovery', () => {
         await expectFlagRefusal(
             ['--replace-test-filter', CORRECTED_FILTER, '--', 'pnpm', 'test:run', TEST_TARGET],
             '--replace-test-filter requires --recover'
+        );
+    });
+
+    it('rejects --replace-test-filter without a corrected value', async () => {
+        await expectFlagRefusal(
+            ['--recover', '--replace-test-filter'],
+            '--replace-test-filter requires a corrected test-name filter'
         );
     });
 

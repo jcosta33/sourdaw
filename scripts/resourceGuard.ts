@@ -2288,7 +2288,7 @@ export async function main(
                     const laneAfterRun = detectLane(cwd);
                     if (!sameLaneIdentity(lane, laneAfterRun)) {
                         error(
-                            `guard: corrected test-filter evidence is not at the current lane head; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                            `guard: corrected test-filter evidence is not at the current lane head; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
                         );
                         return 1;
                     }
@@ -2340,7 +2340,7 @@ export async function main(
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
                 if (testFilterRecovery !== undefined) {
                     error(
-                        `guard: corrected test-filter recovery failed; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                        `guard: corrected test-filter recovery failed; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
                     );
                 } else {
                     error(`guard: recovery failed; lane ${lane.laneName} remains stopped`);
