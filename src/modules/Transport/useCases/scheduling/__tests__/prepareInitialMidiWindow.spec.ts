@@ -122,6 +122,7 @@ describe('prepareInitialMidiWindow', () => {
             liveYeastNotesByRoute: new Map(),
             trackScopedYeastNoteIds: new Set(),
             processedEvents: [],
+            processedEventsByNoteId: new Map(),
             preparedStartup: undefined,
         }));
     });

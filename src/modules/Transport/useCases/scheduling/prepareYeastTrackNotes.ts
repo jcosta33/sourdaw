@@ -417,6 +417,7 @@ export async function prepareYeastTrackNotes(
     const liveYeastIterations: LiveYeastIteration[] = [];
     let activeYeastCarrierRouteId: string | undefined;
     let processedEvents: LiveMidiProcessorEvent[] = [];
+    let processedEventsByNoteId = new Map<string, LiveMidiProcessorEvent[]>();
     let preparedStartup: ReturnType<typeof prepareTrackStartup>;
 
     if (yeastDevice) {
@@ -463,6 +464,7 @@ export async function prepareYeastTrackNotes(
             return null;
         }
         processedEvents = yeastResult.processedEvents;
+        processedEventsByNoteId = yeastResult.processedEventsByNoteId;
         preparedStartup = startup;
         for (const [routeId, routeNotes] of yeastResult.notesByRoute) {
             liveYeastNotesByRoute.set(routeId, routeNotes);
@@ -476,7 +478,14 @@ export async function prepareYeastTrackNotes(
             );
         }
     }
-    return { yeastDevice, liveYeastNotesByRoute, trackScopedYeastNoteIds, processedEvents, preparedStartup };
+    return {
+        yeastDevice,
+        liveYeastNotesByRoute,
+        trackScopedYeastNoteIds,
+        processedEvents,
+        processedEventsByNoteId,
+        preparedStartup,
+    };
 }
 
 export type PreparedYeastTrackNotes = NonNullable<Awaited<ReturnType<typeof prepareYeastTrackNotes>>>;

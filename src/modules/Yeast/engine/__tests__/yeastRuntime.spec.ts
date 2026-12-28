@@ -1066,7 +1066,7 @@ describe('yeastRuntime', () => {
         expect(runtime.getYeastRuntimeStatus()).toBe('ready');
     });
 
-    it('keeps a prepared output note out of settlement until its accepted emission', async () => {
+    it('accepts a prepared output note once and keeps it out of settlement until its accepted emission', async () => {
         const runtime = await loadRuntime();
         const context = {} as BaseAudioContext;
         const node = makeNode(context);
@@ -1075,7 +1075,6 @@ describe('yeastRuntime', () => {
             {
                 timeSamples: 0,
                 trackId: 'track-a',
-                noteInstanceId: 'prepared-a',
                 kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
             },
         ];
@@ -1111,7 +1110,7 @@ describe('yeastRuntime', () => {
 
         await expect(runtime.processYeastRuntimeTransaction(makeRuntimeBlockInput(context))).resolves.toEqual([]);
         expect(onNotesOff).toHaveBeenCalledExactlyOnceWith([
-            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'prepared-a' }] },
+            { trackId: 'track-a', noteOffs: [{ channel: 0, note: 60 }] },
         ]);
     });
 
@@ -1152,6 +1151,47 @@ describe('yeastRuntime', () => {
             })
         ).resolves.toEqual([]);
         expect(onNotesOff).not.toHaveBeenCalled();
+    });
+
+    it('records a later current acceptance after an earlier stale one for the same prepared startup', async () => {
+        const runtime = await loadRuntime();
+        const context = {} as BaseAudioContext;
+        const node = makeNode(context);
+        const onNotesOff = vi.fn();
+        const preparedNote: MidiEvent[] = [
+            {
+                timeSamples: 0,
+                trackId: 'track-a',
+                noteInstanceId: 'prepared-a',
+                kind: { type: 'noteOn', channel: 0, note: 60, velocity: 100 },
+            },
+        ];
+        node.processBlock.mockResolvedValueOnce(preparedNote);
+        createNode.mockResolvedValueOnce(node);
+        runtime.setYeastRuntimeNotesOffHandler(onNotesOff);
+        let current = true;
+        const ticket = { isCurrent: () => current, claimColdStart: () => true, allowExtendedStartup: true };
+        await expect(
+            runtime.processYeastRuntimeTransaction({
+                ...makeRuntimeBlockInput(context),
+                browserPlayStartup: ticket,
+            })
+        ).resolves.toEqual(preparedNote);
+
+        const { acceptYeastPreparedOutputNotes } =
+            await import('../../useCases/yeastSchedulingBridge/acceptYeastPreparedOutputNotes');
+        current = false;
+        acceptYeastPreparedOutputNotes(preparedNote, 'track-a', ticket);
+        current = true;
+        acceptYeastPreparedOutputNotes(preparedNote, 'track-a', ticket);
+
+        await runtime.sendYeastRuntimeAllNotesOff(128);
+        expect(onNotesOff).toHaveBeenCalledExactlyOnceWith([
+            {
+                trackId: 'track-a',
+                noteOffs: [{ channel: 0, note: 60, noteInstanceId: 'prepared-a', sampleFrame: 128 }],
+            },
+        ]);
     });
 
     it('retries a ticket transaction once when its skipped cold admission outlived a same-context generation', async () => {

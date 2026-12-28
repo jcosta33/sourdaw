@@ -98,6 +98,8 @@ type ProcessLiveYeastTrackBlockOutput = {
     notesByRoute: Map<string, LiveYeastNote[]>;
     generatedNotes: LiveYeastNote[];
     processedEvents: LiveMidiProcessorEvent[];
+    /** For each produced live Yeast note, its processed note-on and the note-offs paired to it. */
+    processedEventsByNoteId: Map<string, LiveMidiProcessorEvent[]>;
     /** The startup witness whose prepared outputs these events are. */
     preparedStartup: ProcessLiveYeastTrackBlockInput['browserPlayStartup'];
 };
@@ -328,6 +330,7 @@ export async function processLiveYeastTrackBlock({
     };
     const processor = liveMidiProcessor.read('processLiveYeastTrackBlock');
     const processedEvents: LiveMidiProcessorEvent[] = [];
+    const processedEventsByNoteId = new Map<string, LiveMidiProcessorEvent[]>();
     // The beats of a note the clip's head cut off before Yeast saw it, by note instance: the notes Yeast plays
     // from that instance begin that far into the note they came from.
     const headCutBeatsByInstance = new Map<string, number>();
@@ -602,6 +605,7 @@ export async function processLiveYeastTrackBlock({
                 startBeat: eventPpq,
                 duration,
             };
+            processedEventsByNoteId.set(outputNote.id, [event]);
             const headCutBeats = event.noteInstanceId ? headCutBeatsByInstance.get(event.noteInstanceId) : undefined;
             if (headCutBeats !== undefined) {
                 outputNote.beatsIntoNote = headCutBeats;
@@ -631,6 +635,7 @@ export async function processLiveYeastTrackBlock({
             noteIndex = pending.indices[pending.cursor++]!;
         }
         const note = noteTarget[noteIndex]!;
+        processedEventsByNoteId.get(note.id)?.push(event);
         const eventPpq = event.timePpq ?? samplesToBeat(changes, event.timeSamples, transport.tempo, sampleRate);
         noteTarget[noteIndex] = {
             ...note,
@@ -638,5 +643,11 @@ export async function processLiveYeastTrackBlock({
         };
     }
 
-    return { notesByRoute, generatedNotes, processedEvents, preparedStartup: browserPlayStartup };
+    return {
+        notesByRoute,
+        generatedNotes,
+        processedEvents,
+        processedEventsByNoteId,
+        preparedStartup: browserPlayStartup,
+    };
 }

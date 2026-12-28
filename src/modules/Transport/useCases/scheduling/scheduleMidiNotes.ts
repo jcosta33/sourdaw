@@ -74,7 +74,7 @@ import { getScheduledMidiNoteIndex, type ScheduledMidiNote } from './getSchedule
 import { holdNoteExpression } from './holdNoteExpression';
 import { keepHeldNoteExpressionOnReceiver } from './keepHeldNoteExpressionOnReceiver';
 import { kitSwing } from './kitSwing';
-import { liveMidiProcessor } from './liveMidiProcessor';
+import { liveMidiProcessor, type LiveMidiProcessorEvent } from './liveMidiProcessor';
 import { listMutedMidiClips } from './listMutedMidiClips';
 import { prepareYeastTrackNotes, type PreparedYeastTrackNotes } from './prepareYeastTrackNotes';
 import { releaseUnrestoredStoredControllers } from './releaseUnrestoredStoredControllers';
@@ -861,6 +861,7 @@ export async function scheduleMidiNotes(
         }
         const liveYeastNotesByRoute = yeastNotes?.liveYeastNotesByRoute ?? new Map<string, LiveYeastNote[]>();
         const trackScopedYeastNoteIds = yeastNotes?.trackScopedYeastNoteIds ?? new Set<string>();
+        const voicedPreparedYeastNoteIds = new Set<string>();
 
         // Every clip of this track posts through one queue, so the order a
         // frame's events reach the instrument does not depend on the clip order.
@@ -1282,11 +1283,13 @@ export async function scheduleMidiNotes(
                         if (receiverBypassed) {
                             continue;
                         }
+                        let voicesNote = false;
                         if (toasterRoute) {
                             const pad = toasterRoute.pad >= 0 ? toasterRoute.pad : resolveToasterPadIndex(pitch);
                             if (pad !== null) {
                                 const safeVelocity = projectedNote.velocity;
                                 toasterRoute.controls.noteOn(pad, safeVelocity, TOASTER_NEUTRAL_MIDI_NOTE, sampleFrame);
+                                voicesNote = true;
                             }
                         } else if (drumKitDef) {
                             voice.scheduleDrumKitNote(
@@ -1299,6 +1302,7 @@ export async function scheduleMidiNotes(
                                 noteGain,
                                 drumKitGain
                             );
+                            voicesNote = true;
                         } else if (drumKit) {
                             const kitVoice = voice.scheduleKitNote(
                                 ctx,
@@ -1313,6 +1317,7 @@ export async function scheduleMidiNotes(
                             );
                             if (kitVoice) {
                                 registerScheduledSource(kitVoice);
+                                voicesNote = true;
                             }
                         } else if (workletSynthControls && workletSynthEntry) {
                             // A note of no samples is not played, as the export skips a
@@ -1454,6 +1459,7 @@ export async function scheduleMidiNotes(
                                     workletSynthControls.noteOff(pitch, endSampleFrame, noteChannel)
                                 );
                             }
+                            voicesNote = true;
                         } else if (faustDevice) {
                             scheduleFaustNote(
                                 track.id,
@@ -1464,6 +1470,7 @@ export async function scheduleMidiNotes(
                                 projectedNote.velocity,
                                 noteGain
                             );
+                            voicesNote = true;
                         } else if (!withheldNoteVoicingDevice) {
                             // The built-in synth holds no range of its own; it
                             // bends by the depth the note was recorded at
@@ -1489,6 +1496,10 @@ export async function scheduleMidiNotes(
                             // without this a stop or a panic leaves them ringing
                             // for the rest of their programmed duration (MD-6).
                             registerScheduledSource(synthVoice);
+                            voicesNote = true;
+                        }
+                        if (voicesNote && yeastNotes?.processedEventsByNoteId.has(note.id)) {
+                            voicedPreparedYeastNoteIds.add(note.id);
                         }
                     }
                 }
@@ -1500,9 +1511,16 @@ export async function scheduleMidiNotes(
         }
         posts.flush(isCurrent);
         if (isCurrent() && yeastNotes?.preparedStartup) {
+            const voicedEvents = new Set<LiveMidiProcessorEvent>();
+            for (const noteId of voicedPreparedYeastNoteIds) {
+                for (const event of yeastNotes.processedEventsByNoteId.get(noteId) ?? []) {
+                    voicedEvents.add(event);
+                }
+            }
+            const acceptedEvents = yeastNotes.processedEvents.filter((event) => voicedEvents.has(event));
             liveMidiProcessor
                 .read('scheduleMidiNotes')
-                .acceptPreparedOutputNotes(yeastNotes.processedEvents, track.id, yeastNotes.preparedStartup);
+                .acceptPreparedOutputNotes(acceptedEvents, track.id, yeastNotes.preparedStartup);
         }
         completeTrack();
     }

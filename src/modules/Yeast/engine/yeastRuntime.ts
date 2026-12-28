@@ -983,13 +983,10 @@ export function acceptPreparedYeastRuntimeOutputNotes(
     fallbackTrackId: string,
     startup: { isCurrent: () => boolean }
 ): void {
-    if (acceptedPreparedOutputStartups.has(startup)) {
+    if (!startup.isCurrent() || acceptedPreparedOutputStartups.has(startup)) {
         return;
     }
     acceptedPreparedOutputStartups.add(startup);
-    if (!startup.isCurrent()) {
-        return;
-    }
     recordAcceptedOutputNotes(session, events, session.generation, fallbackTrackId);
 }
 
