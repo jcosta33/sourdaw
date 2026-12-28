@@ -142,7 +142,7 @@ export async function loadSampleFromPath(
     const captureOwner = crumbsSampleProjectAccess.current;
     const owner = captureOwner?.(instanceId);
     if (!captureOwner || owner === null || owner === undefined) {
-        return;
+        return undefined;
     }
     const sequence = beginCrumbsSampleLoad(instanceId);
     const isCurrentOwner = (): boolean =>
@@ -160,10 +160,10 @@ export async function loadSampleFromPath(
             if (ownsPublication()) {
                 setLoading(instanceId, false);
             }
-            return;
+            return undefined;
         }
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
         const result = await loadSample(instanceId, filePath);
         // Last-started-wins, the Levain bridge's load-sequence law: a decode
@@ -173,7 +173,7 @@ export async function loadSampleFromPath(
         // superseded load bows out quietly; its successor already owns the
         // loading flag, the store and the persistence commit.
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
 
         warnAboutSkippedAudioPackets(result);
@@ -193,18 +193,18 @@ export async function loadSampleFromPath(
         };
 
         if (!isCurrentLoad()) {
-            return;
+            return undefined;
         }
         acceptedSample = meta;
         setActiveSample(instanceId, meta);
         if (!ownsPublication()) {
-            return;
+            return undefined;
         }
 
         await publishSampleDetails(instanceId, result, targetWidth, ownsPublication);
 
         if (!ownsPublication()) {
-            return;
+            return undefined;
         }
         setLoading(instanceId, false);
         // The caller reads this after its await, when another load may already own the device.
@@ -216,7 +216,7 @@ export async function loadSampleFromPath(
             setLoading(instanceId, false);
         }
         if (!isCurrentOwner()) {
-            return;
+            return undefined;
         }
         throw error;
     }
