@@ -109,15 +109,12 @@ function isFiniteNumber(value: unknown): value is number {
 function isMidiChannel(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 15;
 }
-
 function isMidiNote(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 127;
 }
-
 function isMidiController(value: unknown): value is number {
     return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= 127;
 }
-
 function isTrackId(value: unknown): value is string {
     return typeof value === 'string' && value.length > 0;
 }
@@ -125,18 +122,15 @@ function isTrackId(value: unknown): value is string {
 function isOptionalTrackId(value: unknown): boolean {
     return value === undefined || isTrackId(value);
 }
-
 function isOptionalNonNegative(value: unknown): boolean {
     if (value === undefined) {
         return true;
     }
     return isFiniteNumber(value) && value >= 0;
 }
-
 function isOptionalString(value: unknown): boolean {
     return value === undefined || typeof value === 'string';
 }
-
 function isOptionalFinite(value: unknown): boolean {
     return value === undefined || isFiniteNumber(value);
 }
@@ -241,15 +235,12 @@ function hasPackedPreviewHeader(value: Record<string, unknown>): boolean {
 function hasPackedPreviewFloat64(value: unknown): boolean {
     return value instanceof Float64Array && value.length === YEAST_PREVIEW_CAPACITY;
 }
-
 function hasPackedPreviewUint8(value: unknown): boolean {
     return value instanceof Uint8Array && value.length === YEAST_PREVIEW_CAPACITY;
 }
-
 function hasPackedPreviewUint16(value: unknown): boolean {
     return value instanceof Uint16Array && value.length === YEAST_PREVIEW_CAPACITY;
 }
-
 function hasPackedPreviewStringArray(value: unknown): boolean {
     return Array.isArray(value) && value.length === YEAST_PREVIEW_CAPACITY;
 }
@@ -351,18 +342,15 @@ function readPreviewRecord(page: YeastPreviewPackedPage, index: number): Preview
 function isPreviewEventId(value: number): boolean {
     return Number.isSafeInteger(value) && value >= 0;
 }
-
 function isPreviewPhase(value: number): boolean {
     return value === YEAST_PREVIEW_OPEN_PHASE || value === YEAST_PREVIEW_CLOSED_PHASE;
 }
-
 function isValidPreviewProbability(value: number): boolean {
     if (Number.isNaN(value)) {
         return true;
     }
     return Number.isFinite(value) && value >= 0 && value <= 1;
 }
-
 function hasValidPreviewFlags(flags: number): boolean {
     return (flags & ~YEAST_PREVIEW_VALID_FLAGS) === 0;
 }

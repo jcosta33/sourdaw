@@ -379,39 +379,43 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
         if (terminalError) {
             return Promise.reject(terminalError);
         }
-        const previewScope = { rackId, routeId, trackId };
-        let previewRoute: YeastPreviewRouteHandle | undefined = undefined;
-        if (previewEnabled) {
-            previewRoute = previewDelivery.openRoute(previewScope, captureEpoch);
-        } else {
-            previewDelivery.removeRoute(previewScope);
-        }
-        const requestId = nextRequestId++;
-        latestSample = Math.max(latestSample, blockEnd);
-        const request = processRequests.wait(requestId, {
-            previewEnabled,
-            captureEpoch,
-            previewRoute,
-        });
         try {
-            worker.postMessage({
-                type: YEAST_WORKER_MESSAGE_TYPE.processBlock,
-                requestId,
-                events,
-                blockStart,
-                blockEnd,
-                transport,
-                rackId,
-                routeId,
-                trackId,
+            const previewScope = { rackId, routeId, trackId };
+            let previewRoute: YeastPreviewRouteHandle | undefined = undefined;
+            if (previewEnabled) {
+                previewRoute = previewDelivery.openRoute(previewScope, captureEpoch);
+            } else {
+                previewDelivery.removeRoute(previewScope);
+            }
+            const requestId = nextRequestId++;
+            latestSample = Math.max(latestSample, blockEnd);
+            const request = processRequests.wait(requestId, {
                 previewEnabled,
                 captureEpoch,
-                preserveInputTrackIds,
+                previewRoute,
             });
+            try {
+                worker.postMessage({
+                    type: YEAST_WORKER_MESSAGE_TYPE.processBlock,
+                    requestId,
+                    events,
+                    blockStart,
+                    blockEnd,
+                    transport,
+                    rackId,
+                    routeId,
+                    trackId,
+                    previewEnabled,
+                    captureEpoch,
+                    preserveInputTrackIds,
+                });
+            } catch (error: unknown) {
+                processRequests.settle(requestId)?.reject(toError(error));
+            }
+            return request;
         } catch (error: unknown) {
-            processRequests.settle(requestId)?.reject(toError(error));
+            return Promise.reject(error);
         }
-        return request;
     };
 
     const sendCommand = (command: YeastProcessorCommand): Promise<YeastCommandAck> => {
@@ -471,7 +475,7 @@ export async function createYeastWorker(ctx: BaseAudioContext): Promise<YeastWor
                 nowSamples: latestSample,
                 processors: projection.map((processor) => ({
                     ...processor,
-                    params: { ...processor.params },
+                    params: Object.assign({}, processor.params),
                 })),
             });
         } catch (error: unknown) {
