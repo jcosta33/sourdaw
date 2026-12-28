@@ -58,6 +58,7 @@ import {
     DDSP_MODEL_PATHS,
     DDSP_TFJS_APPLICATION_RUNTIME_PATHS,
     DDSP_TFJS_RUNTIME_PATHS,
+    DDSP_WITHHOLD_DECISION_PATH,
     ddspModelsReleaseInventoryContract,
     ddspTfjsRuntimeReleaseInventoryContract,
     distributedWasmArtifactCensus,
@@ -124,7 +125,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '6296dba50cd0e4d6dac46813305deedabf39f96bf6e0c2b5b30c8b0cbddb056c';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = '0cb72c21e9f2962500d2f7d7b11e594c0363c0d3b15842a32c948a9ecdfe4030';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';
@@ -795,7 +796,8 @@ function writeDdspModelContractFixture(root: string, manifest: string): void {
         [manifestPath, manifest],
         ['electron/protocol.ts', 'protocol'],
         ['public/legal/THIRD-PARTY-NOTICES.md', 'notice'],
-        [DDSP_ADMISSION_DECISION_PATH, `Admitted \`DdspArtifactManifest\` SHA-256: \`${sha256(manifest)}\``],
+        [DDSP_ADMISSION_DECISION_PATH, 'superseded DDSP admission ADR'],
+        [DDSP_WITHHOLD_DECISION_PATH, `Withheld \`DdspArtifactManifest\` SHA-256: \`${sha256(manifest)}\``],
         ...ddspModelEnforcementPaths.map((path) => [path, `baseline:${path}`] as const),
     ] as const) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -2542,7 +2544,7 @@ describe('release inventory', () => {
         expect(validateReleaseInventory(value, snapshot())).toEqual([]);
     });
 
-    it('composes the admitted DDSP model contract into live release inventory validation', () => {
+    it('composes the withheld DDSP model contract into live release inventory validation', () => {
         const validatedSurfaceIds: string[] = [];
         validateDdspReleaseInventorySurfaces(
             repositoryRoot,
@@ -2556,10 +2558,10 @@ describe('release inventory', () => {
         expect(validatedSurfaceIds).toContain('ddsp-models');
     });
 
-    it('binds admitted DDSP writes, rendering, exact artifacts, and reversal obligations', () => {
+    it('binds withheld DDSP enforcement, manifest anchor, and weight-license obligations', () => {
         const contract = ddspModelsReleaseInventoryContract(repositoryRoot);
 
-        expect(contract.retention).toBe('keep-with-obligations');
+        expect(contract.retention).toBe('defer-behind-admission');
         expect(contract.paths).toEqual(DDSP_MODEL_PATHS);
         expect(contract.paths).not.toContain('scripts/checkReleaseInventory.ts');
         expect(contract.paths).toEqual(
@@ -2583,41 +2585,45 @@ describe('release inventory', () => {
         for (const path of ddspModelEnforcementPaths) {
             expect(contract.digests?.some((digest) => digest.endsWith(`:${path}`))).toBe(true);
         }
-        expect(contract.digests?.filter((digest) => digest.includes(':bytes:'))).toHaveLength(12);
+        expect(contract.digests?.filter((digest) => digest.includes(':bytes:'))).toHaveLength(0);
+        for (const decisionPath of [DDSP_ADMISSION_DECISION_PATH, DDSP_WITHHOLD_DECISION_PATH]) {
+            expect(contract.digests?.some((digest) => digest.endsWith(`:${decisionPath}`))).toBe(true);
+        }
         expect(contract.licenses).toEqual(['unverified:exact-GCS-checkpoint-artifacts']);
         expect(contract.obligations).toEqual(
             expect.arrayContaining([
-                expect.stringContaining('checkpoint license explicitly unverified'),
-                expect.stringContaining('MODEL_RELEASE_ADMISSION.ddsp to false'),
-                expect.stringContaining('exact Magenta DDSP source from electron/protocol.ts connect-src'),
-                expect.stringContaining('remove its release inventory egress assignment'),
+                expect.stringContaining('Keep MODEL_RELEASE_ADMISSION.ddsp false'),
+                expect.stringContaining('connect-src'),
+                expect.stringContaining('self-host'),
             ])
         );
     });
 
-    it.each([DDSP_ADMISSION_DECISION_PATH, 'electron/protocol.ts', 'public/legal/THIRD-PARTY-NOTICES.md'])(
-        'rejects admitted DDSP provenance drift in %s',
-        (changedPath) => {
-            const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-model-admission-'));
-            const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
-            const manifest = `baseline:${manifestPath}`;
-            writeDdspModelContractFixture(root, manifest);
+    it.each([
+        DDSP_WITHHOLD_DECISION_PATH,
+        DDSP_ADMISSION_DECISION_PATH,
+        'electron/protocol.ts',
+        'public/legal/THIRD-PARTY-NOTICES.md',
+    ])('rejects DDSP release-inventory provenance drift in %s', (changedPath) => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-model-admission-'));
+        const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
+        const manifest = `baseline:${manifestPath}`;
+        writeDdspModelContractFixture(root, manifest);
 
-            try {
-                const admitted = ddspModelsReleaseInventoryContract(root);
-                expect(() => assertDdspModelsReleaseInventory(root, admitted)).not.toThrow();
+        try {
+            const admitted = ddspModelsReleaseInventoryContract(root);
+            expect(() => assertDdspModelsReleaseInventory(root, admitted)).not.toThrow();
 
-                writeFileSync(join(root, changedPath), `changed:${changedPath}`);
-                expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
-                    changedPath === DDSP_ADMISSION_DECISION_PATH
-                        ? 'ADR 0035 does not admit the current DDSP artifact manifest'
-                        : 'DDSP models release inventory digests does not match provenance'
-                );
-            } finally {
-                removeTemporaryDirectory(root);
-            }
+            writeFileSync(join(root, changedPath), `changed:${changedPath}`);
+            expect(() => assertDdspModelsReleaseInventory(root, admitted)).toThrow(
+                changedPath === DDSP_WITHHOLD_DECISION_PATH
+                    ? 'ADR 0077 does not withhold the current DDSP artifact manifest'
+                    : 'DDSP models release inventory digests does not match provenance'
+            );
+        } finally {
+            removeTemporaryDirectory(root);
         }
-    );
+    });
 
     it.each([...DDSP_TFJS_APPLICATION_RUNTIME_PATHS])(
         'rejects drift in admitted DDSP TF.js runtime source %s',
@@ -2651,7 +2657,7 @@ describe('release inventory', () => {
         'src/modules/BrowserAi/useCases/removeDdspInstrument.ts',
         'src/modules/BrowserAi/useCases/downloadModel.ts',
         'src/modules/BrowserAi/useCases/removeModel.ts',
-    ])('rejects drift in admitted DDSP enforcement %s', (changedPath) => {
+    ])('rejects drift in DDSP enforcement %s', (changedPath) => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-enforcement-'));
         writeDdspModelContractFixture(root, 'admitted manifest');
 
@@ -2667,10 +2673,10 @@ describe('release inventory', () => {
         }
     });
 
-    it('rejects a regenerated DDSP inventory when the manifest changes without a new admission decision', () => {
+    it('rejects a regenerated DDSP inventory when the manifest changes without a new withhold/admission decision', () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-ddsp-manifest-anchor-'));
         const manifestPath = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
-        const manifest = 'admitted manifest';
+        const manifest = 'withheld manifest';
         writeDdspModelContractFixture(root, manifest);
 
         try {
@@ -2685,20 +2691,20 @@ describe('release inventory', () => {
             };
 
             expect(() => assertDdspModelsReleaseInventory(root, regenerated)).toThrow(
-                'ADR 0035 does not admit the current DDSP artifact manifest'
+                'ADR 0077 does not withhold the current DDSP artifact manifest'
             );
         } finally {
             removeTemporaryDirectory(root);
         }
     });
 
-    it('keeps the public DDSP notice truthful about active downloads and the unverified checkpoint license', () => {
+    it('keeps the public DDSP notice truthful about withheld downloads and the unverified checkpoint license', () => {
         const notice = readFileSync(join(repositoryRoot, 'public/legal/THIRD-PARTY-NOTICES.md'), 'utf8');
 
-        expect(notice).not.toContain('release-withheld DDSP worker');
-        expect(notice).not.toContain('product admission gate remains closed');
         expect(notice).toContain('checkpoint license remains unverified');
         expect(notice).toContain('does not bundle or redistribute');
+        expect(notice).toContain('DDSP checkpoint downloads are withheld from release');
+        expect(notice).not.toContain("the user's browser downloads the exact pinned bytes directly from Magenta");
     });
 
     it('binds the exact DDSP TF.js dependency and legal closure', () => {

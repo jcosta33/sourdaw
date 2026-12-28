@@ -168,6 +168,8 @@ export const DDSP_TFJS_RUNTIME_PATHS = [
 ] as const;
 
 export const DDSP_ADMISSION_DECISION_PATH = '.agents/decisions/0035-admit-direct-magenta-ddsp-checkpoint-downloads.md';
+export const DDSP_WITHHOLD_DECISION_PATH =
+    '.agents/decisions/0077-withhold-ddsp-checkpoints-unverified-weight-license.md';
 const DDSP_ARTIFACT_MANIFEST_PATH = 'src/modules/BrowserAi/models/DdspArtifactManifest.ts';
 const DDSP_MODEL_ENFORCEMENT_PATHS = [
     'src/modules/BrowserAi/repositories/modelDownloadManager.ts',
@@ -197,6 +199,7 @@ const DDSP_MODEL_ENFORCEMENT_PATHS = [
 
 export const DDSP_MODEL_PATHS = [
     DDSP_ADMISSION_DECISION_PATH,
+    DDSP_WITHHOLD_DECISION_PATH,
     'electron/protocol.ts',
     'public/legal/THIRD-PARTY-NOTICES.md',
     'src/modules/BrowserAi/models/DdspArtifactManifest.ts',
@@ -2543,53 +2546,48 @@ export function ddspTfjsRuntimeReleaseInventoryContract(root: string): Partial<R
     };
 }
 
-/** Exact admitted identity, delivery boundary, and legal status of the Magenta DDSP checkpoints. */
+/** Withheld status, provenance anchors, and egress closure for the Magenta DDSP checkpoints. */
 export function ddspModelsReleaseInventoryContract(root: string): Partial<ReleaseSurface> {
-    const decision = readFileSync(resolve(root, DDSP_ADMISSION_DECISION_PATH), 'utf8');
-    const admittedManifest = /Admitted `DdspArtifactManifest` SHA-256:\s*`([a-f0-9]{64})`/u.exec(decision)?.[1];
+    const decision = readFileSync(resolve(root, DDSP_WITHHOLD_DECISION_PATH), 'utf8');
+    const withheldManifest = /Withheld `DdspArtifactManifest` SHA-256:\s*`([a-f0-9]{64})`/u.exec(decision)?.[1];
     const currentManifest = fileSha256(resolve(root, DDSP_ARTIFACT_MANIFEST_PATH));
-    if (admittedManifest === undefined || admittedManifest !== currentManifest) {
-        throw new Error('ADR 0035 does not admit the current DDSP artifact manifest');
+    if (withheldManifest === undefined || withheldManifest !== currentManifest) {
+        throw new Error('ADR 0077 does not withhold the current DDSP artifact manifest');
     }
     const artifacts = Object.values(DDSP_ARTIFACTS).flat();
 
     return {
         kind: 'model-stack',
-        retention: 'keep-with-obligations',
+        retention: 'defer-behind-admission',
         owner: 'OS-04',
-        releaseModes: ['web', 'desktop'],
+        releaseModes: ['source', 'web', 'desktop'],
         paths: [...DDSP_MODEL_PATHS],
-        sources: [
-            'https://raw.githubusercontent.com/magenta/magenta-js/0692eb2b79681f062c6b6dd53a0361967f298caa/music/checkpoints/README.md',
-            'https://raw.githubusercontent.com/magenta/magenta-js/0692eb2b79681f062c6b6dd53a0361967f298caa/music/src/ddsp/model.ts',
-            'https://storage.googleapis.com/magentadata/js/checkpoints/ddsp',
-            'src/modules/BrowserAi/models/DdspArtifactManifest.ts',
-            DDSP_ADMISSION_DECISION_PATH,
-        ],
+        sources: [DDSP_ARTIFACT_MANIFEST_PATH, DDSP_ADMISSION_DECISION_PATH, DDSP_WITHHOLD_DECISION_PATH],
         revisions: [
             DDSP_CHECKPOINT_VERSION,
             'Magenta.js 0692eb2b79681f062c6b6dd53a0361967f298caa',
-            `${artifacts.length} exact artifacts`,
+            `${artifacts.length} unadmitted exact artifacts`,
         ],
         digests: [
             `sha256:${fileSha256(resolve(root, DDSP_ADMISSION_DECISION_PATH))}:${DDSP_ADMISSION_DECISION_PATH}`,
+            `sha256:${fileSha256(resolve(root, DDSP_WITHHOLD_DECISION_PATH))}:${DDSP_WITHHOLD_DECISION_PATH}`,
             `sha256:${fileSha256(resolve(root, 'electron/protocol.ts'))}:electron/protocol.ts`,
             `sha256:${currentManifest}:${DDSP_ARTIFACT_MANIFEST_PATH}`,
             `sha256:${fileSha256(resolve(root, 'public/legal/THIRD-PARTY-NOTICES.md'))}:public/legal/THIRD-PARTY-NOTICES.md`,
             ...DDSP_MODEL_ENFORCEMENT_PATHS.map((path) => `sha256:${fileSha256(resolve(root, path))}:${path}`),
-            ...artifacts.map(({ sha256, sizeBytes, url }) => `sha256:${sha256}:bytes:${sizeBytes}:${url}`),
         ],
         licenses: ['unverified:exact-GCS-checkpoint-artifacts'],
-        productSurfaces: ['explicit browser and desktop downloads of four pinned Magenta DDSP instruments'],
+        productSurfaces: ['withheld DDSP checkpoint downloads (no DDSP instruments or download controls admitted)'],
         evidence: [
-            'DdspArtifactManifest pins the exact URL, byte size, and SHA-256 for all twelve admitted artifacts.',
-            'Each user-requested direct Magenta download is staged and verified before its local generation is published or used.',
-            'Sourdaw does not bundle or redistribute the checkpoint bytes.',
+            'MODEL_RELEASE_ADMISSION.ddsp is false, and initBrowserAi and ModelManagerPanel gate on it so no DDSP download or render path is offered.',
+            'The Magenta GCS checkpoint origin is absent from both the desktop PRODUCTION_CSP and the hosted vercel.json connect-src.',
+            'Sourdaw neither bundles nor redistributes checkpoint weights, and the checkpoint weight license remains unverified.',
         ],
         obligations: [
-            'Keep the checkpoint license explicitly unverified; runtime licenses and notices do not cover the weights.',
-            'Keep all checkpoint bytes out of Sourdaw distributions and fetch only the admitted identities directly from Magenta until issue #2595 is resolved.',
-            'Rollback requires all of: set MODEL_RELEASE_ADMISSION.ddsp to false; remove the exact Magenta DDSP source from electron/protocol.ts connect-src; and remove its release inventory egress assignment from release/open-source-inventory.json.',
+            'Keep MODEL_RELEASE_ADMISSION.ddsp false and closed until a verified checkpoint weight license is admitted by a new ADR.',
+            'Keep the Magenta checkpoint origin out of electron/protocol.ts and vercel.json connect-src while downloads are withheld.',
+            'Do not mirror or self-host unlicensed checkpoint weights, including as an execution of issue #2595.',
+            'Do not characterize checkpoint weights under the Magenta.js or TensorFlow.js runtime licenses.',
         ],
     };
 }

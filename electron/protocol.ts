@@ -80,20 +80,19 @@ export const APP_TITLE = 'Sourdaw';
  * - `raw.githubusercontent.com`, for the MLC wasm runtime. It is as
  *   multi-tenant as any public bucket host and is admitted only because
  *   `webLlmArtifactAdmission` pins every artifact it serves by sha256.
- * - The exact Magenta DDSP checkpoint path, for explicit downloads of the
- *   twelve artifacts whose URL, byte size, and sha256 are pinned by
- *   `DdspArtifactManifest` and verified before publication or use.
  *
  * A host with no consumer stays out however plausible its future use, because a
  * shared multi-tenant origin admitted broadly is an attacker-registrable
- * exfiltration endpoint. Magenta checkpoints sit on `storage.googleapis.com`,
- * one origin fronting every public GCS bucket, so the DDSP consumer admits only
- * `/magentadata/js/checkpoints/ddsp/`; neither the bare origin nor another GCS
- * bucket is reachable through this policy.
+ * exfiltration endpoint. Magenta checkpoint origins are deliberately absent
+ * because DDSP checkpoint downloads are withheld from release pending a verified
+ * weight license (`MODEL_RELEASE_ADMISSION.ddsp` is false): neither the Magenta
+ * checkpoint path on `storage.googleapis.com`, nor that bare origin fronting
+ * every public GCS bucket, nor another GCS bucket is reachable through this
+ * policy.
  */
 export const PRODUCTION_CSP = [
     "default-src 'self'",
-    "connect-src 'self' http://localhost:* http://127.0.0.1:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com https://storage.googleapis.com/magentadata/js/checkpoints/ddsp/",
+    "connect-src 'self' http://localhost:* http://127.0.0.1:* https://huggingface.co https://*.huggingface.co https://*.hf.co https://raw.githubusercontent.com",
     "img-src 'self' data: blob:",
     "media-src 'self' data: blob:",
     "style-src 'self' 'unsafe-inline'",
