@@ -5134,7 +5134,7 @@
             "count": 3
         },
         "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
+            "count": 1
         }
     },
     "src/modules/Arrangement/useCases/clipEditing/__tests__/executeSelectedTimeRangeDeletionValidation.spec.ts": {

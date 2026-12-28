@@ -16,6 +16,7 @@ import { projectReplayFacets } from '../comping/replayFacetProjection';
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
+import { countHeldClipsById } from './countHeldClipsById';
 import {
     collectSelectedRangeTrackSatelliteOwners,
     type SatelliteOwnerTrackContext,
@@ -278,16 +279,6 @@ function collectDeletedSatelliteNextClips(track: Track, nextTrack: Track): Reado
         }
     }
     return nextClipsByClipId;
-}
-
-function countHeldClipsById(tracks: TrackState['tracks']): ReadonlyMap<string, number> {
-    const counts = new Map<string, number>();
-    for (const track of tracks) {
-        for (const clip of getHeldClips(track)) {
-            counts.set(clip.id, (counts.get(clip.id) ?? 0) + 1);
-        }
-    }
-    return counts;
 }
 
 type DeletedSatelliteOwnerContext = {
