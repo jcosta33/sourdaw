@@ -5,15 +5,14 @@ import { mergeAutomationPointBatchWithOrigins } from './mergeAutomationPointBatc
 export function mergeAutomationPointBatch(
     existing: readonly AutomationPoint[],
     incoming: readonly AutomationPoint[],
-    mergeEpsilon: number,
-    options?: { protectedIndices?: ReadonlySet<number> }
+    mergeEpsilon: number
 ): AutomationPoint[] | null {
     return (
         mergeAutomationPointBatchWithOrigins(
             existing,
             existing.map(() => null),
             incoming,
-            { mergeEpsilon, protectedIndices: options?.protectedIndices }
+            { mergeEpsilon, incomingOrigin: () => null }
         )?.points ?? null
     );
 }

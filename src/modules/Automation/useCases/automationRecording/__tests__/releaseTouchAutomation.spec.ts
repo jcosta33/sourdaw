@@ -175,8 +175,10 @@ describe('releaseTouchAutomation', () => {
             recordingOwner: authority.owner,
             touchGesture: true,
             gestureBaseline: [point],
-            gestureExpectedPoints: [point],
-            gestureExpectedBaselineIndices: [0],
+            gestureLaneSnapshot: {
+                points: [point],
+                origins: [{ kind: 'baseline', baselineSlot: 0 }],
+            },
         });
         touchActive.add('t1::gain');
 
@@ -187,8 +189,7 @@ describe('releaseTouchAutomation', () => {
         expect(session?.recordingOwner).toBeUndefined();
         expect(session?.touchGesture).toBeUndefined();
         expect(session?.gestureBaseline).toBeUndefined();
-        expect(session?.gestureExpectedPoints).toBeUndefined();
-        expect(session?.gestureExpectedBaselineIndices).toBeUndefined();
+        expect(session?.gestureLaneSnapshot).toBeUndefined();
         expect(pendingPoints.get('t1::gain')).toEqual([]);
         expect(touchActive.has('t1::gain')).toBe(false);
     });

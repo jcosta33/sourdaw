@@ -26,8 +26,12 @@ function captureGestureBaseline(session: RecordingSession, mode: string): void {
         (candidate) => candidate.trackId === session.trackId && candidate.parameterId === session.parameterId
     );
     session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
-    session.gestureExpectedPoints = lane ? structuredClone(lane.points) : undefined;
-    session.gestureExpectedBaselineIndices = lane ? lane.points.map((_, index) => index) : undefined;
+    session.gestureLaneSnapshot = lane
+        ? {
+              points: structuredClone(lane.points),
+              origins: lane.points.map((_, index) => ({ kind: 'baseline' as const, baselineSlot: index })),
+          }
+        : undefined;
     session.touchGesture = true;
 }
 

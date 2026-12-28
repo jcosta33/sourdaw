@@ -22,14 +22,22 @@ function findLeftmostUnclaimedIndex(
     let hi = sorted.length;
     while (lo < hi) {
         const mid = (lo + hi) >>> 1;
-        if (sorted[mid]!.beat <= beat - mergeEpsilon) {
+        const middlePoint = sorted[mid];
+        if (middlePoint === undefined) {
+            return -1;
+        }
+        if (middlePoint.beat <= beat - mergeEpsilon) {
             lo = mid + 1;
         } else {
             hi = mid;
         }
     }
     let index = lo;
-    while (index < sorted.length && sorted[index]!.beat < beat + mergeEpsilon) {
+    while (index < sorted.length) {
+        const candidate = sorted[index];
+        if (candidate === undefined || candidate.beat >= beat + mergeEpsilon) {
+            break;
+        }
         if (!claims.has(index) && !options.protectedIndices?.has(index)) {
             return index;
         }
@@ -65,22 +73,32 @@ function findClaimedMatchIndex(
 }
 
 /**
- * Merge incoming points into an existing lane while carrying each output
- * point's original-slot provenance. `null` means the batch changed nothing.
+ * Merge incoming points into an existing lane while carrying each point's
+ * provenance. This is the same claim/pending order as
+ * {@link mergeAutomationPointBatch}, with origins kept aligned through the
+ * final beat sort.
  *
- * An incoming point that claims an existing slot inherits that slot's origin;
- * an incoming-only point has no origin. This is the same claim/pending order
- * as {@link mergeAutomationPointBatch}, with origins kept aligned through the
- * final beat sort. An existing index named in `protectedIndices` is never a
- * claim target: an incoming point that would collide with it becomes a new
- * tied point after it instead of overwriting it.
+ * For every incoming point, `incomingOrigin` receives the origin of the
+ * existing slot it actually claimed, or `undefined` when the point is new.
+ * `incomingTargets` records that claimed existing index (or `null`) for each
+ * incoming point in input order. An existing index named in `protectedIndices`
+ * is never a claim target: an incoming point that would collide with it becomes
+ * a new tied point after it instead of overwriting it.
  */
-export function mergeAutomationPointBatchWithOrigins(
+export function mergeAutomationPointBatchWithOrigins<Origin>(
     existing: readonly AutomationPoint[],
-    existingOrigins: readonly (number | null)[],
+    existingOrigins: readonly Origin[],
     incoming: readonly AutomationPoint[],
-    options: { mergeEpsilon: number; protectedIndices?: ReadonlySet<number> }
-): { points: AutomationPoint[]; origins: Array<number | null> } | null {
+    options: {
+        mergeEpsilon: number;
+        protectedIndices?: ReadonlySet<number>;
+        incomingOrigin: (claimedOrigin: Origin | undefined, incomingIndex: number) => Origin;
+    }
+): { points: AutomationPoint[]; origins: Origin[]; incomingTargets: Array<number | null> } | null {
+    if (existingOrigins.length !== existing.length) {
+        throw new Error('merge origins must align with existing points');
+    }
+
     // Two small pools track this batch's own effect on the merge, each bounded
     // by the incoming batch size rather than by the lane's point count:
     //  - `claims`: existing-array slots an incoming point has already
@@ -96,10 +114,12 @@ export function mergeAutomationPointBatchWithOrigins(
     // epsilon-chain could dodge the original existing beat by a hair while
     // staying within `mergeEpsilon` of each other, and emit a near-duplicate.
     const claims = new Map<number, AutomationPoint>();
-    const pending: AutomationPoint[] = [];
+    const claimOrigins = new Map<number, Origin>();
+    const pending: Array<{ point: AutomationPoint; origin: Origin }> = [];
+    const incomingTargets: Array<number | null> = incoming.map(() => null);
     const mergeEpsilon = options.mergeEpsilon;
 
-    for (const point of incoming) {
+    for (const [incomingIndex, point] of incoming.entries()) {
         const claimedIndex = findClaimedMatchIndex(claims, point.beat, mergeEpsilon);
         const unclaimedIndex = findLeftmostUnclaimedIndex(existing, claims, point.beat, options);
 
@@ -113,15 +133,21 @@ export function mergeAutomationPointBatchWithOrigins(
         }
 
         if (targetIndex !== -1) {
+            const claimedOrigin = claimOrigins.get(targetIndex) ?? existingOrigins[targetIndex];
             claims.set(targetIndex, point);
+            claimOrigins.set(targetIndex, options.incomingOrigin(claimedOrigin, incomingIndex));
+            incomingTargets[incomingIndex] = targetIndex;
             continue;
         }
 
-        const pendingIndex = pending.findIndex((pt) => Math.abs(pt.beat - point.beat) < mergeEpsilon);
+        const origin = options.incomingOrigin(undefined, incomingIndex);
+        const pendingIndex = pending.findIndex(
+            (candidate) => Math.abs(candidate.point.beat - point.beat) < mergeEpsilon
+        );
         if (pendingIndex >= 0) {
-            pending[pendingIndex] = point;
+            pending[pendingIndex] = { point, origin };
         } else {
-            pending.push(point);
+            pending.push({ point, origin });
         }
     }
 
@@ -129,17 +155,19 @@ export function mergeAutomationPointBatchWithOrigins(
         return null;
     }
 
-    const merged = existing.map((point, index) => claims.get(index) ?? point);
-    const origins: Array<number | null> = [...existingOrigins];
-    for (let index = 0; index < pending.length; index += 1) {
-        origins.push(null);
+    const entries: Array<{ point: AutomationPoint; origin: Origin }> = [];
+    for (const [index, point] of existing.entries()) {
+        const origin = claimOrigins.get(index) ?? existingOrigins[index];
+        if (origin === undefined) {
+            throw new Error('merge origin missing for existing point');
+        }
+        entries.push({ point: claims.get(index) ?? point, origin });
     }
-    merged.push(...pending);
-
-    const order = merged.map((_, index) => index);
-    order.sort((left, right) => merged[left]!.beat - merged[right]!.beat);
+    entries.push(...pending);
+    entries.sort((left, right) => left.point.beat - right.point.beat);
     return {
-        points: order.map((index) => merged[index]!),
-        origins: order.map((index) => origins[index]!),
+        points: entries.map((entry) => entry.point),
+        origins: entries.map((entry) => entry.origin),
+        incomingTargets,
     };
 }

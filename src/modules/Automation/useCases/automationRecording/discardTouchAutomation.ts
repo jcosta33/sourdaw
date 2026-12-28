@@ -15,8 +15,7 @@ function resetWholeDiscardedGesture(session: RecordingSession | undefined): void
     session.recordingOwner = undefined;
     session.touchGesture = undefined;
     session.gestureBaseline = undefined;
-    session.gestureExpectedPoints = undefined;
-    session.gestureExpectedBaselineIndices = undefined;
+    session.gestureLaneSnapshot = undefined;
 }
 
 export function discardTouchAutomation(trackId: string, parameterId: string, recordingOwner?: symbol): void {

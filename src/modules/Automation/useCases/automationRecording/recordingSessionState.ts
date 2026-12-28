@@ -15,6 +15,16 @@ import { type AutomationPoint } from '../../models/Automation';
 // Automation-local enum (AGENTS.md §95 — model isolation). Mirrors Arrangement's AutomationMode.
 type AutomationMode = 'read' | 'write' | 'touch' | 'latch' | 'off';
 
+export type GesturePointProvenance =
+    | { kind: 'baseline'; baselineSlot: number }
+    | { kind: 'gesture'; baselineSlot: number | null }
+    | { kind: 'peer'; baselineSlot: number | null };
+
+export type GestureLaneSnapshot = {
+    points: AutomationPoint[];
+    origins: GesturePointProvenance[];
+};
+
 export type RecordingSession = {
     parameterId: string;
     trackId: string;
@@ -58,18 +68,14 @@ export type RecordingSession = {
     /** Whether the current gesture began in Touch, even if the track mode changed since. */
     touchGesture?: boolean;
     /**
-     * The lane's points as the pre-gesture baseline plus this gesture's own
-     * flushed earlier laps should have left them. A different tail means
-     * someone else edited it, so the gesture must not replace that tail.
+     * The live lane after the gesture's most recent flush, with each point's
+     * authoritative provenance: an untouched baseline slot, a peer-owned point,
+     * or a gesture point whose baseline slot is the one its actual live merge
+     * claimed (or `null` when it claimed none). The next flush matches the live
+     * lane against this snapshot so peer changes remain identifiable without an
+     * independently merged expected lane.
      */
-    gestureExpectedPoints?: AutomationPoint[];
-    /**
-     * Original pre-gesture baseline slot for each gesture-expected point, or
-     * `null` for a point the gesture added. Carried through every merge so a
-     * gesture sample that displaced a tied baseline point can restore that
-     * exact slot relative to concurrent peer inserts.
-     */
-    gestureExpectedBaselineIndices?: Array<number | null>;
+    gestureLaneSnapshot?: GestureLaneSnapshot;
 };
 
 export const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 'latch']);

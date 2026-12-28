@@ -825,7 +825,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(atNine[0]).toMatchObject({ value: 0.5, curve: 'linear' });
     });
 
-    it('declines a return that would shadow an effective smooth point at the insertion beat', () => {
+    it('restores the old boundary point before an effective smooth peer at the insertion beat', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
             { beat: 4, value: 0.4, curve: 'linear', tension: 0 },
@@ -855,14 +855,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const atFour = storedLanePoints().filter((point) => point.beat === 4);
         expect(atFour.map((point) => ({ value: point.value, curve: point.curve }))).toEqual([
             { value: 0.5, curve: 'linear' },
+            { value: 0.4, curve: 'linear' },
             { value: 0.6, curve: 'smooth' },
         ]);
         const atEight = storedLanePoints().find((point) => point.beat === 8);
         expect(atEight).toBeDefined();
         const peerValue = evaluateAutomationCurve({
-            firstPoint: atFour[1]!,
+            firstPoint: atFour[2]!,
             secondPoint: atEight!,
-            previousPoint: atFour[0]!,
+            previousPoint: atFour[1]!,
             beat: 5,
         });
         expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(peerValue, 10);
@@ -896,7 +897,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(0.8, 10);
     });
 
-    it('declines a smooth return when a peer adds a following point after the terminal smooth', () => {
+    it('retains the terminal smooth old point and declines the return when a peer follows it', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
             { beat: 4, value: 0.8, curve: 'smooth', tension: 0 },
@@ -918,9 +919,13 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         releaseTouchAutomation(TRACK_ID, 'gain');
 
         const atFour = storedLanePoints().filter((point) => point.beat === 4);
-        expect(atFour).toHaveLength(1);
-        expect(atFour[0]).toMatchObject({ value: 0.1, curve: 'linear' });
+        expect(atFour.map((point) => ({ value: point.value, curve: point.curve }))).toEqual([
+            { value: 0.8, curve: 'smooth' },
+            { value: 0.1, curve: 'linear' },
+        ]);
+        expect(atFour.filter((point) => point.value === 0.8 && point.curve === 'smooth')).toHaveLength(1);
         expect(storedLanePoints().some((point) => point.beat === 8 && point.value === 0.5)).toBe(true);
+        expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(0.2, 10);
     });
 
     it('restores a loop-held Touch after the track switches to Read before stop', () => {
@@ -1224,7 +1229,7 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         ).toEqual([0.9, 1]);
     });
 
-    it('declines a post-merge preceding smooth segment whose next neighbour would change', () => {
+    it('restores the old boundary point after a recorded sample beside a preceding smooth segment', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
             { beat: 4, value: 0.4, curve: 'smooth', tension: 0.2 },
@@ -1237,9 +1242,8 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         releaseTouchAutomation(TRACK_ID, 'gain');
 
         const atSix = storedLanePoints().filter((point) => point.beat === 6);
-        expect(atSix).toHaveLength(1);
-        expect(atSix[0]).toMatchObject({ beat: 6, value: 0.9 });
-        expect(getAutomationValueAtBeat(LANE_ID, 7)).toBeCloseTo(0.95, 10);
+        expect(atSix.map((point) => point.value)).toEqual([0.9, 0.5]);
+        expect(getAutomationValueAtBeat(LANE_ID, 7)).toBeCloseTo(0.75, 10);
     });
 
     it('allows a post-merge following smooth segment whose input keeps its value', () => {
@@ -1257,5 +1261,259 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const atSix = storedLanePoints().filter((point) => point.beat === 6);
         expect(atSix).toHaveLength(2);
         expect(atSix.at(-1)).toMatchObject({ beat: 6, value: 0.4, curve: 'linear', tension: 0 });
+    });
+
+    it('does not resurrect a peer-deleted old point when a loop-held Touch releases', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'old-8', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 12, value: 0.8, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 1);
+
+        const deletedState = automationStore.value!;
+        automationStore.set({
+            lanes: deletedState.lanes.map((lane) =>
+                lane.id === LANE_ID ? { ...lane, points: lane.points.filter((point) => point.id !== 'old-8') } : lane
+            ),
+        });
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 7.99);
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.9, 2);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        expect(storedLanePoints().some((point) => point.id === 'old-8')).toBe(false);
+        expect(storedLanePoints().some((point) => point.beat === 8)).toBe(false);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(0.2, 10);
+        expect(getAutomationValueAtBeat(LANE_ID, 12)).toBeCloseTo(0.8, 10);
+    });
+
+    it('restores every tied baseline point at the release beat without changing smooth playback', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        const beforeRelease = getAutomationValueAtBeat(LANE_ID, 10);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value, curve: point.curve }))).toEqual([
+            { id: undefined, value: 0.8, curve: 'linear' },
+            { id: 'base-a', value: 0.5, curve: 'linear' },
+            { id: 'base-b', value: 0.9, curve: 'smooth' },
+        ]);
+        expect(atEight.filter((point) => point.id === 'base-b')).toHaveLength(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(beforeRelease!, 10);
+    });
+
+    it('restores tied smooth points at the release beat with their smooth predecessor', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'smooth', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        const beforeRelease = getAutomationValueAtBeat(LANE_ID, 10);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value, curve: point.curve }))).toEqual([
+            { id: undefined, value: 0.8, curve: 'linear' },
+            { id: 'base-a', value: 0.5, curve: 'smooth' },
+            { id: 'base-b', value: 0.9, curve: 'smooth' },
+        ]);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(beforeRelease!, 10);
+    });
+
+    it('keeps a peer edit to a tied boundary predecessor', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        const peerState = automationStore.value!;
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) =>
+                lane.id === LANE_ID
+                    ? {
+                          ...lane,
+                          points: lane.points.map((point) =>
+                              point.id === 'base-a' ? { ...point, value: 0.55 } : point
+                          ),
+                      }
+                    : lane
+            ),
+        });
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value }))).toEqual([
+            { id: undefined, value: 0.8 },
+            { id: 'base-a', value: 0.55 },
+            { id: 'base-b', value: 0.9 },
+        ]);
+        const smoothPoint = atEight.find((point) => point.id === 'base-b')!;
+        const nextPoint = storedLanePoints().find((point) => point.beat === 12)!;
+        const expected = evaluateAutomationCurve({
+            firstPoint: smoothPoint,
+            secondPoint: nextPoint,
+            previousPoint: atEight[1]!,
+            beat: 10,
+        });
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(expected, 10);
+    });
+
+    it('preserves a peer point inserted between tied boundary points', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        const peerState = automationStore.value!;
+        const peerPoint: AutomationPoint = { beat: 8, value: 0.7, curve: 'linear', tension: 0 };
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) =>
+                lane.id === LANE_ID
+                    ? {
+                          ...lane,
+                          points: lane.points.flatMap((point) =>
+                              point.beat === 8 && point.id === 'base-a' ? [point, peerPoint] : [point]
+                          ),
+                      }
+                    : lane
+            ),
+        });
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => ({ id: point.id, value: point.value }))).toEqual([
+            { id: undefined, value: 0.8 },
+            { id: 'base-a', value: 0.5 },
+            { id: undefined, value: 0.7 },
+            { id: 'base-b', value: 0.9 },
+        ]);
+        const smoothPoint = atEight.find((point) => point.id === 'base-b')!;
+        const nextPoint = storedLanePoints().find((point) => point.beat === 12)!;
+        const expected = evaluateAutomationCurve({
+            firstPoint: smoothPoint,
+            secondPoint: nextPoint,
+            previousPoint: atEight[2]!,
+            beat: 10,
+        });
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(expected, 10);
+    });
+
+    it('keeps tied boundary points intact when the release falls before them', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        const beforeRelease = getAutomationValueAtBeat(LANE_ID, 10);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 7.5);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => point.id)).toEqual(['base-a', 'base-b']);
+        expect(getAutomationValueAtBeat(LANE_ID, 10)).toBeCloseTo(beforeRelease!, 10);
+    });
+
+    it('keeps tied boundary points intact when the release falls after them', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 9);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight.map((point) => point.id)).toEqual(['base-a', 'base-b']);
+    });
+
+    it('retains a smooth old boundary point whose predecessor is earlier and declines the return', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.8, curve: 'smooth', tension: 0 },
+            { beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.1, 4);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atFour = storedLanePoints().filter((point) => point.beat === 4);
+        expect(atFour.map((point) => ({ value: point.value, curve: point.curve }))).toEqual([
+            { value: 0.8, curve: 'smooth' },
+            { value: 0.1, curve: 'linear' },
+        ]);
+        expect(atFour.filter((point) => point.value === 0.8 && point.curve === 'smooth')).toHaveLength(1);
+        expect(storedLanePoints().filter((point) => point.value === 0.8 && point.curve === 'smooth')).toHaveLength(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(0.2, 10);
+    });
+
+    it('retains a smooth old boundary point when a peer inserts at the return beat', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'linear', tension: 0 },
+            { beat: 4, value: 0.8, curve: 'smooth', tension: 0 },
+            { beat: 8, value: 0.5, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.1, 4);
+        const peerState = automationStore.value!;
+        const peerPoint: AutomationPoint = { beat: 4, value: 0.7, curve: 'linear', tension: 0 };
+        automationStore.set({
+            lanes: peerState.lanes.map((lane) =>
+                lane.id === LANE_ID
+                    ? {
+                          ...lane,
+                          points: lane.points.flatMap((point) =>
+                              point.beat === 4 && point.value === 0.8 ? [point, peerPoint] : [point]
+                          ),
+                      }
+                    : lane
+            ),
+        });
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atFour = storedLanePoints().filter((point) => point.beat === 4);
+        expect(atFour.map((point) => ({ value: point.value, curve: point.curve }))).toEqual([
+            { value: 0.1, curve: 'linear' },
+            { value: 0.8, curve: 'smooth' },
+            { value: 0.7, curve: 'linear' },
+        ]);
+        expect(atFour.filter((point) => point.value === 0.8 && point.curve === 'smooth')).toHaveLength(1);
+        expect(getAutomationValueAtBeat(LANE_ID, 5)).toBeCloseTo(0.65, 10);
     });
 });

@@ -4,14 +4,19 @@ import { type AutomationLane, type AutomationPoint } from '../../models/Automati
 import { automationStore } from '../../stores/automationStore';
 import { DEFAULT_BEAT_MERGE_EPSILON, batchAddAutomationPoints } from '../automation/batchAddAutomationPoints';
 import { getAutomationLaneCeiling } from '../automation/getAutomationLaneCeiling';
-import { mergeAutomationPointBatch } from '../automation/mergeAutomationPointBatch';
 import { mergeAutomationPointBatchWithOrigins } from '../automation/mergeAutomationPointBatchWithOrigins';
 import { simplifyGesturePoints } from '../automation/simplifyGesturePoints';
 
 import { buildTouchReturnPoint } from './buildTouchReturnPoint';
 import { captureLaneBaseline } from './captureLaneBaseline';
 import { findLaneId } from './findLaneId';
-import { type RecordingSession, activeRecording, pendingOwners, pendingPoints } from './recordingSessionState';
+import {
+    type GesturePointProvenance,
+    type RecordingSession,
+    activeRecording,
+    pendingOwners,
+    pendingPoints,
+} from './recordingSessionState';
 import { wouldDisturbSmoothNeighbour } from './touchReturnSmoothGuard';
 
 function segmentCeiling(lane: AutomationLane, firstValue: number, secondValue: number): number {
@@ -97,150 +102,32 @@ function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
     return left.beat === right.beat && left.id === right.id && samePointShape(left, right);
 }
 
-function samePoints(left: readonly AutomationPoint[], right: readonly AutomationPoint[]): boolean {
-    return (
-        left.length === right.length &&
-        left.every((point, index) => {
-            const other = right[index];
-            return other !== undefined && samePoint(point, other);
-        })
-    );
-}
-
-type ExpectedGestureLane = {
+type GestureLane = {
     points: AutomationPoint[];
-    origins: Array<number | null>;
+    origins: GesturePointProvenance[];
 };
 
-function mergeGestureSamples(
-    existing: readonly AutomationPoint[],
-    thinned: readonly AutomationPoint[],
-    throughBeat?: number,
-    protectedIndices?: ReadonlySet<number>
-): AutomationPoint[] | null {
-    if (throughBeat === undefined) {
-        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON, { protectedIndices });
-    }
-
-    const tailIndex = existing.findIndex((point) => point.beat > throughBeat);
-    if (tailIndex === -1) {
-        return mergeAutomationPointBatch(existing, thinned, DEFAULT_BEAT_MERGE_EPSILON, { protectedIndices });
-    }
-    const mergedPrefix = mergeAutomationPointBatch(existing.slice(0, tailIndex), thinned, DEFAULT_BEAT_MERGE_EPSILON, {
-        protectedIndices,
-    });
-    if (mergedPrefix === null) {
-        return null;
-    }
-    return [...mergedPrefix, ...existing.slice(tailIndex)];
-}
-
-function mergeExpectedGestureSamples(
-    existing: readonly AutomationPoint[],
-    origins: readonly (number | null)[],
-    thinned: readonly AutomationPoint[],
-    throughBeat?: number
-): ExpectedGestureLane | null {
-    const merge = () =>
-        mergeAutomationPointBatchWithOrigins(existing, origins, thinned, {
-            mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON,
-        }) ?? {
-            points: [...existing],
-            origins: [...origins],
-        };
-    if (throughBeat === undefined) {
-        return merge();
-    }
-
-    const tailIndex = existing.findIndex((point) => point.beat > throughBeat);
-    if (tailIndex === -1) {
-        return merge();
-    }
-    const mergedPrefix = mergeAutomationPointBatchWithOrigins(
-        existing.slice(0, tailIndex),
-        origins.slice(0, tailIndex),
-        thinned,
-        { mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON }
-    );
-    if (mergedPrefix === null) {
-        return null;
-    }
-    return {
-        points: [...mergedPrefix.points, ...existing.slice(tailIndex)],
-        origins: [...mergedPrefix.origins, ...origins.slice(tailIndex)],
-    };
-}
-
-function expectedAfterGesture(
-    session: RecordingSession,
-    thinned: readonly AutomationPoint[],
-    throughBeat?: number
-): ExpectedGestureLane | undefined {
-    const expected = session.gestureExpectedPoints;
-    const origins = session.gestureExpectedBaselineIndices;
-    if (expected === undefined || origins === undefined || origins.length !== expected.length) {
-        return undefined;
-    }
-    return (
-        mergeExpectedGestureSamples(expected, origins, thinned, throughBeat) ?? {
-            points: [...expected],
-            origins: [...origins],
-        }
-    );
-}
-
-function advanceGestureExpectation(session: RecordingSession, thinned: readonly AutomationPoint[]): void {
-    if (session.touchGesture !== true) {
-        return;
-    }
-    const expected = expectedAfterGesture(session, thinned);
-    if (expected === undefined) {
-        return;
-    }
-    session.gestureExpectedPoints = expected.points;
-    session.gestureExpectedBaselineIndices = expected.origins;
-}
-
-function addThinnedPoints(
-    laneId: string,
-    thinned: AutomationPoint[],
-    throughBeat: number,
-    protectedIndices?: ReadonlySet<number>
-): void {
-    const state = automationStore.value;
-    if (!state) {
-        return;
-    }
-    automationStore.set({
-        lanes: state.lanes.map((lane) => {
-            if (lane.id !== laneId) {
-                return lane;
-            }
-            const merged = mergeGestureSamples(lane.points, thinned, throughBeat, protectedIndices);
-            return merged === null ? lane : { ...lane, points: merged };
-        }),
-    });
-}
-
-function matchActualToExpected(
+function matchActualToSnapshot(
     actualAtBeat: readonly AutomationPoint[],
-    expectedAtBeat: readonly AutomationPoint[]
-): { matchedExpected: Set<number>; matchedActual: boolean[]; matchedExpectedIndex: number[] } {
-    const matchedExpected = new Set<number>();
-    const matchedExpectedIndex: number[] = [];
-    const matchedActual = actualAtBeat.map((actualPoint) => {
-        const expectedIndex = expectedAtBeat.findIndex(
-            (candidate, index) => !matchedExpected.has(index) && samePoint(actualPoint, candidate)
+    snapshotAtBeat: readonly AutomationPoint[]
+): { matchedSnapshot: Set<number>; matchedActual: boolean[]; matchedSnapshotIndex: number[] } {
+    const matchedSnapshot = new Set<number>();
+    const matchedActual: boolean[] = [];
+    const matchedSnapshotIndex: number[] = [];
+    for (const actualPoint of actualAtBeat) {
+        const snapshotIndex = snapshotAtBeat.findIndex(
+            (candidate, index) => !matchedSnapshot.has(index) && samePoint(actualPoint, candidate)
         );
-        if (expectedIndex === -1) {
-            matchedExpectedIndex.push(-1);
-            return false;
+        if (snapshotIndex === -1) {
+            matchedActual.push(false);
+            matchedSnapshotIndex.push(-1);
+            continue;
         }
-        matchedExpected.add(expectedIndex);
-        matchedExpectedIndex.push(expectedIndex);
-        return true;
-    });
-    return { matchedExpected, matchedActual, matchedExpectedIndex };
+        matchedSnapshot.add(snapshotIndex);
+        matchedActual.push(true);
+        matchedSnapshotIndex.push(snapshotIndex);
+    }
+    return { matchedSnapshot, matchedActual, matchedSnapshotIndex };
 }
 
 function correlatesWithPeerEdit(peer: AutomationPoint, baseline: AutomationPoint): boolean {
@@ -254,30 +141,24 @@ function correlatesWithPeerEdit(peer: AutomationPoint, baseline: AutomationPoint
     return peer.id !== baseline.id && peer.beat === baseline.beat && samePointShape(peer, baseline);
 }
 
-function expectedIndexByBaselineSlot(expected: ExpectedGestureLane): Map<number, number> {
-    const bySlot = new Map<number, number>();
-    for (const [expectedIndex, slot] of expected.origins.entries()) {
-        if (slot !== null) {
-            bySlot.set(slot, expectedIndex);
-        }
-    }
-    return bySlot;
-}
-
 function availablePeerSlots(
-    baseline: readonly AutomationPoint[],
-    expected: ExpectedGestureLane,
-    expectedBySlot: ReadonlyMap<number, number>,
-    matchedExpected: ReadonlySet<number>
+    baselineLength: number,
+    snapshot: GestureLane,
+    matchedSnapshot: ReadonlySet<number>
 ): Set<number> {
-    const available = new Set<number>();
-    for (const [slot, expectedIndex] of expectedBySlot) {
-        const baselinePoint = baseline[slot];
-        const expectedPoint = expected.points[expectedIndex];
-        if (baselinePoint === undefined || expectedPoint === undefined) {
+    const occupied = new Set<number>();
+    for (const [snapshotIndex, origin] of snapshot.origins.entries()) {
+        if (origin.baselineSlot === null || origin.kind === 'gesture') {
             continue;
         }
-        if (!samePoint(expectedPoint, baselinePoint) || !matchedExpected.has(expectedIndex)) {
+        if (matchedSnapshot.has(snapshotIndex)) {
+            occupied.add(origin.baselineSlot);
+        }
+    }
+
+    const available = new Set<number>();
+    for (let slot = 0; slot < baselineLength; slot += 1) {
+        if (!occupied.has(slot)) {
             available.add(slot);
         }
     }
@@ -317,195 +198,152 @@ function findPeerBaselineSlot(
     return -1;
 }
 
-type OldLaneDeletedSlotCheck = {
-    expected: ExpectedGestureLane;
-    expectedBySlot: ReadonlyMap<number, number>;
-    matchedExpected: ReadonlySet<number>;
-    peerEditedSlots: ReadonlySet<number>;
-};
-
-function deletedBaselineSlots(baseline: readonly AutomationPoint[], check: OldLaneDeletedSlotCheck): Set<number> {
-    const deleted = new Set<number>();
-    for (const [slot, expectedIndex] of check.expectedBySlot) {
-        const baselinePoint = baseline[slot];
-        const expectedPoint = check.expected.points[expectedIndex];
-        if (baselinePoint === undefined || expectedPoint === undefined) {
-            continue;
-        }
-        if (
-            samePoint(expectedPoint, baselinePoint) &&
-            !check.matchedExpected.has(expectedIndex) &&
-            !check.peerEditedSlots.has(slot)
-        ) {
-            deleted.add(slot);
-        }
+/**
+ * Attach provenance to the live lane by matching it against the last snapshot
+ * produced by an actual merge. Unchanged points inherit their snapshot
+ * provenance; every unmatched live point is peer-owned, with a baseline slot
+ * only when it correlates with an old point. A peer-deleted old point is not
+ * in the live lane, so no later gesture sample can claim its slot here.
+ */
+function annotateGestureLane(
+    snapshot: GestureLane,
+    actual: readonly AutomationPoint[],
+    baseline: readonly AutomationPoint[]
+): GestureLane {
+    if (snapshot.origins.length !== snapshot.points.length) {
+        throw new Error('gesture snapshot origins must align with its points');
     }
-    return deleted;
-}
-
-type OldLanePlan = {
-    baseline: readonly AutomationPoint[];
-    expected: ExpectedGestureLane;
-    actual: readonly AutomationPoint[];
-    matchedExpected: ReadonlySet<number>;
-    matchedActual: readonly boolean[];
-    matchedActualExpectedIndex: readonly number[];
-    expectedBySlot: ReadonlyMap<number, number>;
-    peerEditedSlots: ReadonlySet<number>;
-    peerSlotByActualIndex: ReadonlyMap<number, number>;
-    deletedSlots: ReadonlySet<number>;
-};
-
-function planOldLaneReconciliation(
-    baseline: readonly AutomationPoint[],
-    expected: ExpectedGestureLane,
-    actual: readonly AutomationPoint[]
-): OldLanePlan {
-    const matches = matchActualToExpected(actual, expected.points);
-    const expectedBySlot = expectedIndexByBaselineSlot(expected);
-    const availableSlots = availablePeerSlots(baseline, expected, expectedBySlot, matches.matchedExpected);
+    const matches = matchActualToSnapshot(actual, snapshot.points);
+    const availableSlots = availablePeerSlots(baseline.length, snapshot, matches.matchedSnapshot);
     const usedSlots = new Set<number>();
-    const peerEditedSlots = new Set<number>();
-    const peerSlotByActualIndex = new Map<number, number>();
-    for (const [actualIndex, peer] of actual.entries()) {
-        if (matches.matchedActual[actualIndex] === true) {
+    const origins: GesturePointProvenance[] = [];
+    for (const [actualIndex, point] of actual.entries()) {
+        const snapshotIndex = matches.matchedSnapshotIndex[actualIndex] ?? -1;
+        if (matches.matchedActual[actualIndex] === true && snapshotIndex >= 0) {
+            const origin = snapshot.origins[snapshotIndex];
+            if (origin === undefined) {
+                throw new Error('matched gesture snapshot point has no origin');
+            }
+            origins.push(origin);
             continue;
         }
-        const slot = findPeerBaselineSlot(peer, baseline, availableSlots, usedSlots);
-        if (slot < 0) {
+
+        const slot = findPeerBaselineSlot(point, baseline, availableSlots, usedSlots);
+        if (slot >= 0) {
+            usedSlots.add(slot);
+            origins.push({ kind: 'peer', baselineSlot: slot });
             continue;
         }
-        usedSlots.add(slot);
-        peerEditedSlots.add(slot);
-        peerSlotByActualIndex.set(actualIndex, slot);
+        origins.push({ kind: 'peer', baselineSlot: null });
     }
-    return {
-        baseline,
-        expected,
-        actual,
-        matchedExpected: matches.matchedExpected,
-        matchedActual: matches.matchedActual,
-        matchedActualExpectedIndex: matches.matchedExpectedIndex,
-        expectedBySlot,
-        peerEditedSlots,
-        peerSlotByActualIndex,
-        deletedSlots: deletedBaselineSlots(baseline, {
-            expected,
-            expectedBySlot,
-            matchedExpected: matches.matchedExpected,
-            peerEditedSlots,
-        }),
-    };
+    return { points: [...actual], origins };
 }
 
-function protectedPeerActualIndices(plan: OldLanePlan): Set<number> {
+function mergeGestureSamples(
+    existing: readonly AutomationPoint[],
+    origins: readonly GesturePointProvenance[],
+    thinned: readonly AutomationPoint[],
+    protectedIndices: ReadonlySet<number>
+): GestureLane | null {
+    const merged = mergeAutomationPointBatchWithOrigins(existing, origins, thinned, {
+        mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON,
+        protectedIndices,
+        incomingOrigin: (claimedOrigin) => {
+            if (claimedOrigin === undefined || claimedOrigin.kind === 'peer') {
+                return { kind: 'gesture', baselineSlot: null };
+            }
+            return { kind: 'gesture', baselineSlot: claimedOrigin.baselineSlot };
+        },
+    });
+    if (merged === null) {
+        return null;
+    }
+    return { points: merged.points, origins: merged.origins };
+}
+
+function protectedPeerIndices(lane: GestureLane): Set<number> {
     const protectedIndices = new Set<number>();
-    for (const [actualIndex, peer] of plan.actual.entries()) {
-        if (plan.matchedActual[actualIndex] === true) {
-            continue;
-        }
-        const slot = plan.peerSlotByActualIndex.get(actualIndex);
-        if (slot === undefined) {
-            protectedIndices.add(actualIndex);
-            continue;
-        }
-        const baselinePoint = plan.baseline[slot];
-        if (baselinePoint === undefined || baselinePoint.beat !== peer.beat) {
-            protectedIndices.add(actualIndex);
+    for (const [index, origin] of lane.origins.entries()) {
+        if (origin.kind === 'peer') {
+            protectedIndices.add(index);
         }
     }
     return protectedIndices;
 }
 
-type OldLaneEvent = {
-    point: AutomationPoint;
-    anchor: number;
-};
+/**
+ * Merge the current gesture samples into a provenance-annotated snapshot.
+ * `throughBeat` keeps the release's samples from claiming points after its
+ * beat, where the lane already belongs to the old curve again.
+ */
+function mergeGestureLane(
+    lane: GestureLane,
+    thinned: readonly AutomationPoint[],
+    throughBeat?: number
+): GestureLane | null {
+    const protectedIndices = protectedPeerIndices(lane);
+    if (throughBeat === undefined) {
+        return mergeGestureSamples(lane.points, lane.origins, thinned, protectedIndices);
+    }
 
-function actualOldLaneEvents(plan: OldLanePlan): OldLaneEvent[] {
-    const events: OldLaneEvent[] = [];
-    for (const [actualIndex, point] of plan.actual.entries()) {
-        if (plan.matchedActual[actualIndex] !== true) {
+    const tailIndex = lane.points.findIndex((point) => point.beat > throughBeat);
+    if (tailIndex === -1) {
+        return mergeGestureSamples(lane.points, lane.origins, thinned, protectedIndices);
+    }
+    const mergedPrefix = mergeGestureSamples(
+        lane.points.slice(0, tailIndex),
+        lane.origins.slice(0, tailIndex),
+        thinned,
+        protectedIndices
+    );
+    if (mergedPrefix === null) {
+        return null;
+    }
+    return {
+        points: [...mergedPrefix.points, ...lane.points.slice(tailIndex)],
+        origins: [...mergedPrefix.origins, ...lane.origins.slice(tailIndex)],
+    };
+}
+
+/**
+ * Rebuild the pre-gesture lane from what actually survived in the live lane.
+ * A non-gesture point is the peer's current value at that baseline slot. A
+ * gesture point restores its claimed baseline slot only while no non-gesture
+ * point already represents that slot; a peer deletion leaves no gesture claim
+ * behind, so the deleted slot cannot be resurrected at release.
+ */
+function reconciledOldLane(lane: GestureLane, baseline: readonly AutomationPoint[]): AutomationPoint[] {
+    const oldSlotPresent = new Set<number>();
+    for (const origin of lane.origins) {
+        if (origin.kind !== 'gesture' && origin.baselineSlot !== null) {
+            oldSlotPresent.add(origin.baselineSlot);
+        }
+    }
+
+    const restoredSlots = new Set<number>();
+    const events: Array<{ point: AutomationPoint; anchor: number }> = [];
+    for (const [actualIndex, point] of lane.points.entries()) {
+        const origin = lane.origins[actualIndex];
+        if (origin === undefined) {
+            throw new Error('gesture point has no origin');
+        }
+        if (origin.kind !== 'gesture') {
             events.push({ point, anchor: actualIndex });
             continue;
         }
-        const expectedIndex = plan.matchedActualExpectedIndex[actualIndex] ?? -1;
-        const slot = expectedIndex >= 0 ? plan.expected.origins[expectedIndex] : null;
-        if (slot === null || slot === undefined || plan.peerEditedSlots.has(slot)) {
+        if (origin.baselineSlot === null || oldSlotPresent.has(origin.baselineSlot)) {
             continue;
         }
-        const baselinePoint = plan.baseline[slot];
-        if (baselinePoint !== undefined) {
-            events.push({ point: baselinePoint, anchor: actualIndex });
-        }
-    }
-    return events;
-}
-
-function matchedExpectedToActual(plan: OldLanePlan): Map<number, number> {
-    const byExpected = new Map<number, number>();
-    for (const [actualIndex, expectedIndex] of plan.matchedActualExpectedIndex.entries()) {
-        if (plan.matchedActual[actualIndex] === true && expectedIndex >= 0) {
-            byExpected.set(expectedIndex, actualIndex);
-        }
-    }
-    return byExpected;
-}
-
-function unmatchedExpectedAnchor(
-    expectedIndex: number,
-    expectedLength: number,
-    matchedActualByExpected: ReadonlyMap<number, number>,
-    actualLength: number
-): number {
-    for (let next = expectedIndex + 1; next < expectedLength; next += 1) {
-        const actualIndex = matchedActualByExpected.get(next);
-        if (actualIndex !== undefined) {
-            return actualIndex - 0.5;
-        }
-    }
-    for (let previous = expectedIndex - 1; previous >= 0; previous -= 1) {
-        const actualIndex = matchedActualByExpected.get(previous);
-        if (actualIndex !== undefined) {
-            return actualIndex + 0.5;
-        }
-    }
-    return actualLength + 0.5;
-}
-
-function unmatchedExpectedEvents(plan: OldLanePlan): OldLaneEvent[] {
-    const matchedActualByExpected = matchedExpectedToActual(plan);
-    const events: OldLaneEvent[] = [];
-    for (let expectedIndex = 0; expectedIndex < plan.expected.points.length; expectedIndex += 1) {
-        const slot = plan.expected.origins[expectedIndex];
-        if (
-            slot === null ||
-            slot === undefined ||
-            plan.matchedExpected.has(expectedIndex) ||
-            plan.peerEditedSlots.has(slot) ||
-            plan.deletedSlots.has(slot)
-        ) {
+        if (restoredSlots.has(origin.baselineSlot)) {
             continue;
         }
-        const baselinePoint = plan.baseline[slot];
+        const baselinePoint = baseline[origin.baselineSlot];
         if (baselinePoint === undefined) {
             continue;
         }
-        events.push({
-            point: baselinePoint,
-            anchor: unmatchedExpectedAnchor(
-                expectedIndex,
-                plan.expected.points.length,
-                matchedActualByExpected,
-                plan.actual.length
-            ),
-        });
+        restoredSlots.add(origin.baselineSlot);
+        events.push({ point: baselinePoint, anchor: actualIndex });
     }
-    return events;
-}
-
-function peerReconciledOldLane(plan: OldLanePlan): AutomationPoint[] {
-    const events = [...actualOldLaneEvents(plan), ...unmatchedExpectedEvents(plan)];
     events.sort((left, right) => {
         const beatOrder = left.point.beat - right.point.beat;
         return beatOrder !== 0 ? beatOrder : left.anchor - right.anchor;
@@ -515,54 +353,144 @@ function peerReconciledOldLane(plan: OldLanePlan): AutomationPoint[] {
 
 type ReleasedGesturePlan = {
     oldLane: AutomationPoint[];
-    protectedIndices: ReadonlySet<number>;
+    actual: GestureLane;
 };
 
-function planReleasedGesture(
+type AppliedReleasedGesture = ReleasedGesturePlan & { restoredBoundary: boolean };
+
+function planReleasedGesture(laneId: string, session: RecordingSession): ReleasedGesturePlan | undefined {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    const snapshot = session.gestureLaneSnapshot;
+    const baseline = session.gestureBaseline;
+    if (lane === undefined || snapshot === undefined || baseline === undefined) {
+        return undefined;
+    }
+    const actual = annotateGestureLane(snapshot, lane.points, baseline);
+    return {
+        oldLane: reconciledOldLane(actual, baseline),
+        actual,
+    };
+}
+
+function replaceLanePoints(laneId: string, points: AutomationPoint[]): void {
+    const state = automationStore.value;
+    if (!state) {
+        return;
+    }
+    automationStore.set({
+        lanes: state.lanes.map((lane) => (lane.id === laneId ? { ...lane, points } : lane)),
+    });
+}
+
+/**
+ * Whether every effective smooth point among the old boundary ties can keep
+ * its old predecessor when the restored boundary follows the gesture point.
+ * A smooth boundary point whose old predecessor is earlier than the return
+ * beat cannot: placing it after the gesture would silently change its smooth
+ * segment. In that case the boundary is restored before the gesture instead,
+ * preserving every old point once and declining the synthesized return.
+ */
+function boundaryCanServeReturn(oldLane: readonly AutomationPoint[], returnBeat: number): boolean {
+    for (const [index, point] of oldLane.entries()) {
+        if (point.beat !== returnBeat || point.curve !== 'smooth') {
+            continue;
+        }
+        const next = oldLane[index + 1];
+        if (next === undefined || next.beat <= returnBeat) {
+            continue;
+        }
+        const predecessor = oldLane[index - 1];
+        if (predecessor === undefined || predecessor.beat !== returnBeat) {
+            return false;
+        }
+    }
+    return true;
+}
+
+type ReleasedLaneAssembly = {
+    points: AutomationPoint[];
+    restoredBoundary: boolean;
+};
+
+/**
+ * Assemble a release at `returnBeat`:
+ *  - the merged prefix strictly before the beat,
+ *  - gesture-owned points at the beat,
+ *  - every reconciled old/peer boundary point once, in old-lane order,
+ *  - the reconciled old tail.
+ *
+ * Normally the old boundary follows the gesture point and serves as the
+ * return, so no duplicate return is inserted. When a smooth old boundary
+ * point would lose its old predecessor there, the whole old boundary is kept
+ * before the gesture instead: the old point survives exactly once, the old
+ * smooth predecessor remains, and the return declines safely.
+ */
+function assembleReleasedLane(
+    merged: GestureLane,
+    oldLane: readonly AutomationPoint[],
+    returnBeat: number
+): ReleasedLaneAssembly {
+    const oldBoundary = oldLane.filter((point) => point.beat === returnBeat);
+    const tail = oldLane.filter((point) => point.beat > returnBeat);
+    const prefix = merged.points.filter((point) => point.beat < returnBeat);
+    const mergedAtBeat: AutomationPoint[] = [];
+    for (const [index, point] of merged.points.entries()) {
+        if (point.beat === returnBeat && merged.origins[index]?.kind === 'gesture') {
+            mergedAtBeat.push(point);
+        }
+    }
+
+    if (oldBoundary.length === 0) {
+        return {
+            points: [...prefix, ...merged.points.filter((point) => point.beat === returnBeat), ...tail],
+            restoredBoundary: false,
+        };
+    }
+    if (boundaryCanServeReturn(oldLane, returnBeat)) {
+        return {
+            points: [...prefix, ...mergedAtBeat, ...oldBoundary, ...tail],
+            restoredBoundary: true,
+        };
+    }
+    return {
+        points: [...prefix, ...oldBoundary, ...mergedAtBeat, ...tail],
+        restoredBoundary: true,
+    };
+}
+
+function applyReleasedGesture(
     laneId: string,
     session: RecordingSession,
     thinned: readonly AutomationPoint[],
     returnBeat: number
-): ReleasedGesturePlan | undefined {
-    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
-    if (lane === undefined) {
+): AppliedReleasedGesture | undefined {
+    const plan = planReleasedGesture(laneId, session);
+    if (plan === undefined) {
+        batchAddAutomationPoints(laneId, thinned);
         return undefined;
     }
-    const expected = expectedAfterGesture(session, thinned, returnBeat);
-    const baseline = session.gestureBaseline;
-    if (expected === undefined || baseline === undefined) {
-        return undefined;
-    }
-
-    const plan = planOldLaneReconciliation(baseline, expected, lane.points);
+    const merged = mergeGestureLane(plan.actual, thinned, returnBeat) ?? plan.actual;
+    const assembled = assembleReleasedLane(merged, plan.oldLane, returnBeat);
+    replaceLanePoints(laneId, assembled.points);
     return {
-        oldLane: peerReconciledOldLane(plan),
-        protectedIndices: protectedPeerActualIndices(plan),
+        oldLane: plan.oldLane,
+        actual: merged,
+        restoredBoundary: assembled.restoredBoundary,
     };
 }
 
-function restoreReleasedTail(laneId: string, returnBeat: number, oldLane: readonly AutomationPoint[]): void {
-    const state = automationStore.value;
-    const lane = state?.lanes.find((candidate) => candidate.id === laneId);
-    if (state === undefined || lane === undefined) {
+function flushHeldGesture(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
+    const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
+    const snapshot = session.gestureLaneSnapshot;
+    const baseline = session.gestureBaseline;
+    if (lane === undefined || snapshot === undefined || baseline === undefined) {
+        batchAddAutomationPoints(laneId, thinned);
         return;
     }
-    const actualTail = lane.points.filter((point) => point.beat > returnBeat);
-    const reconciledTail = oldLane.filter((point) => point.beat > returnBeat);
-    if (samePoints(actualTail, reconciledTail)) {
-        return;
-    }
-    automationStore.set({
-        lanes: state.lanes.map((candidate) => {
-            if (candidate.id !== lane.id) {
-                return candidate;
-            }
-            return {
-                ...candidate,
-                points: [...candidate.points.filter((point) => point.beat <= returnBeat), ...reconciledTail],
-            };
-        }),
-    });
+    const actual = annotateGestureLane(snapshot, lane.points, baseline);
+    const merged = mergeGestureLane(actual, thinned) ?? actual;
+    replaceLanePoints(laneId, merged.points);
+    session.gestureLaneSnapshot = merged;
 }
 
 function addTouchReturnPoint(
@@ -583,11 +511,10 @@ function addTouchReturnPoint(
         return;
     }
 
-    // The peer-reconciled pre-gesture lane was built before this release's
-    // samples merged: peer edits/moves stay in their actual positions,
-    // gesture-only points are removed, and displaced baseline slots return at
-    // their original slot order. It already restored the tail and now anchors
-    // the return point and guards.
+    // The peer-reconciled pre-gesture lane was built from the live lane and
+    // its actual merge claims before this release's samples merged. It already
+    // restored the boundary and tail, and now anchors the return point and
+    // guards only when no old boundary point served as the return.
     const reconciledLane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId) ?? lane;
     const baseline = oldLane ?? session.gestureBaseline ?? lane.points;
     const returnPoint = buildTouchReturnPoint(baseline, lastThinned.beat);
@@ -626,26 +553,21 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
     // curve again rather than let the last captured point's linear shape
     // redraw the untouched segment to the next old point.
     const lastThinned = thinned[thinned.length - 1];
-    let released: ReleasedGesturePlan | undefined;
+    let released: AppliedReleasedGesture | undefined;
     if (returnToCurve && session.touchGesture === true && lastThinned !== undefined) {
-        released = planReleasedGesture(laneId, session, thinned, lastThinned.beat);
-        // A release must not let the final sample claim a point after the
-        // release beat, where the lane already belongs to the old curve again.
-        addThinnedPoints(laneId, thinned, lastThinned.beat, released?.protectedIndices);
-        if (released !== undefined) {
-            restoreReleasedTail(laneId, lastThinned.beat, released.oldLane);
-        }
+        released = applyReleasedGesture(laneId, session, thinned, lastThinned.beat);
+    } else if (session.touchGesture === true) {
+        flushHeldGesture(laneId, session, thinned);
     } else {
         batchAddAutomationPoints(laneId, thinned);
     }
     if (returnToCurve) {
-        addTouchReturnPoint(laneId, session, thinned, released?.oldLane);
+        if (released?.restoredBoundary !== true) {
+            addTouchReturnPoint(laneId, session, thinned, released?.oldLane);
+        }
         session.gestureBaseline = undefined;
-        session.gestureExpectedPoints = undefined;
-        session.gestureExpectedBaselineIndices = undefined;
+        session.gestureLaneSnapshot = undefined;
         session.touchGesture = undefined;
-    } else {
-        advanceGestureExpectation(session, thinned);
     }
     pendingPoints.set(key, []);
     pendingOwners.set(key, []);
