@@ -119,7 +119,19 @@ vi.mock('#/modules/Project/useCases', () => ({
 }));
 
 vi.mock('../../../useCases/clip/stageClipAudioAsset', () => ({
-    stageClipAudioAsset: mocks.stageClipAudioAsset,
+    stageClipAudioAsset: async (...args: unknown[]) => {
+        const staged = await mocks.stageClipAudioAsset(...args);
+        if (!staged) {
+            return null;
+        }
+        const owner = mocks.getAssetTransfer();
+        return {
+            ...staged,
+            getRefusal: () => null,
+            release: () => owner?.releaseStagedAsset(staged.leaseId),
+            promote: () => owner?.promoteStagedAsset(staged.leaseId),
+        };
+    },
 }));
 
 vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({

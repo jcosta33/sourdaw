@@ -103,6 +103,23 @@ jobs:
             /scripts/setupPnpm.ts
           sparse-checkout-cone-mode: false
 
+      - name: Checkout WASM freshness control
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          path: freshness-control
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            /scripts/wasmFreshness.ts
+            /scripts/hostedWasmArtifacts.ts
+            /scripts/hostedWasmSourceContext.ts
+            /scripts/hostedWasmZip.ts
+            /scripts/wasm-artifacts.ts
+            /scripts/wasmToolchainPins.ts
+            /scripts/workspaceManifestFingerprint.ts
+          sparse-checkout-cone-mode: false
+
       - name: Checkout source head
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -178,7 +195,48 @@ jobs:
       - name: Resolve pinned WASM toolchain
         id: wasm-pins
         working-directory: source
-        run: node scripts/wasmFreshness.ts pins
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
+            echo "Base control checkout does not match event base" >&2
+            exit 1
+          fi
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
+            echo "Source checkout does not match event head" >&2
+            exit 1
+          fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
+            exit 1
+          fi
+          workflow_head=$(git -C ../freshness-control rev-parse HEAD)
+          if [ "$workflow_head" != "$WORKFLOW_SHA" ]; then
+            echo "WASM freshness control checkout does not match workflow revision" >&2
+            exit 1
+          fi
+          workflow_changes=$(git -C ../freshness-control status --porcelain --untracked-files=normal)
+          if [ -n "$workflow_changes" ]; then
+            echo "WASM freshness control checkout must be clean" >&2
+            exit 1
+          fi
+          entry=$(git ls-tree "$HEAD_SHA" -- scripts/wasmFreshness.ts)
+          if [ -n "$entry" ]; then
+            node scripts/wasmFreshness.ts pins
+          else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
+            node ../freshness-control/scripts/wasmFreshness.ts pins --source "$PWD"
+          fi
 
       - name: Restore pinned Rust toolchain
         id: pinned-toolchain
@@ -205,10 +263,48 @@ jobs:
 
       - name: Verify WASM artifact freshness
         working-directory: source
+        shell: bash
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: node scripts/wasmFreshness.ts check
+          WORKFLOW_SHA: ${{ github.workflow_sha }}
+        run: |
+          set -euo pipefail
+          control_head=$(git -C ../control rev-parse HEAD)
+          if [ "$control_head" != "$BASE_SHA" ]; then
+            echo "Base control checkout does not match event base" >&2
+            exit 1
+          fi
+          source_head=$(git rev-parse HEAD)
+          if [ "$source_head" != "$HEAD_SHA" ]; then
+            echo "Source checkout does not match event head" >&2
+            exit 1
+          fi
+          source_changes=$(git status --porcelain --untracked-files=normal)
+          if [ -n "$source_changes" ]; then
+            echo "WASM freshness source checkout must be clean" >&2
+            exit 1
+          fi
+          workflow_head=$(git -C ../freshness-control rev-parse HEAD)
+          if [ "$workflow_head" != "$WORKFLOW_SHA" ]; then
+            echo "WASM freshness control checkout does not match workflow revision" >&2
+            exit 1
+          fi
+          workflow_changes=$(git -C ../freshness-control status --porcelain --untracked-files=normal)
+          if [ -n "$workflow_changes" ]; then
+            echo "WASM freshness control checkout must be clean" >&2
+            exit 1
+          fi
+          entry=$(git ls-tree "$HEAD_SHA" -- scripts/wasmFreshness.ts)
+          if [ -n "$entry" ]; then
+            node scripts/wasmFreshness.ts check
+          else
+            if [ ! -f ../freshness-control/scripts/wasmFreshness.ts ]; then
+              echo "WASM freshness checker missing from workflow revision $WORKFLOW_SHA" >&2
+              exit 1
+            fi
+            node ../freshness-control/scripts/wasmFreshness.ts check --source "$PWD"
+          fi
 
       - name: Run full browser measurement
         working-directory: source

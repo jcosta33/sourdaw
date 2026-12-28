@@ -4,6 +4,7 @@ import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegis
 import { logger } from '#/infra/logger/appLogger';
 import { activeRecordingRef, type Track } from '#/modules/Arrangement/stores';
 import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
+import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 
 import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { BEAT_EPSILON } from '../../../models/TempoMap';
@@ -480,6 +481,144 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
     afterEach(() => {
         disposePlayheadScheduler();
         vi.unstubAllGlobals();
+    });
+
+    it('replaces the queued loop-start click with the straight-through downbeat', async () => {
+        const audibleClicks = new Map<number, boolean[]>();
+        const currentFrame = () => Math.round(ctxTime.now * audioContextStub.sampleRate);
+        scheduleClickSpy.mockImplementation((time, accent) => {
+            const frame = Math.round(time * audioContextStub.sampleRate);
+            const accents = audibleClicks.get(frame) ?? [];
+            audibleClicks.set(frame, [...accents, accent]);
+        });
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            const cutoffFrame = Math.round((cutoff ?? ctxTime.now) * audioContextStub.sampleRate);
+            for (const frame of audibleClicks.keys()) {
+                if (cutoff === undefined || frame > cutoffFrame) {
+                    audibleClicks.delete(frame);
+                }
+            }
+        });
+        const loop = playingState({
+            playheadPosition: 2.8,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 4,
+            metronomeEnabled: true,
+        });
+        transportStoreState.value = loop;
+
+        try {
+            startPlayheadScheduler();
+            const worker = schedulerWorker();
+            for (let tick = 0; tick < 10; tick++) {
+                await runTick(worker, 2400 / audioContextStub.sampleRate);
+            }
+            await runTick(worker, 1200 / audioContextStub.sampleRate);
+
+            expect(currentFrame()).toBe(25200);
+            expect([...audibleClicks]).toEqual([
+                [4800, [false]],
+                [28800, [false]],
+            ]);
+
+            transportStoreState.value = { ...loop, isLooping: false };
+            await runTick(worker, 1200 / audioContextStub.sampleRate);
+
+            expect(currentFrame()).toBe(26400);
+            expect(stopAllScheduled).toHaveBeenCalledWith(ctxTime.now);
+            expect([...audibleClicks]).toEqual([
+                [4800, [false]],
+                [28800, [true]],
+            ]);
+        } finally {
+            scheduleClickSpy.mockReset();
+            vi.mocked(stopAllScheduled).mockReset();
+        }
+    });
+
+    it.each([false, true])('keeps one click at the edit frame when previously scheduled is %s', async (preposted) => {
+        const audibleClicks = new Map<number, boolean[]>();
+        scheduleClickSpy.mockImplementation((time, accent) => {
+            const frame = Math.round(time * audioContextStub.sampleRate);
+            const accents = audibleClicks.get(frame) ?? [];
+            audibleClicks.set(frame, [...accents, accent]);
+        });
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            const cutoffFrame = Math.round((cutoff ?? ctxTime.now) * audioContextStub.sampleRate);
+            for (const frame of audibleClicks.keys()) {
+                if (cutoff === undefined || frame > cutoffFrame) {
+                    audibleClicks.delete(frame);
+                }
+            }
+        });
+        const loop = playingState({
+            playheadPosition: 3,
+            isLooping: true,
+            loopStart: 1,
+            loopEnd: 6,
+            metronomeEnabled: preposted,
+        });
+        transportStoreState.value = loop;
+
+        try {
+            startPlayheadScheduler();
+            const worker = schedulerWorker();
+            for (let tick = 0; tick < 7; tick++) {
+                await runTick(worker, 3000 / audioContextStub.sampleRate);
+            }
+            expect(Math.round(ctxTime.now * audioContextStub.sampleRate)).toBe(21000);
+            expect(audibleClicks.get(24000)).toEqual(preposted ? [true] : undefined);
+
+            transportStoreState.value = { ...loop, isLooping: false, metronomeEnabled: true };
+            await runTick(worker, 3000 / audioContextStub.sampleRate);
+
+            expect(Math.round(ctxTime.now * audioContextStub.sampleRate)).toBe(24000);
+            expect(stopAllScheduled).toHaveBeenCalledWith(24000 / audioContextStub.sampleRate);
+            expect(audibleClicks.get(24000)).toEqual([true]);
+        } finally {
+            scheduleClickSpy.mockReset();
+            vi.mocked(stopAllScheduled).mockReset();
+        }
+    });
+
+    it('keeps the started click when enabling the loop causes a late wrap', async () => {
+        const downbeatAt = 24000 / audioContextStub.sampleRate;
+        let downbeatStopped = false;
+        vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
+            if (cutoff === undefined || cutoff < downbeatAt) {
+                downbeatStopped = true;
+            }
+        });
+        const straight = playingState({
+            playheadPosition: 3,
+            isLooping: false,
+            loopStart: 1,
+            loopEnd: 4,
+            metronomeEnabled: true,
+        });
+        transportStoreState.value = straight;
+
+        try {
+            startPlayheadScheduler();
+            const worker = schedulerWorker();
+            for (let tick = 0; tick < 7; tick++) {
+                await runTick(worker, 3000 / audioContextStub.sampleRate);
+            }
+
+            expect(ctxTime.now).toBe(21000 / audioContextStub.sampleRate);
+            expect(scheduleClickSpy).toHaveBeenCalledWith(downbeatAt, true, 0.5);
+            expect(downbeatStopped).toBe(false);
+
+            transportStoreState.value = { ...straight, isLooping: true };
+            await runTick(worker, 3750 / audioContextStub.sampleRate);
+
+            expect(ctxTime.now).toBe(24750 / audioContextStub.sampleRate);
+            expect(applyModulationSpy).toHaveBeenLastCalledWith(1.03125);
+            expect(downbeatStopped).toBe(false);
+        } finally {
+            vi.mocked(stopAllScheduled).mockReset();
+        }
     });
 
     it('forgets a held synth voice when an edit tears down the scheduled sources', async () => {
