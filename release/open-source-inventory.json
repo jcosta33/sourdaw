@@ -1685,7 +1685,7 @@
                 "src/modules/Project/useCases/demoProjects/amberCrumb/createAmberCrumbTracks.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/finalizeAmberCrumb.ts",
                 "src/modules/Project/useCases/demoProjects/amberCrumb/restoreAmberCrumbAutomation.ts",
-                "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts",
+                "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts",
                 "src/modules/Project/useCases/getCanonicalTrackRole.ts",
                 "src/modules/Project/useCases/projectTemplates/templateDefinitions/helpers.ts",
                 "src/modules/Project/useCases/projectTemplates/templateFiles/hipHopTrap.ts",
@@ -2876,7 +2876,7 @@
                 "src/modules/Fermenter/models/FermenterPatch.ts",
                 "src/modules/Fermenter/presentations/components/FilterSection.tsx",
                 "src/modules/Fermenter/repositories/fermenterPresets.ts",
-                "src/modules/Project/useCases/demoProjects/nebulaDrift/createNebulaDriftDemo.ts"
+                "src/modules/Project/useCases/demoProjects/nebulaDrift/configureNebulaDriftDevices.ts"
             ]
         },
         {
