@@ -624,6 +624,86 @@ describe('affected unit plan classification', () => {
         ]);
     });
 
+    it('consumes rename record endpoints per accepted summary line', () => {
+        const firstOld = 'src/modules/Sample/models/rename-a.ts';
+        const firstNew = 'src/modules/Sample/models/rename-b.ts';
+        const secondOld = 'src/modules/Sample/models/rename-c.ts';
+        const secondNew = 'src/modules/Sample/models/rename-d.ts';
+        const firstSummary = `rename ${firstOld} => ${firstNew} (100%)`;
+        const secondSummary = `rename ${secondOld} => ${secondNew} (100%)`;
+        const reusedSummary = `rename ${firstOld} => ${secondNew} (50%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(firstOld, 'R100'), change(firstNew, 'R100'), change(secondOld, 'R100'), change(secondNew, 'R100')],
+            [firstSummary, secondSummary, reusedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reusedSummary },
+            { code: 'change-status-not-modified', path: firstOld, detail: 'R100' },
+            { code: 'change-status-not-modified', path: firstNew, detail: 'R100' },
+            { code: 'change-status-not-modified', path: secondOld, detail: 'R100' },
+            { code: 'change-status-not-modified', path: secondNew, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes one endpoint set for forward and reversed rename summaries', () => {
+        const oldPath = 'src/modules/Sample/models/rename-from.ts';
+        const newPath = 'src/modules/Sample/models/rename-to.ts';
+        const forwardSummary = `rename ${oldPath} => ${newPath} (100%)`;
+        const reversedSummary = `rename ${newPath} => ${oldPath} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(oldPath, 'R100'), change(newPath, 'R100')],
+            [forwardSummary, reversedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes copy record endpoints per accepted summary line', () => {
+        const firstSource = 'src/modules/Sample/models/copy-a.ts';
+        const firstCopy = 'src/modules/Sample/models/copy-b.ts';
+        const secondSource = 'src/modules/Sample/models/copy-c.ts';
+        const secondCopy = 'src/modules/Sample/models/copy-d.ts';
+        const firstSummary = `copy ${firstSource} => ${firstCopy} (100%)`;
+        const secondSummary = `copy ${secondSource} => ${secondCopy} (100%)`;
+        const reusedSummary = `copy ${firstSource} => ${secondCopy} (50%)`;
+        const classification = classifyAffectedUnitChanges(
+            [
+                change(firstSource, 'C100'),
+                change(firstCopy, 'C100'),
+                change(secondSource, 'C100'),
+                change(secondCopy, 'C100'),
+            ],
+            [firstSummary, secondSummary, reusedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reusedSummary },
+            { code: 'change-status-not-modified', path: firstSource, detail: 'C100' },
+            { code: 'change-status-not-modified', path: firstCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondSource, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondCopy, detail: 'C100' },
+        ]);
+    });
+
+    it('supports multiple copies sharing one source through endpoint counts', () => {
+        const source = 'src/modules/Sample/models/copy-shared.ts';
+        const firstCopy = 'src/modules/Sample/models/copy-first.ts';
+        const secondCopy = 'src/modules/Sample/models/copy-second.ts';
+        const firstSummary = `copy ${source} => ${firstCopy} (100%)`;
+        const secondSummary = `copy ${source} => ${secondCopy} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(firstCopy, 'C100'), change(source, 'C100'), change(secondCopy, 'C100')],
+            [firstSummary, secondSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: firstCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: secondCopy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+        ]);
+    });
+
     it.each<[string, ChangedRecord[], string]>([
         [
             'rename without a percentage',

@@ -111,8 +111,8 @@ export type AffectedUnitChangeClassification = {
 type DiffSummaryRepresentation = {
     addedPaths: ReadonlySet<string>;
     deletedPaths: ReadonlySet<string>;
-    renamePaths: ReadonlySet<string>;
-    copyPaths: ReadonlySet<string>;
+    renameEndpointCounts: Map<string, number>;
+    copyEndpointCounts: Map<string, number>;
 };
 
 type SummaryPathPair = {
@@ -146,12 +146,23 @@ function regularCreateModePathsFrom(summaryLines: readonly string[]): Set<string
     return paths;
 }
 
+function endpointCounts(changes: readonly ChangedRecord[], statusPrefix: 'R' | 'C'): Map<string, number> {
+    const counts = new Map<string, number>();
+    for (const change of changes) {
+        if (!change.status.startsWith(statusPrefix)) {
+            continue;
+        }
+        counts.set(change.path, (counts.get(change.path) ?? 0) + 1);
+    }
+    return counts;
+}
+
 function diffSummaryRepresentation(changes: readonly ChangedRecord[]): DiffSummaryRepresentation {
     return {
         addedPaths: new Set(changes.filter((change) => change.status === 'A').map((change) => change.path)),
         deletedPaths: new Set(changes.filter((change) => change.status === 'D').map((change) => change.path)),
-        renamePaths: new Set(changes.filter((change) => change.status.startsWith('R')).map((change) => change.path)),
-        copyPaths: new Set(changes.filter((change) => change.status.startsWith('C')).map((change) => change.path)),
+        renameEndpointCounts: endpointCounts(changes, 'R'),
+        copyEndpointCounts: endpointCounts(changes, 'C'),
     };
 }
 
@@ -205,28 +216,39 @@ function summaryPathPair(line: string): SummaryPathPair | undefined {
     return splitPathPair(summary[1] ?? '');
 }
 
-function isPathPairRepresented(pair: SummaryPathPair, representedPaths: ReadonlySet<string>): boolean {
-    return representedPaths.has(pair.oldPath) && representedPaths.has(pair.newPath);
+function consumePathPair(pair: SummaryPathPair, endpointCounts: Map<string, number>): boolean {
+    if (pair.oldPath === pair.newPath) {
+        return false;
+    }
+    const oldCount = endpointCounts.get(pair.oldPath) ?? 0;
+    const newCount = endpointCounts.get(pair.newPath) ?? 0;
+    if (oldCount === 0 || newCount === 0) {
+        return false;
+    }
+    endpointCounts.set(pair.oldPath, oldCount - 1);
+    endpointCounts.set(pair.newPath, newCount - 1);
+    return true;
 }
 
-function renameOrCopyRepresentedPaths(
+function renameOrCopyEndpointCounts(
     line: string,
     representation: DiffSummaryRepresentation
-): ReadonlySet<string> | undefined {
+): Map<string, number> | undefined {
     if (line.startsWith('rename ')) {
-        return representation.renamePaths;
+        return representation.renameEndpointCounts;
     }
     if (line.startsWith('copy ')) {
-        return representation.copyPaths;
+        return representation.copyEndpointCounts;
     }
     return undefined;
 }
 
-function isDiffSummaryRepresented(line: string, representation: DiffSummaryRepresentation): boolean {
-    const renameOrCopyPaths = renameOrCopyRepresentedPaths(line, representation);
-    if (renameOrCopyPaths !== undefined) {
+/** Accept a summary line against matching change records, consuming rename/copy endpoints once. */
+function consumeDiffSummaryLine(line: string, representation: DiffSummaryRepresentation): boolean {
+    const renameOrCopyCounts = renameOrCopyEndpointCounts(line, representation);
+    if (renameOrCopyCounts !== undefined) {
         const pair = summaryPathPair(line);
-        return pair !== undefined && isPathPairRepresented(pair, renameOrCopyPaths);
+        return pair !== undefined && consumePathPair(pair, renameOrCopyCounts);
     }
 
     const createPath = regularCreateModePath(line);
@@ -353,7 +375,7 @@ export function classifyAffectedUnitChanges(
     }
 
     for (const line of summaryLines) {
-        if (isDiffSummaryRepresented(line, representedByChanges)) {
+        if (consumeDiffSummaryLine(line, representedByChanges)) {
             continue;
         }
         fullReasons.push({ code: 'diff-summary-change', detail: line });
