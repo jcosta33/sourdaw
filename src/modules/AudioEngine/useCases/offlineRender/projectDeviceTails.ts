@@ -100,33 +100,13 @@ function withAutomatedRelease(
     return { ...device.parameterValues, release: Math.max(stored, release) };
 }
 
-/**
- * Carry each device's declared tail from its descriptor into the estimator's
- * shape.
- *
- * One function rather than a line inlined at each call site, because the number
- * of places that answer "how long does this chain ring?" is exactly the number
- * of answers that can disagree. Freeze used to answer it with a substring test
- * on the device type that no descriptor fed; that is the defect this seam
- * exists to make unrepeatable.
- */
-export function projectDeviceTails({
-    devices,
-    automationLanes = [],
-    modulatorPlans = [],
-    tailForDeviceType,
-    hostedTailSamplesByInstanceId,
-    engineSampleRate,
-}: ProjectDeviceTailsInput) {
-    const projected = devices.map((device) => ({
-        id: device.id,
-        type: device.type,
-        parameterValues: device.parameterValues,
-        deviceState: device.deviceState,
-        bypassed: device.bypassed,
-        tail: deviceTail(device, tailForDeviceType, hostedTailSamplesByInstanceId, engineSampleRate),
-    }));
+type ProjectedTailDevice = DeviceChainEntry & { tail: TailDeclarationLike | undefined };
 
+function collectAutomatedTails(
+    projected: readonly ProjectedTailDevice[],
+    automationLanes: readonly TailAutomationLane[],
+    modulatorPlans: readonly TailModulatorPlan[]
+) {
     const automatedParameterIds = projected.map(() => new Set<string>());
     // The built-in synth's release is its tail, so a lane on it can ring longer than the stored setting.
     const automatedReleases = new Map<number, number>();
@@ -155,6 +135,15 @@ export function projectDeviceTails({
         }
     }
 
+    addModulatedReleases(projected, modulatorPlans, automatedReleases);
+    return { automatedParameterIds, automatedReleases };
+}
+
+function addModulatedReleases(
+    projected: readonly ProjectedTailDevice[],
+    modulatorPlans: readonly TailModulatorPlan[],
+    automatedReleases: Map<number, number>
+): void {
     for (const plan of modulatorPlans) {
         if (plan.parameterId !== 'release' || !plan.canIncrease) {
             continue;
@@ -166,6 +155,40 @@ export function projectDeviceTails({
             automatedReleases.set(index, Math.max(plan.paramMax, automatedReleases.get(index) ?? 0));
         }
     }
+}
+
+/**
+ * Carry each device's declared tail from its descriptor into the estimator's
+ * shape.
+ *
+ * One function rather than a line inlined at each call site, because the number
+ * of places that answer "how long does this chain ring?" is exactly the number
+ * of answers that can disagree. Freeze used to answer it with a substring test
+ * on the device type that no descriptor fed; that is the defect this seam
+ * exists to make unrepeatable.
+ */
+export function projectDeviceTails({
+    devices,
+    automationLanes = [],
+    modulatorPlans = [],
+    tailForDeviceType,
+    hostedTailSamplesByInstanceId,
+    engineSampleRate,
+}: ProjectDeviceTailsInput) {
+    const projected = devices.map((device) => ({
+        id: device.id,
+        type: device.type,
+        parameterValues: device.parameterValues,
+        deviceState: device.deviceState,
+        bypassed: device.bypassed,
+        tail: deviceTail(device, tailForDeviceType, hostedTailSamplesByInstanceId, engineSampleRate),
+    }));
+
+    const { automatedParameterIds, automatedReleases } = collectAutomatedTails(
+        projected,
+        automationLanes,
+        modulatorPlans
+    );
 
     return projected.map((device, index) => ({
         ...device,

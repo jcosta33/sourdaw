@@ -84,12 +84,17 @@ type CreateSynthVoiceReaderInput = {
     params: HeldSynthVoice['params'];
     lastRead: HeldSynthVoice['lastRead'];
     laneParams: ReadonlySet<string>;
+    lateLanes: HeldSynthVoice['lateLanes'];
     fromBeat: number;
     /** The window's frame-to-beat inverse for the voice's track, taken only when lanes are read. */
     windowBeatAtFrame: () => (frame: number) => number;
+    windowOpeningTime: () => number;
 };
 
-type SynthVoiceReaderOptions = Omit<CreateSynthVoiceReaderInput, 'fromBeat' | 'windowBeatAtFrame'> & {
+type SynthVoiceReaderOptions = Omit<
+    CreateSynthVoiceReaderInput,
+    'fromBeat' | 'windowBeatAtFrame' | 'windowOpeningTime'
+> & {
     trackId: string;
 };
 
@@ -99,8 +104,10 @@ function createSynthVoiceReader({
     params,
     lastRead,
     laneParams,
+    lateLanes,
     fromBeat,
     windowBeatAtFrame,
+    windowOpeningTime,
 }: CreateSynthVoiceReaderInput): ValueAt {
     if (!projection) {
         return (param) => {
@@ -112,15 +119,28 @@ function createSynthVoiceReader({
     const { sampleRate } = getAudioContext();
     // The voice reads every parameter at one point before the next, so one inversion serves them all.
     let read: { time: number; beat: number } | undefined;
+    let openingTime: number | undefined;
     return (param, time) => {
         if (read?.time !== time) {
             // `beatToSamples` rounds a beat to a whole sample, so the inverse can land up to half a sample
             // before that beat. Reading half a sample later counts a point on the note's own beat.
             read = { time, beat: Math.max(fromBeat, beatAtFrame(time * sampleRate + 0.5)) };
         }
-        const reading = laneParams.has(param)
-            ? projection.readAtBeat(param, read.beat, lastRead.get(param))
-            : { value: params[param] };
+        let reading = { value: params[param] };
+        if (laneParams.has(param)) {
+            reading = projection.readAtBeat(param, read.beat, lastRead.get(param));
+        } else if (lateLanes?.params.has(param)) {
+            reading = projection.readAtBeat(param, read.beat, lastRead.get(param), lateLanes.eligibleLaneIds);
+        } else if (lateLanes && time < lateLanes.gateEndTime) {
+            openingTime ??= windowOpeningTime();
+            if (openingTime < lateLanes.gateEndTime) {
+                const current = projection.currentLaneAtBeat(param, read.beat, lateLanes.eligibleLaneIds);
+                if (current) {
+                    lateLanes.params.add(param);
+                    reading = current;
+                }
+            }
+        }
         lastRead.set(param, reading);
         return projection.modulatedValueAtBeat(param, read.beat, reading.value);
     };
@@ -129,10 +149,12 @@ function createSynthVoiceReader({
 function createWindowVoiceReader({
     fromBeat,
     beatAtFrameOnTrack,
+    sampleFrameAtBeatOnTrack,
     clockTime,
 }: {
     fromBeat: number;
     beatAtFrameOnTrack: CreateSynthAutomationWindowInput['beatAtFrameOnTrack'];
+    sampleFrameAtBeatOnTrack: CreateSynthAutomationWindowInput['sampleFrameAtBeatOnTrack'];
     clockTime: () => number;
 }) {
     return (options: SynthVoiceReaderOptions): ValueAt =>
@@ -140,6 +162,8 @@ function createWindowVoiceReader({
             ...options,
             fromBeat,
             windowBeatAtFrame: () => beatAtFrameOnTrack(options.trackId, clockTime()),
+            windowOpeningTime: () =>
+                sampleFrameAtBeatOnTrack(options.trackId, clockTime())(fromBeat) / getAudioContext().sampleRate,
         });
 }
 
@@ -176,13 +200,25 @@ function createWindowProjections(
             const modulators = plansFor(track, device);
             const hasLane = lanes.some((lane) => lane.trackId === track.id);
             const hasMapping = modulators.length > 0;
-            projection =
-                hasLane || hasMapping
-                    ? projectDeviceSynthAutomation({ voice, track, device, lanes, modulators })
-                    : null;
+            projection = null;
+            if (hasLane || hasMapping) {
+                projection = projectDeviceSynthAutomation({ voice, track, device, lanes, modulators });
+            }
             projections.set(device, projection);
         }
         return projection;
+    };
+}
+
+function createLaneIdLookup(lanes: readonly SchedulerLane[]) {
+    const laneIdsByTrack = new Map<string, ReadonlySet<string>>();
+    return (trackId: string): ReadonlySet<string> => {
+        let ids = laneIdsByTrack.get(trackId);
+        if (!ids) {
+            ids = new Set(lanes.filter((lane) => lane.trackId === trackId).map((lane) => lane.id));
+            laneIdsByTrack.set(trackId, ids);
+        }
+        return ids;
     };
 }
 
@@ -208,7 +244,7 @@ function holdSynthVoice(trackId: string, voice: HeldSynthVoice): void {
     heldSynthVoicesByTrack.set(trackId, held);
 }
 
-/** A note on the stored settings, which no lane drives. */
+/** A note on its stored settings, with no followed parameters. */
 function startStoredNote(
     voice: BuiltinSynthVoicePort,
     { ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain }: SynthNoteInput
@@ -216,9 +252,45 @@ function startStoredNote(
     return voice.scheduleNote(ctx, destination, pitch, startTime, duration, velocity, params, mpe, clipGain);
 }
 
+function createHeldVoiceAdvancer({
+    voice,
+    projectionFor,
+    readerFor,
+    endTimeOnTrack,
+}: {
+    voice: BuiltinSynthVoicePort;
+    projectionFor: ReturnType<typeof createWindowProjections>;
+    readerFor: ReturnType<typeof createWindowVoiceReader>;
+    endTimeOnTrack: (trackId: string) => number;
+}) {
+    return function advanceHeldVoice(
+        trackId: string,
+        track: SchedulerTrack | undefined,
+        held: HeldSynthVoice
+    ): boolean {
+        const device = track?.devices.find((candidate) => candidate.id === held.deviceId && !candidate.bypassed);
+        let projection: BuiltinSynthAutomation | null = null;
+        if (track && device) {
+            held.params = voice.getSynthParamsFromDevices([device]);
+            projection = projectionFor(track, device);
+        }
+        return held.advance({
+            valueAt: readerFor({
+                trackId,
+                projection,
+                params: held.params,
+                lastRead: held.lastRead,
+                laneParams: held.laneParams,
+                lateLanes: held.lateLanes,
+            }),
+            untilTime: endTimeOnTrack(trackId),
+        });
+    };
+}
+
 /**
  * One scheduler window's share of the automation on built-in synth voices: it moves the sounding voices on
- * to the window's end and starts the notes a lane drives. Audio time and beats are read through the
+ * to the window's end and starts notes driven by lanes or mappings. Audio time and beats are read through the
  * window's own clock, frozen once, so a voice held across a loop seam follows the pass the window is in.
  */
 export function createSynthAutomationWindow({
@@ -243,31 +315,18 @@ export function createSynthAutomationWindow({
         return sampleFrameAtBeatOnTrack(trackId, clockTime())(toBeat) / getAudioContext().sampleRate;
     }
 
-    const readerFor = createWindowVoiceReader({ fromBeat, beatAtFrameOnTrack, clockTime });
+    const readerFor = createWindowVoiceReader({ fromBeat, beatAtFrameOnTrack, sampleFrameAtBeatOnTrack, clockTime });
+    const laneIdsAtNoteStart = createLaneIdLookup(lanes);
 
-    function advanceHeldVoice(trackId: string, track: SchedulerTrack | undefined, held: HeldSynthVoice): boolean {
-        const device = track?.devices.find((candidate) => candidate.id === held.deviceId && !candidate.bypassed);
-        let projection: BuiltinSynthAutomation | null = null;
-        if (track && device) {
-            held.params = voice.getSynthParamsFromDevices([device]);
-            projection = projectionFor(track, device);
-        }
-        return held.advance({
-            valueAt: readerFor({
-                trackId,
-                projection,
-                params: held.params,
-                lastRead: held.lastRead,
-                laneParams: held.laneParams,
-            }),
-            untilTime: endTimeOnTrack(trackId),
-        });
-    }
+    const advanceHeldVoice = createHeldVoiceAdvancer({ voice, projectionFor, readerFor, endTimeOnTrack });
 
-    /** The source of a note some lane drives, or null for a note no lane drives. */
+    /** The source of a followed note, or null when no parameter follows automation or modulation. */
     function startFollowedNote({ track, startBeat, endBeat, ...note }: SynthNoteInput) {
         const device = track.devices.find((candidate) => isBuiltinSynthDevice(candidate.type));
-        const projection = device ? projectionFor(track, device) : null;
+        let projection: BuiltinSynthAutomation | null = null;
+        if (device) {
+            projection = projectionFor(track, device);
+        }
         const parameters = projection?.parametersForNote(startBeat, endBeat);
         if (!device || !projection || !parameters || parameters.followedParams.size === 0) {
             return null;
@@ -275,13 +334,28 @@ export function createSynthAutomationWindow({
         const { laneParams, followedParams } = parameters;
         const { source, advance } = voice.scheduleAutomatedNote({ ...note, followedParams });
         const lastRead: HeldSynthVoice['lastRead'] = new Map();
+        let lateLanes: HeldSynthVoice['lateLanes'];
+        if (followedParams.size > laneParams.size) {
+            lateLanes = {
+                params: new Set(),
+                eligibleLaneIds: laneIdsAtNoteStart(track.id),
+                gateEndTime: note.startTime + note.duration,
+            };
+        }
         const done = advance({
-            valueAt: readerFor({ trackId: track.id, projection, params: note.params, lastRead, laneParams }),
+            valueAt: readerFor({ trackId: track.id, projection, params: note.params, lastRead, laneParams, lateLanes }),
             // A groove can place the start past the window; the first point must be written all the same.
             untilTime: Math.max(endTimeOnTrack(track.id), note.startTime + FIRST_POINT_REACH_SECONDS),
         });
         if (!done) {
-            holdSynthVoice(track.id, { deviceId: device.id, params: note.params, lastRead, laneParams, advance });
+            holdSynthVoice(track.id, {
+                deviceId: device.id,
+                params: note.params,
+                lastRead,
+                laneParams,
+                lateLanes,
+                advance,
+            });
         }
         return source;
     }
@@ -295,7 +369,7 @@ export function createSynthAutomationWindow({
             keepUnfinishedHeldVoices(tracks, advanceHeldVoice);
         },
 
-        /** Starts a note and returns its source: followed when some lane drives it, else as it stands. */
+        /** Starts a followed note when needed, otherwise a note on stored settings. */
         startNote(note: SynthNoteInput) {
             return startFollowedNote(note) ?? startStoredNote(voice, note);
         },

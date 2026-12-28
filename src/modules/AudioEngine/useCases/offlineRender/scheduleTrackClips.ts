@@ -372,13 +372,12 @@ export async function scheduleTrackClips({
     // Offline read no mode at all, so a track the monitor plays flat bounced
     // fully automated. The bounce follows the monitor.
     const trackReadsAutomation = track.automationMode !== 'off';
-    const modulatorPlans = includeAutomation
-        ? buildOfflineModulatorPlans({
-              tracks: allTracks ?? [track],
-              modulators: captured?.modulators ?? modulators,
-          }).filter((plan) => plan.targetTrackId === track.id)
-        : [];
+    let modulatorPlans: ReturnType<typeof buildOfflineModulatorPlans> = [];
     if (includeAutomation) {
+        modulatorPlans = buildOfflineModulatorPlans({
+            tracks: allTracks ?? [track],
+            modulators: captured?.modulators ?? modulators,
+        }).filter((plan) => plan.targetTrackId === track.id);
         // The modulator rack's mappings resolved once against the project's
         // tracks; this pass carries only the ones aimed at this track. Live
         // evaluates the same rack per tick (`applyModulationToEngine`) on top

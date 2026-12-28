@@ -88,10 +88,12 @@ describe('captureOfflineRenderInput', () => {
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setModulationDependencies({
             updateDeviceParam: () => {},
-            getPluginParamRange: (deviceType, parameterId) =>
-                deviceType === 'builtin-synth' && parameterId === 'release'
-                    ? { min: 0.001, max: 5, defaultValue: 0.3, automatable: true }
-                    : null,
+            getPluginParamRange: (deviceType, parameterId) => {
+                if (deviceType === 'builtin-synth' && parameterId === 'release') {
+                    return { min: 0.001, max: 5, defaultValue: 0.3, automatable: true };
+                }
+                return null;
+            },
             quantiseValue: ({ value }) => value,
         });
         const project = makeProjectWithGrinder({

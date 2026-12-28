@@ -224,13 +224,15 @@ const prepareRenderPlan = (run: ExportRunContext): void => {
     const soloMode = soloModeStore.value?.soloMode ?? defaultSoloModeState.soloMode;
     const honorMuted = run.input.draft.mode !== 'stems';
     run.modulators = structuredClone(modulationStore.value?.modulators ?? []);
+    let modulatorPlans: TailDetectionSnapshot['modulatorPlans'] = [];
+    if (run.input.draft.autoTail) {
+        modulatorPlans = buildOfflineModulatorPlans({ tracks, modulators: run.modulators });
+    }
     const snapshot: TailDetectionSnapshot = {
         tracks,
         soloMode,
         automationLanes: automationStore.value?.lanes ?? [],
-        modulatorPlans: run.input.draft.autoTail
-            ? buildOfflineModulatorPlans({ tracks, modulators: run.modulators })
-            : [],
+        modulatorPlans,
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
         engineSampleRate: engineSampleRateOf(engineRtDiagnosticsStore.value),

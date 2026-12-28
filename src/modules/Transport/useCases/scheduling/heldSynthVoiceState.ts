@@ -21,6 +21,7 @@ export type HeldSynthVoice = {
     /** What this voice last read for each parameter, which it keeps where a loop wrap leaves no lane yet. */
     lastRead: Map<string, ReturnType<BuiltinSynthAutomation['readAtBeat']>>;
     laneParams: ReadonlySet<string>;
+    lateLanes?: { params: Set<string>; eligibleLaneIds: ReadonlySet<string>; gateEndTime: number };
     advance: ReturnType<BuiltinSynthVoicePort['scheduleAutomatedNote']>['advance'];
 };
 

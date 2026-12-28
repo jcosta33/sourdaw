@@ -117,10 +117,12 @@ describe('freeze sizes its tail from device tail declarations', () => {
         seedTrackWithDevice('builtin-synth', { release: 0.3 });
         setModulationDependencies({
             updateDeviceParam: () => {},
-            getPluginParamRange: (deviceType, paramId) =>
-                deviceType === 'builtin-synth' && paramId === 'release'
-                    ? { min: 0.001, max: 5, defaultValue: 0.3, automatable: true }
-                    : null,
+            getPluginParamRange: (deviceType, paramId) => {
+                if (deviceType === 'builtin-synth' && paramId === 'release') {
+                    return { min: 0.001, max: 5, defaultValue: 0.3, automatable: true };
+                }
+                return null;
+            },
             quantiseValue: ({ value }) => value,
         });
         const rack = [

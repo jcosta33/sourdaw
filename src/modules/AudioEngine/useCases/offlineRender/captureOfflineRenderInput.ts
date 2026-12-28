@@ -68,17 +68,7 @@ function captureTrackDevices(
     return { instruments, nativeDevices };
 }
 
-/** Capture every project-dependent render input synchronously, before backend discovery or device I/O. */
-export function captureOfflineRenderInput(
-    options: OfflineRenderOptions,
-    source?: { project: OfflineRenderProjectSource; runtime?: OfflineRenderRuntimeSource }
-) {
-    if (!Number.isFinite(options.durationBeats) || options.durationBeats <= 0) {
-        throw createExportError(
-            `Invalid export duration: ${options.durationBeats} beats. Project may have no clips or corrupt clip data.`
-        );
-    }
-    const project = source === undefined ? undefined : structuredClone(source.project);
+function captureRenderContext(options: OfflineRenderOptions, project: OfflineRenderProjectSource | undefined) {
     const sampleRate = options.sampleRate ?? 44_100;
     const resolved = resolveHistoryAwareRenderContext(
         { ...options, sampleRate, startBeat: options.startBeat ?? 0, tailSeconds: options.tailSeconds ?? 0 },
@@ -94,6 +84,21 @@ export function captureOfflineRenderInput(
             changes: context.changes,
         }),
     };
+    return { resolved, renderContext, sampleRate };
+}
+
+/** Capture every project-dependent render input synchronously, before backend discovery or device I/O. */
+export function captureOfflineRenderInput(
+    options: OfflineRenderOptions,
+    source?: { project: OfflineRenderProjectSource; runtime?: OfflineRenderRuntimeSource }
+) {
+    if (!Number.isFinite(options.durationBeats) || options.durationBeats <= 0) {
+        throw createExportError(
+            `Invalid export duration: ${options.durationBeats} beats. Project may have no clips or corrupt clip data.`
+        );
+    }
+    const project = source === undefined ? undefined : structuredClone(source.project);
+    const { resolved, renderContext, sampleRate } = captureRenderContext(options, project);
     refuseUnsupportedClapAuxReturn(renderContext.tracks, project);
     const tracks = renderContext.tracks?.tracks ?? [];
     const runtime = source?.runtime ?? captureOfflineRenderRuntimeInput(tracks, { projectOnly: project !== undefined });

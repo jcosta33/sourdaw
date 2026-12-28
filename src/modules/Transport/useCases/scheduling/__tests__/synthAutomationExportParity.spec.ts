@@ -354,14 +354,15 @@ beforeEach(() => {
         updateDeviceParam: vi.fn(),
         getPluginParamRange: (_deviceType, parameterId) => {
             const parameter = synthDescriptor.parameters.find((candidate) => candidate.id === parameterId);
-            return parameter
-                ? {
-                      min: parameter.minValue,
-                      max: parameter.maxValue,
-                      defaultValue: parameter.defaultValue,
-                      automatable: parameter.automatable,
-                  }
-                : null;
+            if (!parameter) {
+                return null;
+            }
+            return {
+                min: parameter.minValue,
+                max: parameter.maxValue,
+                defaultValue: parameter.defaultValue,
+                automatable: parameter.automatable,
+            };
         },
         quantiseValue: ({ value }) => value,
     });
@@ -492,8 +493,10 @@ describe('a modulator on the built-in synth, live and in a render', () => {
             }
             const events = graph.filters[0]!.frequency.events;
             return [0.25, 0.75].map((time) => {
-                const event = events.filter((candidate) => candidate.time <= time).at(-1);
-                if (!event) throw new Error(`No cutoff value at ${time} seconds`);
+                const event = events.findLast((candidate) => candidate.time <= time);
+                if (!event) {
+                    throw new Error(`No cutoff value at ${time} seconds`);
+                }
                 return event.value;
             });
         }

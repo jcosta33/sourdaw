@@ -1,5 +1,5 @@
-import { type ModulationStoreState } from '#/modules/Automation/stores';
 import { type Track } from '#/modules/Arrangement/stores';
+import { type ModulationStoreState } from '#/modules/Automation/stores';
 
 import { type streamExport } from '../../useCases/audioExport/streamExport';
 

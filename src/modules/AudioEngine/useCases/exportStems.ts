@@ -1,6 +1,5 @@
-import { modulationStore } from '#/modules/Automation/stores';
-
 import { deriveVcaMultiplier, shouldCreateLiveTrackStrip } from '#/modules/Arrangement/stores';
+import { modulationStore } from '#/modules/Automation/stores';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { offlineDeterministicSum } from '#/utils/offlineDeterministicSum';
 
