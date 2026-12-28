@@ -31,7 +31,12 @@ import { defaultTransportState, transportStore } from '../../../../stores/transp
 import { applyTickAutomationAndModulation } from '../../../playheadScheduler/applyTickAutomationAndModulation';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
-import { appliedAutomationBases, clearAppliedAutomationBases } from '../appliedAutomationBases';
+import {
+    appliedAutomationBases,
+    clearAppliedAutomationBases,
+    reassertedModulationLeaves,
+} from '../appliedAutomationBases';
+import { readAppliedAutomationValue } from '../readAppliedAutomationValue';
 import { applyAutomation } from '../applyAutomation';
 import { readOwnedAppliedAutomationValue } from '../readOwnedAppliedAutomationValue';
 
@@ -240,7 +245,9 @@ describe('Gluten Amount automation release', () => {
         applyAutomation(1);
         automationStore.set({ lanes: [earlier, { ...later, points: [] }, threshold] });
         const beforeRelease = writes.length;
+        const beforeSequence = readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence ?? 0;
         applyAutomation(1);
+        expect(readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence).toBeGreaterThan(beforeSequence);
         expect(writes.slice(beforeRelease)).toEqual([
             ['amount', 40],
             ['threshold', -12],
@@ -271,11 +278,31 @@ describe('Gluten Amount automation release', () => {
         const threshold = lane('threshold', -12, -60, 0);
         automationStore.set({ lanes: [earlier, later, threshold] });
         applyAutomation(1);
+        configureModulation();
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'threshold-lfo',
+                    name: 'LFO',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: TRACK_ID, targetDeviceId: DEVICE_ID, targetParamId: 'threshold', amount: 0 },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        applyModulationToEngine(1, epoch, appliedAutomationBases);
         automationStore.set({ lanes: [earlier, { ...later, points: [] }, threshold] });
         vi.spyOn(AudioEngine, 'isDeviceCarriedByNativeSession').mockReturnValue(true);
         const fallback = vi.spyOn(AudioEngine, 'holdWebFallbackDeviceParam').mockImplementation(() => {});
         const batch = vi.spyOn(AudioEngine, 'updateDeviceParameters');
+        const beforeSequence = readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence ?? 0;
         applyAutomation(1);
+        expect(readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence).toBeGreaterThan(beforeSequence);
+        expect(reassertedModulationLeaves.get(DEVICE_ID)?.has('threshold') ?? false).toBe(false);
         expect(fallback.mock.calls).toEqual([
             [TRACK_ID, DEVICE_ID, 'amount', 40],
             [TRACK_ID, DEVICE_ID, 'threshold', -12],

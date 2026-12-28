@@ -2,13 +2,13 @@ import { beforeEach, describe, it, expect, vi } from 'vitest';
 
 import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
 import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import {
     cancelModulationRedelivery,
+    captureTouchAutomationRecordingAuthority,
     isGlutenLeafModulated,
     requestModulationRedelivery,
 } from '#/modules/Automation/useCases';
-import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
-import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { getMidiTransform, getMidiTransformDescriptors, getMidiTransformNames } from '#/modules/Command/stores';
 // The kit chunk the native-device-state assertion reads comes out of Toaster's
 // own device-state serializer, not from a hand-written shape: a hand-written one

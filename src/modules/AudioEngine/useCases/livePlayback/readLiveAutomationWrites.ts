@@ -1,5 +1,3 @@
-import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
-import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 /**
  * The live automation projection, read off project truth (#3068).
  *
@@ -64,9 +62,12 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
+
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
 import { liveAutomationCompensationDelay } from './liveAutomationCompensationDelay';
 import { nativeBuiltinAutomation } from './nativeBuiltinAutomation';
 import { nativeBuiltinBody } from './nativeBuiltinBodies';

@@ -19,7 +19,7 @@ import {
 
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
-import { reassertSurvivingCompoundAutomation } from './reassertSurvivingCompoundAutomation';
+import { restoreCompoundAutomation } from './restoreCompoundAutomation';
 
 type RestoreTargetDevice = {
     id: string;
@@ -238,36 +238,7 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             const { trackId, deviceId } = targetOwner;
 
             function restore(): void {
-                const activeSource = input.linkedRelease?.readValue(sourceDeviceId, sourceParamId);
-                if (activeSource !== undefined) {
-                    if (input.compoundOnly && activeSource.source === 'automation') {
-                        reassertSurvivingCompoundAutomation({
-                            trackId,
-                            deviceId,
-                            sourceParamId,
-                            sourceValue: activeSource.value,
-                            linkedValues,
-                            linkedRelease: input.linkedRelease,
-                        });
-                    }
-                    return;
-                }
-                const values: [string, number][] = [[sourceParamId, delivered]];
-                const modulationLeaves: string[] = [];
-                for (const [linkedId, entry] of Object.entries(linkedValues)) {
-                    const read = input.linkedRelease?.readValue(sourceDeviceId, linkedId);
-                    const value = read?.value ?? entry.value;
-                    if (read?.source === 'modulation') {
-                        modulationLeaves.push(linkedId);
-                    }
-                    if (value !== null) {
-                        values.push([linkedId, value]);
-                    }
-                }
-                updateDeviceParameters(trackId, deviceId, values);
-                for (const linkedId of modulationLeaves) {
-                    input.linkedRelease?.recordModulation(sourceDeviceId, linkedId);
-                }
+                restoreCompoundAutomation({ input, trackId, deviceId, sourceParamId, delivered, linkedValues });
             }
             if (input.linkedRelease) {
                 input.linkedRelease.defer(restore);
