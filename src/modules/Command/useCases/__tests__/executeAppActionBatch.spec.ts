@@ -115,7 +115,7 @@ function createHandler<Action extends AppAction>(input: {
     materializeCommandArgumentsAt?: ActionHandler<Action>['materializeCommandArgumentsAt'];
     validate?: ActionHandler<Action>['validate'];
     compensationRefusalReason?: ActionHandler<Action>['compensationRefusalReason'];
-    releaseDescribed?: ActionHandler<Action>['releaseDescribed'];
+    leaseDescription?: ActionHandler<Action>['leaseDescription'];
     requiresAbortCompensation?: boolean;
     undoable?: boolean;
 }): ActionHandler<Action> {
@@ -129,7 +129,7 @@ function createHandler<Action extends AppAction>(input: {
         materializeCommandArgumentsAt: input.materializeCommandArgumentsAt,
         validate: input.validate ?? (() => true),
         compensationRefusalReason: input.compensationRefusalReason,
-        releaseDescribed: input.releaseDescribed,
+        leaseDescription: input.leaseDescription,
         requiresAbortCompensation: input.requiresAbortCompensation,
         undoable: input.undoable ?? true,
     };
@@ -2486,23 +2486,25 @@ describe('executeAppActionBatch', () => {
         expect(afterCommit).toHaveBeenCalledOnce();
     });
 
-    it('releases describe-time reservations when a later sibling refuses preparation', async () => {
+    it('releases description leases when a later sibling refuses preparation', async () => {
         const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
         const firstRelease = vi.fn();
         const secondRelease = vi.fn();
         const firstExecute = vi.fn();
+        const firstLease = vi.fn((_action: SetEditingToolAction) => firstRelease);
+        const secondLease = vi.fn((_action: SetSnapValueAction) => secondRelease);
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute: firstExecute,
-                releaseDescribed: firstRelease,
+                leaseDescription: firstLease,
             }),
             setSnapValue: createHandler<SetSnapValueAction>({
                 execute: vi.fn(),
                 describe: () => {
                     throw new Error('snap value snapshot failed');
                 },
-                releaseDescribed: secondRelease,
+                leaseDescription: secondLease,
             }),
         });
 
@@ -2513,29 +2515,31 @@ describe('executeAppActionBatch', () => {
             reason: 'Could not preflight setSnapValue: snap value snapshot failed',
             actions: [],
         });
+        expect(firstLease).toHaveBeenCalledWith(first);
+        expect(secondLease).toHaveBeenCalledWith(second);
         expect(firstRelease).toHaveBeenCalledOnce();
-        expect(firstRelease).toHaveBeenCalledWith(first);
         expect(secondRelease).toHaveBeenCalledOnce();
-        expect(secondRelease).toHaveBeenCalledWith(second);
         expect(firstExecute).not.toHaveBeenCalled();
     });
 
-    it('releases describe-time reservations when admission refuses the batch', async () => {
+    it('releases description leases when admission refuses the batch', async () => {
         const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
         const firstRelease = vi.fn();
         const secondRelease = vi.fn();
         const execute = vi.fn();
+        const firstLease = vi.fn((_action: SetEditingToolAction) => firstRelease);
+        const secondLease = vi.fn((_action: SetSnapValueAction) => secondRelease);
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute,
                 validate: () => true,
-                releaseDescribed: firstRelease,
+                leaseDescription: firstLease,
             }),
             setSnapValue: createHandler<SetSnapValueAction>({
                 execute,
                 validate: () => false,
-                releaseDescribed: secondRelease,
+                leaseDescription: secondLease,
             }),
         });
 
@@ -2546,19 +2550,21 @@ describe('executeAppActionBatch', () => {
             reason: 'Action conflicts with current project state: setSnapValue',
             actions: [],
         });
-        expect(firstRelease).toHaveBeenCalledWith(first);
-        expect(secondRelease).toHaveBeenCalledWith(second);
+        expect(firstLease).toHaveBeenCalledWith(first);
+        expect(secondLease).toHaveBeenCalledWith(second);
+        expect(firstRelease).toHaveBeenCalledOnce();
+        expect(secondRelease).toHaveBeenCalledOnce();
         expect(execute).not.toHaveBeenCalled();
     });
 
-    it('releases describe-time reservations when the first-handler approval refuses the batch', async () => {
+    it('releases description leases when the first-handler approval refuses the batch', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const release = vi.fn();
         const execute = vi.fn();
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute,
-                releaseDescribed: release,
+                leaseDescription: () => release,
             }),
         });
 
@@ -2567,18 +2573,18 @@ describe('executeAppActionBatch', () => {
         });
 
         expect(result).toEqual({ status: 'rejected', reason: 'not authorized', actions: [] });
-        expect(release).toHaveBeenCalledWith(action);
+        expect(release).toHaveBeenCalledOnce();
         expect(execute).not.toHaveBeenCalled();
     });
 
-    it('releases describe-time reservations when execution authority is revoked before the first handler', async () => {
+    it('releases description leases when execution authority is revoked before the first handler', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const release = vi.fn();
         const execute = vi.fn();
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute,
-                releaseDescribed: release,
+                leaseDescription: () => release,
             }),
         });
         let authorized = true;
@@ -2596,18 +2602,18 @@ describe('executeAppActionBatch', () => {
             reason: 'Batch execution authority was revoked',
             actions: [],
         });
-        expect(release).toHaveBeenCalledWith(action);
+        expect(release).toHaveBeenCalledOnce();
         expect(execute).not.toHaveBeenCalled();
     });
 
-    it('releases describe-time reservations when the batch storage transaction cannot start', async () => {
+    it('releases description leases when the batch storage transaction cannot start', async () => {
         const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const release = vi.fn();
         const execute = vi.fn();
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute,
-                releaseDescribed: release,
+                leaseDescription: () => release,
             }),
         });
 
@@ -2624,28 +2630,30 @@ describe('executeAppActionBatch', () => {
             actions: [],
             failureKind: 'verification',
         });
-        expect(release).toHaveBeenCalledWith(action);
+        expect(release).toHaveBeenCalledOnce();
         expect(execute).not.toHaveBeenCalled();
     });
 
-    it('releases only the described actions execution never attempted', async () => {
+    it('keeps an attempted lease through its failing execute and releases both leases when the batch returns', async () => {
         const first: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const second: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
         const firstRelease = vi.fn();
         const secondRelease = vi.fn();
+        let releasedDuringExecute = false;
         const firstExecute = vi.fn(() => {
+            releasedDuringExecute = firstRelease.mock.calls.length > 0;
             throw new Error('first handler failed');
         });
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute: firstExecute,
                 requiresAbortCompensation: false,
-                releaseDescribed: firstRelease,
+                leaseDescription: () => firstRelease,
             }),
             setSnapValue: createHandler<SetSnapValueAction>({
                 execute: vi.fn(),
                 requiresAbortCompensation: false,
-                releaseDescribed: secondRelease,
+                leaseDescription: () => secondRelease,
             }),
         });
 
@@ -2653,26 +2661,58 @@ describe('executeAppActionBatch', () => {
 
         expect(result.status).toBe('failed');
         expect(firstExecute).toHaveBeenCalledOnce();
-        expect(firstRelease).not.toHaveBeenCalled();
+        expect(releasedDuringExecute).toBe(false);
+        expect(firstRelease).toHaveBeenCalledOnce();
         expect(secondRelease).toHaveBeenCalledOnce();
-        expect(secondRelease).toHaveBeenCalledWith(second);
     });
 
-    it('releases a described action skipped as a no-op while a committed sibling keeps its reservation', async () => {
+    it('keeps an attempted lease through its post-commit effect and releases it once the batch returns', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const order: string[] = [];
+        const release = vi.fn(() => {
+            order.push('release');
+        });
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute: () => {
+                    order.push('execute');
+                    return {
+                        status: 'written',
+                        afterCommit: () => {
+                            order.push('afterCommit');
+                        },
+                        afterAmbiguousCommit: () => undefined,
+                    };
+                },
+                leaseDescription: () => release,
+            }),
+        });
+
+        const result = await executeAppActionBatch([action]);
+
+        expect(result.status).toBe('committed');
+        expect(order).toEqual(['execute', 'afterCommit', 'release']);
+        expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('releases a no-op-skipped lease and a committed sibling lease once when the batch returns', async () => {
         const skipped: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
         const committed: SetSnapValueAction = { type: 'setSnapValue', payload: { value: 0.5 } };
         const skippedRelease = vi.fn();
         const committedRelease = vi.fn();
         const skippedExecute = vi.fn();
+        let committedReleasedDuringExecute = false;
         registerHandlerMap({
             setEditingTool: createHandler<SetEditingToolAction>({
                 execute: skippedExecute,
                 isNoop: () => true,
-                releaseDescribed: skippedRelease,
+                leaseDescription: () => skippedRelease,
             }),
             setSnapValue: createHandler<SetSnapValueAction>({
-                execute: () => undefined,
-                releaseDescribed: committedRelease,
+                execute: () => {
+                    committedReleasedDuringExecute = committedRelease.mock.calls.length > 0;
+                },
+                leaseDescription: () => committedRelease,
             }),
         });
 
@@ -2680,21 +2720,24 @@ describe('executeAppActionBatch', () => {
 
         expect(result.status).toBe('committed');
         expect(skippedExecute).not.toHaveBeenCalled();
+        expect(committedReleasedDuringExecute).toBe(false);
         expect(skippedRelease).toHaveBeenCalledOnce();
-        expect(skippedRelease).toHaveBeenCalledWith(skipped);
-        expect(committedRelease).not.toHaveBeenCalled();
+        expect(committedRelease).toHaveBeenCalledOnce();
     });
 
-    it('keeps a runtime action reservation that admission executed', async () => {
+    it('releases a runtime action lease after admission executes it', async () => {
         const action: SetPlaybackAction = { type: 'setPlayback', payload: { playing: true } };
         const release = vi.fn();
-        const execute = vi.fn();
+        let releasedDuringExecute = false;
+        const execute = vi.fn(() => {
+            releasedDuringExecute = release.mock.calls.length > 0;
+        });
         registerHandlerMap({
             setPlayback: createHandler<SetPlaybackAction>({
                 execute,
                 executionKind: 'runtime',
                 undoable: false,
-                releaseDescribed: release,
+                leaseDescription: () => release,
             }),
         });
 
@@ -2702,6 +2745,43 @@ describe('executeAppActionBatch', () => {
 
         expect(result.status).toBe('executed');
         expect(execute).toHaveBeenCalledOnce();
-        expect(release).not.toHaveBeenCalled();
+        expect(releasedDuringExecute).toBe(false);
+        expect(release).toHaveBeenCalledOnce();
+    });
+
+    it('acquires and releases one lease per occurrence of the same action object', async () => {
+        const action: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const releaseCounts: number[] = [];
+        const releaseOrder: number[] = [];
+        const leaseDescription = vi.fn((leasedAction: SetEditingToolAction) => {
+            expect(leasedAction).toBe(action);
+            const occurrence = releaseCounts.length;
+            releaseCounts.push(0);
+            return () => {
+                releaseCounts[occurrence] = (releaseCounts[occurrence] ?? 0) + 1;
+                releaseOrder.push(occurrence);
+            };
+        });
+        const execute = vi.fn();
+        registerHandlerMap({
+            setEditingTool: createHandler<SetEditingToolAction>({
+                execute,
+                validate: () => false,
+                leaseDescription,
+            }),
+        });
+
+        const result = await executeAppActionBatch([action, action]);
+
+        expect(result).toEqual({
+            status: 'conflicted',
+            reason: 'Action conflicts with current project state: setEditingTool',
+            actions: [],
+        });
+        expect(leaseDescription).toHaveBeenCalledTimes(2);
+        expect(leaseDescription.mock.calls.map(([leasedAction]) => leasedAction)).toEqual([action, action]);
+        expect(releaseCounts).toEqual([1, 1]);
+        expect(releaseOrder).toEqual([1, 0]);
+        expect(execute).not.toHaveBeenCalled();
     });
 });

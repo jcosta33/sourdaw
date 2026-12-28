@@ -105,8 +105,6 @@ export type ExecuteAppActionBatch = (
 
 export type PreparedBatchAction = {
     action: AppAction;
-    /** The action object `describe` received, for releasing a description execution never takes. */
-    describedAction: AppAction;
     requestedAction: AppAction;
     afterAbort: HandlerAfterCommit | null;
     afterCommit: HandlerAfterCommit | null;

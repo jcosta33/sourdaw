@@ -25,14 +25,13 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             try {
                 return await executePreparedAppActionBatch({
                     preparedActions: prepared.preparedActions,
-                    describedActions: prepared.describedActions,
                     batchValidation: prepared.batchValidation,
                     productionBriefAdmission: prepared.productionBriefAdmission,
                     options,
                     batchLogger,
                 });
             } finally {
-                prepared.describedActions.releaseUnattempted();
+                prepared.describedActions.releaseAll();
             }
         }
 );

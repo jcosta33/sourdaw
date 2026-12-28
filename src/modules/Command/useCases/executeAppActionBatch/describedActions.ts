@@ -1,41 +1,31 @@
-import type { ActionHandler, AppAction } from '#/utils/handlerContract';
-
-type PendingDescribedAction = {
-    readonly action: AppAction;
-    readonly handler: ActionHandler;
-};
+import { type ActionHandler, type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
 
 export type BatchDescribedActions = {
-    /** Record that the batch is about to call this handler's `describe` for this action. */
+    /** Acquire the description lease for the occurrence the batch is about to describe. */
     track: (action: AppAction, handler: ActionHandler) => void;
-    /** The action's execution attempt now owns the reservation. */
-    markAttempted: (action: AppAction) => void;
-    /** Release the reservations of described actions this batch never attempted. Idempotent. */
-    releaseUnattempted: () => void;
+    /** Run every acquired lease release once, last acquired first. Idempotent. */
+    releaseAll: () => void;
 };
 
 /**
- * Tracks the actions a batch described so a rejection, cancellation or earlier
- * failure never leaves a handler's describe-time runtime state reserved for an
- * action whose execution will never take it.
+ * Tracks the description leases a batch acquired so a rejection, cancellation,
+ * refusal or execution never leaves a handler's describe-time runtime state
+ * reserved for a described occurrence the batch is finished with.
  */
 export function createBatchDescribedActions(): BatchDescribedActions {
-    const pending = new Map<AppAction, PendingDescribedAction>();
+    const releases: HandlerAfterCommit[] = [];
 
     return {
         track(action, handler) {
-            if (handler.releaseDescribed) {
-                pending.set(action, { action, handler });
+            const release = handler.leaseDescription?.(action);
+            if (release) {
+                releases.push(release);
             }
         },
-        markAttempted(action) {
-            pending.delete(action);
-        },
-        releaseUnattempted() {
-            const entries = [...pending.values()];
-            pending.clear();
-            for (const { action, handler } of entries) {
-                handler.releaseDescribed?.(action);
+        releaseAll() {
+            const pending = releases.splice(0).reverse();
+            for (const release of pending) {
+                release();
             }
         },
     };

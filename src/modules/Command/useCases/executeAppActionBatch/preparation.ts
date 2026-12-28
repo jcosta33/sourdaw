@@ -371,7 +371,6 @@ function prepareActionBatchCommands(input: {
         const command = commandEnvelope({ action, canonicalized, description, options: input.options });
         preparedActions.push({
             action: command.action,
-            describedAction: action,
             requestedAction: canonicalized.requestedAction,
             afterAbort: null,
             afterCommit: null,
@@ -549,15 +548,15 @@ export async function prepareAppActionBatch(input: {
             describedActions,
         });
     } catch (error) {
-        describedActions.releaseUnattempted();
+        describedActions.releaseAll();
         throw error;
     }
     if (prepared.status === 'rejected') {
-        describedActions.releaseUnattempted();
+        describedActions.releaseAll();
         return { kind: 'result', result: rejectedResult(prepared.reason) };
     }
     if (prepared.preparedActions.length === 0) {
-        describedActions.releaseUnattempted();
+        describedActions.releaseAll();
         return { kind: 'result', result: { status: 'no-op', actions: [] } };
     }
     let admitted: Awaited<ReturnType<typeof admitPreparedBatchActions>>;
@@ -566,14 +565,13 @@ export async function prepareAppActionBatch(input: {
             preparedActions: prepared.preparedActions,
             options: input.options,
             undoEntryIds,
-            describedActions,
         });
     } catch (error) {
-        describedActions.releaseUnattempted();
+        describedActions.releaseAll();
         throw error;
     }
     if (admitted.kind === 'result') {
-        describedActions.releaseUnattempted();
+        describedActions.releaseAll();
         return admitted;
     }
     return {

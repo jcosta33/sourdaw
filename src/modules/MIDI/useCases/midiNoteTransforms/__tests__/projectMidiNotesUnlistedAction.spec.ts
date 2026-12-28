@@ -154,6 +154,79 @@ describe('projectMidiNotesByClipIdThroughRestores', () => {
         expect(retainedEmpty['clip-1']).toEqual([]);
     });
 
+    it('leaves notes untouched for overdub controller actions that name no note rows', () => {
+        seedClip();
+        const before = structuredClone(midiStore.value!.notesByClipId);
+
+        const appendedWithoutNotes = projectMidiNotesByClipIdThroughRestores([
+            {
+                type: 'appendOverdubControllers',
+                payload: {
+                    clips: [
+                        {
+                            clipId: 'clip-1',
+                            cc: [{ id: 'cc-1', controller: 1, value: 64, beat: 0, channel: 0 }],
+                            pitchBend: [],
+                        },
+                        {
+                            clipId: 'clip-1',
+                            notes: [],
+                            cc: [{ id: 'cc-2', controller: 1, value: 65, beat: 1, channel: 0 }],
+                            pitchBend: [],
+                        },
+                    ],
+                },
+            },
+        ]);
+        const removedWithoutNoteIds = projectMidiNotesByClipIdThroughRestores([
+            {
+                type: 'removeOverdubControllers',
+                payload: {
+                    clips: [
+                        {
+                            clipId: 'clip-1',
+                            ccIds: ['cc-1'],
+                            pitchBendIds: [],
+                            ccListExisted: false,
+                            pitchBendListExisted: false,
+                        },
+                        {
+                            clipId: 'clip-1',
+                            noteIds: [],
+                            notesListExisted: false,
+                            ccIds: [],
+                            pitchBendIds: [],
+                            ccListExisted: false,
+                            pitchBendListExisted: false,
+                        },
+                    ],
+                },
+            },
+        ]);
+        const removedFromAbsentBucket = projectMidiNotesByClipIdThroughRestores([
+            {
+                type: 'removeOverdubControllers',
+                payload: {
+                    clips: [
+                        {
+                            clipId: 'clip-absent',
+                            noteIds: ['missing-note'],
+                            notesListExisted: false,
+                            ccIds: [],
+                            pitchBendIds: [],
+                            ccListExisted: false,
+                            pitchBendListExisted: false,
+                        },
+                    ],
+                },
+            },
+        ]);
+
+        expect(appendedWithoutNotes).toEqual(before);
+        expect(removedWithoutNoteIds).toEqual(before);
+        expect(removedFromAbsentBucket).toEqual(before);
+    });
+
     it('projects transposeNotes, quantizeNotes, quantizeNoteLengths, invertNotes, retrogradeNotes, scaleAllVelocities, and setAllVelocities', () => {
         seedClip();
         const initialNotes = structuredClone(midiStore.value!.notesByClipId['clip-1']!);

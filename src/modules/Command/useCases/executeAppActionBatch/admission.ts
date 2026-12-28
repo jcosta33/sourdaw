@@ -10,7 +10,6 @@ import { traceAppAction } from '../traceAppAction';
 
 import { conflictedBatchResult } from './conflictResult';
 import { AppActionBatchCancelledError, createExecutedBatchAction } from './contract';
-import { type BatchDescribedActions } from './describedActions';
 
 import type { ExecuteOptions, HandlerExecutionResult } from '#/utils/handlerContract';
 import type { ExecuteAppActionBatchOptions, ExecuteAppActionBatchResult, PreparedBatchAction } from './contract';
@@ -35,7 +34,6 @@ async function runtimeActionResult(input: {
     preparedActions: readonly PreparedBatchAction[];
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-    describedActions: BatchDescribedActions;
 }): Promise<ExecuteAppActionBatchResult | null> {
     const runtimeActions = input.preparedActions.filter((prepared) => prepared.handler.executionKind === 'runtime');
     if (runtimeActions.length > 0 && input.preparedActions.length !== 1) {
@@ -67,7 +65,6 @@ async function runtimeActionResult(input: {
         prepared: runtimeAction,
         options: input.options,
         undoEntryIds: input.undoEntryIds,
-        describedActions: input.describedActions,
     });
 }
 
@@ -102,7 +99,6 @@ export async function admitPreparedBatchActions(input: {
     preparedActions: readonly PreparedBatchAction[];
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-    describedActions: BatchDescribedActions;
 }): Promise<{ kind: 'result'; result: ExecuteAppActionBatchResult } | { kind: 'ready' }> {
     const singletonRejection = singletonBatchRejection(input.preparedActions);
     if (singletonRejection) {
@@ -193,7 +189,6 @@ async function executeRuntimeBatchAction(input: {
     prepared: PreparedBatchAction;
     options: ExecuteAppActionBatchOptions | undefined;
     undoEntryIds: readonly string[] | undefined;
-    describedActions: BatchDescribedActions;
 }): Promise<ExecuteAppActionBatchResult> {
     try {
         const preflightFailure = runtimePreflightFailure(input);
@@ -201,7 +196,6 @@ async function executeRuntimeBatchAction(input: {
             return preflightFailure;
         }
         traceAppAction(input.prepared.action.type, input.options?.source ?? 'manual');
-        input.describedActions.markAttempted(input.prepared.describedAction);
         const result: HandlerExecutionResult | void = await input.prepared.handler.execute(input.prepared.action, {
             actions: [input.prepared.action],
             actionIndex: 0,

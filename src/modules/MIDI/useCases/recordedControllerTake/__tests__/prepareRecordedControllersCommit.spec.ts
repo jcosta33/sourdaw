@@ -6,7 +6,7 @@ import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import { takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { activeRecordingRef, takeLaneStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, startRecording } from '#/modules/Arrangement/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
@@ -663,5 +663,129 @@ describe('commitRecording preparedCommitClipIds cleanup on refusal or abort', ()
         expect(state.buffers.get(clipId)?.notes.map((note) => note.id)).toEqual(['retry-window-note']);
         expect(state.openedClipIds.has(clipId)).toBe(false);
         expect(state.committedClipIds.has(clipId)).toBe(false);
+    });
+
+    it('keeps a prepared token until every live description lease releases it', () => {
+        const { clipId, action } = recordMidiTake();
+        const handler = getArrangementHandlers().commitRecording;
+        const lease = (): (() => void) => {
+            const release = handler.leaseDescription?.(action);
+            if (!release) {
+                throw new Error('expected the recording handler to lease its description');
+            }
+            return release;
+        };
+
+        const releaseA = lease();
+        handler.describe(action);
+        const firstToken = state.preparedCommitClipIds.get(clipId);
+        expect(firstToken).toBeTypeOf('symbol');
+
+        const releaseB = lease();
+        handler.describe(action);
+        expect(state.preparedCommitClipIds.get(clipId)).toBe(firstToken);
+
+        releaseB();
+        expect(state.preparedCommitClipIds.get(clipId)).toBe(firstToken);
+
+        const releaseC = lease();
+        handler.describe(action);
+        expect(state.preparedCommitClipIds.get(clipId)).toBe(firstToken);
+
+        releaseA();
+        expect(state.preparedCommitClipIds.get(clipId)).toBe(firstToken);
+
+        releaseC();
+        expect(state.preparedCommitClipIds.has(clipId)).toBe(false);
+
+        const releaseNew = lease();
+        handler.describe(action);
+        const secondToken = state.preparedCommitClipIds.get(clipId);
+        expect(secondToken).toBeTypeOf('symbol');
+        expect(secondToken).not.toBe(firstToken);
+
+        releaseNew();
+        expect(state.preparedCommitClipIds.has(clipId)).toBe(false);
+    });
+
+    it('plans a fresh commit for a batch retry after eviction, including a row buffered in between', async () => {
+        const { clipId, action } = recordMidiTake();
+        registerHandlerMap({
+            setEditingTool: createHandler<'setEditingTool'>({
+                undoable: true,
+                describe: () => ({ label: 'Set editing tool', inverseAction: null }),
+                execute: () => undefined,
+            }),
+        });
+
+        const refused = await executeAppActionBatch(
+            [action, { type: 'setEditingTool', payload: { tool: 'marquee' } }],
+            { requireCompensation: true }
+        );
+        expect(refused).toEqual({
+            status: 'rejected',
+            reason: 'Action is not compensable inside an atomic batch: setEditingTool',
+            actions: [],
+        });
+        expect(state.preparedCommitClipIds.has(clipId)).toBe(false);
+
+        bufferRecordedMidiCC({ clipId, row: { controller: 1, value: 65, beat: 1.5, channel: 0 } });
+
+        const handlers = getArrangementHandlers();
+        const original = handlers.commitRecording;
+        if (original.previewExecution !== 'unsupported-external') {
+            throw new Error('Retry fixture requires the recording handler’s external contract');
+        }
+        let describedCcSnapshot: unknown = null;
+        clearHandlerRegistry();
+        registerHandlerMap({
+            ...handlers,
+            commitRecording: {
+                ...original,
+                describe: (recordingAction, context) => {
+                    const described = original.describe(recordingAction, context);
+                    if (described.redoAction?.type === 'restoreRecording') {
+                        describedCcSnapshot = described.redoAction.payload.midiCcSnapshot;
+                    }
+                    return described;
+                },
+            },
+        });
+
+        const retried = await executeAppActionBatch([action]);
+        flushAutomergeStorageWrites();
+
+        expect(retried.status).toBe('committed');
+        expect(midiStore.value?.ccByClipId[clipId]?.map((row) => row.value)).toEqual([64, 65]);
+        expect(describedCcSnapshot).toEqual(midiStore.value?.ccByClipId[clipId]);
+        expect(undoHistoryStore.value?.past ?? []).toHaveLength(1);
+        expect(state.preparedCommitClipIds.has(clipId)).toBe(false);
+        expect(state.buffers.has(clipId)).toBe(false);
+        expect(state.committedClipIds.has(clipId)).toBe(true);
+    });
+
+    it('keeps a prepared token when the next take begins while the opened clip still awaits its commit', () => {
+        midiLearnRouting.configure(noMidiLearnRouting);
+        const { clipId, action } = recordMidiTake();
+        const handler = getArrangementHandlers().commitRecording;
+        const release = handler.leaseDescription?.(action);
+        if (!release) {
+            throw new Error('expected the recording handler to lease its description');
+        }
+        handler.describe(action);
+        const token = state.preparedCommitClipIds.get(clipId);
+        expect(token).toBeTypeOf('symbol');
+        expect(state.openedClipIds.has(clipId)).toBe(true);
+        expect(state.committedClipIds.has(clipId)).toBe(false);
+        expect(activeRecordingRef.current).toContain(clipId);
+        expect(trackStore.value?.tracks.some((track) => track.clips.some((clip) => clip.id === clipId))).toBe(true);
+
+        beginRecordedControllerTake();
+
+        expect(state.preparedCommitClipIds.get(clipId)).toBe(token);
+        expect(state.openedClipIds.has(clipId)).toBe(true);
+        expect(state.carriedOverClips.has(clipId)).toBe(true);
+        release();
+        expect(state.preparedCommitClipIds.has(clipId)).toBe(false);
     });
 });

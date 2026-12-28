@@ -3,7 +3,6 @@ import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 import { type MidiNotesSnapshot } from '../../events/midiAppActions';
 import { type MidiNote } from '../../models/MidiNote';
 import { midiStore } from '../../stores/midiStore';
-import { cloneMidiNoteForAdmission } from '../../transformers/cloneMidiNoteForAdmission';
 import { copyMidiArticulationsToNotes } from '../../transformers/copyMidiArticulationsToNotes';
 import { humanizeMidiNotes } from '../../transformers/humanizeMidiNotes';
 import { invertMidiNotes } from '../../transformers/invertMidiNotes';
@@ -19,6 +18,7 @@ import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
+import { projectAppendOverdubControllers, projectRemoveOverdubControllers } from './projectOverdubControllerNotes';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
@@ -206,50 +206,6 @@ function projectRestoreClip(action: ActionOf<'restoreClip'>, notesByClipId: Reco
     // one and leaves the clip's notes alone when it captured none.
     if (action.payload.midiNotesSnapshot !== null) {
         notesByClipId[action.payload.clipId] = cloneSnapshotNotes(action.payload.midiNotesSnapshot);
-    }
-}
-
-function projectAppendOverdubControllers(
-    action: ActionOf<'appendOverdubControllers'>,
-    notesByClipId: Record<string, MidiNote[]>
-): void {
-    for (const clip of action.payload.clips) {
-        if (!clip.notes || clip.notes.length === 0) {
-            continue;
-        }
-        const existing = notesByClipId[clip.clipId] ?? [];
-        const existingIds = new Set(existing.map((note) => note.id));
-        const toAppend = clip.notes
-            .filter((note) => !existingIds.has(note.id))
-            .map((note) => cloneMidiNoteForAdmission(note));
-        if (toAppend.length > 0) {
-            notesByClipId[clip.clipId] = [...existing, ...toAppend];
-        }
-    }
-}
-
-function projectRemoveOverdubControllers(
-    action: ActionOf<'removeOverdubControllers'>,
-    notesByClipId: Record<string, MidiNote[]>
-): void {
-    for (const clip of action.payload.clips) {
-        if (!clip.noteIds || clip.noteIds.length === 0) {
-            continue;
-        }
-        const existing = notesByClipId[clip.clipId];
-        if (!existing) {
-            continue;
-        }
-        const ids = new Set(clip.noteIds);
-        const kept = existing.filter((note) => !ids.has(note.id));
-        if (kept.length === existing.length) {
-            continue;
-        }
-        if (kept.length === 0 && clip.notesListExisted === false) {
-            delete notesByClipId[clip.clipId];
-        } else {
-            notesByClipId[clip.clipId] = kept;
-        }
     }
 }
 

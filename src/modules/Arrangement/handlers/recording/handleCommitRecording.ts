@@ -14,25 +14,38 @@ import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
 import { isRecordingSessionEntry } from './recordingSessionEntry';
 
 type CommitRecordingAction = Extract<AppAction, { type: 'commitRecording' }>;
-const preparedControllers = new WeakMap<CommitRecordingAction, ReturnType<typeof prepareRecordedControllersCommit>>();
+type PreparedControllerCommit = ReturnType<typeof prepareRecordedControllersCommit>;
+type PreparedControllerEntry = { prepared: PreparedControllerCommit | null; leases: number };
+const preparedControllers = new WeakMap<CommitRecordingAction, PreparedControllerEntry>();
 
-function controllerCommit(action: CommitRecordingAction) {
-    let prepared = preparedControllers.get(action);
-    if (!prepared) {
-        prepared = prepareRecordedControllersCommit({ clip: withMinimumRecordingLength(action.payload.clip) });
-        preparedControllers.set(action, prepared);
+function preparedControllerEntry(action: CommitRecordingAction): PreparedControllerEntry {
+    let entry = preparedControllers.get(action);
+    if (!entry) {
+        entry = { prepared: null, leases: 0 };
+        preparedControllers.set(action, entry);
     }
-    return prepared;
+    return entry;
 }
 
-function abandonPreparedControllers(action: CommitRecordingAction, prepared = preparedControllers.get(action)): void {
-    if (!prepared) {
+function controllerCommit(action: CommitRecordingAction): PreparedControllerCommit {
+    const entry = preparedControllerEntry(action);
+    if (!entry.prepared) {
+        entry.prepared = prepareRecordedControllersCommit({ clip: withMinimumRecordingLength(action.payload.clip) });
+    }
+    return entry.prepared;
+}
+
+function abandonPreparedControllers(
+    action: CommitRecordingAction,
+    entry: PreparedControllerEntry | undefined = preparedControllers.get(action)
+): void {
+    if (!entry || entry.leases > 0) {
         return;
     }
-    if (preparedControllers.get(action) === prepared) {
+    if (preparedControllers.get(action) === entry) {
         preparedControllers.delete(action);
     }
-    prepared.release();
+    entry.prepared?.release();
 }
 
 function owningTrackExists(action: CommitRecordingAction): boolean {
@@ -98,13 +111,31 @@ export const handleCommitRecording = createHandler<'commitRecording'>({
     // Runtime consumption is deferred; every execute write belongs to the CRDT transaction.
     requiresAbortCompensation: false,
     validate: owningTrackExists,
-    releaseDescribed: (action) => abandonPreparedControllers(action),
+    leaseDescription: (action) => {
+        const entry = preparedControllerEntry(action);
+        entry.leases += 1;
+        let released = false;
+        return () => {
+            if (released) {
+                return;
+            }
+            released = true;
+            entry.leases -= 1;
+            if (entry.leases > 0) {
+                return;
+            }
+            if (preparedControllers.get(action) === entry) {
+                preparedControllers.delete(action);
+            }
+            entry.prepared?.release();
+        };
+    },
     prepareAbort: (action) => {
-        const prepared = preparedControllers.get(action);
-        if (!prepared) {
+        const entry = preparedControllers.get(action);
+        if (!entry) {
             return () => undefined;
         }
-        return () => abandonPreparedControllers(action, prepared);
+        return () => abandonPreparedControllers(action, entry);
     },
     validationRefusalReason: (action) =>
         owningTrackExists(action) ? null : missingCommitRecordingTrackReason(action.payload.clip.trackId),

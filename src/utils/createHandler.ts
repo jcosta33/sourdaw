@@ -1,6 +1,7 @@
 import {
     type ActionHandler,
     type AppAction,
+    type HandlerAfterCommit,
     type HandlerDescribeResult,
     type HandlerExecutionResult,
     type HandlerMaterializationContext,
@@ -51,8 +52,8 @@ type HandlerConfig<ActionType extends AppAction['type']> = {
         action: Extract<AppAction, { type: ActionType }>,
         context?: HandlerValidationContext
     ) => () => void | Promise<void>;
-    /** See `ActionHandlerCommon.releaseDescribed`. */
-    releaseDescribed?: (action: Extract<AppAction, { type: ActionType }>) => void;
+    /** See `ActionHandlerCommon.leaseDescription`. */
+    leaseDescription?: (action: Extract<AppAction, { type: ActionType }>) => HandlerAfterCommit;
     /** See `ActionHandlerCommon.afterRedoReplay`; runs when a redo replays the entry this inverse inverts. */
     afterRedoReplay?: (action: Extract<AppAction, { type: ActionType }>) => void;
     isNoop?: (action: Extract<AppAction, { type: ActionType }>, context?: HandlerNoopContext) => boolean;
@@ -116,7 +117,7 @@ export function createHandler<ActionType extends AppAction['type']>(
         validateMaterializedCommandArguments: config.validateMaterializedCommandArguments,
         validateSessionActionArguments: config.validateSessionActionArguments,
         prepareAbort: config.prepareAbort,
-        releaseDescribed: config.releaseDescribed,
+        leaseDescription: config.leaseDescription,
         afterRedoReplay: config.afterRedoReplay,
         isNoop: config.isNoop,
         validateSessionEntry: config.validateSessionEntry,
