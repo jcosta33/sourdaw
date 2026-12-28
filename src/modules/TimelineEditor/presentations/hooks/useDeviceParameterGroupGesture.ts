@@ -208,7 +208,7 @@ function startGesture(context: GroupGestureContext): number {
             previewKey: previewKeyFor(trackId, device.id, param.id),
             valuePresent: Object.hasOwn(device.parameterValues, param.id),
             value: device.parameterValues[param.id],
-            defaultValue: param.defaultValue ?? param.value,
+            defaultValue: param.defaultValue,
             previewValue: undefined,
             runtimeAuthority: captureDeviceParameterRuntimeWriteAuthority(trackId, device.id, param.id),
             recordingAuthority: captureTouchAutomationRecordingAuthority(
@@ -469,7 +469,9 @@ export function useDeviceParameterGroupGesture({
             params
                 .map((param) => {
                     const preview = readDeviceParameterPreview(previewKeyFor(trackId, device.id, param.id));
-                    return preview?.isCurrent() ? String(preview.value) : '';
+                    return preview?.isCurrent() && preview.value !== undefined && Number.isFinite(preview.value)
+                        ? String(preview.value)
+                        : '';
                 })
                 .join(',')
     );
