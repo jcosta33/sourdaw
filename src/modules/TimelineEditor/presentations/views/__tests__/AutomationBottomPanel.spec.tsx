@@ -24,9 +24,12 @@ const mocks = vi.hoisted(() => ({
     scrollTimelineViewportHorizontallyFromWheel: vi.fn(),
     setAutomationMode: vi.fn(),
     addAutomationLane: vi.fn(),
+    executeUserAppAction: vi.fn(() => Promise.resolve()),
     executeUserAppActionBatch: vi.fn(() => Promise.resolve()),
     toggleLaneCollapsed: vi.fn(),
     removeAutomationLane: vi.fn(),
+    restoreAutomationLanes: vi.fn(),
+    pushUndoEntry: vi.fn(),
     getAutomatableParams: vi.fn(() => [
         { id: 'volume', name: 'Volume' },
         { id: 'pan', name: 'Pan' },
@@ -165,7 +168,9 @@ vi.mock('../../../models/AutomationViewTypes', () => ({
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
+    executeUserAppAction: mocks.executeUserAppAction,
     executeUserAppActionBatch: mocks.executeUserAppActionBatch,
+    pushUndoEntry: mocks.pushUndoEntry,
 }));
 
 vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
@@ -174,6 +179,7 @@ vi.mock('#/modules/Automation/useCases', async (importOriginal) => ({
     getSendAutomationBusId: () => null,
     toggleLaneCollapsed: mocks.toggleLaneCollapsed,
     removeAutomationLane: mocks.removeAutomationLane,
+    restoreAutomationLanes: mocks.restoreAutomationLanes,
     getAutomationLaneCeiling: vi.fn(),
 }));
 
@@ -303,6 +309,37 @@ describe('AutomationBottomPanel', () => {
 
         const curve = screen.getByRole('button', { name: 'Expand Gain lane' });
         expect(within(curve).getByText('Gain').parentElement).toHaveClass('z-10', 'rounded-micro', 'bg-surface-base');
+    });
+
+    it('removes a lane through one undoable entry that restores the lane with its points', () => {
+        mocks.trackStore.value = { tracks: [makeTrack()], selectedTrackId: 'track-1' };
+        mocks.automationStore.value.lanes = [
+            {
+                id: 'gain-lane',
+                trackId: 'track-1',
+                parameterId: 'gain',
+                parameterName: 'Gain',
+                points: [{ id: 'p1', beat: 0, value: 0.5, curve: 'linear', tension: 0 }],
+                objects: [],
+                visible: true,
+                enabled: true,
+                collapsed: false,
+                minValue: 0,
+                maxValue: 2,
+            },
+        ];
+
+        render(<AutomationBottomPanel />);
+        fireEvent.click(screen.getByRole('button', { name: 'Remove Gain lane' }));
+
+        expect(mocks.removeAutomationLane).toHaveBeenCalledWith('gain-lane');
+        expect(mocks.pushUndoEntry).toHaveBeenCalledTimes(1);
+        const [, undoFn] = mocks.pushUndoEntry.mock.calls[0]!;
+        undoFn();
+        expect(mocks.restoreAutomationLanes).toHaveBeenCalledWith(
+            [expect.objectContaining({ id: 'gain-lane', points: [expect.objectContaining({ id: 'p1' })] })],
+            ['gain-lane']
+        );
     });
 
     it('should show blocked state when no track is selected', () => {
@@ -478,7 +515,19 @@ describe('AutomationBottomPanel', () => {
             expect(menu).toHaveTextContent('Add parameter');
             fireEvent.click(within(menu).getByRole('button', { name: 'Volume' }));
 
-            expect(mocks.addAutomationLane).toHaveBeenCalledWith('track-1', 'volume', 'Volume');
+            expect(mocks.addAutomationLane).not.toHaveBeenCalled();
+            expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
+                {
+                    type: 'addAutomationLane',
+                    payload: {
+                        trackId: 'track-1',
+                        parameterId: 'volume',
+                        parameterName: 'Volume',
+                        laneId: expect.stringMatching(/^auto-/),
+                    },
+                },
+                expect.objectContaining({ shouldExecute: expect.any(Function), shouldCommit: expect.any(Function) })
+            );
         } finally {
             clientWidth.mockRestore();
         }

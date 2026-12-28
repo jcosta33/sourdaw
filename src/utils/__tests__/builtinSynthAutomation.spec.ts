@@ -352,3 +352,58 @@ describe('projectBuiltinSynthAutomation parametersDrivenDuring', () => {
         expect(drivenBy(projection)).toEqual(['filterCutoff']);
     });
 });
+
+describe('modulation of built-in synth voices', () => {
+    const plan = {
+        targetTrackId: 'track',
+        deviceId: 'synth-1',
+        parameterId: 'filterCutoff',
+        paramMin: 20,
+        paramMax: 20_000,
+        canModulate: true,
+        deltaAtBeat: (beat: number) => (beat < 1 ? 2000 : -1000),
+    };
+
+    it('follows a mapped parameter with no lane and keeps modulation active when lanes are off', () => {
+        const projection = project([lane('a', CUTOFF, 800)], { automationMode: 'off', modulators: [plan] });
+        const parameters = projection?.parametersForNote(0, 2);
+        expect(Array.from(parameters?.laneParams ?? [])).toEqual([]);
+        expect(Array.from(parameters?.followedParams ?? [])).toEqual(['filterCutoff']);
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 0, 5000)).toBe(7000);
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 1, 5000)).toBe(4000);
+    });
+
+    it('adds multiple signed offsets once to a base and clamps to the declared range', () => {
+        const projection = project([], {
+            modulators: [plan, { ...plan, deltaAtBeat: () => -500 }],
+        });
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 0, 19_000)).toBe(20_000);
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 1, 500)).toBe(20);
+        expect(projection?.modulatedValueAtBeat('gain', 0, 0.3)).toBe(0.3);
+    });
+
+    it('leaves disabled, foreign and bypassed mappings out of the followed voice', () => {
+        expect(project([], { modulators: [{ ...plan, canModulate: false }] })).toBeNull();
+        expect(project([], { modulators: [{ ...plan, targetTrackId: 'other' }] })).toBeNull();
+        expect(project([], { modulators: [{ ...plan, deviceId: 'other' }] })).toBeNull();
+        expect(project([], { devices: [{ ...synth, bypassed: true }], modulators: [plan] })).toBeNull();
+    });
+
+    it('admits a resolved mapping when a legacy device lacks the persisted parameter key', () => {
+        const projection = project([], {
+            devices: [{ ...synth, parameterValues: {} }],
+            modulators: [plan],
+        });
+        expect(drivenBy(projection)).toEqual(['filterCutoff']);
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 0, 5000)).toBe(7000);
+    });
+
+    it('identifies an ended clip lane separately from a mapping on a later note', () => {
+        const projection = project([lane('clip-lane', CUTOFF, 900, { clipId: 'clip' })], { modulators: [plan] });
+        const parameters = projection?.parametersForNote(9, 12);
+        expect(Array.from(parameters?.laneParams ?? [])).toEqual([]);
+        expect(Array.from(parameters?.followedParams ?? [])).toEqual(['filterCutoff']);
+        expect(projection?.readAtBeat('filterCutoff', 9).value).toBe(900);
+        expect(projection?.modulatedValueAtBeat('filterCutoff', 9, 5000)).toBe(4000);
+    });
+});

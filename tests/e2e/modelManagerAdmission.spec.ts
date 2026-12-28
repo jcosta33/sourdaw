@@ -27,15 +27,10 @@ test.describe('Browser AI model admission', () => {
         const dialog = page.getByRole('dialog');
 
         await expect(dialog.getByRole('button', { name: /Download Kokoro-82M \(q8f16\)/ })).toBeVisible();
-        await expect(dialog.getByText('DDSP Instruments', { exact: true })).toBeVisible();
-        for (const instrumentName of ['Violin', 'Flute', 'Trumpet', 'Tenor Saxophone']) {
-            await expect(
-                dialog.getByRole('button', { name: new RegExp(`^Download ${instrumentName} \\(`) })
-            ).toBeVisible();
-        }
+        await expect(dialog.getByText('DDSP Instruments', { exact: true })).toHaveCount(0);
         await expect(
             dialog.getByRole('button', { name: /^Download (Violin|Flute|Trumpet|Tenor Saxophone) \(/ })
-        ).toHaveCount(4);
+        ).toHaveCount(0);
         await expect(dialog.getByRole('button', { name: /Remove .+ from storage/ })).toHaveCount(0);
         await expect(dialog.getByRole('button', { name: /Retry downloading .+/ })).toHaveCount(0);
         await expect(dialog.getByText('Unavailable', { exact: true })).toHaveCount(0);
