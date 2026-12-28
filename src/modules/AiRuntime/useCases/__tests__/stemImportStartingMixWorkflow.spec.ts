@@ -45,6 +45,7 @@ import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRun
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { agentRunStore } from '../../stores/agentRunStore';
+import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore, stopGenerating } from '../../stores/chatStore';
 import {
@@ -56,6 +57,7 @@ import {
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
+import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { getProjectContext } from '../getProjectContext';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
@@ -67,6 +69,7 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
+import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 beforeEach(() => {
@@ -768,7 +771,7 @@ describe('stem import and starting mix workflow', () => {
         expect(mocks.completeDurableCleanupRecovery).not.toHaveBeenCalled();
     });
 
-    async function proposeTwoIndependentImports(includeCompanion = false) {
+    async function proposeTwoIndependentImports(includeCompanion = false, withBoundPlan = false) {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
         const seed = getPendingActionConfirmation(confirmationId());
         const seedAction = seed?.actions[0];
@@ -831,6 +834,25 @@ describe('stem import and starting mix workflow', () => {
             compiled.commandBatch.authority
         );
         if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        const metricGoalState = withBoundPlan ? configuredLiteralMetricState(compiled.commandBatch) : undefined;
+        const agentApproval = withBoundPlan
+            ? compileAgentRiskApproval({ commandBatch: compiled.commandBatch, metricGoalState })
+            : compiled.agentApproval;
+        if (withBoundPlan) {
+            const run = agentRunLifecycle.get(runId);
+            if (!run) throw new Error('Expected run');
+            agentRunLifecycle.recordPlan({
+                runId,
+                summary: 'Import two sets',
+                commandIds: parsed.envelope.commands.map((command) => command.commandId),
+                serializedBatchIdentity: parsed.envelope.idempotencyKey,
+                revision,
+                scope: run.scope,
+                grants: run.grants,
+                budgets: run.budgets,
+                metricGoalState,
+            });
+        }
         agentRunLifecycle.recordBatch({
             runId,
             batch: {
@@ -848,7 +870,8 @@ describe('stem import and starting mix workflow', () => {
             actionLabels,
             commandEnvelopes: compiled.commandEnvelopes,
             commandBatch: compiled.commandBatch,
-            agentApproval: compiled.agentApproval,
+            agentApproval,
+            metricGoalState,
             affectedIds: [],
             protectedUnchanged: [],
             executionMode: 'atomic',
@@ -1140,6 +1163,106 @@ describe('stem import and starting mix workflow', () => {
         await expect(cancelPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
             status: 'cancelled',
         });
+    });
+
+    it('keeps a bound stem proposal intact when its replacement plan cannot be persisted', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const original = getPendingActionConfirmation(id);
+        const oldPlan = agentRunLifecycle.get(runId)?.plan;
+        const durableBefore = readPersistedAgentRunText();
+        const revisionBefore = captureProjectRevision();
+        if (!oldPlan?.metricGoalState || !original) throw new Error('Expected a bound source');
+        const setItem = Storage.prototype.setItem;
+        let denied = false;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (
+                key === `sourdaw-agent-runs:run:${runId}` &&
+                value.includes('partial-stem-fixture-batch') &&
+                value.includes('cancelled')
+            ) {
+                denied = true;
+                throw new Error('fixture plan persistence denied');
+            }
+            setItem.call(this, key, value);
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            expect(denied).toBe(true);
+            expect(result).toEqual({
+                status: 'rejected',
+                reason: 'The re-preview could not be saved locally. The original proposal is still available.',
+            });
+            expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+            expect(agentRunLifecycle.get(runId)?.plan).toEqual(oldPlan);
+            expect(readPersistedAgentRunText()).toBe(durableBefore);
+            expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+            expect(captureProjectRevision()).toBe(revisionBefore);
+        } finally {
+            storage.mockRestore();
+        }
+        const retried = await reproposePendingChatActions({
+            confirmationId: id,
+            selectedIntentGroupIds: [commandIds[0]!],
+        });
+        if (retried.status !== 'reproposed') throw new Error(JSON.stringify(retried));
+        const successor = getPendingActionConfirmation(retried.confirmationId);
+        const livePlan = agentRunLifecycle.get(runId)?.plan;
+        const durablePlan = createAgentRunLocalStorage()
+            .get()
+            ?.runs.find((run) => run.runId === runId)?.plan;
+        expect(successor?.approvalSnapshot.metricGoalState).not.toBe(oldPlan.metricGoalState);
+        expect(livePlan?.metricGoalState).toBe(successor?.approvalSnapshot.metricGoalState);
+        expect(durablePlan).toEqual(livePlan);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalledWith('buffer-kept');
+        expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
+        expect(captureProjectRevision()).toBe(revisionBefore);
+        await expect(confirmPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
+            status: 'executed',
+        });
+    });
+
+    it('re-previews and cancels despite refused cleanup of an obsolete run part', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const orphan = 'sourdaw-agent-runs:run:obsolete-fixture';
+        localStorage.setItem(orphan, 'obsolete');
+        const removeItem = Storage.prototype.removeItem;
+        const setItem = vi.spyOn(Storage.prototype, 'setItem');
+        const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
+            if (key === orphan) throw new Error('fixture orphan cleanup denied');
+            removeItem.call(this, key);
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+            expect(setItem).toHaveBeenCalled();
+            expect(removal).toHaveBeenCalledWith(orphan);
+            expect(
+                createAgentRunLocalStorage()
+                    .get()
+                    ?.runs.find((run) => run.runId === runId)
+            ).toEqual(agentRunLifecycle.get(runId));
+            await expect(cancelPendingChatActions({ confirmationId: result.confirmationId })).resolves.toEqual({
+                status: 'cancelled',
+            });
+            expect(
+                createAgentRunLocalStorage()
+                    .get()
+                    ?.runs.find((run) => run.runId === runId)
+            ).toEqual(agentRunLifecycle.get(runId));
+            expect(mocks.releasePreviewAudioBuffer.mock.calls.map(([buffer]) => buffer).sort()).toEqual([
+                'buffer-excluded',
+                'buffer-kept',
+            ]);
+        } finally {
+            removal.mockRestore();
+        }
+        await cancelPendingChatActions({ confirmationId: id });
     });
 
     it('imports, aligns, classifies, groups, applies explicit role coefficients, receipts, and replays the selected stems', async () => {

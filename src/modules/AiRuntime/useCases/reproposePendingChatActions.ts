@@ -520,8 +520,9 @@ function persistReproposalConfirmation(
                               approvedProjectRevision.matchesLive(refreshed.currentRevision)
                           );
                       },
-                      commitRun: () => {
+                      commitRun: (planUpdate) => {
                           agentRunLifecycle.replaceBatchAtomically({
+                              planUpdate,
                               runId: confirmation.runId,
                               replacedBatchId: prepared.parsedOriginal.envelope.batchId,
                               expectedCommandIds: prepared.parsedOriginal.envelope.commands.map(

@@ -74,7 +74,7 @@ type PersistPromptActionConfirmationInput = {
         expectedOriginal: NonNullable<ReturnType<typeof getPendingActionConfirmation>>;
         reason: string;
         stillAuthorized: () => boolean;
-        commitRun: () => void;
+        commitRun: (plan: Parameters<typeof agentRunLifecycle.recordPlan>[0] | undefined) => void;
         onStored: (confirmationId: string) => void;
     };
 };
@@ -161,10 +161,10 @@ function deriveCardClaim(
  * claim from this batch's own evidence, so a re-preview with no goals, which writes no plan before it
  * persists, never keeps the earlier batch's claim, and the plan's revision stays current.
  */
-function recordConfirmationMetricGoalPlan(
+function buildConfirmationMetricGoalPlan(
     input: PersistPromptActionConfirmationInput,
     confirmation: NonNullable<ReturnType<typeof proposePendingActionConfirmation>>
-): void {
+): Parameters<typeof agentRunLifecycle.recordPlan>[0] | undefined {
     const run = agentRunLifecycle.get(input.runId);
     if (run?.plan === null || run?.plan === undefined) {
         return;
@@ -181,7 +181,7 @@ function recordConfirmationMetricGoalPlan(
         proofPreviews: state?.proofs.map((proof) => proof.preview) ?? [],
     };
     const claim = deriveCardClaim(evidence, input.measuredPreview !== undefined && measuredPreview === undefined);
-    agentRunLifecycle.recordPlan({
+    return {
         runId: input.runId,
         summary: run.plan.summary,
         commandIds: input.parsedCommandBatch.envelope.commands.map((command) => command.commandId),
@@ -197,7 +197,7 @@ function recordConfirmationMetricGoalPlan(
             applicationToolReceipts: [...priorReceipts, ...previewReceipts],
         },
         audibleClaim: claim ?? undefined,
-    });
+    };
 }
 
 function describeProposedPromptContent(
@@ -270,14 +270,15 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             resourceLease,
         };
         if (input.preparedStemReplacement) {
-            if (!input.preparedStemReplacement.stillAuthorized()) {
+            const replacement = input.preparedStemReplacement;
+            if (!replacement.stillAuthorized()) {
                 return null;
             }
             confirmation = replacePreparedStemConfirmation({
                 ...proposal,
-                expectedOriginal: input.preparedStemReplacement.expectedOriginal,
-                reason: input.preparedStemReplacement.reason,
-                commitRun: input.preparedStemReplacement.commitRun,
+                expectedOriginal: replacement.expectedOriginal,
+                reason: replacement.reason,
+                commitRun: (card) => replacement.commitRun(buildConfirmationMetricGoalPlan(input, card)),
             });
         } else {
             confirmation = proposePendingActionConfirmation(proposal);
@@ -298,7 +299,12 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
             });
             input.preparedStemReplacement.onStored(confirmationId);
         }
-        recordConfirmationMetricGoalPlan(input, confirmation);
+        if (!input.preparedStemReplacement) {
+            const plan = buildConfirmationMetricGoalPlan(input, confirmation);
+            if (plan) {
+                agentRunLifecycle.recordPlan(plan);
+            }
+        }
         updateChatMessage(input.assistantMessageId, {
             isStreaming: false,
             pendingActionConfirmationId: confirmationId,

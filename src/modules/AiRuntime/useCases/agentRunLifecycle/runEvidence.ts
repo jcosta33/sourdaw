@@ -233,6 +233,7 @@ function replaceAgentRunBatchAtomically(input: {
     replacedBatchId: string;
     expectedCommandIds: readonly string[];
     batch: AgentRunBatch;
+    planUpdate?: RecordAgentRunPlanInput;
 }): AgentRun {
     return updateAgentRun(
         input.runId,
@@ -248,10 +249,11 @@ function replaceAgentRunBatchAtomically(input: {
             ) {
                 throw new Error('The original approval batch is no longer waiting');
             }
+            const planned = input.planUpdate ? withRecordedPlan(run, input.planUpdate) : run;
             return {
-                ...run,
+                ...planned,
                 batches: [
-                    ...run.batches
+                    ...planned.batches
                         .filter((batch) => batch.batchId !== input.batch.batchId)
                         .map((batch) =>
                             batch.batchId === input.replacedBatchId ? { ...batch, status: 'cancelled' as const } : batch

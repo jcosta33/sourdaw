@@ -195,7 +195,7 @@ export function proposePendingActionConfirmation(
 type ReplacePreparedStemConfirmationInput = ProposePendingActionConfirmationInput & {
     expectedOriginal: PendingAppActionConfirmation;
     reason: string;
-    commitRun: () => void;
+    commitRun: (replacement: PendingAppActionConfirmation) => void;
 };
 
 function preparedStemBytes(actions: ExecutableRuntimeAction[]): number | null {
@@ -303,7 +303,7 @@ export function replacePreparedStemConfirmation(
         try {
             pendingActionConfirmationStore.set({ confirmations });
             published = true;
-            input.commitRun();
+            input.commitRun(replacement);
         } catch (error) {
             if (published) {
                 pendingActionConfirmationStore.set(state);
