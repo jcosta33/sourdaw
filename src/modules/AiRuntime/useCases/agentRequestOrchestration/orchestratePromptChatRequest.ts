@@ -52,6 +52,7 @@ import { preparedStemImportResources } from '../stemImport/registerPreparedStemI
 
 import { readPromptFailureContent } from './agentPromptFailureContent';
 import { appendAnswerChatMessages } from './appendAnswerChatMessages';
+import { checkPendingCreations } from './checkPendingCreations';
 import { describeChatConfirmation } from './describeChatConfirmation';
 import { describeInitialMeasurementProgress } from './describeInitialMeasurementProgress';
 import { executeImmediatePromptCommand } from './executeImmediatePromptCommand';
@@ -404,8 +405,16 @@ type RefinementAdmission =
  * left behind by a project switch while the planner ran, it is refused and the run ends with that
  * reason instead of leaving a second applicable card for the same change.
  */
-function admitRefinement(request: PromptChatRequestInput, refines: string | undefined): RefinementAdmission {
+function admitRefinement(request: PromptChatRequestInput, result: PromptPlanResult): RefinementAdmission {
+    const { refines, removePendingCreations } = result;
     if (refines === undefined) {
+        if (removePendingCreations !== undefined) {
+            return {
+                status: 'refused',
+                reason: 'Removing a pending creation requires a refinement.',
+                category: 'conflict',
+            };
+        }
         return { status: 'none' };
     }
     if (!proposesForApproval(request)) {
@@ -418,6 +427,10 @@ function admitRefinement(request: PromptChatRequestInput, refines: string | unde
     const refined = refinedProposalSupersession.admit(refines);
     if (refined.status === 'refused') {
         return { status: 'refused', reason: refined.reason, category: 'conflict' };
+    }
+    const refusal = checkPendingCreations(refined.confirmation.approvalSnapshot, result);
+    if (refusal !== null) {
+        return { status: 'refused', reason: refusal, category: 'conflict' };
     }
     return refined;
 }
@@ -688,7 +701,7 @@ async function dispatchPromptPlan(input: {
         await refuseScheduledPlanInMode(request, admission, result.batchSchedule.total, result.actions);
         return undefined;
     }
-    const refinement = result.actions.length > 0 ? admitRefinement(request, result.refines) : null;
+    const refinement = result.actions.length > 0 ? admitRefinement(request, result) : null;
     if (refinement?.status === 'refused') {
         await refusePlannedRequest(request, admission, refinement.reason, refinement.category, result.actions);
         return undefined;
