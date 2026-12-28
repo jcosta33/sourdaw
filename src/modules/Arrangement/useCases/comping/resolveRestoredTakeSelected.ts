@@ -13,12 +13,11 @@ export function resolveRestoredTakeSelected(input: {
 }): boolean {
     const rootId = splitRootTakeId(input.target.id);
     function isEligibleSibling(candidate: Take): boolean {
-        const candidateAvailable = input.isCandidateAvailable === undefined || input.isCandidateAvailable(candidate);
         return (
             candidate.id !== input.target.id &&
             splitRootTakeId(candidate.id) === rootId &&
             (input.toById.has(candidate.id) || input.fromIds.has(candidate.id)) &&
-            candidateAvailable
+            (input.isCandidateAvailable === undefined || input.isCandidateAvailable(candidate))
         );
     }
     function isSelectedEligibleSibling(candidate: Take): boolean {
