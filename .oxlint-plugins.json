@@ -489,7 +489,6 @@
                 "src/modules/AudioEngine/repositories/audioRecorder/recording.ts",
                 "src/modules/AudioEngine/repositories/createWebAudioEngine.ts",
                 "src/modules/AudioEngine/repositories/nativeGraph/createNativeOfflineGraphBackend.ts",
-                "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts",
                 "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts",
                 "src/modules/AudioEngine/services/compileRuntimeDeviceControl.ts",
                 "src/modules/AudioEngine/services/compileRuntimeGraphDelta.ts",
