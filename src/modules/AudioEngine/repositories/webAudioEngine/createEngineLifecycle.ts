@@ -11,6 +11,7 @@ import { runAllAsyncEffects, runAllEffects } from '#/utils/runEffects';
 import {
     bitcrusherRateProcessorUrl,
     meteringProcessorUrl,
+    nativeMasterFeedProcessorUrl,
     recordingProcessorUrl,
 } from '../../engine/workletProcessorUrls';
 
@@ -111,6 +112,14 @@ async function loadWorklets(state: LifecycleState, generation: number): Promise<
         audioWorklet.addModule('/audio/worklets/sidechain-compressor-processor.js'),
         audioWorklet.addModule(recordingProcessorUrl),
         audioWorklet.addModule(meteringProcessorUrl),
+        // Optional display-only feed: its failure falls back to Web Audio master
+        // analysers at the getter seam rather than failing live engine init.
+        audioWorklet.addModule(nativeMasterFeedProcessorUrl).catch((error: unknown) => {
+            logger.warn(
+                '[AudioEngine] Native master feed worklet load failed; native analysis feed unavailable',
+                error
+            );
+        }),
         audioWorklet.addModule(bitcrusherRateProcessorUrl),
     ]);
     if (generation !== state.initializationGeneration) {

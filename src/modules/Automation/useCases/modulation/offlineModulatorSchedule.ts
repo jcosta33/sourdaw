@@ -37,6 +37,8 @@ export type OfflineModulatorParamPlan = {
     baseValue: number;
     paramMin: number;
     paramMax: number;
+    canModulate: boolean;
+    canIncrease: boolean;
     /** The live delta at a project beat, in device units: curve × amount × (max − min). */
     deltaAtBeat: (beat: number) => number;
 };
@@ -45,6 +47,29 @@ type PlanTargetTrack = {
     id: string;
     devices: ReadonlyArray<{ id: string; type: string; parameterValues: Record<string, number> }>;
 };
+
+function modulationActivity(
+    config: Modulator['config'],
+    amount: number
+): { canModulate: boolean; canIncrease: boolean } {
+    if (amount === 0) {
+        return { canModulate: false, canIncrease: false };
+    }
+    if (config.kind === 'lfo') {
+        return {
+            canModulate: config.depth !== 0 && config.rate > 0,
+            canIncrease: config.rate > 0 && amount * config.depth > 0,
+        };
+    }
+    if (config.kind === 'step') {
+        const values = config.rate <= 0 ? config.steps.slice(0, 1) : config.steps;
+        return {
+            canModulate: values.some((step) => step !== 0),
+            canIncrease: values.some((step) => step * amount > 0),
+        };
+    }
+    return { canModulate: false, canIncrease: false };
+}
 
 /**
  * Resolve every enabled mapping into a plan, keyed by nothing — callers filter
@@ -63,7 +88,17 @@ export function buildOfflineModulatorPlans(input: {
     modulators?: readonly Modulator[];
 }): OfflineModulatorParamPlan[] {
     const modulators = input.modulators ?? modulationStore.value?.modulators ?? [];
-    const trackById = new Map(input.tracks.map((track) => [track.id, track]));
+    if (modulators.length === 0) {
+        return [];
+    }
+    return projectOfflineModulatorPlans(input.tracks, modulators);
+}
+
+function projectOfflineModulatorPlans(
+    tracks: readonly PlanTargetTrack[],
+    modulators: readonly Modulator[]
+): OfflineModulatorParamPlan[] {
+    const trackById = new Map(tracks.map((track) => [track.id, track]));
     const plans: OfflineModulatorParamPlan[] = [];
 
     for (const modulator of modulators) {
@@ -89,6 +124,7 @@ export function buildOfflineModulatorPlans(input: {
                 baseValue: device.parameterValues[mapping.targetParamId] ?? range.defaultValue,
                 paramMin: range.min,
                 paramMax: range.max,
+                ...modulationActivity(modulator.config, mapping.amount),
                 deltaAtBeat: (beat: number) => computeModulatorValue(modulator, beat) * mapping.amount * paramSpan,
             });
         }
