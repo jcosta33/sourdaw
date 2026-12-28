@@ -3487,7 +3487,10 @@ describe('release inventory', () => {
             ] as const) {
                 const declaration = runner.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`));
                 expect(declaration).not.toBeNull();
-                const recipe = [...declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu)].map((match) => [match[1], Number(match[2])]);
+                const recipe = [...declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu)].map((match) => [
+                    match[1],
+                    Number(match[2]),
+                ]);
                 expect(recipe).toEqual(members);
             }
             expect(runner).toContain('const MEDIAN_TRUSTWORTHY_SPREAD_PCT = 25;');
@@ -3587,6 +3590,25 @@ describe('release inventory', () => {
             floor.referenceProject.audioFloorMs = 0;
             write(floor);
             expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
+        } finally {
+            removeTemporaryDirectory(root);
+        }
+    });
+
+    it('keeps the whole-engine budget separate from Grand Boule admission', () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-grand-boule-budget-'));
+        try {
+            const { jsonPath } = writeGrandBouleMeasurementFixture(root);
+            const measurement = JSON.parse(readFileSync(jsonPath, 'utf8'));
+            measurement.budgetMs = 100;
+            measurement.referenceProject.audioWorstQuantumUpperMs = 10;
+            writeFileSync(jsonPath, JSON.stringify(measurement));
+            writeFileSync(
+                join(root, 'crates/daw-dsp/benches/quantum-cost-table.md'),
+                renderGeneratedRegion(measurement)
+            );
+            expect(() => assertGrandBouleMeasurementAdmission(root)).not.toThrow();
+            expect(() => assertWholeEngineQuantumCapability(root)).toThrow();
         } finally {
             removeTemporaryDirectory(root);
         }

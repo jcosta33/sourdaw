@@ -130,6 +130,9 @@ describe('quantum cost report calibration', () => {
         rowById(trusted, 'grand_boule').medianTrustworthy = false;
         expect(render(trusted)).toContain('AUDIO COMPUTE DECIDED: the upper bound already fits.');
         expect(render(trusted)).toContain('median (unreliable, not an upper bound)');
+        expect(render(trusted)).toContain(
+            'Whole-engine capability unestablished: unreliable Worker median (grand_boule)'
+        );
     });
 
     it('only withholds reference conclusions when their own members are unreliable', () => {
@@ -137,10 +140,14 @@ describe('quantum cost report calibration', () => {
         const trusted = renderGeneratedRegion(data);
         expect(trusted).toContain('**AUDIO COMPUTE DECIDED: the upper bound already fits.**');
         expect(trusted).toContain('**the decisive figure**');
+        expect(trusted).not.toContain('Whole-engine capability is unestablished');
         rowById(data, 'grand_boule').medianTrustworthy = false;
         const workerOnly = renderGeneratedRegion(data);
         expect(workerOnly).toContain('**AUDIO COMPUTE DECIDED: the upper bound already fits.**');
         expect(workerOnly).toContain('median is unreliable, not an upper bound');
+        expect(workerOnly).toContain(
+            'Whole-engine capability is unestablished because the Worker median is unreliable (1 × grand_boule).'
+        );
         rowById(data, 'grand_boule').medianTrustworthy = true;
         rowById(data, 'crumbs').medianTrustworthy = false;
         const audioOnly = renderGeneratedRegion(data);
