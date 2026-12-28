@@ -237,13 +237,9 @@ describe('master native analysis selection and pump', () => {
         const header = leftRingHeader(composite.ring);
         await vi.waitFor(() => expect(Atomics.load(header, 0)).toBe(5));
         // Both left samples must be from poll #2's seed, never poll #1's.
-        expect(Array.from(new Float32Array(composite.ring.sab, 64, 5))).toEqual([
-            Math.fround(0.5),
-            Math.fround(0.49),
-            Math.fround(0.48),
-            Math.fround(0.47),
-            Math.fround(0.46),
-        ]);
+        expect(Array.from(new Float32Array(composite.ring.sab, 64, 5))).toEqual(
+            Array.from({ length: 5 }, (_, index) => Math.fround(0.5 + index * 0.01))
+        );
     });
 
     it('falls back to Web Audio analysers when composite creation fails and recovers on a later poll after a rejection', async () => {
