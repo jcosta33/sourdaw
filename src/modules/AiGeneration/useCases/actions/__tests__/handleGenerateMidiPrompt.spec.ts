@@ -5,9 +5,28 @@ import { handleGenerateMidiPrompt } from '../handleGenerateMidiPrompt';
 type TaskPatch = {
     status: string;
     error?: string;
-    data?: { noteCount?: number; warning?: string; clipId?: string; trackId?: string };
+    data?: {
+        noteCount?: number;
+        warning?: string;
+        clipId?: string;
+        trackId?: string;
+        fallbackPatternId?: string;
+        fallbackPatternName?: string;
+    };
     durationMs?: number;
 };
+
+type BatchAction = { type: string; payload: Record<string, unknown> };
+type BatchOptions = { source?: string; groupLabel?: string };
+
+function readCommittedBatch(): [BatchAction[], BatchOptions] {
+    const call = mocks.executeAppActionBatch.mock.calls[0] as [BatchAction[], BatchOptions] | undefined;
+    return call ?? [[], {}];
+}
+
+function findActionPayload(actions: BatchAction[], type: string): Record<string, unknown> {
+    return actions.find((action) => action.type === type)?.payload ?? {};
+}
 
 const mocks = vi.hoisted(() => ({
     captureProjectRevision: vi.fn(() => 'revision-1'),
@@ -73,6 +92,9 @@ vi.mock('../updateTask', () => ({
 }));
 
 const generatedNotes = [{ pitch: 60, start_beat: 0, duration_beats: 1, velocity: 100 }];
+const generatedResult = { notes: generatedNotes, fallbackPattern: null };
+const ISSUE_PROMPT =
+    '[Genre: EDM / House, Instrument: Analog Synth] Four bars of original syncopated house keys in D minor, with short offbeat chord stabs.';
 
 describe('handleGenerateMidiPrompt', () => {
     beforeEach(() => {
@@ -83,7 +105,7 @@ describe('handleGenerateMidiPrompt', () => {
             isPanelOpen: true,
         });
         mocks.getTrackStoreState.mockReturnValue({ tracks: [], selectedTrackId: null });
-        mocks.generateMidiViaLlm.mockResolvedValue(generatedNotes);
+        mocks.generateMidiViaLlm.mockResolvedValue(generatedResult);
         mocks.executeAppActionBatch.mockResolvedValue({ status: 'committed', actions: [] });
     });
 
@@ -139,7 +161,7 @@ describe('handleGenerateMidiPrompt', () => {
                 tasks: [{ id: 'task-1', type: 'midi-generation', status: 'error', timestamp: 1 }],
                 isPanelOpen: true,
             });
-            return Promise.resolve(generatedNotes);
+            return Promise.resolve(generatedResult);
         });
 
         await handleGenerateMidiPrompt('cancel me');
@@ -217,7 +239,7 @@ describe('handleGenerateMidiPrompt', () => {
     });
 
     it('records an error without dispatch when generation yields no notes', async () => {
-        mocks.generateMidiViaLlm.mockResolvedValue([]);
+        mocks.generateMidiViaLlm.mockResolvedValue({ notes: [], fallbackPattern: null });
 
         await handleGenerateMidiPrompt('empty');
 
@@ -332,5 +354,84 @@ describe('handleGenerateMidiPrompt', () => {
         expect(actions.map((action) => action.type)).toEqual(['addTrack', 'addClip', 'addNotes']);
         expect(actions[0]?.payload.withoutDefaultDevice).toBeUndefined();
         expect(actions.some((action) => action.type === 'addDevice')).toBe(false);
+    });
+
+    it('labels built-in fallback tracks, clips, undo groups, and task data after the pattern on a new track', async () => {
+        mocks.generateMidiViaLlm.mockResolvedValue({
+            notes: generatedNotes,
+            fallbackPattern: { id: 'ch-reggae', name: 'Reggae Skank' },
+        });
+
+        await handleGenerateMidiPrompt(ISSUE_PROMPT);
+
+        const [actions, options] = readCommittedBatch();
+        const trackName = findActionPayload(actions, 'addTrack').name;
+        const clipName = findActionPayload(actions, 'addClip').name;
+        expect(trackName).toBe('Built-in: Reggae Skank');
+        expect(clipName).toBe('Reggae Skank · Built-in');
+        expect(trackName).toContain('Reggae Skank');
+        expect(clipName).toContain('Reggae Skank');
+        expect(trackName).not.toContain('[Genre');
+        expect(clipName).not.toContain('[Genre');
+        expect(trackName).not.toContain('AI:');
+        expect(clipName).not.toContain('AI:');
+        expect(options.groupLabel).toBe('Built-in pattern: Reggae Skank');
+        expect(options.groupLabel).toContain('Reggae Skank');
+        expect(options.groupLabel).not.toContain('[Genre');
+        const successUpdate = mocks.updateTask.mock.calls.find(([, patch]) => patch.status === 'success')?.[1];
+        expect(successUpdate?.data).toMatchObject({
+            fallbackPatternId: 'ch-reggae',
+            fallbackPatternName: 'Reggae Skank',
+        });
+    });
+
+    it('labels the built-in fallback clip descriptively when reusing a selected MIDI track', async () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 'midi-1', kind: 'midi', clips: [] }],
+            selectedTrackId: 'midi-1',
+        });
+        mocks.generateMidiViaLlm.mockResolvedValue({
+            notes: generatedNotes,
+            fallbackPattern: { id: 'ch-reggae', name: 'Reggae Skank' },
+        });
+
+        await handleGenerateMidiPrompt(ISSUE_PROMPT);
+
+        const [actions, options] = readCommittedBatch();
+        expect(actions.map((action) => action.type)).toEqual(['addClip', 'addNotes']);
+        const clipName = findActionPayload(actions, 'addClip').name;
+        expect(findActionPayload(actions, 'addClip').trackId).toBe('midi-1');
+        expect(clipName).toBe('Reggae Skank · Built-in');
+        expect(clipName).toContain('Reggae Skank');
+        expect(clipName).not.toContain('[Genre');
+        expect(clipName).not.toContain('AI:');
+        expect(options.groupLabel).toBe('Built-in pattern: Reggae Skank');
+        expect(options.groupLabel).not.toContain('[Genre');
+    });
+
+    it('strips leading bracket metadata from LLM track and clip names and keeps AI provenance', async () => {
+        await handleGenerateMidiPrompt(ISSUE_PROMPT);
+
+        const [actions, options] = readCommittedBatch();
+        const trackName = findActionPayload(actions, 'addTrack').name;
+        const clipName = findActionPayload(actions, 'addClip').name;
+        expect(trackName).toBe('AI: Four bars of origina');
+        expect(clipName).toBe('✨ AI: Four bars of or');
+        expect(trackName).not.toContain('[Genre');
+        expect(clipName).not.toContain('[Genre');
+        expect(options.groupLabel).toBe('AI MIDI: Four bars of original syncopat');
+        expect(options.groupLabel).not.toContain('[Genre');
+        const successUpdate = mocks.updateTask.mock.calls.find(([, patch]) => patch.status === 'success')?.[1];
+        expect(successUpdate?.data?.fallbackPatternId).toBeUndefined();
+        expect(successUpdate?.data?.fallbackPatternName).toBeUndefined();
+    });
+
+    it('uses the default AI labels when bracket metadata strips to an empty description', async () => {
+        await handleGenerateMidiPrompt('[Instrument: Analog Synth]');
+
+        const [actions, options] = readCommittedBatch();
+        expect(findActionPayload(actions, 'addTrack').name).toBe('AI MIDI');
+        expect(findActionPayload(actions, 'addClip').name).toBe('✨ AI Generation');
+        expect(options.groupLabel).toBe('AI MIDI: Generation');
     });
 });
