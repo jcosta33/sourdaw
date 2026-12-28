@@ -200,6 +200,7 @@ describe('PluginScanSettings', () => {
             screen.getByText('The scan did not reach every plugin. Select Scan Now to try again.')
         ).toBeInTheDocument();
         expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
+        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
     });
 
