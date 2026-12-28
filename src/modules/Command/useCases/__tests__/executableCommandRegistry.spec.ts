@@ -1695,6 +1695,22 @@ const EXPECTED_COMMANDS = [
         'authority-sensitive',
         true
     ),
+    expectedCommand(
+        'deleteTime',
+        'Delete a span of project time, closing the gap so everything after it moves earlier. Clip and MIDI content inside the span is shortened or discarded, and project timing is adjusted around the gap.',
+        { range: { ...TIME_RANGE_PROPERTY } },
+        ['range'],
+        'authority-sensitive',
+        true
+    ),
+    expectedCommand(
+        'duplicateTimeRange',
+        'Duplicate a span of project time immediately after itself, so everything after it moves later by the span length. Clip and MIDI content in the span is copied into the new span.',
+        { range: { ...TIME_RANGE_PROPERTY } },
+        ['range'],
+        'authority-sensitive',
+        true
+    ),
 ];
 
 const EXPECTED_GROUNDING = [
@@ -2714,6 +2730,46 @@ const EXPECTED_GROUNDING = [
             'delete time signature change',
             'delete the time signature change',
             'delete the meter change',
+        ],
+        targetRules: [],
+        valueRules: [],
+    },
+    {
+        actionType: 'deleteTime',
+        intentPhrases: [
+            'delete time',
+            'delete the time',
+            'delete time range',
+            'delete the time range',
+            'remove time',
+            'remove the time',
+            'remove time range',
+            'remove the time range',
+            'cut time',
+            'cut the time',
+            'cut time range',
+            'delete the time between',
+            'remove the time between',
+        ],
+        targetRules: [],
+        valueRules: [],
+    },
+    {
+        actionType: 'duplicateTimeRange',
+        intentPhrases: [
+            'duplicate time',
+            'duplicate the time',
+            'duplicate time range',
+            'duplicate the time range',
+            'duplicate the time between',
+            'copy time',
+            'copy the time',
+            'copy time range',
+            'copy the time range',
+            'repeat time',
+            'repeat the time',
+            'repeat time range',
+            'repeat the time range',
         ],
         targetRules: [],
         valueRules: [],

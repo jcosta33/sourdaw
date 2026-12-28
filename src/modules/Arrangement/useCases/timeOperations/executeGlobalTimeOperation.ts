@@ -18,6 +18,7 @@ import {
 import {
     type ClipReplayIdentity,
     type ExecuteGlobalTimeOperationInput,
+    type GlobalTimeOperation,
     type GlobalTimeReplayPlan,
     type GlobalTimeResult,
     type RejectedGlobalTimeResult,
@@ -31,6 +32,8 @@ import { type TimeOperationDependencies, timeOperationDependencies } from './tim
 
 export { UnrecoveredGlobalTimeStateError };
 
+type GlobalTimeOperationPhase = 'execute' | 'prepare';
+
 function rejectResult(): RejectedGlobalTimeResult {
     return {
         status: 'rejected',
@@ -40,7 +43,10 @@ function rejectResult(): RejectedGlobalTimeResult {
     };
 }
 
-export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInput): GlobalTimeResult {
+function runGlobalTimeOperation(
+    input: ExecuteGlobalTimeOperationInput,
+    phase: GlobalTimeOperationPhase
+): GlobalTimeResult {
     const deps = timeOperationDependencies.read('executeGlobalTimeOperation');
 
     const validatedInput = globalTimeOperationInput.validateInput(input);
@@ -166,6 +172,10 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
             clips: local.clipIdentities,
             midi: midiPreparation.replayPlan,
         };
+    }
+
+    if (phase === 'prepare') {
+        return { status: 'no-change', hasChanges: false, replayPlan, inversePlan: null };
     }
 
     const handles: PreparedHandle[] = [
@@ -296,4 +306,13 @@ export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInpu
         replayPlan,
         inversePlan,
     };
+}
+
+export function executeGlobalTimeOperation(input: ExecuteGlobalTimeOperationInput): GlobalTimeResult {
+    return runGlobalTimeOperation(input, 'execute');
+}
+
+/** Plans the identities a time edit would mint without writing project state. */
+export function prepareGlobalTimeOperationReplayPlan(operation: GlobalTimeOperation): GlobalTimeReplayPlan | null {
+    return runGlobalTimeOperation({ operation }, 'prepare').replayPlan;
 }

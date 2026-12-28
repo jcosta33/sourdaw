@@ -51,6 +51,8 @@ const DISPLAY_NAME_SITES: ReadonlySet<string> = new Set([
     'automateParameterRange|function.parameters.properties.range.properties.section.description',
     'addTimeSignatureChange|function.parameters.properties.range.properties.section.description',
     'removeTimeSignatureChange|function.parameters.properties.range.properties.section.description',
+    'deleteTime|function.parameters.properties.range.properties.section.description',
+    'duplicateTimeRange|function.parameters.properties.range.properties.section.description',
 ]);
 
 /** Sites whose quoted tokens are automation lane targets, resolved by the live lane-target resolver. */
@@ -71,6 +73,7 @@ const RECEIPT_TERM_CITERS: Readonly<Record<string, readonly string[]>> = {
     nextCursor: ['device.factory-manifest.read'],
     'tool-receipt-too-large': ['device.factory-manifest.read'],
     'no-reference-loaded': ['analysis.compareReference'],
+    commandId: ['command.batch.propose'],
 };
 
 /**
