@@ -270,13 +270,19 @@ function retireUnvisitedModulation(): void {
     }
 }
 
-function shouldDeliverModulation(
-    key: string,
-    moved: boolean,
-    hadPrev: boolean,
-    isDiscontinuity: boolean,
-    competing: boolean
-): boolean {
+function shouldDeliverModulation({
+    key,
+    moved,
+    hadPrev,
+    isDiscontinuity,
+    competing,
+}: {
+    key: string;
+    moved: boolean;
+    hadPrev: boolean;
+    isDiscontinuity: boolean;
+    competing: boolean;
+}): boolean {
     const guard = modulationRedelivery.get(key);
     modulationRedelivery.delete(key);
     const requested = guard?.() === true;
@@ -394,7 +400,13 @@ export function applyModulationToEngine(
             const alreadyVisited = visitedModulationValues.has(key);
             visitedModulationValues.add(key);
             if (
-                shouldDeliverModulation(key, movedPastEpsilon, hadPrev, isDiscontinuity, hasCompetingAutomationWrites)
+                shouldDeliverModulation({
+                    key,
+                    moved: movedPastEpsilon,
+                    hadPrev,
+                    isDiscontinuity,
+                    competing: hasCompetingAutomationWrites,
+                })
             ) {
                 modulationDependenciesPort
                     .read()
