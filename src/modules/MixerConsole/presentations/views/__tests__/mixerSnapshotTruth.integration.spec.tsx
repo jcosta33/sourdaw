@@ -239,11 +239,12 @@ describe('mounted mixer snapshot project truth and history', () => {
 
             await act(async () => {
                 runtime.arrangement.restoreTrackSnapshot({
-                    tracks: tracks().map((track) =>
-                        track.id === 'snapshot-a'
-                            ? { ...track, gain: 0.75, pan: 10, soloed: beforeRecallSoloed }
-                            : track
-                    ),
+                    tracks: tracks().map((track) => {
+                        if (track.id !== 'snapshot-a') {
+                            return track;
+                        }
+                        return { ...track, gain: 0.75, pan: 10, soloed: beforeRecallSoloed };
+                    }),
                     selectedTrackId: 'snapshot-a',
                 });
                 runtime.arrangement.restoreAdjustmentLayerSnapshot({

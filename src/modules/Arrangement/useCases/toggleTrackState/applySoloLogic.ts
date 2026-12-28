@@ -1,6 +1,6 @@
 import {
     hostsPadOutputs,
-    projectTrackGainWithAdjustmentLayers,
+    projectTrackFaderWithAdjustmentLayers,
     setTrackGain,
     setTrackMute,
     setTrackSoloGate,
@@ -33,7 +33,7 @@ function resolvePlannedSoloGain(
     // The solo plan keeps the saved base only while its unity override is active.
     const isRestoringGain = !nextSavedGains.has(action.trackId);
     if (projectRestoredGains && isRestoringGain) {
-        return projectTrackGainWithAdjustmentLayers(action.trackId, action.gain);
+        return projectTrackFaderWithAdjustmentLayers(action.trackId, 'gain', action.gain);
     }
     return action.gain;
 }

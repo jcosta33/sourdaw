@@ -1,6 +1,6 @@
 import { trackStore } from '#/modules/Arrangement/stores';
-import { PAN_SCALE_MAX } from '#/utils/audioLevelLaw';
 
+import { composeTrackFaderAdjustment } from '../../models/TrackFaderAdjustment';
 import { adjustmentApplicationStore } from '../../stores/adjustmentApplicationStore';
 import { type AppliedLayerRecord } from '../../stores/adjustmentApplicationStore';
 import { readAudioEngine } from '../engineAccess/readAudioEngine';
@@ -30,36 +30,6 @@ import type { AdjustmentLayerTickInput } from '../../models/AudioEngineState';
  */
 
 type ApplierSingleton = NonNullable<typeof sharedAdjustmentLayerApplierState.singleton>;
-
-function composeGain(gain: number, overrides: ReadonlyMap<string, number> | undefined): number {
-    let combined = gain;
-    if (overrides) {
-        for (const multiplier of overrides.values()) {
-            combined *= multiplier;
-        }
-    }
-    return combined;
-}
-
-function composePan(pan: number, overrides: ReadonlyMap<string, number> | undefined): number {
-    if (!overrides) {
-        return pan;
-    }
-
-    let sum = 0;
-    for (const offset of overrides.values()) {
-        sum += offset;
-    }
-    return Math.max(-PAN_SCALE_MAX, Math.min(PAN_SCALE_MAX, pan + sum * PAN_SCALE_MAX));
-}
-
-export function projectTrackGainWithAdjustmentLayers(trackId: string, gain: number): number {
-    return composeGain(gain, sharedAdjustmentLayerApplierState.singleton?.gainOverridesByTrack.get(trackId));
-}
-
-export function projectTrackPanWithAdjustmentLayers(trackId: string, pan: number): number {
-    return composePan(pan, sharedAdjustmentLayerApplierState.singleton?.panOverridesByTrack.get(trackId));
-}
 
 function buildSingleton(): ApplierSingleton {
     const userGainByTrack = new Map<string, number>();
@@ -119,10 +89,10 @@ function buildSingleton(): ApplierSingleton {
     };
 
     const composedGain = (trackId: string): number =>
-        composeGain(rememberUserGain(trackId), gainOverridesByTrack.get(trackId));
+        composeTrackFaderAdjustment('gain', rememberUserGain(trackId), gainOverridesByTrack.get(trackId));
 
     const composedPan = (trackId: string): number =>
-        composePan(rememberUserPan(trackId), panOverridesByTrack.get(trackId));
+        composeTrackFaderAdjustment('pan', rememberUserPan(trackId), panOverridesByTrack.get(trackId));
 
     const gainPanApplier: TrackGainPanApplier = {
         setGainOverride: (trackId, layerId, gainLinear) => {
