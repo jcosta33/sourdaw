@@ -659,7 +659,7 @@ function readProofCeilingTranslation(panel: string): { key: string; parameterId:
     }
     const body = readBraced(text, branch.index + branch[0].length - 1);
     const control = /const\s+(\w+)\s*=\s*edit\.key\s*===\s*'limCeiling'\s*\?\s*(\w+)\s*:/.exec(body);
-    if (!control || !new RegExp('\\b' + control[1] + '\\.change\\s*\\(').test(body)) {
+    if (!control || !new RegExp(`\\b${control[1]}\\.change\\s*\\(`).test(body)) {
         return null;
     }
     const gestureFile = readImportedReferences(panelFile).importedFilePath(control[2]!);
@@ -668,9 +668,9 @@ function readProofCeilingTranslation(panel: string): { key: string; parameterId:
     }
     const gesture = stripComments(readFileSync(gestureFile, 'utf8')).replaceAll(/\s+/g, ' ');
     const name = control[2]!;
-    const binding = new RegExp(
-        'export const ' + name + " = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),"
-    ).exec(gesture);
+    const binding = new RegExp(`export const ${name} = new ProofLimiterControl\\(\\s*'limCeiling',\\s*(\\w+),`).exec(
+        gesture
+    );
     const action =
         /\bexecuteUserAppAction\( \{ type: 'setDeviceParameter', payload: \{ deviceId, paramId: this\.parameterId,/.test(
             gesture
