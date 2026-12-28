@@ -76,7 +76,15 @@ const applyKneadBlobDrag = ({ clipId, drag, x, y, pixelsPerSecond }: ApplyKneadB
 type KneadGestureContext = UseKneadEditorGesturesOptions;
 
 const handleKneadPointerDown = (context: KneadGestureContext, event: PointerEvent<HTMLCanvasElement>): void => {
-    const { canvasRef, kneadState, visibleSourceWindow, pixelsPerSecond, dragStartRef, setIsDragging } = context;
+    const {
+        canvasRef,
+        kneadState,
+        visibleSourceWindow,
+        pixelsPerSecond,
+        dragStartRef,
+        setIsDragging,
+        setHoveredBlobId,
+    } = context;
     const canvas = canvasRef.current;
     if (!kneadState || !canvas) {
         return;
@@ -95,6 +103,7 @@ const handleKneadPointerDown = (context: KneadGestureContext, event: PointerEven
     if (!hit) {
         return;
     }
+    setHoveredBlobId(hit.blob.id);
     const hotspot = getKneadHotspot({
         x,
         y,

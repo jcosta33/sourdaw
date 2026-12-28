@@ -161,8 +161,8 @@ describe('revertActionGroup', () => {
         await revertActionGroup('g1');
 
         // The replacement — the state put back — normalizes to the explicit
-        // anchorless form; the expected snapshot is untouched, because the
-        // compare-and-swap guard reads only presence and enabled.
+        // anchorless form; the expected snapshot stays legacy without a
+        // captured anchor, so the guard skips anchor comparison.
         expect(mocks.executeAppAction).toHaveBeenCalledExactlyOnceWith(
             {
                 type: 'restoreClipLoop',

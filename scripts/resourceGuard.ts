@@ -1746,7 +1746,7 @@ export function emitGuardedResult(label: string, result: GuardedCommandResult, s
     if (result.reason === 'memory') {
         const budgetMiB = Math.ceil(result.maxRssBytes / 1024 ** 2);
         console.error(
-            `${label}: peak ${peakMiB} MiB exceeded the ${budgetMiB} MiB RSS budget; rerun with --max-rss-mib above the peak, or record a budget above it in measuredScriptBudgets`
+            `${label}: peak ${peakMiB} MiB exceeded the ${budgetMiB} MiB RSS budget; rerun with --max-rss-mib above the peak, or record a budget above it in scripts/resourceGuardBudgets.ts`
         );
     }
     if (result.reason !== undefined || result.signal !== null || result.code === null || result.code >= 128) {

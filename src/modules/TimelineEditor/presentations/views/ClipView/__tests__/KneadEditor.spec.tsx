@@ -726,6 +726,135 @@ describe('KneadEditor', () => {
             });
         });
 
+        describe('pitch and time references', () => {
+            const getCanvas = (): HTMLCanvasElement => {
+                const canvas = document.querySelector('canvas');
+                expect(canvas).not.toBeNull();
+                return canvas!;
+            };
+
+            const getReadout = (): HTMLElement => {
+                const readout = document.getElementById('knead-pitch-readout');
+                if (!readout) {
+                    throw new Error('expected the Knead pitch readout');
+                }
+                return readout;
+            };
+
+            it('labels visible pitch lanes and clip time, with time ticks that adapt to zoom', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob({ pitchCenterCents: 6900, originalPitchCenterCents: 6900 })])
+                );
+                render(<KneadEditor {...defaultProps} />);
+
+                expect(screen.getByText('Clip time')).toBeInTheDocument();
+                expect(screen.getByText('A4')).toBeInTheDocument();
+                expect(screen.getAllByText('0.25s').length).toBeGreaterThan(0);
+
+                const zoomSlider = screen.getAllByRole('slider').at(-1)!;
+                fireEvent.change(zoomSlider, { target: { value: '50' } });
+                expect(screen.getAllByText('0.5s').length).toBeGreaterThan(0);
+                expect(screen.queryByText('0.25s')).not.toBeInTheDocument();
+                expect(screen.getByText('A4')).toBeInTheDocument();
+
+                fireEvent.change(zoomSlider, { target: { value: '400' } });
+                expect(screen.getAllByText('0.1s').length).toBeGreaterThan(0);
+                expect(screen.getByText('A4')).toBeInTheDocument();
+            });
+
+            it('shows detected pitch, target pitch, cents, and semitone shift on hover', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob({ originalPitchCenterCents: 6888, pitchCenterCents: 7006 })])
+                );
+                render(<KneadEditor {...defaultProps} />);
+                expect(getReadout()).not.toHaveTextContent('Detected A4 -12¢');
+
+                const canvas = getCanvas();
+                fireEvent.pointerMove(canvas, {
+                    clientX: 90,
+                    clientY: 0,
+                });
+
+                expect(getReadout()).not.toBeNull();
+                expect(getReadout()).toHaveTextContent('Detected A4 -12¢');
+                expect(getReadout()).toHaveTextContent('Target A#4 +6¢');
+                expect(getReadout()).toHaveTextContent('Shift +118¢ (+1.18 st)');
+
+                fireEvent.pointerMove(canvas, {
+                    clientX: 400,
+                    clientY: 0,
+                });
+                expect(getReadout()).not.toHaveTextContent('Detected A4 -12¢');
+            });
+
+            it('shows the first visible note on focus and cycles notes with the arrow keys', () => {
+                installAnalyzedState(
+                    makeClipState([
+                        makeBlob({
+                            id: 'blob-1',
+                            originalPitchCenterCents: 6900,
+                            pitchCenterCents: 6900,
+                        }),
+                        makeBlob({
+                            id: 'blob-2',
+                            startTime: 0.6,
+                            endTime: 0.9,
+                            originalPitchCenterCents: 7000,
+                            pitchCenterCents: 7100,
+                        }),
+                    ])
+                );
+                render(<KneadEditor {...defaultProps} />);
+
+                const canvas = getCanvas();
+                expect(canvas.tabIndex).toBe(0);
+                expect(canvas.getAttribute('aria-label')).toContain('Knead pitch editor');
+
+                fireEvent.focus(canvas);
+                expect(getReadout()).toHaveTextContent('Detected A4 0¢');
+                expect(getReadout()).toHaveTextContent('Target A4 0¢');
+
+                fireEvent.keyDown(canvas, { key: 'ArrowDown' });
+                expect(getReadout()).toHaveTextContent('Detected A#4 0¢');
+                expect(getReadout()).toHaveTextContent('Target B4 0¢');
+                expect(getReadout()).toHaveTextContent('Shift +100¢ (+1.00 st)');
+            });
+
+            it('shows the readout during a drag and keeps its target current after the edit', () => {
+                installAnalyzedState(
+                    makeClipState([makeBlob({ pitchCenterCents: 6900, originalPitchCenterCents: 6900 })])
+                );
+                const { rerender } = render(<KneadEditor {...defaultProps} />);
+                const canvas = getCanvas();
+                const a4LaneBeforeEdit = screen.getByText('A4').style.top;
+
+                fireEvent.pointerDown(canvas, {
+                    pointerId: 1,
+                    clientX: 90,
+                    clientY: 0,
+                });
+                expect(getReadout()).toHaveTextContent('Detected A4 0¢');
+                expect(getReadout()).toHaveTextContent('Target A4 0¢');
+
+                fireEvent.pointerMove(canvas, {
+                    pointerId: 1,
+                    clientX: 90,
+                    clientY: -24,
+                });
+                expect(updateClipKneadState).toHaveBeenCalled();
+                fireEvent.pointerUp(canvas, { pointerId: 1, clientX: 0, clientY: 0 });
+
+                installAnalyzedState(
+                    makeClipState([makeBlob({ originalPitchCenterCents: 6900, pitchCenterCents: 7000 })])
+                );
+                rerender(<KneadEditor {...defaultProps} />);
+                expect(getReadout()).toHaveTextContent('Detected A4 0¢');
+                expect(getReadout()).toHaveTextContent('Target A#4 0¢');
+                expect(getReadout()).toHaveTextContent('Shift +100¢ (+1.00 st)');
+                expect(screen.getByText('A4').style.top).not.toBe(a4LaneBeforeEdit);
+            });
+        });
+
         describe('canvas draw loop', () => {
             type GetContext2d = (
                 contextId: '2d',
