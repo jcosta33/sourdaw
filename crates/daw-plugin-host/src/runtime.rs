@@ -485,6 +485,22 @@ impl HostedRuntime {
         }
     }
 
+    /// Whether a CLAP instance needs its inactive flush on the main thread.
+    pub fn has_inactive_parameter_flush(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.has_inactive_parameter_flush(),
+            Self::Vst3(_) => false,
+        }
+    }
+
+    /// Flush an inactive CLAP instance on the host main thread.
+    pub fn flush_inactive_parameters_on_main_thread(&mut self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.flush_inactive_parameters_on_main_thread(),
+            Self::Vst3(_) => false,
+        }
+    }
+
     /// The loaded plugin's format, for a caller that must report it.
     pub fn format(&self) -> crate::scanner::PluginFormat {
         match self {

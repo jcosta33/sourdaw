@@ -102,6 +102,225 @@ pub(super) fn record_gui_lifecycle_thread(fixture: &EngineOwnedCommandFixture) {
         .push(std::thread::current().id());
 }
 
+#[cfg(feature = "engine-owned-command-fixture")]
+mod flush_witness {
+    use clap_sys::events::{
+        clap_event_header, clap_event_param_value, clap_input_events, clap_output_events,
+        CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
+    };
+    use clap_sys::ext::params::{clap_host_params, clap_plugin_params, CLAP_EXT_PARAMS};
+    use clap_sys::plugin::clap_plugin;
+    use clap_sys::process::{clap_process, CLAP_PROCESS_CONTINUE};
+    use std::cell::Cell;
+    use std::ptr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    thread_local! { static THREAD: Cell<usize> = const { Cell::new(0) }; }
+    pub(super) type Observations = Arc<[AtomicUsize; 7]>;
+    pub(super) fn mark_thread(label: usize) {
+        THREAD.with(|thread| thread.set(label));
+    }
+    fn label() -> usize {
+        THREAD.with(Cell::get)
+    }
+    unsafe fn observations<'a>(plugin: *const clap_plugin) -> &'a Observations {
+        // SAFETY: the fixture owns plugin_data until destroy and each callback
+        // receives the live plugin pointer.
+        let data = unsafe { (*plugin).plugin_data } as *const Observations;
+        // SAFETY: install stored a live boxed Observations at this pointer.
+        unsafe { &*data }
+    }
+    unsafe fn emit(plugin: *const clap_plugin, output: *const clap_output_events) {
+        // SAFETY: observations belongs to this live fixture instance.
+        let observations = unsafe { observations(plugin) };
+        let pending = observations[4].swap(0, Ordering::AcqRel);
+        if pending == 0 {
+            return;
+        }
+        let event = clap_event_param_value {
+            header: clap_event_header {
+                size: std::mem::size_of::<clap_event_param_value>() as u32,
+                time: 0,
+                space_id: CLAP_CORE_EVENT_SPACE_ID,
+                type_: CLAP_EVENT_PARAM_VALUE,
+                flags: 0,
+            },
+            param_id: 5,
+            cookie: ptr::null_mut(),
+            note_id: -1,
+            port_index: -1,
+            channel: -1,
+            key: -1,
+            value: if pending == 1 { 0.75 } else { 0.25 },
+        };
+        // SAFETY: the host lends this event list for the duration of the callback.
+        let push = unsafe { (*output).try_push };
+        assert!(push.is_some(), "host output list has no push callback");
+        let Some(push) = push else { return };
+        // SAFETY: the callback belongs to this live list and the event outlives the call.
+        let accepted = unsafe { push(output, &event.header) };
+        if !accepted {
+            observations[4].store(pending, Ordering::Release);
+        }
+    }
+    unsafe extern "C" fn flush(
+        plugin: *const clap_plugin,
+        _: *const clap_input_events,
+        output: *const clap_output_events,
+    ) {
+        // SAFETY: CLAP supplies the live fixture pointer and output list.
+        let observations = unsafe { observations(plugin) };
+        observations[0].fetch_add(1, Ordering::Relaxed);
+        observations[1].store(label(), Ordering::Relaxed);
+        // SAFETY: CLAP supplied the live plugin and output list for this call.
+        unsafe { emit(plugin, output) };
+    }
+    unsafe extern "C" fn activate(plugin: *const clap_plugin, _: f64, _: u32, _: u32) -> bool {
+        // SAFETY: the host calls this with its live fixture instance.
+        let observations = unsafe { observations(plugin) };
+        observations[6].store(label(), Ordering::Relaxed);
+        observations[5].fetch_add(1, Ordering::AcqRel) == 0
+    }
+    unsafe extern "C" fn start(plugin: *const clap_plugin) -> bool {
+        // SAFETY: CLAP supplies the live fixture pointer.
+        (unsafe { observations(plugin) })[2].fetch_add(1, Ordering::Relaxed);
+        true
+    }
+    unsafe extern "C" fn process(plugin: *const clap_plugin, data: *const clap_process) -> i32 {
+        // SAFETY: CLAP supplies the live fixture pointer and process list.
+        let observations = unsafe { observations(plugin) };
+        observations[3].fetch_add(1, Ordering::Relaxed);
+        // SAFETY: the host lends the process data for this callback.
+        let output = unsafe { (*data).out_events };
+        // SAFETY: the process output list and fixture plugin are live for this call.
+        unsafe { emit(plugin, output) };
+        CLAP_PROCESS_CONTINUE
+    }
+    unsafe extern "C" fn destroy(plugin: *const clap_plugin) {
+        // SAFETY: this callback receives the live fixture plugin.
+        let data = unsafe { (*plugin).plugin_data } as *mut Observations;
+        // SAFETY: install allocated this data and destroy runs once.
+        drop(unsafe { Box::from_raw(data) });
+        // SAFETY: install allocated this plugin and destroy runs once.
+        drop(unsafe { Box::from_raw(plugin as *mut clap_plugin) });
+    }
+    static PARAMS: clap_plugin_params = clap_plugin_params {
+        count: None,
+        get_info: None,
+        get_value: None,
+        value_to_text: None,
+        text_to_value: None,
+        flush: Some(flush),
+    };
+    fn assert_installed(wrapper: &super::ClapWrapper) {
+        assert!(wrapper.command_fixture.is_some() && !wrapper.plugin.is_null());
+        assert!(std::ptr::eq(wrapper.params_ext, &PARAMS));
+        assert!(std::ptr::eq(
+            wrapper._host.host_data.cast_const(),
+            (&*wrapper.host_state as *const super::HostCallbackState).cast()
+        ));
+    }
+
+    pub(super) fn install(wrapper: &mut super::ClapWrapper) -> Observations {
+        assert!(wrapper.command_fixture.is_some() && wrapper.plugin.is_null());
+        let observations = Arc::new(std::array::from_fn(|_| AtomicUsize::new(0)));
+        // SAFETY: all-zero pointers and optional callbacks are null / None.
+        let mut plugin: clap_plugin = unsafe { std::mem::zeroed() };
+        plugin.plugin_data = Box::into_raw(Box::new(Arc::clone(&observations))).cast();
+        plugin.destroy = Some(destroy);
+        plugin.start_processing = Some(start);
+        plugin.process = Some(process);
+        wrapper.plugin = Box::into_raw(Box::new(plugin));
+        wrapper.params_ext = &PARAMS;
+        wrapper._host.host_data =
+            (&mut *wrapper.host_state as *mut super::HostCallbackState).cast();
+        wrapper.reset_engine_owned_command_fixture_processing();
+        observations
+    }
+    pub(super) fn enable_activation(wrapper: &mut super::ClapWrapper) -> bool {
+        assert_installed(wrapper);
+        // SAFETY: assert_installed verifies this is the live fixture plugin.
+        assert!(unsafe { (*wrapper.plugin).activate.is_none() });
+        // SAFETY: the fixture owns this boxed plugin and has not activated it.
+        unsafe {
+            (*(wrapper.plugin as *mut clap_plugin)).activate = Some(activate);
+        }
+        wrapper.activated = false;
+        // SAFETY: the fixture plugin is live and has not been activated.
+        let activated =
+            unsafe { super::super::instance::activate_plugin(wrapper.plugin, wrapper.sample_rate) };
+        wrapper.activated = activated;
+        activated
+    }
+    pub(super) fn restart(wrapper: &super::ClapWrapper) {
+        assert_installed(wrapper);
+        let host = &*wrapper._host;
+        let restart = host.request_restart;
+        assert!(restart.is_some(), "host has no restart callback");
+        let Some(restart) = restart else { return };
+        // SAFETY: this descriptor and its callback state belong to the live wrapper.
+        unsafe { restart(host) };
+    }
+    pub(super) fn request(wrapper: &super::ClapWrapper) {
+        assert_installed(wrapper);
+        let host = &*wrapper._host;
+        let get_extension = host.get_extension;
+        assert!(get_extension.is_some(), "host has no extension callback");
+        let Some(get_extension) = get_extension else {
+            return;
+        };
+        // SAFETY: this descriptor and its callback state belong to the live wrapper.
+        let params =
+            unsafe { get_extension(host, CLAP_EXT_PARAMS.as_ptr()) }.cast::<clap_host_params>();
+        assert!(!params.is_null());
+        // SAFETY: the host returned its live params extension for this identifier.
+        let request_flush = unsafe { (*params).request_flush };
+        assert!(request_flush.is_some(), "host params has no flush callback");
+        let Some(request_flush) = request_flush else {
+            return;
+        };
+        // SAFETY: this callback belongs to the live host descriptor.
+        unsafe { request_flush(host) };
+    }
+}
+
+#[cfg(all(test, feature = "engine-owned-command-fixture"))]
+mod flush_witness_safety_tests {
+    use super::ClapWrapper;
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    #[test]
+    fn uninstalled_and_repeated_witness_operations_are_rejected() {
+        let mut wrapper =
+            ClapWrapper::new_engine_owned_command_fixture("fixture", Vec::new(), false);
+        assert!(catch_unwind(AssertUnwindSafe(
+            || wrapper.activate_engine_owned_flush_witness()
+        ))
+        .is_err());
+        assert!(catch_unwind(AssertUnwindSafe(
+            || wrapper.request_engine_owned_flush_witness()
+        ))
+        .is_err());
+        assert!(catch_unwind(AssertUnwindSafe(
+            || wrapper.restart_engine_owned_flush_witness()
+        ))
+        .is_err());
+        wrapper.install_engine_owned_flush_witness();
+        let plugin = wrapper.plugin;
+        assert!(catch_unwind(AssertUnwindSafe(
+            || wrapper.install_engine_owned_flush_witness()
+        ))
+        .is_err());
+        assert_eq!(wrapper.plugin, plugin);
+        assert!(wrapper.activate_engine_owned_flush_witness());
+        assert!(catch_unwind(AssertUnwindSafe(
+            || wrapper.activate_engine_owned_flush_witness()
+        ))
+        .is_err());
+    }
+}
+
 impl ClapWrapper {
     /// The rate `daw_engine::engine_handle_for_command_capture` reports.
     ///
@@ -171,6 +390,49 @@ impl ClapWrapper {
             }),
             _module: None,
         }
+    }
+
+    /// Leave the fixture at the processing state of a freshly activated plugin.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn reset_engine_owned_command_fixture_processing(&mut self) {
+        assert!(self.command_fixture.is_some());
+        let processing = Arc::new(ProcessingGate::default());
+        processing.request_start();
+        self.processing = processing;
+    }
+
+    /// Install a per-instance CLAP ABI witness for parameter output.
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn install_engine_owned_flush_witness(
+        &mut self,
+    ) -> Arc<[std::sync::atomic::AtomicUsize; 7]> {
+        flush_witness::install(self)
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn request_engine_owned_flush_witness(&self) {
+        flush_witness::request(self);
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn mark_engine_owned_flush_witness_thread(label: usize) {
+        flush_witness::mark_thread(label);
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn activate_engine_owned_flush_witness(&mut self) -> bool {
+        flush_witness::enable_activation(self)
+    }
+
+    #[cfg(feature = "engine-owned-command-fixture")]
+    #[doc(hidden)]
+    pub fn restart_engine_owned_flush_witness(&self) {
+        flush_witness::restart(self);
     }
 
     /// The log every editor lifecycle call on this fixture writes its thread to.
