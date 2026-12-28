@@ -1,4 +1,4 @@
-import { type SemanticProjectQueryFilters } from '../models/SemanticProjectQuery';
+import { type SemanticProjectIndexSnapshot, type SemanticProjectQueryFilters } from '../models/SemanticProjectQuery';
 
 import { readYeastProcessorQueryItems } from './readYeastProcessorQueryItems';
 
@@ -24,7 +24,11 @@ function parseScopedIdentity(stableId: string): [string, string] | null {
 }
 
 /** Resolve only a canonical scoped row ID, without making Yeast part of general object listings. */
-export function readYeastProcessorQueryItemById(filters: SemanticProjectQueryFilters, warnings: string[]) {
+export function readYeastProcessorQueryItemById(
+    filters: SemanticProjectQueryFilters,
+    warnings: string[],
+    snapshot: SemanticProjectIndexSnapshot
+) {
     if (!filters.stableId || (filters.kind !== undefined && filters.kind !== 'yeast-processor')) {
         return [];
     }
@@ -32,5 +36,9 @@ export function readYeastProcessorQueryItemById(filters: SemanticProjectQueryFil
     if (!identity || (filters.parentId !== undefined && filters.parentId !== identity[0])) {
         return [];
     }
-    return readYeastProcessorQueryItems({ ...filters, kind: 'yeast-processor', parentId: identity[0] }, warnings);
+    return readYeastProcessorQueryItems(
+        { ...filters, kind: 'yeast-processor', parentId: identity[0] },
+        warnings,
+        snapshot
+    );
 }

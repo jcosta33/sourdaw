@@ -342,6 +342,75 @@ describe('semantic project queries', () => {
         ]);
     });
 
+    it.each([
+        ['track', { kind: 'track' as const, trackId: 'scope-track-a' }],
+        ['device', { kind: 'object' as const, objectType: 'device', objectId: 'scope-device-a' }],
+    ])('inherits the canonical device lock for a %s production scope', async (_label, scope) => {
+        registerSupportingServicePorts();
+        registerCrdtStorageRuntime();
+        registerHandlerMap(getYeastHandlers());
+        registerHandlerMap(getProjectHandlers());
+        const tracks = ['a', 'b'].map((id) => {
+            const track = createTrack({ id: `scope-track-${id}`, name: id, kind: 'midi', withoutDefaultDevice: true });
+            track.devices = [
+                { id: `scope-device-${id}`, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+            ];
+            return track;
+        });
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks, selectedTrackId: 'scope-track-b' });
+        yeastStore.hydrate();
+        for (const suffix of ['a', 'b']) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: `scope-device-${suffix}`, processorId: 'same', type: 'chord', name: 'Chord' },
+            });
+        }
+        const query = (deviceId: string, locked: boolean) =>
+            querySemanticProject({
+                type: 'object',
+                filters: { kind: 'yeast-processor', parentId: deviceId, locked },
+                page: { limit: 1 },
+            }).items;
+        expect(query('scope-device-a', true)).toEqual([]);
+        expect(query('scope-device-a', false)).toEqual([
+            expect.objectContaining({ processorId: 'same', locked: false }),
+        ]);
+        const brief = projectStore.value?.productionBrief;
+        if (!brief) {
+            throw new Error('Expected production brief');
+        }
+        await executeAppAction({
+            type: 'setProductionBrief',
+            payload: {
+                expectedRevision: brief.revision,
+                brief: {
+                    ...brief,
+                    revision: brief.revision + 1,
+                    locks: [...brief.locks, { id: 'scope-lock', scope, statement: 'Protect rack', createdAt: 200 }],
+                },
+            },
+        });
+        expect(projectStore.value?.productionBrief.locks).toEqual(
+            expect.arrayContaining([expect.objectContaining({ id: 'scope-lock' })])
+        );
+        expect(
+            querySemanticProject({ type: 'object', filters: { kind: 'device', stableId: 'scope-device-a' } }).items
+        ).toEqual([expect.objectContaining({ id: 'scope-device-a', locked: true })]);
+        expect(
+            querySemanticProject({ type: 'object', filters: { kind: 'device', stableId: 'scope-device-b' } }).items
+        ).toEqual([expect.objectContaining({ id: 'scope-device-b', locked: false })]);
+        const id = JSON.stringify(['scope-device-a', 'same']);
+        expect(query('scope-device-a', true)).toEqual([expect.objectContaining({ id, locked: true })]);
+        expect(query('scope-device-a', false)).toEqual([]);
+        expect(query('scope-device-b', true)).toEqual([]);
+        expect(query('scope-device-b', false)).toEqual([
+            expect.objectContaining({ processorId: 'same', locked: false }),
+        ]);
+        expect(querySemanticProject({ type: 'object', filters: { stableId: id } }).items).toEqual([
+            expect.objectContaining({ id, locked: true }),
+        ]);
+    });
+
     it('reads and pages the exact saved Yeast rack without following selection', async () => {
         registerSupportingServicePorts();
         registerCrdtStorageRuntime();

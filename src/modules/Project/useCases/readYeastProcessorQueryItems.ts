@@ -3,10 +3,10 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import {
     MAX_SEMANTIC_QUERY_FILTER_TEXT_LENGTH,
     type SemanticIndexEntity,
+    type SemanticProjectIndexSnapshot,
     type SemanticProjectQueryFilters,
 } from '../models/SemanticProjectQuery';
 
-import { getProjectScopedBriefLock } from './getProjectScopedBriefLock';
 import { readYeastDeviceControls } from './readYeastDeviceControls';
 import { MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH, semanticProjectQueryBounding } from './semanticProjectQueryBounding';
 import { semanticProjectQueryFilters } from './semanticProjectQueryFilters';
@@ -21,9 +21,17 @@ function identityFitsQuery(trackId: string, deviceId: string, processorId: strin
     );
 }
 
-export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilters, warnings: string[]) {
+export function readYeastProcessorQueryItems(
+    filters: SemanticProjectQueryFilters,
+    warnings: string[],
+    snapshot: SemanticProjectIndexSnapshot
+) {
     const result = [];
-    const projectLocked = getProjectScopedBriefLock() !== null;
+    const lockedDevices = new Set(
+        snapshot.entities
+            .filter((entity) => entity.kind === 'device' && entity.locked && entity.trackId)
+            .map((entity) => JSON.stringify([entity.trackId, entity.id]))
+    );
     for (const track of trackStore.value?.tracks ?? []) {
         for (const device of track.devices) {
             if (device.type !== 'yeast' || (filters.parentId !== undefined && filters.parentId !== device.id)) {
@@ -61,7 +69,7 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
                     tags: [],
                     roles: [],
                     selected: false,
-                    locked: projectLocked,
+                    locked: lockedDevices.has(JSON.stringify([track.id, device.id])),
                     deviceTypes: [],
                     deviceCategories: [],
                     routeFromIds: [],

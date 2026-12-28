@@ -101,15 +101,19 @@ function resetRetentionForProject(snapshot: SemanticProjectIndexSnapshot): void 
     retainedDocumentIdentityEpoch = snapshot.revision.documentIdentityEpoch;
 }
 
-function readScopedYeastCursorProjection(input: SemanticProjectQueryInput, revisionToken: string, warnings: string[]) {
+function readScopedYeastCursorProjection(
+    input: SemanticProjectQueryInput,
+    snapshot: SemanticProjectIndexSnapshot,
+    warnings: string[]
+) {
     let scopedItems = null;
     if (input.type === 'object' && input.filters?.kind === 'yeast-processor') {
-        scopedItems = readYeastProcessorQueryItems(input.filters, warnings);
+        scopedItems = readYeastProcessorQueryItems(input.filters, warnings, snapshot);
         if (scopedItems.length === 0 && input.filters.stableId) {
-            scopedItems = readYeastProcessorQueryItemById(input.filters, warnings);
+            scopedItems = readYeastProcessorQueryItemById(input.filters, warnings, snapshot);
         }
     }
-    let cursorRevision = input.type === 'musical-content' ? input.expectedRevision : revisionToken;
+    let cursorRevision = input.type === 'musical-content' ? input.expectedRevision : snapshot.revisionToken;
     if (cursorRevision === undefined) {
         throw new Error('Musical content revision is unavailable');
     }
@@ -128,11 +132,11 @@ export function querySemanticProject(input: SemanticProjectQueryInput): Semantic
     const snapshot = semanticProjectIndex.read();
     resetRetentionForProject(snapshot);
     const warnings: string[] = [];
-    const { scopedItems, cursorRevision } = readScopedYeastCursorProjection(input, snapshot.revisionToken, warnings);
+    const { scopedItems, cursorRevision } = readScopedYeastCursorProjection(input, snapshot, warnings);
     const page = semanticProjectQueryPaging.getPage(input, cursorRevision);
     let items = scopedItems ?? selectItems(input, snapshot, warnings, retainedSnapshots);
     if (scopedItems === null && input.type === 'object' && items.length === 0 && input.filters?.stableId) {
-        items = readYeastProcessorQueryItemById(input.filters, warnings);
+        items = readYeastProcessorQueryItemById(input.filters, warnings, snapshot);
     }
     const pagedItems = items
         .slice(page.offset, page.offset + page.limit)
