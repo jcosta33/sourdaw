@@ -277,6 +277,8 @@ const stampByActionType: Stamp = {
     restoreClipLoopLength: leaveUnstamped,
     createGrooveTemplate: leaveUnstamped,
     renameGrooveTemplate: leaveUnstamped,
+    editMixerSnapshot: leaveUnstamped,
+    applyMixerSnapshot: leaveUnstamped,
     restoreGrooveTemplateName: leaveUnstamped,
     deleteGrooveTemplate: leaveUnstamped,
     restoreDeletedGrooveTemplate: leaveUnstamped,

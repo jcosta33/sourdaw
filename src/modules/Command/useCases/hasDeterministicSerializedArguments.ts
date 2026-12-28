@@ -257,6 +257,8 @@ const SERIALIZED_ARGUMENTS_CHECKS: { readonly [Type in AppActionType]: Serialize
     restoreClipLoopLength: anyArguments,
     createGrooveTemplate: anyArguments,
     renameGrooveTemplate: anyArguments,
+    editMixerSnapshot: neverDeterministic,
+    applyMixerSnapshot: neverDeterministic,
     restoreGrooveTemplateName: anyArguments,
     deleteGrooveTemplate: anyArguments,
     restoreDeletedGrooveTemplate: anyArguments,

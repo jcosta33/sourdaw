@@ -383,8 +383,8 @@ function refusePreviews(
  * base revision, then once in each isolated preview of a proposal, each render
  * covering the span of every window and handing back each window's own
  * samples. One live render therefore serves the comparison with every preview.
- * Nothing is retained here: the caller retains the renders once it has
- * reported on them (`retainAgentMeasurementRenders`).
+ * Nothing is retained here: the caller keeps the pair it can play once it has
+ * reported on the renders (`retainAgentAuditionPair`).
  *
  * Every store read any render needs is taken before anything renders, each
  * preview's through its workspace, which is released before the first render

@@ -1,5 +1,5 @@
 import { test, expect } from './e2eTest';
-import { launch_new_project, setupWorkspace } from './e2eUtils';
+import { launch_new_project, open_audio_status, setupWorkspace } from './e2eUtils';
 
 test.describe('MIDI Editor & Piano Roll', () => {
     test.beforeEach(async ({ page }) => {
@@ -55,7 +55,8 @@ test.describe('MIDI Editor & Piano Roll', () => {
         await page.waitForTimeout(500);
 
         // Open the undo history panel
-        const toggleHistoryButton = page.getByRole('button', { name: /Toggle undo history panel/i });
+        const card = await open_audio_status(page);
+        const toggleHistoryButton = card.getByRole('button', { name: /Toggle undo history panel/i });
         await toggleHistoryButton.click();
 
         // Look for the note creation action in the history list (it should say 'Add note' or similar)

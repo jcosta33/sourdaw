@@ -9,16 +9,24 @@ type ParamEvent = { method: string; value: number; time: number };
 function makeParam() {
     const events: ParamEvent[] = [];
     const cancels: number[] = [];
+    const targets: { value: number; time: number; constant: number }[] = [];
+    let currentValue = 0;
     return {
         events,
         cancels,
+        targets,
+        setTargetAtTime: (value: number, time: number, constant: number) => targets.push({ value, time, constant }),
         // As Web Audio does: every event at or after the time goes.
         cancelScheduledValues: (time: number) => {
             cancels.push(time);
             const kept = events.filter((event) => event.time < time);
             events.splice(0, events.length, ...kept);
         },
+        get value() {
+            return currentValue;
+        },
         set value(value: number) {
+            currentValue = value;
             events.push({ method: 'value', value, time: -1 });
         },
         setValueAtTime: (value: number, time: number) => events.push({ method: 'setValueAtTime', value, time }),
@@ -57,6 +65,8 @@ function makeFakeContext() {
     const filters: ReturnType<typeof makeFilter>[] = [];
     const bufferSources: ReturnType<typeof makeSource>[] = [];
     const panners: { outputs: unknown[]; pan: FakeParam }[] = [];
+    const constants: { outputs: unknown[]; offset: FakeParam; starts: number[]; stops: number; disconnects: number }[] =
+        [];
 
     function makeGain() {
         return { ...makeNode(), gain: makeParam() };
@@ -74,6 +84,26 @@ function makeFakeContext() {
             return clock.now;
         },
         sampleRate: 48000,
+        createConstantSource: () => {
+            const node = {
+                ...makeNode(),
+                offset: makeParam(),
+                starts: [] as number[],
+                stops: 0,
+                disconnects: 0,
+                start(time: number) {
+                    this.starts.push(time);
+                },
+                stop() {
+                    this.stops++;
+                },
+                disconnect() {
+                    this.disconnects++;
+                },
+            };
+            constants.push(node);
+            return node;
+        },
         createGain: () => {
             const node = makeGain();
             gains.push(node);
@@ -112,7 +142,7 @@ function makeFakeContext() {
     }
     vi.stubGlobal('StereoPannerNode', FakeStereoPanner);
 
-    return { ctx, clock, oscillators, gains, filters, bufferSources, panners };
+    return { ctx, clock, oscillators, gains, filters, bufferSources, panners, constants };
 }
 
 type Graph = ReturnType<typeof makeFakeContext>;
@@ -365,6 +395,183 @@ const continuousCases: ContinuousCase[] = [
         ],
     },
 ];
+
+describe('monitored pitch offset', () => {
+    it('keeps the offset independent of the intrinsic detune and sibling voices', () => {
+        const graph = makeFakeContext();
+        const makeVoice = (initialCents: number) =>
+            scheduleAutomatedNote({
+                ctx: graph.ctx,
+                destination,
+                pitch: 69,
+                startTime: 0.1,
+                duration: 1,
+                velocity: 127,
+                params: { ...baseParams, osc2Mix: 0.5, subOscLevel: 0.2 },
+                followedParams: new Set(['detune']),
+                monitoredPitchBend: { initialCents },
+            });
+        const first = makeVoice(120);
+        const sibling = makeVoice(0);
+        expect(graph.constants).toHaveLength(1);
+        const offset = graph.constants[0]!;
+        expect(offset.outputs).toEqual([graph.oscillators[0]!.detune]);
+        expect(offset.offset.events).toEqual([{ method: 'setValueAtTime', value: 120, time: 0.1 }]);
+        expect(offset.starts).toEqual([0.1]);
+        first.advance({ valueAt: (_param, time) => 10 + time * 10, untilTime: 0.3 });
+        first.setPitchBend(-30, 0.2);
+        first.advance({ valueAt: (_param, time) => 10 + time * 10, untilTime: 0.4 });
+        first.setPitchBend(0, 0.35);
+        expect(offset.offset.targets).toEqual([
+            { value: -30, time: 0.2, constant: 0.003 },
+            { value: 0, time: 0.35, constant: 0.003 },
+        ]);
+        expect(graph.oscillators[0]!.detune.events.length).toBeGreaterThan(1);
+        expect(offset.outputs).not.toContain(graph.oscillators[1]!.detune);
+        expect(offset.outputs).not.toContain(graph.oscillators[2]!.detune);
+        sibling.setPitchBend(0, 0.4);
+        expect(graph.constants).toHaveLength(1);
+        sibling.setPitchBend(50, 0.5);
+        const second = graph.constants[1]!;
+        expect(second.outputs).toEqual([graph.oscillators[3]!.detune]);
+        expect(second.offset.targets).toEqual([{ value: 50, time: 0.5, constant: 0.003 }]);
+        first.retireAutomation(0.6);
+        first.setPitchBend(40, 0.7);
+        expect(offset.offset.targets).toHaveLength(2);
+        expect(offset.stops).toBe(0);
+        graph.oscillators[0]!.onended!();
+        first.setPitchBend(20, 0.8);
+        expect(offset.stops).toBe(1);
+        expect(offset.disconnects).toBe(1);
+        expect(second.stops).toBe(0);
+    });
+
+    it('does not allocate an offset for ordinary or untouched monitored voices', () => {
+        const graph = makeFakeContext();
+        const input = {
+            ctx: graph.ctx,
+            destination,
+            pitch: 69,
+            startTime: 0,
+            duration: 1,
+            velocity: 127,
+            params: baseParams,
+            followedParams: new Set(['detune']),
+        };
+        scheduleAutomatedNote(input);
+        const monitored = scheduleAutomatedNote({ ...input, monitoredPitchBend: { initialCents: 0 } });
+        monitored.setPitchBend(0, 0.1);
+        graph.oscillators[1]!.onended!();
+        monitored.setPitchBend(50, 0.2);
+        expect(graph.constants).toHaveLength(0);
+    });
+});
+
+describe('scheduleAutomatedNote retirement', () => {
+    it('cancels the provisional ending even after advancement has naturally ended', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['gain'] });
+        advance({ valueAt: () => 0.4, untilTime: 0.1 });
+        graph.clock.now = 0.45;
+        expect(advance({ valueAt: () => 0.4, untilTime: 0.5 })).toBe(true);
+        const envelope = envelopeOf(graph);
+        expect(retireAutomation(0.45)).toBe(true);
+        expect(envelope.cancels.at(-1)).toBe(0.45);
+    });
+
+    it('reports false before an envelope is written and for a stale callback', () => {
+        const { graph, retireAutomation } = playAutomated({ followed: ['gain'] });
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        expect(retireAutomation(0.1)).toBe(false);
+        expect(retireAutomation(0.2)).toBe(false);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
+    });
+
+    it('returns false after the source has ended', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['gain'] });
+        advance({ valueAt: () => 0.4, untilTime: 0.1 });
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        graph.oscillators[0]!.onended!();
+        expect(retireAutomation(0.2)).toBe(false);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
+    });
+
+    it('retires a written filter without claiming the untouched amplitude envelope', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['filterCutoff'] });
+        advance({ valueAt: () => 1000, untilTime: 0.1 });
+        const filter = filterOf(graph).frequency;
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        graph.clock.now = 0.05;
+        expect(retireAutomation(0.08)).toBe(false);
+        expect(filter.cancels.at(-1)).toBe(0.05);
+        expect(filter.events.at(-1)?.time).toBe(0.08);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
+    });
+
+    it.each(['hold', 'fallback'] as const)('retires one voice with %s without affecting its sibling', (mode) => {
+        const graph = makeFakeContext();
+        const makeVoice = () =>
+            scheduleAutomatedNote({
+                ctx: graph.ctx,
+                destination,
+                pitch: 69,
+                startTime: 0,
+                duration: 0.4,
+                velocity: 127,
+                params: baseParams,
+                followedParams: new Set(['filterCutoff', 'gain']),
+            });
+        const first = makeVoice();
+        const sibling = makeVoice();
+        const valueAt: ValueAt = (param, time) => (param === 'gain' ? 0.4 + time : 1000 + 1000 * time);
+        first.advance({ valueAt, untilTime: 0.2 });
+        sibling.advance({ valueAt, untilTime: 0.2 });
+        const filter = graph.filters[0]!.frequency;
+        const envelope = (graph.filters[0]!.outputs[0] as { gain: FakeParam }).gain;
+        const siblingFilter = graph.filters[1]!.frequency;
+        const stops = [...graph.oscillators[0]!.stops];
+        const held = [filter, envelope].map((param) => levelAt(param, 0.1));
+        const holds: number[] = [];
+        if (mode === 'hold') {
+            for (const param of [filter, envelope]) {
+                Object.assign(param, {
+                    cancelAndHoldAtTime: (time: number) => {
+                        const value = levelAt(param, time);
+                        param.cancelScheduledValues(time);
+                        param.setValueAtTime(value, time);
+                        holds.push(time);
+                    },
+                });
+            }
+        } else {
+            filter.value = 1111;
+            envelope.value = 0.33;
+        }
+        graph.clock.now = 0.1;
+        expect(first.retireAutomation(0.05)).toBe(true);
+        expect(graph.oscillators[0]!.stops).toEqual(stops);
+        expect(filter.cancels.at(-1)).toBe(0.1);
+        expect(envelope.cancels.at(-1)).toBe(0.1);
+        expect(filter.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[0]! : 1111);
+        expect(envelope.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[1]! : 0.33);
+        expect(holds).toEqual({ hold: [0.1, 0.1], fallback: [] }[mode]);
+        const firstEvents = [...filter.events];
+        const envelopeEvents = [...envelope.events];
+        expect(first.retireAutomation(0.2)).toBe(false);
+        expect(first.advance({ valueAt, untilTime: 0.3 })).toBe(true);
+        expect(filter.events).toEqual(firstEvents);
+        expect(envelope.events).toEqual(envelopeEvents);
+        const siblingCount = siblingFilter.events.length;
+        sibling.advance({ valueAt, untilTime: 0.3 });
+        expect(siblingFilter.events.length).toBeGreaterThan(siblingCount);
+        expect(siblingFilter.cancels).toEqual([]);
+    });
+});
 
 describe('scheduleAutomatedNote continuous parameters', () => {
     it.each(continuousCases)(

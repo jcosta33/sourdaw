@@ -1,4 +1,4 @@
-import { hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { engineParameterAdmissionRegistry, hostsPadOutputs, updateDeviceParam } from '#/modules/AudioEngine/useCases';
 import {
     BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
     isCorrectedBacteriaLinearCrossoverRevision,
@@ -133,17 +133,19 @@ function getUniqueCurrentTrack(trackId: string): Track | null {
     return owners.length === 1 ? owners[0]! : null;
 }
 
-function isCommittedDeviceStillAuthoritative(trackId: string, committedDevice: Device): boolean {
+function getAuthoritativeCurrentDevice(trackId: string, committedDevice: Device): Device | null {
     const currentTrack = getUniqueCurrentTrack(trackId);
     if (!currentTrack) {
-        return false;
+        return null;
     }
-    return currentTrack.devices.some(
-        (candidate) =>
-            candidate.id === committedDevice.id &&
-            candidate.type === committedDevice.type &&
-            candidate.externalPluginId === committedDevice.externalPluginId &&
-            candidate.externalInstanceId === committedDevice.externalInstanceId
+    return (
+        currentTrack.devices.find(
+            (candidate) =>
+                candidate.id === committedDevice.id &&
+                candidate.type === committedDevice.type &&
+                candidate.externalPluginId === committedDevice.externalPluginId &&
+                candidate.externalInstanceId === committedDevice.externalInstanceId
+        ) ?? null
     );
 }
 
@@ -465,15 +467,16 @@ export const handleAddDevice = createHandler<'addDevice'>({
             if (parameterInitializationSettled) {
                 return;
             }
-            if (!isCommittedDeviceStillAuthoritative(after.id, committedDevice)) {
+            const authoritativeDevice = getAuthoritativeCurrentDevice(after.id, committedDevice);
+            if (!authoritativeDevice) {
                 parameterInitializationSettled = true;
                 return;
             }
             for (const [parameterId, value] of orderDeviceParametersForReplay(
-                committedDevice.type,
-                committedDevice.parameterValues
+                authoritativeDevice.type,
+                engineParameterAdmissionRegistry.resolve(authoritativeDevice)
             )) {
-                updateDeviceParam(after.id, committedDevice.id, parameterId, value);
+                updateDeviceParam(after.id, authoritativeDevice.id, parameterId, value);
             }
             parameterInitializationSettled = true;
         }
