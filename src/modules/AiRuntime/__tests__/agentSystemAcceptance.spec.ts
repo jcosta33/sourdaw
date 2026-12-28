@@ -3003,7 +3003,12 @@ async function withAdmittedCreativeReading(
 }
 
 describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
-    beforeEach(() => fixtureLifetime.drain());
+    beforeEach(async () => {
+        await fixtureLifetime.drain();
+        for (const mock of Object.values(runtimeMocks)) {
+            mock.mockClear();
+        }
+    });
     it.each([
         ['A small vintage receiver', 'commit'],
         ['A polished broadcast sound', 'commit'],
