@@ -73,6 +73,31 @@ function readCuratedSection(markdown: string, heading: string): string {
     return nextHeading === -1 ? markdown.slice(start) : markdown.slice(start, nextHeading);
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function isStringArray(value: unknown): value is string[] {
+    return Array.isArray(value) && value.every((item: unknown) => typeof item === 'string');
+}
+
+function isOpenSourceInventory(value: unknown): value is OpenSourceInventory {
+    if (!isRecord(value) || !Array.isArray(value.surfaces)) {
+        return false;
+    }
+    return value.surfaces.every(
+        (surface: unknown) => isRecord(surface) && typeof surface.id === 'string' && isStringArray(surface.paths)
+    );
+}
+
+function readOpenSourceInventory(path: string): OpenSourceInventory {
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf8'));
+    if (!isOpenSourceInventory(raw)) {
+        throw new Error('Expected release inventory to carry surfaces with string id and string paths array');
+    }
+    return raw;
+}
+
 describe('model and MPL-2.0 legal notices', () => {
     it('lists the exact crates.io source-archive URL for every MPL-2.0 cargo dependency', () => {
         const notices = readFileSync(noticesPath, 'utf8');
@@ -102,9 +127,7 @@ describe('model and MPL-2.0 legal notices', () => {
         expect(notices).toContain('](./Whisper-MIT-LICENSE.txt)');
         expect(notices).toContain('5359861c739e955e79d9a303bcbc70fb988958b1');
 
-        const inventory = JSON.parse(
-            readFileSync(join(repositoryRoot, 'release/open-source-inventory.json'), 'utf8')
-        ) as OpenSourceInventory;
+        const inventory = readOpenSourceInventory(join(repositoryRoot, 'release/open-source-inventory.json'));
         const whisperSurface = inventory.surfaces.find(({ id }) => id === 'whisper-model');
         expect(whisperSurface).toBeDefined();
         expect(whisperSurface?.paths).toContain(WHISPER_MIT_LICENSE_PATH);
