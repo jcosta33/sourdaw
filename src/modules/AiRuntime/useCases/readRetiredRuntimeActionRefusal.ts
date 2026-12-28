@@ -1,13 +1,19 @@
-import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import {
+    isProviderWithheldAppActionType,
+    isYeastProcessorActionType,
+    parseVersionedCommandBatchEnvelope,
+} from '#/modules/Command/useCases';
 
 import { isRuntimeActionType } from '../models/RuntimeAction';
 
-type ActionTypeRef = { readonly type: string };
+type ActionTypeRef = { readonly type: string; readonly payload?: unknown };
+type OperationRef = { readonly operation: string; readonly arguments: unknown };
 
 type RetiredRuntimeActionRefusalInput = {
     actions?: readonly ActionTypeRef[];
     approvalActions?: readonly ActionTypeRef[];
     operationTypes?: readonly string[];
+    operations?: readonly OperationRef[];
     commandBatch?: {
         readonly serialized: string;
         readonly authority: Parameters<typeof parseVersionedCommandBatchEnvelope>[1];
@@ -38,35 +44,77 @@ function formatRetiredRuntimeActionRefusal(types: readonly string[]): string | n
     return `This proposal contains actions the AI agent can no longer propose or execute: ${retiredTypes.join(', ')}.`;
 }
 
-export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefusalInput): string | null {
+function lacksYeastDeviceId(action: { type: string; payload: unknown }): boolean {
+    if (!isYeastProcessorActionType(action.type)) {
+        return false;
+    }
+    const payload = action.payload;
+    return (
+        !payload ||
+        typeof payload !== 'object' ||
+        !('deviceId' in payload) ||
+        typeof payload.deviceId !== 'string' ||
+        payload.deviceId.trim().length === 0 ||
+        payload.deviceId.startsWith('$')
+    );
+}
+
+function appendBatchReferences(
+    commandBatch: RetiredRuntimeActionRefusalInput['commandBatch'],
+    types: string[],
+    addressed: Array<{ type: string; payload: unknown }>
+): void {
+    if (commandBatch === undefined) {
+        return;
+    }
+    const parsed = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+    if (parsed.status === 'valid') {
+        for (const command of parsed.envelope.commands) {
+            types.push(command.operation);
+            addressed.push({ type: command.operation, payload: command.arguments });
+        }
+    }
+}
+
+function collectReferencedActions(input: RetiredRuntimeActionRefusalInput) {
     const types: string[] = [];
-
-    if (input.actions !== undefined) {
-        for (const action of input.actions) {
+    const addressed: Array<{ type: string; payload: unknown }> = [];
+    for (const group of [input.actions, input.approvalActions]) {
+        if (group === undefined) {
+            continue;
+        }
+        for (const action of group) {
             types.push(action.type);
+            addressed.push({ type: action.type, payload: action.payload });
         }
     }
-
-    if (input.approvalActions !== undefined) {
-        for (const action of input.approvalActions) {
-            types.push(action.type);
-        }
-    }
-
     if (input.operationTypes !== undefined) {
         for (const type of input.operationTypes) {
             types.push(type);
         }
     }
-
-    if (input.commandBatch !== undefined) {
-        const parsed = parseVersionedCommandBatchEnvelope(input.commandBatch.serialized, input.commandBatch.authority);
-        if (parsed.status === 'valid') {
-            for (const command of parsed.envelope.commands) {
-                types.push(command.operation);
-            }
+    if (input.operations !== undefined) {
+        for (const operation of input.operations) {
+            types.push(operation.operation);
+            addressed.push({ type: operation.operation, payload: operation.arguments });
         }
     }
+    appendBatchReferences(input.commandBatch, types, addressed);
+    return { types, addressed };
+}
 
-    return formatRetiredRuntimeActionRefusal(types);
+export function readRetiredRuntimeActionRefusal(input: RetiredRuntimeActionRefusalInput): string | null {
+    const { types, addressed } = collectReferencedActions(input);
+    const retired = formatRetiredRuntimeActionRefusal(types);
+    if (retired !== null) {
+        return retired;
+    }
+    const withheld = [...new Set(types.filter(isProviderWithheldAppActionType))];
+    if (withheld.length > 0) {
+        return `This proposal contains actions currently withheld from AI proposals: ${withheld.join(', ')}.`;
+    }
+    if (addressed.some(lacksYeastDeviceId)) {
+        return 'This proposal contains a Yeast action without an explicit device ID.';
+    }
+    return null;
 }

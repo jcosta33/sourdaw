@@ -276,6 +276,34 @@ describe('Yeast processor removal undo restores groove assignments (#4124)', () 
         expect(liveAssignment('groove-1')).toBeUndefined();
     });
 
+    it('round-trips an atomic exact-device removal with its Groove assignment', async () => {
+        seedAssignment(scopedConsumerId('groove-1'));
+        flushAutomergeStorageWrites();
+        const assignment = structuredClone(liveAssignment('groove-1'));
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'removeYeastProcessor',
+                    payload: {
+                        deviceId: DEVICE_ID,
+                        processorId: 'groove-1',
+                        expectedProcessor: grooveProcessor(),
+                        expectedIndex: 0,
+                    },
+                },
+            ],
+            { source: 'prompt', requireCompensation: true, groupId: 'groove-atomic', groupLabel: 'Groove atomic' }
+        );
+        expect(result.status).toBe('committed');
+        expect(liveAssignment('groove-1')).toBeUndefined();
+        await undo();
+        const restored = yeastStore.value?.processors[0];
+        expect({ ...restored, params: restored?.params ?? {} }).toEqual(grooveProcessor());
+        expect(liveAssignment('groove-1')).toEqual(assignment);
+        await redo();
+        expect(liveAssignment('groove-1')).toBeUndefined();
+    });
+
     it('removes and restores a newly added processor through undo and redo', async () => {
         await executeAppAction({
             type: 'addYeastProcessor',

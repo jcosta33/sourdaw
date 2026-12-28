@@ -2,7 +2,7 @@ import { configureAudioDeviceRuntimeSink, isTunerTelemetryNativelyOwned } from '
 import { updateBacteriaMeters } from '#/modules/Bacteria/stores';
 import { prepareCrumbsEngine } from '#/modules/Crumbs/useCases';
 import { updateCrustMeters, deleteCrustMeters } from '#/modules/Crust/stores';
-import { acquireFermenterTelemetry } from '#/modules/Fermenter/stores';
+import { acquireFermenterTelemetry, updateNativeFermenterTelemetry } from '#/modules/Fermenter/stores';
 import { updateGlutenMeters, deleteGlutenMeters } from '#/modules/Gluten/stores';
 import { updateGrinderTelemetry } from '#/modules/Grinder/stores';
 import { setEngineReady } from '#/modules/Levain/stores';
@@ -79,6 +79,11 @@ export function configureDeviceRuntimeSink(): void {
         // registries from configuring two differently loaded engines.
         prepareCrumbsDevice: (input) => prepareCrumbsEngine(input),
         acquireFermenterTelemetry,
+        // The store is where the Web Audio lease and the native transport poll
+        // meet: a native reading wins for its device while present, and the
+        // web lease's latest reading is kept underneath so a native clear
+        // reveals it without a gap.
+        updateNativeFermenterTelemetry,
         updateGlutenMeters,
         deleteGlutenMeters,
         // Crust's patch and meter stores are per-device maps (#3672): the engine

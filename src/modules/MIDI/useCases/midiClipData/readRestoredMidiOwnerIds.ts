@@ -253,6 +253,8 @@ const restoredMidiOwnerIdsByActionType: {
     restoreClipLoopLength: noOwnerIds,
     createGrooveTemplate: noOwnerIds,
     renameGrooveTemplate: noOwnerIds,
+    editMixerSnapshot: noOwnerIds,
+    applyMixerSnapshot: noOwnerIds,
     restoreGrooveTemplateName: noOwnerIds,
     deleteGrooveTemplate: noOwnerIds,
     restoreDeletedGrooveTemplate: noOwnerIds,

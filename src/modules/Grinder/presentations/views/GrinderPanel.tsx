@@ -1147,9 +1147,14 @@ function DriveDeck({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                                             caps={false}
                                             disabled={index === 0}
                                             aria-label={`Move ${control.label} left`}
-                                            onClick={() =>
-                                                moveGrinderPedalInChainWithAudio(deviceId, false, pedal_type, 'left')
-                                            }
+                                            onClick={() => {
+                                                void moveGrinderPedalInChainWithAudio(
+                                                    deviceId,
+                                                    false,
+                                                    pedal_type,
+                                                    'left'
+                                                );
+                                            }}
                                         >
                                             Left
                                         </DawPluginChip>
@@ -1159,9 +1164,14 @@ function DriveDeck({ deviceId, patch }: { deviceId: string; patch: GrinderPatch 
                                             caps={false}
                                             disabled={index === chain_order.length - 1}
                                             aria-label={`Move ${control.label} right`}
-                                            onClick={() =>
-                                                moveGrinderPedalInChainWithAudio(deviceId, false, pedal_type, 'right')
-                                            }
+                                            onClick={() => {
+                                                void moveGrinderPedalInChainWithAudio(
+                                                    deviceId,
+                                                    false,
+                                                    pedal_type,
+                                                    'right'
+                                                );
+                                            }}
                                         >
                                             Right
                                         </DawPluginChip>

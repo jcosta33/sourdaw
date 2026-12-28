@@ -77,6 +77,23 @@ describe('decodedBankToNativeSampleBank', () => {
         expect(translated.legatoTransitions[0]?.sampleId).toBe('1');
     });
 
+    it('carries a transition microphone position and leaves a shared transition untagged', () => {
+        const translated = decodedBankToNativeSampleBank(
+            bank({
+                legatoTransitions: [legato({ micId: 1 }), legato({ file: 'legato-shared.wav' })],
+                files: ['sustain-c4.wav', 'legato-up2.wav', 'legato-shared.wav'],
+                samples: new Map<string, DecodedSample>([
+                    ['sustain-c4.wav', decodedSample([0.25, -0.25, 0.5, -0.5], 2)],
+                    ['legato-up2.wav', decodedSample([0.125, 0.25], 1, 44_100)],
+                    ['legato-shared.wav', decodedSample([0.5, -0.5], 1, 44_100)],
+                ]),
+            })
+        );
+
+        expect(translated.legatoTransitions[0]).toMatchObject({ sampleId: '1', micId: 1 });
+        expect(translated.legatoTransitions[1]).not.toHaveProperty('micId');
+    });
+
     it('carries each file its own rate, channel count and frame count', () => {
         const translated = decodedBankToNativeSampleBank(bank());
 
