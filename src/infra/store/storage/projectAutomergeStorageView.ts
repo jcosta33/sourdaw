@@ -1,12 +1,10 @@
 type PendingCandidate<TData, TWriteMetadata> = {
     value: TData | null;
     revision: number;
-    viewActivation?: object | undefined;
     metadata: TWriteMetadata | null;
 };
 
 export type PendingViewProjector<TData, TWriteMetadata> = {
-    readActivation(): object | undefined;
     project(metadata: readonly TWriteMetadata[]): TData;
 };
 
@@ -34,7 +32,8 @@ export function collectPendingViewMetadata<TData, TWriteMetadata>(
 export function projectAutomergeStorageView<TData, TWriteMetadata>(
     committed: { value: TData | null; revision: number },
     pending: ReadonlyMap<object, PendingCandidate<TData, TWriteMetadata>>,
-    projector?: PendingViewProjector<TData, TWriteMetadata>
+    projector?: PendingViewProjector<TData, TWriteMetadata>,
+    visibleMetadata?: readonly TWriteMetadata[]
 ): { value: TData | null; revision: number } {
     let winner: PendingCandidate<TData, TWriteMetadata> | undefined;
     let revision = committed.revision;
@@ -47,8 +46,15 @@ export function projectAutomergeStorageView<TData, TWriteMetadata>(
     if (!winner) {
         return committed;
     }
-    if (!projector || winner.value === null || winner.viewActivation === projector.readActivation()) {
+    if (!projector || winner.value === null || winner.metadata === null) {
         return { value: winner.value, revision };
     }
-    return { value: projector.project(collectPendingViewMetadata(pending)), revision };
+    // Rebuild from the journals on every recompute: a hydrate, abort or commit can change the
+    // authority a pending edit is laid over without changing the viewed device, and the pending
+    // value captured at its last set is not that authority. The caller filters the journals to the
+    // owners the reader may see.
+    return {
+        value: projector.project(visibleMetadata ?? collectPendingViewMetadata(pending)),
+        revision,
+    };
 }
