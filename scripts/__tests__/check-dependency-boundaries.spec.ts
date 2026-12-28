@@ -3118,6 +3118,62 @@ describe('check-dependency-boundaries', () => {
         );
     });
 
+    it('should read import.meta.glob worker queries through parenthesized and TypeScript-asserted expressions', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/aAsConst.ts':
+                    "export const a = import.meta.glob('./**/*Worker.ts', { query: '?worker' } as const);\n",
+                'src/modules/Foo/repositories/bAssertedQuery.ts':
+                    "export const q = import.meta.glob('./**/*Worker.ts', { query: ('?worker' as const) });\n" +
+                    "export const r = import.meta.glob('./**/*Worker.ts', { query: ('?worker' satisfies string) });\n",
+                'src/modules/Foo/repositories/cParenthesized.ts':
+                    "export const p = import.meta.glob('./**/*Worker.ts', ({ query: '?worker' }));\n",
+                'src/modules/Foo/repositories/dParenthesizedTemplate.ts':
+                    'export const t = (name: string) => import((`./${name}?worker&inline`));\n',
+                'src/modules/Foo/repositories/eSatisfiesOptions.ts':
+                    "export const s = import.meta.glob('./**/*Worker.ts', { query: '?worker' } satisfies Record<string, unknown>);\n",
+                'src/modules/Foo/repositories/fTypeAssertion.ts':
+                    "export const t = import.meta.glob('./**/*Worker.ts', <{ query: string }>{ query: '?worker' });\n",
+                'src/modules/Foo/useCases/parenthesizedPattern.ts':
+                    "export const a = import.meta.glob(('../workers/*.ts'), { query: '?worker' });\n",
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/aAsConst.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/bAssertedQuery.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/cParenthesized.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/dParenthesizedTemplate.ts',
+                        to: nonLiteralWorkerTarget,
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/eSatisfiesOptions.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/fTypeAssertion.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                ]);
+            }
+        );
+    });
+
     it('should fail a template-literal dynamic import whose literal text carries a worker query', () => {
         withWorkerSpawnFixture(
             {

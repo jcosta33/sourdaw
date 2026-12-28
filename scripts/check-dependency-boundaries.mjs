@@ -2102,17 +2102,33 @@ function staticPropertyName(name) {
     return null;
 }
 
+function unwrappedExpression(node) {
+    let current = node;
+    while (
+        current &&
+        (ts.isParenthesizedExpression(current) ||
+            ts.isAsExpression(current) ||
+            ts.isSatisfiesExpression(current) ||
+            ts.isTypeAssertionExpression(current) ||
+            ts.isNonNullExpression(current))
+    ) {
+        current = current.expression;
+    }
+    return current;
+}
+
 function staticGlobQueryValue(node) {
-    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) {
-        return node.text;
+    const value = unwrappedExpression(node);
+    if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
+        return value.text;
     }
-    if (ts.isNumericLiteral(node)) {
-        return node.text;
+    if (ts.isNumericLiteral(value)) {
+        return value.text;
     }
-    if (node.kind === ts.SyntaxKind.TrueKeyword) {
+    if (value.kind === ts.SyntaxKind.TrueKeyword) {
         return 'true';
     }
-    if (node.kind === ts.SyntaxKind.FalseKeyword) {
+    if (value.kind === ts.SyntaxKind.FalseKeyword) {
         return 'false';
     }
     return null;
@@ -2131,7 +2147,7 @@ function isImportMetaGlobCall(node) {
 // Mirrors Vite's glob query option: a string gets its leading `?`, an object is stringified with
 // `key=value` entries and an empty string value leaves the bare parameter (`?worker`).
 function globQueryText(node) {
-    const options = node.arguments[1];
+    const options = unwrappedExpression(node.arguments[1]);
     if (!options || !ts.isObjectLiteralExpression(options)) {
         return null;
     }
@@ -2139,7 +2155,7 @@ function globQueryText(node) {
         if (!ts.isPropertyAssignment(property) || staticPropertyName(property.name) !== 'query') {
             continue;
         }
-        const value = property.initializer;
+        const value = unwrappedExpression(property.initializer);
         if (ts.isStringLiteral(value) || ts.isNoSubstitutionTemplateLiteral(value)) {
             return value.text.startsWith('?') ? value.text : `?${value.text}`;
         }
@@ -2164,14 +2180,14 @@ function globQueryText(node) {
 }
 
 function workerGlobPatterns(node) {
-    const argument = node.arguments[0];
+    const argument = unwrappedExpression(node.arguments[0]);
     if (!argument) {
         return [];
     }
     const elements = ts.isArrayLiteralExpression(argument) ? argument.elements : [argument];
     const patterns = [];
     for (const element of elements) {
-        const text = moduleSpecifierText(element);
+        const text = moduleSpecifierText(unwrappedExpression(element));
         if (text === null) {
             patterns.push(null);
         } else if (!text.startsWith('!')) {
@@ -2226,15 +2242,13 @@ function collectWorkerSpawns(sourceFile) {
                 }
             }
         }
-        if (
-            ts.isCallExpression(node) &&
-            node.expression.kind === ts.SyntaxKind.ImportKeyword &&
-            node.arguments[0] &&
-            ts.isTemplateExpression(node.arguments[0])
-        ) {
-            const text = templateExpressionText(node.arguments[0]);
-            if (workerImportQuery.test(text) && !urlImportQuery.test(text)) {
-                spawns.push({ target: null, line: lineOf(node) });
+        if (ts.isCallExpression(node) && node.expression.kind === ts.SyntaxKind.ImportKeyword) {
+            const argument = unwrappedExpression(node.arguments[0]);
+            if (argument && ts.isTemplateExpression(argument)) {
+                const text = templateExpressionText(argument);
+                if (workerImportQuery.test(text) && !urlImportQuery.test(text)) {
+                    spawns.push({ target: null, line: lineOf(node) });
+                }
             }
         }
         ts.forEachChild(node, visit);
