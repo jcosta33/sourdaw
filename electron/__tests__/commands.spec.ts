@@ -111,6 +111,7 @@ const SEAM_TABLE_PATH = join('src', 'utils', 'sourdawCommandArguments.ts');
 
 describe('the Electron command surface', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',
@@ -386,7 +387,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['analyze_pitch', ['analysis_id', 'audio_path']],
     ['append_export_file', ['token', 'data']],
     ['apply_graph_commands', ['batch']],
-    ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs']],
+    ['arm_recording', ['instance_id', 'threshold', 'target_pad', 'max_duration_secs', 'expected_incarnation']],
     ['arm_retrospective_capture', ['track_id', 'channels']],
     ['begin_export_file', ['path']],
     ['begin_levain_bank', ['bank_key', 'instrument_id']],
@@ -408,6 +409,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['detect_onsets', ['instance_id', 'sample_id', 'algorithm']],
     ['detect_smart_loop_points', ['instance_id', 'sample_id']],
     ['disarm_retrospective_capture', []],
+    ['engine_master_pcm_chunk', ['max_frames', 'reset']],
     ['engine_rt_diagnostics', []],
     ['engine_transport_position', []],
     ['engine_transport_set_maps', ['maps']],
@@ -425,7 +427,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
     ['list_midi_inputs', []],
     ['load_cached_whisper_model', []],
     ['load_plugin', ['plugin_id', 'instance_id', 'reload']],
-    ['load_sample', ['instance_id', 'file_path']],
+    ['load_sample', ['instance_id', 'file_path', 'expected_incarnation']],
     ['map_graph_batch', ['prior', 'batch', 'sample_rate', 'session']],
     ['open_midi_input', ['port_index']],
     ['open_plugin_gui', ['instance_id']],
@@ -461,6 +463,7 @@ const COMMAND_ARGUMENTS: ReadonlyMap<string, readonly string[]> = new Map([
 
 describe('positional argument contract', () => {
     it.each([
+        'capture_grouped_project_take',
         'capture_project_take',
         'collab_apply_change',
         'collab_create_project',

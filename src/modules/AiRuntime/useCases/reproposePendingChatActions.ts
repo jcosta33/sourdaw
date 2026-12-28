@@ -117,9 +117,13 @@ function admitReproposal(
     if (holdsPreparedStemResources(confirmation.actions)) {
         return { status: 'rejected', reason: PREPARED_STEM_RESOURCES_REASON };
     }
-    const state = metricGoalStateCodec(confirmation.approvalSnapshot.metricGoalState);
-    if (state === null || state.authorities.length === 0) {
-        return { status: 'rejected', reason: 'Submit the request again to establish its whole-request intent.' };
+    const rawMetricGoalState = confirmation.approvalSnapshot.metricGoalState;
+    if (
+        typeof rawMetricGoalState === 'string' &&
+        rawMetricGoalState.length > 0 &&
+        metricGoalStateCodec(rawMetricGoalState) === null
+    ) {
+        return { status: 'rejected', reason: 'The persisted metric goal verification record is unreadable.' };
     }
     return null;
 }
@@ -350,7 +354,7 @@ function parseOriginalReproposalBatch(confirmation: PendingAppActionConfirmation
         return { status: 'rejected' as const, reason: parsedOriginal.reason };
     }
     const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
-        operationTypes: parsedOriginal.envelope.commands.map((command) => command.operation),
+        operations: parsedOriginal.envelope.commands,
     });
     if (retiredCommandRefusal !== null) {
         return { status: 'rejected' as const, reason: retiredCommandRefusal };
@@ -491,8 +495,6 @@ function persistReproposalConfirmation(
         workflowCapabilityId: confirmation.approvalSnapshot.workflowCapabilityId,
         // A re-preview replaces one batch of a schedule with the same batch, so it keeps its place.
         batchPosition: confirmation.approvalSnapshot.batchPosition,
-        // The same batch keeps the grounding a refinement inherits; a subset no longer is that batch.
-        groundingBasis: selectsSubset ? undefined : confirmation.approvalSnapshot.groundingBasis,
         protectionFacts: confirmation.approvalSnapshot.protectionFacts,
         executionMode: confirmation.executionMode,
         group: {
@@ -553,6 +555,32 @@ function proofRefreshStillCurrent(
 }
 
 /**
+ * Recipe identity is provenance, not a figure: a whole re-preview whose fresh proofs measure the
+ * same batch content names the single recipe its measured preview carried. A subset says nothing,
+ * and a proof of another batch content is never given the recipe.
+ */
+function restorePreviewRecipeSource(
+    state: NonNullable<ReturnType<typeof metricGoalStateCodec>>,
+    confirmation: PendingAppActionConfirmation,
+    selectsSubset: boolean
+): NonNullable<ReturnType<typeof metricGoalStateCodec>> {
+    const measuredPreview = confirmation.approvalSnapshot.measuredPreview;
+    if (selectsSubset || measuredPreview?.recipeSource === undefined) {
+        return state;
+    }
+    const source = measuredPreview;
+    return {
+        ...state,
+        proofs: state.proofs.map((proof) => {
+            if (proof.preview.batchContentHash !== source.batchContentHash) {
+                return proof;
+            }
+            return { ...proof, preview: { ...proof.preview, recipeSource: source.recipeSource } };
+        }),
+    };
+}
+
+/**
  * Replace a stale or partially accepted proposal with a fresh one bound to the current
  * revision. The run stays alive: the superseded proposal is invalidated and its prepared
  * resources discarded, but nothing cancels the run the musician is still steering.
@@ -594,7 +622,7 @@ async function reproposeWithoutReporting(
         if (selectionRefusal !== null) {
             return selectionRefusal;
         }
-        measuredState = measured.proof.state;
+        measuredState = restorePreviewRecipeSource(measured.proof.state, confirmation, selectsSubset);
         approval = compileAgentRiskApproval({
             commandBatch: refreshed.commandBatch,
             requireExplicitApproval: true,

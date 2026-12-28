@@ -69,7 +69,11 @@ describe('handleBypassDevice', () => {
 
         expect(desc.inverseAction).toEqual({
             type: 'bypassDevice',
-            payload: { deviceId: 'd1', bypassed: false },
+            payload: { deviceId: 'd1', bypassed: false, expectedBypassed: true },
+        });
+        expect(desc.redoAction).toEqual({
+            type: 'bypassDevice',
+            payload: { deviceId: 'd1', bypassed: true, expectedBypassed: false },
         });
     });
 
@@ -87,7 +91,7 @@ describe('handleBypassDevice', () => {
         // inverse would wrongly enable it. The inverse restores the pre-state.
         expect(desc.inverseAction).toEqual({
             type: 'bypassDevice',
-            payload: { deviceId: 'd1', bypassed: true },
+            payload: { deviceId: 'd1', bypassed: true, expectedBypassed: true },
         });
     });
 
@@ -98,6 +102,13 @@ describe('handleBypassDevice', () => {
         });
 
         expect(desc.inverseAction).toBeNull();
+        expect(desc.redoAction).toBeUndefined();
+    });
+
+    it('declares canReportConflict and singleton batchExecution without dead canReapplyAfterDivergence', () => {
+        expect(handleBypassDevice.canReportConflict).toBe(true);
+        expect(handleBypassDevice.batchExecution).toBe('singleton');
+        expect(handleBypassDevice.canReapplyAfterDivergence).toBeUndefined();
     });
 
     it('detects an unchanged bypass state as a semantic no-op', () => {
@@ -115,5 +126,101 @@ describe('handleBypassDevice', () => {
 
     it('is undoable', () => {
         expect(handleBypassDevice.undoable).toBe(true);
+    });
+
+    it('refuses undo instead of overwriting when a collaborator changed bypassed state after the forward write', () => {
+        // Forward action sets bypassed: true from bypassed: false.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
+        });
+        const desc = handleBypassDevice.describe({
+            type: 'bypassDevice',
+            payload: { deviceId: 'd1', bypassed: true },
+        });
+        if (desc.inverseAction?.type !== 'bypassDevice') {
+            throw new Error('Expected bypassDevice inverseAction');
+        }
+
+        // Collaborator flips d1 back to bypassed: false (or changes it) before undo runs.
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
+        });
+
+        expect(handleBypassDevice.isNoop?.(desc.inverseAction)).toBe(false);
+        const result = handleBypassDevice.execute(desc.inverseAction);
+        expect(result).toEqual({ status: 'conflict' });
+        expect(mocks.bypassDevice).not.toHaveBeenCalled();
+    });
+
+    it('refuses undo instead of writing when the device was removed by a collaborator', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
+        });
+        const desc = handleBypassDevice.describe({
+            type: 'bypassDevice',
+            payload: { deviceId: 'd1', bypassed: true },
+        });
+        if (desc.inverseAction?.type !== 'bypassDevice') {
+            throw new Error('Expected bypassDevice inverseAction');
+        }
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [] }],
+        });
+
+        expect(handleBypassDevice.isNoop?.(desc.inverseAction)).toBe(false);
+        expect(handleBypassDevice.execute(desc.inverseAction)).toEqual({ status: 'conflict' });
+        expect(mocks.bypassDevice).not.toHaveBeenCalled();
+    });
+
+    it('returns conflict when expectedBypassed matches but bypassDevice refuses to write', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: true }] }],
+        });
+        mocks.bypassDevice.mockReturnValue(false);
+
+        const result = handleBypassDevice.execute({
+            type: 'bypassDevice',
+            payload: { deviceId: 'd1', bypassed: false, expectedBypassed: true },
+        });
+
+        expect(result).toEqual({ status: 'conflict' });
+    });
+
+    it('rejects unguarded pre-PR session entries and accepts guarded bypassDevice session entries', () => {
+        expect(handleBypassDevice.validateSessionEntry).toBeDefined();
+
+        // Pre-PR unguarded persisted entry: inverse lacks expectedBypassed, redoAction undefined
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: true } },
+                inverseAction: { type: 'bypassDevice', payload: { deviceId: 'd1', bypassed: false } },
+            })
+        ).toBe(false);
+
+        // Guarded entry produced by describe()
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', devices: [{ id: 'd1', bypassed: false }] }],
+        });
+        const action = { type: 'bypassDevice' as const, payload: { deviceId: 'd1', bypassed: true } };
+        const desc = handleBypassDevice.describe(action);
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction ?? null,
+                redoAction: desc.redoAction,
+            })
+        ).toBe(true);
+
+        // Mismatched redo expectedBypassed
+        expect(
+            handleBypassDevice.validateSessionEntry?.({
+                action,
+                inverseAction: desc.inverseAction ?? null,
+                redoAction: {
+                    type: 'bypassDevice',
+                    payload: { deviceId: 'd1', bypassed: true, expectedBypassed: true },
+                },
+            })
+        ).toBe(false);
     });
 });

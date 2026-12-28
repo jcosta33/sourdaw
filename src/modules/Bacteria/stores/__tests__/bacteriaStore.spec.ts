@@ -211,9 +211,9 @@ describe('loadBacteriaPatch', () => {
             latency: 128,
             activeBand: 2,
             uiLevel: 3,
-            patch: { ...DEFAULT_PATCH, name: 'Old patch' },
+            patch: { ...DEFAULT_PATCH, name: 'Old patch', bandCount: 3 },
         });
-        const nextPatch = { ...DEFAULT_PATCH, name: 'Loaded patch', mix: 0.42 };
+        const nextPatch = { ...DEFAULT_PATCH, name: 'Loaded patch', mix: 0.42, bandCount: 3 };
 
         loadBacteriaPatch(DEVICE_A, nextPatch);
 
@@ -224,6 +224,23 @@ describe('loadBacteriaPatch', () => {
         expect(bacteriaStore.value?.[DEVICE_A]?.latency).toBe(128);
         expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(2);
         expect(bacteriaStore.value?.[DEVICE_A]?.uiLevel).toBe(3);
+    });
+
+    it('moves the selected band into the loaded patch when the patch has fewer bands', () => {
+        seed(DEVICE_A, { activeBand: 4, patch: { ...DEFAULT_PATCH, bandCount: 6 } });
+
+        loadBacteriaPatch(DEVICE_A, { ...DEFAULT_PATCH, bandCount: 2 });
+
+        expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(1);
+        expect(bacteriaStore.value?.[DEVICE_A]?.patch.bandCount).toBe(2);
+    });
+
+    it('moves a selected band beyond a one-band patch to Band 1', () => {
+        seed(DEVICE_A, { activeBand: 2, patch: { ...DEFAULT_PATCH, bandCount: 3 } });
+
+        loadBacteriaPatch(DEVICE_A, { ...DEFAULT_PATCH, bandCount: 1 });
+
+        expect(bacteriaStore.value?.[DEVICE_A]?.activeBand).toBe(0);
     });
 
     it('creates a default instance and sets the patch when the deviceId is unknown', () => {

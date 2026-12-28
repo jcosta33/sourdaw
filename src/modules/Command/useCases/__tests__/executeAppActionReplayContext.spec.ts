@@ -16,6 +16,8 @@ import {
 import { fillCommandRegisteredPorts } from '../../__tests__/fillRegisteredPorts';
 import { clearActionReplayCapabilities } from '../../stores/actionReplayCapabilities';
 import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
+import { undoStore } from '../../stores/undoStore';
+import { createUndoEntry } from '../createUndoEntry';
 import { executeAppAction } from '../executeAppAction';
 import { executeAppActionBatch } from '../executeAppActionBatch';
 import { productionBriefAdmissionPort } from '../productionBriefAdmissionPort';
@@ -223,5 +225,54 @@ describe('telling a handler a dispatch replays recorded history', () => {
         for (const context of isNoopContexts) {
             expect(context?.replaysRecordedHistory).toBe(true);
         }
+    });
+
+    it('tells batch validate about a pending redo, but not a fresh dispatch or undo', async () => {
+        const validateContexts: (HandlerValidationContext | undefined)[] = [];
+        const redoCurrentFlags: boolean[] = [];
+        const redoAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'select' } };
+        const undoAction: SetEditingToolAction = { type: 'setEditingTool', payload: { tool: 'marquee' } };
+        const entry = createUndoEntry('Set tool', redoAction, undoAction);
+        registerHandlerMap({
+            setEditingTool: {
+                execute: () => ({ status: 'written' }),
+                describe: () => ({ label: 'Set tool', inverseAction: undoAction }),
+                validate: (_candidate, context) => {
+                    validateContexts.push(context);
+                    if (context.recordedRedo) {
+                        redoCurrentFlags.push(context.recordedRedo.isCurrent());
+                    }
+                    return true;
+                },
+                undoable: true,
+            },
+        });
+        undoStore.set({ past: [], future: [] });
+        try {
+            await executeAppActionBatch([redoAction]);
+            undoStore.set({ past: [entry], future: [] });
+            await executeAppActionBatch([undoAction], {
+                undoEntryIds: [entry.id],
+                skipUndo: true,
+                skipMacroRecording: true,
+            });
+            undoStore.set({ past: [], future: [entry] });
+            await executeAppActionBatch([redoAction], {
+                undoEntryIds: [entry.id],
+                skipUndo: true,
+                skipMacroRecording: true,
+            });
+        } finally {
+            undoStore.set({ past: [], future: [] });
+        }
+
+        expect(validateContexts).toHaveLength(3);
+        expect(validateContexts[0]?.replaysRecordedHistory).toBe(false);
+        expect(validateContexts[0]?.recordedRedo).toBeUndefined();
+        expect(validateContexts[1]?.replaysRecordedHistory).toBe(true);
+        expect(validateContexts[1]?.recordedRedo).toBeUndefined();
+        expect(validateContexts[2]?.replaysRecordedHistory).toBe(true);
+        expect(validateContexts[2]?.recordedRedo?.inverseAction).toBe(undoAction);
+        expect(redoCurrentFlags).toEqual([true]);
     });
 });

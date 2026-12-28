@@ -8,6 +8,8 @@ import {
     DropdownMenuItem,
     DropdownMenuLabel,
     DropdownMenuSeparator,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
 } from '../dropdown-menu';
 
 describe('DropdownMenu', () => {
@@ -66,5 +68,23 @@ describe('DropdownMenu', () => {
         const item = await screen.findByRole('menuitem', { name: 'Locked' });
         expect(item).toHaveClass('data-[disabled]:text-label-unavailable');
         expect(item.className).not.toMatch(/opacity-(?!100)/u);
+    });
+
+    it('marks the radio dot as filled, so it keeps its own stroke', async () => {
+        render(
+            <DropdownMenu>
+                <DropdownMenuTrigger>Open menu</DropdownMenuTrigger>
+                <DropdownMenuContent>
+                    <DropdownMenuRadioGroup value="one">
+                        <DropdownMenuRadioItem value="one">One</DropdownMenuRadioItem>
+                    </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+            </DropdownMenu>
+        );
+
+        fireEvent.pointerDown(screen.getByRole('button', { name: 'Open menu' }), { pointerId: 1 });
+        const item = await screen.findByRole('menuitemradio', { name: 'One' });
+
+        expect(item.querySelector('svg')).toHaveClass('icon-dot');
     });
 });

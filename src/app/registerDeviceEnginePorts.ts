@@ -4,6 +4,7 @@ import {
     builtinSynthVoice,
     createAudioEngine,
     engineAttachmentTracking,
+    engineParameterAdmissionRegistry,
     nativeBodyVocabularyRegistry,
     neuralModelContent,
     registerAudioEngine,
@@ -19,6 +20,7 @@ import {
     getFermenterFactoryPresets,
     mapFermenterParamToDspParam,
     mapFermenterPatchToDspPatch,
+    readFermenterEngineParameterValues,
 } from '#/modules/Fermenter/useCases';
 import { glutenParameterPersistencePort } from '#/modules/Gluten/useCases';
 import { applyVelocityCurve, createGrandBouleStore } from '#/modules/GrandBoule/stores';
@@ -43,6 +45,7 @@ import {
 import {
     getDrumKitDefByIndex,
     getSynthParamsFromDevices,
+    scheduleAutomatedNote,
     scheduleDrumKitNote,
     scheduleKitNote,
     scheduleNote,
@@ -67,6 +70,7 @@ import { addYeastProcessor, processYeastMidi, setYeastProcessorParam, yeastPanic
 
 type DeviceEnginePorts = {
     nativeBodyVocabularies: Parameters<typeof nativeBodyVocabularyRegistry.configure>[0];
+    engineParameterAdmissions: Parameters<typeof engineParameterAdmissionRegistry.configure>[0];
     runtimeParameterWriters: Parameters<typeof deviceRuntimeParameterWriters.configure>[0];
     factoryPresetSources: Parameters<typeof deviceFactoryPresetSources.configure>[0];
     liveMidiProcessor: Parameters<typeof liveMidiProcessor.configure>[0];
@@ -115,6 +119,9 @@ function buildProductionPorts(): DeviceEnginePorts {
                 addressesParameter: (paramId) => fermenterParamIds.has(paramId),
             },
         },
+        engineParameterAdmissions: {
+            fermenter: readFermenterEngineParameterValues,
+        },
         runtimeParameterWriters: {
             fermenter: {
                 write: applyFermenterRuntimeParam,
@@ -162,6 +169,7 @@ function buildProductionPorts(): DeviceEnginePorts {
         },
         storedDrumVoices: { voicesOf: getStoredDrumVoiceMetadata },
         builtinSynthVoice: {
+            scheduleAutomatedNote,
             scheduleNote,
             scheduleNoteOffline,
             scheduleKitNote,
@@ -188,6 +196,7 @@ export function registerDeviceEnginePorts(): void {
     registerAudioEngine(productionEngine);
     productionPorts ??= buildProductionPorts();
     nativeBodyVocabularyRegistry.configure(productionPorts.nativeBodyVocabularies);
+    engineParameterAdmissionRegistry.configure(productionPorts.engineParameterAdmissions);
     deviceRuntimeParameterWriters.configure(productionPorts.runtimeParameterWriters);
     deviceFactoryPresetSources.configure(productionPorts.factoryPresetSources);
     liveMidiProcessor.configure(productionPorts.liveMidiProcessor);

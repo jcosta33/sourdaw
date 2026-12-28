@@ -37,6 +37,8 @@ export { toggleCommandPalette } from './togglePanel/panelToggles/toggleCommandPa
 export { toggleInspector } from './togglePanel/panelToggles/toggleInspector';
 export { toggleMixer } from './togglePanel/panelToggles/toggleMixer';
 export { toggleSidebar } from './togglePanel/panelToggles/toggleSidebar';
+export { toggleUndoHistory } from './togglePanel/panelToggles/toggleUndoHistory';
+export { openProjectResource } from './help/openProjectResource';
 export { toggleTrackList } from './togglePanel/panelToggles/toggleTrackList';
 export { toggleVirtualKeyboard } from './togglePanel/panelToggles/toggleVirtualKeyboard';
 export { toggleWorkspaceMode } from './togglePanel/panelToggles/toggleWorkspaceMode';
@@ -69,4 +71,5 @@ export { updateWorkspaceState } from './workspaceState';
 // ── Window Chrome ─────────────────────────────────────────────────────────────
 
 export { windowChromeControls } from './windowChrome';
+export { startWindowVisibilityObservation } from './windowVisibility';
 export { nativeApplicationMenu } from './nativeApplicationMenu';

@@ -89,7 +89,10 @@ function ArmButton({ track }: { track: Track }): ReactElement {
                         });
                     }}
                 >
-                    <Circle className={cn('size-2.5', track.armed ? 'fill-state-record' : '')} aria-hidden="true" />
+                    <Circle
+                        className={cn('size-2.5', track.armed && 'icon-dot fill-state-record')}
+                        aria-hidden="true"
+                    />
                 </LatchButton>
             </TooltipTrigger>
             <TooltipContent side="bottom">{track.armed ? 'Disarm' : 'Arm for recording'}</TooltipContent>

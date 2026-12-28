@@ -73,11 +73,11 @@ const VoiceSetupAffordance = ({ status, onEnableVoice }: VoiceSetupAffordancePro
                 </div>
                 <div className="px-3 py-2.5 space-y-2">
                     {isError ? (
-                        <p className="text-[10px] text-destructive/90 leading-relaxed" data-testid="voice-setup-error">
+                        <p className="text-[11px] text-destructive leading-relaxed" data-testid="voice-setup-error">
                             {status.message}
                         </p>
                     ) : null}
-                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    <p className="text-[11px] text-muted-foreground leading-relaxed">
                         Downloads and verifies the Whisper speech model (~148 MB) for private on-device transcription.
                     </p>
                     <Button

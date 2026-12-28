@@ -18,8 +18,8 @@ export const TransportValuePill = ({
         size="bare"
         type="button"
         className={cn(
-            'flex h-5 w-4 items-center justify-center rounded-sm text-[10px] font-bold tabular-nums transition-colors hover:bg-white/[0.06]',
-            active ? 'text-[var(--color-accent-cyan)]' : 'text-muted-foreground/70',
+            'flex h-5 w-4 items-center justify-center rounded-sm text-[11px] font-bold tabular-nums transition-colors hover:bg-white/[0.06]',
+            active ? 'text-[var(--color-accent-cyan)]' : 'text-muted-foreground',
             className
         )}
         {...props}

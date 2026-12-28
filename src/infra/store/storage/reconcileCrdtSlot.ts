@@ -432,17 +432,20 @@ function reconcileRecord(input: ReconcileRecordInput): void {
         });
     }
 
-    for (const field of Object.keys(target)) {
-        if (Object.hasOwn(desired, field)) {
-            continue;
-        }
-        // Only a field this actor actually saw can have been removed by it. A
-        // field it never saw belongs to another actor's concurrent write, or
-        // to content this build's projection could not read, and dropping it
-        // here would delete it for every peer.
-        if (!isUnknownRecord(base) || !Object.hasOwn(base, field)) {
-            continue;
-        }
+    if (!isUnknownRecord(base)) {
+        return;
+    }
+
+    // Only fields the writer saw can be removed. Automerge materializes a
+    // value when its descriptor is read, so inspect enumerability only for
+    // actual removal candidates, before deleting any of them.
+    const removedFields = Object.getOwnPropertyNames(target).filter(
+        (field) =>
+            !Object.hasOwn(desired, field) &&
+            Object.hasOwn(base, field) &&
+            Object.prototype.propertyIsEnumerable.call(target, field)
+    );
+    for (const field of removedFields) {
         delete target[field];
     }
 }

@@ -2550,6 +2550,7 @@ version = "0.1.0"
 dependencies = [
  "clap-sys",
  "daw-plugin-host",
+ "serde_json",
  "vst3",
 ]
 

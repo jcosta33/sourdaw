@@ -163,7 +163,7 @@ function DropdownMenuRadioItem({ className, children, ref, ...props }: DropdownM
         >
             <Row as="span" justify="center" className={cn(MENU_MARGIN_SLOT_CLASS_NAME, 'text-choice')}>
                 <DropdownMenuPrimitive.ItemIndicator>
-                    <Circle className="h-2 w-2 fill-current" />
+                    <Circle className="icon-dot h-2 w-2 fill-current" />
                 </DropdownMenuPrimitive.ItemIndicator>
             </Row>
             {children}

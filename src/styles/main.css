@@ -11,6 +11,20 @@
         @apply border-border;
     }
 
+    :root {
+        --icon-stroke-width: 1.2px;
+    }
+
+    /* Lucide sets its stroke width on the svg as a presentation attribute, which a rule on the shape overrides.
+       The shapes take the stroke width directly, and non-scaling-stroke keeps it at 1.2px on the drawn size.
+       `icon-line` is the opt-in for an app-drawn icon in a 16x16 viewBox. `icon-dot` marks a filled dot, which
+       keeps Lucide's own scaled stroke: that stroke is the dot's outer edge, and 1.2px would enlarge the dot. */
+    svg.lucide:not(.icon-dot) :is(path, line, polyline, polygon, rect, circle, ellipse),
+    svg.icon-line :is(path, line, polyline, polygon, rect, circle, ellipse) {
+        stroke-width: var(--icon-stroke-width);
+        vector-effect: non-scaling-stroke;
+    }
+
     body {
         @apply bg-background text-foreground;
         font-weight: var(--weight-small);
@@ -57,11 +71,21 @@
  * class instead.
  */
 
-/* Both desktop chromes hand the titlebar row to the window manager. */
+/* Both desktop chromes hand the titlebar row, and the window margin above it, to the window manager. */
 .desktop-titlebar-region--overlay,
-.desktop-titlebar-region--frameless {
+.desktop-titlebar-region--frameless,
+.desktop-titlebar-strip {
     -webkit-app-region: drag;
     app-region: drag;
+}
+
+/* Out of flow above the header, out to the window's top corners. */
+.desktop-titlebar-strip {
+    position: absolute;
+    bottom: 100%;
+    left: -6px;
+    right: -6px;
+    height: 6px;
 }
 
 /*
@@ -73,7 +97,8 @@
  * Popup surfaces are named by ARIA role rather than by tag: the row hosts menus,
  * listboxes and dialogs rendered inline, whose rows are plain divs carrying
  * `onClick`. Opting a surface out clears its whole rectangle, so every control
- * inside it stays clickable whatever it is built from.
+ * inside it stays clickable whatever it is built from. A group of keys that
+ * can all turn unavailable opts out as one, marked `data-titlebar-no-drag`.
  */
 :is(.desktop-titlebar-region--overlay, .desktop-titlebar-region--frameless)
     :is(
@@ -87,7 +112,8 @@
         [role='dialog'],
         [role='listbox'],
         [role='menu'],
-        [tabindex]
+        [tabindex],
+        [data-titlebar-no-drag]
     ) {
     -webkit-app-region: no-drag;
     app-region: no-drag;
@@ -100,13 +126,16 @@
  * context without one, such as the browser build sharing this stylesheet.
  */
 .desktop-titlebar-region--overlay {
-    margin-left: env(titlebar-area-x, 0px);
-    width: env(titlebar-area-width, 100%);
+    /* The env values count from the window's edge; the row starts 6px in from it. */
+    margin-left: max(0px, env(titlebar-area-x, 0px) - 6px);
+    width: min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px));
 }
 
 /* The transport header owns its fit modes. These are container, not viewport,
  * queries because browser display scale and docked desktop sessions change the
- * renderer width without changing the outer window. */
+ * renderer width without changing the outer window. The header is the window less
+ * its 6px margin on each side, so each threshold below is 12px under the window
+ * width it switches at. */
 .transport-bar {
     container-type: inline-size;
 }
@@ -115,11 +144,20 @@
 .transport-bar__action-row {
     display: grid;
     align-items: center;
-    column-gap: 0.5rem;
     min-width: 0;
+    /* The plates own the bars' heights; the single row must fill that height rather than take
+     * its content's intrinsic height, so no control can push a row past its plate. */
+    grid-template-rows: minmax(0, 1fr);
+}
+
+.transport-bar__project-plate {
+    flex: none;
+    height: 28px;
 }
 
 .transport-bar__title-row {
+    height: 100%;
+    column-gap: 0.5rem;
     grid-template-columns: minmax(0, 1fr) minmax(300px, 40vw) minmax(0, 1fr);
 }
 
@@ -136,59 +174,172 @@
 }
 
 .transport-bar__action-row {
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    flex: 1;
+    flex: none;
+    height: 38px;
+    /* With the plate's 1px border, the drawn 12px from its edge. */
+    padding-inline: 11px;
+    column-gap: 18px;
+    grid-template-columns: minmax(max-content, 1fr) auto minmax(max-content, 1fr);
 }
 
-.transport-bar__action-detail {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    min-width: 0;
+.transport-bar__keys {
+    column-gap: 18px;
+}
+
+/* The drawn icon line, 1.2px at 16px, for the library icons on the two plates. Popups rendered inside a plate
+ * keep theirs, and a glyph drawn here keeps its own stroke. */
+.transport-bar__project-plate svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *),
+.transport-bar__action-row svg.lucide:not([role='dialog'] *, [role='listbox'] *, [role='menu'] *) {
+    stroke-width: 1.8;
+}
+
+.transport-bar__toggles {
+    position: relative;
+}
+
+/* Outside the flow, so the centre group stays centred on the plate without it. */
+.transport-bar__settings-key {
+    position: absolute;
+    top: 0;
+    left: calc(100% + 8px);
+    width: 20px;
+    height: 36px;
+    border-radius: var(--radius-sm);
+}
+
+/* Drawn 20px wide, pressed 26px wide. */
+.transport-bar__settings-key::after {
+    content: '';
+    position: absolute;
+    inset: 0 -3px;
+}
+
+/* Its forced-colours border narrows the box the area is measured from. */
+@media (forced-colors: active) {
+    .transport-bar__settings-key::after {
+        inset: 0 -4px;
+    }
+}
+
+/* Record while a track is armed: the key's own edge turns red. An outline lies over the inset line the key's
+ * shadow draws there, and leaves the shadows and the focus ring as they are. */
+@media (forced-colors: none) {
+    .transport-bar__primary > [data-armed] {
+        outline: 1px solid var(--color-record-outline);
+        outline-offset: -1px;
+    }
+}
+
+/* Forced colours: a thicker edge says it by shape, and leaves the outline to focus. */
+@media (forced-colors: active) {
+    .transport-bar__primary > [data-armed] {
+        border: 2px solid CanvasText;
+    }
+}
+
+/* A sheet opened from the keyboard that holds focus itself. Inside the edge, so it keeps its shadow. */
+.daw-sheet-focus:focus-visible {
+    outline: 1px solid var(--color-ring);
+    outline-offset: -1px;
+}
+
+/* Forced colours: clear of the sheet's own border, which is drawn in a system colour too. */
+@media (forced-colors: active) {
+    .daw-sheet-focus:focus-visible {
+        outline: 2px solid Highlight;
+        outline-offset: -4px;
+    }
+}
+
+/* The settings key's pressed area reaches this far past the column gap. */
+.transport-bar__action-right {
+    padding-inline-start: 13px;
+}
+
+/* Back in the flow, and still the box its pressed area is measured from. */
+.transport-bar--compact .transport-bar__settings-key {
+    position: relative;
+    left: 0;
+}
+
+.transport-bar--compact .transport-bar__action-right {
+    padding-inline-start: 0;
 }
 
 .transport-bar__action-more {
     display: inline-flex;
 }
 
-@container (max-width: 1199px) {
+/* A long name gives way at every width, so the project column never reaches the command field. */
+.transport-bar__project-menu-control,
+.transport-bar__project-name {
+    min-width: 0;
+    flex-shrink: 1;
+}
+
+/* In the wide row each name keeps about 2rem to read and point at, beside what surrounds it. */
+.transport-bar:not(.transport-bar--compact) .transport-bar__project-menu-control {
+    min-width: 88px;
+}
+
+.transport-bar__title-project > [data-arrangement-selector] {
+    min-width: 82px;
+}
+
+/* Where the names would give up too much, the missing-media key keeps its icon and count only. */
+@container (max-width: 1587px) {
+    .transport-bar__title-project [data-missing-media='words'] {
+        display: none;
+    }
+
+    .transport-bar__title-project [data-missing-media='key'] {
+        gap: 4px;
+        padding-inline: 6px;
+    }
+}
+
+@container (max-width: 1267px) {
+    .transport-bar__title-project:has([data-missing-media='key']) > .daw-seam {
+        display: none;
+    }
+}
+
+@container (max-width: 1187px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) auto;
     }
 
-    .transport-bar__action-row {
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    }
-
     .transport-bar__project-menu-control {
-        min-width: 0;
         max-width: 11rem;
-        flex-shrink: 1;
     }
 
     .transport-bar__project-name {
-        min-width: 0;
         max-width: calc(100% - 1.5rem);
-        flex-shrink: 1;
         overflow: hidden;
     }
 
     .transport-bar__project-name-input {
         width: 100%;
     }
+
+    /* The clip is for the name: the field's focus ring lies outside its box. */
+    .transport-bar__project-name:has(.transport-bar__project-name-input) {
+        overflow: visible;
+    }
 }
 
-@container (max-width: 739px) {
-    .transport-bar__action-row {
-        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    }
-
+@container (max-width: 727px) {
     .transport-bar__project-menu-control {
         max-width: 7.5rem;
     }
+
+    /* The section column is the first of the readouts to go. */
+    .transport-bar__section {
+        display: none;
+    }
 }
 
-@container (max-width: 479px) {
+@container (max-width: 467px) {
     .transport-bar__playhead {
         display: none;
     }
@@ -198,13 +349,64 @@
     }
 }
 
-@container (max-width: 319px) {
+@container (max-width: 307px) {
     .transport-bar__title-row {
         grid-template-columns: minmax(0, 1fr) auto;
     }
 
     .transport-bar__title-prompt {
         display: none;
+    }
+}
+
+/* While the wide row's rename field is open it keeps 8rem: the arrangement selector and the seam step aside,
+ * and the missing-media key keeps its icon and count. */
+.transport-bar:not(.transport-bar--compact) .transport-bar__project-name-input {
+    min-width: 8rem;
+}
+
+.transport-bar:not(.transport-bar--compact)
+    .transport-bar__project-menu-control:has(.transport-bar__project-name-input) {
+    min-width: calc(8rem + 26px);
+}
+
+.transport-bar__title-project:has(.transport-bar__project-name-input) > [data-arrangement-selector],
+.transport-bar__title-project:has(.transport-bar__project-name-input) > .daw-seam,
+.transport-bar__title-project:has(.transport-bar__project-name-input) [data-missing-media='words'] {
+    display: none;
+}
+
+/* Where the drawn transport sizes do not fit: smaller gaps, then padding, then narrower keys. */
+@container (max-width: 507px) {
+    .transport-bar__action-row,
+    .transport-bar__keys {
+        column-gap: 6px;
+    }
+
+    .transport-bar__primary,
+    .transport-bar__toggles,
+    .transport-bar__action-right {
+        column-gap: 4px;
+    }
+}
+
+@container (max-width: 287px) {
+    .transport-bar__action-row {
+        padding-inline: 3px;
+    }
+}
+
+@container (max-width: 267px) {
+    .transport-bar__primary > button {
+        width: 30px;
+    }
+
+    .transport-bar__primary > [data-testid='transport-play'] {
+        width: 44px;
+    }
+
+    .transport-bar__toggles > [data-testid='transport-loop'] {
+        width: 28px;
     }
 }
 
@@ -246,8 +448,74 @@
     box-shadow: var(--sheet-shadow, var(--shadow-sheet-menu));
 }
 
+/* The width inside a device window's borders. The window's body sets it as `100cqw`, where the window is the
+   nearest container. Registered, it is a length from there on, so a panel's own containers do not change it. */
+@property --device-window-width {
+    syntax: '<length>';
+    inherits: true;
+    initial-value: 0px;
+}
+
+/* A device panel's content, on the window's inner edge. It goes on the element directly inside whatever scrolls,
+   filling its width, and the scroller has no side padding. The window's width less its own is then what stands
+   between its right end and the window's border: the room for the resize handle and a scrollbar that takes room.
+   The padding makes up the rest of the edge, and the 1px it does not go below keeps a focus outline from being
+   clipped. Outside a device window the edge is nothing, so it adds nothing. */
+@utility device-window-content {
+    padding-left: var(--device-window-inset, 0px);
+    padding-right: min(
+        var(--device-window-inset, 0px),
+        max(1px, var(--device-window-inset, 0px) - (var(--device-window-width) - 100%))
+    );
+}
+
+/* What stands under a device window's title row: its tab row and body. In a window 240px high or more this is
+   not a box at all. In a lower one (238px inside its borders) it scrolls, so that the tab row scrolls away and
+   leaves the content the whole area. Without a tab row there is nothing to scroll away and it stays no box. */
+@layer utilities {
+    .device-window-below-title {
+        display: contents;
+    }
+
+    @container device-window (height < 238px) {
+        .device-window-below-title:has(> :first-child:not(:empty)) {
+            display: block;
+            flex: 1;
+            min-height: 0;
+            overflow-y: auto;
+            overscroll-behavior: contain;
+            scrollbar-width: none !important;
+        }
+
+        /* The body is as high as the whole area, less the margin it keeps clear of the height handle. */
+        .device-window-below-title:has(> :first-child:not(:empty)) > :last-child {
+            height: calc(100% - 5px);
+        }
+
+        /* A panel's scroller hands the wheel and touch on at its edges, which is the way back to the tabs. */
+        .device-window-below-title:has(> :first-child:not(:empty)) * {
+            overscroll-behavior-y: auto !important;
+        }
+    }
+}
+
 @utility daw-seam {
     background: var(--color-border-soft);
+}
+
+/* A cut groove, 2px thick: `x` lies level with its light side below, `y` stands with it on the right. */
+@utility daw-groove-x {
+    background: linear-gradient(180deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
+}
+
+@utility daw-groove-y {
+    background: linear-gradient(90deg, var(--color-groove-cut) 1px, var(--color-groove-light) 1px);
+    @media (forced-colors: active) {
+        background: CanvasText;
+    }
 }
 
 @utility daw-scrollbar-thumb {
@@ -1127,6 +1395,25 @@ button.daw-key-quiet:disabled:is([data-variant='default'], [data-variant='ghost'
     /* The drop mark is a border, which would take the colour of the lines between rows. */
     [role='row'][data-drop-target] {
         border-top-color: Highlight;
+    }
+
+    /* The master's key over the track list shows selection and focus as a row does. */
+    [data-master-display][aria-pressed='true'] {
+        outline: 2px solid Highlight;
+        outline-offset: -2px;
+    }
+
+    [data-master-display]:focus-visible::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        pointer-events: none;
+        outline: 2px dashed CanvasText;
+        outline-offset: -2px;
+    }
+
+    [data-master-display][aria-pressed='true']:focus-visible::before {
+        inset: 2px;
     }
 }
 

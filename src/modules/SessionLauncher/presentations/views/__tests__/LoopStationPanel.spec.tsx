@@ -29,7 +29,7 @@ const mocks = vi.hoisted(() => ({
         activeScene: 0,
         armed: false,
         syncToTransport: true,
-        fixedLoopLength: 0,
+        fixedLoopLengthBars: 0,
     },
     trackState: {
         tracks: [] as Array<{ id: string; name: string; color: string | null; kind?: string; armed?: boolean }>,
@@ -39,7 +39,7 @@ const mocks = vi.hoisted(() => ({
     stopAllSlots: vi.fn(),
     toggleArm: vi.fn(),
     toggleSync: vi.fn(),
-    setFixedLoopLength: vi.fn(),
+    setFixedLoopLength: vi.fn((bars: number) => bars),
     createSlot: vi.fn(),
     triggerScene: vi.fn(),
     triggerSlot: vi.fn(),
@@ -104,6 +104,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
 vi.mock('../../../useCases/loopStation/clearSlot', () => ({ clearSlot: mocks.clearSlot }));
 vi.mock('../../../useCases/loopStation/createSlot', () => ({ createSlot: mocks.createSlot }));
 vi.mock('../../../useCases/loopStation/setFixedLoopLength', () => ({
+    MAX_FIXED_LOOP_BARS: 1024,
     setFixedLoopLength: mocks.setFixedLoopLength,
 }));
 vi.mock('../../../useCases/loopStation/stopAllSlots', () => ({ stopAllSlots: mocks.stopAllSlots }));
@@ -131,13 +132,14 @@ const renderPanel = () =>
 describe('LoopStationPanel', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        mocks.setFixedLoopLength.mockImplementation((bars: number) => bars);
         mocks.loopState = {
             slots: [],
             sceneCount: 2,
             activeScene: 0,
             armed: false,
             syncToTransport: true,
-            fixedLoopLength: 0,
+            fixedLoopLengthBars: 0,
         };
         mocks.trackState = { tracks: [] };
         mocks.transportState = { isPlaying: false, playheadPosition: 0, timeSignatureNumerator: 4 };
@@ -145,7 +147,7 @@ describe('LoopStationPanel', () => {
 
     it('waits for composition to finish before committing the loop length with Enter', () => {
         renderPanel();
-        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in beats (0 = auto)' });
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
         fireEvent.change(input, { target: { value: '8' } });
         fireEvent.keyDown(input, { key: 'Enter', isComposing: true });
         expect(mocks.setFixedLoopLength).not.toHaveBeenCalled();
@@ -153,6 +155,24 @@ describe('LoopStationPanel', () => {
 
         fireEvent.keyDown(input, { key: 'Enter' });
         expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(8);
+    });
+
+    it.each([
+        ['fractional', '2.5', 2.5],
+        ['empty', '', Number.NaN],
+        ['over-limit', '1025', 1025],
+    ] as const)('keeps the stored length after blurring a %s draft', (_label, draft, committed) => {
+        mocks.loopState.fixedLoopLengthBars = 12;
+        mocks.setFixedLoopLength.mockReturnValue(12);
+        renderPanel();
+        const input = screen.getByRole('spinbutton', { name: 'Fixed loop length in bars (0 = manual)' });
+        expect(input).toHaveValue(12);
+
+        fireEvent.change(input, { target: { value: draft } });
+        fireEvent.blur(input);
+
+        expect(mocks.setFixedLoopLength).toHaveBeenCalledExactlyOnceWith(committed);
+        expect(input).toHaveValue(12);
     });
 
     it('should render without crashing', () => {
@@ -222,8 +242,8 @@ describe('LoopStationPanel', () => {
 
     it.each(['undo', 'redo'] as const)('dispatches the available %s history action', (direction) => {
         renderHistorySlot(direction);
-        const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1' });
-        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1' });
+        const undo = screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' });
+        const redo = screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' });
         expect(undo).toHaveProperty('disabled', direction !== 'undo');
         expect(redo).toHaveProperty('disabled', direction !== 'redo');
         fireEvent.click(direction === 'undo' ? undo : redo);
@@ -235,8 +255,8 @@ describe('LoopStationPanel', () => {
 
     it('disables both history actions while a take is pending', () => {
         renderHistorySlot('pending');
-        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1' })).toBeDisabled();
-        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo last layer on slot 1 for Drums' })).toBeDisabled();
     });
 
     it('excludes ordinary first-pass Undo from macro recording', () => {
@@ -245,7 +265,7 @@ describe('LoopStationPanel', () => {
             lengthBeats: 4,
             layers: [{ id: 'base', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
         });
-        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Undo last layer on slot 1 for Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith(
             { type: 'toggleLoopRecord', payload: { slotId: 'slot-1', direction: 'undo' } },
             { skipMacroRecording: true }
@@ -284,12 +304,12 @@ describe('LoopStationPanel', () => {
             },
         ];
         const unarmed = renderPanel();
-        expect(screen.queryByRole('button', { name: /record or overdub slot 1/i })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1 on Drums' })).not.toBeInTheDocument();
         unarmed.unmount();
 
         mocks.trackState.tracks = [{ id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true }];
         renderPanel();
-        fireEvent.click(screen.getByRole('button', { name: /record or overdub slot 1/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Record or overdub slot 1 on Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
@@ -315,20 +335,29 @@ describe('LoopStationPanel', () => {
     }
 
     it.each([
-        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1' },
-        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1' },
+        { state: 'queuedRecord', status: 'Record queued', label: 'Record or overdub slot 1 on Drums' },
+        { state: 'queuedFinish', status: 'Finish queued', label: 'Finish slot 1 on Drums' },
     ] as const)('announces $status and disables Record and Play while queued', ({ state, status, label }) => {
         renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent(status);
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeDisabled();
         expect(screen.getByRole('button', { name: label })).toBeDisabled();
+    });
+
+    it.each([
+        { state: 'recording', label: 'Finish slot 1 on Drums', filled: true },
+        { state: 'queuedRecord', label: 'Record or overdub slot 1 on Drums', filled: false },
+    ] as const)('keeps the record dot its own stroke only when filled ($state)', ({ state, label, filled }) => {
+        renderRecordingSlot({ state, lengthBeats: 0, layers: [] });
+        const dot = screen.getByRole('button', { name: label }).querySelector('svg');
+        expect(dot?.classList.contains('icon-dot')).toBe(filled);
     });
 
     it('announces recording and dispatches Finish for the slot', () => {
         renderRecordingSlot({ state: 'recording', lengthBeats: 0, layers: [] });
         expect(screen.getByRole('status')).toHaveTextContent('Rec');
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeDisabled();
-        fireEvent.click(screen.getByRole('button', { name: 'Finish slot 1' }));
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeDisabled();
+        fireEvent.click(screen.getByRole('button', { name: 'Finish slot 1 on Drums' }));
         expect(mocks.executeUserAppAction).toHaveBeenCalledExactlyOnceWith({
             type: 'toggleLoopRecord',
             payload: { slotId: 'slot-1' },
@@ -342,8 +371,8 @@ describe('LoopStationPanel', () => {
             layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
         });
         expect(screen.getByRole('status')).toHaveTextContent('Ready');
-        expect(screen.getByRole('button', { name: 'Play slot 1' })).toBeEnabled();
-        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1' })).not.toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Play slot 1 on Drums' })).toBeEnabled();
+        expect(screen.queryByRole('button', { name: 'Record or overdub slot 1 on Drums' })).not.toBeInTheDocument();
     });
 
     it('plays only the clicked slot, leaving the other columns alone', () => {
@@ -365,10 +394,68 @@ describe('LoopStationPanel', () => {
         ];
         renderPanel();
 
-        fireEvent.click(screen.getByRole('button', { name: /play slot 1/i }));
+        fireEvent.click(screen.getByRole('button', { name: 'Play slot 1 on Drums' }));
 
         expect(mocks.triggerSlot).toHaveBeenCalledWith('slot-1');
         expect(mocks.triggerScene).not.toHaveBeenCalled();
+    });
+
+    it('labels slot action buttons with the track name across multiple tracks (#8454)', () => {
+        mocks.trackState.tracks = [
+            { id: 't1', name: 'Drums', color: null, kind: 'audio', armed: true },
+            { id: 't2', name: 'Bass', color: null, kind: 'audio', armed: true },
+        ];
+        const emptyRender = renderPanel();
+
+        expect(screen.getByRole('button', { name: 'Create loop slot row 1 on Drums' })).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: 'Create loop slot row 1 on Bass' }));
+        expect(mocks.createSlot).toHaveBeenCalledExactlyOnceWith('t2', 0, 0);
+        emptyRender.unmount();
+
+        mocks.loopState.slots = [
+            {
+                id: 'slot-drums',
+                trackId: 't1',
+                row: 0,
+                column: 0,
+                state: 'playing',
+                lengthBeats: 4,
+                layers: [{ id: 'layer-1', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+            {
+                id: 'slot-bass',
+                trackId: 't2',
+                row: 0,
+                column: 0,
+                state: 'playing',
+                lengthBeats: 4,
+                layers: [{ id: 'layer-2', layerIndex: 0, recordedAt: '', muted: false, volume: 1 }],
+                loopCount: 0,
+                volume: 1,
+                quantize: true,
+                fadeBeats: 0,
+            },
+        ];
+        renderPanel();
+
+        for (const trackName of ['Drums', 'Bass']) {
+            expect(
+                screen.getByRole('button', { name: `Record or overdub slot 1 on ${trackName}` })
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Play slot 1 on ${trackName}` })).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Stop slot 1 on ${trackName}` })).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: `Undo last layer on slot 1 for ${trackName}` })
+            ).toBeInTheDocument();
+            expect(
+                screen.getByRole('button', { name: `Redo last layer on slot 1 for ${trackName}` })
+            ).toBeInTheDocument();
+            expect(screen.getByRole('button', { name: `Clear slot 1 on ${trackName}` })).toBeInTheDocument();
+        }
     });
 
     it('should clear all slots via stop-all', () => {

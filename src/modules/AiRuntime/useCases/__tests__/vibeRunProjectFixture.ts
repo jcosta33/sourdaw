@@ -21,7 +21,6 @@ import { pendingActionConfirmationStore } from '../../stores/pendingActionConfir
 import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { generateToolPlanningOutcome } from '../llmOrchestration/inference';
 
-import { readCreativeInterpretationCatalog, selectCreativeInterpretationCall } from './highLevelIntentWorkflowFixture';
 import { landProjectEdit } from './landProjectEdit';
 import { metricGoalAudioBuffer } from './metricGoalWorkflowFixture';
 
@@ -105,22 +104,6 @@ export function seedVibeBrief(roles: readonly VibeTrackSpec[] = []): void {
     });
 }
 
-const briefIntake: ScriptedPlanningTurn = ({ userMessage, schemas }) => {
-    const catalog = readCreativeInterpretationCatalog(userMessage, schemas);
-    const base = selectCreativeInterpretationCall({ catalog, modeId: 'brief' });
-    return [
-        {
-            ...base,
-            id: 'brief-intake',
-            arguments: {
-                ...base.arguments,
-                answer: null,
-                metricIntent: { kind: 'non-acoustic', uncertainty: 'none', objectives: [] },
-            },
-        },
-    ];
-};
-
 const proposeBrief =
     (protectedTargetIds: readonly string[], targetIds: readonly string[]): ScriptedPlanningTurn =>
     () => [
@@ -175,7 +158,7 @@ export function scriptVibeBriefRoute(input: {
     const compile: ScriptedPlanningTurn = () => [
         { id: 'brief-compile', name: 'brief.compile', arguments: structuredClone(compileArguments) },
     ];
-    const turns = [briefIntake, compile, proposeBrief(input.protectedTargetIds ?? [], input.targetIds ?? [])];
+    const turns = [compile, proposeBrief(input.protectedTargetIds ?? [], input.targetIds ?? [])];
     let calls = 0;
     vi.mocked(generateToolPlanningOutcome).mockImplementation(async (_system, userMessage, schemas) => {
         const turn = turns[calls];

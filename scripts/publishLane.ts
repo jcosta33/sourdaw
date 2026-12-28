@@ -16,12 +16,9 @@ import {
     REQUIRED_BASE_BRANCH,
     REQUIRED_REPOSITORY,
     assertRequiredRepository,
-    assertTrustedExecutingBlob,
     authenticateOrchestratorSession,
     authenticatePublishingAuthor,
     isAuthorBotNodeId,
-    githubAuthorizationGitEnv,
-    originMainBlob,
     parseGraphqlResponse,
     parseJson,
     removalLockPid,
@@ -99,8 +96,9 @@ import {
     stackPublicationBase,
     writeLaneStack,
 } from './stackedLanes.ts';
-import { assertObservableTestInstructions, testInstructionsWithoutScreenshots } from './testInstructions.ts';
+import { assertValidTestInstructions } from './testInstructionValidation.ts';
 import { withGhChildLocation } from './tokenBearingChildPlacement.ts';
+import { bindPublishLauncher } from './trustedLauncherBinding.ts';
 
 export { canonicalPath, containsPath };
 
@@ -140,7 +138,7 @@ export const PRODUCT_SCOPE_PREFIXES = ['src/modules/', 'src/components/', 'elect
  * The `--test` contract the usage line has no room to state, printed under it by `--help`. Usage
  * stays one line because refusals embed it verbatim; the rule rides beside it.
  */
-export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) it must give only user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
+export const PUBLISH_LANE_TEST_GUIDANCE = `--test teaches how a reviewer verifies the change; for product-scope changes (${PRODUCT_SCOPE_PREFIXES.join(', ')}) write user/reviewer-observable steps and their expected result, with no command, spec, or CI check narration beside them.`;
 
 /**
  * The same authoring-model rule `lane:open` enforces, mirrored here rather than imported: the
@@ -160,7 +158,7 @@ function normalizeAuthorModel(token: string): string {
     return normalized;
 }
 
-type TrustedPublishRuntime = {
+export type TrustedPublishRuntime = {
     primaryRoot: string;
     commonDir: string;
     gitPath: string;
@@ -1476,24 +1474,10 @@ export function publishLane(
     if (rewrites.graftsFile !== undefined || rewrites.replaceRefs > 0) {
         fail(objectStoreRewritesRefusal(lane.branch, rewrites));
     }
-    // Gated on the flag, never the resolved value: a body preserved verbatim from an existing pull
-    // request (--test omitted) is not re-judged, so in-flight pull requests keep their semantics,
-    // while every fresh create and explicit rewrite teaches an observable step when the change is
-    // product scope. The classification read follows the object-store verification, so no rewrite
-    // can split what it reads from what the push packs, and it still lands before any remote write,
-    // so a refusal leaves nothing pushed. A legacy lane is exempt outright, before the classifier
-    // ever sees `testInstructions`: `pullRequestWrite` already writes no body for it (see its
-    // legacy contract above), so there is no body this gate could be protecting, and a legacy
-    // `--test` is free text the operator chose for some unrelated purpose. Judging it anyway would
-    // refuse a push-only publish over text it discards, and would hand the classifier's regex work
-    // an unbounded value nothing has capped — this check must short-circuit on `lane.legacy` before
-    // reading `testInstructions` at all, not merely skip acting on the result.
+    // Validate structural `--test` constraints (byte limit and screenshot attachment URLs) before
+    // any remote write. A legacy lane writes no body, so it skips this check outright.
     if (!lane.legacy && testInstructions !== undefined) {
-        const writtenSteps = testInstructionsWithoutScreenshots(testInstructions);
-        const changedPaths = port.changedPaths(lane.path, comparisonHead, headSha);
-        if (isProductScopeChange(changedPaths)) {
-            assertObservableTestInstructions(writtenSteps);
-        }
+        assertValidTestInstructions(testInstructions);
     }
     assertBotAuthoredDelta(lane, remoteRead, comparisonHead, excludedBaseShas, headSha, port);
     if (port.baseSha() !== baseSha) {
@@ -1941,10 +1925,10 @@ function warnOnBranchTypeMismatch(
  * and none of those rules can fire. A legacy lane carrying only merges above `origin/main` therefore
  * still publishes, because pushing is the whole of what publishing it means.
  *
- * The product-scope how-to-test gate in `publishLane` is exempted the same way but not by this
- * function: `testInstructions` reaches that gate directly, never through the `write` this function
- * returns, so returning `undefined` here does not by itself protect it. That gate carries its own
- * `lane.legacy` check for exactly this reason.
+ * Structural `--test` validation in `publishLane` is exempted the same way but not by this
+ * function: `testInstructions` reaches that check directly, never through the `write` this function
+ * returns, so returning `undefined` here does not by itself protect it. That check carries its own
+ * `lane.legacy` guard for exactly this reason.
  */
 function pullRequestWrite(
     issue: number | undefined,
@@ -2686,24 +2670,9 @@ export function parsePublishWorktrees(value: string): PublishWorktree[] {
 }
 
 function trustedPublicationContext() {
-    const executingFile = fileURLToPath(import.meta.url);
     const cwd = process.cwd();
     const runtime = trustedPublishRuntime();
-    const authorizationEnv = githubAuthorizationGitEnv();
-    if (realpathSync(cwd) !== realpathSync(runtime.primaryRoot)) {
-        fail('lane:publish must be launched from the protected primary checkout');
-    }
-    const executingBlob = originMainBlob(
-        'scripts/publishLane.ts',
-        cwd,
-        authorizationEnv,
-        runtime.gitPath,
-        runtime.originCommit
-    );
-    if (executingBlob === undefined) {
-        fail('lane:publish source is unavailable at the trusted execution pin');
-    }
-    assertTrustedExecutingBlob('scripts/publishLane.ts', executingFile, executingBlob);
+    const authorizationEnv = bindPublishLauncher(runtime);
     const primaryRoot = resolvePrimaryRoot(
         (_command, commandArgs, directory) =>
             spawnCapture(runtime.gitPath, commandArgs, { cwd: directory, env: authorizationEnv }),
@@ -2856,8 +2825,19 @@ function adoptionReservationPort(
 ): Pick<AdoptionPort, 'reserve' | 'add'> {
     return {
         reserve: (record) => {
-            run(['fetch', '--no-tags', GITHUB_HTTPS_REMOTE, `refs/heads/${record.pullRequest.branch}`]);
-            if (git(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']) !== record.pullRequest.head) {
+            const fetchedHead = withIsolatedReadGitTransport(
+                { capture: (args) => git(args), run: (args) => run(args) },
+                (transport) => {
+                    transport.run([
+                        'fetch',
+                        '--no-tags',
+                        GITHUB_HTTPS_REMOTE,
+                        `refs/heads/${record.pullRequest.branch}`,
+                    ]);
+                    return transport.capture(['rev-parse', '--verify', 'FETCH_HEAD^{commit}']);
+                }
+            );
+            if (fetchedHead !== record.pullRequest.head) {
                 fail('adopted branch moved during fetch');
             }
             assertAdoptedPullRequest(observe(record.pullRequest.number), record.pullRequest, record.pullRequest.head);

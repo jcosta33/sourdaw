@@ -40,6 +40,12 @@ const auditionOutputRefusal: MacroReplayRoute = {
     precedence: 4,
 };
 
+const mixerSnapshotRefusal: MacroReplayRoute = {
+    kind: 'refuse',
+    reason: 'Mixer snapshots belong to the current project.',
+    precedence: 5,
+};
+
 /** How a saved macro replays each action: dispatched as recorded, through the tempo map, or refused. */
 export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: MacroReplayRoute } = {
     importStemSet: replayRoute,
@@ -208,6 +214,7 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     importMidiFile: replayRoute,
     normalizeClip: replayRoute,
     relinkClipAudioSources: replayRoute,
+    setClipDenoiseAudio: replayRoute,
     reverseClip: replayRoute,
     restoreReversedClip: replayRoute,
     glueClips: replayRoute,
@@ -276,6 +283,8 @@ export const macroReplayRouteByActionType: { readonly [Type in AppActionType]: M
     restoreClipLoopLength: replayRoute,
     createGrooveTemplate: replayRoute,
     renameGrooveTemplate: replayRoute,
+    editMixerSnapshot: mixerSnapshotRefusal,
+    applyMixerSnapshot: mixerSnapshotRefusal,
     restoreGrooveTemplateName: replayRoute,
     deleteGrooveTemplate: replayRoute,
     restoreDeletedGrooveTemplate: replayRoute,

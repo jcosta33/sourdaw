@@ -232,11 +232,11 @@ export function bulbColors(theme: Theme): { bulb: Painted; socket: Painted } {
     return { bulb: flatSurface(theme, 'daw-bulb'), socket: tokenColor(theme, seat) };
 }
 
-const TRANSPORT_CONTROLS = 'src/modules/WorkspaceShell/presentations/views/Transport/TransportControls.tsx';
+const TRANSPORT_GLYPHS = 'src/modules/WorkspaceShell/presentations/views/Transport/TransportGlyphs.tsx';
 
 /** The outline and the two fills of the transport's Record circle, as `RecordGlyph` names them. */
 export function recordGlyphColors(theme: Theme): { outline: Painted; rest: Painted; recording: Painted } {
-    const source = readFileSync(resolve(process.cwd(), TRANSPORT_CONTROLS), 'utf8');
+    const source = readFileSync(resolve(process.cwd(), TRANSPORT_GLYPHS), 'utf8');
     const glyph = /const RecordGlyph = [\s\S]*?<\/svg>/u.exec(source)?.[0] ?? '';
     const outline = /(?<![\w:-])stroke-([a-z][a-z-]*)/u.exec(glyph)?.[1];
     const [, recording, rest] = /recording\s*\?\s*'fill-([a-z-]+) [^']*'\s*:\s*'fill-([a-z-]+) /u.exec(glyph) ?? [];

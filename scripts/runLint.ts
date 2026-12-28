@@ -2,12 +2,20 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { matchesGlob, resolve } from 'node:path';
+import { matchesGlob, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
 import { parseQualityReport, QUALITY_CONFIG, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
+import {
+    FULL_ESLINT_PASS_TARGETS,
+    FULL_ESLINT_TARGETS,
+    FULL_OXLINT_TARGETS,
+    isEslintSourcePath,
+} from './lintTargets.ts';
+
+export { FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS };
 
 type Options = {
     files: string[];
@@ -147,6 +155,31 @@ export function buildOxlintArgv(
     ];
 }
 
+type SpawnOutcome = {
+    error?: Error | undefined;
+    signal?: NodeJS.Signals | null | undefined;
+    status?: number | null | undefined;
+};
+
+export function formatSpawnOutcome(result: SpawnOutcome): string {
+    const details: string[] = [];
+    if (result.error !== undefined) {
+        details.push(`error: ${result.error.message}`);
+    }
+    if (result.signal !== null && result.signal !== undefined) {
+        details.push(`signal: ${result.signal} (sender unknown)`);
+    }
+    if (result.status !== null && result.status !== undefined) {
+        details.push(`status: ${String(result.status)}`);
+    } else if (result.status === null) {
+        details.push('status: null');
+    }
+    if (details.length === 0) {
+        return '';
+    }
+    return ` (${details.join(', ')})`;
+}
+
 export function ensureServerDependencies(
     targets: string[],
     rootDir: string = process.cwd(),
@@ -160,8 +193,8 @@ export function ensureServerDependencies(
                 stdio: 'inherit',
                 cwd: rootDir,
             });
-            if (result.status !== 0) {
-                throw new Error('failed to install server dependencies for linting');
+            if (result.error !== undefined || result.status !== 0) {
+                throw new Error(`failed to install server dependencies for linting${formatSpawnOutcome(result)}`);
             }
             return true;
         }
@@ -176,14 +209,12 @@ function runStep(label: string, args: string[], env: NodeJS.ProcessEnv = process
     const outcome = result.error === undefined && result.status === 0 ? 'passed' : 'failed';
     console.log(`lint: ${label} ${outcome} (${Math.round(performance.now() - started)} ms)`);
     if (result.error !== undefined) {
-        throw new Error(`${label} failed to start: ${result.error.message}`);
+        throw new Error(`${label} failed to start${formatSpawnOutcome(result)}`);
     }
     if (result.status !== 0) {
-        throw new Error(`${label} failed`);
+        throw new Error(`${label} failed${formatSpawnOutcome(result)}`);
     }
 }
-
-export const FULL_OXLINT_TARGETS = ['src', 'scripts', 'electron', 'tests/e2e', 'server'] as const;
 
 type EslintPass = { label: string; cacheGroup: string | undefined; targets: readonly string[] };
 
@@ -193,24 +224,26 @@ type EslintPass = { label: string; cacheGroup: string | undefined; targets: read
  * worker holds all of them at once and each keeps its own cache.
  */
 export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
+    { label: 'eslint', cacheGroup: undefined, targets: FULL_ESLINT_PASS_TARGETS.general },
     {
-        label: 'eslint',
-        cacheGroup: undefined,
-        targets: [
-            'src/**/*.{ts,tsx}',
-            'scripts/**/*.ts',
-            'electron/**/*.ts',
-            'scripts/lint/releasingTypeScriptParser.mjs',
-            'scripts/lint/reportPeakHeap.mjs',
-            'scripts/lint/sourdaw.mjs',
-        ],
+        label: 'eslint e2e-server',
+        cacheGroup: 'e2e-server',
+        targets: FULL_ESLINT_PASS_TARGETS.e2eServer,
     },
-    { label: 'eslint e2e-server', cacheGroup: 'e2e-server', targets: ['tests/e2e/**/*.ts', 'server/**/*.ts'] },
 ];
-export const FULL_ESLINT_TARGETS: readonly string[] = FULL_ESLINT_PASSES.flatMap((pass) => pass.targets);
 
 function eslintPasses(options: Pick<Options, 'files' | 'full'>): readonly EslintPass[] {
-    return options.full ? FULL_ESLINT_PASSES : [{ label: 'eslint', cacheGroup: undefined, targets: options.files }];
+    if (options.full) {
+        return FULL_ESLINT_PASSES;
+    }
+    const root = process.cwd();
+    const targets = options.files.filter((file) =>
+        isEslintSourcePath(relative(root, resolve(root, file)).split(sep).join('/'))
+    );
+    if (targets.length === 0) {
+        return [];
+    }
+    return [{ label: 'eslint', cacheGroup: undefined, targets }];
 }
 
 function runEslintPasses(options: Options): void {
@@ -322,7 +355,7 @@ export function expectedPluginFiles(
         maxBuffer: 256 * 1024 * 1024,
     });
     if (result.error !== undefined || result.status !== 0) {
-        throw new Error('git ls-files failed while listing the plugin pass targets');
+        throw new Error(`git ls-files failed while listing the plugin pass targets${formatSpawnOutcome(result)}`);
     }
     return unignoredSourceFiles([...new Set(result.stdout.split('\0'))], readIgnorePatterns(rootDir, config));
 }
@@ -361,15 +394,17 @@ function checkPublicPlugins(options: Pick<Options, 'files' | 'full'>): void {
         encoding: 'utf8',
         maxBuffer: 256 * 1024 * 1024,
     });
-    process.stdout.write(result.stdout);
-    process.stderr.write(result.stderr);
+    if (result.stdout) {
+        process.stdout.write(result.stdout);
+    }
+    if (result.stderr) {
+        process.stderr.write(result.stderr);
+    }
     const elapsed = `${Math.round(performance.now() - started)} ms`;
     if (result.error !== undefined || result.status !== 0) {
         console.log(`lint: oxlint-plugins failed (${elapsed})`);
         throw new Error(
-            result.error === undefined
-                ? 'oxlint-plugins failed'
-                : `oxlint-plugins failed to start: ${result.error.message}`
+            `${result.error === undefined ? 'oxlint-plugins failed' : 'oxlint-plugins failed to start'}${formatSpawnOutcome(result)}`
         );
     }
     assertPluginCoverage(parseLintedFileCount(result.stdout), expectedPluginFiles(targets), targets);
@@ -399,12 +434,12 @@ function checkQuality(options: Options, targets: string[], budget: ReturnType<ty
         maxBuffer: 256 * 1024 * 1024,
     });
     if (result.error !== undefined) {
-        throw new Error(`${label} failed to start or collect output: ${result.error.message}`);
+        throw new Error(`${label} failed to start or collect output${formatSpawnOutcome(result)}`);
     }
     process.stderr.write(result.stderr);
     if (result.status !== 0 && result.status !== 1) {
         process.stderr.write(result.stdout);
-        throw new Error(`${label} did not complete: ${result.signal ?? String(result.status)}`);
+        throw new Error(`${label} did not complete${formatSpawnOutcome(result)}`);
     }
     let report;
     try {
@@ -421,7 +456,7 @@ function checkQuality(options: Options, targets: string[], budget: ReturnType<ty
         console.error(diagnostic);
     }
     if (verdict.failed || (result.status !== 0 && !verdict.hadErrors)) {
-        throw new Error(`${label} failed`);
+        throw new Error(verdict.failed ? `${label} failed` : `${label} failed${formatSpawnOutcome(result)}`);
     }
     console.log(`lint: ${label} passed (${Math.round(performance.now() - started)} ms)`);
 }

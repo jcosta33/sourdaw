@@ -23,6 +23,11 @@ import {
     selectActivePendingsOnAbsentHydrate,
     settleSupersededPendingsOnAbsentHydrate,
 } from './partitionAbsentSlotPendings';
+import {
+    collectPendingViewMetadata,
+    projectAutomergeStorageView,
+    type PendingViewProjector,
+} from './projectAutomergeStorageView';
 import { canonicalProjectionKey, projectionPreservesRawValue } from './projectionPreservesRawValue';
 import {
     isSupersededUnscopedPending,
@@ -291,12 +296,14 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     rebasePendingOnDocumentChange?: true;
     /** Opt in to immutable owner-local metadata captured at each actual set or clear. */
     writeMetadata?: AutomergeStorageWriteMetadataHooks<TData, TWriteMetadata>;
+    pendingView?: PendingViewProjector<TData, TWriteMetadata>;
     /** Restore local fields, or only their explicit changes when previousLocalValue is supplied. */
     projectCommittedLocalState?: (input: {
         authorityValue: TData;
         localValue: TData;
         previousLocalValue?: TData;
     }) => TData;
+    reprojectCommittedOnAbort?: boolean;
     /** Classify a same-authority update whose changes belong only to the adapter's local read projection. */
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
@@ -629,10 +636,6 @@ export function findAutomergeStorageRawProjectionLosses(input: {
     return losses.toSorted();
 }
 
-/**
- * Installs one adapter's preview decoder state for a preview scope and returns
- * the function that puts the live state back.
- */
 type DecoderStateSwap = (context: AutomergeStoragePreviewContext) => () => void;
 
 const decoderStateSwaps = new Set<DecoderStateSwap>();
@@ -2035,38 +2038,38 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         }
     };
 
+    const reprojectCommittedValue = (): void => {
+        const canReproject =
+            options?.reprojectCommittedOnAbort && !committedCacheIsDeferred && committedCacheValue !== null;
+        const document = canReproject ? getAutomergeStoragePort()?.getDoc(docId) : undefined;
+        if (document === undefined) {
+            return;
+        }
+        try {
+            const decoded = decodeDocumentValue(document);
+            if (decoded !== undefined) {
+                const baseline = guardInboundValue(decoded, 'baseline');
+                const reprojected = keepLocalRuntimeState(baseline, cachedValue, { keepLocalRuntimeState: true });
+                committedAuthorityDocument = document;
+                forgetLastHydratedDocument();
+                if (!sameDurableValue(reprojected, committedCacheValue)) {
+                    committedCacheValue = reprojected;
+                }
+            }
+        } catch (error) {
+            logger.warn('[AutomergeStorage] abort re-projection failed:', error);
+        }
+    };
     const abortPendingWrite = (pending: AdapterPendingWrite): void => {
         if (!releasePendingWrite(pending)) {
             return;
         }
-        recomputeAndNotify(cachedValue);
+        const visibleBefore = cachedValue;
+        reprojectCommittedValue();
+        recomputeAndNotify(visibleBefore);
     };
 
-    /**
-     * Issue #4109 — a deferred write keeps its value visible beyond the next
-     * recompute by becoming the effective committed baseline. The retained
-     * baseline's invariants:
-     *
-     * - Cache-level fallback only. The write was dropped, so the value must
-     *   never be written through the port; it lives solely where
-     *   `recomputeCachedValue` can fall back to it. Only a later genuine store
-     *   write may persist it.
-     * - Never a write's base. A genuine write derived from the retained
-     *   baseline flushes with an unknown base, so every field is its delta: the
-     *   document never held the baseline, and diffing against it would read a
-     *   re-set of the same value as "no change" and never persist it (#5268).
-     * - Superseded wholesale. A genuine committed write
-     *   (`recordCommittedWrite`), a hydrate, and a projection reset each
-     *   replace `committedCacheValue` entirely, so once real authority lands
-     *   nothing resurrects the deferred value.
-     * - Normal three-way semantics resume on the next touch. Any pending write
-     *   or committed write to the slot again outranks or replaces the baseline
-     *   by revision, exactly as before.
-     */
     const retainDeferredBaseline = (pending: AdapterPendingWrite): void => {
-        // A pending older than the current baseline is inert (its value
-        // already lost to a newer write); releasing it must not demote the
-        // baseline back to that older value.
         if (pending.revision <= committedCacheRevision) {
             return;
         }
@@ -2085,14 +2088,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const recomputeCachedValue = (localValue: TData | null = null): void => {
-        let visibleValue = committedCacheValue;
-        let visibleRevision = committedCacheRevision;
-        for (const remaining of pendingWritesByOwner.values()) {
-            if (remaining.revision > visibleRevision) {
-                visibleValue = remaining.value;
-                visibleRevision = remaining.revision;
-            }
-        }
+        const { value: visibleValue, revision: visibleRevision } = projectAutomergeStorageView(
+            { value: committedCacheValue, revision: committedCacheRevision },
+            pendingWritesByOwner,
+            options?.pendingView,
+            { owner: getCurrentAutomergeStorageMutationOwner(), unscopedOwner: unscopedCommitOwner }
+        );
         cachedValue =
             preserveLocalRuntimeStateOnRecompute &&
             projectCommittedLocalState &&
@@ -2120,8 +2121,15 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             }
         }
     };
-
-    const projectCachedValue = (value: TData | null, notify: boolean): void => {
+    const retireDeferredCommittedValue = (value: TData | null, retireDeferred: boolean): void => {
+        if (!retireDeferred || !committedCacheIsDeferred) {
+            return;
+        }
+        committedCacheValue = value;
+        committedCacheIsDeferred = false;
+        absencePresentation = value === null ? 'null' : 'default';
+    };
+    const projectCachedValue = (value: TData | null, notify: boolean, retire: { retireDeferred: boolean }): void => {
         const visibleBefore = cachedValue;
         const visiblePending = [...pendingWritesByOwner.values()].find(
             (pending) => pending.revision === cachedRevision
@@ -2135,6 +2143,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
             committedCacheValue = value;
             absencePresentation = value === null ? 'null' : 'default';
         }
+        retireDeferredCommittedValue(value, retire.retireDeferred);
         recomputeCachedValue(value);
         if (notify && !Object.is(visibleBefore, cachedValue)) {
             notifyDeferredChange();
@@ -2822,7 +2831,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         ) {
             assertWriteAdmissionCurrent(context, admittedProjectionGeneration);
             projectLocalRuntimeUpdate(requestedValue, intentBase);
-            projectCachedValue(requestedValue, false);
+            projectCachedValue(requestedValue, false, { retireDeferred: false });
             return;
         }
         const capturedMetadata = metadataJournal.capture(intentBase, requestedValue, operation);
@@ -3072,15 +3081,7 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
                 return previewJournal === null ? [] : [previewJournal];
             }
             const scopedOwner = getCurrentAutomergeStorageMutationOwner();
-            const visible: AdapterPendingWrite[] = [];
-            for (const [owner, pending] of pendingWritesByOwner) {
-                if (scopedOwner === undefined || owner === scopedOwner || owner === unscopedCommitOwner) {
-                    visible.push(pending);
-                }
-            }
-            return visible
-                .toSorted((left, right) => left.revision - right.revision)
-                .flatMap((pending) => (pending.metadata === null ? [] : [pending.metadata]));
+            return collectPendingViewMetadata(pendingWritesByOwner, scopedOwner, unscopedCommitOwner);
         },
 
         registerInboundSanitizer(sanitize): void {
@@ -3189,12 +3190,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
          * write. Those distinctions do not matter while clean values never get
          * here — give a new sanitizer the accept path and keep it that way.
          */
-        setProjected(value: TData | null): void {
+        setProjected(value: TData | null, options?: { readonly retireDeferredBaseline?: boolean }): void {
             if (activeAutomergeStoragePreview) {
                 activeAutomergeStoragePreview.values.set(previewIdentity, clonePreviewValue(value));
                 return;
             }
-            projectCachedValue(value, true);
+            projectCachedValue(value, true, { retireDeferred: options?.retireDeferredBaseline === true });
         },
 
         isSupported(): boolean {

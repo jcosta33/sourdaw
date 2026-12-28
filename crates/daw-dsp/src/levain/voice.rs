@@ -805,6 +805,21 @@ pub struct LevainVoice {
     pub crossfade_rate: f32,
     pub crossfading: bool,
     pub steal_crossfading: bool,
+    /// True while `crossfading` hands a recorded legato transition over to
+    /// the incoming sustain, as opposed to a synthetic glide or a voice-steal
+    /// de-click. Only then do the per-position fades below drive the mix.
+    legato_transition_crossfading: bool,
+    /// Per-position progress out of its recorded transition (0.0 = the
+    /// transition recording, 1.0 = its own sustain) and that ramp's increment.
+    /// An authored hand-over time is per recording, so two positions can
+    /// finish at different moments.
+    legato_transition_amount: [f32; MAX_MIC_POSITIONS],
+    legato_transition_rate: [f32; MAX_MIC_POSITIONS],
+    /// Which positions are currently crossfading out of a recording. A
+    /// position with no transition is false and sounds its sustain at full
+    /// weight, rather than borrowing another position's recording or being
+    /// muted by a shared fade.
+    legato_transition_active: [bool; MAX_MIC_POSITIONS],
 
     /// Third stream per mic position for the CC1 mod-wheel dynamic-layer
     /// crossfade, distinct from `crossfade_playback` (owned by legato) so the
@@ -926,6 +941,10 @@ impl LevainVoice {
             crossfade_rate: 0.0,
             crossfading: false,
             steal_crossfading: false,
+            legato_transition_crossfading: false,
+            legato_transition_amount: [0.0; MAX_MIC_POSITIONS],
+            legato_transition_rate: [0.0; MAX_MIC_POSITIONS],
+            legato_transition_active: [false; MAX_MIC_POSITIONS],
             layer_secondary: std::array::from_fn(|_| SamplePlayback::new()),
             layer_crossfade_playback: std::array::from_fn(|_| SamplePlayback::new()),
             layer_crossfade_gain_primary: [1.0; MAX_MIC_POSITIONS],
@@ -981,6 +1000,10 @@ impl LevainVoice {
         // recording whose de-click fade still occupies the outgoing streams.
         let keep_stolen_tail = self.steal_crossfading && self.delayed_attack_is_pending();
         self.cancel_pending_attack();
+        self.legato_transition_crossfading = false;
+        self.legato_transition_amount = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_rate = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_active = [false; MAX_MIC_POSITIONS];
         let was_sounding = self.active
             && self.any_primary_active()
             && (self.amp_env.current_level() * self.gain.current > 1e-4);
@@ -1206,6 +1229,10 @@ impl LevainVoice {
         pool: &SamplePool,
     ) {
         self.realism_attack_pending = false;
+        self.legato_transition_crossfading = false;
+        self.legato_transition_amount = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_rate = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_active = [false; MAX_MIC_POSITIONS];
         // The incoming note's dynamic layer, if any, is re-derived by the
         // engine after this call. Drop the outgoing attachment so a missing
         // incoming adjacent zone cannot leave the old-pitch layer sounding.
@@ -1262,43 +1289,59 @@ impl LevainVoice {
         self.lead_mic = new_zones.lead_mic;
     }
 
-    /// Begin a true-legato transition. `playback` already holds the freshly
-    /// triggered sustain zones (set by `trigger()` just before this call); the
-    /// looked-up transition sample goes into the secondary stream of every
-    /// mic position that has a sustain zone and starts at full weight, so the
-    /// note begins by sounding the transition and eases into its own sustain —
-    /// the mirror image of `start_crossfade`, which fades a *new* primary in
-    /// against whatever was already sounding. Without this, a true-legato
-    /// result had nothing to crossfade but the sustain zone against itself.
-    ///
-    /// A transition recording carries no mic position, so every position that
-    /// sounds the note crosses from that same recording into its own sustain.
+    /// Begin a true-legato hand-over. `playback` already holds the freshly
+    /// triggered sustain zones (set by `trigger()` just before this call); each
+    /// position that was given a recording puts it in its own secondary stream
+    /// and eases into its own sustain over that recording's authored hand-over
+    /// time. A position with no recording keeps sounding its sustain at full
+    /// weight from the first sample — it never borrows another position's
+    /// recording and is never attenuated by a shared fade.
     pub fn start_legato_transition(
         &mut self,
-        transition_sample: &SampleRef,
+        transitions: &[Option<SampleRef>; MAX_MIC_POSITIONS],
+        crossfade_out_secs: &[f32; MAX_MIC_POSITIONS],
         note: u8,
-        crossfade_time_secs: f32,
         sample_rate: f32,
         pool: &SamplePool,
     ) {
         self.realism_attack_pending = false;
-        for (playback, transition) in self.playback.iter().zip(self.crossfade_playback.iter_mut()) {
-            if playback.active {
-                transition.configure_with_pool(transition_sample, note, 1.0, pool, sample_rate);
-            } else {
-                transition.active = false;
+        self.legato_transition_crossfading = false;
+        self.legato_transition_amount = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_rate = [0.0; MAX_MIC_POSITIONS];
+        self.legato_transition_active = [false; MAX_MIC_POSITIONS];
+        let mut any_transition = false;
+        for mic in 0..MAX_MIC_POSITIONS {
+            let recording = transitions[mic].filter(|_| self.playback[mic].active);
+            match recording {
+                Some(transition_sample) => {
+                    self.crossfade_playback[mic].configure_with_pool(
+                        &transition_sample,
+                        note,
+                        1.0,
+                        pool,
+                        sample_rate,
+                    );
+                    self.legato_transition_rate[mic] =
+                        crossfade_rate_for(crossfade_out_secs[mic], sample_rate);
+                    self.legato_transition_active[mic] = true;
+                    any_transition = true;
+                }
+                None => self.crossfade_playback[mic].active = false,
             }
         }
         self.crossfade_amount = 0.0;
-        self.crossfade_rate = crossfade_rate_for(crossfade_time_secs, sample_rate);
-        self.crossfading = true;
+        self.crossfade_rate = 0.0;
+        self.crossfading = any_transition;
+        self.legato_transition_crossfading = any_transition;
         self.steal_crossfading = false;
     }
 
     /// Attach a second, velocity-adjacent zone on mic position `mic` that CC1
     /// can blend towards (audit F6). Independent of `crossfade_playback`,
     /// which legato owns, so the two features never contend for one stream
-    /// slot.
+    /// slot. Production attachments go through
+    /// `set_dynamic_layer_following_primary` so the layer shares the primary's
+    /// humanized or elapsed recording position.
     pub fn set_dynamic_layer(
         &mut self,
         mic: usize,
@@ -1346,12 +1389,13 @@ impl LevainVoice {
         self.layer_crossfade_gain_secondary = [0.0; MAX_MIC_POSITIONS];
     }
 
-    /// Re-attach an adjacent zone to a glided or transitioned note at the
-    /// elapsed recording position its incoming primary stream reached. The
-    /// primary's position is in its own recording's frames; convert that time
-    /// through the layer's decoded rate before seeking, exactly as the ready
-    /// primary was sought. A layer started at frame zero would add a raw
-    /// attack under a note that is already sounding.
+    /// Attach an adjacent zone to a fresh note, including a humanized one, or
+    /// re-attach it after a glide or true-legato transition, at the elapsed
+    /// recording position the primary stream reached. The primary's position
+    /// is in its own recording's frames; convert that time through the layer's
+    /// decoded rate before seeking, exactly as the ready primary was sought. A
+    /// layer started at frame zero would miss the primary's recorded start,
+    /// whether that offset came from humanization or elapsed playback.
     pub fn set_dynamic_layer_following_primary(
         &mut self,
         mic: usize,
@@ -1470,8 +1514,10 @@ impl LevainVoice {
             return;
         }
 
-        // A real CC2 change replaces only the unrendered part of the last
-        // projection. Splits with unchanged CC2 never get here.
+        // A vibrato-settings change — a CC2 or vibrato_depth move, or a range
+        // edit whose re-derived depth/rate differs — replaces only the
+        // unrendered part of the last projection. Splits with unchanged
+        // settings never get here.
         let previous = &self.vibrato_projection;
         self.vibrato_phase = advance_vibrato_phase(
             previous.start_phase,
@@ -1561,9 +1607,12 @@ impl LevainVoice {
         let mut gain_old = 0.0_f32;
         let mut legato_crossfade = false;
         let mut crossfade_ended = false;
+        let mut recorded_transition_crossfade = false;
+        let mut recorded_transition_gains = [(1.0_f32, 0.0_f32); MAX_MIC_POSITIONS];
 
         if self.crossfading {
             legato_crossfade = !self.steal_crossfading;
+            recorded_transition_crossfade = self.legato_transition_crossfading;
             for (mic_secondary, outgoing) in outgoing_primary[..mics]
                 .iter_mut()
                 .zip(self.crossfade_playback.iter_mut())
@@ -1578,33 +1627,77 @@ impl LevainVoice {
                     *mic_layer = outgoing.read_sample(pool);
                 }
             }
-            self.crossfade_amount += self.crossfade_rate;
+            if recorded_transition_crossfade {
+                let mut any_active = false;
+                let mut farthest = 0.0_f32;
+                for mic in 0..mics {
+                    if self.legato_transition_active[mic] {
+                        self.legato_transition_amount[mic] = (self.legato_transition_amount[mic]
+                            + self.legato_transition_rate[mic])
+                            .min(1.0);
+                        let outgoing_finished = !self.crossfade_playback[mic].active;
+                        if self.legato_transition_amount[mic] >= 1.0 || outgoing_finished {
+                            self.legato_transition_amount[mic] = 1.0;
+                            self.legato_transition_active[mic] = false;
+                            self.crossfade_playback[mic].active = false;
+                        } else {
+                            any_active = true;
+                        }
+                    }
+                    farthest = farthest.max(self.legato_transition_amount[mic]);
+                }
+                self.crossfade_amount = farthest;
+                if !any_active {
+                    self.crossfading = false;
+                    self.steal_crossfading = false;
+                    self.legato_transition_crossfading = false;
+                    crossfade_ended = true;
+                    for outgoing in self.crossfade_playback[..mics].iter_mut() {
+                        outgoing.active = false;
+                    }
+                    for layer in self.layer_crossfade_playback[..mics].iter_mut() {
+                        layer.active = false;
+                    }
+                }
+                for (mic, gains) in recorded_transition_gains[..mics].iter_mut().enumerate() {
+                    *gains = if self.legato_transition_active[mic] {
+                        let angle =
+                            self.legato_transition_amount[mic] * std::f32::consts::FRAC_PI_2;
+                        let (new_gain, old_gain) = angle.sin_cos();
+                        (new_gain, old_gain)
+                    } else {
+                        (1.0, 0.0)
+                    };
+                }
+            } else {
+                self.crossfade_amount += self.crossfade_rate;
 
-            let outgoing_finished = self.crossfade_playback[..mics]
-                .iter()
-                .all(|outgoing| !outgoing.active)
-                && (!legato_crossfade
-                    || self.layer_crossfade_playback[..mics]
-                        .iter()
-                        .all(|layer| !layer.active));
-            if self.crossfade_amount >= 1.0 || outgoing_finished {
-                self.crossfade_amount = 1.0;
-                self.crossfading = false;
-                self.steal_crossfading = false;
-                crossfade_ended = true;
-                for outgoing in self.crossfade_playback[..mics].iter_mut() {
-                    outgoing.active = false;
+                let outgoing_finished = self.crossfade_playback[..mics]
+                    .iter()
+                    .all(|outgoing| !outgoing.active)
+                    && (!legato_crossfade
+                        || self.layer_crossfade_playback[..mics]
+                            .iter()
+                            .all(|layer| !layer.active));
+                if self.crossfade_amount >= 1.0 || outgoing_finished {
+                    self.crossfade_amount = 1.0;
+                    self.crossfading = false;
+                    self.steal_crossfading = false;
+                    crossfade_ended = true;
+                    for outgoing in self.crossfade_playback[..mics].iter_mut() {
+                        outgoing.active = false;
+                    }
+                    for layer in self.layer_crossfade_playback[..mics].iter_mut() {
+                        layer.active = false;
+                    }
                 }
-                for layer in self.layer_crossfade_playback[..mics].iter_mut() {
-                    layer.active = false;
-                }
+
+                // Equal-power crossfade. Use sin_cos() for single call.
+                let angle = self.crossfade_amount * std::f32::consts::FRAC_PI_2;
+                let gains = angle.sin_cos();
+                gain_new = gains.0;
+                gain_old = gains.1;
             }
-
-            // Equal-power crossfade. Use sin_cos() for single call.
-            let angle = self.crossfade_amount * std::f32::consts::FRAC_PI_2;
-            let gains = angle.sin_cos();
-            gain_new = gains.0;
-            gain_old = gains.1;
         }
 
         if legato_crossfade {
@@ -1623,7 +1716,12 @@ impl LevainVoice {
                     + outgoing_layer[mic] * self.layer_crossfade_gain_secondary[mic];
                 let new_output =
                     incoming_primary[mic] * primary_gain + incoming_layer * secondary_gain;
-                sample[mic] = gain_old * old_output + gain_new * new_output;
+                let (mic_gain_new, mic_gain_old) = if recorded_transition_crossfade {
+                    recorded_transition_gains[mic]
+                } else {
+                    (gain_new, gain_old)
+                };
+                sample[mic] = mic_gain_old * old_output + mic_gain_new * new_output;
             }
         } else {
             sample[..mics].copy_from_slice(&incoming_primary[..mics]);
@@ -1637,8 +1735,9 @@ impl LevainVoice {
             }
 
             // CC1 mod-wheel dynamic-layer crossfade (audit F6): blend in the
-            // velocity-adjacent zone attached by `set_dynamic_layer`, weighted
-            // by this block's equal-power layer gains.
+            // velocity-adjacent zone attached by
+            // `set_dynamic_layer_following_primary`, weighted by this block's
+            // equal-power layer gains.
             if self.layer_active {
                 for (mic, mic_sample) in sample.iter_mut().enumerate().take(mics) {
                     if self.layer_attached[mic] {
@@ -2831,7 +2930,10 @@ mod tests {
             1.0,
             &pool,
         );
-        voice.start_legato_transition(&zone_alt.sample, 71, 0.05, output_rate, &pool);
+        let mut transitions = [None; MAX_MIC_POSITIONS];
+        transitions[0] = Some(zone_alt.sample);
+        let crossfade_out = [0.05; MAX_MIC_POSITIONS];
+        voice.start_legato_transition(&transitions, &crossfade_out, 71, output_rate, &pool);
         assert!(
             (voice.crossfade_playback[0].base_speed - expected).abs() < 1e-9,
             "true-legato transition base speed {} missing the ratio",

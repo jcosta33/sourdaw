@@ -40,6 +40,8 @@ export type ProjectClip = {
     endBeat: number;
     type: 'audio' | 'midi';
     audioBufferId?: string;
+    originalAudioBufferId?: string;
+    denoisedAudioBufferId?: string;
     fileId?: string;
     assetHash?: string;
     audioOffsetBeats?: number;

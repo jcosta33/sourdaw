@@ -52,6 +52,7 @@ import { configureCrumbsSampleProjectAccess } from '../configureCrumbsSampleProj
 import { initCrumbsDeviceStatePersistence } from '../initCrumbsDeviceStatePersistence';
 import { loadSampleFromPath } from '../loadSample';
 import { reconcileCrumbsDeviceStatesFromProject } from '../reconcileCrumbsDeviceStatesFromProject';
+import { retireCrumbsProjectSessions } from '../retireCrumbsProjectSessions';
 
 import type { SampleMeta } from '../../models/CrumbsTypes';
 
@@ -287,6 +288,39 @@ describe('reconcileCrumbsDeviceStatesFromProject', () => {
         expect(commits[0]?.payload.state.data.activeSample?.sampleId).toBe(7);
         expect(crumbsStore.value?.[DEVICE_ID]?.mode).toBe('slice');
         expect(crumbsStore.value?.[DEVICE_ID]?.activeSample?.filePath).toBe('/samples/b.wav');
+    });
+
+    it('does not replay an outgoing paired sample into an empty successor project', async () => {
+        let owner = 1;
+        const disposeOwner = configureCrumbsSampleProjectAccess(() => owner);
+        try {
+            const decode = deferredDecode();
+            mocks.nativeLoadSample.mockReturnValueOnce(decode.promise);
+            crumbsStore.set({ [DEVICE_ID]: { ...defaultCrumbsState, activeSample: null } });
+            projectWith(crumbsDevice(peerChunk({ filePath: '/samples/a.wav' })));
+            reconcileCrumbsDeviceStatesFromProject();
+            expect(mocks.nativeLoadSample).toHaveBeenCalledWith(DEVICE_ID, '/samples/a.wav');
+
+            owner = 2;
+            retireCrumbsProjectSessions();
+            projectWith(crumbsDevice({ version: 1, data: { mode: 'quick', activeSample: null } }));
+            crumbsStore.set({ [DEVICE_ID]: { ...defaultCrumbsState, activeSample: null } });
+            mocks.executeAppAction.mockClear();
+            mocks.getWaveformPeaks.mockClear();
+            decode.resolve(LOCAL_DECODE_OF_B);
+            await flushLoad();
+            await flushLoad();
+
+            expect(crumbsStore.value?.[DEVICE_ID]?.activeSample).toBeNull();
+            expect(mocks.getWaveformPeaks).not.toHaveBeenCalled();
+            expect(
+                setDeviceStateCommits().some(
+                    (commit) => commit.payload.state.data.activeSample?.filePath === '/samples/a.wav'
+                )
+            ).toBe(false);
+        } finally {
+            disposeOwner();
+        }
     });
 
     // The collapsed-pair leak: two paired reconciles for one device used to

@@ -87,9 +87,9 @@ type FreshModules = Awaited<ReturnType<typeof loadFreshModules>>;
 
 let modules: FreshModules;
 
-// The first load transforms many whole module barrels, which can outlast the
-// default hook timeout on a cold cache; each later fresh load reuses that work.
-const WARM_UP_TIMEOUT_MS = 60_000;
+// The first load transforms many whole module barrels: it took from 40 s to more
+// than 60 s on a loaded Mac. Each later fresh load reuses that work.
+const WARM_UP_TIMEOUT_MS = 180_000;
 
 beforeAll(async () => {
     await loadFreshModules();
@@ -305,6 +305,72 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(projected[fermenter.mapFermenterParamToDspParam({ paramId: 'macro2' })]).toBe(0.75);
         expect(projected).not.toHaveProperty('presetName');
         expect(projected).toEqual(fermenter.mapFermenterPatchToDspPatch({ patch: values }));
+    });
+
+    it("admits Fermenter's complete panel defaults for the engine", () => {
+        const { audioEngine, fermenter } = modules;
+        const parameterValues = {};
+
+        const admitted = audioEngine.engineParameterAdmissionRegistry.resolve({
+            type: 'fermenter',
+            parameterValues,
+        });
+
+        expect(admitted).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
+        expect(admitted).toMatchObject({
+            eqLowFreq: 100,
+            eqHighFreq: 8000,
+            delayTime: 375,
+            delayFeedback: 0.35,
+            chorusRate: 1.2,
+            chorusDepth: 0.4,
+            phaserRate: 0.5,
+            compThreshold: -20,
+            unisonDetune: 15,
+            unisonSpread: 0.7,
+            ksBrightness: 0.7,
+            fmRatio1: 1,
+            fmRatio2: 2,
+            fmRatio3: 3,
+            fmRatio4: 4,
+            fmLevel1: 1,
+            fmLevel2: 0.8,
+            fmLevel3: 0.5,
+            fmLevel4: 0.3,
+        });
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'Fermenter',
+                parameterValues: { eqLowFreq: 240, filterCutoff: 700 },
+            })
+        ).toMatchObject({ eqLowFreq: 240, filterCutoff: 700, eqHighFreq: 8000 });
+    });
+
+    it('keeps the parameterValues identity for a device type with no admission', () => {
+        const { audioEngine } = modules;
+        const parameterValues = { cutoff: 2400 };
+
+        expect(audioEngine.engineParameterAdmissionRegistry.resolve({ type: 'grand-boule', parameterValues })).toBe(
+            parameterValues
+        );
+    });
+
+    it('refuses a configure call that names the same device type in two letter cases', () => {
+        const { audioEngine, fermenter } = modules;
+        const admission = fermenter.readFermenterEngineParameterValues;
+
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: admission,
+                Fermenter: admission,
+            })
+        ).toThrow(/'Fermenter' and 'fermenter'.*same device type 'fermenter'/);
+        expect(
+            audioEngine.engineParameterAdmissionRegistry.resolve({
+                type: 'fermenter',
+                parameterValues: {},
+            })
+        ).toEqual(fermenter.readFermenterEngineParameterValues({ parameterValues: {} }));
     });
 
     it("answers Fermenter's automation writer with Fermenter's runtime write and engine names", () => {
@@ -591,6 +657,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const { audioEngine, synth } = modules;
         const voice = audioEngine.builtinSynthVoice.read('spec');
 
+        expect(voice.scheduleAutomatedNote).toBe(synth.scheduleAutomatedNote);
         expect(voice.scheduleNote).toBe(synth.scheduleNote);
         expect(voice.scheduleNoteOffline).toBe(synth.scheduleNoteOffline);
         expect(voice.scheduleKitNote).toBe(synth.scheduleKitNote);
@@ -661,6 +728,11 @@ describe('registerDeviceEnginePorts after registration', () => {
                 { module: 'Fermenter', presets: fermenter.getFermenterFactoryPresets },
             ])
         ).toThrow(/source 'Fermenter' differs/);
+        expect(() =>
+            audioEngine.engineParameterAdmissionRegistry.configure({
+                fermenter: () => ({}),
+            })
+        ).toThrow(/admission for 'fermenter' differs/);
     });
 
     it('refuses a MIDI, panic, swing, attachment or model registration that differs from the registered one', () => {
@@ -711,6 +783,12 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(() => audioEngine.builtinSynthVoice.configure({ ...voice, getDrumKitDefByIndex: () => null })).toThrow(
             /builtinSynthVoice\.configure: .*differs/
         );
+        expect(() =>
+            audioEngine.builtinSynthVoice.configure({
+                ...voice,
+                scheduleAutomatedNote: voice.scheduleAutomatedNote.bind(voice),
+            })
+        ).toThrow(/builtinSynthVoice\.configure: .*differs/);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(voice);
     });
 

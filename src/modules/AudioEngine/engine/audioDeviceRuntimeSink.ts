@@ -73,6 +73,18 @@ export type AudioDeviceRuntimeSink = {
         publish: (telemetry: FermenterTelemetry) => void;
         release: () => void;
     };
+    /**
+     * The native Fermenter bodies' readings, carried on the transport poll
+     * (`EngineTransportPosition.fermenterTelemetry`) and published by
+     * `publishNativeFermenterTelemetry` for the devices that session actually
+     * sounds.
+     *
+     * A complete replacement map: entries absent from it are cleared, so an
+     * empty map ends the previous native reading and lets the store reveal the
+     * web lease's current reading (or nothing). The store arbitrates between
+     * the two carriers, with native winning while a device is present.
+     */
+    updateNativeFermenterTelemetry: (readings: Readonly<Record<string, FermenterTelemetry>>) => void;
     updateGlutenMeters: (deviceId: string, meters: GlutenMeterData) => void;
     deleteGlutenMeters: (deviceId: string) => void;
     updateCrustMeters: (deviceId: string, meters: CrustMeterData) => void;
@@ -166,6 +178,11 @@ export type AudioDeviceRuntimeSink = {
          * per-device state that shares its id.
          */
         projectOnly?: boolean;
+        /**
+         * Captured runtime calibration for a supplied document. Null means
+         * explicitly absent; omission asks the device owner to resolve it.
+         */
+        calibration?: Readonly<Record<string, number>> | null;
     }) => Readonly<Record<string, number>> | null;
     /**
      * A bacteria device's whole modulation-assignment table, mapped onto the

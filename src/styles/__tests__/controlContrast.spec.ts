@@ -1,3 +1,6 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
 import { createElement, type ReactElement } from 'react';
 
 import { cleanup, render, screen } from '@testing-library/react';
@@ -276,6 +279,62 @@ describe.each(THEMES)('segment contrast in %s', (theme) => {
     });
 });
 
+describe.each(THEMES)('armed Record edge in %s', (theme) => {
+    it('holds 3:1 against the key face at rest and under the pointer', () => {
+        const stylesheet = readFileSync(resolve(process.cwd(), 'src/styles/main.css'), 'utf8');
+        const rule = /\[data-armed\] \{\s*outline: 1px solid var\((--color-[\w-]+)\);/u.exec(stylesheet)?.[1];
+        if (rule === undefined) {
+            throw new Error('main.css draws no edge on an armed Record key');
+        }
+        const faces = [...gradientSurfaces(theme, 'daw-key'), ...gradientSurfaces(theme, 'daw-key-hover')];
+
+        expect(shortfalls(theme, tokenColor(theme, rule), faces, 3)).toEqual([]);
+    });
+});
+
+/** A choice fill as it is painted over each ground. */
+function fillOn(theme: Theme, token: string, grounds: readonly Painted[]): Painted[] {
+    const fill = readColour(theme, `var(${token})`);
+    return grounds.map((ground) => ({
+        name: `${token} on ${ground.name}`,
+        color: mix(fill.hex, ground.color, fill.alpha),
+    }));
+}
+
+/** Where a choice that lies flat is drawn: the sheet, from its lit top to its base, and a popover. */
+const choiceGrounds = (theme: Theme): Painted[] => [
+    ...gradientSurfaces(theme, 'daw-floating-surface'),
+    tokenColor(theme, '--color-popover'),
+];
+
+describe.each(THEMES)('flat panel segment contrast in %s', (theme) => {
+    const panelSegment = (selected: boolean): HTMLElement => {
+        const props = { variant: 'segment', size: 'panel-segment', 'aria-pressed': selected } as const;
+        render(createElement(Button, props, 'Beat'));
+        return screen.getByRole('button', { name: 'Beat', pressed: selected });
+    };
+
+    it('keeps the chosen label at 4.5:1 or better on its fill', () => {
+        const key = panelSegment(true);
+        expect(key).toHaveClass('bg-choice-fill');
+        const faces = fillOn(theme, '--color-choice-fill', choiceGrounds(theme));
+
+        expect(shortfalls(theme, labelColor(theme, key), faces, 4.5)).toEqual([]);
+    });
+
+    it('keeps the label under the pointer at 4.5:1 or better on half the fill', () => {
+        const key = panelSegment(false);
+        expect(key).toHaveClass('hover:bg-choice-fill-hover');
+        const faces = fillOn(theme, '--color-choice-fill-hover', choiceGrounds(theme));
+
+        expect(shortfalls(theme, labelColor(theme, key, 'hover:'), faces, 4.5)).toEqual([]);
+    });
+
+    it('keeps an unchosen label at 4.5:1 or better on the sheet and the popover', () => {
+        expect(shortfalls(theme, labelColor(theme, panelSegment(false)), choiceGrounds(theme), 4.5)).toEqual([]);
+    });
+});
+
 describe.each(THEMES)('control contrast in %s', (theme) => {
     it.each(KEY_VARIANTS)(
         'keeps the %s Button label at 4.5:1 or better at rest, under the pointer and on',
@@ -343,7 +402,7 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         expect(labelColor(theme, selectedTab)).not.toEqual(labelColor(theme, idleTab));
     });
 
-    it('keeps the chosen picker row label at 4.5:1 on the pressed floor and the idle row label at 4.5:1 on the sheet', () => {
+    it('keeps the chosen picker row label at 4.5:1 on its fill and the idle row label at 4.5:1 on the sheet', () => {
         render(
             createElement(DawPickerRow, {
                 selection: 'pick-one',
@@ -361,9 +420,15 @@ describe.each(THEMES)('control contrast in %s', (theme) => {
         );
         const chosenRow = screen.getByRole('button', { name: 'Alpha' });
         const idleRow = screen.getByRole('button', { name: 'Beta' });
+        expect(chosenRow).toHaveClass('bg-choice-fill');
 
         expect([
-            ...shortfalls(theme, labelColor(theme, chosenRow), [tokenColor(theme, '--color-recess-floor')], 4.5),
+            ...shortfalls(
+                theme,
+                labelColor(theme, chosenRow),
+                fillOn(theme, '--color-choice-fill', choiceGrounds(theme)),
+                4.5
+            ),
             ...shortfalls(
                 theme,
                 labelColor(theme, idleRow),

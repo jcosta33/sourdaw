@@ -221,12 +221,7 @@ export { removeSection } from './marker/sectionOperations/removeSection';
 export { renameSection } from './marker/sectionOperations/renameSection';
 export { resolveMusicalRange } from './marker/sectionOperations/resolveMusicalRange';
 
-export { saveMixerSnapshot } from './mixerSnapshot/operations/saveMixerSnapshot';
-export { recallMixerSnapshot } from './mixerSnapshot/operations/recallMixerSnapshot';
-export { restoreMixerChannels } from './mixerSnapshot/operations/restoreMixerChannels';
 export { getMixerSnapshots } from './mixerSnapshot/operations/getMixerSnapshots';
-export { deleteMixerSnapshot } from './mixerSnapshot/operations/deleteMixerSnapshot';
-export { renameMixerSnapshot } from './mixerSnapshot/operations/renameMixerSnapshot';
 
 // ── Preset ────────────────────────────────────────────────────────────────────
 
@@ -240,6 +235,7 @@ export { saveUserPreset } from './preset/presetStorage/saveUserPreset';
 export { armTrack } from './recording/armTrack';
 export { commitRecording } from './recording/commitRecording';
 export { discardRecording } from './recording/discardRecording';
+export { placeRecordingClipStart } from './recording/placeRecordingClipStart';
 export { stageRecordingTake } from './recording/stageRecordingTake';
 export { observeRecordingPassEntry } from './recording/observeRecordingPassEntry';
 export { admitRecordingCaptureClock } from './recording/admitRecordingCaptureClock';
@@ -372,3 +368,10 @@ export { setDeviceStateFactories } from './device/deviceCreationState';
 
 export { updateKneadClipAudio } from './updateKneadClipAudio';
 export { updateKneadClipState } from './updateKneadClipState';
+export { findClipWriteRefusal } from './findClipWriteRefusal';
+
+export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
+
+export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';
+
+export { hydrateMixerSnapshots } from './mixerSnapshot/hydrateMixerSnapshots';

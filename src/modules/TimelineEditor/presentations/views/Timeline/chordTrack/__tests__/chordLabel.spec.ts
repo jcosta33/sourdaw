@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
-import { fitChordLabel, getChordDisplayName, measureChordLabel } from '../chordLabel';
+import { fitChordLabel, getChordDisplayName, getChordEventName, measureChordLabel } from '../chordLabel';
 import { type ChordQuality } from '../chordTrackModel';
 
 const sixPxEach = (text: string): number => text.length * 6;
@@ -51,6 +51,21 @@ describe('getChordDisplayName', () => {
 
     it('keeps a sharp root as a sharp', () => {
         expect(getChordDisplayName('A#', 'min7')).toBe('A#m7');
+    });
+});
+
+describe('getChordEventName', () => {
+    const chord = (root: number, quality: ChordQuality) => ({ id: 'c1', beat: 0, duration: 4, root, quality });
+
+    it('spells roots with sharps when useFlats is false', () => {
+        expect(getChordEventName(chord(1, 'maj7'), false)).toBe('C#maj7');
+        expect(getChordEventName(chord(8, 'major'), false)).toBe('G#');
+    });
+
+    it('spells roots with flats when useFlats is true', () => {
+        expect(getChordEventName(chord(1, 'maj7'), true)).toBe('Dbmaj7');
+        expect(getChordEventName(chord(8, 'major'), true)).toBe('Ab');
+        expect(getChordEventName(chord(3, 'major'), true)).toBe('Eb');
     });
 });
 
