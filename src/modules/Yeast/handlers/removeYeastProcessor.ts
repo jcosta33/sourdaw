@@ -14,6 +14,7 @@ import {
     resolveNoopProcessorRack,
     withRackDevice,
 } from './rackState';
+import { isRemoveYeastProcessorSessionEntry } from './yeastSessionEntryValidators';
 
 export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>({
     // Conflicts when the live processor no longer matches `expectedProcessor`
@@ -103,5 +104,6 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         bindFreshRackDevice(action.payload, context);
     },
     materializeCommandArgumentsAt: 'admission',
+    validateSessionEntry: isRemoveYeastProcessorSessionEntry,
     undoable: true,
 });
