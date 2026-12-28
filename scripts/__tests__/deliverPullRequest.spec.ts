@@ -1806,6 +1806,38 @@ describe('pull-request delivery', () => {
         expect(calls.indexOf('complete:2372')).toBeGreaterThan(calls.indexOf('retarget:43:main'));
     });
 
+    it('fetches the first observed main when it advanced after the startup fetch', () => {
+        const { port, calls, tracker } = fakePort();
+        const newer = 'c'.repeat(40);
+        let fetchedMain = MEASURED_MAIN;
+        port.fetch = () => {
+            calls.push('fetch');
+            if (calls.filter((call) => call === 'fetch').length > 1) {
+                fetchedMain = newer;
+            }
+        };
+        port.liveDeliveryTarget = () => ({ head: 'head', main: newer });
+        port.lintLedgerCrossing = (pair) => {
+            if (pair.main !== fetchedMain) {
+                throw new Error('main commit is not available locally');
+            }
+            return { main: pair.main, mergeBase: pair.main, paths: [] };
+        };
+        port.verifyStaleBaseSpecs = (pair) => ({
+            status: 'skipped-current-base',
+            mainOid: pair.main,
+            mergeBase: pair.main,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        });
+
+        deliverPullRequest(42, port, tracker);
+
+        expect(fetchedMain).toBe(newer);
+        expect(calls).toContain('merge:42:head');
+    });
+
     it('proves the advanced main before writing a receipt', () => {
         const { port, calls, tracker } = fakePort();
         const newer = 'c'.repeat(40);
@@ -4598,7 +4630,7 @@ describe('pull-request delivery', () => {
         expect(calls).toContain('PR #42 was already merged; repaired 1 remaining dependent(s)');
     });
 
-    it('persists prepared post-merge validation before a second fetch throws after merge, then recovers on retry', () => {
+    it('persists prepared post-merge validation before the final fetch fails, then recovers on merged retry', () => {
         const closes = relationshipBody('Closes #2372');
         const child = stacked();
         const { port, calls, tracker, persistedReceiptAuthority } = fakePort({
@@ -4610,16 +4642,16 @@ describe('pull-request delivery', () => {
             dependentSets: [[child], [child], []],
         });
         const originalFetch = port.fetch;
-        let fetchCount = 0;
+        let interrupted = false;
         port.fetch = () => {
-            fetchCount += 1;
             originalFetch();
-            if (fetchCount === 2) {
-                throw new Error('fetch interrupted after merge');
+            if (!interrupted && persistedReceiptAuthority()?.phase === 'prepared') {
+                interrupted = true;
+                throw new Error('final fetch interrupted');
             }
         };
 
-        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/fetch interrupted after merge/i);
+        expect(() => deliverPullRequest(42, port, tracker)).toThrow(/final fetch interrupted/i);
         expect(persistedReceiptAuthority()).toEqual({
             phase: 'prepared',
             receiptId: 'IC_delivery_42_1',

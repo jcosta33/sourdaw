@@ -3139,6 +3139,7 @@ function deliverPullRequestWithCiAdmission(
     // After the review checks: a dispatch runs the approved head's code in main's scope.
     const verifiedPairs = new Set<string>();
     let pair = observeDeliveryPair(number, initial.headRefOid, port);
+    port.fetch();
     proveDeliveryPair(number, pair, port, verifiedPairs);
     const beforeReceipt = observeDeliveryPair(number, initial.headRefOid, port);
     if (beforeReceipt.main !== pair.main) {
