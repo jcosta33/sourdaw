@@ -87,11 +87,11 @@ VST is a registered trademark of Steinberg Media Technologies GmbH.
 Every knob, slider, and switch on a device is a **parameter** with a range, a unit, and a default.
 Most parameters can be **automated** — given a value that changes over time, drawn as a line in an
 automation lane. Availability is decided per parameter, and the automation lane picker is the
-authority: only parameters that can be automated appear there. The exclusions are not only discrete
-switches such as algorithm and filter-shape selectors and metering mode; some continuous controls
-cannot be automated either. Proof's **Lookahead** is a continuous control (0.5 to 10 ms) that is
-unavailable because changing it changes the processing latency, and Sourdaw cannot align that
-automation yet.
+authority: only parameters it offers enabled can be added as lanes, while parameters known to be
+unavailable may appear there disabled with the reason. The exclusions are not only discrete switches
+such as algorithm and filter-shape selectors and metering mode; some continuous controls cannot be
+automated either. Proof's **Lookahead** is a continuous control (0.5 to 10 ms) that appears there
+disabled: changing it changes the processing latency, and Sourdaw cannot align that automation yet.
 
 Automation belongs to the track, not the device, so it survives while you audition alternatives. A
 parameter under automation follows the line rather than the knob; the knob shows you where the line
@@ -111,10 +111,10 @@ many notes it touched.
 > solo-safing a channel are things you do _while_ listening, dozens of times a pass, and the history
 > is shared with everyone in the session, so those toggles are left out of it rather than spending
 > your collaborators' history on them. They still apply, save, and sync like anything else; they are
-> simply not something ⌘Z walks back. Adding, removing, or reordering a device is recorded; each
-> change goes on the stack as one step. Device parameter coverage is still uneven, as the table below
-> shows. Seeing a strip move in the history panel is not a sign that everything on the same strip is
-> covered.
+> simply not something ⌘Z walks back. Adding a built-in device, removing a device, or reordering
+> devices is recorded; each change goes on the stack as one step. Loading a hosted plugin is not
+> recorded. Device parameter coverage is still uneven, as the table below shows. Seeing a strip move
+> in the history panel is not a sign that everything on the same strip is covered.
 >
 > Two things about the strip are worth knowing before you rely on them. Because a fader move is now
 > recorded as one step taken at the end of the gesture, someone else in the session no longer watches
@@ -177,11 +177,11 @@ assistant's automatic mix fix are unrecorded however you reach them.
 Recorded when you do it by hand today: editing clips and notes, arming a track, tempo and time
 signature, the channel strip's level and pan, deleting a track from wherever you delete it — the
 timeline, the track list, or the mixer — adjustment layers, the chord track, track alternatives, and
-adding, removing, or reordering devices. Not recorded: macros, device parameters on the devices that
-do not record their own controls, and mute and solo — from the strip because they are performance
-rather than editing, and from the track header because that surface has not been converted at all.
-The assistant and the command list still record a mute they issue: what you are doing decides it,
-not only where.
+adding a built-in device, removing a device, or reordering devices. Not recorded: loading a hosted
+plugin, macros, device parameters on the devices that do not record their own controls, and mute and
+solo — from the strip because they are performance rather than editing, and from the track header
+because that surface has not been converted at all. The assistant and the command list still record a
+mute they issue: what you are doing decides it, not only where.
 
 **Every list on this page is what we know of, not the whole map** — including the claim that the
 command list and the assistant record. The split is decided one operation at a time, the same
