@@ -905,7 +905,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: suppressionLintChildTimeout,
-                        env: eslintEnvironment(process.env, fix),
+                        env: { ...eslintEnvironment(process.env, fix), pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(result.error).toBeUndefined();
                     expect(readFileSync(suppressionsFile, 'utf8')).toBe(budget);
@@ -919,7 +919,7 @@ describe('production Oxlint public-plugin migration', () => {
                         cwd: root,
                         encoding: 'utf8',
                         timeout: suppressionLintChildTimeout,
-                        env: eslintEnvironment(process.env, fix),
+                        env: { ...eslintEnvironment(process.env, fix), pnpm_config_verify_deps_before_run: 'false' },
                     });
                     expect(missing.error).toBeUndefined();
                     expect(missing.status, missing.stdout + missing.stderr).toBe(2);
