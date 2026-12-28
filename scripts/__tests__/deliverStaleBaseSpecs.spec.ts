@@ -3,16 +3,23 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 
+import ts from 'typescript';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import {
+    MERGED_TREE_TYPECHECK_SCRIPTS,
+    buildGuardedLintArgs,
     buildGuardedSpecsEnv,
+    buildGuardedTypecheckArgs,
     buildGuardedVitestArgs,
     isRunnableVitestUnitSpec,
     planStaleBaseSpecCheck,
+    runGuardedMergedTreeChecks,
     runGuardedSpecs,
     validateStaleBaseSpecs,
     verifyStaleBaseSpecsInWorktree,
+    type GuardedSpawnRunner,
+    type StaleBaseCheckRunContext,
     type StaleBaseSpecRunContext,
     type StaleBaseSpecRunResult,
     type StaleBaseSpecVerification,
@@ -84,6 +91,31 @@ function evaluateMergedSpecsWithNode(context: StaleBaseSpecRunContext): StaleBas
     return { status: 'passed' };
 }
 
+function typecheckFixtureFile(
+    worktreeDir: string,
+    relativePath: string
+): { status: number; stdout: string; stderr: string } {
+    const program = ts.createProgram([join(worktreeDir, relativePath)], {
+        noEmit: true,
+        strict: true,
+        skipLibCheck: true,
+        types: [],
+    });
+    const diagnostics = ts.getPreEmitDiagnostics(program);
+    if (diagnostics.length === 0) {
+        return { status: 0, stdout: '', stderr: '' };
+    }
+    return {
+        status: 1,
+        stdout: ts.formatDiagnostics(diagnostics, {
+            getCanonicalFileName: (fileName) => fileName,
+            getCurrentDirectory: () => worktreeDir,
+            getNewLine: () => '\n',
+        }),
+        stderr: '',
+    };
+}
+
 function snapshotRepoState(root: string): { head: string; status: string; worktrees: string } {
     return {
         head: runGit(root, ['rev-parse', 'HEAD']),
@@ -151,6 +183,37 @@ describe('buildGuardedSpecsEnv', () => {
     });
 });
 
+describe('buildGuardedTypecheckArgs', () => {
+    it('runs the repository typecheck script through the focused resource guard', () => {
+        expect(buildGuardedTypecheckArgs('/repo/scripts/resourceGuard.ts', 'typecheck:test')).toEqual([
+            '/repo/scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--',
+            'pnpm',
+            'typecheck:test',
+        ]);
+    });
+});
+
+describe('buildGuardedLintArgs', () => {
+    it('runs changed-file lint through the focused resource guard and protects leading-dash paths', () => {
+        expect(
+            buildGuardedLintArgs('/repo/scripts/resourceGuard.ts', ['-edge.ts', 'src/modules/Audio/useCases/play.ts'])
+        ).toEqual([
+            '/repo/scripts/resourceGuard.ts',
+            '--profile',
+            'focused',
+            '--',
+            'pnpm',
+            'lint',
+            '--',
+            './-edge.ts',
+            'src/modules/Audio/useCases/play.ts',
+        ]);
+    });
+});
+
 describe('isRunnableVitestUnitSpec', () => {
     it.each([
         'src/modules/Audio/foo.spec.ts',
@@ -206,11 +269,18 @@ describe('planStaleBaseSpecCheck', () => {
             headOid
         );
 
-        expect(plan).toEqual({ status: 'current-base', mainOid, mergeBase: mainOid, specs: [] });
+        expect(plan).toEqual({
+            status: 'current-base',
+            mainOid,
+            mergeBase: mainOid,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        });
         expect(calls).toHaveLength(2);
     });
 
-    it('filters, deduplicates, and sorts NUL-delimited spec paths', () => {
+    it('filters, deduplicates, and sorts NUL-delimited spec paths and changed-file lint targets', () => {
         const mainOid = 'a'.repeat(40);
         const mergeBase = 'c'.repeat(40);
         const headOid = 'b'.repeat(40);
@@ -223,6 +293,8 @@ describe('planStaleBaseSpecCheck', () => {
                     return `${mergeBase}\n`;
                 }
                 return [
+                    'src/modules/Audio/__tests__/play.spec.ts',
+                    'src/modules/Audio/useCases/play.ts',
                     'src/z.spec.ts',
                     'tests/e2e/ignore.spec.ts',
                     'src/a.test.tsx',
@@ -240,7 +312,9 @@ describe('planStaleBaseSpecCheck', () => {
             status: 'run',
             mainOid,
             mergeBase,
-            specs: ['src/a.test.tsx', 'src/z.spec.ts'],
+            specs: ['src/a.test.tsx', 'src/modules/Audio/__tests__/play.spec.ts', 'src/z.spec.ts'],
+            lintFiles: ['src/modules/Audio/__tests__/play.spec.ts', 'src/modules/Audio/useCases/play.ts'],
+            typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
         });
     });
 });
@@ -362,6 +436,82 @@ describe('runGuardedSpecs', () => {
     });
 });
 
+describe('runGuardedMergedTreeChecks', () => {
+    const pinnedGuardScript = join(import.meta.dirname, '../resourceGuard.ts');
+    const context: StaleBaseCheckRunContext = {
+        worktreeDir: '/tmp/detached-worktree',
+        primaryRoot: '/other/primary-root',
+        specs: ['src/modules/Audio/__tests__/foo.spec.ts'],
+        lintFiles: ['src/modules/Audio/useCases/foo.ts'],
+        typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
+    };
+
+    it('runs offline install, every typecheck, changed-file lint, then specs through the focused guard', () => {
+        const calls: string[][] = [];
+        const result = runGuardedMergedTreeChecks(context, (_command, args) => {
+            calls.push([...args]);
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({ status: 'passed' });
+        expect(calls).toEqual([
+            [pinnedGuardScript, '--profile', 'focused', '--', 'pnpm', 'install', '--offline', '--frozen-lockfile'],
+            ...MERGED_TREE_TYPECHECK_SCRIPTS.map((script) => buildGuardedTypecheckArgs(pinnedGuardScript, script)),
+            buildGuardedLintArgs(pinnedGuardScript, context.lintFiles),
+            buildGuardedVitestArgs(pinnedGuardScript, context.specs),
+        ]);
+    });
+
+    it('returns typecheck-failed on the first failing typecheck without running lint or specs', () => {
+        const calls: string[][] = [];
+        const result = runGuardedMergedTreeChecks(context, (_command, args) => {
+            calls.push([...args]);
+            if (args.includes('typecheck:test')) {
+                return {
+                    status: 1,
+                    stdout: 'src/modules/AiRuntime/__tests__/toolDescriptionAccuracy.spec.ts(1,1): error TS1117: An object literal cannot have multiple properties with the same name.',
+                    stderr: '',
+                };
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({
+            status: 'typecheck-failed',
+            detail: expect.stringContaining('error TS1117'),
+        });
+        expect(calls).toHaveLength(3);
+        expect(calls.some((args) => args.includes('lint'))).toBe(false);
+        expect(calls.some((args) => args.includes('vitest'))).toBe(false);
+    });
+
+    it('returns lint-failed after typechecks when changed-file lint fails', () => {
+        const calls: string[][] = [];
+        const result = runGuardedMergedTreeChecks(context, (_command, args) => {
+            calls.push([...args]);
+            if (args.includes('lint')) {
+                return { status: 1, stdout: 'no-dupe-keys: duplicate key', stderr: '' };
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({ status: 'lint-failed', detail: 'no-dupe-keys: duplicate key' });
+        expect(calls.some((args) => args.includes('vitest'))).toBe(false);
+    });
+
+    it('runs typechecks and lint without Vitest when no runnable unit spec changed', () => {
+        const calls: string[][] = [];
+        const result = runGuardedMergedTreeChecks({ ...context, specs: [] }, (_command, args) => {
+            calls.push([...args]);
+            return { status: 0, stdout: '', stderr: '' };
+        });
+
+        expect(result).toEqual({ status: 'passed' });
+        expect(calls).toHaveLength(2 + MERGED_TREE_TYPECHECK_SCRIPTS.length);
+        expect(calls.some((args) => args.includes('vitest'))).toBe(false);
+    });
+});
+
 describe('verifyStaleBaseSpecsInWorktree', () => {
     it('fails when main changes a contract after PR base and the new spec fails on the merged tree', () => {
         const root = makeTempRepo();
@@ -394,7 +544,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: (context) => {
+            runChecks: (context) => {
                 observedWorktreeDir = context.worktreeDir;
                 expect(readFileSync(join(context.worktreeDir, 'contract.mjs'), 'utf8')).toContain('hello ${name}!');
                 return evaluateMergedSpecsWithNode(context);
@@ -454,7 +604,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: (context) => {
+            runChecks: (context) => {
                 observedWorktreeDir = context.worktreeDir;
                 expect(readFileSync(join(context.worktreeDir, 'contract.spec.mjs'), 'utf8')).toContain(
                     'typeof count()'
@@ -490,7 +640,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: () => {
+            runChecks: () => {
                 ranSpecs = true;
                 return { status: 'passed' };
             },
@@ -533,7 +683,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: (context) => {
+            runChecks: (context) => {
                 observedWorktreeDir = context.worktreeDir;
                 return evaluateMergedSpecsWithNode(context);
             },
@@ -544,8 +694,158 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             mainOid,
             mergeBase: expect.any(String),
             specs: ['math.spec.mjs'],
+            lintFiles: [],
+            typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
         });
         expect(existsSync(observedWorktreeDir)).toBe(false);
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('fails the merged-tree typecheck when main and the PR add the same citation key', () => {
+        const root = makeTempRepo();
+        const specPath = 'src/modules/AiRuntime/__tests__/toolDescriptionAccuracy.spec.ts';
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        commitAll(root, 'test: base citation map');
+
+        runGit(root, ['checkout', '-b', 'pr/duplicate-citation', '--quiet']);
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    duplicate: ['command.batch.propose'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'fix: cite command.batch.propose');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                "    duplicate: ['command.batch.propose'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        const mainOid = commitAll(root, 'feat: cite command.batch.propose');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        const spawn: GuardedSpawnRunner = (_command, args, options) => {
+            if (args.includes('typecheck:test')) {
+                return typecheckFixtureFile(options.cwd, specPath);
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        };
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runChecks: (context) => runGuardedMergedTreeChecks(context, spawn),
+        });
+
+        expect(result).toMatchObject({
+            status: 'typecheck-failed',
+            mainOid,
+            mergeBase: expect.any(String),
+            detail: expect.stringContaining('TS1117'),
+        });
+        expect(snapshotRepoState(root)).toEqual(before);
+    });
+
+    it('passes the merged-tree typecheck when only one side adds the citation key', () => {
+        const root = makeTempRepo();
+        const specPath = 'src/modules/AiRuntime/__tests__/toolDescriptionAccuracy.spec.ts';
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        commitAll(root, 'test: base citation map');
+
+        runGit(root, ['checkout', '-b', 'pr/new-citation', '--quiet']);
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    duplicate: ['command.batch.propose'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        const headOid = commitAll(root, 'fix: cite command.batch.propose');
+
+        runGit(root, ['checkout', 'main', '--quiet']);
+        writeRepoFile(
+            root,
+            specPath,
+            [
+                'export const RECEIPT_TERM_CITERS: Record<string, readonly string[]> = {',
+                "    alpha: ['command.alpha'],",
+                "    middle: ['command.middle'],",
+                "    omega: ['command.omega'],",
+                "    other: ['command.other'],",
+                '};',
+                '',
+            ].join('\n')
+        );
+        const mainOid = commitAll(root, 'feat: cite command.other');
+        runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
+
+        const before = snapshotRepoState(root);
+        const spawn: GuardedSpawnRunner = (_command, args, options) => {
+            if (args.includes('typecheck:test')) {
+                return typecheckFixtureFile(options.cwd, specPath);
+            }
+            return { status: 0, stdout: '', stderr: '' };
+        };
+        const result = verifyStaleBaseSpecsInWorktree({
+            primaryRoot: root,
+            mainRef: 'refs/remotes/origin/main',
+            headRefOid: headOid,
+            runChecks: (context) => runGuardedMergedTreeChecks(context, spawn),
+        });
+
+        expect(result).toMatchObject({
+            status: 'passed',
+            mainOid,
+            mergeBase: expect.any(String),
+            specs: [specPath],
+            lintFiles: [specPath],
+            typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
+        });
         expect(snapshotRepoState(root)).toEqual(before);
     });
 
@@ -566,18 +866,25 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: () => {
+            runChecks: () => {
                 ranSpecs = true;
                 return { status: 'passed' };
             },
         });
 
-        expect(result).toEqual({ status: 'skipped-current-base', mainOid: baseOid, mergeBase: baseOid, specs: [] });
+        expect(result).toEqual({
+            status: 'skipped-current-base',
+            mainOid: baseOid,
+            mergeBase: baseOid,
+            specs: [],
+            lintFiles: [],
+            typecheckScripts: [],
+        });
         expect(ranSpecs).toBe(false);
         expect(snapshotRepoState(root)).toEqual(before);
     });
 
-    it('skips without running specs when a stale PR only changes non-spec, excluded, or deleted specs', () => {
+    it('runs merged-tree typechecks and lint when a stale PR changes no runnable unit spec', () => {
         const root = makeTempRepo();
         writeRepoFile(root, 'src/deleted.spec.ts', 'export {};\n');
         commitAll(root, 'chore: base');
@@ -595,20 +902,25 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
         runGit(root, ['update-ref', 'refs/remotes/origin/main', mainOid]);
 
         const before = snapshotRepoState(root);
-        let ranSpecs = false;
+        let observedContext: StaleBaseCheckRunContext | undefined;
         const result = verifyStaleBaseSpecsInWorktree({
             primaryRoot: root,
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
-            runSpecs: () => {
-                ranSpecs = true;
+            runChecks: (context) => {
+                observedContext = context;
                 return { status: 'passed' };
             },
         });
 
-        expect(result.status).toBe('skipped-no-specs');
-        expect(result.mainOid).toBe(mainOid);
-        expect(ranSpecs).toBe(false);
+        expect(result).toMatchObject({
+            status: 'passed',
+            mainOid,
+            mergeBase: expect.any(String),
+            specs: [],
+            lintFiles: [],
+        });
+        expect(observedContext?.typecheckScripts).toEqual(MERGED_TREE_TYPECHECK_SCRIPTS);
         expect(snapshotRepoState(root)).toEqual(before);
     });
 
@@ -637,7 +949,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
 
         const verified = new Set<string>();
         let runs = 0;
-        const runSpecs = (context: StaleBaseSpecRunContext) => {
+        const runChecks = (context: StaleBaseCheckRunContext) => {
             runs += 1;
             return evaluateMergedSpecsWithNode(context);
         };
@@ -647,7 +959,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
             alreadyVerified: verified,
-            runSpecs,
+            runChecks,
         });
         expect(first.status).toBe('passed');
         verified.add(`${firstMainOid}:${headOid}`);
@@ -657,7 +969,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
             alreadyVerified: verified,
-            runSpecs,
+            runChecks,
         });
         expect(second.status).toBe('skipped-already-verified');
         expect(runs).toBe(1);
@@ -671,14 +983,14 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
             mainRef: 'refs/remotes/origin/main',
             headRefOid: headOid,
             alreadyVerified: verified,
-            runSpecs,
+            runChecks,
         });
         expect(third.status).toBe('passed');
         expect(third.mainOid).toBe(secondMainOid);
         expect(runs).toBe(2);
     });
 
-    it('removes the temporary worktree and directory even when runSpecs throws', () => {
+    it('removes the temporary worktree and directory even when runChecks throws', () => {
         const root = makeTempRepo();
         writeRepoFile(root, 'lib.mjs', 'export const ok = true;\n');
         commitAll(root, 'chore: base');
@@ -699,7 +1011,7 @@ describe('verifyStaleBaseSpecsInWorktree', () => {
                 primaryRoot: root,
                 mainRef: 'refs/remotes/origin/main',
                 headRefOid: headOid,
-                runSpecs: (context) => {
+                runChecks: (context) => {
                     observedWorktreeDir = context.worktreeDir;
                     throw new Error('runner crashed');
                 },
@@ -728,6 +1040,8 @@ describe('validateStaleBaseSpecs', () => {
                     mainOid,
                     mergeBase: 'c'.repeat(40),
                     specs: ['src/a.spec.ts', 'src/b.spec.ts'],
+                    lintFiles: ['src/a.spec.ts'],
+                    typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
                 }),
                 log: (message) => logs.push(message),
             },
@@ -735,7 +1049,9 @@ describe('validateStaleBaseSpecs', () => {
         );
 
         expect(verified.has(`${mainOid}:${headOid}`)).toBe(true);
-        expect(logs).toEqual([`stale-base spec guard passed (2 spec(s) against origin/main ${mainOid.slice(0, 10)})`]);
+        expect(logs).toEqual([
+            `stale-base spec guard passed (2 spec(s), 1 lint file(s), ${MERGED_TREE_TYPECHECK_SCRIPTS.length} typecheck(s) against origin/main ${mainOid.slice(0, 10)})`,
+        ]);
     });
 
     it('bounds listed specs in failure messages and names the repair step', () => {
@@ -745,6 +1061,8 @@ describe('validateStaleBaseSpecs', () => {
             mainOid: 'a'.repeat(40),
             mergeBase: 'c'.repeat(40),
             specs,
+            lintFiles: [],
+            typecheckScripts: [],
             detail: 'boom',
         };
 
@@ -765,6 +1083,8 @@ describe('validateStaleBaseSpecs', () => {
             mainOid: 'a'.repeat(40),
             mergeBase: 'c'.repeat(40),
             specs: ['src/a.spec.ts'],
+            lintFiles: [],
+            typecheckScripts: [],
             detail: 'ERR_PNPM_OFFLINE_FAILURE',
         };
 
@@ -779,5 +1099,49 @@ describe('validateStaleBaseSpecs', () => {
         ).toThrow(
             /failed offline dependency install on merged origin\/main.*ERR_PNPM_OFFLINE_FAILURE.*Merge current origin\/main into the lane/s
         );
+    });
+
+    it('reports typecheck-failed with actionable detail', () => {
+        const verification: StaleBaseSpecVerification = {
+            status: 'typecheck-failed',
+            mainOid: 'a'.repeat(40),
+            mergeBase: 'c'.repeat(40),
+            specs: ['src/a.spec.ts'],
+            lintFiles: [],
+            typecheckScripts: ['typecheck', 'typecheck:test'],
+            detail: 'error TS1117: An object literal cannot have multiple properties with the same name',
+        };
+
+        expect(() =>
+            validateStaleBaseSpecs(
+                { number: 6182, headRefOid: 'b'.repeat(40) },
+                {
+                    verifyStaleBaseSpecs: () => verification,
+                    log: () => undefined,
+                }
+            )
+        ).toThrow(/failed TypeScript verification on merged origin\/main.*TS1117.*repair the failing check/s);
+    });
+
+    it('reports lint-failed with actionable detail', () => {
+        const verification: StaleBaseSpecVerification = {
+            status: 'lint-failed',
+            mainOid: 'a'.repeat(40),
+            mergeBase: 'c'.repeat(40),
+            specs: [],
+            lintFiles: ['src/modules/Audio/useCases/play.ts'],
+            typecheckScripts: [],
+            detail: 'no-dupe-keys: duplicate key',
+        };
+
+        expect(() =>
+            validateStaleBaseSpecs(
+                { number: 6182, headRefOid: 'b'.repeat(40) },
+                {
+                    verifyStaleBaseSpecs: () => verification,
+                    log: () => undefined,
+                }
+            )
+        ).toThrow(/failed changed-file lint verification on merged origin\/main.*no-dupe-keys/s);
     });
 });
