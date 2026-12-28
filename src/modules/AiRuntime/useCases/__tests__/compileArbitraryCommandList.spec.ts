@@ -4732,6 +4732,24 @@ describe('compileArbitraryCommandList', () => {
         }
     });
 
+    it('keeps a directly supplied Yeast bypass withheld at the production batch bridge', () => {
+        const result = bridgeLlmCommandBatch({
+            context,
+            calls: [
+                {
+                    name: 'setYeastProcessorBypass',
+                    arguments: { deviceId: 'device-b', processorId: 'processor', bypassed: true },
+                },
+            ],
+        });
+        expect(result).toEqual({
+            actions: [],
+            rejections: [
+                { index: 0, name: 'setYeastProcessorBypass', reason: 'Action is withheld from provider proposals' },
+            ],
+        });
+    });
+
     // The hidden `automateTrackGainRange` still compiles in the case above and the cases around it: only
     // the Yeast tools the agent cannot ground are withheld from a provider-authored list.
     it.each([

@@ -49,6 +49,7 @@ type BridgeLlmToolCallsInput = {
     projectPunchRegion: ProjectPunchRegion;
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
+    yeastRacks?: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
     timelineEditPorts?: TimelineEditPorts;
 };
 
@@ -69,6 +70,7 @@ function bridgeToolCall({
     sectionSignatures,
     sidechainRouteDeviceAdmissions,
     timelineEditPorts,
+    yeastRacks,
 }: {
     acceptsSidechainInput: (deviceType: string) => boolean;
     call: ToolCallResult;
@@ -79,6 +81,7 @@ function bridgeToolCall({
     sectionSignatures: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
     timelineEditPorts: TimelineEditPorts | undefined;
+    yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
@@ -116,7 +119,7 @@ function bridgeToolCall({
         return routingResult;
     }
 
-    const deviceResult = bridgeDeviceToolCall({ call, context, index, sectionSignatures });
+    const deviceResult = bridgeDeviceToolCall({ call, context, index, sectionSignatures, yeastRacks });
     if (deviceResult !== null) {
         return deviceResult;
     }
@@ -187,6 +190,7 @@ export function bridgeLlmToolCalls({
     sectionSignatures = [],
     sidechainRouteDeviceAdmissions = [],
     timelineEditPorts,
+    yeastRacks,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return {
@@ -306,6 +310,7 @@ export function bridgeLlmToolCalls({
             sectionSignatures,
             sidechainRouteDeviceAdmissions,
             timelineEditPorts,
+            yeastRacks,
         });
         if ('type' in result) {
             const actionClipTargetIds = getClipTargetIds(result);

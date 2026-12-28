@@ -28,6 +28,7 @@ type PendingProtectedTarget = PendingAppActionConfirmation['protectedUnchanged']
 type GetProjectContext = typeof import('../../getProjectContext').getProjectContext;
 
 const mocks = vi.hoisted(() => ({
+    allowYeastBypass: false,
     admitReceipt: vi.fn<AdmitAgentRenderReceipt>(),
     captureRevision: vi.fn(() => 'revision-1'),
     claimLease: vi.fn(),
@@ -47,11 +48,18 @@ const mocks = vi.hoisted(() => ({
     validateApproval: vi.fn<ValidateAgentRiskApproval>(() => ({ status: 'valid' })),
 }));
 
-vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
-    executeUserAppAction: vi.fn(),
-    parseVersionedCommandBatchEnvelope: mocks.parseBatch,
-}));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        executeUserAppAction: vi.fn(),
+        parseVersionedCommandBatchEnvelope: mocks.parseBatch,
+        isProviderWithheldAppActionType: (type: string) =>
+            type === 'setYeastProcessorBypass' && mocks.allowYeastBypass
+                ? false
+                : actual.isProviderWithheldAppActionType(type),
+    };
+});
 vi.mock('#/modules/Arrangement/useCases', () => ({ admitAgentRenderReceipt: mocks.admitReceipt }));
 vi.mock('#/modules/AudioRendering/useCases', () => ({ getAgentSectionRenderArtifacts: mocks.getArtifacts }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -318,6 +326,7 @@ async function createVerifiedRecoveryReceipt(): Promise<CommandVerifiedBatchRece
 
 beforeEach(() => {
     vi.clearAllMocks();
+    mocks.allowYeastBypass = false;
     mocks.getAffectedIdsWithOwners.mockImplementation((action) => mocks.getAffectedIds(action));
     mocks.admitReceipt.mockReturnValue({ status: 'admitted', action: gatedAction });
     mocks.getArtifacts.mockReturnValue([{ jobId: RENDER_PROVENANCE.jobId }]);
@@ -562,6 +571,43 @@ describe('beginConfirmedCommandExecution', () => {
                 recoveringPendingEffects: false,
             });
 
+            expect(result.status).toBe('ready');
+            expect(mocks.failPreflight).not.toHaveBeenCalled();
+        });
+
+        it('refuses Yeast bypass on a protected device owner track', async () => {
+            mocks.allowYeastBypass = true;
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    deviceId: 'device-on-protected',
+                    processorId: 'duplicate',
+                    bypassed: true,
+                    expectedBypassed: false,
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            await expectAuthorizationPreflightFailure(
+                protectTrackWith(action),
+                'The executable action batch targets protected IDs: track-protected.'
+            );
+        });
+
+        it('admits Yeast bypass on an unprotected device owner track', () => {
+            mocks.allowYeastBypass = true;
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    deviceId: 'device-on-other',
+                    processorId: 'duplicate',
+                    bypassed: true,
+                    expectedBypassed: false,
+                },
+            } satisfies PendingAppActionConfirmation['actions'][number];
+            const result = beginConfirmedCommandExecution({
+                confirmation: protectTrackWith(action),
+                priorVerifiedBatchReceipt: null,
+                recoveringPendingEffects: false,
+            });
             expect(result.status).toBe('ready');
             expect(mocks.failPreflight).not.toHaveBeenCalled();
         });

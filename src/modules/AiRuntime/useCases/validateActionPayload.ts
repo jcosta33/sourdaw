@@ -905,7 +905,10 @@ const validators = {
         param.steps.every(isYeastArpStep),
     setYeastProcessorBypass: (param): param is PayloadOf<'setYeastProcessorBypass'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'bypassed']) &&
+        (hasExactKeys(param, ['processorId', 'bypassed']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'bypassed', 'expectedBypassed']) &&
+                isNonEmptyString(param.deviceId) &&
+                typeof param.expectedBypassed === 'boolean')) &&
         isNonEmptyString(param.processorId) &&
         typeof param.bypassed === 'boolean',
     addYeastProcessor: (param): param is PayloadOf<'addYeastProcessor'> =>

@@ -1,4 +1,6 @@
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
+import { isProviderWithheldAppActionType } from '#/modules/Command/useCases';
+import { readYeastDeviceControls } from '#/modules/Project/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -209,6 +211,14 @@ function groundAndValidateCalls(input: {
             validationRejections.push(rejection(callIndex, call.name, 'Expected command arguments object'));
             continue;
         }
+        if (
+            call.name === 'setYeastProcessorBypass' &&
+            typeof call.arguments.deviceId === 'string' &&
+            call.arguments.deviceId.startsWith('$')
+        ) {
+            validationRejections.push(rejection(callIndex, call.name, 'Yeast device must name an existing rack'));
+            continue;
+        }
         const resolved = resolveCallBindings({
             call,
             callIndex,
@@ -299,6 +309,26 @@ function finalizeBridgedBatch(input: {
         ...input.workflowSidechainAdmissions,
         ...getCompilerSidechainRouteDeviceAdmissions(groundedCalls, input.compilerTargetOverridesByCallIndex),
     ];
+    const yeastDeviceIds = new Set(
+        groundedCalls.flatMap((call) =>
+            call.name === 'setYeastProcessorBypass' && typeof call.arguments.deviceId === 'string'
+                ? [call.arguments.deviceId]
+                : []
+        )
+    );
+    const yeastRacks = [...yeastDeviceIds].flatMap((deviceId) => {
+        const rack = readYeastDeviceControls(deviceId);
+        return rack
+            ? [
+                  {
+                      deviceId: rack.deviceId,
+                      trackId: rack.trackId,
+                      trackFrozen: rack.trackFrozen,
+                      processors: rack.processors.map(({ id, bypassed }) => ({ id, bypassed })),
+                  },
+              ]
+            : [];
+    });
     const bridged = bridgeLlmToolCalls({
         acceptsSidechainInput,
         calls: groundedCalls,
@@ -308,6 +338,7 @@ function finalizeBridgedBatch(input: {
         sectionSignatures: batchInput.sectionSignatures ?? [],
         sidechainRouteDeviceAdmissions,
         timelineEditPorts,
+        yeastRacks,
     });
     if (bridged.rejections.length > 0) {
         return { actions: [], rejections: bridged.rejections };
@@ -365,6 +396,10 @@ function toExpandedWorkflowResult(
     workflowResult: Extract<ReturnType<typeof bridgeSpecializedWorkflowPlan>, { status: 'expanded' }>,
     input: BridgeLlmCommandBatchInput
 ): BridgeLlmCommandBatchResult {
+    const withheld = workflowResult.actions.find((action) => isProviderWithheldAppActionType(action.type));
+    if (withheld) {
+        return { actions: [], rejections: [rejection(0, withheld.type, 'Action is withheld from provider proposals')] };
+    }
     const expandedRejection = validateBridgedAuthorityAndProtections({
         actions: workflowResult.actions,
         context: input.context,
@@ -442,6 +477,14 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
         midiNoteEditClipId,
     } = input;
 
+    const withheldIndex = calls.findIndex((call) => isProviderWithheldAppActionType(call.name));
+    if (withheldIndex >= 0) {
+        const call = calls[withheldIndex]!;
+        return {
+            actions: [],
+            rejections: [rejection(withheldIndex, call.name, 'Action is withheld from provider proposals')],
+        };
+    }
     const proofCheck = bridgeLlmCommandBatchValidation.validateBatchProofs(input);
     if (proofCheck.status === 'rejected') {
         return { actions: [], rejections: [proofCheck.rejection] };
@@ -472,6 +515,14 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
+    const effectiveWithheldIndex = effectiveCalls.findIndex((call) => isProviderWithheldAppActionType(call.name));
+    if (effectiveWithheldIndex >= 0) {
+        const call = effectiveCalls[effectiveWithheldIndex]!;
+        return {
+            actions: [],
+            rejections: [rejection(effectiveWithheldIndex, call.name, 'Action is withheld from provider proposals')],
+        };
+    }
     const authorityCheck = validateEffectiveBatchAuthorities({ effectiveCalls, context, creativeAuthority });
     if (authorityCheck.status === 'rejected') {
         return { actions: [], rejections: authorityCheck.rejections };

@@ -23,6 +23,7 @@ export const deviceActionNames = [
     'bypassDevice',
     'setDeviceParameter',
     'createDrumPreviewBranches',
+    'setYeastProcessorBypass',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type DeviceCallName = (typeof deviceActionNames)[number];
@@ -32,6 +33,12 @@ type DeviceStrategyInput = {
     context: ProjectContext;
     index: number;
     sectionSignatures: readonly SectionPlanningSignature[];
+    yeastRacks?: readonly {
+        deviceId: string;
+        trackId: string;
+        trackFrozen: boolean;
+        processors: readonly { id: string; bypassed: boolean }[];
+    }[];
 };
 
 type DeviceStrategy<Name extends DeviceCallName> = (
@@ -166,6 +173,59 @@ const deviceStrategyDefinitions = [
                 return rejection(index, call.name, 'Expected an available deviceId and boolean bypassed value');
             }
             return { type: 'bypassDevice', payload: { deviceId: args.deviceId, bypassed: args.bypassed } };
+        },
+    },
+    {
+        name: 'setYeastProcessorBypass',
+        transform: ({ call, context, index, yeastRacks = [] }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'processorId', 'bypassed']) ||
+                typeof args.deviceId !== 'string' ||
+                args.deviceId.trim().length === 0 ||
+                args.deviceId.startsWith('$') ||
+                typeof args.processorId !== 'string' ||
+                args.processorId.trim().length === 0 ||
+                args.processorId.startsWith('$') ||
+                typeof args.bypassed !== 'boolean'
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected an exact Yeast device and processor with a boolean bypass value'
+                );
+            }
+            const owners = context.tracks.flatMap((track) =>
+                track.devices.filter((device) => device.id === args.deviceId).map((device) => ({ track, device }))
+            );
+            const owner = owners[0];
+            const racks = yeastRacks.filter((rack) => rack.deviceId === args.deviceId);
+            const processors =
+                racks.length === 1
+                    ? (racks[0]?.processors.filter((processor) => processor.id === args.processorId) ?? [])
+                    : [];
+            const processor = processors[0];
+            if (
+                owners.length !== 1 ||
+                !owner ||
+                owner.device.type !== 'yeast' ||
+                owner.track.frozen === true ||
+                racks[0]?.trackId !== owner.track.id ||
+                racks[0]?.trackFrozen !== false ||
+                processors.length !== 1 ||
+                !processor
+            ) {
+                return rejection(index, call.name, 'Expected one existing processor on an unfrozen Yeast device');
+            }
+            return {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    deviceId: owner.device.id,
+                    processorId: processor.id,
+                    bypassed: args.bypassed,
+                    expectedBypassed: processor.bypassed,
+                },
+            };
         },
     },
     {

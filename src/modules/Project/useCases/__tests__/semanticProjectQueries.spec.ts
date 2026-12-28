@@ -59,6 +59,7 @@ import { bindMusicalContentQuery } from '../bindMusicalContentQuery';
 import { captureMusicalContentBinding } from '../captureMusicalContentBinding';
 import { getSemanticProjectIndexDiagnostics } from '../getSemanticProjectIndexDiagnostics';
 import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInput';
+import { readYeastDeviceControls } from '../readYeastDeviceControls';
 import { resolveMusicalContentReadScope } from '../resolveMusicalContentReadScope';
 import { semanticProjectIndex } from '../semanticProjectIndex';
 import { querySemanticProject } from '../semanticProjectQueries';
@@ -311,6 +312,11 @@ describe('semantic project queries', () => {
         const parsed = parseSemanticProjectQueryInput(input);
         expect(parsed.status).toBe('valid');
         if (parsed.status !== 'valid') throw new Error('Expected valid scoped query');
+        expect(readYeastDeviceControls('device-b')).toMatchObject({
+            deviceId: 'device-b',
+            trackId: 'track-b',
+            trackFrozen: false,
+        });
         const first = querySemanticProject(parsed.input);
         expect(first.items).toHaveLength(1);
         expect(first.items[0]).toMatchObject({
@@ -380,6 +386,12 @@ describe('semantic project queries', () => {
         }));
         const result = querySemanticProject(query);
         expect(result.items.map((item) => item.processorId)).toEqual(['safe']);
+        setTrackStoreState({
+            ...structuredClone(defaultTrackState),
+            tracks: [track, { ...track, id: 'duplicate-owner-track' }],
+        });
+        expect(readYeastDeviceControls('device-port')).toBeNull();
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track] });
         const longTrack = { ...track, id: 't'.repeat(2049) };
         setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [longTrack] });
         const unaddressableTrack = querySemanticProject(query);

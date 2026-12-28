@@ -5,8 +5,8 @@ import {
     type SemanticIndexEntity,
     type SemanticProjectQueryFilters,
 } from '../models/SemanticProjectQuery';
-import { yeastScalarReadPort } from '../ports/yeastScalarReadPort';
 
+import { readYeastDeviceControls } from './readYeastDeviceControls';
 import { MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH, semanticProjectQueryBounding } from './semanticProjectQueryBounding';
 import { semanticProjectQueryFilters } from './semanticProjectQueryFilters';
 import { semanticProjectQueryItems } from './semanticProjectQueryItems';
@@ -18,8 +18,8 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
             if (device.type !== 'yeast' || (filters.parentId !== undefined && filters.parentId !== device.id)) {
                 continue;
             }
-            const rack = yeastScalarReadPort.read(device.id);
-            if (!rack || rack.deviceId !== device.id) {
+            const rack = readYeastDeviceControls(device.id);
+            if (!rack) {
                 continue;
             }
             for (const [index, processor] of rack.processors.entries()) {

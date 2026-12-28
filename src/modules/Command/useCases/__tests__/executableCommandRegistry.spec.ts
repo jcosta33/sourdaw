@@ -30,6 +30,7 @@ import { getExecutableAppActionGroundingRules } from '../getExecutableAppActionG
 import { getExecutableAppActionIntentCatalog } from '../getExecutableAppActionIntentCatalog';
 import { getExecutableAppActionToolSchemas } from '../getExecutableAppActionToolSchemas';
 import { getExecutableCommandRegistrations } from '../getExecutableCommandRegistrations';
+import { getVersionedCommandReferencedTargets } from '../getVersionedCommandReferencedTargets';
 import { isProviderWithheldAppActionType } from '../isProviderWithheldAppActionType';
 import { selectExecutableAppActionToolSchemasForPrompt } from '../selectExecutableAppActionToolSchemasForPrompt';
 
@@ -2906,9 +2907,8 @@ const WITHHELD_YEAST_TOOLS = [
 
 /**
  * The six Yeast MIDI-effect commands stay registered for the panel, undo and stored commands, but no
- * provider route offers them. Their handlers edit the active Yeast rack and the request names no
- * device, so an agent call could write another track's Yeast. They return once their payload names the
- * device and the grounding catalog can resolve it (#8481).
+ * provider route offers them while device and processor grounding and provider admission are completed.
+ * Local dispatch, undo and stored commands retain their existing contracts (#8481).
  */
 describe('withheld Yeast MIDI-effect tools', () => {
     it("stay registered with discoverability 'withheld'", () => {
@@ -2932,6 +2932,37 @@ describe('withheld Yeast MIDI-effect tools', () => {
                 isProviderWithheldAppActionType(actionType)
             )
         ).toEqual([false, false, false, false, false]);
+    });
+
+    it('requires the explicit device target on all six provider descriptors while preserving legacy runtime arguments', () => {
+        const registrations = getExecutableCommandRegistrations().filter((registration) =>
+            WITHHELD_YEAST_TOOLS.includes(registration.actionType)
+        );
+        for (const registration of registrations) {
+            expect(registration.providerSchema.required).toContain('deviceId');
+            expect(registration.targetChecks).toContainEqual({ argument: 'deviceId', capability: 'device' });
+        }
+        const bypass = registrations.find((registration) => registration.actionType === 'setYeastProcessorBypass');
+        expect(bypass?.mutationIdentityRules).toContainEqual({
+            arguments: [{ argument: 'deviceId' }, { argument: 'processorId' }],
+            resourceFamily: 'yeast-processor',
+        });
+        expect(
+            bypass?.runtimeSchema.validate({ processorId: 'processor', bypassed: true, expectedBypassed: false })
+        ).toBe(true);
+        const references = [
+            { argument: 'deviceId', id: 'device-b', scope: 'stable' as const },
+            { argument: 'processorId', id: 'processor', scope: 'stable' as const },
+        ];
+        expect(
+            getVersionedCommandReferencedTargets({ operation: 'setYeastProcessorBypass', objectReferences: references })
+        ).toEqual([references[0]]);
+        expect(
+            getVersionedCommandReferencedTargets({
+                operation: 'setYeastProcessorBypass',
+                objectReferences: [references[1]!],
+            })
+        ).toEqual([]);
     });
 
     it('keep a handler in getYeastHandlers', () => {

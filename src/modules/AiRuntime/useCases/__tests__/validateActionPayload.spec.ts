@@ -1098,6 +1098,16 @@ const guardedPayloadContractCases = [
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
+    it('accepts application-bound Yeast bypass guards without accepting incomplete guards', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorBypass;
+        if (validate === 'unchecked') throw new Error('Expected a validator');
+        expect(
+            validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true, expectedBypassed: false })
+        ).toBe(true);
+        expect(validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true })).toBe(false);
+        expect(validate({ processorId: 'processor', bypassed: true })).toBe(true);
+    });
+
     it('backs every executable app-action tool with a strict payload validator', () => {
         for (const schema of getExecutableAppActionToolSchemas()) {
             const validatorEntry = Object.entries(PAYLOAD_VALIDATORS).find(
