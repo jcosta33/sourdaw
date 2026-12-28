@@ -1003,6 +1003,25 @@ command successfully in the lane. If a failed install left a receipt and no
 `node_modules`, use `node scripts/resourceGuard.ts --recover` there. The guard
 retains the output tail by default. Use `--show-output` for full output.
 
+If a stopped receipt records a `pnpm test:run` test-name filter that selects no
+executable tests at the current lane head, rerun the corrected filter under the
+same guarded admission from the stopped lane:
+
+```sh
+pnpm guard --recover --replace-test-filter '<corrected filter>'
+```
+
+The guard first proves with Vitest's own collection (`pnpm exec vitest list
+<recorded targets> -t <recorded filter> --no-staticParse --json=<file>`) that
+the recorded filter selects zero executable tests at the current head, then
+runs the corrected `pnpm test:run` command with the recorded targets, cwd and
+profile (an explicit `--profile` overrides the recorded profile). A recorded
+filter that still selects any executable test is refused even if the replacement
+would pass; failures, zero-test exits and lane/head changes preserve the
+original receipt. This is not a clear or delete route.
+See [Corrected test-filter recovery](guard-reference.md#corrected-test-filter-recovery)
+for the eligible receipt shape and refusal rules.
+
 ### Select a check
 
 Use `pnpm format <changed-files>` for explicit file paths. For Rust, restrict

@@ -6,6 +6,7 @@ import {
     existsSync,
     linkSync,
     mkdirSync,
+    mkdtempSync,
     readdirSync,
     readFileSync,
     realpathSync,
@@ -14,7 +15,7 @@ import {
     statSync,
     writeFileSync,
 } from 'node:fs';
-import { constants as osConstants, freemem, platform, totalmem } from 'node:os';
+import { constants as osConstants, freemem, platform, tmpdir, totalmem } from 'node:os';
 import { basename, dirname, join, parse, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -63,7 +64,18 @@ import {
     parseLintTargetReplacement,
     resolveRecoveryLintCommand,
     type LintTargetReplacement,
+    type ResolvedRecoveryLintCommand,
 } from './resourceGuardLintRecovery.ts';
+import {
+    assertReceiptLaneIdentity,
+    buildTestFilterSelectionProofCommand,
+    parseTestFilterReplacement,
+    parseVitestListJson,
+    resolveTestFilterRecovery,
+    sameLaneIdentity,
+    type ListedExecutableTest,
+    type ResolvedTestFilterRecovery,
+} from './resourceGuardTestFilterRecovery.ts';
 import {
     compareStoredStart,
     legacyWindowsProcessStartedAt,
@@ -1945,6 +1957,7 @@ type CliInput = {
     recover: boolean;
     lintTargetReplacements: LintTargetReplacement[];
     originalCwd?: string;
+    testFilterReplacement?: string;
     command: string;
     args: string[];
 };
@@ -2009,6 +2022,7 @@ export function parseCliArgs(args: string[]): CliInput {
     let showOutput = false;
     let recover = false;
     let originalCwd: string | undefined;
+    let testFilterReplacement: string | undefined;
     const lintTargetReplacements: LintTargetReplacement[] = [];
     let index = 0;
     for (; index < args.length; index += 1) {
@@ -2023,6 +2037,14 @@ export function parseCliArgs(args: string[]): CliInput {
         }
         if (argument === '--replace-lint-target') {
             lintTargetReplacements.push(parseLintTargetReplacement(args[index + 1]));
+            index += 1;
+            continue;
+        }
+        if (argument === '--replace-test-filter') {
+            if (testFilterReplacement !== undefined) {
+                throw new Error('--replace-test-filter may be specified only once');
+            }
+            testFilterReplacement = parseTestFilterReplacement(args[index + 1]);
             index += 1;
             continue;
         }
@@ -2092,6 +2114,9 @@ export function parseCliArgs(args: string[]): CliInput {
     if (originalCwd !== undefined && !recover) {
         throw new Error('--original-cwd requires --recover');
     }
+    if (testFilterReplacement !== undefined && !recover) {
+        throw new Error('--replace-test-filter requires --recover');
+    }
     if (command === undefined) {
         if (recover) {
             const parsed: CliInput = {
@@ -2111,6 +2136,9 @@ export function parseCliArgs(args: string[]): CliInput {
             }
             if (diskReserveBytes !== undefined) {
                 parsed.diskReserveBytes = diskReserveBytes;
+            }
+            if (testFilterReplacement !== undefined) {
+                parsed.testFilterReplacement = testFilterReplacement;
             }
             return parsed;
         }
@@ -2134,6 +2162,9 @@ export function parseCliArgs(args: string[]): CliInput {
     }
     if (diskReserveBytes !== undefined) {
         parsed.diskReserveBytes = diskReserveBytes;
+    }
+    if (testFilterReplacement !== undefined) {
+        parsed.testFilterReplacement = testFilterReplacement;
     }
     return parsed;
 }
@@ -2166,6 +2197,14 @@ export async function main(
             if (lane === undefined) {
                 throw new Error('--recover must be run inside an author worktree');
             }
+            if (input.testFilterReplacement !== undefined) {
+                if (input.lintTargetReplacements.length > 0) {
+                    throw new Error('--replace-test-filter cannot be combined with --replace-lint-target');
+                }
+                if (input.command !== '') {
+                    throw new Error('--replace-test-filter cannot be combined with an explicit recovery proof');
+                }
+            }
             const recoveredReceipt = readGuardFailureReceiptAdoptingOrphans(
                 lane.primaryRoot,
                 lane.laneName,
@@ -2179,6 +2218,9 @@ export async function main(
             const snapshot = recoveredReceipt.snapshot;
             const receipt = snapshot?.receipt;
             if (receipt === undefined) {
+                if (input.testFilterReplacement !== undefined) {
+                    throw new Error('--replace-test-filter requires an active guard-failure receipt');
+                }
                 if (input.command !== '') {
                     throw new Error('explicit recovery proof requires an active guard-failure receipt');
                 }
@@ -2190,6 +2232,11 @@ export async function main(
                 }
                 log(`guard: no active guard-failure receipt for lane ${lane.laneName}`);
                 return 0;
+            }
+            let testFilterRecovery: ResolvedTestFilterRecovery | undefined;
+            if (input.testFilterReplacement !== undefined) {
+                assertReceiptLaneIdentity(receipt, lane);
+                testFilterRecovery = resolveTestFilterRecovery(receipt, input.testFilterReplacement);
             }
             const recoveryCwd = resolveRecoveryCwd({
                 receipt,
@@ -2220,18 +2267,27 @@ export async function main(
                 hasExplicitProof || observesRecordedE2eServer
                     ? createExplicitRecoveryProof(receipt, recoveryCwd, lane.worktreePath)
                     : undefined;
-            const recoveryTarget = hasExplicitProof
-                ? {
-                      command: input.command,
-                      args: input.args,
-                      translatedFromRawQualityOxlint: false,
-                  }
-                : resolveRecoveryLintCommand({
-                      receipt,
-                      replacements: input.lintTargetReplacements,
-                      cwd: recoveryCwd,
-                      laneRoot: lane.worktreePath,
-                  });
+            let recoveryTarget: ResolvedRecoveryLintCommand;
+            if (testFilterRecovery !== undefined) {
+                recoveryTarget = {
+                    command: testFilterRecovery.command,
+                    args: testFilterRecovery.args,
+                    translatedFromRawQualityOxlint: false,
+                };
+            } else if (hasExplicitProof) {
+                recoveryTarget = {
+                    command: input.command,
+                    args: input.args,
+                    translatedFromRawQualityOxlint: false,
+                };
+            } else {
+                recoveryTarget = resolveRecoveryLintCommand({
+                    receipt,
+                    replacements: input.lintTargetReplacements,
+                    cwd: recoveryCwd,
+                    laneRoot: lane.worktreePath,
+                });
+            }
             const recoveryCommand = recoveryTarget.command;
             const recoveryArgs = recoveryTarget.args;
             const { translatedFromRawQualityOxlint } = recoveryTarget;
@@ -2278,6 +2334,68 @@ export async function main(
             } else if (translatedFromRawQualityOxlint) {
                 recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
             }
+            if (testFilterRecovery !== undefined) {
+                log(
+                    `guard: recovery test-name filter '${testFilterRecovery.recordedFilter}' -> '${testFilterRecovery.correctedFilter}'`
+                );
+                const proofDirectory = mkdtempSync(join(tmpdir(), 'sourdaw-guard-test-filter-'));
+                try {
+                    const proof = buildTestFilterSelectionProofCommand({
+                        targets: testFilterRecovery.targets,
+                        recordedFilter: testFilterRecovery.recordedFilter,
+                        jsonPath: join(proofDirectory, 'selection.json'),
+                    });
+                    log(
+                        `guard: checking whether recorded test-name filter '${testFilterRecovery.recordedFilter}' selects no executable tests at head ${lane.headSha} with '${proof.command} ${proof.args.join(' ')}'`
+                    );
+                    const proofResult = await runCommand({
+                        command: proof.command,
+                        args: proof.args,
+                        profile: resolvedProfile,
+                        maxRssBytes: recoveryMaxRssBytes,
+                        timeoutMs: input.timeoutMs,
+                        diskReserveBytes: input.diskReserveBytes,
+                        showOutput: input.showOutput,
+                        cwd: recoveryCwd,
+                    });
+                    if (!isCleanExit(proofResult)) {
+                        emitGuardedResult('pnpm exec vitest list', proofResult, input.showOutput);
+                        error(
+                            `guard: test-name filter selection proof failed; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                        );
+                        return 1;
+                    }
+                    let listedExecutableTests: ListedExecutableTest[];
+                    try {
+                        listedExecutableTests = parseVitestListJson(
+                            readFileSync(join(proofDirectory, 'selection.json'), 'utf8')
+                        );
+                    } catch {
+                        error(
+                            `guard: test-name filter selection proof did not produce a provable test list; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                        );
+                        return 1;
+                    }
+                    if (listedExecutableTests.length > 0) {
+                        error(
+                            `guard: recorded test-name filter '${testFilterRecovery.recordedFilter}' still selects ${listedExecutableTests.length} executable ${listedExecutableTests.length === 1 ? 'test' : 'tests'} at head ${lane.headSha}; refusing corrected test filter and preserving the guard-failure receipt`
+                        );
+                        return 1;
+                    }
+                    const laneAfterProof = detectLane(cwd);
+                    if (!sameLaneIdentity(lane, laneAfterProof)) {
+                        error(
+                            `guard: lane identity or head changed during the test-name filter selection proof; corrected test-filter evidence is not at the current lane head; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                        );
+                        return 1;
+                    }
+                    log(
+                        `guard: recorded test-name filter '${testFilterRecovery.recordedFilter}' selected 0 executable tests at head ${lane.headSha}; executing corrected '${testFilterRecovery.command} ${testFilterRecovery.args.join(' ')}'`
+                    );
+                } finally {
+                    rmSync(proofDirectory, { recursive: true, force: true });
+                }
+            }
             try {
                 const recoveryInput: GuardedCommandInput = {
                     command: recoveryCommand,
@@ -2316,6 +2434,18 @@ export async function main(
                 isVerifiedE2eServerStop(result, observationResult);
             if (isCleanExit(result) || stoppedVerifiedE2eServer) {
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
+                if (testFilterRecovery !== undefined) {
+                    const laneAfterRun = detectLane(cwd);
+                    if (!sameLaneIdentity(lane, laneAfterRun)) {
+                        error(
+                            `guard: corrected test-filter evidence is not at the current lane head; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                        );
+                        return 1;
+                    }
+                    log(
+                        `guard: verified current lane head ${lane.headSha}; clearing guard-failure receipt for lane ${lane.laneName}`
+                    );
+                }
                 const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
                     ...options.clearReceiptPorts,
                     snapshot,
@@ -2341,6 +2471,7 @@ export async function main(
             } else {
                 if (
                     input.lintTargetReplacements.length === 0 &&
+                    input.testFilterReplacement === undefined &&
                     isGuardFailureReason(result.reason) &&
                     result.refusedBeforeStart !== true
                 ) {
@@ -2357,7 +2488,13 @@ export async function main(
                     });
                 }
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
-                error(`guard: recovery failed; lane ${lane.laneName} remains stopped`);
+                if (testFilterRecovery !== undefined) {
+                    error(
+                        `guard: corrected test-filter recovery failed; lane ${lane.laneName} remains stopped and the guard-failure receipt is preserved`
+                    );
+                } else {
+                    error(`guard: recovery failed; lane ${lane.laneName} remains stopped`);
+                }
                 return 1;
             }
         }
