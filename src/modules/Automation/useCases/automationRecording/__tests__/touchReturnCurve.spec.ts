@@ -205,14 +205,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
 
         const state = automationStore.value!;
         automationStore.set({
-            lanes: state.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? {
-                          ...lane,
-                          points: lane.points.map((point) => (point.beat === 8 ? { ...point, id: 'peer-8' } : point)),
-                      }
-                    : lane
-            ),
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.map((point) => (point.beat === 8 ? { ...point, id: 'peer-8' } : point)),
+                };
+            }),
         });
 
         releaseTouchAutomation(TRACK_ID, 'gain');
