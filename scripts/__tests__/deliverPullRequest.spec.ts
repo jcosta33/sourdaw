@@ -1924,7 +1924,12 @@ describe('pull-request delivery', () => {
         const head = 'a'.repeat(40);
         const { port, calls, tracker, persistedReceiptAuthority, receipts } = fakePort({ dependentSets: [[], []] });
         fixtureHeadForPort.set(port, () => head);
-        port.pullRequest = () => pullRequest({ headRefOid: head });
+        let merged = false;
+        port.pullRequest = () =>
+            pullRequest({
+                headRefOid: head,
+                ...(merged ? { state: 'MERGED', mergedByActorNodeId: AUTHOR_BOT_NODE_ID } : {}),
+            });
         port.liveDeliveryTarget = () => ({ head, main: MEASURED_MAIN });
         const shell: ShellRunner = {
             capture: (_command, args) =>
@@ -1969,6 +1974,47 @@ describe('pull-request delivery', () => {
                 /already being delivered/
             );
             expect(readDeliveryLockOid(root, 42)).toBe(owner);
+            const receipt = receipts[0]!;
+            let reads = 0;
+            await expect(
+                runDeliverCli(['--recover-lock', '42', '--owner', owner], {
+                    recovery: {
+                        trustedLauncher: { primaryRoot: root, gitPath: 'git', ghPath: 'gh' },
+                        authenticateAuthor: async () => ({
+                            minted: { actorNodeId: AUTHOR_BOT_NODE_ID },
+                            session: { configDir: root, env: {}, dispose: () => undefined },
+                        }),
+                        repositoryName: () => 'jcosta33/sourdaw',
+                        readJournaledRemoteState: () => {
+                            reads += 1;
+                            return {
+                                state: 'open',
+                                head,
+                                merged: false,
+                                receipts: [{ id: 123, authorNodeId: receipt.authorNodeId!, body: receipt.body }],
+                            };
+                        },
+                        ownerFenceIsLive: () => false,
+                        currentOwnerFence: () => ({ kind: 'pid', pid: process.pid, startedAt: 'recovering-process' }),
+                    },
+                })
+            ).resolves.toBe(0);
+            expect(reads).toBe(2);
+            expect(deliveryLockExists(root, 42)).toBe(false);
+            port.merge = () => {
+                merged = true;
+            };
+            await withPullRequestDeliveryLock(
+                root,
+                42,
+                async ({ markRemoteMutationAttempt, markRemoteMutationKnownAbsent }) => {
+                    markRemoteMutationAttempt();
+                    deliverPullRequest(42, port, tracker, markRemoteMutationKnownAbsent);
+                }
+            );
+            expect(receipts).toHaveLength(1);
+            expect(receipts[0]?.id).toBe(receipt.id);
+            expect(persistedReceiptAuthority()).toMatchObject({ phase: 'terminal', receiptId: receipt.id });
         } finally {
             restorePs();
             removeTemporaryGitRepository(root);
