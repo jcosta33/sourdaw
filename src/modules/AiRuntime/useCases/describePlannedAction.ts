@@ -23,6 +23,7 @@ import { describeSendRange } from './plannedActionDescriptions/describeSendRange
 import { describeShortOverlapRemoval } from './plannedActionDescriptions/describeShortOverlapRemoval';
 import { describeSidechainRoute } from './plannedActionDescriptions/describeSidechainRoute';
 import { describeTrackGain } from './plannedActionDescriptions/describeTrackGain';
+import { describeYeastProcessorAction } from './plannedActionDescriptions/describeYeastProcessorAction';
 
 type DescribePlannedActionInput = {
     action: AppAction;
@@ -554,12 +555,12 @@ const describerByActionType: { readonly [Type in AppActionType]: PlannedActionDe
     setClipWarpState: describeFromRegistry,
     setWarpAlgorithm: describeFromRegistry,
     setWarpPitchShift: describeFromRegistry,
-    setYeastProcessorParam: describeFromRegistry,
-    setYeastArpPattern: describeFromRegistry,
-    setYeastProcessorBypass: describeFromRegistry,
-    addYeastProcessor: describeFromRegistry,
-    removeYeastProcessor: describeFromRegistry,
-    reorderYeastProcessor: describeFromRegistry,
+    setYeastProcessorParam: describeYeastProcessorAction,
+    setYeastArpPattern: describeYeastProcessorAction,
+    setYeastProcessorBypass: describeYeastProcessorAction,
+    addYeastProcessor: describeYeastProcessorAction,
+    removeYeastProcessor: describeYeastProcessorAction,
+    reorderYeastProcessor: describeYeastProcessorAction,
     commitRecording: describeFromRegistry,
     discardRecording: describeFromRegistry,
     restoreRecording: describeFromRegistry,

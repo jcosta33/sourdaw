@@ -204,7 +204,31 @@ describe('projectLiveGraphTopology', () => {
         });
 
         const creation = stripCreation(commands, 'audio-1');
-        expect(creation?.kind === 'create-track-strip' && creation.devices[0]?.parameterValues).toEqual({ engine: 2 });
+        expect(creation?.kind === 'create-track-strip' && creation.devices[0]?.parameterValues).toMatchObject({
+            engine: 2,
+            eq_low_freq: 100,
+            eq_high_freq: 8000,
+            delay_time: 375,
+            delay_feedback: 0.35,
+            chorus_rate: 1.2,
+            chorus_depth: 0.4,
+            phaser_rate: 0.5,
+            comp_threshold: -20,
+            unison_detune: 15,
+            unison_spread: 0.7,
+            ks_brightness: 0.7,
+            fm_ratio1: 1,
+            fm_ratio2: 2,
+            fm_ratio3: 3,
+            fm_ratio4: 4,
+            fm_level1: 1,
+            fm_level2: 0.8,
+            fm_level3: 0.5,
+            fm_level4: 0.3,
+        });
+        expect(creation?.kind === 'create-track-strip' && creation.devices[0]?.parameterValues).not.toHaveProperty(
+            'oscEngine'
+        );
     });
 
     it('carries a bus device chain, which is the whole point of a send bus', () => {

@@ -1335,11 +1335,8 @@ mod conformance_tests {
     /// they are a random actor and `SystemTime::now()`, which makes every regenerated
     /// fixture a different file and leaves a reviewer unable to verify a checked-in
     /// artifact by regenerating it.
-    #[allow(deprecated)] // Pinned actor bytes keep canonical test fixtures reproducible.
     fn automerge_doc(actor: &str, fields: &[(&str, &str)]) -> Vec<u8> {
-        let mut doc = AutoCommit::new()
-            .with_actor(ActorId::try_from(actor).expect("actor id"))
-            .expect("select actor");
+        let mut doc = AutoCommit::new().with_actor(ActorId::try_from(actor).expect("actor id"));
         for (key, value) in fields {
             doc.put(automerge::ROOT, *key, *value).expect("put field");
         }

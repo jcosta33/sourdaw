@@ -125,7 +125,7 @@ const WEBLLM_LEGAL_PATH_PREFIX = 'public/legal/';
 // The v0_2_87 libraries introduce the publisher-named TVM → TIRx → FFI chain.
 // Pin the independently reviewed paths, separate source buckets, source mapping
 // and exact legal bytes, including the shared notice's updated attribution.
-const WEBLLM_LEGAL_CLOSURE_DIGEST = '7c405d4400d7b31619f9310ea70a1609ae38a08883cf939b9cc85a98b465459d';
+const WEBLLM_LEGAL_CLOSURE_DIGEST = 'e2d1f27f3012f0e56dd0ac7f2f607fb4d50ce1e5b1fdbac3400f709502de5179';
 const APACHE_TVM_COMMIT = 'e345029cedf0be76a087fcad9c89a97bed4f7204';
 const TVM_TIRX_COMMIT = '198a04573ea44e060c1087c8223cf082c64a6c03';
 const TVM_FFI_COMMIT = '6628c464e3b824d09c9cf65ac0c6c24f973f6d56';

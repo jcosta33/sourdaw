@@ -80,7 +80,7 @@ export const DEFAULT_ARP_PATTERN_LENGTH = 8;
 
 const STEP_TYPES: readonly StepType[] = ['note', 'rest', 'tie', 'chord', 'random'];
 const NOTE_SELECTOR_TYPES = ['next', 'previous', 'index', 'random', 'lowest', 'highest'] as const;
-const MAX_NOTE_SELECTOR_INDEX = 127;
+export const MAX_NOTE_SELECTOR_INDEX = 127;
 
 function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));

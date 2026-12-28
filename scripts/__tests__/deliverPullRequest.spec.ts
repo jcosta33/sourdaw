@@ -60,6 +60,7 @@ import {
     type GateProvenanceFacts,
     run,
 } from '../deliverPullRequest';
+import { MERGED_TREE_TYPECHECK_SCRIPTS, type StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import { refreshCommitGraph } from '../deliveryGit.ts';
 import { composeDeliveryReceipt, parseDeliveryReceipt, type ManualTestReport } from '../deliveryReceipt.ts';
 import {
@@ -77,7 +78,6 @@ import {
 import { reviewBundlePath } from '../reviewBundleLocator.ts';
 import { summarizeGateWorkflow } from '../trustedGithubWriteBootstrap.ts';
 
-import type { StaleBaseSpecVerification } from '../deliverStaleBaseSpecs.ts';
 import type { CrossingSinceMeasuredMain, LintLedgerCrossing } from '../lintLedgerCrossing.ts';
 
 const MEASURED_MAIN = 'a'.repeat(40);
@@ -515,6 +515,9 @@ function stackedDeliveryPort(finalSettings: MergeSettings, primaryRoot: string) 
             }
             if (command === 'git' && joined === 'rev-parse refs/remotes/origin/main') {
                 return 'base';
+            }
+            if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                return args[1] ?? 'base';
             }
             const lintLedgerRead = lintLedgerGitRead(command, args);
             if (lintLedgerRead !== undefined) {
@@ -1280,7 +1283,14 @@ function fakePort(input: FakeInput = {}) {
             if (input.verifyStaleBaseSpecs !== undefined) {
                 return input.verifyStaleBaseSpecs(headRefOid, alreadyVerified);
             }
-            return { status: 'skipped-current-base', mainOid: MEASURED_MAIN, mergeBase: MEASURED_MAIN, specs: [] };
+            return {
+                status: 'skipped-current-base',
+                mainOid: MEASURED_MAIN,
+                mergeBase: MEASURED_MAIN,
+                specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
+            };
         },
         lintLedgerCrossingSince: (measuredMain, main, headRefOid) => {
             calls.push(`crossing-since:${measuredMain}:${main}:${headRefOid}`);
@@ -2231,12 +2241,56 @@ describe('pull-request delivery', () => {
                     mainOid: MEASURED_MAIN,
                     mergeBase: MERGE_BASE,
                     specs: ['src/foo.spec.ts'],
+                    lintFiles: [],
+                    typecheckScripts: [],
                     detail: 'expected 1 to be 2',
                 }),
             });
 
             expect(() => deliverPullRequest(42, port, tracker)).toThrow(
                 /PR #42 stale-base spec guard failed Vitest spec verification/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when the stale-base typecheck fails', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'typecheck-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                    lintFiles: [],
+                    typecheckScripts: ['typecheck', 'typecheck:test'],
+                    detail: 'error TS1117: An object literal cannot have multiple properties with the same name',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard failed TypeScript verification on merged origin\/main/
+            );
+            expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
+            expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
+        });
+
+        it('blocks before posting a receipt or merging when changed-file lint fails', () => {
+            const { port, calls, tracker } = fakePort({
+                primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
+                verifyStaleBaseSpecs: () => ({
+                    status: 'lint-failed',
+                    mainOid: MEASURED_MAIN,
+                    mergeBase: MERGE_BASE,
+                    specs: [],
+                    lintFiles: ['scripts/runCheck.ts'],
+                    typecheckScripts: [],
+                    detail: 'no-dupe-keys: duplicate key',
+                }),
+            });
+
+            expect(() => deliverPullRequest(42, port, tracker)).toThrow(
+                /PR #42 stale-base spec guard failed changed-file lint verification on merged origin\/main/
             );
             expect(calls.some((call) => call.startsWith('add-receipt:'))).toBe(false);
             expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
@@ -2250,6 +2304,8 @@ describe('pull-request delivery', () => {
                     mainOid: MEASURED_MAIN,
                     mergeBase: MERGE_BASE,
                     specs: ['src/foo.spec.ts'],
+                    lintFiles: [],
+                    typecheckScripts: [],
                     detail: 'CONFLICT (content): Merge conflict in src/foo.ts',
                 }),
             });
@@ -2275,6 +2331,8 @@ describe('pull-request delivery', () => {
                             mainOid: MEASURED_MAIN,
                             mergeBase: MERGE_BASE,
                             specs: ['src/foo.spec.ts'],
+                            lintFiles: [],
+                            typecheckScripts: [],
                         };
                     }
                     return {
@@ -2282,6 +2340,8 @@ describe('pull-request delivery', () => {
                         mainOid: MEASURED_MAIN,
                         mergeBase: MERGE_BASE,
                         specs: ['src/foo.spec.ts'],
+                        lintFiles: [],
+                        typecheckScripts: [],
                     };
                 },
             });
@@ -2305,6 +2365,8 @@ describe('pull-request delivery', () => {
                             mainOid: MEASURED_MAIN,
                             mergeBase: MERGE_BASE,
                             specs: ['src/foo.spec.ts'],
+                            lintFiles: [],
+                            typecheckScripts: [],
                         };
                     }
                     return {
@@ -2312,6 +2374,8 @@ describe('pull-request delivery', () => {
                         mainOid: NEWER_MAIN,
                         mergeBase: MERGE_BASE,
                         specs: ['src/foo.spec.ts'],
+                        lintFiles: [],
+                        typecheckScripts: [],
                         detail: 'contract signature changed on newer main',
                     };
                 },
@@ -2323,14 +2387,16 @@ describe('pull-request delivery', () => {
             expect(calls.some((call) => call.startsWith('merge:'))).toBe(false);
         });
 
-        it('proceeds to merge when stale-base spec guard skips with no runnable specs', () => {
+        it('proceeds to merge after stale-base typechecks pass with no runnable specs', () => {
             const { port, calls, tracker } = fakePort({
                 primary: [pullRequest({ headRefOid: HEAD }), pullRequest({ headRefOid: HEAD })],
                 verifyStaleBaseSpecs: () => ({
-                    status: 'skipped-no-specs',
+                    status: 'passed',
                     mainOid: MEASURED_MAIN,
                     mergeBase: MERGE_BASE,
                     specs: [],
+                    lintFiles: [],
+                    typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
                 }),
             });
 
@@ -11989,6 +12055,8 @@ describe('delivery shell boundary', () => {
             mainOid: 'main-oid',
             mergeBase: 'base-oid',
             specs: ['src/foo.spec.ts'],
+            lintFiles: ['src/foo.spec.ts'],
+            typecheckScripts: MERGED_TREE_TYPECHECK_SCRIPTS,
         });
         expect(captures).toEqual([
             { command: 'git', args: ['rev-parse', '--verify', 'refs/remotes/origin/main^{commit}'], trim: false },
@@ -13687,6 +13755,9 @@ describe('delivery shell boundary', () => {
                         const gateProvenance = shellGateProvenanceResponse(args);
                         if (gateProvenance !== undefined) {
                             return gateProvenance;
+                        }
+                        if (command === 'git' && args[0] === 'merge-base' && args[1] !== '--is-ancestor') {
+                            return args[1] ?? 'base';
                         }
                         const lintLedgerRead = lintLedgerGitRead(command, args);
                         if (lintLedgerRead !== undefined) {

@@ -154,7 +154,7 @@ describe('stopAutomationRecording', () => {
 
         stopAutomationRecording();
 
-        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain');
+        expect(flushPendingPoints).toHaveBeenCalledWith('t1::gain', true);
         expect(activeRecording.size).toBe(0);
         expect(pendingPoints.size).toBe(0);
         expect(touchActive.size).toBe(0);
