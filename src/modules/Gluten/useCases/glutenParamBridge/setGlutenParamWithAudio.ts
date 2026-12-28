@@ -30,7 +30,12 @@ function isGlutenParamId(paramId: string): paramId is keyof typeof GLUTEN_PARAM_
 
 type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
 
-function glutenLinkedWrites(writes: LinkedWrites): { paramId: keyof typeof GLUTEN_PARAM_IDS; engine: number }[] {
+type GlutenLinkedWrite = {
+    paramId: keyof typeof GLUTEN_PARAM_IDS;
+    engine: number;
+};
+
+function glutenLinkedWrites(writes: LinkedWrites): GlutenLinkedWrite[] {
     return writes.flatMap(({ paramId, engine }) => {
         if (!isGlutenParamId(paramId)) {
             return [];
@@ -42,6 +47,19 @@ function glutenLinkedWrites(writes: LinkedWrites): { paramId: keyof typeof GLUTE
 function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
+}
+
+function applyLinkedPanelValues(deviceId: string, writes: readonly GlutenLinkedWrite[]): void {
+    for (const { paramId, engine } of writes) {
+        noteParameterMove(deviceId, paramId);
+        if (
+            paramId === GLUTEN_PARAM_IDS.threshold ||
+            paramId === GLUTEN_PARAM_IDS.ratio ||
+            paramId === GLUTEN_PARAM_IDS.vcaCharacter
+        ) {
+            setGlutenParam(deviceId, paramId, engine);
+        }
+    }
 }
 
 function latestMoveOf(deviceId: string, paramId: keyof GlutenPatch): number {
@@ -174,16 +192,7 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
     const linkedWrites = glutenLinkedWrites(linked.writes);
-    for (const { paramId, engine } of linkedWrites) {
-        noteParameterMove(deviceId, paramId);
-        if (
-            paramId === GLUTEN_PARAM_IDS.threshold ||
-            paramId === GLUTEN_PARAM_IDS.ratio ||
-            paramId === GLUTEN_PARAM_IDS.vcaCharacter
-        ) {
-            setGlutenParam(deviceId, paramId, engine);
-        }
-    }
+    applyLinkedPanelValues(deviceId, linkedWrites);
 
     const compositeKey = `${deviceId}:${key}`;
     const entry = { deviceId, key, value: encodedValue, linked: linked.writes };
