@@ -366,13 +366,14 @@ broken-dep = 1.0
 });
 
 describe('hashCrateClosureAtRevision (integration, real repository)', () => {
+    // The first real-repository Git read can be cold under load; this test asserts stability, not speed.
     it('is stable across repeated calls for the same crate and revision', () => {
         const first = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
         const second = wasmArtifacts.hashCrateClosureAtRevision('crates/daw-wasm-decoder', 'HEAD');
 
         expect(first).toEqual(second);
         expect(first).toMatch(/^sha256:[0-9a-f]{64}$/);
-    }, 30_000);
+    }, 120_000);
 
     it('renders the real root Cargo.toml down to profile tables only, dropping members and unrelated crates', () => {
         const crateDir = 'crates/daw-wasm-decoder';
