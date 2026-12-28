@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
@@ -12,20 +13,25 @@ import {
     commandDeviceVersionsPort,
     compileVersionedCommandBatchEnvelope,
     createVersionedCommandEnvelope,
+    executeAppAction,
     executeVersionedCommandBatchEnvelope,
     issueCommandApprovalBinding,
+    parseVersionedCommandEnvelope,
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
+    undo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
     captureProjectRevision,
-    settlePendingProjectWritesAndCaptureRevision,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
+import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 import { chatStore } from '../../stores/chatStore';
@@ -36,11 +42,14 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
+import { agentRunWorkLease } from '../agentRunWorkLease';
+import { agentWorkBudget } from '../agentWorkBudget';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
+import { compilePendingActionCommandEnvelopes } from '../compilePendingActionCommandEnvelopes';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
-import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
+import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { validateAgentRiskApproval } from '../validateAgentRiskApproval';
 
 import {
@@ -519,11 +528,35 @@ describe('confirming stored proposals with retired runtime actions', () => {
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
+        setActiveYeastDevice(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         chatStore.set(null);
         configureAutomergeStoragePort(null);
         removeCrdtDoc('root');
     });
+
+    async function seedRealYeastPair(): Promise<void> {
+        registerSupportingServicePorts();
+        registerHandlerMap(getYeastHandlers());
+        const tracks = ['a', 'b'].map((id) => {
+            const track = createTrack({ id: `track-${id}`, name: id, gain: 1 });
+            track.devices = [
+                { id: `device-${id}`, name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} },
+            ];
+            return track;
+        });
+        trackStore.set({ tracks, selectedTrackId: 'track-a', ghostClips: [] });
+        yeastStore.hydrate();
+        setActiveYeastDevice('device-a');
+        for (const deviceId of ['device-a', 'device-b']) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId, processorId: 'same-id', type: 'arpeggiator', name: 'Arp' },
+            });
+        }
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+    }
 
     it.each([
         ['setCompRegion', SET_COMP_REGION_ACTION, executeSetCompRegion],
@@ -880,43 +913,284 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
     );
 
-    it('confirms a matching staged Yeast bypass with its exact device', async () => {
+    it('confirms and undoes a matching real Yeast bypass on the nonselected rack', async () => {
         visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        const beforeA = structuredClone(readYeastDeviceControls('device-a'));
+        const beforeB = structuredClone(readYeastDeviceControls('device-b'));
         const action = {
             type: 'setYeastProcessorBypass',
-            payload: { processorId: 'processor', bypassed: true, expectedBypassed: false, deviceId: 'device-yeast' },
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
         } as const;
-        const executeYeast = vi.fn();
-        registerHandlerMap({
-            setYeastProcessorBypass: {
-                validate: () => true,
-                canReapplyAfterDivergence: (candidate) => Object.hasOwn(candidate.payload, 'expectedBypassed'),
-                execute: executeYeast,
-                describe: () => ({
-                    label: 'Bypass',
-                    inverseAction: {
-                        type: 'setYeastProcessorBypass',
-                        payload: {
-                            processorId: 'processor',
-                            bypassed: false,
-                            expectedBypassed: true,
-                            deviceId: 'device-yeast',
-                        },
-                    },
-                }),
-                undoable: true,
-            },
-        });
-        const track = createTrack({ id: TRACK_ID, name: 'Verse', gain: 1 });
-        track.devices = [{ id: 'device-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }];
-        trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
-        flushAutomergeStorageWrites();
-        const { projectRevision } = setupCompiledProposal({ id: 'confirm-bound-yeast', declaredActions: [action] });
-        expect(settlePendingProjectWritesAndCaptureRevision()).toBe(projectRevision);
+        setupCompiledProposal({ id: 'confirm-bound-yeast', declaredActions: [action] });
         expect(await confirmPendingChatActions({ confirmationId: 'confirm-bound-yeast' })).toEqual({
             status: 'executed',
         });
-        expect(executeYeast).toHaveBeenCalledOnce();
+        expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+        expect(readYeastDeviceControls('device-b')?.processors[0]?.bypassed).toBe(true);
+        expect(trackStore.value?.selectedTrackId).toBe('track-a');
+        await undo();
+        expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+        expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
+    });
+
+    it('refuses a risk-bound serialized Yeast command addressing a different live rack', async () => {
+        visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        const beforeA = structuredClone(readYeastDeviceControls('device-a'));
+        const beforeB = structuredClone(readYeastDeviceControls('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const actionA = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-a' },
+        } as const;
+        const actionB = {
+            type: 'setYeastProcessorBypass',
+            payload: { ...actionA.payload, deviceId: 'device-b' },
+        } as const;
+        setupCompiledProposal({ id: 'confirm-rack-mismatch', declaredActions: [actionA], batchActions: [actionB] });
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        try {
+            const result = await confirmPendingChatActions({ confirmationId: 'confirm-rack-mismatch' });
+            expect(result).toEqual({
+                status: 'failed',
+                reason: 'The executable Yeast command does not match the approved target.',
+            });
+            expect(reserve).not.toHaveBeenCalled();
+            expect(claim).not.toHaveBeenCalled();
+            expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+            expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
+        }
+    });
+
+    it('retains exact app-owned Yeast target IDs through normal prompt compilation', async () => {
+        await seedRealYeastPair();
+        const actions = [
+            {
+                type: 'addYeastProcessor',
+                payload: {
+                    deviceId: 'device-b',
+                    processorId: `yeast-processor-${crypto.randomUUID()}`,
+                    type: 'chord',
+                    name: 'Chord',
+                },
+            },
+            {
+                type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-b', processorId: 'same-id', bypassed: true, expectedBypassed: false },
+            },
+            {
+                type: 'reorderYeastProcessor',
+                payload: { deviceId: 'device-b', processorId: 'same-id', toIndex: 0, expectedOrder: ['same-id'] },
+            },
+        ] satisfies AppAction[];
+        for (const action of actions) {
+            const [serialized] = compilePendingActionCommandEnvelopes({
+                actions: [action],
+                actionLabels: [action.type],
+                group: { groupId: 'compiled-target', groupLabel: 'Compiled target' },
+                projectRevision: captureProjectRevision(),
+            });
+            if (!serialized) throw new Error('Expected compiled command');
+            const parsed = parseVersionedCommandEnvelope(serialized);
+            expect(parsed.status).toBe('valid');
+            if (parsed.status !== 'valid') throw new Error(parsed.reason);
+            expect(parsed.envelope.operation).toBe(action.type);
+            expect(parsed.envelope.arguments.deviceId).toBe(action.payload.deviceId);
+            expect(parsed.envelope.arguments.processorId).toBe(action.payload.processorId);
+        }
+    });
+
+    it('refuses a risk-bound serialized command naming a different processor on the same rack', async () => {
+        visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { deviceId: 'device-b', processorId: 'other-id', type: 'arpeggiator', name: 'Other' },
+        });
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastDeviceControls('device-a'));
+        const beforeB = structuredClone(readYeastDeviceControls('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
+        } as const;
+        const other = {
+            type: 'setYeastProcessorBypass',
+            payload: { ...action.payload, processorId: 'other-id' },
+        } as const;
+        setupCompiledProposal({ id: 'confirm-processor-mismatch', declaredActions: [action], batchActions: [other] });
+        expect(await confirmPendingChatActions({ confirmationId: 'confirm-processor-mismatch' })).toEqual({
+            status: 'failed',
+            reason: 'The executable Yeast command does not match the approved target.',
+        });
+        expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+        expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('refuses a matched Yeast action on a protected owner track', async () => {
+        visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        const beforeA = structuredClone(readYeastDeviceControls('device-a'));
+        const beforeB = structuredClone(readYeastDeviceControls('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
+        } as const;
+        const id = 'confirm-protected-yeast';
+        setupCompiledProposal({ id, declaredActions: [action] });
+        const state = pendingActionConfirmationStore.value;
+        if (!state) throw new Error('Expected confirmation store');
+        const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
+        pendingActionConfirmationStore.set({
+            confirmations: state.confirmations.map((entry) =>
+                entry.id === id
+                    ? {
+                          ...entry,
+                          protectedUnchanged,
+                          approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                      }
+                    : entry
+            ),
+        });
+        expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+            status: 'failed',
+            reason: 'The executable action batch targets protected IDs: track-b.',
+        });
+        expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+        expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it.each(['missing', 'wrong-kind', 'frozen', 'duplicate-owner'] as const)(
+        'refuses a matching Yeast action whose owner is %s',
+        async (kind) => {
+            visibility.allowYeastBypass = true;
+            await seedRealYeastPair();
+            const state = trackStore.value;
+            if (!state) throw new Error('Expected tracks');
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((track) => {
+                    if (kind === 'duplicate-owner' && track.id === 'track-a') {
+                        return {
+                            ...track,
+                            devices: [
+                                ...track.devices,
+                                {
+                                    id: 'device-b',
+                                    name: 'Duplicate',
+                                    type: 'yeast' as const,
+                                    bypassed: false,
+                                    parameterValues: {},
+                                },
+                            ],
+                        };
+                    }
+                    if (track.id !== 'track-b' || kind === 'duplicate-owner') return track;
+                    if (kind === 'frozen') return { ...track, frozen: true };
+                    return {
+                        ...track,
+                        devices: track.devices.map((device) =>
+                            kind === 'missing'
+                                ? { ...device, id: 'replacement-device' }
+                                : { ...device, type: 'builtin-compressor' as const }
+                        ),
+                    };
+                }),
+            });
+            flushAutomergeStorageWrites();
+            const history = structuredClone(undoHistoryStore.value);
+            const action = {
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
+            } as const;
+            const id = `confirm-owner-${kind}`;
+            setupCompiledProposal({ id, declaredActions: [action] });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'The approved Yeast rack is unavailable or frozen.',
+            });
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it('refuses a serialized Yeast command paired with a different approved operation', async () => {
+        visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        const before = structuredClone(readYeastDeviceControls('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
+        } as const;
+        setupCompiledProposal({
+            id: 'confirm-operation-mismatch',
+            declaredActions: [SET_GAIN_ACTION],
+            batchActions: [action],
+        });
+        expect(await confirmPendingChatActions({ confirmationId: 'confirm-operation-mismatch' })).toEqual({
+            status: 'failed',
+            reason: 'The executable Yeast command does not match the approved target.',
+        });
+        expect(readYeastDeviceControls('device-b')).toEqual(before);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it('settles a previously verified Yeast receipt without replaying a now-mismatched action', async () => {
+        visibility.allowYeastBypass = true;
+        await seedRealYeastPair();
+        const actionB = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'same-id', bypassed: true, expectedBypassed: false, deviceId: 'device-b' },
+        } as const;
+        const actionA = {
+            type: 'setYeastProcessorBypass',
+            payload: { ...actionB.payload, deviceId: 'device-a' },
+        } as const;
+        const id = 'confirm-yeast-verified-receipt';
+        const { batchId, commandBatch } = setupCompiledProposal({ id, declaredActions: [actionB] });
+        const approvalBinding = issueCommandApprovalBinding({
+            authority: commandBatch.authority,
+            serialized: commandBatch.serialized,
+            validate: () => ({ status: 'valid' }),
+        });
+        const execution = await executeVersionedCommandBatchEnvelope({
+            authority: commandBatch.authority,
+            approvalBinding,
+            serialized: commandBatch.serialized,
+            options: { groupId: batchId, groupLabel: 'Apply stored proposal', source: 'prompt' },
+        });
+        expect(execution).toMatchObject({ status: 'committed' });
+        const beforeA = structuredClone(readYeastDeviceControls('device-a'));
+        const beforeB = structuredClone(readYeastDeviceControls('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const state = pendingActionConfirmationStore.value;
+        if (!state) throw new Error('Expected confirmation store');
+        pendingActionConfirmationStore.set({
+            confirmations: state.confirmations.map((entry) =>
+                entry.id === id
+                    ? {
+                          ...entry,
+                          actions: [actionA],
+                          approvalSnapshot: { ...entry.approvalSnapshot, actions: [actionA] },
+                      }
+                    : entry
+            ),
+        });
+        expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+        expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
+        expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
     });
 
     it('still confirms and executes a valid runtime action', async () => {

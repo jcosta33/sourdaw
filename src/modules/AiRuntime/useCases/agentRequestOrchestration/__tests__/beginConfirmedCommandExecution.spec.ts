@@ -40,6 +40,7 @@ const mocks = vi.hoisted(() => ({
     getContext: vi.fn<GetProjectContext>(),
     invalidate: vi.fn<InvalidateForProjectChange>(),
     parseBatch: vi.fn(),
+    readYeastOwner: vi.fn(),
     revisionMatches: vi.fn<(revision: string) => boolean>(),
     reserveBudget: vi.fn(),
     transitionToExecuting: vi.fn(),
@@ -60,6 +61,10 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
                 : actual.isProviderWithheldAppActionType(type),
     };
 });
+vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
+    readYeastDeviceControls: mocks.readYeastOwner,
+}));
 vi.mock('#/modules/Arrangement/useCases', () => ({ admitAgentRenderReceipt: mocks.admitReceipt }));
 vi.mock('#/modules/AudioRendering/useCases', () => ({ getAgentSectionRenderArtifacts: mocks.getArtifacts }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
@@ -332,6 +337,7 @@ beforeEach(() => {
     mocks.getArtifacts.mockReturnValue([{ jobId: RENDER_PROVENANCE.jobId }]);
     mocks.getRun.mockReturnValue({ runId: confirmation.runId, cancellation: { generation: 0 } });
     mocks.parseBatch.mockReturnValue(parsedBatch);
+    mocks.readYeastOwner.mockReset();
     mocks.revisionMatches.mockImplementation((revision) => revision === 'revision-1');
     mocks.reserveBudget.mockReturnValue({ status: 'reserved', estimates: [{ category: 'maxCommands', amount: 1 }] });
     mocks.claimLease.mockReturnValue({ status: 'claimed', lease });
@@ -603,12 +609,26 @@ describe('beginConfirmedCommandExecution', () => {
                     expectedBypassed: false,
                 },
             } satisfies PendingAppActionConfirmation['actions'][number];
+            mocks.parseBatch.mockReturnValue({
+                ...parsedBatch,
+                envelope: {
+                    ...parsedBatch.envelope,
+                    commands: [{ operation: action.type, arguments: action.payload }],
+                },
+            });
+            mocks.readYeastOwner.mockReturnValue({
+                deviceId: action.payload.deviceId,
+                trackId: 'track-other',
+                trackFrozen: false,
+                processors: [],
+            });
             const result = beginConfirmedCommandExecution({
                 confirmation: protectTrackWith(action),
                 priorVerifiedBatchReceipt: null,
                 recoveringPendingEffects: false,
             });
             expect(result.status).toBe('ready');
+            expect(mocks.readYeastOwner).toHaveBeenCalledWith('device-on-other');
             expect(mocks.failPreflight).not.toHaveBeenCalled();
         });
 

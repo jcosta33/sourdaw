@@ -1,5 +1,7 @@
-import { parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
+import { isYeastProcessorActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
+import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import { isRecord } from '#/utils/structuralEquality';
 
 import { describeAgentRunHardLimit } from '../../models/AgentResourceLimits';
 import { type AgentRun, type AgentRunWorkLease } from '../../models/AgentRun';
@@ -162,6 +164,60 @@ function settleApprovalPreflightRejection(
     };
 }
 
+function readYeastPairingFailure(
+    confirmation: PendingAppActionConfirmation,
+    commands: Extract<
+        ReturnType<typeof parseVersionedCommandBatchEnvelope>,
+        { status: 'valid' }
+    >['envelope']['commands']
+): string | null {
+    const current = confirmation.actions;
+    const approved = confirmation.approvalSnapshot.actions;
+    const length = Math.max(current.length, approved.length, commands.length);
+    for (let index = 0; index < length; index += 1) {
+        const action = current[index];
+        const approvedAction = approved[index];
+        const command = commands[index];
+        if (
+            !isYeastProcessorActionType(action?.type ?? '') &&
+            !isYeastProcessorActionType(approvedAction?.type ?? '') &&
+            !isYeastProcessorActionType(command?.operation ?? '')
+        ) {
+            continue;
+        }
+        const payload = action && 'payload' in action ? action.payload : undefined;
+        const approvedPayload = approvedAction && 'payload' in approvedAction ? approvedAction.payload : undefined;
+        const argumentsValue = command?.arguments;
+        if (
+            !action ||
+            !approvedAction ||
+            !command ||
+            action.type !== approvedAction.type ||
+            action.type !== command.operation ||
+            !isRecord(payload) ||
+            !isRecord(approvedPayload) ||
+            !isRecord(argumentsValue) ||
+            typeof payload.deviceId !== 'string' ||
+            !payload.deviceId.trim() ||
+            payload.deviceId.startsWith('$') ||
+            payload.deviceId !== approvedPayload.deviceId ||
+            payload.deviceId !== argumentsValue.deviceId ||
+            typeof payload.processorId !== 'string' ||
+            !payload.processorId.trim() ||
+            payload.processorId.startsWith('$') ||
+            payload.processorId !== approvedPayload.processorId ||
+            payload.processorId !== argumentsValue.processorId
+        ) {
+            return 'The executable Yeast command does not match the approved target.';
+        }
+        const owner = readYeastDeviceControls(payload.deviceId);
+        if (!owner || owner.trackFrozen) {
+            return 'The approved Yeast rack is unavailable or frozen.';
+        }
+    }
+    return null;
+}
+
 function parseConfirmedCommandBatch(
     confirmation: PendingAppActionConfirmation,
     commandBatch: NonNullable<PendingAppActionConfirmation['approvalSnapshot']['commandBatch']>,
@@ -193,6 +249,17 @@ function parseConfirmedCommandBatch(
                 result: confirmationTerminalSettlement.failApprovalPreflight(
                     confirmation,
                     retiredCommandRefusal,
+                    'authorization'
+                ),
+            };
+        }
+        const pairingFailure = readYeastPairingFailure(confirmation, parsedCommandBatch.envelope.commands);
+        if (pairingFailure !== null) {
+            return {
+                status: 'settled',
+                result: confirmationTerminalSettlement.failApprovalPreflight(
+                    confirmation,
+                    pairingFailure,
                     'authorization'
                 ),
             };
