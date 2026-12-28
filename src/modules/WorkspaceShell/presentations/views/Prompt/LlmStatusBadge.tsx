@@ -515,7 +515,7 @@ const ModelSetupPanel = ({
                             </p>
                         ) : null}
                         {backend === 'webllm' && !nothingFits && licenceNotice !== undefined ? (
-                            <div className="flex flex-wrap items-center gap-x-2">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                                 <Button
                                     variant="link"
                                     size="xs"
