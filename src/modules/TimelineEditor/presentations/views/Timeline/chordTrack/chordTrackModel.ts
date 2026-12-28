@@ -94,7 +94,7 @@ export type DragState = {
 };
 
 export type ActionEffects = {
-    /** Runs on completion even after unmount; the argument witnesses whether a change was committed. */
+    /** Runs on success or a committed error even after unmount; the argument witnesses whether a change was committed. */
     onCommitted?: (didCommit: boolean) => void;
     onSettled?: () => void;
     onApplied?: (didCommit: boolean) => void;
