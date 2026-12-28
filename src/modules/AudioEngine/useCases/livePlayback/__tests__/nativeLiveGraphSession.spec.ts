@@ -367,6 +367,21 @@ vi.mock('../../trackAudioControls/setNativeCarriedTracks', () => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: (message: string, level: string) => mocks.notifyUser(message, level),
 }));
+const webStrip = vi.hoisted(() =>
+    vi.fn<
+        (id: string) =>
+            | {
+                  outputId: string;
+                  muted: boolean;
+                  soloGated: boolean;
+                  directOutputMuted: boolean;
+                  nativeCarried: boolean;
+              }
+            | undefined
+    >()
+);
+vi.mock('../../engineAccess/getTrackStrip', () => ({ getTrackStrip: webStrip }));
+
 // The write door's Web Audio twin is the other module's concern; what this
 // file observes is the native half it queues on the session chain. Doubled so
 // the real door can run without standing up a Web Audio graph.
@@ -376,7 +391,6 @@ const audioEngine = {
         isCurrent: () => true,
         release: vi.fn(),
     }),
-    getTrackStrip: vi.fn<AudioEngine['getTrackStrip']>(),
     updateDeviceParam: vi.fn(),
     updateDevicePatch: vi.fn(),
     updateDeviceBypass: vi.fn(),
@@ -788,6 +802,7 @@ beforeEach(async () => {
     mocks.attachmentWatchAppliesBefore = [];
     mocks.carriedClaims = [];
     mocks.notifyUser.mockClear();
+    webStrip.mockReset();
     mocks.setNativeCarriedTracks.mockReset();
     mocks.setNativeCarriedTracks.mockImplementation((trackIds) => {
         mocks.carriedClaims.push({
@@ -6072,18 +6087,24 @@ describe('hosted bus contributions at session start', () => {
             noPlayback?: boolean;
             bypassed?: boolean;
             unreported?: boolean;
+            unattached?: boolean;
+            separateSilentPlugin?: boolean;
+            busName?: string;
+            busMuted?: boolean;
+            sourceZero?: boolean;
+            busZero?: boolean;
         } = {}
     ): Promise<void> {
         attachReportedInstancesInStore();
-        audioEngine.getTrackStrip.mockImplementation((id) => {
+        webStrip.mockImplementation((id) => {
             if (id !== 'audio-1' && id !== 'bus-1') return undefined;
             return {
                 outputId: 'bus-1',
-                muted: options.muted ?? false,
+                muted: id === 'bus-1' ? (options.busMuted ?? false) : (options.muted ?? false),
                 soloGated: false,
                 directOutputMuted: options.directOutputMuted ?? false,
                 nativeCarried: false,
-            } as ReturnType<AudioEngine['getTrackStrip']>;
+            };
         });
         const playback = PLAYING_PROGRAMME.playbacksByStripId.get('audio-1')?.[0];
         if (!playback) {
@@ -6099,14 +6120,23 @@ describe('hosted bus contributions at session start', () => {
         const webDevices: Device[] = webOnly
             ? [{ id: 'flanger', name: 'Flanger', type: 'builtin-flanger', bypassed: false, parameterValues: {} }]
             : [];
+        if (options.separateSilentPlugin) webDevices.push(externalPluginDevice('unattached-track'));
         trackStore.set({
             tracks: [
-                createTrack({ id: 'audio-1', name: 'Web source', outputId: 'bus-1', devices: webDevices }),
+                createTrack({
+                    id: 'audio-1',
+                    name: 'Web source',
+                    outputId: 'bus-1',
+                    devices: webDevices,
+                    gain: options.sourceZero ? 0 : 0.8,
+                }),
                 createTrack({ id: 'audio-2', name: 'Native source', outputId: 'bus-1' }),
                 createTrack({
                     id: 'bus-1',
-                    name: 'Hosted Return',
+                    name: options.busName ?? 'Hosted Return',
                     kind: 'bus',
+                    muted: options.busMuted ?? false,
+                    gain: options.busZero ? 0 : 0.8,
                     devices: [{ ...externalPluginDevice('i1'), bypassed: options.bypassed ?? false }],
                 }),
             ],
@@ -6114,7 +6144,11 @@ describe('hosted bus contributions at session start', () => {
             ghostClips: [],
         });
         mocks.applyGraphCommands
-            .mockResolvedValueOnce({ ...APPLIED, attachedPlugins: [{ instanceId: 'i1' }] })
+            .mockResolvedValueOnce({
+                ...APPLIED,
+                attachedPlugins: options.unattached ? [] : [{ instanceId: 'i1' }],
+                reports: options.unreported ? [] : [{ kind: 'bus', id: 'bus-1', deviceIds: ['device-i1'] }],
+            })
             .mockResolvedValueOnce({
                 ...APPLIED,
                 runtimeRevision: 2,
@@ -6177,12 +6211,31 @@ describe('hosted bus contributions at session start', () => {
             'warning',
         ]);
     });
+    it('suppresses the same warning on a repeated session', async () => {
+        await startWithBusFeeders(true);
+        await startWithBusFeeders(true);
+        expect(mocks.notifyUser).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a changed bus separately from an unchanged silent track plugin', async () => {
+        await startWithBusFeeders(true, { separateSilentPlugin: true });
+        await startWithBusFeeders(true, { separateSilentPlugin: true, busName: 'Changed Return' });
+        const messages = mocks.notifyUser.mock.calls.map(([message]) => message);
+        expect(messages.filter((message) => message.includes('Plugins silent until'))).toHaveLength(1);
+        expect(messages.filter((message) => message.includes('plays through Web Audio'))).toHaveLength(2);
+        expect(messages.at(-1)).toContain('Changed Return');
+    });
+
     it.each([
         ['muted Web source', { muted: true }],
+        ['muted bus', { busMuted: true }],
+        ['zero source level', { sourceZero: true }],
+        ['zero bus level', { busZero: true }],
         ['muted direct output', { directOutputMuted: true }],
         ['no scheduled Web material', { noPlayback: true }],
         ['bypassed plugin', { bypassed: true }],
         ['unreported native chain', { unreported: true }],
+        ['unattached plugin', { unattached: true }],
     ])('does not warn for %s', async (_name, options) => {
         await startWithBusFeeders(true, options);
         expect(mocks.notifyUser).not.toHaveBeenCalled();

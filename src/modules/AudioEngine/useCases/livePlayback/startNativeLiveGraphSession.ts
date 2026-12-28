@@ -308,6 +308,18 @@ function notifySilentHostedPlugins(input: {
     notifyUser(message, 'warning');
 }
 
+function hasScheduledMaterial(programme: LiveGraphProgramme, trackId: string): boolean {
+    return (
+        programme.playbacksByStripId
+            .get(trackId)
+            ?.some((playback) => playback.durationSeconds > 0 && playback.gain > 0) === true
+    );
+}
+
+function openMixerState(state: { muted: boolean; soloGated: boolean; gain: number; vcaMultiplier: number }): boolean {
+    return !state.muted && !state.soloGated && state.gain > 0 && state.vcaMultiplier > 0;
+}
+
 function notifyPartialHostedBusProcessing(input: {
     commands: readonly AudioGraphCommand[];
     stripTracks: readonly Track[];
@@ -320,11 +332,13 @@ function notifyPartialHostedBusProcessing(input: {
     const carried = nativeLiveGraphSession.carriedStripIds;
     const lines: string[] = [];
     for (const bus of input.commands) {
-        if (bus.kind !== 'create-bus-strip') continue;
-        const busTrack = input.stripTracks.find((track) => track.id === bus.busId);
-        if (!busTrack || !getTrackStrip(bus.busId)) continue;
+        if (bus.kind !== 'create-bus-strip' || !openMixerState(bus.state)) {
+            continue;
+        }
         const chain = nativeLiveGraphSession.nativeChainByStripId.get(bus.busId);
-        if (!chain) continue;
+        if (!chain) {
+            continue;
+        }
         const plugins = bus.devices.filter(
             (device) =>
                 isHostedPluginDevice(device) &&
@@ -333,55 +347,74 @@ function notifyPartialHostedBusProcessing(input: {
                 input.attachedInstanceIds.has(device.externalInstanceId) &&
                 chain.includes(device.id)
         );
-        if (plugins.length === 0) continue;
         const feeders = routes.filter((route) => route.target.kind === 'bus' && route.target.busId === bus.busId);
         const hasNativeFeed = feeders.some((route) => {
-            if (!carried.has(route.trackId)) return false;
+            if (!carried.has(route.trackId)) {
+                return false;
+            }
             const track = input.commands.find(
                 (command) => command.kind === 'create-track-strip' && command.trackId === route.trackId
             );
             return (
                 track?.kind === 'create-track-strip' &&
-                !track.state.muted &&
-                !track.state.soloGated &&
-                track.state.gain > 0 &&
-                track.state.vcaMultiplier > 0 &&
-                input.programme.playbacksByStripId
-                    .get(route.trackId)
-                    ?.some((playback) => playback.durationSeconds > 0 && playback.gain > 0) === true
+                openMixerState(track.state) &&
+                hasScheduledMaterial(input.programme, route.trackId)
             );
         });
-        if (!hasNativeFeed) continue;
+        const hasWebFeed = feeders.some(
+            (route) => !carried.has(route.trackId) && hasScheduledMaterial(input.programme, route.trackId)
+        );
+        if (plugins.length === 0 || !hasNativeFeed || !hasWebFeed) {
+            continue;
+        }
+        const busTrack = input.stripTracks.find((track) => track.id === bus.busId);
+        const webBus = getTrackStrip(bus.busId);
+        if (
+            !busTrack ||
+            !webBus ||
+            webBus.muted ||
+            webBus.soloGated ||
+            webBus.directOutputMuted ||
+            webBus.nativeCarried
+        ) {
+            continue;
+        }
         for (const route of feeders) {
-            if (carried.has(route.trackId)) continue;
+            if (carried.has(route.trackId) || !hasScheduledMaterial(input.programme, route.trackId)) {
+                continue;
+            }
             const source = input.stripTracks.find((track) => track.id === route.trackId);
+            const projected = input.commands.find(
+                (command) => command.kind === 'create-track-strip' && command.trackId === route.trackId
+            );
+            if (!source || projected?.kind !== 'create-track-strip' || !openMixerState(projected.state)) {
+                continue;
+            }
             const strip = getTrackStrip(route.trackId);
             if (
-                !source ||
                 !strip ||
                 strip.outputId !== bus.busId ||
                 strip.muted ||
                 strip.soloGated ||
                 strip.directOutputMuted ||
                 strip.nativeCarried
-            )
+            ) {
                 continue;
-            if (
-                !input.programme.playbacksByStripId
-                    .get(route.trackId)
-                    ?.some((playback) => playback.durationSeconds > 0 && playback.gain > 0)
-            )
-                continue;
+            }
             for (const plugin of plugins) {
                 lines.push(
-                    `Web source "${source.name}" reaches "${busTrack.name}" without processing by "${plugin.name}".`
+                    `"${source.name}" plays through Web Audio and misses "${plugin.name}" on "${busTrack.name}".`
                 );
             }
         }
     }
-    if (lines.length === 0) return;
+    if (lines.length === 0) {
+        return;
+    }
     const message = lines.join('\n');
-    if (nativeLiveGraphSession.lastPartialHostedBusNotice === message) return;
+    if (nativeLiveGraphSession.lastPartialHostedBusNotice === message) {
+        return;
+    }
     nativeLiveGraphSession.lastPartialHostedBusNotice = message;
     notifyUser(message, 'warning');
 }
