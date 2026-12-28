@@ -1,12 +1,12 @@
 import { type FocusEvent, type RefObject, useRef, useState } from 'react';
 
 import { useAnnouncement } from '#/components/daw/useAnnouncement';
+import { useItemFocusRecovery } from '#/components/useItemFocusRecovery';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 
 import { adjustmentLayerStore, type AdjustmentLayer } from '../../stores/adjustmentLayer';
 
 import { useItemFocus } from './useItemFocus';
-import { useItemFocusRecovery } from './useItemFocusRecovery';
 
 type AdjustmentLayerFocusInput = {
     layers: readonly AdjustmentLayer[];

@@ -288,7 +288,7 @@ export function createTelemetryReader<TSnapshot>({
 
 /**
  * Build a telemetry reader for a measurement with no meaningful prior value:
- * it returns `null` until a read validates a snapshot from a positive, even
+ * it returns `null` until a read validates a snapshot from a nonzero, even
  * generation, then keeps serving the last validated snapshot on retry
  * exhaustion exactly like {@link createTelemetryReader}.
  *
@@ -299,19 +299,23 @@ export function createTelemetryReader<TSnapshot>({
  * wait for a publish part of the read, so a first read that starts at a
  * settled generation 2 but loses the race to a writer that opens generation 3
  * and stays odd through the retry budget still returns `null` (nothing was
- * ever validated) rather than a zero seed.
+ * ever validated) rather than a zero seed. The signed counter can wrap through
+ * zero after a publish, so zero is accepted once a nonzero generation has
+ * validated. A slot belongs to one reader for its lifetime.
  */
 export function createSettledTelemetryReader<TSnapshot>({
     slot,
     project,
 }: CreateTelemetryReaderInput<TSnapshot>): () => TSnapshot | null {
     let lastValidated: TSnapshot | null = null;
+    let hasValidatedPublish = false;
 
     return (): TSnapshot | null => {
         const sample = sampleTelemetrySnapshot(slot, project);
-        if (!sample || sample.generation <= 0) {
+        if (!sample || (sample.generation === 0 && !hasValidatedPublish)) {
             return lastValidated;
         }
+        hasValidatedPublish = true;
         lastValidated = sample.snapshot;
         return sample.snapshot;
     };

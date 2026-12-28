@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createTrack } from '#/modules/Arrangement/useCases';
+import { modulationStore } from '#/modules/Automation/stores';
+import { buildOfflineModulatorPlans, setModulationDependencies } from '#/modules/Automation/useCases';
 import { DEFAULT_GRINDER_NEURAL_LIBRARY_STATE, grinderNeuralLibraryStore } from '#/modules/Grinder/stores';
 import { projectPpqEndpoints, resolveTempoAtBeat } from '#/modules/Transport/useCases';
 
@@ -80,6 +82,64 @@ describe('captureOfflineRenderInput', () => {
     afterEach(() => {
         grinderNeuralLibraryStore.set(DEFAULT_GRINDER_NEURAL_LIBRARY_STATE);
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+    });
+
+    it('captures the admitted synth release rack for later offline scheduling', () => {
+        setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: (deviceType, parameterId) => {
+                if (deviceType === 'builtin-synth' && parameterId === 'release') {
+                    return { min: 0.001, max: 5, defaultValue: 0.3, automatable: true };
+                }
+                return null;
+            },
+            quantiseValue: ({ value }) => value,
+        });
+        const project = makeProjectWithGrinder({
+            id: 'synth-1',
+            type: 'builtin-synth',
+            parameterValues: { release: 0.3 },
+        });
+        const tracks = project.tracks!.tracks;
+        const rack = [
+            {
+                id: 'lfo-1',
+                name: 'Release LFO',
+                trackId: 'guitar-1',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 2, sync: true, phase: 0, depth: 1 },
+                mappings: [
+                    { targetTrackId: 'guitar-1', targetDeviceId: 'synth-1', targetParamId: 'release', amount: 1 },
+                ],
+                enabled: true,
+            },
+        ];
+        modulationStore.set({ modulators: rack });
+        try {
+            const plans = buildOfflineModulatorPlans({ tracks });
+            expect(plans).toHaveLength(1);
+            expect(plans[0]).toMatchObject({
+                targetTrackId: 'guitar-1',
+                deviceId: 'synth-1',
+                parameterId: 'release',
+                paramMax: 5,
+            });
+            expect(plans[0]!.deltaAtBeat(0.5)).toBeCloseTo(4.999, 6);
+            const captured = captureOfflineRenderInput(
+                { durationBeats: 4, sampleRate: 48_000 },
+                { project, runtime: makeEmptyRuntime() }
+            );
+            const explicitEmpty = captureOfflineRenderInput(
+                { durationBeats: 4, sampleRate: 48_000, modulators: [] },
+                { project, runtime: makeEmptyRuntime() }
+            );
+            expect(explicitEmpty.scheduling.modulators).toEqual([]);
+            modulationStore.set({ modulators: [] });
+            expect(captured.scheduling.modulators).toEqual(rack);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
     });
 
     it('does not throw on cold boot for a Grinder carrying NAM digest words, omits nativeDevices, and populates instruments', () => {

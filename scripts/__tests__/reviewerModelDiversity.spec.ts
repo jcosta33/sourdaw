@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { ORCHESTRATOR_USER_NODE_ID, REVIEWER_BOT_NODE_ID } from '../githubAppIdentity';
 import { parseReviewDocument } from '../publishReview';
-import { assertReviewerModelDiversity } from '../reviewerModelDiversity';
+import { assertReviewerModelDiversity, authorMatchedReviewerModels } from '../reviewerModelDiversity';
 
 describe('reviewer-model diversity enforcement', () => {
     const baseDocument = {
@@ -471,5 +471,48 @@ describe('fresh review model cost ceiling', () => {
                 },
             })
         ).toThrow(/economy or standard/u);
+    });
+});
+
+describe('authorMatchedReviewerModels', () => {
+    const authorLabel = { name: 'gpt-6-luna', description: 'Authored by gpt-6-luna' };
+
+    it('collects the summary and draw models that match an authoring fence in normalised form', () => {
+        expect(
+            authorMatchedReviewerModels(
+                {
+                    reviewerModel: 'GPT-6-Luna',
+                    draws: [
+                        { stance: 'correctness', reviewerModel: 'claude-sonnet-4.5' },
+                        { stance: 'test-validity', reviewerModel: 'gpt-6-luna' },
+                    ],
+                },
+                [authorLabel]
+            )
+        ).toEqual(new Set(['gpt-6-luna']));
+    });
+
+    it('matches nothing for a descriptive bare label name or a differently named model', () => {
+        expect(
+            authorMatchedReviewerModels(
+                {
+                    reviewerModel: 'claude-sonnet-4.5',
+                    draws: [{ stance: 'correctness', reviewerModel: 'gpt-6-luna-pro' }],
+                },
+                [{ name: 'gpt-6-luna' }, authorLabel]
+            )
+        ).toEqual(new Set());
+    });
+
+    it('matches a summary reviewer model that reuses an authoring model with no matching draw', () => {
+        expect(
+            authorMatchedReviewerModels(
+                {
+                    reviewerModel: 'gpt-6-luna',
+                    draws: [{ stance: 'correctness', reviewerModel: 'claude-sonnet-4.5' }],
+                },
+                [authorLabel]
+            )
+        ).toEqual(new Set(['gpt-6-luna']));
     });
 });

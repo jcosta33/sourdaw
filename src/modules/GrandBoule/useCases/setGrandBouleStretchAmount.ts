@@ -7,18 +7,19 @@ import { type Store } from '#/infra/store/types';
  * stretch. Note variation is preserved regardless of this knob.
  */
 
-import { type GrandBouleEngineHandle } from '../repositories/grandBouleEngineHandle';
 import { type GrandBouleState } from '../stores/grandBouleStore';
 
+import { type ResolvedGrandBouleEngine } from './resolveGrandBouleEngine';
+
 type SetGrandBouleStretchAmountInput = {
-    engine: GrandBouleEngineHandle;
+    engine: Pick<ResolvedGrandBouleEngine, 'setSessionVoicingParameter'>;
     amount: number;
     store: Store<GrandBouleState>;
 };
 
 export function setGrandBouleStretchAmount(input: SetGrandBouleStretchAmountInput): void {
     const state = input.store.value;
-    if (state === null) {
+    if (state === null || Number.isNaN(input.amount)) {
         return;
     }
     const clamped = Math.max(0, Math.min(2, input.amount));
@@ -26,5 +27,5 @@ export function setGrandBouleStretchAmount(input: SetGrandBouleStretchAmountInpu
         ...state,
         config: { ...state.config, stretchAmount: clamped },
     });
-    input.engine.setParam({ name: 'stretch_amount', value: clamped });
+    input.engine.setSessionVoicingParameter({ name: 'stretch_amount', value: clamped });
 }

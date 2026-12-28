@@ -5,10 +5,13 @@ import { type SoloMode, type Track } from '#/modules/Arrangement/stores';
 import { getPluginById } from '#/modules/Arrangement/useCases';
 import { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
 import { engineSampleRateOf, getAutoDetectedTailSeconds } from '#/modules/AudioEngine/useCases';
-import { type AutomationLane } from '#/modules/Automation/stores';
+import { modulationStore, type AutomationLane, type ModulationStoreState } from '#/modules/Automation/stores';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { defaultExternalPluginTailState, externalPluginTailStore } from '#/modules/PluginHost/stores';
 
 import { DEFAULT_EXPORT_TAIL_SECONDS } from './exportDialogDraft';
+
+const emptyModState: ModulationStoreState = { modulators: [] };
 
 /**
  * Shows the auto-detected tail, and says when the ceiling decided it.
@@ -55,6 +58,7 @@ export const AutoDetectedTailLabel = ({
     soloMode: SoloMode;
     automationLanes: readonly AutomationLane[];
 }): ReactElement => {
+    const modulation = useStore(modulationStore, emptyModState);
     const hostedTails = useStore(externalPluginTailStore, defaultExternalPluginTailState);
     const engineDiagnostics = useStore(engineRtDiagnosticsStore, defaultEngineRtDiagnosticsState);
     const detected = getAutoDetectedTailSeconds({
@@ -65,6 +69,7 @@ export const AutoDetectedTailLabel = ({
         tracks,
         soloMode,
         automationLanes,
+        modulatorPlans: buildOfflineModulatorPlans({ tracks, modulators: modulation.modulators }),
     });
     return <DetectedTailLabel detected={detected} minimumSeconds={DEFAULT_EXPORT_TAIL_SECONDS} />;
 };
