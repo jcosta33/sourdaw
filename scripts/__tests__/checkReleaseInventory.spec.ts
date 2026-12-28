@@ -3464,11 +3464,40 @@ describe('release inventory', () => {
         try {
             const jsonPath = join(root, 'crates/daw-dsp/benches/quantum-cost-table.json');
             mkdirSync(dirname(jsonPath), { recursive: true });
-            const original = JSON.parse(readFileSync('crates/daw-dsp/benches/quantum-cost-table.json', 'utf8'));
+            type Measurement = {
+                budgetMs: number;
+                referenceProject: {
+                    audioThread: [string, number][];
+                    worker: [string, number][];
+                    audioWorstQuantumUpperMs: number;
+                    workerMedianMs: number;
+                    audioFloorMs: number;
+                };
+                rows: {
+                    id: string;
+                    costSite: string;
+                    medianTrustworthy: boolean;
+                    calibration: {
+                        segments: number;
+                        minTicksPerMs: number;
+                        medianTicksPerMs: number;
+                        maxTicksPerMs: number;
+                        spreadPct: number;
+                    };
+                }[];
+            };
+            const original = JSON.parse(
+                readFileSync('crates/daw-dsp/benches/quantum-cost-table.json', 'utf8')
+            ) as Measurement;
+            const member = (data: Measurement, id: string) => {
+                const row = data.rows.find((entry) => entry.id === id);
+                if (!row) throw new Error(`Missing fixture row ${id}`);
+                return row;
+            };
             const write = (data: typeof original) => writeFileSync(jsonPath, JSON.stringify(data));
             const valid = () => {
                 const data = structuredClone(original);
-                const row = data.rows.find((entry: { id: string }) => entry.id === 'grand_boule');
+                const row = member(data, 'grand_boule');
                 row.medianTrustworthy = true;
                 row.calibration = {
                     ...row.calibration,
@@ -3494,7 +3523,17 @@ describe('release inventory', () => {
                 expect(recipe).toEqual(members);
             }
             expect(runner).toContain('const MEDIAN_TRUSTWORTHY_SPREAD_PCT = 25;');
-            write(original);
+            const qualified = valid();
+            const qualifiedWorker = member(qualified, 'grand_boule');
+            qualifiedWorker.calibration = {
+                segments: 2,
+                minTicksPerMs: 80,
+                medianTicksPerMs: 100,
+                maxTicksPerMs: 120,
+                spreadPct: 40,
+            };
+            qualifiedWorker.medianTrustworthy = false;
+            write(qualified);
             expect(assessWholeEngineQuantumCapability(root)).toMatchObject({
                 status: 'unestablished',
                 worker: 'grand_boule',
@@ -3505,12 +3544,6 @@ describe('release inventory', () => {
             expect(() => assertWholeEngineQuantumCapability(root)).not.toThrow();
             for (const mutate of [
                 (data: typeof original) => {
-                    data.referenceProject.audioWorstQuantumUpperMs = data.budgetMs;
-                },
-                (data: typeof original) => {
-                    data.referenceProject.workerMedianMs = -1;
-                },
-                (data: typeof original) => {
                     data.budgetMs = 100;
                 },
                 (data: typeof original) => {
@@ -3520,16 +3553,16 @@ describe('release inventory', () => {
                     data.rows = data.rows.filter((row: { id: string }) => row.id !== 'crumbs');
                 },
                 (data: typeof original) => {
-                    data.rows.push(structuredClone(data.rows.find((row: { id: string }) => row.id === 'crumbs')));
+                    data.rows.push(structuredClone(member(data, 'crumbs')));
                 },
                 (data: typeof original) => {
-                    data.rows.find((row: { id: string }) => row.id === 'crumbs').costSite = 'worker';
+                    member(data, 'crumbs').costSite = 'worker';
                 },
                 (data: typeof original) => {
-                    data.rows.find((row: { id: string }) => row.id === 'crumbs').medianTrustworthy = false;
+                    member(data, 'crumbs').medianTrustworthy = false;
                 },
                 (data: typeof original) => {
-                    data.rows.find((row: { id: string }) => row.id === 'grand_boule').calibration.spreadPct = 10;
+                    member(data, 'grand_boule').calibration.spreadPct = 10;
                 },
             ]) {
                 const data = valid();
@@ -3538,7 +3571,7 @@ describe('release inventory', () => {
                 expect(() => assessWholeEngineQuantumCapability(root)).toThrow();
             }
             for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
-                for (const value of [original.budgetMs, -1, Infinity]) {
+                for (const value of [original.budgetMs, -1]) {
                     const data = valid();
                     data.referenceProject[key] = value;
                     write(data);
@@ -3549,8 +3582,24 @@ describe('release inventory', () => {
                 write(data);
                 expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
             }
+            const qualifiedOverBudget = structuredClone(qualified);
+            qualifiedOverBudget.referenceProject.workerMedianMs = qualifiedOverBudget.budgetMs;
+            write(qualifiedOverBudget);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('exceeds its render budget');
+            const missingProject = valid();
+            const missingJson = JSON.stringify(missingProject).replace(
+                /"referenceProject":\{.*?\},"rows":/u,
+                '"rows":'
+            );
+            writeFileSync(jsonPath, missingJson);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('reference project');
+            for (const key of ['audioWorstQuantumUpperMs', 'workerMedianMs'] as const) {
+                const json = JSON.stringify(valid()).replace(new RegExp(`"${key}":[^,}]+`, 'u'), `"${key}":1e309`);
+                writeFileSync(jsonPath, json);
+                expect(() => assessWholeEngineQuantumCapability(root)).toThrow('must be finite');
+            }
             const unreliableAudio = valid();
-            const audioRow = unreliableAudio.rows.find((row: { id: string }) => row.id === 'crumbs');
+            const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {
                 ...audioRow.calibration,
                 segments: 2,
@@ -3563,7 +3612,7 @@ describe('release inventory', () => {
             write(unreliableAudio);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('audio median is unreliable');
             const boundary = valid();
-            const workerRow = boundary.rows.find((row: { id: string }) => row.id === 'grand_boule');
+            const workerRow = member(boundary, 'grand_boule');
             workerRow.calibration = {
                 ...workerRow.calibration,
                 segments: 2,
@@ -3575,7 +3624,7 @@ describe('release inventory', () => {
             write(boundary);
             expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
             const forgedBoundary = valid();
-            const forgedRow = forgedBoundary.rows.find((row: { id: string }) => row.id === 'grand_boule');
+            const forgedRow = member(forgedBoundary, 'grand_boule');
             forgedRow.calibration = {
                 ...forgedRow.calibration,
                 segments: 2,
