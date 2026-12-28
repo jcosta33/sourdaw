@@ -7253,7 +7253,7 @@
             "count": 4
         },
         "typescript/no-non-null-assertion": {
-            "count": 21
+            "count": 19
         }
     },
     "src/modules/AudioEngine/stores/preparedAudioBufferOwnership.ts": {
@@ -13311,13 +13311,7 @@
         "eslint/complexity": {
             "count": 1
         },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
         "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
     },
