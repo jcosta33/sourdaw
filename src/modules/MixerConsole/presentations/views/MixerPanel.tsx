@@ -191,7 +191,7 @@ export const MixerPanel = ({ style }: MixerPanelProps): ReactElement => {
                                 >
                                     {snapshots?.map((snap) => (
                                         <Row key={snap.id} gap={1}>
-                                            {activeSnapshotMenu?.editingId === snap.id ? (
+                                            {activeSnapshotMenu.editingId === snap.id ? (
                                                 <DawCompactInput
                                                     autoFocus
                                                     defaultValue={snap.name}

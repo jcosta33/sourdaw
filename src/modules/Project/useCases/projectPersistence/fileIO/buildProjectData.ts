@@ -176,6 +176,10 @@ function readVcaTracksMigratedFlag(arrState: { vcaTracksMigrated?: boolean }): t
     return arrState.vcaTracksMigrated === true ? true : undefined;
 }
 
+function serializeMixerSnapshots(): NonNullable<ProjectData['mixerSnapshots']> {
+    return structuredClone(mixerSnapshotStore.value ?? { snapshots: [] });
+}
+
 function serializeProjectRouting(): Pick<ProjectData, 'version' | 'sidechainRoutes' | 'clapAuxReturn'> {
     const sidechainRoutes = getAllSidechainRoutes();
     const clapAuxReturn = readPersistedClapAuxReturn();
@@ -368,7 +372,7 @@ export async function buildProjectData({
         midi: serializeProjectMidi(midi),
         chordTrack: structuredClone(chordTrackStore.value ?? defaultChordTrackState),
         grooves: serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState),
-        mixerSnapshots: structuredClone(mixerSnapshotStore.value ?? { snapshots: [] }),
+        mixerSnapshots: serializeMixerSnapshots(),
         yeast,
         tempoMap: tempoMapStore.value ?? undefined,
         timeSignatureMap: timeSignatureMapStore.value ?? undefined,
