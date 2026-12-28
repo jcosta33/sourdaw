@@ -328,9 +328,9 @@ describe('StatusBar', () => {
             renderWithTooltip(<StatusBar />);
 
             const footer = screen.getByRole('contentinfo', { name: 'Application status' });
-            expect(footer).toHaveClass('min-h-5', 'leading-5');
-            expect(footer).not.toHaveClass('h-5');
-            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-5', 'gap-x-[18px]');
+            expect(footer).toHaveClass('min-h-4', 'leading-4');
+            expect(footer).not.toHaveClass('h-4');
+            expect(footer.firstElementChild).toHaveClass('flex-wrap', 'min-h-4', 'gap-x-[18px]');
             expect(footer.firstElementChild).not.toHaveClass('h-full');
 
             for (const key of [screen.getByRole('button', { name: 'Audio starting' }), collaborationKey()]) {
@@ -347,7 +347,7 @@ describe('StatusBar', () => {
             expect(word.getAttribute('class')).toBe('@max-[770px]:hidden');
             const group = word.parentElement;
             expect(group).toHaveAttribute('aria-hidden', 'true');
-            expect(group).toHaveClass('shrink-0', 'h-5');
+            expect(group).toHaveClass('shrink-0', 'h-4');
             expect(group?.children[1]).toBe(screen.getByTestId('output-meter-scale'));
             expect(group?.lastElementChild).toBe(screen.getByTestId('status-level'));
             expect(group?.children).toHaveLength(3);

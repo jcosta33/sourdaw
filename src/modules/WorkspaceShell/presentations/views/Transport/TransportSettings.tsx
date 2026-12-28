@@ -79,7 +79,7 @@ const TransportSettingsContent = ({
     children,
 }: TransportSettingsProps): ReactElement => (
     <div className="space-y-2">
-        <p className="px-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+        <p className="px-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
             Transport settings
         </p>
         {showOverdub ? (

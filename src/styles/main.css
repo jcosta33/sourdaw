@@ -145,11 +145,14 @@
     display: grid;
     align-items: center;
     min-width: 0;
+    /* The plates own the bars' heights; the single row must fill that height rather than take
+     * its content's intrinsic height, so no control can push a row past its plate. */
+    grid-template-rows: minmax(0, 1fr);
 }
 
 .transport-bar__project-plate {
     flex: none;
-    height: 38px;
+    height: 28px;
 }
 
 .transport-bar__title-row {
@@ -172,7 +175,7 @@
 
 .transport-bar__action-row {
     flex: none;
-    height: 58px;
+    height: 38px;
     /* With the plate's 1px border, the drawn 12px from its edge. */
     padding-inline: 11px;
     column-gap: 18px;

@@ -110,7 +110,7 @@ export const PanelToggles = ({
         return (
             <CompactPanelPopover>
                 <div className="grid min-w-48 gap-1">
-                    <p className="px-1 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
+                    <p className="px-1 py-1 text-[11px] font-semibold uppercase tracking-[0.18em] text-text-tertiary">
                         View
                     </p>
                     <Button
