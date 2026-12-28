@@ -62,7 +62,8 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
     await button.scrollIntoViewIfNeeded();
     const state = await button.evaluate(async (element: HTMLElement) => {
         const deadline = performance.now() + 5_000;
-        while (true) {
+        let transitionsSettled = false;
+        while (!transitionsSettled) {
             await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
             const animations = element.getAnimations({ subtree: true });
             let ancestor = element.parentElement;
@@ -75,7 +76,8 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
                     animation.playState !== 'finished' && Number.isFinite(animation.effect?.getComputedTiming().endTime)
             );
             if (pending.length === 0) {
-                break;
+                transitionsSettled = true;
+                continue;
             }
             const remaining = deadline - performance.now();
             if (remaining <= 0) {
@@ -83,15 +85,25 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
             }
             let timer: ReturnType<typeof setTimeout> | undefined;
             try {
-                await Promise.race([
-                    Promise.all(pending.map((animation) => animation.finished.catch(() => undefined))),
-                    new Promise<never>((_, reject) => {
-                        timer = setTimeout(
-                            () => reject(new Error('Button contrast transitions did not settle')),
-                            remaining
-                        );
+                const settled = await Promise.race([
+                    Promise.all(
+                        pending.map(async (animation) => {
+                            try {
+                                await animation.finished;
+                            } catch (error) {
+                                if (!(error instanceof DOMException) || error.name !== 'AbortError') {
+                                    throw error;
+                                }
+                            }
+                        })
+                    ).then(() => true),
+                    new Promise<boolean>((resolve) => {
+                        timer = setTimeout(() => resolve(false), remaining);
                     }),
                 ]);
+                if (!settled) {
+                    throw new Error('Button contrast transitions did not settle');
+                }
             } finally {
                 clearTimeout(timer);
             }
@@ -263,7 +275,9 @@ test('button contrast measures ink and background after a transition', async ({ 
     </style><button>Generate MIDI</button>`);
     const button = page.getByRole('button', { name: 'Generate MIDI' });
     await button.evaluate((element) => {
-        getComputedStyle(element).color;
+        if (getComputedStyle(element).color !== 'rgb(255, 255, 255)') {
+            throw new Error('Expected initial white label');
+        }
         element.classList.add('ready');
         const animations = element.getAnimations();
         if (animations.length === 0) {
