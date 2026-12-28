@@ -76,14 +76,15 @@ export function sendNativeDeviceParameters(
     input: NativeDeviceParameterWrite,
     isCurrent?: () => boolean
 ): Promise<boolean> {
+    const requestedRoot = captureProjectRootIdentity();
+    const requestedBackend = nativeLiveGraphSession.backend;
+    const requestedEpoch = nativeLiveGraphSession.rearmEpoch;
     return queueOnNativeLiveGraphSession(async (): Promise<boolean> => {
         const backend = nativeLiveGraphSession.backend;
         if (!backend || isCurrent?.() === false) {
             return false;
         }
         const target = { trackId: input.trackId, deviceId: input.deviceId };
-        const root = captureProjectRootIdentity();
-        const sessionEpoch = nativeLiveGraphSession.rearmEpoch;
         const pass = nativeLiveAutomationWriter.pass;
         const slots = [...(pass?.targets ?? []), ...(pass?.loopTargets ?? [])];
         const held = Object.keys(input.values).flatMap((parameterId) => {
@@ -103,6 +104,14 @@ export function sendNativeDeviceParameters(
                 return [];
             return [leaf];
         });
+        if (
+            held.length > 0 &&
+            (backend !== requestedBackend ||
+                nativeLiveGraphSession.rearmEpoch !== requestedEpoch ||
+                captureProjectRootIdentity() !== requestedRoot)
+        ) {
+            return false;
+        }
         const commands: AudioGraphCommand[] = recordsWithinCeiling(input.values).map(
             (values): AudioGraphSetDeviceParametersCommand => ({
                 kind: 'set-device-parameters',
@@ -131,8 +140,8 @@ export function sendNativeDeviceParameters(
         if (
             result.application === 'applied' &&
             nativeLiveGraphSession.backend === backend &&
-            nativeLiveGraphSession.rearmEpoch === sessionEpoch &&
-            captureProjectRootIdentity() === root
+            nativeLiveGraphSession.rearmEpoch === requestedEpoch &&
+            captureProjectRootIdentity() === requestedRoot
         ) {
             const current = nativeLiveAutomationWriter.pass;
             if (current) {

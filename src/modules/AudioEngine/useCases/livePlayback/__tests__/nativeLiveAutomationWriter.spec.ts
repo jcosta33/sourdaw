@@ -1881,6 +1881,20 @@ describe('the live automation writer — hosted device parameters', () => {
                 },
             ],
         });
+        mocks.apply.mockResolvedValueOnce(DEVICE_QUEUE_FULL);
+        await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
+        const delayed = deferApply();
+        const staleWrite = sendNativeDeviceParameters({
+            trackId: 'track-a',
+            deviceId: 'gluten-1',
+            values: { threshold: -12 },
+        });
+        await flush();
+        nativeLiveGraphSession.rearmEpoch += 1;
+        delayed.settle(APPLIED);
+        await staleWrite;
+        expect(slotFor(threshold)?.queued).toHaveLength(1);
         await sendNativeDeviceParameters({ trackId: 'track-a', deviceId: 'gluten-1', values: { threshold: -12 } });
         expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toEqual([
             { kind: 'write-device-parameter', target: threshold, write: { shape: 'hold', time: 0 } },
@@ -1892,6 +1906,13 @@ describe('the live automation writer — hosted device parameters', () => {
         ]);
         expect(slotFor(sibling)?.queued).toHaveLength(1);
         expect(slotFor(threshold)?.queued).toHaveLength(0);
+        modulationStore.set({ modulators: [] });
+        await pump(0.95, 0);
+        expect(mocks.apply.mock.calls.at(-1)?.[0].commands).toContainEqual({
+            kind: 'write-device-parameter',
+            target: threshold,
+            write: step(1, -18),
+        });
     });
 
     it('sends a device parameter as write-device-parameter and a fader as write-parameter, in one batch', async () => {
