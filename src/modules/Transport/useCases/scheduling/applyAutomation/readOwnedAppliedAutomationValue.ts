@@ -3,6 +3,7 @@ import { automationStore } from '#/modules/Automation/stores';
 import { isRecordingAutomation } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
+import { resolveLinkedLane } from '#/utils/automationLaneLink';
 
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
@@ -68,6 +69,9 @@ function isCurrentDriver(
     if (!matchesPreviousDriver(lane, trackId) || isRecordingAutomation(trackId, lane.parameterId)) {
         return false;
     }
+    if (lane.linkedLaneId && !hasSameLinkedSource(lane.id)) {
+        return false;
+    }
     if (lane.clipId) {
         const beat = deviceReadBeatByTrack.get(trackId);
         if (beat === undefined || !clipContainsAutomationBeat(track, lane.clipId, beat)) {
@@ -75,6 +79,25 @@ function isCurrentDriver(
         }
     }
     return true;
+}
+
+function hasSameLinkedSource(laneId: string): boolean {
+    const previous = automationState.deliveredLaneSnapshot;
+    const current = automationStore.value?.lanes;
+    if (!previous || !current) {
+        return false;
+    }
+    const oldSource = resolveLinkedLane(laneId, (id) => previous.find((lane) => lane.id === id));
+    const newSource = resolveLinkedLane(laneId, (id) => current.find((lane) => lane.id === id));
+    if (
+        !oldSource ||
+        !newSource ||
+        oldSource.sourceLaneId !== newSource.sourceLaneId ||
+        oldSource.scale !== newSource.scale
+    ) {
+        return false;
+    }
+    return (current.find((lane) => lane.id === newSource.sourceLaneId)?.points.length ?? 0) > 0;
 }
 
 function matchesPreviousDriver(

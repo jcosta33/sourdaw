@@ -340,6 +340,34 @@ describe('Gluten Amount automation release', () => {
         expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
     });
 
+    it('expires a follower receipt when its source disappears', () => {
+        const source = { ...lane('source', -12, -60, 0), enabled: false };
+        const follower = { ...lane('threshold', 0, -60, 0), points: [], linkedLaneId: source.id };
+        automationStore.set({ lanes: [source, follower] });
+        applyAutomation(1);
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        automationStore.set({ lanes: [source, follower] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        automationStore.set({ lanes: [{ ...source, points: [] }, follower] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+        automationStore.set({ lanes: [follower] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+    });
+
+    it('expires a follower receipt when an intermediate link changes source or scale', () => {
+        const source = { ...lane('source', -12, -60, 0), enabled: false };
+        const other = { ...lane('other', -28, -60, 0), enabled: false };
+        const middle = { ...lane('middle', 0, -60, 0), enabled: false, linkedLaneId: source.id };
+        const follower = { ...lane('threshold', 0, -60, 0), points: [], linkedLaneId: middle.id };
+        automationStore.set({ lanes: [source, other, middle, follower] });
+        applyAutomation(1);
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBe(-12);
+        automationStore.set({ lanes: [source, other, { ...middle, linkedLaneId: other.id }, follower] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+        automationStore.set({ lanes: [source, other, { ...middle, linkScale: 0.5 }, follower] });
+        expect(readOwnedAppliedAutomationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeUndefined();
+    });
+
     it('retains automated Threshold when one released modulator mapped both controls', () => {
         configureModulation();
         automationStore.set({ lanes: [lane('threshold', -12, -60, 0)] });

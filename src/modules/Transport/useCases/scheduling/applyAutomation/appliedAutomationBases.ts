@@ -38,6 +38,7 @@ export const appliedAutomationBases = new Map<string, Map<string, number>>();
 export function clearAppliedAutomationBases(): void {
     reassertedModulationLeaves.clear();
     automationState.deliveredLanes.clear();
+    automationState.deliveredLaneSnapshot = undefined;
     for (const byParameter of appliedAutomationBases.values()) {
         byParameter.clear();
     }

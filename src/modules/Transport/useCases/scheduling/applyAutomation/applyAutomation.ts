@@ -317,6 +317,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
     if (!autoState) {
         return gainAutomationTrackIds;
     }
+    automationState.deliveredLaneSnapshot = autoState.lanes;
 
     // A transport discontinuity (seek, loop-wrap, follow-action jump) advances
     // the scheduler's discontinuity epoch. On the first apply after it changes,

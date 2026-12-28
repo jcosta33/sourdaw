@@ -38,6 +38,7 @@ export const automationState: {
      */
     drivingLanes: Map<string, NonNullable<typeof automationStore.value>['lanes'][number]>;
     deliveredLanes: Map<string, { trackId: string; deviceId: string; paramId: string; value: number }>;
+    deliveredLaneSnapshot: NonNullable<typeof automationStore.value>['lanes'] | undefined;
 } = {
     pluginParamSlew: new Map<string, Map<string, number>>(),
     trackIndex: new Map<string, NonNullable<typeof trackStore.value>['tracks'][number]>(),
@@ -48,4 +49,5 @@ export const automationState: {
     lastTrackStoreState: undefined,
     drivingLanes: new Map(),
     deliveredLanes: new Map(),
+    deliveredLaneSnapshot: undefined,
 };
