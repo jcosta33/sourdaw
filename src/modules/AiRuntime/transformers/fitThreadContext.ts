@@ -163,46 +163,56 @@ function addThreadRequest(
 
 type ThreadRequestFit = 'full' | 'question-only' | 'none';
 
+type ThreadRequestAttempt = {
+    status: ThreadRequestFit;
+    fitted: FittedThread;
+};
+
 function tryAddThreadRequest(
     thread: ThreadContext,
     index: number,
     fitted: FittedThread,
     tryAdd: (candidate: FittedThread) => boolean
-): ThreadRequestFit {
-    if (tryAdd(addThreadRequest(thread, index, fitted, true))) {
-        return 'full';
+): ThreadRequestAttempt {
+    const withAnswer = addThreadRequest(thread, index, fitted, true);
+    if (tryAdd(withAnswer)) {
+        return { status: 'full', fitted: withAnswer };
     }
     if (thread.answers?.[index] === undefined) {
-        return 'none';
+        return { status: 'none', fitted };
     }
-    return tryAdd(addThreadRequest(thread, index, fitted, false)) ? 'question-only' : 'none';
+    const withoutAnswer = addThreadRequest(thread, index, fitted, false);
+    return tryAdd(withoutAnswer) ? { status: 'question-only', fitted: withoutAnswer } : { status: 'none', fitted };
 }
 
 function tryAddNewestThreadRequest(
     thread: ThreadContext,
     fitted: FittedThread,
     tryAdd: (candidate: FittedThread) => boolean
-): ThreadRequestFit {
+): ThreadRequestAttempt {
     const index = thread.requests.length - 1;
     if (index < 0) {
-        return 'full';
+        return { status: 'full', fitted };
     }
     return tryAddThreadRequest(thread, index, fitted, tryAdd);
 }
 
 function tryAddOlderThreadRequests(
     thread: ThreadContext,
-    newestAdded: ThreadRequestFit,
+    newestStatus: ThreadRequestFit,
     fitted: FittedThread,
     tryAdd: (candidate: FittedThread) => boolean
 ): void {
-    if (newestAdded !== 'full') {
+    if (newestStatus !== 'full') {
         return;
     }
+    let current = fitted;
     for (let index = thread.requests.length - 2; index >= 0; index--) {
-        if (tryAddThreadRequest(thread, index, fitted, tryAdd) !== 'full') {
+        const attempt = tryAddThreadRequest(thread, index, current, tryAdd);
+        if (attempt.status !== 'full') {
             break;
         }
+        current = attempt.fitted;
     }
 }
 
@@ -270,7 +280,7 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
             }
         }
     };
-    const newestAdded = tryAddNewestThreadRequest(thread, fitted, tryAdd);
+    const newestAdded = tryAddNewestThreadRequest(thread, fitted, tryAdd).status;
     for (const command of thread.pendingProposal?.commands ?? []) {
         tryAddCommand(command, (entry) => ({ ...fitted, pendingCommands: [...fitted.pendingCommands, entry] }));
     }
