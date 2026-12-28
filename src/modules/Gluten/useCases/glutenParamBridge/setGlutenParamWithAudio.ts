@@ -6,6 +6,7 @@ import { setGlutenParam } from '../../stores/glutenStore';
 
 import { createFlushHandlers } from './createFlushHandlers';
 import { bridgeDeps, encodeGlutenValue, paramBatcher } from './helpers';
+import { isGlutenParamId, type GlutenLinkedParamId } from './isGlutenParamId';
 import { restingGlutenValue } from './restingGlutenValue';
 import { savedGlutenValue } from './savedGlutenValue';
 
@@ -24,14 +25,10 @@ function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
 }
 
-function isGlutenParamId(paramId: string): paramId is keyof typeof GLUTEN_PARAM_IDS {
-    return Object.hasOwn(GLUTEN_PARAM_IDS, paramId);
-}
-
 type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
 
 type GlutenLinkedWrite = {
-    paramId: keyof typeof GLUTEN_PARAM_IDS;
+    paramId: GlutenLinkedParamId;
     engine: number;
 };
 
