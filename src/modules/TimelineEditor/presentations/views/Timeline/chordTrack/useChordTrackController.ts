@@ -141,8 +141,6 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         };
     }, []);
 
-    // Declared after the mount effect so that on unmount `mountedRef` is already false when the
-    // session's own teardown commits an armed drag: a drag cut off by unmounting is abandoned.
     useEffect(() => {
         const clearPendingMenu = (): void => {
             suppressDragMenuRef.current = false;
@@ -155,6 +153,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         };
     }, []);
 
+    // Declared after the mount effect so that on unmount `mountedRef` is already false when the
+    // session's own teardown commits an armed drag: a drag cut off by unmounting is abandoned.
     const dragSession = useLaneDragSession();
     const longPress = useLongPress();
 

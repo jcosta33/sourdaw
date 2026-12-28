@@ -1588,6 +1588,43 @@ describe('ChordTrackLane', () => {
         }
     });
 
+    it('leaves the row announcement empty when a remote removal makes the action a no-op', async () => {
+        const onRemovedByKey = vi.fn();
+        mockChordState = { enabled: false, events: [oneEvent] };
+        configureAutomergeStoragePort(null);
+        chordTrackStore.set({ enabled: false, events: [oneEvent] });
+        executeAppAction.mockImplementationOnce(async () => {
+            chordTrackStore.set({ enabled: false, events: [] });
+        });
+        const row = (hasChords: boolean) => (
+            <ChordTrackRow
+                hasChords={hasChords}
+                pixelsPerBeat={16}
+                scrollX={0}
+                viewportWidth={1000}
+                onRemovedByKey={onRemovedByKey}
+            />
+        );
+        const view = render(row(true));
+        await runAndSettle(() => fireEvent.keyDown(getChordBlock(), { key: 'Delete' }));
+        mockChordState = { enabled: false, events: [] };
+        view.rerender(row(false));
+
+        expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toBeEmptyDOMElement();
+    });
+
+    it('clears a cancelled drag menu suppression when the window blurs', () => {
+        renderChordLane();
+        const block = getChordBlock();
+        const lane = screen.getByRole('region', { name: 'Chord track' });
+        fireEvent.pointerDown(block, { pointerType: 'mouse', button: 0, buttons: 1, pointerId: 7 });
+        fireEvent.mouseDown(block, { button: 2, buttons: 3 });
+        fireEvent.blur(window);
+        fireEvent.contextMenu(lane, { button: 2, clientX: 500 });
+        expect(screen.getByRole('menu', { name: 'Add chord' })).toBeInTheDocument();
+    });
+
     it('opens the chord’s menu for a Ctrl-press on macOS without starting a drag', () => {
         vi.spyOn(window.navigator, 'platform', 'get').mockReturnValue('MacIntel');
         renderChordLane();
