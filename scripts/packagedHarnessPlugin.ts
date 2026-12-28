@@ -145,8 +145,17 @@ export async function verifyNativePluginEditor(page: Page, pluginId: string, out
     await runThenCleanUp(
         async () => {
             const editor = await invokeNative(page, 'open_plugin_gui', [HARNESS_INSTANCE_ID]);
+            assert(
+                editor !== null && typeof editor === 'object' && !Array.isArray(editor),
+                `open_plugin_gui answered ${JSON.stringify(editor)} instead of the harness editor`
+            );
+            const { window_label: windowLabel, ...editorFields } = editor as Record<string, unknown>;
+            assert(
+                typeof windowLabel === 'string' && windowLabel !== '',
+                'open_plugin_gui did not name the window it opened'
+            );
             assert.deepEqual(
-                editor,
+                editorFields,
                 { has_gui: true, is_open: true, ...HARNESS_EDITOR_SIZE },
                 'open_plugin_gui did not answer with the harness editor'
             );

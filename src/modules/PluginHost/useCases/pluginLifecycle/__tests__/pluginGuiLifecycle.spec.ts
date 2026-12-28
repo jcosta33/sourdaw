@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { defaultPluginGuiState, pluginGuiStore } from '../../../stores/pluginGuiStore';
 import { closePluginGui } from '../closePluginGui';
 import { openPluginGui } from '../openPluginGui';
+import { pluginGuiOpenAttempts, pluginGuiShownWindowLabels } from '../pluginGuiState';
 import { serializePluginLifecycle } from '../serializePluginLifecycle';
 
 import type { PluginGuiClosed, PluginGuiInfo } from '../../../repositories/pluginBridge/types';
@@ -41,12 +42,21 @@ let reportGuiClosed: ((closed: PluginGuiClosed) => void) | null = null;
  */
 let subscriptionsStarted = 0;
 
-const openedGui: PluginGuiInfo = { has_gui: true, is_open: true, width: 800, height: 600 };
+const openedGui: PluginGuiInfo = {
+    has_gui: true,
+    is_open: true,
+    width: 800,
+    height: 600,
+    window_label: 'window-1',
+};
+const reopenedGui: PluginGuiInfo = { ...openedGui, window_label: 'window-2' };
 
 describe('plugin editor open state', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         pluginGuiStore.set(defaultPluginGuiState);
+        pluginGuiOpenAttempts.clear();
+        pluginGuiShownWindowLabels.clear();
         mocks.openGuiRepo.mockResolvedValue(openedGui);
         mocks.closeGuiRepo.mockResolvedValue(undefined);
         mocks.subscribeGuiClosed.mockImplementation((handler) => {
@@ -80,7 +90,7 @@ describe('plugin editor open state', () => {
         await openPluginGui('inst-1');
         expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
 
-        reportGuiClosed?.({ instance_id: 'inst-1' });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
 
         await vi.waitFor(() => {
             expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
@@ -103,7 +113,7 @@ describe('plugin editor open state', () => {
         await vi.waitFor(() => {
             expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
         });
-        reportGuiClosed?.({ instance_id: 'inst-1' });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
         openArrival.resolve(openedGui);
         await opening;
 
@@ -120,12 +130,22 @@ describe('plugin editor open state', () => {
         mocks.openGuiRepo.mockReturnValueOnce(openArrival.promise);
 
         const opening = openPluginGui('inst-1');
-        reportGuiClosed?.({ instance_id: 'inst-1' });
-        const reopening = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
         openArrival.resolve(openedGui);
         await opening;
+
+        // The late answer belongs to the window the OS closed and must not
+        // bring it back; the first open's record ends closed.
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
+
+        mocks.openGuiRepo.mockResolvedValueOnce(reopenedGui);
+        const reopening = openPluginGui('inst-1');
         await reopening;
 
+        expect(mocks.openGuiRepo).toHaveBeenCalledTimes(2);
         expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
     });
 
@@ -137,13 +157,14 @@ describe('plugin editor open state', () => {
     it('keeps an open queued before the OS close as the editor that is left open', async () => {
         const firstArrival = Promise.withResolvers<PluginGuiInfo>();
         mocks.openGuiRepo.mockReturnValueOnce(firstArrival.promise);
+        mocks.openGuiRepo.mockResolvedValueOnce(reopenedGui);
 
         const first = openPluginGui('inst-1');
         const second = openPluginGui('inst-1');
         await vi.waitFor(() => {
             expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
         });
-        reportGuiClosed?.({ instance_id: 'inst-1' });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
         // Drain the queue through a no-op scheduled after the report, so a
         // report wrongly queued behind the second open has run by the assert.
         const reportTurnDrained = serializePluginLifecycle('inst-1', () => Promise.resolve());
@@ -155,11 +176,65 @@ describe('plugin editor open state', () => {
         expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
     });
 
+    /**
+     * The report names the window the OS closed. A queued open that has started
+     * its own window by then is not that window, even though its answer is still
+     * in flight; this report must not mark the new editor closed.
+     */
+    it('keeps the new editor open when the previous window closes while its reopen is in flight', async () => {
+        const firstArrival = Promise.withResolvers<PluginGuiInfo>();
+        const secondArrival = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValueOnce(firstArrival.promise);
+        mocks.openGuiRepo.mockReturnValueOnce(secondArrival.promise);
+
+        const opening = openPluginGui('inst-1');
+        const reopening = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
+        firstArrival.resolve(openedGui);
+        await opening;
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(2);
+        });
+
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
+        secondArrival.resolve(reopenedGui);
+        await reopening;
+
+        expect(mocks.openGuiRepo).toHaveBeenCalledTimes(2);
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
+    });
+
+    /**
+     * A report for an older window can arrive after a newer editor is already
+     * recorded; it must not take that live editor's open state.
+     */
+    it('ignores an older window close reported after a newer editor opened', async () => {
+        const firstArrival = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValueOnce(firstArrival.promise);
+        mocks.openGuiRepo.mockResolvedValueOnce(reopenedGui);
+
+        const opening = openPluginGui('inst-1');
+        const reopening = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
+        firstArrival.resolve(openedGui);
+        await opening;
+        await reopening;
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
+
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
+
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: true });
+    });
+
     it('leaves other instances alone when one editor is closed by the OS', async () => {
         await openPluginGui('inst-1');
         await openPluginGui('inst-2');
 
-        reportGuiClosed?.({ instance_id: 'inst-1' });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
 
         await vi.waitFor(() => {
             expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
@@ -197,6 +272,25 @@ describe('plugin editor open state', () => {
             isOpen: true,
             error: 'Plugin GUI is already open',
         });
+    });
+
+    /**
+     * A refusal names no window, so it cannot prove an editor survived an OS
+     * close reported while this attempt was waiting for the host.
+     */
+    it('keeps a late already-open refusal from overriding the OS close that preceded it', async () => {
+        const refusal = Promise.withResolvers<PluginGuiInfo>();
+        mocks.openGuiRepo.mockReturnValueOnce(refusal.promise);
+
+        const opening = openPluginGui('inst-1');
+        await vi.waitFor(() => {
+            expect(mocks.openGuiRepo).toHaveBeenCalledTimes(1);
+        });
+        reportGuiClosed?.({ instance_id: 'inst-1', window_label: openedGui.window_label });
+        refusal.reject(new Error('Plugin GUI is already open'));
+        await opening;
+
+        expect(pluginGuiStore.value?.byInstanceId['inst-1']).toEqual({ isOpen: false });
     });
 
     /**

@@ -2,7 +2,12 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { openPluginGui as openPluginGuiRepo } from '../../repositories/pluginBridge/openPluginGui';
 
-import { pluginGuiOpenAttempts, recordPluginGuiState, type PluginGuiOpenAttempt } from './pluginGuiState';
+import {
+    pluginGuiOpenAttempts,
+    pluginGuiShownWindowLabels,
+    recordPluginGuiState,
+    type PluginGuiOpenAttempt,
+} from './pluginGuiState';
 import { serializePluginLifecycle } from './serializePluginLifecycle';
 import { watchPluginGuiClosed } from './watchPluginGuiClosed';
 
@@ -34,22 +39,30 @@ const ALREADY_OPEN_REFUSAL = 'Plugin GUI is already open';
  * recording it as closed would strand the rack's toggle offering an open the
  * host then refuses forever.
  *
- * An answer that arrives after the OS already closed its window is the one
- * exception: the close report records the editor closed and marks this attempt,
- * so the late answer leaves that close standing.
+ * An answer that names a window the OS reported closed while the answer was on
+ * its way back describes an editor that is already gone; the report marks that
+ * window ended and the answer is discarded. An answer for a different window is
+ * the new editor and records normally.
  */
 export function openPluginGui(instanceId: string): Promise<void> {
     watchPluginGuiClosed();
 
     return serializePluginLifecycle(instanceId, async () => {
-        const opening: PluginGuiOpenAttempt = { closedByOs: false };
+        const opening: PluginGuiOpenAttempt = { closedWindowLabels: new Set() };
         pluginGuiOpenAttempts.set(instanceId, opening);
         try {
             const info = await openPluginGuiRepo(instanceId);
-            // No window and no refusal to quote — a runtime with no native host
-            // answers this way, and "still closed" is the whole of what is known.
-            if (!opening.closedByOs) {
+            // An answer for a window whose OS close was reported while the answer
+            // was outstanding describes an editor that is already gone.
+            if (!(info.is_open && opening.closedWindowLabels.has(info.window_label))) {
+                // No window and no refusal to quote — a runtime with no native host
+                // answers this way, and "still closed" is the whole of what is known.
                 recordPluginGuiState(instanceId, { isOpen: info.is_open });
+                if (info.is_open) {
+                    pluginGuiShownWindowLabels.set(instanceId, info.window_label);
+                } else {
+                    pluginGuiShownWindowLabels.delete(instanceId);
+                }
             }
         } catch (error: unknown) {
             const refusal = error instanceof Error ? error.message : String(error);
@@ -57,10 +70,14 @@ export function openPluginGui(instanceId: string): Promise<void> {
             // the native side before giving up, so "closed" stays truthful for
             // them; only the already-open refusal leaves a window behind.
             const isAlreadyOpen = refusal === ALREADY_OPEN_REFUSAL;
-            if (!opening.closedByOs) {
+            // A refusal names no window. If the OS reported a close while this
+            // attempt waited for its answer, the refusal cannot prove an editor
+            // is still there; the close report's record stays.
+            if (!(isAlreadyOpen && opening.closedWindowLabels.size > 0)) {
                 recordPluginGuiState(instanceId, { isOpen: isAlreadyOpen, error: refusal });
             }
             if (!isAlreadyOpen) {
+                pluginGuiShownWindowLabels.delete(instanceId);
                 notifyUser(refusal, 'error');
             }
         } finally {
