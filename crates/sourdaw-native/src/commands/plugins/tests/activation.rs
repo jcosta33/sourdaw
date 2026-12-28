@@ -555,3 +555,318 @@ fn load_plugin_starts_no_text_read_once_the_text_budget_is_spent() {
         "the enumeration and one text read: no read starts once the budget is spent"
     );
 }
+
+#[test]
+fn vst3_fresh_ui_inspection_and_retained_claim_preserve_provisional_owner() {
+    use crate::commands::plugins::host_runtime::inspect_fresh_vst3_on_ui_thread;
+    use crate::commands::plugins::hosted_recovery::prepare_hosted_recovery;
+    use crate::commands::plugins::plugin_state::PluginStateRestore;
+    use crate::host::hosted_reload::{HostedReloadIdentity, HostedReloadReceipt, HostedVst3Stream};
+    use crate::host::native_bridge::HostedPluginSlot;
+    use crate::host::plugin_host_requests::registered_ui_thread_guard;
+    use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+    use crate::host::ui_thread::{UiThread, UiThreadTask};
+    use crate::state::PluginInstanceData;
+    use daw_engine::plugin_slot::NativePlugin;
+    use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
+    use daw_plugin_host::AudioPlugin;
+    use std::sync::mpsc;
+
+    let _gate_serial = serialize_against_exclusive_gate_holds();
+    let ui = Arc::new(DedicatedUiWindowHost::start());
+    let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+    let state = Arc::new(AppState::default());
+    let old = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "old".into(),
+    };
+    let current = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "current".into(),
+    };
+    let next = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "next".into(),
+    };
+    state.set_hosted_plugin_document(Some(old.clone())).unwrap();
+    let (send, recv) = mpsc::channel();
+    ui.run_on_ui_thread(&UiThreadTask::new(move || {
+        let (mut wrapper, fixture) = native_vst3_command_fixture(0.2);
+        wrapper.set_state(&fixture.state_for_gain(0.2)).unwrap();
+        send.send((wrapper, fixture)).unwrap();
+    }))
+    .unwrap();
+    let (wrapper, fixture) = recv.recv().unwrap();
+    let mut runtime: HostedRuntime = wrapper.into();
+    let stream = HostedVst3Stream::new(runtime.parameter_event_queue().unwrap()).unwrap();
+    let no_ui =
+        inspect_fresh_vst3_on_ui_thread(&NoWindowHost, &mut runtime, stream.clone(), &old, &state)
+            .unwrap();
+    assert!(no_ui.is_none());
+    let (parameters, _, baseline) =
+        inspect_fresh_vst3_on_ui_thread(&*ui, &mut runtime, stream.clone(), &old, &state)
+            .unwrap()
+            .unwrap();
+    assert_eq!(parameters[0].value, 0.2);
+    assert_eq!(parameters[0].display_text.as_deref(), Some("0.20 dB"));
+    assert_eq!(fixture.take_normalized_getter_threads(), vec![ui.thread_id]);
+    let baseline = baseline.expect("registered UI yields a provisional fresh snapshot");
+    let mut state_bytes = fixture.state_for_gain(0.2);
+    let mut request = HostedReloadRequest {
+        project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+        device_id: "device".into(),
+        saved_state_sha256: Some(state_digest(&state_bytes)),
+    };
+    let mut record = PluginInstanceData::dormant_fixture(runtime);
+    record.load_resolution.entry.format = "vst3".into();
+    let vetted = record.load_resolution.clone();
+    let mut stream = stream;
+    stream.install_baseline(baseline);
+    let old_stream = stream.id.clone();
+    let fence = Arc::clone(&stream.write_fence);
+    let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+        owner: old,
+        adoption: Some(HostedReloadIdentity {
+            project_id: request.project_id().unwrap(),
+            device_id: request.device_id.clone(),
+            plugin_id: "plugin".into(),
+            accepted_state_sha256: request.saved_state_sha256.clone(),
+        }),
+        is_vst3: true,
+        vst3_stream: Some(stream),
+    }));
+    let owner = Arc::get_mut(&mut record.plugin).unwrap();
+    owner.reload_receipt = Some(Arc::clone(&receipt));
+    owner.vst3_write_fence = Some(Arc::clone(&fence));
+    state
+        .plugins
+        .lock()
+        .unwrap()
+        .insert("instance".into(), record);
+    state
+        .set_hosted_plugin_document(Some(current.clone()))
+        .unwrap();
+    let plugin_id = PluginId("plugin".into());
+    let instance_id = PluginInstanceId("instance".into());
+    let recovery = prepare_hosted_recovery(
+        &state,
+        &current,
+        &request,
+        &plugin_id,
+        &instance_id,
+        &vetted,
+    )
+    .unwrap()
+    .unwrap();
+    let adopted =
+        crate::block_on_test(recovery.complete(&state, &current, &plugin_id, &instance_id, &*ui))
+            .unwrap();
+    assert_eq!(adopted.parameters[0].value, 0.2);
+    let new_stream = adopted.vst3_stream_id.unwrap();
+    assert_ne!(old_stream, new_stream);
+    {
+        let receipt = receipt.lock().unwrap();
+        assert_eq!(receipt.owner, current);
+        let stream = receipt.vst3_stream.as_ref().unwrap();
+        assert_eq!(stream.id, new_stream);
+        assert_eq!(stream.eligible_baseline().unwrap().parameters[0].value, 0.2);
+        assert!(Arc::ptr_eq(&stream.write_fence, &fence));
+    }
+    state_bytes = fixture.state_for_gain(0.35);
+    request.saved_state_sha256 = Some(state_digest(&state_bytes));
+    fixture.refuse_controller_component_state(true);
+    let refused = PluginStateRestore::begin(&state, "instance", &current).unwrap();
+    let refused_application = refused.apply(&state, &state_bytes, &current).unwrap();
+    assert!(refused_application.baseline.is_none());
+    assert_eq!(fixture.processor_gain(), 0.35);
+    assert_eq!(fixture.controller_gain(), 0.2);
+    refused
+        .publish(
+            &state,
+            "instance",
+            &current,
+            request.saved_state_sha256.clone(),
+            None,
+            None,
+        )
+        .unwrap();
+    drop(refused);
+    state
+        .set_hosted_plugin_document(Some(next.clone()))
+        .unwrap();
+    let recovery =
+        prepare_hosted_recovery(&state, &next, &request, &plugin_id, &instance_id, &vetted)
+            .unwrap()
+            .unwrap();
+    let refused_adoption =
+        crate::block_on_test(recovery.complete(&state, &next, &plugin_id, &instance_id, &*ui))
+            .unwrap();
+    assert_eq!(refused_adoption.parameters[0].value, 0.2);
+    assert!(receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .starting_baseline()
+        .is_none());
+    fixture.refuse_controller_component_state(false);
+    let qualified = PluginStateRestore::begin(&state, "instance", &next).unwrap();
+    let qualified_application = qualified.apply(&state, &state_bytes, &next).unwrap();
+    assert!(qualified_application.baseline.is_some());
+    qualified
+        .publish(
+            &state,
+            "instance",
+            &next,
+            request.saved_state_sha256.clone(),
+            None,
+            qualified_application.baseline,
+        )
+        .unwrap();
+    drop(qualified);
+    let held_document = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "held".into(),
+    };
+    state
+        .set_hosted_plugin_document(Some(held_document.clone()))
+        .unwrap();
+    let recovery = prepare_hosted_recovery(
+        &state,
+        &held_document,
+        &request,
+        &plugin_id,
+        &instance_id,
+        &vetted,
+    )
+    .unwrap()
+    .unwrap();
+    let writer = Arc::clone(&state.plugins.lock().unwrap()["instance"].plugin);
+    let held = ui.hold_next_task();
+    let thread_ui = Arc::clone(&ui);
+    let thread_state = Arc::clone(&state);
+    let thread = std::thread::spawn(move || {
+        crate::block_on_test(recovery.complete(
+            &thread_state,
+            &held_document,
+            &plugin_id,
+            &instance_id,
+            &*thread_ui,
+        ))
+    });
+    held.until_held();
+    let accepted = writer.enqueue_parameter_on_audio_thread(0, 0.7, 0);
+    held.release();
+    let result = thread.join().unwrap();
+    let withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+
+    let mut slot = HostedPluginSlot::new(Arc::clone(&writer));
+    let mut left = [1.0; 16];
+    let mut right = [1.0; 16];
+    slot.process_audio(&mut left, &mut right, 16);
+    let next = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "held".into(),
+    };
+    state_bytes = fixture.state_for_gain(0.35);
+    request.saved_state_sha256 = Some(state_digest(&state_bytes));
+    let restore = PluginStateRestore::begin(&state, "instance", &next).unwrap();
+    let restored = restore.apply(&state, &state_bytes, &next).unwrap();
+    let candidate = restored
+        .baseline
+        .expect("the settled owner supplies a candidate");
+    let baseline = candidate.baseline.clone();
+    restore
+        .publish(
+            &state,
+            "instance",
+            &next,
+            request.saved_state_sha256.clone(),
+            None,
+            Some(candidate),
+        )
+        .unwrap();
+    drop(restore);
+    let (stream_id, prior) = {
+        let receipt = receipt.lock().unwrap();
+        let stream = receipt.vst3_stream.as_ref().unwrap();
+        (
+            stream.id.clone(),
+            stream.starting_baseline().expect("restore was qualified"),
+        )
+    };
+    let final_document = HostedPluginDocument {
+        window_id: "window".into(),
+        document_id: "final".into(),
+    };
+    state
+        .set_hosted_plugin_document(Some(final_document.clone()))
+        .unwrap();
+    let plugin_id = PluginId("plugin".into());
+    let instance_id = PluginInstanceId("instance".into());
+    let recovery = prepare_hosted_recovery(
+        &state,
+        &final_document,
+        &request,
+        &plugin_id,
+        &instance_id,
+        &vetted,
+    )
+    .unwrap()
+    .unwrap();
+    let mut values = baseline.parameters.clone();
+    let late_write = writer.enqueue_parameter_on_audio_thread(0, 0.8, 0);
+    slot.process_audio(&mut left, &mut right, 16);
+    let late_drained = !writer.has_pending_parameter_writes();
+    let (source_unchanged, write_advanced) = {
+        let receipt = receipt.lock().unwrap();
+        let stream = receipt.vst3_stream.as_ref().unwrap();
+        (
+            stream.queue.vst3_quiescent_cut() == Some(baseline.source_cut),
+            stream
+                .write_fence
+                .quiescent_cut()
+                .is_some_and(|cut| cut > baseline.write_cut),
+        )
+    };
+    let late_claim = crate::block_on_test(recovery.claim(
+        &state,
+        &final_document,
+        &instance_id,
+        &mut values,
+        None,
+        Some((stream_id, prior, baseline)),
+    ));
+    let late_withheld = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    drop(slot);
+    drop(writer);
+    let record = state.plugins.lock().unwrap().remove("instance").unwrap();
+    let runtime = Arc::try_unwrap(record.plugin)
+        .ok()
+        .expect("one dormant owner");
+    ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
+        drop(runtime);
+        drop(fixture);
+    }))
+    .unwrap();
+    assert!(accepted);
+    assert!(result.is_ok());
+    assert!(withheld);
+    assert!(late_write && late_drained && source_unchanged && write_advanced);
+    assert!(late_claim.is_ok() && late_withheld);
+}

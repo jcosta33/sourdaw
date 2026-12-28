@@ -8,6 +8,7 @@ use crate::host::hosted_reload::HostedPluginDocument;
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::hosted_reload::HostedReloadRequest;
 use crate::host::hosted_reload::HostedVst3Stream;
+use crate::host::hosted_reload::Vst3Baseline;
 use crate::host::native_bridge::merge_parameter_text;
 use crate::host::native_bridge::with_unchanged_text_carried;
 use crate::host::native_bridge::ControlVisit;
@@ -15,8 +16,10 @@ use crate::host::native_bridge::PluginControlError;
 use crate::host::native_bridge::PluginControlRefusal;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
+use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
 use crate::host::plugin_window::PluginWindowHost;
 use crate::host::ui_thread::LentRef;
+use crate::host::ui_thread::UiThread;
 use crate::state::AppState;
 use daw_core::PluginId;
 use daw_core::PluginInstanceId;
@@ -188,7 +191,24 @@ impl HostedRecovery {
         } else {
             Vec::new()
         };
-        let (mut instance, read_live_parameters) = if self.controller_reads_on_ui_thread {
+        let registered_ui = if self.controller_reads_on_ui_thread {
+            registered_ui_thread()
+                .filter(|ui| std::ptr::addr_eq(windows_host as &dyn UiThread, Arc::as_ptr(ui)))
+        } else {
+            None
+        };
+        let original_stream = if self.controller_reads_on_ui_thread {
+            runtime.reload_receipt.as_ref().and_then(|receipt| {
+                receipt.lock().ok().and_then(|receipt| {
+                    (receipt.owner == self.original_owner)
+                        .then(|| receipt.vst3_stream.clone())
+                        .flatten()
+                })
+            })
+        } else {
+            None
+        };
+        let (mut instance, read_live_parameters, baseline) = if self.controller_reads_on_ui_thread {
             let state_ref = LentRef::new(state);
             let read_document = document.clone();
             let read_instance_id = instance_id.clone();
@@ -207,13 +227,55 @@ impl HostedRecovery {
                         state_ref
                             .with(|state| require_current_hosted_document(&read_document, state))
                     }?;
-                    inspect_retained_runtime(
+                    let cuts = original_stream.as_ref().and_then(|stream| {
+                        let prior = stream.starting_baseline()?;
+                        let source = stream.queue.vst3_quiescent_cut()?;
+                        let write = stream.write_fence.quiescent_cut()?;
+                        let same_fence = read_runtime
+                            .vst3_write_fence
+                            .as_ref()
+                            .is_some_and(|fence| Arc::ptr_eq(fence, &stream.write_fence));
+                        let ui = registered_ui.as_ref()?;
+                        (same_fence
+                            && is_registered_ui_thread(ui) == Ok(true)
+                            && !read_runtime.has_pending_parameter_writes()
+                            && !plugin.has_pending_vst3_controller_updates())
+                        .then_some((prior, source, write))
+                    });
+                    let (instance, read_live) = inspect_retained_runtime(
                         plugin,
                         &read_runtime,
                         engine_plugin_id,
                         &read_plugin_id,
                         &read_instance_id,
-                    )
+                    )?;
+                    let baseline = match (cuts, original_stream.as_ref(), registered_ui.as_ref()) {
+                        (Some((prior, source_cut, write_cut)), Some(stream), Some(ui))
+                            if read_live
+                                && is_registered_ui_thread(ui) == Ok(true)
+                                && !read_runtime.has_pending_parameter_writes()
+                                && !plugin.has_pending_vst3_controller_updates()
+                                && stream.queue.vst3_quiescent_cut() == Some(source_cut)
+                                && stream.write_fence.quiescent_cut() == Some(write_cut)
+                                && instance
+                                    .parameters
+                                    .iter()
+                                    .all(|parameter| parameter.value.is_finite()) =>
+                        {
+                            Some((
+                                stream.id.clone(),
+                                prior,
+                                Vst3Baseline {
+                                    parameters: instance.parameters.clone(),
+                                    source_cut,
+                                    write_cut,
+                                    ui_registration: Arc::downgrade(ui),
+                                },
+                            ))
+                        }
+                        _ => None,
+                    };
+                    Ok((instance, read_live, baseline))
                 },
             )?
         } else {
@@ -231,7 +293,8 @@ impl HostedRecovery {
                 .map_err(|error| match error {
                     PluginControlError::Operation(reason) => reason,
                     PluginControlError::Refused(refusal) => PluginCommandError::Control(refusal),
-                })?
+                })
+                .map(|(instance, read_live)| (instance, read_live, None))?
         };
         if self.controller_reads_on_ui_thread {
             let deadline = Instant::now() + PARAMETER_TEXT_BUDGET;
@@ -272,6 +335,7 @@ impl HostedRecovery {
                 instance_id,
                 &mut instance.parameters,
                 read_live_parameters.then_some(cached_values_before_read.as_slice()),
+                baseline,
             )
             .await?;
         Ok(instance)
@@ -284,6 +348,7 @@ impl HostedRecovery {
         instance_id: &PluginInstanceId,
         parameters: &mut Vec<PluginParameter>,
         cached_values_before_read: Option<&[(u32, u64)]>,
+        baseline: Option<(String, Arc<Vst3Baseline>, Vst3Baseline)>,
     ) -> Result<Option<String>, PluginCommandError> {
         let Self {
             runtime,
@@ -362,6 +427,7 @@ impl HostedRecovery {
         } else {
             None
         };
+        let mut live_read_accepted = engine_plugin_id.is_none();
         if let Some(resident) = engine_resident {
             // A host write can arrive and drain during the bounded text pass.
             // Keep the resident values if the poll lost authority.
@@ -373,13 +439,34 @@ impl HostedRecovery {
                     .eq(before.iter().copied())
             });
             if cache_still_matches && !runtime.has_pending_parameter_writes() {
+                live_read_accepted = true;
                 resident.parameters = with_unchanged_text_carried(&resident.parameters, parameters);
             }
             merge_parameter_text(&mut resident.parameters, parameters);
             parameters.clone_from(&resident.parameters);
         }
+        let baseline = baseline.filter(|(stream_id, prior, baseline)| {
+            let Some(stream) = &receipt.vst3_stream else {
+                return false;
+            };
+            live_read_accepted
+                && stream.id == *stream_id
+                && stream
+                    .starting_baseline()
+                    .is_some_and(|current| Arc::ptr_eq(&current, prior))
+                && runtime
+                    .vst3_write_fence
+                    .as_ref()
+                    .is_some_and(|fence| Arc::ptr_eq(fence, &stream.write_fence))
+                && !runtime.has_pending_parameter_writes()
+                && stream.queue.vst3_quiescent_cut() == Some(baseline.source_cut)
+                && stream.write_fence.quiescent_cut() == Some(baseline.write_cut)
+        });
         receipt.vst3_stream = successor_stream;
         receipt.owner = document.clone();
+        if let (Some(stream), Some((_, _, baseline))) = (&mut receipt.vst3_stream, baseline) {
+            stream.install_baseline(baseline);
+        }
         Ok(receipt.vst3_stream.as_ref().map(|stream| stream.id.clone()))
     }
 }
@@ -549,6 +636,7 @@ mod tests {
             &id,
             &mut values,
             Some(&[(4, 0.35_f64.to_bits())]),
+            None,
         ))
         .unwrap()
         .unwrap();
@@ -574,7 +662,8 @@ mod tests {
             &next,
             &id,
             &mut attempted,
-            Some(&[(4, 0.75_f64.to_bits())])
+            Some(&[(4, 0.75_f64.to_bits())]),
+            None,
         ))
         .is_err());
         let receipt = receipt.lock().unwrap();

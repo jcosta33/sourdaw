@@ -1,7 +1,9 @@
 use super::plugin_error::PluginCommandError;
 use super::plugin_types::HostBackend;
 use super::registry::{authorize_plugin_file, refuse_if_quarantined, VettedRegistryEntry};
-use crate::host::native_bridge::SharedHostedPlugin;
+use crate::host::hosted_reload::{HostedPluginDocument, HostedVst3Stream, Vst3Baseline};
+use crate::host::native_bridge::{SharedHostedPlugin, PARAMETER_TEXT_BUDGET};
+use crate::host::plugin_host_requests::{is_registered_ui_thread, registered_ui_thread};
 use crate::host::plugin_registry_store::plugin_file_fingerprint;
 use crate::host::plugin_registry_store::PluginRegistryStore;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
@@ -9,6 +11,7 @@ use crate::host::plugin_window::PluginWindowHost;
 use crate::host::ui_thread::call_on_ui_thread;
 use crate::host::ui_thread::lend_on_ui_thread;
 use crate::host::ui_thread::release_on_ui_thread;
+use crate::host::ui_thread::LentRef;
 use crate::host::ui_thread::UiThread;
 use crate::state::AppState;
 use cpal::traits::{DeviceTrait, HostTrait};
@@ -22,6 +25,7 @@ use daw_plugin_host::ProcessMode;
 use daw_plugin_host::Vst3Wrapper;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Instant;
 
 // ── Instance lifecycle commands ─────────────────────────────────────────
 
@@ -173,6 +177,77 @@ pub(crate) fn editor_support_on_ui_thread<P: AudioPlugin + ?Sized + 'static>(
 ) -> Result<bool, PluginCommandError> {
     lend_on_ui_thread(windows_host, runtime, |runtime| runtime.has_gui())
         .map_err(PluginCommandError::UiThread)
+}
+
+/// Read a fresh VST3 on the same registered UI visit used for editor support.
+/// A missing or different registration uses the existing path; replacement withholds evidence.
+pub(crate) fn inspect_fresh_vst3_on_ui_thread(
+    windows_host: &dyn PluginWindowHost,
+    runtime: &mut HostedRuntime,
+    stream: HostedVst3Stream,
+    document: &HostedPluginDocument,
+    state: &AppState,
+) -> Result<
+    Option<(
+        Vec<daw_plugin_host::PluginParameter>,
+        bool,
+        Option<Vst3Baseline>,
+    )>,
+    PluginCommandError,
+> {
+    let Some(ui) = registered_ui_thread() else {
+        return Ok(None);
+    };
+    if !std::ptr::addr_eq(windows_host as &dyn UiThread, Arc::as_ptr(&ui)) {
+        return Ok(None);
+    }
+    let before = LentRef::new(state);
+    let after = LentRef::new(state);
+    let document = document.clone();
+    lend_on_ui_thread(windows_host, runtime, move |runtime| {
+        // SAFETY: the synchronous lend finishes or withdraws before the state borrow ends.
+        let current_before = unsafe { before.with(|state| document.is_current(state)) };
+        let source_cut = stream.queue.vst3_quiescent_cut();
+        let write_cut = stream.write_fence.quiescent_cut();
+        let initially_eligible = current_before
+            && is_registered_ui_thread(&ui) == Ok(true)
+            && !runtime.has_pending_vst3_controller_updates();
+        let mut parameters = runtime.get_parameters();
+        let started = Instant::now();
+        for parameter in &mut parameters {
+            if started.elapsed() >= PARAMETER_TEXT_BUDGET {
+                break;
+            }
+            parameter.display_text = runtime.parameter_value_text(parameter.id, parameter.value);
+        }
+        let has_gui = runtime.has_gui();
+        // SAFETY: the same synchronous lend still owns the state borrow.
+        let current_after = unsafe { after.with(|state| document.is_current(state)) };
+        let baseline = match (source_cut, write_cut) {
+            (Some(source_cut), Some(write_cut))
+                if initially_eligible
+                    && current_after
+                    && is_registered_ui_thread(&ui) == Ok(true)
+                    && !runtime.has_pending_vst3_controller_updates()
+                    && stream.queue.vst3_quiescent_cut() == Some(source_cut)
+                    && stream.write_fence.quiescent_cut() == Some(write_cut)
+                    && parameters
+                        .iter()
+                        .all(|parameter| parameter.value.is_finite()) =>
+            {
+                Some(Vst3Baseline {
+                    parameters: parameters.clone(),
+                    source_cut,
+                    write_cut,
+                    ui_registration: Arc::downgrade(&ui),
+                })
+            }
+            _ => None,
+        };
+        (parameters, has_gui, baseline)
+    })
+    .map(Some)
+    .map_err(PluginCommandError::UiThread)
 }
 
 /// How a load builds its runtime: [`create_hosted_runtime`] in production, a

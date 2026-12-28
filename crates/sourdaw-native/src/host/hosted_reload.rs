@@ -123,6 +123,10 @@ impl HostedVst3Stream {
         self.baseline = None;
     }
 
+    pub fn starting_baseline(&self) -> Option<Arc<Vst3Baseline>> {
+        self.baseline.clone()
+    }
+
     /// Private evidence is usable only while its original UI and cuts remain current.
     pub fn eligible_baseline(&self) -> Option<&Vst3Baseline> {
         let baseline = self.baseline.as_deref()?;

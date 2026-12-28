@@ -10,6 +10,7 @@ use super::host_runtime::construct_runtime_on_ui_thread;
 use super::host_runtime::create_hosted_runtime;
 use super::host_runtime::editor_support_on_ui_thread;
 use super::host_runtime::host_backend;
+use super::host_runtime::inspect_fresh_vst3_on_ui_thread;
 use super::host_runtime::native_activation_sample_rate;
 use super::host_runtime::PreOpenChecks;
 use super::host_runtime::RuntimeConstructor;
@@ -361,39 +362,67 @@ pub(crate) async fn load_plugin_under_runtime_gate(
             state,
         ));
     }
-    let mut params = wrapper.get_parameters();
-    // The runtime gate's read guard is held here, so a queued unload writer
-    // waits for this loop: for at most `PARAMETER_TEXT_BUDGET` plus the one text
-    // read already under way when the budget runs out.
-    let text_started = Instant::now();
-    for parameter in &mut params {
-        if text_started.elapsed() >= PARAMETER_TEXT_BUDGET {
-            break;
-        }
-        parameter.display_text = wrapper.parameter_value_text(parameter.id, parameter.value);
-    }
-    // Asked on the shell's UI thread because, for VST3, the question is a real
-    // `createView` — the only "has an editor" query the format has — and this
-    // load ask is the one place a view is created before any window exists. The
-    // backend caches the answer, so every later capability read
-    // (`is_plugin_gui_supported`, the open path's own check) answers from it
-    // without touching the plugin.
-    //
-    // Matched rather than `?`-ed: this ask crosses to the shell's UI thread and
-    // that crossing has a deadline (`lend_on_ui_thread`), so a shell whose main
-    // loop is wedged returns an error here with an activated plugin in hand.
-    let has_gui = match editor_support_on_ui_thread(windows_host, &mut wrapper) {
-        Ok(has_gui) => has_gui,
-        Err(reason) => {
-            return Err(refuse_load(
-                wrapper,
-                reason,
-                _runtime_guard,
+    let stream = reload_receipt.as_ref().and_then(|receipt| {
+        receipt
+            .lock()
+            .ok()
+            .and_then(|receipt| receipt.vst3_stream.clone())
+    });
+    let qualified_visit = match (scope, stream) {
+        (Some((document, _)), Some(stream)) => {
+            match inspect_fresh_vst3_on_ui_thread(
                 windows_host,
+                &mut wrapper,
+                stream,
+                document,
                 state,
-            ))
+            ) {
+                Ok(result) => result,
+                Err(reason) => {
+                    return Err(refuse_load(
+                        wrapper,
+                        reason,
+                        _runtime_guard,
+                        windows_host,
+                        state,
+                    ))
+                }
+            }
         }
+        _ => None,
     };
+    let (params, has_gui, baseline) = if let Some(result) = qualified_visit {
+        result
+    } else {
+        let mut params = wrapper.get_parameters();
+        let text_started = Instant::now();
+        for parameter in &mut params {
+            if text_started.elapsed() >= PARAMETER_TEXT_BUDGET {
+                break;
+            }
+            parameter.display_text = wrapper.parameter_value_text(parameter.id, parameter.value);
+        }
+        let has_gui = match editor_support_on_ui_thread(windows_host, &mut wrapper) {
+            Ok(has_gui) => has_gui,
+            Err(reason) => {
+                return Err(refuse_load(
+                    wrapper,
+                    reason,
+                    _runtime_guard,
+                    windows_host,
+                    state,
+                ))
+            }
+        };
+        (params, has_gui, None)
+    };
+    if let (Some(receipt), Some(baseline)) = (&reload_receipt, baseline) {
+        if let Ok(mut receipt) = receipt.lock() {
+            if let Some(stream) = &mut receipt.vst3_stream {
+                stream.install_baseline(baseline);
+            }
+        }
+    }
     // Query the plugin's latency on the control thread while it is active (the
     // wrapper just activated it) — both formats define the value only for an
     // active plugin. Captured before the wrapper moves into the engine-owned
