@@ -1261,12 +1261,16 @@ mod tests {
                 let mut right = [0.0; 2];
                 let mut response = [[0.0_f32; FIR_TAPS]; 2];
                 let mut right_dc = [0.0_f32; 2];
-                for frame in 0..FIR_TAPS {
+                let [low, high] = &mut response;
+                for (frame, (low_sample, high_sample)) in
+                    low.iter_mut().zip(high.iter_mut()).enumerate()
+                {
                     let input = if frame == 0 { 1.0 } else { 0.0 };
                     xover.process_sample(input, -input * 0.4, &mut left, &mut right);
-                    for band in 0..2 {
-                        response[band][frame] = left[band];
-                        right_dc[band] += right[band];
+                    *low_sample = left[0];
+                    *high_sample = left[1];
+                    for (band, dc) in right_dc.iter_mut().enumerate() {
+                        *dc += right[band];
                         assert!(left[band].is_finite() && right[band].is_finite());
                         assert!((right[band] + 0.4 * left[band]).abs() < 1e-5);
                     }

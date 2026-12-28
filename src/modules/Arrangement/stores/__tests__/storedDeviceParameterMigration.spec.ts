@@ -7,7 +7,7 @@ import {
     resetAutomergeStorageProjections,
 } from '#/infra/store/storage/createAutomergeStorage';
 
-import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
+import { composeAddedDeviceParameterValues } from '../../models/AddedDeviceParameterValues';
 import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import {
     encodeStoredDeviceParameterValues,

@@ -1,6 +1,6 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { composeAddedDeviceParameterValues } from '../../models/composeAddedDeviceParameterValues';
+import { composeAddedDeviceParameterValues } from '../../models/AddedDeviceParameterValues';
 import { isDeviceSupportedOnCurrentPlatform, type PluginDescriptor } from '../../models/DeviceParameter';
 import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { type DeviceStateChunk } from '../../models/Track';

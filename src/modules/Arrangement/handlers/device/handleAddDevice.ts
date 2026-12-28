@@ -9,7 +9,7 @@ import { type AppAction, type HandlerValidationContext } from '#/utils/handlerCo
 import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
 import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 
-import { resolveAddedDeviceInternalParameters } from '../../models/composeAddedDeviceParameterValues';
+import { resolveAddedDeviceInternalParameters } from '../../models/AddedDeviceParameterValues';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
 import { type Device, type Track } from '../../stores/trackStore';
 import { writeDeviceToProject } from '../../useCases/device/addDevice';
