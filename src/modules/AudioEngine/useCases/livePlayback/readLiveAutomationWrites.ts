@@ -63,7 +63,6 @@ import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
