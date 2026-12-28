@@ -50,19 +50,20 @@ export function copyYeastRack(sourceDeviceId: string, targetDeviceId: string): (
     writeYeastRackForDevice(targetDeviceId, processors);
     const grooveCopies = sourceProcessors.flatMap((source, index): GrooveProcessorCopy[] => {
         const target = processors[index];
-        return source.type === 'groove' && target
-            ? [{ sourceProcessorId: source.id, targetProcessorId: target.id }]
-            : [];
+        if (source.type !== 'groove' || !target) {
+            return [];
+        }
+        return [{ sourceProcessorId: source.id, targetProcessorId: target.id }];
     });
     const copiedAssignments = grooveCopies.flatMap(copiedGrooveAssignments);
-    const rollback = (): void => {
+    function rollback(): void {
         batchStoreUpdates(() => {
             for (const { targetProcessorId } of grooveCopies) {
                 removeYeastGrooveAssignments(targetProcessorId);
             }
             writeYeastRackForDevice(targetDeviceId, []);
         });
-    };
+    }
     try {
         restoreYeastGrooveAssignments(copiedAssignments);
     } catch (error) {
