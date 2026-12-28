@@ -1,10 +1,14 @@
 import { createHandler } from '#/utils/createHandler';
 
-import { resolveLoopEnableRegion } from '../../useCases/transportControls/resolveLoopEnableRegion';
+import {
+    type LoopEnableRegion,
+    resolveLoopEnableRegion,
+} from '../../useCases/transportControls/resolveLoopEnableRegion';
 import { setLoopEnabled } from '../../useCases/transportControls/setLoopEnabled';
 import { getTransportState } from '../../useCases/transportQueries/getTransportState';
 
 import { isSetLoopEnabledSessionEntry } from './isLoopRegionSessionEntry';
+import { readPlannedTimeSignatureChanges } from './plannedTimeSignatureChanges';
 import { projectLoopStateThroughPriorBatchActions } from './projectTransportSettingThroughPriorBatchActions';
 
 export const handleSetLoopEnabled = createHandler<'setLoopEnabled'>({
@@ -49,7 +53,10 @@ export const handleSetLoopEnabled = createHandler<'setLoopEnabled'>({
             return { label, inverseAction: null };
         }
         const previous = projectLoopStateThroughPriorBatchActions(live, context);
-        const region = action.payload.enabled ? resolveLoopEnableRegion(previous) : null;
+        let region: LoopEnableRegion | null = null;
+        if (action.payload.enabled) {
+            region = resolveLoopEnableRegion(previous, readPlannedTimeSignatureChanges(context));
+        }
         if (!region) {
             return {
                 label,
