@@ -78,7 +78,7 @@ function hasPanelCard(panel: string): boolean {
     return cards.length === 1 && !!panelValue && ts.isIdentifier(panelValue) && panelValue.text === 'panel';
 }
 
-/** Attribute the displayed Lid range. The action path is verified by the rendered panel spec. */
+/** Attribute the structural Lid value and range. The rendered panel spec checks visibility and actions. */
 export function readGrandBouleRadiationBindings(sources: {
     sections: string;
     panel: string;
@@ -117,6 +117,7 @@ export function readGrandBouleRadiationBindings(sources: {
         !value ||
         !ts.isPropertyAccessExpression(value) ||
         !ts.isPropertyAccessExpression(value.expression) ||
+        value.name.text !== 'lidPosition' ||
         value.expression.name.text !== 'config' ||
         !ts.isIdentifier(value.expression.expression) ||
         value.expression.expression.text !== 'panel' ||

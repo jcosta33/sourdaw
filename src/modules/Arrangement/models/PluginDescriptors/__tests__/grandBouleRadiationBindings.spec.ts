@@ -23,6 +23,7 @@ describe('Grand Boule Lid range attribution', () => {
     it.each([
         ['duplicate value', 'value={panel.config.lidPosition}', 'value={panel.config.lidPosition} value={other}'],
         ['spread', 'value={panel.config.lidPosition}', '{...other} value={panel.config.lidPosition}'],
+        ['wrong parameter', 'value={panel.config.lidPosition}', 'value={panel.config.micPosition}'],
         ['nonliteral minimum', 'min={0}', 'min={other}'],
         ['nonliteral maximum', 'max={1}', 'max={other}'],
         ['disconnected value', 'value={panel.config.lidPosition}', 'value={other.config.lidPosition}'],

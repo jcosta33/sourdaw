@@ -314,16 +314,26 @@ describe('GrandBoulePanel', () => {
     });
 
     it('routes the Lid keyboard change independently of the microphone', async () => {
-        // The project store, dispatcher and audio-engine lookup are mocked in this fixture.
+        // The project store, hydration, dispatcher and audio-engine lookup are mocked in this fixture.
         projectTrackState.current = {
             tracks: [
-                { id: 'track-1', devices: [{ id: 'dev-1', parameterValues: { lidPosition: 1, micPosition: 1 } }] },
+                { id: 'track-1', devices: [{ id: 'dev-1', parameterValues: { lidPosition: 0.5, micPosition: 2 } }] },
             ],
             selectedTrackId: 'track-1',
             ghostClips: [],
         };
+        const store = createGrandBouleStore('dev-1');
+        const state = store.value;
+        if (!state) {
+            throw new Error('Expected a Grand Boule store');
+        }
+        store.set({ ...state, config: { ...state.config, lidPosition: 0.5, micPosition: 2 } });
         render(<GrandBoulePanel deviceId="dev-1" />);
         const lid = screen.getByRole('slider', { name: 'Lid position' });
+        expect(screen.getByText('Radiation')).toBeVisible();
+        expect(lid).toBeVisible();
+        expect(lid).toHaveValue(0.5);
+        expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('2');
         expect(lid).toHaveAttribute('aria-valuemin', '0');
         expect(lid).toHaveAttribute('aria-valuemax', '1');
         fireEvent.keyDown(lid, { key: 'Home' });
@@ -335,9 +345,9 @@ describe('GrandBoulePanel', () => {
         });
         expect(projectTrackState.current.tracks[0]?.devices[0]?.parameterValues).toMatchObject({
             lidPosition: 0,
-            micPosition: 1,
+            micPosition: 2,
         });
-        expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('1');
+        expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('2');
     });
 
     it('routes microphone changes through authoritative project truth into the device-owned config', async () => {
