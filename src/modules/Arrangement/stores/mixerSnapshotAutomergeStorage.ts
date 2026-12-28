@@ -2,7 +2,12 @@ import { getConflicts } from '@automerge/automerge';
 
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 
-import { sanitizeMixerSnapshotState, type MixerSnapshotState } from '../models/MixerSnapshotState';
+import {
+    canonicalMixerSnapshotJson,
+    isLosslessMixerSnapshotState,
+    sanitizeMixerSnapshotState,
+    type MixerSnapshotState,
+} from '../models/MixerSnapshotState';
 import { type MixerSnapshot } from '../models/MixerSnapshotTypes';
 
 type RecordValue = Record<string, unknown>;
@@ -34,7 +39,7 @@ function isCanonicalDocument(value: unknown): boolean {
         return (
             decoded !== undefined &&
             entityKey(decoded.id) === id &&
-            canonicalJson(decoded) === canonicalJson(entity.value)
+            canonicalMixerSnapshotJson(decoded) === canonicalMixerSnapshotJson(entity.value)
         );
     });
 }
@@ -99,21 +104,12 @@ function sortState(state: MixerSnapshotState): MixerSnapshotState {
     };
 }
 
-function canonicalJson(value: unknown): string {
-    return JSON.stringify(value, (_key, nested: unknown) => {
-        if (!isRecord(nested)) {
-            return nested;
-        }
-        return Object.fromEntries(Object.entries(nested).sort(([left], [right]) => compare(left, right)));
-    });
-}
-
 function assertLossless(value: unknown): void {
     assertSupported(value);
     if (isCanonicalDocument(value)) {
         return;
     }
-    if (canonicalJson(value) === canonicalJson(sanitizeMixerSnapshotState(value))) {
+    if (isLosslessMixerSnapshotState(value)) {
         return;
     }
     throw new Error('Invalid mixer snapshot CRDT conflict or data; refusing to discard project data');
@@ -132,7 +128,7 @@ function reconcile(values: readonly unknown[]): SnapshotDocument {
             if (
                 !existing ||
                 incoming.deleted === true ||
-                compare(canonicalJson(incoming.value), canonicalJson(existing.value)) > 0
+                compare(canonicalMixerSnapshotJson(incoming.value), canonicalMixerSnapshotJson(existing.value)) > 0
             ) {
                 entities.set(id, structuredClone(incoming));
             }

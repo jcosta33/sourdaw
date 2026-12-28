@@ -61,3 +61,28 @@ export function sanitizeMixerSnapshotState(value: unknown): MixerSnapshotState {
     }
     return { snapshots };
 }
+
+export function canonicalMixerSnapshotJson(value: unknown): string {
+    return JSON.stringify(value, (_key, nested: unknown) => {
+        if (!isRecord(nested)) {
+            return nested;
+        }
+        return Object.fromEntries(
+            Object.keys(nested)
+                .sort()
+                .map((key) => [key, nested[key]])
+        );
+    });
+}
+
+export function isLosslessMixerSnapshotState(value: unknown): boolean {
+    if (!isRecord(value) || !Array.isArray(value.snapshots)) {
+        return false;
+    }
+
+    try {
+        return canonicalMixerSnapshotJson(value) === canonicalMixerSnapshotJson(sanitizeMixerSnapshotState(value));
+    } catch {
+        return false;
+    }
+}
