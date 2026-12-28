@@ -8,14 +8,19 @@ import {
     resolveClipsWithComping,
 } from '#/modules/Arrangement/useCases';
 import {
+    builtinSynthVoice,
     ensureTrackStrip,
     getAudioContext,
     getCompensationDelay,
     getCurrentTime,
     registerScheduledSource,
 } from '#/modules/AudioEngine/useCases';
-import { automationStore } from '#/modules/Automation/stores';
-import { isRecordingAutomation } from '#/modules/Automation/useCases';
+import { automationStore, modulationStore } from '#/modules/Automation/stores';
+import {
+    buildOfflineModulatorPlans,
+    isRecordingAutomation,
+    setModulationDependencies,
+} from '#/modules/Automation/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { projectClipMidiEvents } from '#/modules/MIDI/useCases';
 import { getSynthParamsFromDevices, scheduleAutomatedNote, scheduleNote } from '#/modules/Synth/useCases';
@@ -25,7 +30,13 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
+import { createSynthAutomationWindow } from '../createSynthAutomationWindow';
+import { createSynthVoiceReader } from '../createSynthVoiceReader';
+import { createWindowProjections } from '../createWindowProjections';
+import { forgetHeldSynthVoices } from '../forgetHeldSynthVoices';
+import { heldSynthVoicesByTrack, monitoredSynthVoices, registerMonitoredSynthVoice } from '../heldSynthVoiceState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
+import { prepareMonitoredSynthVoice } from '../startMonitoredSynthVoice';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
 
@@ -131,10 +142,24 @@ function makeGraph(sampleRate = 48_000) {
     const oscillators: { outputs: unknown[]; frequency: FakeParam; detune: FakeParam }[] = [];
     const bufferSources: { outputs: unknown[] }[] = [];
     const panners: { pan: FakeParam }[] = [];
+    const constants: { outputs: unknown[]; offset: FakeParam; targets: number[][] }[] = [];
     const ctx = {
         sampleRate,
         get currentTime() {
             return now;
+        },
+        createConstantSource: () => {
+            const targets: number[][] = [];
+            const offset = Object.assign(makeParam(), { setTargetAtTime: (...args: number[]) => targets.push(args) });
+            const node = {
+                ...makeNode(),
+                offset,
+                targets,
+                start: () => {},
+                stop: () => {},
+            };
+            constants.push(node);
+            return node;
         },
         createGain: () => ({ ...makeNode(), gain: makeParam() }),
         createOscillator: () => {
@@ -153,8 +178,8 @@ function makeGraph(sampleRate = 48_000) {
             return node;
         },
     } as unknown as AudioContext;
-    const strip = { gainNode: { connect: () => {} }, deviceNodes: [] };
-    return { ctx, filters, oscillators, bufferSources, panners, strip };
+    const strip = { gainNode: ctx.createGain(), deviceNodes: [] };
+    return { ctx, filters, oscillators, bufferSources, panners, constants, strip };
 }
 
 class FakeStereoPanner {
@@ -367,6 +392,310 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+describe('monitored synth voice registry', () => {
+    it('starts a real follower only for an eligible receiver and retires it independently', () => {
+        modulationStore.set({ modulators: [] });
+        const params = getSynthParamsFromDevices(trackStore.value!.tracks[0]!.devices);
+        const noteInput = {
+            ctx: graph.ctx,
+            destination: graph.strip.gainNode,
+            pitch: 69,
+            startTime: 0.5,
+            duration: 4,
+            velocity: 127,
+            params,
+        };
+        setLanes();
+        expect(prepareMonitoredSynthVoice('track-1', 'synth-1')?.(1, noteInput) ?? null).toBeNull();
+        setLanes(lane({ enabled: false }));
+        expect(prepareMonitoredSynthVoice('track-1', 'synth-1')?.(1, noteInput) ?? null).toBeNull();
+        setLanes(lane());
+        expect(prepareMonitoredSynthVoice('track-1', 'missing')?.(1, noteInput) ?? null).toBeNull();
+        expect(graph.oscillators).toHaveLength(0);
+        const first = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput, 75)!;
+        const sibling = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1, noteInput)!;
+        expect(graph.constants).toHaveLength(1);
+        expect(graph.constants[0]!.outputs).toEqual([graph.oscillators[0]!.detune]);
+        expect(graph.constants[0]!.offset.events).toEqual([{ method: 'setValueAtTime', value: 75, time: 0.5 }]);
+        first.setPitchBend(-25, 0.55);
+        expect(graph.constants[0]!.targets).toEqual([[-25, 0.55, 0.003]]);
+        expect(scheduleAutomatedNote).toHaveBeenCalledTimes(2);
+        expect(vi.mocked(scheduleAutomatedNote).mock.calls[0]![0]).toMatchObject({ startTime: 0.5, params });
+        expect(graph.filters[0]!.frequency.events[0]).toMatchObject({ time: 0.5, value: 1000 });
+        expect(params.filterCutoff).toBe(3000);
+        const track = trackStore.value!.tracks[0]!;
+        const window = createSynthAutomationWindow({
+            voice: builtinSynthVoice.read('test'),
+            tracks: [track],
+            lanes: automationStore.value!.lanes,
+            fromBeat: 1,
+            toBeat: 2,
+            eventSchedulingAnchor: 0,
+            sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+            beatAtFrameOnTrack: () => (frame) => frame / 48000,
+        });
+        try {
+            window.advanceHeldVoices(() => true);
+            expect(first.retire(0.6)).toBe(false);
+            const firstCount = graph.filters[0]!.frequency.events.length;
+            const siblingCount = graph.filters[1]!.frequency.events.length;
+            const nextWindow = createSynthAutomationWindow({
+                voice: builtinSynthVoice.read('test'),
+                tracks: [track],
+                lanes: automationStore.value!.lanes,
+                fromBeat: 2,
+                toBeat: 3,
+                eventSchedulingAnchor: 0,
+                sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+                beatAtFrameOnTrack: () => (frame) => frame / 48000,
+            });
+            nextWindow.advanceHeldVoices(() => true);
+            expect(graph.filters[0]!.frequency.events).toHaveLength(firstCount);
+            expect(graph.filters[1]!.frequency.events.length).toBeGreaterThan(siblingCount);
+        } finally {
+            first.retire(0.6);
+            sibling.retire(0.6);
+        }
+    });
+
+    it('captures the registration callback against later caller mutation', () => {
+        const retire = vi.fn(() => true);
+        const other = vi.fn(() => false);
+        const track = trackStore.value!.tracks[0]!;
+        const record = {
+            trackId: track.id,
+            voice: {
+                deviceId: track.devices[0]!.id,
+                params: getSynthParamsFromDevices(track.devices),
+                lastRead: new Map(),
+                laneParams: new Set<string>(),
+                advance: vi.fn(() => false),
+            },
+            retireAutomation: retire,
+        };
+        const release = registerMonitoredSynthVoice(record);
+        record.retireAutomation = other;
+        expect(release(1)).toBe(true);
+        expect(release(1)).toBe(false);
+        expect(retire).toHaveBeenCalledOnce();
+        expect(other).not.toHaveBeenCalled();
+    });
+
+    it('retires exact registrations and advances live and scheduled voices in one window', () => {
+        const track = trackStore.value!.tracks[0]!;
+        const device = track.devices[0]!;
+        const params = getSynthParamsFromDevices([device]);
+        const makeHeld = () => ({
+            deviceId: device.id,
+            params,
+            lastRead: new Map(),
+            laneParams: new Set(['filterCutoff']),
+            advance: vi.fn(
+                (
+                    _slice: Parameters<
+                        ReturnType<ReturnType<typeof builtinSynthVoice.read>['scheduleAutomatedNote']>['advance']
+                    >[0]
+                ) => false
+            ),
+        });
+        const a = makeHeld();
+        const b = makeHeld();
+        const scheduled = makeHeld();
+        const retireA = vi.fn(() => true);
+        const retireB = vi.fn(() => true);
+        const releaseA = registerMonitoredSynthVoice({ trackId: track.id, voice: a, retireAutomation: retireA });
+        const releaseB = registerMonitoredSynthVoice({ trackId: track.id, voice: b, retireAutomation: retireB });
+        heldSynthVoicesByTrack.set(track.id, [scheduled]);
+        const window = createSynthAutomationWindow({
+            voice: builtinSynthVoice.read('test'),
+            tracks: [track],
+            lanes: automationStore.value!.lanes,
+            fromBeat: 1,
+            toBeat: 2,
+            eventSchedulingAnchor: 0,
+            sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+            beatAtFrameOnTrack: () => (frame) => frame / 48000,
+        });
+        try {
+            expect(releaseA(0.5)).toBe(true);
+            expect(releaseA(0.6)).toBe(false);
+            expect(retireA).toHaveBeenCalledOnce();
+            expect(retireA).toHaveBeenCalledWith(0.5);
+            window.advanceHeldVoices(() => false);
+            expect(b.advance).not.toHaveBeenCalled();
+            expect(scheduled.advance).not.toHaveBeenCalled();
+            window.advanceHeldVoices(() => true);
+            expect(a.advance).not.toHaveBeenCalled();
+            expect(b.advance).toHaveBeenCalledOnce();
+            expect(scheduled.advance).toHaveBeenCalledOnce();
+            const liveRead = b.advance.mock.calls[0]![0].valueAt;
+            const scheduledRead = scheduled.advance.mock.calls[0]![0].valueAt;
+            expect(liveRead('filterCutoff', 0.5)).toBeCloseTo(750 + (500 * 0.5) / 48000, 6);
+            expect(scheduledRead('filterCutoff', 0.5)).toBeCloseTo(1000, 2);
+            forgetHeldSynthVoices();
+            expect(monitoredSynthVoices.size).toBe(1);
+            expect(retireB).not.toHaveBeenCalled();
+            b.advance.mockReturnValueOnce(true);
+            window.advanceHeldVoices(() => true);
+            expect(monitoredSynthVoices.size).toBe(0);
+            expect(releaseB(0.9)).toBe(true);
+            expect(releaseB(1)).toBe(false);
+            expect(retireB).toHaveBeenCalledOnce();
+            expect(retireB).toHaveBeenCalledWith(0.9);
+        } finally {
+            releaseB(1);
+            forgetHeldSynthVoices();
+        }
+    });
+});
+
+describe('synth automation at an admitted frame', () => {
+    it('starts monitored voices only for eligible receivers and lanes', () => {
+        modulationStore.set({ modulators: [] });
+        const params = getSynthParamsFromDevices([trackStore.value!.tracks[0]!.devices[0]!]);
+        const note = {
+            ctx: graph.ctx,
+            destination: graph.strip.gainNode,
+            pitch: 69,
+            startTime: 0.5,
+            duration: 4,
+            velocity: 127,
+            params,
+        };
+        const prepare = () => prepareMonitoredSynthVoice('track-1', 'synth-1');
+        const monitored = prepare()!(1, note)!;
+        expect(params.filterCutoff).toBe(3000);
+        expect(graph.filters[0]!.frequency.events[0]).toMatchObject({ time: 0.5, value: 1000 });
+        expect(monitoredSynthVoices.size).toBe(1);
+        const registration = [...monitoredSynthVoices][0]!;
+        expect(monitoredSynthVoices.has(registration)).toBe(true);
+        expect(monitored.retire(0.5)).toBe(false);
+        expect(monitoredSynthVoices.has(registration)).toBe(false);
+        expect(monitoredSynthVoices.size).toBe(0);
+        expect(monitored.retire(0.5)).toBe(false);
+        expect(prepareMonitoredSynthVoice('missing', 'synth-1')).toBeNull();
+        expect(prepareMonitoredSynthVoice('track-1', 'missing')).toBeNull();
+        setTrack(midiTrack({ devices: [synthDevice({ type: 'other' })] }));
+        expect(prepare()).toBeNull();
+        setTrack(midiTrack({ devices: [synthDevice({ bypassed: true })] }));
+        expect(prepare()).toBeNull();
+        setTrack(midiTrack());
+        setLanes();
+        expect(prepare()).toBeNull();
+        setLanes(lane({ enabled: false }));
+        expect(prepare()?.(1, note) ?? null).toBeNull();
+        setLanes(lane({ points: [] }));
+        expect(prepare()?.(1, note) ?? null).toBeNull();
+        setLanes(lane({ parameterId: 'synth-1:missing' }));
+        expect(prepare()?.(1, note) ?? null).toBeNull();
+        setLanes(lane({ parameterId: 'synth-1:waveform' }));
+        expect(prepare()?.(1, note) ?? null).toBeNull();
+    });
+
+    it('reads the current lane and modulation before the next scheduler window', () => {
+        const cutoffLane = lane({
+            points: [
+                { beat: 0, value: 1000, curve: 'step', tension: 0 },
+                { beat: 2, value: 19000, curve: 'step', tension: 0 },
+            ],
+        });
+        setTrack(midiTrack());
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+
+        function readCutoff(lanes: ReturnType<typeof lane>[]) {
+            setLanes(...lanes);
+            const track = trackStore.value!.tracks[0]!;
+            const device = track.devices[0]!;
+            const voice = builtinSynthVoice.read('scheduleMidiNotes');
+            const projection = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
+            const params = getSynthParamsFromDevices([device]);
+            const laneParams = projection?.parametersForNote(1.5, 2.5).laneParams ?? new Set<string>();
+            const read = createSynthVoiceReader({
+                projection,
+                params,
+                lastRead: new Map(),
+                laneParams,
+                lateLanes: undefined,
+                beatAtFrame: () => (frame) => frame / 48000,
+                windowOpeningTime: () => 2,
+            });
+            return { value: read('filterCutoff', 1.5), params, projection, read };
+        }
+
+        modulationStore.set({ modulators: [] });
+        expect(readCutoff([cutoffLane]).value).toBe(1000);
+        expect(readCutoff([]).value).toBe(3000);
+        expect(readCutoff([{ ...cutoffLane, enabled: false }]).value).toBe(3000);
+
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'Cutoff',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-1',
+                            targetDeviceId: 'synth-1',
+                            targetParamId: 'filterCutoff',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        try {
+            const withoutLane = readCutoff([]);
+            expect(withoutLane.value).toBeCloseTo(4998, 6);
+            const modulationOnly = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1.5, {
+                ctx: graph.ctx,
+                destination: graph.strip.gainNode,
+                pitch: 69,
+                startTime: 0.5,
+                duration: 4,
+                velocity: 127,
+                params: withoutLane.params,
+            })!;
+            expect(graph.filters[0]!.frequency.events[0]!.value).toBeCloseTo(4998, 6);
+            expect(monitoredSynthVoices.size).toBe(1);
+            const registration = [...monitoredSynthVoices][0]!;
+            expect(monitoredSynthVoices.has(registration)).toBe(true);
+            expect(modulationOnly.retire(0.5)).toBe(false);
+            expect(monitoredSynthVoices.has(registration)).toBe(false);
+            expect(monitoredSynthVoices.size).toBe(0);
+            const withLane = readCutoff([cutoffLane]);
+            expect(withLane.value).toBeCloseTo(2998, 6);
+            const monitored = prepareMonitoredSynthVoice('track-1', 'synth-1')!(1.5, {
+                ctx: graph.ctx,
+                destination: graph.strip.gainNode,
+                pitch: 69,
+                startTime: 0.5,
+                duration: 4,
+                velocity: 127,
+                params: withLane.params,
+            })!;
+            try {
+                expect(graph.filters[1]!.frequency.events[0]!.time).toBe(0.5);
+                expect(graph.filters[1]!.frequency.events[0]!.value).toBeCloseTo(2998, 6);
+            } finally {
+                monitored.retire(0.5);
+            }
+            expect(withLane.read('filterCutoff', 4.5)).toBe(20000);
+            expect(withLane.params.filterCutoff).toBe(3000);
+            expect(trackStore.value!.tracks[0]!.devices[0]!.parameterValues.filterCutoff).toBe(3000);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
+    });
+});
+
 describe('scheduleMidiNotes with automation on the built-in synth', () => {
     it('sweeps the cutoff of a held note over later windows', async () => {
         await playWindows(0, 3);
@@ -425,6 +754,144 @@ describe('scheduleMidiNotes with automation on the built-in synth', () => {
         await play(2, 2.2, 2, true);
 
         expect(envelopeOf().events).toEqual(scheduled);
+    });
+
+    it('follows an existing clip lane reached only after a mapped note crosses a loop seam', async () => {
+        const track = midiTrack({
+            clips: [
+                midiClip(),
+                midiClip({ id: 'lane-clip', startBeat: 1, endBeat: 3 }),
+                midiClip({ id: 'ahead-clip', startBeat: 11, endBeat: 13 }),
+            ],
+        });
+        setTrack(track);
+        setNotes(note('held', 7, 3));
+        setLanes(
+            lane({ clipId: 'lane-clip', points: [{ beat: 1, value: 1000, curve: 'linear', tension: 0 }] }),
+            lane({
+                id: 'ahead-lane',
+                clipId: 'ahead-clip',
+                points: [{ beat: 11, value: 1000, curve: 'linear', tension: 0 }],
+            })
+        );
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20_000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        const rack = [
+            {
+                id: 'lfo',
+                name: 'Cutoff',
+                trackId: 'track-1',
+                kind: 'lfo' as const,
+                config: { kind: 'lfo' as const, waveform: 'square' as const, rate: 4, sync: true, phase: 0, depth: 1 },
+                mappings: [
+                    { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'filterCutoff', amount: 0.1 },
+                ],
+                enabled: true,
+            },
+        ];
+        modulationStore.set({ modulators: rack });
+        try {
+            const plans = buildOfflineModulatorPlans({ tracks: [track] });
+            expect(plans).toHaveLength(1);
+            expect(plans[0]).toMatchObject({
+                targetTrackId: 'track-1',
+                deviceId: 'synth-1',
+                parameterId: 'filterCutoff',
+            });
+            expect(plans[0]!.deltaAtBeat(7)).toBe(0);
+            expect(plans[0]!.deltaAtBeat(1.5)).toBeCloseTo(1998, 6);
+            now = 0;
+            await play(6, 8, 6);
+            expect(followedSets()).toEqual([['filterCutoff']]);
+            const before = cutoffOf().events.findLast((event) => event.time <= 0.75);
+            expect(before?.value).toBeCloseTo(3000, 6);
+            now = 0.9;
+            await play(0, 0.2, -0.2, true);
+            now = 1.4;
+            await play(0.8, 1.8, 0.8);
+            const after = cutoffOf().events.findLast((event) => event.time <= 1.7);
+            expect(after?.value, JSON.stringify({ before, after, events: cutoffOf().events })).toBeCloseTo(2998, 6);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
+    });
+
+    it.each([
+        'existing lane switched to read',
+        'lane added after note start',
+        'clip lane reached only in release',
+        'clip lane reached after a stalled release',
+    ])('handles a mapped sounding note with an %s', async (scenario) => {
+        const existing = scenario === 'existing lane switched to read';
+        const releaseOnly =
+            scenario === 'clip lane reached only in release' ||
+            scenario === 'clip lane reached after a stalled release';
+        const clips = [midiClip()];
+        if (releaseOnly) {
+            clips.push(midiClip({ id: 'release-clip', startBeat: 1, endBeat: 3 }));
+        }
+        const track = midiTrack({ automationMode: existing ? 'off' : 'read', clips });
+        setTrack(track);
+        setNotes(note('held', 0, releaseOnly ? 0.8 : 8));
+        const cutoffLane = lane({
+            clipId: releaseOnly ? 'release-clip' : undefined,
+            points: [{ beat: 0, value: 1000, curve: 'linear', tension: 0 }],
+        });
+        if (existing || releaseOnly) {
+            setLanes(cutoffLane);
+        } else {
+            setLanes();
+        }
+        setModulationDependencies({
+            updateDeviceParam: () => {},
+            getPluginParamRange: () => ({ min: 20, max: 20_000, defaultValue: 5000, automatable: true }),
+            quantiseValue: ({ value }) => value,
+        });
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo',
+                    name: 'Cutoff',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: 'track-1',
+                            targetDeviceId: 'synth-1',
+                            targetParamId: 'filterCutoff',
+                            amount: 0.1,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        try {
+            const plans = buildOfflineModulatorPlans({ tracks: [track] });
+            expect(plans).toHaveLength(1);
+            expect(plans[0]!.deltaAtBeat(1)).toBeCloseTo(1998, 6);
+            await play(0, 0.2, 0);
+            expect(followedSets()).toEqual([['filterCutoff']]);
+            expect(cutoffOf().events[0]!.value).toBeCloseTo(4998, 6);
+            if (existing) {
+                setTrack(midiTrack());
+            } else if (!releaseOnly) {
+                setLanes(cutoffLane);
+            }
+            if (scenario === 'clip lane reached only in release') {
+                await playWindows(1, 4);
+            }
+            now = 0.5;
+            await play(1, 1.2, 1);
+            const after = cutoffOf().events.findLast((event) => event.time <= 0.55);
+            expect(after?.value, JSON.stringify(cutoffOf().events)).toBeCloseTo(existing ? 2998 : 4998, 6);
+        } finally {
+            modulationStore.set({ modulators: [] });
+        }
     });
 
     it('follows the next pass of a loop on a note held across the seam', async () => {

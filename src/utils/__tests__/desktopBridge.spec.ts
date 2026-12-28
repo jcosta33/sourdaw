@@ -61,7 +61,9 @@ const createBridgeMock = (platform = 'linux') => ({
         toggleMaximize: vi.fn().mockResolvedValue(true),
         close: vi.fn().mockResolvedValue(undefined),
         isMaximized: vi.fn().mockResolvedValue(false),
+        isHidden: vi.fn().mockResolvedValue(false),
         listenMaximized: vi.fn().mockReturnValue(() => undefined),
+        listenHidden: vi.fn().mockReturnValue(() => undefined),
     },
 });
 
@@ -292,7 +294,11 @@ describe('desktopBridge', () => {
             installBridge();
 
             await expect(
-                desktopInvoke('load_sample', { instanceId: new Uint8Array([1]), filePath: '/kick.wav' })
+                desktopInvoke('load_sample', {
+                    instanceId: new Uint8Array([1]),
+                    filePath: '/kick.wav',
+                    expectedIncarnation: '1',
+                })
             ).rejects.toThrow('load_sample may carry bytes only as its final argument');
         });
     });

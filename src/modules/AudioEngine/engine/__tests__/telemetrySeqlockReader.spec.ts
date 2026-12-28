@@ -282,7 +282,7 @@ describe('createSettledTelemetryReader — no unvalidated zero snapshot', () => 
         expect(read()).toEqual({ a: 7, b: 70 });
     });
 
-    it('stays null for a fresh zeroed slot until a positive settled generation validates', () => {
+    it('stays null for a fresh zeroed slot until a settled publish validates', () => {
         const slot = makeSlot();
         const read = createSettledTelemetryReader({ slot, project: projectAB });
 
@@ -293,5 +293,50 @@ describe('createSettledTelemetryReader — no unvalidated zero snapshot', () => 
         publish(slot, 5, 50);
         expect(read()).toEqual({ a: 5, b: 50 });
         expect(read()).toEqual({ a: 5, b: 50 });
+    });
+
+    it('accepts a first settled publish after the signed generation boundary', () => {
+        const slot = makeSlot();
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, 0x7ffffffe);
+        publish(slot, 2, 20);
+
+        const read = createSettledTelemetryReader({ slot, project: projectAB });
+
+        expect(Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX)).toBe(-0x80000000);
+        expect(read()).toEqual({ a: 2, b: 20 });
+    });
+
+    it('accepts zero after a validated generation wraps, while retaining the last snapshot during a write', () => {
+        const slot = makeSlot();
+        const read = createSettledTelemetryReader({ slot, project: projectAB });
+        expect(read()).toBeNull();
+
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, -4);
+        publish(slot, 1, 10);
+        expect(read()).toEqual({ a: 1, b: 10 });
+
+        bumpSeq(slot.seqView);
+        slot.view[0] = 2;
+        expect(read()).toEqual({ a: 1, b: 10 });
+        slot.view[1] = 20;
+        bumpSeq(slot.seqView);
+
+        expect(Atomics.load(slot.seqView, TELEMETRY_SEQ_IDX)).toBe(0);
+        expect(read()).toEqual({ a: 2, b: 20 });
+    });
+
+    it('tracks a validated publish even when its projection is null', () => {
+        const slot = makeSlot();
+        const read = createSettledTelemetryReader({
+            slot,
+            project: (view): Snapshot | null => (view[0] === 0 ? null : projectAB(view)),
+        });
+
+        Atomics.store(slot.seqView, TELEMETRY_SEQ_IDX, -4);
+        publish(slot, 0, 0);
+        expect(read()).toBeNull();
+
+        publish(slot, 2, 20);
+        expect(read()).toEqual({ a: 2, b: 20 });
     });
 });

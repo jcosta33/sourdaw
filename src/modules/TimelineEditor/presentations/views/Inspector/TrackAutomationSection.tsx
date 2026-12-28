@@ -12,7 +12,7 @@ import { useStore } from '#/infra/store/useStore';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAutomationDeviceDescriptor, getDeviceAutomationUnavailableReason } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
-import { toggleAutomationVisibility, removeAutomationLane } from '#/modules/Automation/useCases';
+import { toggleAutomationVisibility } from '#/modules/Automation/useCases';
 import { executeUserAppAction, executeUserAppActionBatch } from '#/modules/Command/useCases';
 import { externalPluginParameterStore, defaultExternalPluginParameterState } from '#/modules/PluginHost/stores';
 import { refreshExternalPluginParameters } from '#/modules/PluginHost/useCases';
@@ -23,6 +23,7 @@ import { type Track } from '../../../models/TrackViewTypes';
 import { SurfaceCard } from '../../components/Inspector/SurfaceCard';
 import { buildMissingBuiltinBaseValueAction } from '../../helpers/addBuiltinAutomationLane';
 import { findEquivalentAutomationLane } from '../../helpers/automationViewHelpers';
+import { removeAutomationLaneWithUndo } from '../../helpers/removeAutomationLaneWithUndo';
 
 type TrackAutomationSectionProps = {
     track: Track;
@@ -320,7 +321,7 @@ const TrackAutomation = ({ track }: TrackAutomationSectionProps): ReactElement =
                                         className="h-6 w-6"
                                         aria-label="Remove lane"
                                         onClick={() => {
-                                            removeAutomationLane(lane.id);
+                                            removeAutomationLaneWithUndo(lane.id);
                                         }}
                                     >
                                         <Trash2 className="size-3 text-muted-foreground" />

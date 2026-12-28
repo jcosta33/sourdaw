@@ -97,6 +97,15 @@ movement alone requires no merge or new review. Take `main` only for a real conf
 requirement or a verified causal fix under [Gate recovery](../SKILL.md#recovering-a-blocked-gate).
 The new head requires fresh `Gate` and review.
 
+Independently of the ruleset, `pnpm deliver` re-validates a head whose merge base predates current
+`origin/main`. In an isolated temporary worktree it merges the head with current `origin/main` and
+runs the pull request's changed unit specs, every repository typecheck script, and lint on changed
+files within each engine's full-pass targets. Delivery's initial validation point runs the guard before the receipt, and its final
+validation point runs it again before the squash merge. A merge conflict, offline install failure,
+or failing check refuses delivery, and the pull request is not merged; the lane merges current
+`origin/main`, repairs the reported check, and publishes a fresh head for a fresh `Gate` and review.
+When the merge base already equals current `origin/main`, the guard does no work.
+
 Dismissing stale reviews on push, requiring approval of the last push, the one-approval count, and
 the source the required `Gate` check must come from are ruleset configuration, and only the trusted
 ruleset command, `pnpm ruleset:harden`, may change them. It is a dry run that prints the planned
@@ -288,26 +297,37 @@ lane. Resolve conflicts in the integrating lane and regenerate from merged input
 Preserve unrelated hand-curated evidence and measured baselines. Commit affected
 outputs before publication and obtain fresh CI and review on the resolved head.
 
-For each affected WASM package run
-`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`.
-Rewrite with `pnpm wasm:manifest`, stage the affected artifacts, then run
-`pnpm wasm:verify`. Use the [release commands](../../../../AGENTS.md#checks)
-for affected inventory pins. PR CI owns full inventory validation.
+The canonical WASM artifacts are the Ubuntu-hosted build. Use the Hosted WASM artifacts
+workflow, which now builds all four declared packages, for replacement files; the required
+WASM artifact freshness job also runs on Ubuntu. Binaryen `wasm-opt` output is host-dependent, so
+a local macOS rebuild alone cannot prove byte freshness and must not replace canonical Ubuntu
+artifacts when it differs.
+
+For local behavior diagnosis, run an affected WASM package with
+`pnpm guard --profile broad -- pnpm <that package's wasm:* script>`, rewrite with
+`pnpm wasm:manifest`, stage the affected artifacts, then run
+`pnpm wasm:verify`. These local artifacts are not the canonical Ubuntu build. Use the
+[release commands](../../../../AGENTS.md#checks) for affected inventory pins. PR CI owns full
+inventory validation.
 
 ### Committed WASM
 
 For committed wasm artifacts, consult `scripts/wasm-artifacts.ts` for package and build-script
-names; they cannot be derived from crate names. Any non-test edit in a package's
-path-dependency closure, including comments, changes its hash: rebuild the package, rewrite the
-manifest, stage artifacts, then verify after staging. Exception: root `Cargo.toml` contributes
-only canonical profile tables, the workspace package table, patch/replace tables, the resolver
-line, and closure-resolved workspace dependencies; new members, comments, and unrelated
-dependencies do not. `wasm:manifest` retains hashes for packages without rebuild evidence, so
-rebuilding the wrong package can match a manifest over stale artifacts. Identify every affected
-package from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts
-must change, then rewrite and verify the manifest. PR CI checks committed WASM freshness; do not run
-`pnpm wasm:all` as a broad local fallback. Clean rebases can leave wasm stale; only
-`pnpm wasm:verify` proves freshness after generation or staging.
+names; they cannot be derived from crate names. Any non-test edit in a package's path-dependency
+closure, including comments, puts it in scope for the required PR rebuild-and-compare freshness
+gate: rebuild the package when its generated artifacts change, rewrite the manifest, stage
+artifacts, then verify after staging. A changed declared output also selects its owning package,
+and a manifest-only change conservatively selects all packages, so an output-only edit cannot
+bypass the gate. Exception: root `Cargo.toml` contributes only canonical
+profile tables, the workspace package table, patch/replace tables, the resolver line, and
+closure-resolved workspace dependencies; new members, comments, and unrelated dependencies do
+not. The manifest is a pure function of current artifacts and toolchain pins, so regenerating it
+cannot hide stale artifacts; it records no crate-source hash. Identify every affected package
+from `scripts/wasm-artifacts.ts`; rebuild each affected package when its generated artifacts must
+change, then rewrite and verify the manifest. `pnpm wasm:verify` checks artifact/schema/toolchain
+integrity, not source freshness; PR CI's required WASM artifact freshness job rebuilds affected
+packages and compares the output with committed artifacts. Do not run `pnpm wasm:all` as a broad
+local fallback.
 
 ### Release tracked sets
 

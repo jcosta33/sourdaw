@@ -363,7 +363,8 @@ async function emitDyingSeamWindow(context: WindowEmissionContext, seam: LoopSea
         seam.passUpTo,
         seam.passPosition,
         tick.current,
-        context.eventSchedulingAnchor
+        context.eventSchedulingAnchor,
+        tick.reemitAfterEdit ? tick.now : undefined
     );
     const windows = seamDyingWindows(context, seam);
     if (!(await emitMidiWindow(context, windows.midiWindow))) {
@@ -376,7 +377,7 @@ async function emitDyingSeamWindow(context: WindowEmissionContext, seam: LoopSea
 function handoverSeamWindows(context: WindowEmissionContext, seam: LoopSeamEmission): void {
     const { tick, runtime } = context;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seam.seamAudioTime);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     resetMetronomeBeat(tick.current.loopStart);
     scheduleMetronome(
@@ -384,7 +385,8 @@ function handoverSeamWindows(context: WindowEmissionContext, seam: LoopSeamEmiss
         seam.wrappedUpTo,
         tick.newPosition,
         tick.current,
-        context.eventSchedulingAnchor
+        context.eventSchedulingAnchor,
+        tick.reemitAfterEdit ? tick.now : undefined
     );
 }
 
@@ -429,7 +431,8 @@ async function emitPlainWindow(context: WindowEmissionContext): Promise<boolean>
         scheduleUpTo,
         schedulerSession.accumulatedPosition,
         tick.current,
-        context.eventSchedulingAnchor
+        context.eventSchedulingAnchor,
+        tick.reemitAfterEdit ? tick.now : undefined
     );
     const midiWindow: MidiWindowEmission = {
         pool: context.windowBufferPool,

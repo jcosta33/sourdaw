@@ -400,6 +400,44 @@ describe('Bacteria panel parameter writes', () => {
         expect(rawParameterValues(OTHER_DEVICE_ID)).toEqual({ [INPUT]: -6 });
     });
 
+    it('shows the Mix percentage beside the knob while keyboard edits change it', async () => {
+        trackStore.set({
+            tracks: [bacteriaTrack({ mix: 0.37 })],
+            selectedTrackId: TRACK_ID,
+            ghostClips: [],
+        });
+        render(<BacteriaPanel deviceId={DEVICE_ID} />);
+        const knob = screen.getByRole('slider', { name: 'Mix' });
+        const control = knob.parentElement;
+        if (!control) {
+            throw new Error('Expected the Mix knob to sit in its readout group');
+        }
+
+        expect(knob).toHaveAttribute('aria-valuemin', '0');
+        expect(knob).toHaveAttribute('aria-valuemax', '1');
+        expect(knob).toHaveAttribute('aria-valuenow', '0.37');
+        expect(knob).toHaveAttribute('aria-valuetext', '37%');
+        expect(control).toHaveTextContent('37%');
+
+        fireEvent.keyDown(knob, { key: 'ArrowUp' });
+        await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0.38'));
+
+        expect(knob).toHaveAttribute('aria-valuetext', '38%');
+        expect(control).toHaveTextContent('38%');
+
+        fireEvent.keyDown(knob, { key: 'Home' });
+        await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '0'));
+
+        expect(knob).toHaveAttribute('aria-valuetext', '0%');
+        expect(control).toHaveTextContent('0%');
+
+        fireEvent.keyDown(knob, { key: 'End' });
+        await waitFor(() => expect(knob).toHaveAttribute('aria-valuenow', '1'));
+
+        expect(knob).toHaveAttribute('aria-valuetext', '100%');
+        expect(control).toHaveTextContent('100%');
+    });
+
     it('previews a drag, commits it once on release, and undoes to a missing parameter', async () => {
         render(<BacteriaPanel deviceId={DEVICE_ID} />);
         const knob = inputKnob();

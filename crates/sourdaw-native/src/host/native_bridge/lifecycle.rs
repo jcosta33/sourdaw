@@ -720,6 +720,49 @@ impl<Runtime: HostedPluginRuntime> SharedHostedPlugin<Runtime> {
         }
     }
 
+    /// Read each value on the UI thread, releasing the control gate between reads.
+    pub fn fill_parameter_text_on_ui_thread(
+        &self,
+        parameters: &mut [PluginParameter],
+        budget: Duration,
+        ui: &dyn crate::host::ui_thread::UiThread,
+    ) where
+        Runtime: 'static,
+    {
+        let deadline = Instant::now() + budget;
+        for parameter in parameters.iter_mut() {
+            loop {
+                let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+                    return;
+                };
+                if self.control_gate_waiters.load(Ordering::Acquire) > 0 {
+                    Self::pause_between_gate_polls();
+                    continue;
+                }
+                let id = parameter.id;
+                let value = parameter.value;
+                let read = self
+                    .try_control_visit()
+                    .map_err(PluginControlError::Refused)
+                    .and_then(|visit| {
+                        visit.on_ui_thread_within(ui, remaining, remaining, move |plugin| {
+                            plugin.parameter_value_text(id, value)
+                        })
+                    });
+                match read {
+                    Ok(text) => {
+                        parameter.display_text = text;
+                        break;
+                    }
+                    Err(PluginControlError::Refused(PluginControlRefusal::GateBusy { .. })) => {
+                        Self::pause_between_gate_polls();
+                    }
+                    Err(_) => return,
+                }
+            }
+        }
+    }
+
     /// One parameter's text, read once no caller is queued for the gate and the
     /// gate is free. `None` ends the pass: the deadline passed, or the instance
     /// refused for a reason waiting will not cure.

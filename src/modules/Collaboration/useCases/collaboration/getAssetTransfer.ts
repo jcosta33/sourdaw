@@ -2,9 +2,8 @@ import { collaborationAssetOwnership } from '../../ports/collaborationAssetOwner
 import { PeerConnectionManager } from '../../repositories/peerConnection';
 import { AssetTransfer } from '../assetTransfer';
 
+import { projectAssetTransferState } from './projectAssetTransferState';
 import { sessionRuntimePrimitives as runtime } from './sessionManagement';
-
-let projectTransfer: { ownerId: string; transfer: AssetTransfer } | null = null;
 
 function createProjectAssetTransfer(ownerId: string): AssetTransfer {
     const peerManager = new PeerConnectionManager({
@@ -26,14 +25,14 @@ function createProjectAssetTransfer(ownerId: string): AssetTransfer {
 /** Return session transport when present, otherwise the active project's durable asset runtime. */
 export function getAssetTransfer(): AssetTransfer | null {
     if (runtime.state.assetTransfer) {
-        projectTransfer?.transfer.dispose();
-        projectTransfer = null;
+        projectAssetTransferState.current?.transfer.dispose();
+        projectAssetTransferState.current = null;
         return runtime.state.assetTransfer;
     }
     const ownerId = collaborationAssetOwnership.getOwnerId();
-    if (projectTransfer?.ownerId !== ownerId) {
-        projectTransfer?.transfer.dispose();
-        projectTransfer = { ownerId, transfer: createProjectAssetTransfer(ownerId) };
+    if (projectAssetTransferState.current?.ownerId !== ownerId) {
+        projectAssetTransferState.current?.transfer.dispose();
+        projectAssetTransferState.current = { ownerId, transfer: createProjectAssetTransfer(ownerId) };
     }
-    return projectTransfer.transfer;
+    return projectAssetTransferState.current.transfer;
 }

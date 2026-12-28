@@ -107,8 +107,10 @@ import { disarmNativeLiveMidiWriter } from './disarmNativeLiveMidiWriter';
 import { invalidateNativeAuditionMonitoring } from './invalidateNativeAuditionMonitoring';
 import { isHostedPluginDevice } from './isHostedPluginDevice';
 import { latchedPedalCommands } from './latchedPedalCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeInputMonitorTrackIds } from './nativeInputMonitorTrackIds';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { notifyPartialHostedBusProcessing } from './notifyPartialHostedBusProcessing';
 import { prepareHostedEffectSplices, type HostedEffectActivations } from './prepareHostedEffectSplices';
 import { prepareNativeSessionStart } from './prepareNativeSessionStart';
 import { type LiveGraphProgramme } from './projectLiveGraphProgramme';
@@ -313,15 +315,14 @@ function notifySilentHostedPlugins(input: {
  * notice is what tells a musician why the plugin on a strip that stayed behind
  * produces nothing.
  */
-function claimCarriersOf(input: {
-    commands: readonly AudioGraphCommand[];
-    stripTracks: readonly Track[];
-    projectTracks: readonly Track[];
-    attachedInstanceIds: ReadonlySet<string>;
-    programme: LiveGraphProgramme;
-    inputMonitoredTrackIds: ReadonlySet<string>;
-}): void {
+function claimCarriersOf(
+    input: PreparedSession['topology'] & {
+        commands: readonly AudioGraphCommand[];
+        programme: LiveGraphProgramme;
+    }
+): void {
     claimCarriedStrips(carriedStripIds(input.commands), input.commands);
+    notifyPartialHostedBusProcessing(input);
     notifySilentHostedPlugins({
         stripTracks: input.stripTracks,
         carriers: projectStripCarriers({
@@ -803,6 +804,8 @@ async function installRolledSession(input: {
     nativeLiveGraphSession.orphanedBackend?.dispose();
     nativeLiveGraphSession.orphanedBackend = null;
     nativeLiveGraphSession.backend = backend;
+    // Replacing backend/topology in place can outlive a running playhead feed.
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     // A release owed names the replaced session's claims; the topology batch
     // that built this one replaced them.
     clearPendingLiveHoldReleases();

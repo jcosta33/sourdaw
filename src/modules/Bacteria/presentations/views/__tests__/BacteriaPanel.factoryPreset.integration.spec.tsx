@@ -256,6 +256,25 @@ describe('Bacteria factory preset history', () => {
         expect(scalar).not.toHaveBeenCalledWith(TRACK, SENTINEL, expect.any(String), expect.any(Number));
     });
 
+    it('shows Band 1 after a one-band culture replaces the active Band 3', async () => {
+        seedDevices(ROWS, { bandCount: 3 });
+        render(<BacteriaPanel deviceId={DEVICE} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'Band 3' }));
+        fireEvent.click(screen.getByRole('button', { name: 'Bands' }));
+        expect(screen.getByRole('button', { name: 'Band 3' })).toHaveAttribute('aria-pressed', 'true');
+
+        fireEvent.focus(screen.getByRole('searchbox', { name: 'Search Bacteria presets' }));
+        fireEvent.click(screen.getByRole('button', { name: /Grain Cloud/ }));
+
+        await waitFor(() => expect(getBacteriaState(DEVICE).patch.name).toBe('Grain Cloud'));
+        expect(getBacteriaState(DEVICE).patch.bandCount).toBe(1);
+        expect(getBacteriaState(DEVICE).activeBand).toBe(0);
+        expect(screen.getByRole('button', { name: 'Band 1' })).toHaveAttribute('aria-pressed', 'true');
+        expect(screen.queryByRole('button', { name: 'Band 3' })).not.toBeInTheDocument();
+        expect(screen.queryByText('Band 3')).not.toBeInTheDocument();
+    });
+
     it.each([
         { rows: null, representation: 'absent' },
         { rows: [], representation: 'explicitly empty' },

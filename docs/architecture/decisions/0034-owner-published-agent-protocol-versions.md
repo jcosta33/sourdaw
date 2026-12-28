@@ -1,4 +1,4 @@
-# ADR 0034: Owner-published agent protocol versions
+# Architecture ADR 0034: Owner-published agent protocol versions
 
 - Status: Accepted
 - Date: 2026-08-15

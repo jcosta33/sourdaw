@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -26,7 +26,7 @@ import {
     type WorkflowSnapshot,
 } from '../healthGateWorkflowContract.ts';
 import { assertHostedQuantumMeasurementWorkflow } from '../hostedQuantumMeasurementWorkflowContract.ts';
-import { assertHostedWasmWorkflow } from '../hostedWasmWorkflowContract.ts';
+import { assertHostedWasmWorkflow, wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract.ts';
 import {
     assertLedgerMeasurementOutsideGate,
     assertLedgerMeasurementWorkflow,
@@ -49,6 +49,11 @@ import { hasLiveMember, killGroup, spawnBoundedSync } from './helpers/boundedPro
 const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '../..');
 const SPAWN_CEILING_MS = 10_000;
+// The trusted delivery guard's restricted PATH omits standard system tool directories.
+const runnerEnvironment = {
+    ...process.env,
+    PATH: [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':'),
+};
 const PINNED_ACTION_REF = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
 
 const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
@@ -67,10 +72,16 @@ const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, 
 const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'health-gates.yml:scope:Checkout',
     'validation.yml:decide:Filter changed paths',
+    'validation.yml:build:Checkout',
+    'validation.yml:static:Checkout',
+    'validation.yml:boundaries:Checkout',
+    'validation.yml:wasm-freshness:Checkout',
     'validation.yml:static:List surviving processes',
+    'validation.yml:lint:Checkout',
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
     'validation.yml:pr-secrets:Checkout scan target',
+    'validation.yml:pr-secrets:Fetch immutable base SHA',
     'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
     'nightly.yml:desktop-measure:Prove Fermenter in the packaged app',
     'nightly.yml:desktop-measure:Upload the Fermenter proof record',
@@ -219,6 +230,21 @@ function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): v
     }
 }
 
+type ValidationShadowJob = { id: string; name: string };
+
+/**
+ * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
+ * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
+ * gate's jq key list never mentions it. Every other validation job must stay in needs.
+ */
+const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
+    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
+];
+
+function isAllowedContinueOnErrorJob(file: string, jobId: string): boolean {
+    return file === 'validation.yml' && VALIDATION_SHADOW_JOBS.some((shadow) => shadow.id === jobId);
+}
+
 function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
     if (step.name === 'Set up Node') {
         return true;
@@ -236,7 +262,9 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
         for (const [jobId, rawJob] of Object.entries(jobs)) {
             const job = toObject(rawJob, `${file} job ${jobId}`);
             if (job['continue-on-error'] !== undefined && job['continue-on-error'] !== false) {
-                throw new Error(`${file} job ${jobId} must not set continue-on-error`);
+                if (!(job['continue-on-error'] === true && isAllowedContinueOnErrorJob(file, jobId))) {
+                    throw new Error(`${file} job ${jobId} must not set continue-on-error`);
+                }
             }
             const steps = Array.isArray(job.steps) ? job.steps : [];
             for (const [index, rawStep] of steps.entries()) {
@@ -262,7 +290,10 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
     }
 }
 
-function assertValidationGateSummary(validationWorkflow: unknown): string {
+function assertValidationGateSummary(
+    validationWorkflow: unknown,
+    shadowJobs: readonly ValidationShadowJob[] = VALIDATION_SHADOW_JOBS
+): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
     const gate = toObject(jobs['validation-gate'], 'validation.yml validation-gate');
@@ -270,8 +301,34 @@ function assertValidationGateSummary(validationWorkflow: unknown): string {
         throw new Error('validation.yml validation-gate must run with if: ${{ !cancelled() }}');
     }
     const needs = toArray(gate.needs, 'validation.yml validation-gate needs');
-    for (const jobId of Object.keys(jobs)) {
+    const shadowById = new Map(shadowJobs.map((shadow) => [shadow.id, shadow]));
+    for (const shadow of shadowJobs) {
+        if (jobs[shadow.id] === undefined) {
+            throw new Error(`validation.yml shadow job ${shadow.id} is missing from the workflow`);
+        }
+    }
+    for (const [jobId, rawJob] of Object.entries(jobs)) {
         if (jobId === 'validation-gate') {
+            continue;
+        }
+        const shadow = shadowById.get(jobId);
+        if (shadow !== undefined) {
+            const job = toObject(rawJob, `validation.yml shadow job ${jobId}`);
+            if (job.name !== shadow.name) {
+                throw new Error(
+                    `validation.yml shadow job ${jobId} must keep its named check ${JSON.stringify(shadow.name)}`
+                );
+            }
+            if (needs.includes(jobId)) {
+                throw new Error(
+                    `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
+                );
+            }
+            if (job['continue-on-error'] !== true) {
+                throw new Error(
+                    `validation.yml shadow job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
+                );
+            }
             continue;
         }
         if (!needs.includes(jobId)) {
@@ -339,6 +396,216 @@ function setJob(workflows: WorkflowSnapshot, file: string, jobId: string, job: J
     workflows[file] = workflow;
 }
 
+type ValidationFilterCopy = { label: string; source: string; quantifier: unknown };
+type ValidationFilterStepId = (typeof VALIDATION_FILTER_STEPS)[number]['id'];
+
+const VALIDATION_FILTER_STEPS = [
+    { id: 'filter', label: 'Filter changed paths' },
+    { id: 'filter-retry', label: 'Retry changed-paths filter after a transient API failure' },
+] as const;
+
+const VALIDATION_NEIGHBOR_CHANGED_PATHS = ['scripts/prValidationScope.ts', 'src/app/bootstrap.ts'] as const;
+
+const OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS = [
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+    '.oxlint-preflight-native.json',
+    '.oxlint-preflight-quality.json',
+    '.oxlint-preflight-custom.json',
+    'evidence/agent-campaign/corpora/held-out.json',
+    'evidence/agent-campaign/manifest.json',
+] as const;
+
+const DOTFILE_PLACEHOLDER = '\uE000';
+
+function protectLeadingDots(value: string): string {
+    return value
+        .split('/')
+        .map((segment) => (segment.startsWith('.') ? `${DOTFILE_PLACEHOLDER}${segment.slice(1)}` : segment))
+        .join('/');
+}
+
+function matchesValidationGlob(path: string, pattern: string): boolean {
+    // dorny/paths-filter passes dot:true to picomatch; node:path.matchesGlob hides
+    // dotfiles from wildcards, so swap leading dots for a literal in both operands.
+    return matchesGlob(protectLeadingDots(path), protectLeadingDots(pattern));
+}
+
+function scopeMatchesChangedPath(patterns: readonly string[], path: string): boolean {
+    let positiveMatch = false;
+    for (const pattern of patterns) {
+        if (pattern.startsWith('!')) {
+            if (matchesValidationGlob(path, pattern.slice(1))) {
+                return false;
+            }
+            continue;
+        }
+        if (matchesValidationGlob(path, pattern)) {
+            positiveMatch = true;
+        }
+    }
+    return positiveMatch;
+}
+
+function classifyChangedPaths(
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[]
+): Record<string, boolean> {
+    return Object.fromEntries(
+        Object.entries(scopes).map(([scope, patterns]) => [
+            scope,
+            changedPaths.some((path) => scopeMatchesChangedPath(patterns, path)),
+        ])
+    );
+}
+
+function parseValidationFilterScopes(source: string, label: string): Record<string, readonly string[]> {
+    const document = parseDocument(source);
+    if (document.errors.length > 0) {
+        throw new Error(
+            `validation.yml ${label} with.filters is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+        );
+    }
+    const parsed = toObject(document.toJS(), `validation.yml ${label} filters`);
+    const scopes: Record<string, readonly string[]> = {};
+    for (const [scope, rawPatterns] of Object.entries(parsed)) {
+        const patterns = toArray(rawPatterns, `validation.yml ${label} ${scope} patterns`);
+        scopes[scope] = patterns.map((pattern) => {
+            if (typeof pattern !== 'string') {
+                throw new TypeError(`validation.yml ${label} ${scope} patterns must be strings`);
+            }
+            return pattern;
+        });
+    }
+    return scopes;
+}
+
+function validationFilterCopies(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    return VALIDATION_FILTER_STEPS.map(({ id, label }) => {
+        const step = steps.find((candidate) => candidate.id === id);
+        if (step === undefined) {
+            throw new Error(`validation.yml decide must define the ${label} step with id ${id}`);
+        }
+        const withBlock = toObject(step.with, `validation.yml ${label} with`);
+        if (typeof withBlock.filters !== 'string') {
+            throw new TypeError(`validation.yml ${label} with.filters must be a string`);
+        }
+        return { label, source: withBlock.filters, quantifier: withBlock['predicate-quantifier'] };
+    });
+}
+
+function assertValidationFilterCopiesIdentical(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const copies = validationFilterCopies(workflows);
+    const [first, second] = copies;
+    if (first === undefined || second === undefined) {
+        throw new Error('validation.yml decide must define both changed-paths filter copies');
+    }
+    if (first.source !== second.source) {
+        throw new Error(
+            `validation.yml "${first.label}" and "${second.label}" with.filters must be byte-for-byte identical`
+        );
+    }
+    for (const copy of [first, second]) {
+        if (copy.quantifier !== 'some-with-excludes') {
+            throw new Error(
+                `validation.yml ${copy.label} with.predicate-quantifier must be some-with-excludes, got ${JSON.stringify(copy.quantifier)}`
+            );
+        }
+    }
+    return [first, second];
+}
+
+function assertValidationScopeExpectations(
+    copyLabel: string,
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[],
+    expectations: Readonly<Record<string, boolean>>
+): void {
+    const verdicts = classifyChangedPaths(scopes, changedPaths);
+    for (const [scope, expected] of Object.entries(expectations)) {
+        if (verdicts[scope] !== expected) {
+            throw new Error(
+                `validation.yml ${copyLabel} classifies ${JSON.stringify(changedPaths)} as ${scope}=${String(verdicts[scope])}; expected ${String(expected)}`
+            );
+        }
+    }
+}
+
+function assertValidationScopeClassification(workflows: WorkflowSnapshot): void {
+    for (const copy of validationFilterCopies(workflows)) {
+        const scopes = parseValidationFilterScopes(copy.source, copy.label);
+        for (const changedPath of OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS) {
+            const changedPathSets: readonly (readonly string[])[] = [
+                [changedPath],
+                ...VALIDATION_NEIGHBOR_CHANGED_PATHS.map((neighbor) => [neighbor, changedPath]),
+            ];
+            for (const changedPaths of changedPathSets) {
+                assertValidationScopeExpectations(copy.label, scopes, changedPaths, {
+                    web: true,
+                    unclassified: false,
+                    rust: false,
+                    server: false,
+                    guard: false,
+                });
+            }
+        }
+
+        assertValidationScopeExpectations(
+            copy.label,
+            scopes,
+            [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
+            { web: true, unclassified: false, rust: false, server: false, guard: false }
+        );
+
+        assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
+            web: false,
+            unclassified: true,
+        });
+    }
+}
+
+function assertValidationFilterScopeContract(workflows: WorkflowSnapshot): void {
+    assertValidationFilterCopiesIdentical(workflows);
+    assertValidationScopeClassification(workflows);
+}
+
+function removeValidationFilterListLine(
+    workflows: WorkflowSnapshot,
+    stepId: ValidationFilterStepId,
+    line: string
+): void {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    const index = steps.findIndex((step) => step.id === stepId);
+    const step = steps[index];
+    if (step === undefined) {
+        throw new Error(`validation.yml decide has no changed-paths filter step with id ${stepId}`);
+    }
+    const withBlock = toObject(step.with, `validation.yml ${stepId} with`);
+    if (typeof withBlock.filters !== 'string') {
+        throw new TypeError(`validation.yml ${stepId} with.filters must be a string`);
+    }
+    const lines = withBlock.filters.split('\n');
+    const matchingLines = lines.filter((candidate) => candidate === line);
+    if (matchingLines.length !== 1) {
+        throw new Error(
+            `validation.yml ${stepId} with.filters must contain exactly one line ${JSON.stringify(line)}, found ${String(matchingLines.length)}`
+        );
+    }
+    withBlock.filters = lines.filter((candidate) => candidate !== line).join('\n');
+    step.with = withBlock;
+    steps[index] = step;
+    decideJob.steps = steps;
+    setJob(workflows, 'validation.yml', 'decide', decideJob);
+}
+
 function makeValidationResults(overrides: Record<string, { result: string; outputs?: Record<string, string> }> = {}) {
     const base: Record<string, { result: string; outputs?: Record<string, string> }> = {
         decide: {
@@ -351,6 +618,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
                 code: 'true',
                 tooling: 'true',
                 guard: 'false',
+                wasm: 'false',
             },
         },
         static: { result: 'success' },
@@ -359,6 +627,7 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
         'tooling-unit': { result: 'success' },
         build: { result: 'success' },
         rust: { result: 'skipped' },
+        'wasm-freshness': { result: 'skipped' },
         'native-macos': { result: 'skipped' },
         'native-windows': { result: 'skipped' },
         'native-linux': { result: 'skipped' },
@@ -373,6 +642,23 @@ function makeValidationResults(overrides: Record<string, { result: string; outpu
 describe('health-gate workflow contracts', () => {
     const workflows = parseHealthGateWorkflows(repositoryRoot);
     const localActions = listLocalCompositeActions(repositoryRoot);
+
+    it('allows pnpm setup acquisition retries while keeping failure blocking', () => {
+        const steps = toArray(getJob(workflows, 'validation.yml', 'lint').steps, 'lint steps').map((step) =>
+            toObject(step, 'step')
+        );
+        const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
+
+        expect(setupSteps).toHaveLength(1);
+        const setupStep = setupSteps[0];
+        if (setupStep === undefined) {
+            throw new Error('Missing pnpm setup step in validation.yml:lint');
+        }
+
+        expect(setupStep['timeout-minutes']).toBe(10);
+        expect(setupStep['continue-on-error']).toBeUndefined();
+        expect(setupStep.if).toBeUndefined();
+    });
 
     describe('registered workflow inventory', () => {
         it('matches the live .github/workflows directory', () => {
@@ -538,6 +824,18 @@ describe('health-gate workflow contracts', () => {
             setJob(persisted, 'health-gates.yml', 'scope', persistedJob);
             expect(() => assertCredentiallessCheckouts(persisted)).toThrow('persist-credentials: false');
 
+            const quantum = cloneWorkflows(workflows);
+            const quantumJob = getJob(quantum, 'quantum-measurements.yml', 'measure');
+            const quantumSteps = toArray(quantumJob.steps, 'measurement steps').map((step) => toObject(step, 'step'));
+            const freshness = quantumSteps.find((step) => step.name === 'Checkout WASM freshness control');
+            if (freshness === undefined) {
+                throw new Error('Missing freshness control checkout');
+            }
+            freshness.with = { ...toObject(freshness.with, 'freshness checkout with'), 'persist-credentials': true };
+            quantumJob.steps = quantumSteps;
+            setJob(quantum, 'quantum-measurements.yml', 'measure', quantumJob);
+            expect(() => assertCredentiallessCheckouts(quantum)).toThrow('persist-credentials: false');
+
             const extraCheckout = cloneWorkflows(workflows);
             const extraJob = getJob(extraCheckout, 'health-gates.yml', 'scope');
             const extraSteps = toArray(extraJob.steps, 'scope steps').map((step) => toObject(step, 'step'));
@@ -609,23 +907,36 @@ describe('health-gate workflow contracts', () => {
         });
     });
 
-    it('sandwiches the hard Lint checkout with bounded first-attempt diagnostics', () => {
+    it('orders the Lint observer around the soft checkout and blocking retry', () => {
         const job = getJob(workflows, 'validation.yml', 'lint');
         const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
         const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
         expect(checkoutIndex).toBeGreaterThan(0);
         const before = steps[checkoutIndex - 1];
         const checkout = steps[checkoutIndex];
-        const after = steps[checkoutIndex + 1];
+        const retry = steps[checkoutIndex + 1];
+        const after = steps[checkoutIndex + 2];
         expect(before).toMatchObject({
             name: 'Start checkout observation',
             if: "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}",
             'continue-on-error': true,
             'timeout-minutes': 1,
         });
-        expect(checkout).toMatchObject({ name: 'Checkout', 'timeout-minutes': 10 });
+        expect(checkout).toMatchObject({
+            name: 'Checkout',
+            id: 'lint-checkout',
+            'continue-on-error': true,
+            'timeout-minutes': 10,
+        });
         expect(checkout?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
-        expect(checkout?.['continue-on-error']).toBeUndefined();
+        expect(checkout?.if).toBeUndefined();
+        expect(retry).toMatchObject({
+            name: 'Retry stalled checkout',
+            if: "steps.lint-checkout.outcome == 'failure'",
+            'timeout-minutes': 10,
+        });
+        expect(retry?.uses).toBe(checkout?.uses);
+        expect(retry?.['continue-on-error']).toBeUndefined();
         expect(after).toMatchObject({
             name: 'Report checkout observation',
             if: "${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}",
@@ -633,13 +944,6 @@ describe('health-gate workflow contracts', () => {
             'timeout-minutes': 1,
         });
         expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
-        const softened = cloneWorkflows(workflows);
-        const softenedJob = getJob(softened, 'validation.yml', 'lint');
-        const softenedSteps = toArray(softenedJob.steps, 'lint steps').map((step) => toObject(step, 'step'));
-        softenedSteps[checkoutIndex] = { ...softenedSteps[checkoutIndex], 'continue-on-error': true };
-        softenedJob.steps = softenedSteps;
-        setJob(softened, 'validation.yml', 'lint', softenedJob);
-        expect(() => assertNoContinueOnError(softened, localActions)).toThrow('continue-on-error');
     });
 
     it('observes only attributed checkout counters and stops cleanly before the first sample', () => {
@@ -653,7 +957,7 @@ describe('health-gate workflow contracts', () => {
         const reportRun = String(report?.run);
         const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
         const observer = join(directory, 'lint-checkout-observation');
-        const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
+        const environment = { ...runnerEnvironment, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
         exerciseCheckoutFixture(
             directory,
             () => {
@@ -669,7 +973,7 @@ namespace = {}
 exec(source, namespace)
 root = pathlib.Path(sys.argv[1])
 proc = root / 'proc-fixture'
-workspace = root / 'workspace'
+workspace = (root / 'workspace').resolve()
 pack = workspace / '.git' / 'objects' / 'pack'
 pack.mkdir(parents=True)
 (pack / 'tmp_pack_one').write_bytes(b'12345')
@@ -801,6 +1105,16 @@ print('fixture passed')
     describe('no continue-on-error on jobs or steps', () => {
         it('passes on all registered workflows and local composite actions', () => {
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects job-level continue-on-error on a non-shadow validation job', () => {
+            const softValidationJob = cloneWorkflows(workflows);
+            const lintJob = getJob(softValidationJob, 'validation.yml', 'lint');
+            lintJob['continue-on-error'] = true;
+            setJob(softValidationJob, 'validation.yml', 'lint', lintJob);
+            expect(() => assertNoContinueOnError(softValidationJob, localActions)).toThrow(
+                'validation.yml job lint must not set continue-on-error'
+            );
         });
 
         it('rejects continue-on-error on a job, non-allowlisted workflow step, or composite action step', () => {
@@ -1162,7 +1476,7 @@ print('fixture passed')
 
             const gatePass = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
                 },
@@ -1172,7 +1486,7 @@ print('fixture passed')
 
             const gateDraft = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'true',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
                 },
@@ -1182,7 +1496,7 @@ print('fixture passed')
 
             const gateFailedValidation = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
                 },
@@ -1192,7 +1506,7 @@ print('fixture passed')
 
             const gateCancelledScope = spawnSync('bash', ['-c', gateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
                 },
@@ -1201,14 +1515,14 @@ print('fixture passed')
             expect(gateCancelledScope.status).not.toBe(0);
 
             const validationPass = spawnSync('bash', ['-c', validationGateRun], {
-                env: { ...process.env, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
+                env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
                 encoding: 'utf8',
             });
             expect(validationPass.status).toBe(0);
 
             const validationFail = spawnSync('bash', ['-c', validationGateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ lint: { result: 'failure' } }),
                 },
@@ -1218,7 +1532,7 @@ print('fixture passed')
 
             const validationCancelled = spawnSync('bash', ['-c', validationGateRun], {
                 env: {
-                    ...process.env,
+                    ...runnerEnvironment,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ static: { result: 'cancelled' } }),
                 },
@@ -1227,13 +1541,189 @@ print('fixture passed')
             expect(validationCancelled.status).not.toBe(0);
         });
 
+        it('selects and requires the WASM rebuild freshness job, and refuses skipped results when it should run', () => {
+            expect(wasmFreshnessTriggerPaths()).toContain('scripts/wasmFreshness.ts');
+            expect(wasmFreshnessTriggerPaths()).toContain('scripts/buildWasmPackage.ts');
+
+            const decide = getJob(workflows, 'validation.yml', 'decide');
+            const outputs = toObject(decide.outputs, 'decide outputs');
+            expect(outputs.wasm).toBe('${{ steps.scope.outputs.wasm }}');
+            const workflowCall = toObject(
+                toObject(workflows['validation.yml'], 'validation.yml').on,
+                'validation.yml on'
+            );
+            expect(
+                toObject(toObject(workflowCall.workflow_call, 'workflow_call').outputs, 'workflow_call outputs').wasm
+            ).toEqual({
+                description: 'Whether the head touches WASM generation inputs.',
+                value: '${{ jobs.decide.outputs.wasm }}',
+            });
+
+            const decideSteps = toArray(decide.steps, 'decide steps').map((step) => toObject(step, 'decide step'));
+            const filterSteps = decideSteps.filter(
+                (step) =>
+                    step.name === 'Filter changed paths' ||
+                    step.name === 'Retry changed-paths filter after a transient API failure'
+            );
+            expect(filterSteps.map((step) => step.name)).toEqual([
+                'Filter changed paths',
+                'Retry changed-paths filter after a transient API failure',
+            ]);
+            for (const filterStep of filterSteps) {
+                const filterText = toObject(filterStep.with, 'filter with').filters;
+                expect(typeof filterText).toBe('string');
+                const filters = toObject(parseDocument(String(filterText)).toJS(), 'filters');
+                expect(toArray(filters.wasm, 'wasm filter').map(String).sort()).toEqual(
+                    wasmFreshnessTriggerPaths().sort()
+                );
+            }
+
+            const job = getJob(workflows, 'validation.yml', 'wasm-freshness');
+            expect(job.name).toBe('WASM artifact freshness');
+            expect(job.needs).toEqual('decide');
+            expect(job.if).toBe("(needs.decide.outputs.wasm == 'true')");
+            const steps = toArray(job.steps, 'wasm freshness steps').map((step) =>
+                toObject(step, 'wasm freshness step')
+            );
+            const checkout = steps.find((step) => step.name === 'Checkout');
+            expect(checkout?.id).toBe('wasm-freshness-checkout');
+            expect(checkout?.['timeout-minutes']).toBe(4);
+            expect(checkout?.['continue-on-error']).toBe(true);
+            expect(toObject(checkout?.with, 'wasm checkout with')).toEqual({
+                ref: '${{ github.event.pull_request.head.sha }}',
+                'fetch-depth': 0,
+                'persist-credentials': false,
+            });
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            const retry = steps[checkoutIndex + 1];
+            expect(retry).toMatchObject({
+                name: 'Retry stalled checkout',
+                if: "steps.wasm-freshness-checkout.outcome == 'failure'",
+                'timeout-minutes': 4,
+            });
+            expect(retry?.['continue-on-error']).toBeUndefined();
+            const pins = steps.find((step) => step.name === 'Resolve pinned WASM toolchain');
+            expect(pins?.id).toBe('wasm-pins');
+            expect(pins?.run).toBe('node scripts/wasmFreshness.ts pins');
+            const check = steps.find((step) => step.name === 'Verify WASM artifact freshness');
+            expect(check?.run).toBe('node scripts/wasmFreshness.ts check');
+            expect(check?.id).toBe('wasm-freshness-check');
+            expect(toObject(check?.env, 'wasm check env')).toEqual({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            const upload = steps.find((step) => step.name === 'Upload rebuilt WASM on freshness failure');
+            expect(upload?.if).toBe("${{ failure() && steps.wasm-freshness-check.outcome == 'failure' }}");
+            expect(upload?.uses).toBe('actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9');
+            expect(toObject(upload?.with, 'wasm freshness failure upload with')).toEqual({
+                name: 'wasm-freshness-rebuild-${{ github.event.pull_request.head.sha }}-${{ github.run_id }}-${{ github.run_attempt }}',
+                path: 'public/wasm',
+                'if-no-files-found': 'ignore',
+                'retention-days': 1,
+            });
+            expect(steps.find((step) => step.name === 'Add the WASM compilation target')?.run).toBe(
+                'rustup target add wasm32-unknown-unknown --toolchain "$RUST_TOOLCHAIN"'
+            );
+            expect(steps.find((step) => step.name === 'Install pinned wasm-pack')?.run).toBe(
+                'cargo install wasm-pack --version "$WASM_PACK_VERSION" --locked'
+            );
+            expect(steps.find((step) => step.name === 'Install the pinned Rust toolchain')?.run).toBe(
+                'bash scripts/ensurePinnedRustToolchain.sh "${{ steps.pinned-toolchain.outputs.cache-hit }}"'
+            );
+
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).toContain('wasm-freshness');
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).toContain('.["wasm-freshness"].result == selected(.decide.outputs.wasm)');
+
+            const runGate = (results: string): number | null =>
+                spawnSync('bash', ['-c', validationGateRun], {
+                    env: { ...runnerEnvironment, PULL_REQUEST: 'true', RESULTS: results },
+                    encoding: 'utf8',
+                }).status;
+            const base = toObject(JSON.parse(makeValidationResults()), 'validation results');
+            expect(runGate(JSON.stringify(base))).toBe(0);
+            const required = structuredClone(base);
+            const requiredDecide = toObject(required.decide, 'required decide result');
+            const requiredOutputs = toObject(requiredDecide.outputs, 'required decide outputs');
+            requiredOutputs.wasm = 'true';
+            requiredDecide.outputs = requiredOutputs;
+            required.decide = requiredDecide;
+            required['wasm-freshness'] = { result: 'success' };
+            expect(runGate(JSON.stringify(required))).toBe(0);
+            const skippedRequired = structuredClone(required);
+            skippedRequired['wasm-freshness'] = {
+                ...toObject(skippedRequired['wasm-freshness'], 'required wasm result'),
+                result: 'skipped',
+            };
+            expect(runGate(JSON.stringify(skippedRequired))).not.toBe(0);
+            const unselectedSuccess = structuredClone(base);
+            unselectedSuccess['wasm-freshness'] = {
+                ...toObject(unselectedSuccess['wasm-freshness'], 'baseline wasm result'),
+                result: 'success',
+            };
+            expect(runGate(JSON.stringify(unselectedSuccess))).not.toBe(0);
+
+            const resolveScope = toArray(decide.steps, 'decide steps')
+                .map((step) => toObject(step, 'decide step'))
+                .find((step) => step.name === 'Resolve scope');
+            const run = resolveScope?.run;
+            expect(typeof run).toBe('string');
+            const temporary = mkdtempSync(join(tmpdir(), 'sourdaw-wasm-scope-'));
+            try {
+                const output = join(temporary, 'outputs');
+                writeFileSync(output, '');
+                const scopeRun = spawnSync('bash', ['-c', String(run)], {
+                    env: {
+                        ...runnerEnvironment,
+                        EVENT: 'pull_request',
+                        PROFILE: 'broad',
+                        RUST: 'false',
+                        SERVER: 'false',
+                        E2E: 'false',
+                        WEB: 'false',
+                        GUARD: 'false',
+                        WASM: 'true',
+                        UNCLASSIFIED: 'false',
+                        GITHUB_OUTPUT: output,
+                    },
+                    encoding: 'utf8',
+                });
+                expect(scopeRun.status, scopeRun.stderr).toBe(0);
+                const scopeOutput = readFileSync(output, 'utf8');
+                expect(scopeOutput).toContain('wasm=true\n');
+                expect(scopeOutput).toContain('code=true\n');
+                writeFileSync(output, '');
+                const docsRun = spawnSync('bash', ['-c', String(run)], {
+                    env: {
+                        ...runnerEnvironment,
+                        EVENT: 'pull_request',
+                        PROFILE: 'docs',
+                        RUST: 'false',
+                        SERVER: 'false',
+                        E2E: 'false',
+                        WEB: 'false',
+                        GUARD: 'false',
+                        WASM: 'true',
+                        UNCLASSIFIED: 'false',
+                        GITHUB_OUTPUT: output,
+                    },
+                    encoding: 'utf8',
+                });
+                expect(docsRun.status, docsRun.stderr).toBe(0);
+                expect(readFileSync(output, 'utf8')).toContain('wasm=false\n');
+            } finally {
+                rmSync(temporary, { recursive: true, force: true });
+            }
+        });
+
         it('requires dependency-review and pr-secrets to match the pull-request selection in validation-gate', () => {
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
 
             const baseResults = (): JsonObject => toObject(JSON.parse(makeValidationResults()), 'validation results');
             const runValidationGate = (pullRequest: 'true' | 'false', results: JsonObject) =>
                 spawnSync('bash', ['-c', validationGateRun], {
-                    env: { ...process.env, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
+                    env: { ...runnerEnvironment, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
                     encoding: 'utf8',
                 });
             const expectRejected = (result: ReturnType<typeof runValidationGate>, label: string): void => {
@@ -1313,6 +1803,75 @@ print('fixture passed')
             setJob(droppedValidationNeed, 'validation.yml', 'validation-gate', validationGate);
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
         });
+
+        it('allows only the named shadow job outside validation-gate needs and fails when the exemption is removed', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).not.toContain('affected-unit');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
+            const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(shadow.name).toBe('Affected unit selection (shadow)');
+            expect(shadow['continue-on-error']).toBe(true);
+
+            const unsoftened = cloneWorkflows(workflows);
+            const unsoftenedShadow = getJob(unsoftened, 'validation.yml', 'affected-unit');
+            delete unsoftenedShadow['continue-on-error'];
+            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedShadow);
+            expect(() => assertValidationGateSummary(unsoftened['validation.yml'])).toThrow(
+                'must declare job-level continue-on-error: true'
+            );
+
+            const promoted = cloneWorkflows(workflows);
+            const promotedGate = getJob(promoted, 'validation.yml', 'validation-gate');
+            promotedGate.needs = [...toArray(promotedGate.needs, 'validation-gate needs'), 'affected-unit'];
+            setJob(promoted, 'validation.yml', 'validation-gate', promotedGate);
+            expect(() => assertValidationGateSummary(promoted['validation.yml'])).toThrow(
+                'must NOT require shadow job affected-unit'
+            );
+
+            const renamed = cloneWorkflows(workflows);
+            const renamedShadow = getJob(renamed, 'validation.yml', 'affected-unit');
+            renamedShadow.name = 'Affected unit selection';
+            setJob(renamed, 'validation.yml', 'affected-unit', renamedShadow);
+            expect(() => assertValidationGateSummary(renamed['validation.yml'])).toThrow('named check');
+
+            const unregistered = cloneWorkflows(workflows);
+            setJob(unregistered, 'validation.yml', 'another-shadow', {
+                name: 'Another shadow',
+                needs: 'decide',
+                'runs-on': 'ubuntu-latest',
+                steps: [],
+            });
+            expect(() => assertValidationGateSummary(unregistered['validation.yml'])).toThrow(
+                'must require another-shadow'
+            );
+
+            expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
+                'must require affected-unit'
+            );
+        });
+    });
+
+    describe('decide scope classification for oxlint configs and agent evidence', () => {
+        it('classifies oxlint configs and agent evidence under web in both identical filter copies', () => {
+            expect(() => assertValidationFilterScopeContract(workflows)).not.toThrow();
+        });
+
+        it('rejects a missing web classification, a missing unclassified exclusion, or drifted filter copies', () => {
+            const missingWeb = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingWeb, 'filter', "  - '.oxlintrc.json'");
+            removeValidationFilterListLine(missingWeb, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingWeb)).toThrow('web=false');
+
+            const missingExclusion = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingExclusion, 'filter', "  - '!.oxlintrc.json'");
+            removeValidationFilterListLine(missingExclusion, 'filter-retry', "  - '!.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingExclusion)).toThrow('unclassified=true');
+
+            const drifted = cloneWorkflows(workflows);
+            removeValidationFilterListLine(drifted, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(drifted)).toThrow('byte-for-byte identical');
+        });
     });
 
     describe('specialized workflow contracts', () => {
@@ -1337,6 +1896,15 @@ print('fixture passed')
             expect(typeof buildStep?.run).toBe('string');
             expect(() => assertDeployWebBuildRun(String(buildStep?.run))).not.toThrow();
             expect(() => assertDeployWebJobNoVercelPull(deployWebSteps)).not.toThrow();
+        });
+
+        it('bounds the Nightly E2E blob report upload to seven minutes', () => {
+            const job = getJob(workflows, 'nightly.yml', 'e2e');
+            const uploads = toArray(job.steps, 'e2e steps')
+                .map((step) => toObject(step, 'e2e step'))
+                .filter((step) => step.name === 'Upload blob report');
+            expect(uploads).toHaveLength(1);
+            expect(uploads[0]?.['timeout-minutes']).toBe(7);
         });
     });
 
@@ -1576,6 +2144,11 @@ print('fixture passed')
         const SECRET_SCAN_CHECKOUT_ID = 'scan-target-checkout';
         const SECRET_SCAN_RETRY_STEP_NAME = 'Retry stalled scan target checkout';
         const SECRET_SCAN_RETRY_CONDITION = `steps.${SECRET_SCAN_CHECKOUT_ID}.outcome == 'failure'`;
+        const SECRET_SCAN_FETCH_STEP_NAME = 'Fetch immutable base SHA';
+        const SECRET_SCAN_FETCH_ID = 'fetch-immutable-base';
+        const SECRET_SCAN_FETCH_RETRY_STEP_NAME = 'Retry stalled immutable base fetch';
+        const SECRET_SCAN_FETCH_RETRY_CONDITION = `steps.${SECRET_SCAN_FETCH_ID}.outcome == 'failure'`;
+        const SECRET_SCAN_INSTALL_STEP_NAME = 'Install trusted Gitleaks';
 
         const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
             assertSecretScanCheckoutBounds(targetWorkflows);
@@ -1583,14 +2156,22 @@ print('fixture passed')
             const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'pr-secrets step'));
             const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout scan target');
             const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
-            const fetchIndex = steps.findIndex((step) => step.name === 'Fetch immutable base SHA');
+            const fetchIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_STEP_NAME);
+            const fetchRetryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+            const installIndex = steps.findIndex((step) => step.name === SECRET_SCAN_INSTALL_STEP_NAME);
             if (checkoutIndex < 0 || fetchIndex < 0) {
                 throw new Error(
                     'validation.yml pr-secrets must define Checkout scan target and Fetch immutable base SHA'
                 );
             }
+            if (installIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_INSTALL_STEP_NAME}`);
+            }
             if (retryIndex < 0) {
                 throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_RETRY_STEP_NAME}`);
+            }
+            if (fetchRetryIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`);
             }
             if (!(checkoutIndex < retryIndex && retryIndex < fetchIndex)) {
                 throw new Error(
@@ -1600,6 +2181,21 @@ print('fixture passed')
             if (retryIndex !== checkoutIndex + 1) {
                 throw new Error(
                     `validation.yml pr-secrets ${SECRET_SCAN_RETRY_STEP_NAME} must run immediately after Checkout scan target`
+                );
+            }
+            if (fetchIndex !== retryIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_FETCH_STEP_NAME} must run immediately after ${SECRET_SCAN_RETRY_STEP_NAME}`
+                );
+            }
+            if (fetchRetryIndex !== fetchIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_STEP_NAME}`
+                );
+            }
+            if (installIndex !== fetchRetryIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_INSTALL_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`
                 );
             }
 
@@ -1648,17 +2244,66 @@ print('fixture passed')
                 throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} must not set continue-on-error`);
             }
 
+            const fetch = steps[fetchIndex];
+            if (fetch === undefined) {
+                throw new Error('validation.yml pr-secrets must define Fetch immutable base SHA');
+            }
+            if (fetch.id !== SECRET_SCAN_FETCH_ID) {
+                throw new Error(`Fetch immutable base SHA must set id: ${SECRET_SCAN_FETCH_ID}`);
+            }
+            if (fetch.if !== undefined) {
+                throw new Error('Fetch immutable base SHA must be unconditional without an if condition');
+            }
+            if (fetch['continue-on-error'] !== true) {
+                throw new Error('Fetch immutable base SHA must set continue-on-error: true for the retry');
+            }
+            if (fetch['timeout-minutes'] !== 4) {
+                throw new Error('Fetch immutable base SHA must keep timeout-minutes: 4');
+            }
+            if (fetch['working-directory'] !== 'scan-target') {
+                throw new Error('Fetch immutable base SHA must set working-directory: scan-target');
+            }
+            if (typeof fetch.run !== 'string' || fetch.run.trim() === '') {
+                throw new Error('Fetch immutable base SHA must define a non-empty run script');
+            }
+
+            const fetchRetry = steps[fetchRetryIndex];
+            if (fetchRetry === undefined) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`);
+            }
+            if (fetchRetry.if !== SECRET_SCAN_FETCH_RETRY_CONDITION) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run only when ${SECRET_SCAN_FETCH_RETRY_CONDITION}`
+                );
+            }
+            if (fetchRetry['timeout-minutes'] !== 4) {
+                throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (!isDeepStrictEqual(fetchRetry['working-directory'], fetch['working-directory'])) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must keep the same working-directory as Fetch immutable base SHA`
+                );
+            }
+            if (!isDeepStrictEqual(fetchRetry.run, fetch.run)) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} run must deep-equal Fetch immutable base SHA run`
+                );
+            }
+            if (fetchRetry['continue-on-error'] !== undefined) {
+                throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+
             const softStepNames = steps
                 .filter((step) => step['continue-on-error'] === true)
                 .map((step) => (typeof step.name === 'string' ? step.name : ''));
             softStepNames.sort();
-            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target'])) {
+            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target', SECRET_SCAN_FETCH_STEP_NAME])) {
                 throw new Error(
-                    'validation.yml pr-secrets may soft-fail only Checkout scan target (allowlisted for the retry)'
+                    'validation.yml pr-secrets may soft-fail only Checkout scan target and Fetch immutable base SHA (allowlisted for their retries)'
                 );
             }
 
-            for (const step of steps.slice(retryIndex + 1)) {
+            for (const step of steps.slice(fetchRetryIndex + 1)) {
                 if (step.if !== undefined) {
                     const label = typeof step.name === 'string' ? step.name : 'unnamed step';
                     throw new Error(
@@ -1667,21 +2312,13 @@ print('fixture passed')
                 }
             }
 
-            const fetch = steps[fetchIndex];
-            if (fetch === undefined) {
-                throw new Error('validation.yml pr-secrets must define Fetch immutable base SHA');
-            }
-            if (fetch['timeout-minutes'] !== 4) {
-                throw new Error('Fetch immutable base SHA must keep timeout-minutes: 4');
-            }
-
             const jobTimeout = job['timeout-minutes'];
             if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
                 throw new Error('validation.yml pr-secrets job must declare an integer timeout-minutes');
             }
-            if (jobTimeout !== 14) {
+            if (jobTimeout !== 18) {
                 throw new Error(
-                    'validation.yml pr-secrets job must keep timeout-minutes: 14 covering both checkout attempts and the base fetch'
+                    'validation.yml pr-secrets job must keep timeout-minutes: 18 covering both checkout attempts and both base fetch attempts'
                 );
             }
             const declaredStepTimeouts = steps.reduce(
@@ -1693,9 +2330,9 @@ print('fixture passed')
                     `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
                 );
             }
-            if (declaredStepTimeouts !== 12) {
+            if (declaredStepTimeouts !== 16) {
                 throw new Error(
-                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 = 12`
+                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 + 4 = 16`
                 );
             }
         };
@@ -1723,6 +2360,16 @@ print('fixture passed')
                 mutate(secretScanStepNamed(steps, SECRET_SCAN_RETRY_STEP_NAME));
             });
 
+        const mutateSecretScanFetch = (mutate: (fetch: JsonObject) => void): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_STEP_NAME));
+            });
+
+        const mutateSecretScanFetchRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_RETRY_STEP_NAME));
+            });
+
         const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
             const job = getJob(cloned, 'validation.yml', 'pr-secrets');
@@ -1731,7 +2378,7 @@ print('fixture passed')
             return cloned;
         };
 
-        it('retries a failed Checkout scan target with the same pinned checkout before the base fetch', () => {
+        it('pins the soft checkout and base-fetch attempts to blocking fresh-step retries', () => {
             expect(() => assertSecretScanCheckoutRetry(workflows)).not.toThrow();
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
@@ -1830,9 +2477,132 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(conditionalCheckout)).toThrow('unconditional');
         });
 
+        it('rejects a missing fetch retry or a fetch retry not immediately after the base fetch', () => {
+            const missingRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+                if (index < 0) {
+                    throw new Error('missing fetch retry step');
+                }
+                steps.splice(index, 1);
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingRetry)).toThrow(SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+
+            const movedRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+                if (index < 0) {
+                    throw new Error('missing fetch retry step');
+                }
+                const retry = steps.splice(index, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing fetch retry step');
+                }
+                const installIndex = steps.findIndex((step) => step.name === SECRET_SCAN_INSTALL_STEP_NAME);
+                if (installIndex < 0) {
+                    throw new Error('missing install step');
+                }
+                steps.splice(installIndex + 1, 0, retry);
+            });
+            expect(() => assertSecretScanCheckoutRetry(movedRetry)).toThrow(
+                `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_STEP_NAME}`
+            );
+        });
+
+        it('rejects a missing or wrong fetch-retry condition', () => {
+            const removedIf = mutateSecretScanFetchRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertSecretScanCheckoutRetry(removedIf)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+
+            const unconditional = mutateSecretScanFetchRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(unconditional)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+
+            const successCondition = mutateSecretScanFetchRetry((retry) => {
+                retry.if = "${{ steps.fetch-immutable-base.outcome == 'success' }}";
+            });
+            expect(() => assertSecretScanCheckoutRetry(successCondition)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+        });
+
+        it('rejects a missing, widened, or fractional fetch-retry timeout', () => {
+            const missingTimeout = mutateSecretScanFetchRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateSecretScanFetchRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes');
+
+            const fractionalTimeout = mutateSecretScanFetchRetry((retry) => {
+                retry['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(fractionalTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a fetch retry that changes the fetch script or working directory', () => {
+            const changedRun = mutateSecretScanFetchRetry((retry) => {
+                retry.run = `${String(retry.run)}\nprintf 'changed\\n'`;
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedRun)).toThrow('deep-equal Fetch immutable base SHA run');
+
+            const changedWorkingDirectory = mutateSecretScanFetchRetry((retry) => {
+                retry['working-directory'] = 'trusted-scanner';
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedWorkingDirectory)).toThrow('same working-directory');
+        });
+
+        it('rejects a softened fetch retry', () => {
+            const softenedRetry = mutateSecretScanFetchRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertSecretScanCheckoutRetry(softenedRetry)).toThrow('must not set continue-on-error');
+        });
+
+        it('rejects a fetch step missing its id, soft failure, timeout, working directory, script, or unconditional execution', () => {
+            const missingId = mutateSecretScanFetch((fetch) => {
+                delete fetch.id;
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingId)).toThrow('id: fetch-immutable-base');
+
+            const missingSoftFailure = mutateSecretScanFetch((fetch) => {
+                delete fetch['continue-on-error'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingSoftFailure)).toThrow('continue-on-error');
+
+            const missingTimeout = mutateSecretScanFetch((fetch) => {
+                delete fetch['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTimeout)).toThrow('timeout-minutes: 4');
+
+            const widenedTimeout = mutateSecretScanFetch((fetch) => {
+                fetch['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes: 4');
+
+            const missingWorkingDirectory = mutateSecretScanFetch((fetch) => {
+                delete fetch['working-directory'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingWorkingDirectory)).toThrow(
+                'working-directory: scan-target'
+            );
+
+            const missingRun = mutateSecretScanFetch((fetch) => {
+                delete fetch.run;
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingRun)).toThrow('non-empty run');
+
+            const conditionalFetch = mutateSecretScanFetch((fetch) => {
+                fetch.if = 'always()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(conditionalFetch)).toThrow('Fetch immutable base SHA');
+        });
+
         it('rejects a second soft pr-secrets step or a softened retry through assertNoContinueOnError', () => {
             const secondSoftStep = mutateSecretScanSteps((steps) => {
-                secretScanStepNamed(steps, 'Fetch immutable base SHA')['continue-on-error'] = true;
+                secretScanStepNamed(steps, SECRET_SCAN_INSTALL_STEP_NAME)['continue-on-error'] = true;
             });
             expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
             expect(() => assertSecretScanCheckoutRetry(secondSoftStep)).toThrow('soft-fail only');
@@ -1844,16 +2614,15 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(softenedRetry)).toThrow('must not set continue-on-error');
         });
 
-        it('rejects downstream pr-secrets steps that could run after a failed retry', () => {
+        it('rejects conditional fetch or downstream pr-secrets steps that could run after a failed retry', () => {
             for (const condition of ['always()', 'failure()']) {
                 const conditional = mutateSecretScanSteps((steps) => {
-                    secretScanStepNamed(steps, 'Fetch immutable base SHA').if = condition;
+                    secretScanStepNamed(steps, SECRET_SCAN_FETCH_STEP_NAME).if = condition;
                 });
                 expect(() => assertSecretScanCheckoutRetry(conditional), condition).toThrow('Fetch immutable base SHA');
 
                 const inserted = mutateSecretScanSteps((steps) => {
-                    const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
-                    steps.splice(retryIndex + 1, 0, { name: 'Inserted after retry', if: condition, run: 'true' });
+                    steps.push({ name: 'Inserted after retry', if: condition, run: 'true' });
                 });
                 expect(() => assertSecretScanCheckoutRetry(inserted), condition).toThrow('Inserted after retry');
             }
@@ -1875,13 +2644,13 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(movedRetry)).toThrow('precede Fetch immutable base SHA');
         });
 
-        it('rejects a job budget that cannot cover both checkout attempts and the base fetch', () => {
+        it('rejects a job budget that cannot cover both checkout attempts and both base fetch attempts', () => {
             const missingJobTimeout = mutateSecretScanJob((job) => {
                 delete job['timeout-minutes'];
             });
             expect(() => assertSecretScanCheckoutRetry(missingJobTimeout)).toThrow('integer timeout-minutes');
 
-            for (const timeout of [10, 12, 15, 1.5]) {
+            for (const timeout of [10, 14, 16, 17, 20, 1.5]) {
                 const altered = mutateSecretScanJob((job) => {
                     job['timeout-minutes'] = timeout;
                 });
@@ -1898,6 +2667,11 @@ print('fixture passed')
             });
             expect(() => assertSecretScanCheckoutRetry(widenedFetch)).toThrow('timeout-minutes: 4');
 
+            const addedStepTimeout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, SECRET_SCAN_INSTALL_STEP_NAME)['timeout-minutes'] = 1;
+            });
+            expect(() => assertSecretScanCheckoutRetry(addedStepTimeout)).toThrow('must be 4 + 4 + 4 + 4 = 16');
+
             const oversizedStep = mutateSecretScanSteps((steps) => {
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;
             });
@@ -1906,18 +2680,31 @@ print('fixture passed')
     });
 
     describe('Production build checkout bounds', () => {
+        const BUILD_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const BUILD_RETRY_CONDITION = "steps.build-checkout.outcome == 'failure'";
+
         const assertProductionBuildCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
             const job = getJob(targetWorkflows, 'validation.yml', 'build');
             const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
-            const checkout = steps.find((step) => step.name === 'Checkout');
-            if (!checkout) {
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml build must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
                 throw new Error('validation.yml build must define Checkout');
             }
             if (typeof checkout.uses !== 'string' || !/^actions\/checkout@[0-9a-f]{40}$/.test(checkout.uses)) {
                 throw new Error('Production build Checkout must use a pinned actions/checkout SHA');
             }
-            if (checkout['continue-on-error'] !== undefined) {
-                throw new Error('Production build Checkout must not set continue-on-error');
+            if (checkout.id !== 'build-checkout') {
+                throw new Error('Production build Checkout must set id: build-checkout');
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Production build Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Production build Checkout must set continue-on-error: true');
             }
             const timeout = checkout['timeout-minutes'];
             if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
@@ -1939,29 +2726,96 @@ print('fixture passed')
             if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
                 throw new Error('Production build Checkout must abort low-speed fetches (1000 bytes/s for 60s)');
             }
+
+            const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml build must define ${BUILD_RETRY_STEP_NAME}`);
+            }
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml build must define Set up pnpm');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
+                throw new Error(
+                    `validation.yml build ${BUILD_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`validation.yml build ${BUILD_RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml build must define ${BUILD_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== BUILD_RETRY_CONDITION) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} must run only when ${BUILD_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${BUILD_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${BUILD_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error(
+                    'validation.yml build may soft-fail only Checkout (allowlisted for the retry) and Set up Node'
+                );
+            }
         };
 
-        const mutateBuildCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot => {
+        const mutateBuildSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
             const job = getJob(cloned, 'validation.yml', 'build');
             const steps = toArray(job.steps, 'build steps').map((step) => toObject(step, 'step'));
-            const index = steps.findIndex((step) => step.name === 'Checkout');
-            if (index < 0) {
-                throw new Error('missing Production build Checkout');
-            }
-            const step = toObject(steps[index], 'Checkout');
-            mutate(step);
-            steps[index] = step;
+            mutate(steps);
             job.steps = steps;
             setJob(cloned, 'validation.yml', 'build', job);
             return cloned;
         };
 
-        it('bounds Production build Checkout with a 4-minute timeout and low-speed abort config', () => {
+        const buildStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateBuildCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateBuildSteps((steps) => {
+                mutate(buildStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateBuildRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateBuildSteps((steps) => {
+                mutate(buildStepNamed(steps, BUILD_RETRY_STEP_NAME));
+            });
+
+        it('bounds Production build Checkout and retries a stalled checkout before setup', () => {
             expect(() => assertProductionBuildCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
 
-        it('rejects missing or widened timeout-minutes, continue-on-error, unpinned action, and missing or altered low-speed config', () => {
+        it('rejects missing or widened timeout-minutes, unpinned action, and missing or altered low-speed config on Checkout', () => {
             expect(() =>
                 assertProductionBuildCheckoutBounds(
                     mutateBuildCheckout((step) => {
@@ -1977,14 +2831,6 @@ print('fixture passed')
                     })
                 )
             ).toThrow('timeout-minutes');
-
-            expect(() =>
-                assertProductionBuildCheckoutBounds(
-                    mutateBuildCheckout((step) => {
-                        step['continue-on-error'] = true;
-                    })
-                )
-            ).toThrow('continue-on-error');
 
             expect(() =>
                 assertProductionBuildCheckoutBounds(
@@ -2024,9 +2870,162 @@ print('fixture passed')
                 )
             ).toThrow('GIT_CONFIG entry 1');
         });
+
+        it('rejects a first Checkout with false or missing continue-on-error, wrong or missing id, or an if condition', () => {
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step['continue-on-error'] = false;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        delete step['continue-on-error'];
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        delete step.id;
+                    })
+                )
+            ).toThrow('id: build-checkout');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step.id = 'wrong-checkout';
+                    })
+                )
+            ).toThrow('id: build-checkout');
+
+            expect(() =>
+                assertProductionBuildCheckoutBounds(
+                    mutateBuildCheckout((step) => {
+                        step.if = 'failure()';
+                    })
+                )
+            ).toThrow('unconditional');
+        });
+
+        it('rejects a missing retry or a retry that is not immediately before Set up pnpm', () => {
+            const missingRetry = mutateBuildSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertProductionBuildCheckoutBounds(missingRetry)).toThrow(BUILD_RETRY_STEP_NAME);
+
+            const movedRetry = mutateBuildSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BUILD_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+                if (setupPnpmIndex < 0) {
+                    throw new Error('missing Set up pnpm step');
+                }
+                steps.splice(setupPnpmIndex + 1, 0, retry);
+            });
+            expect(() => assertProductionBuildCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
+
+            const separatedRetry = mutateBuildSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertProductionBuildCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateBuildRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertProductionBuildCheckoutBounds(removedIf)).toThrow(BUILD_RETRY_CONDITION);
+
+            const unconditional = mutateBuildRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertProductionBuildCheckoutBounds(unconditional)).toThrow(BUILD_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateBuildRetry((retry) => {
+                retry.if = "steps.static-checkout.outcome == 'failure'";
+            });
+            expect(() => assertProductionBuildCheckoutBounds(wrongStepCondition)).toThrow(BUILD_RETRY_CONDITION);
+
+            const successCondition = mutateBuildRetry((retry) => {
+                retry.if = "${{ steps.build-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertProductionBuildCheckoutBounds(successCondition)).toThrow(BUILD_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateBuildRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertProductionBuildCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateBuildRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertProductionBuildCheckoutBounds(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateBuildRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertProductionBuildCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a retry that changes action, inputs, or environment or adds run or working-directory', () => {
+            const changedUses = mutateBuildRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertProductionBuildCheckoutBounds(changedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateBuildRetry((retry) => {
+                retry.env = { ...toObject(retry.env, 'retry env'), GIT_CONFIG_VALUE_1: '30' };
+            });
+            expect(() => assertProductionBuildCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const addedWith = mutateBuildRetry((retry) => {
+                retry.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertProductionBuildCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateBuildRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertProductionBuildCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateBuildRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertProductionBuildCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects a second soft Production build step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateBuildSteps((steps) => {
+                buildStepNamed(steps, 'Build')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertProductionBuildCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
     });
 
     describe('Static validation checkout bounds', () => {
+        const STATIC_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const STATIC_RETRY_CONDITION = "steps.static-checkout.outcome == 'failure'";
+
         const assertStaticValidationCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
             const job = getJob(targetWorkflows, 'validation.yml', 'static');
             const jobTimeout = job['timeout-minutes'];
@@ -2034,15 +3033,25 @@ print('fixture passed')
                 throw new Error('Types and contracts job timeout-minutes must not exceed 20');
             }
             const steps = toArray(job.steps, 'static steps').map((step) => toObject(step, 'step'));
-            const checkout = steps.find((step) => step.name === 'Checkout');
-            if (!checkout) {
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml static must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
                 throw new Error('validation.yml static must define Checkout');
             }
             if (typeof checkout.uses !== 'string' || !/^actions\/checkout@[0-9a-f]{40}$/.test(checkout.uses)) {
                 throw new Error('Types and contracts Checkout must use a pinned actions/checkout SHA');
             }
-            if (checkout['continue-on-error'] !== undefined) {
-                throw new Error('Types and contracts Checkout must not set continue-on-error');
+            if (checkout.id !== 'static-checkout') {
+                throw new Error('Types and contracts Checkout must set id: static-checkout');
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Types and contracts Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Types and contracts Checkout must set continue-on-error: true');
             }
             const timeout = checkout['timeout-minutes'];
             if (typeof timeout !== 'number' || !Number.isInteger(timeout) || timeout <= 0 || timeout >= 5) {
@@ -2071,23 +3080,89 @@ print('fixture passed')
             if (gitConfig.get('http.lowSpeedLimit') !== '1000' || gitConfig.get('http.lowSpeedTime') !== '60') {
                 throw new Error('Types and contracts Checkout must abort low-speed fetches (1000 bytes/s for 60s)');
             }
+
+            const retryIndex = steps.findIndex((step) => step.name === STATIC_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml static must define ${STATIC_RETRY_STEP_NAME}`);
+            }
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml static must define Set up pnpm');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
+                throw new Error(
+                    `validation.yml static ${STATIC_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`validation.yml static ${STATIC_RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml static must define ${STATIC_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== STATIC_RETRY_CONDITION) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} must run only when ${STATIC_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${STATIC_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${STATIC_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'List surviving processes', 'Set up Node'])) {
+                throw new Error(
+                    'validation.yml static may soft-fail only Checkout, List surviving processes, and Set up Node'
+                );
+            }
         };
 
-        const mutateStaticCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot => {
+        const mutateStaticSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
             const job = getJob(cloned, 'validation.yml', 'static');
             const steps = toArray(job.steps, 'static steps').map((step) => toObject(step, 'step'));
-            const index = steps.findIndex((step) => step.name === 'Checkout');
-            if (index < 0) {
-                throw new Error('missing Types and contracts Checkout');
-            }
-            const step = toObject(steps[index], 'Checkout');
-            mutate(step);
-            steps[index] = step;
+            mutate(steps);
             job.steps = steps;
             setJob(cloned, 'validation.yml', 'static', job);
             return cloned;
         };
+
+        const staticStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateStaticCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateStaticSteps((steps) => {
+                mutate(staticStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateStaticRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateStaticSteps((steps) => {
+                mutate(staticStepNamed(steps, STATIC_RETRY_STEP_NAME));
+            });
 
         const mutateStaticJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
@@ -2097,11 +3172,19 @@ print('fixture passed')
             return cloned;
         };
 
-        it('bounds Types and contracts Checkout with a 4-minute timeout and low-speed abort config', () => {
+        it('bounds Types and contracts Checkout and retries a stalled checkout before setup', () => {
             expect(() => assertStaticValidationCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticJob((job) => {
+                        job['timeout-minutes'] = 20;
+                    })
+                )
+            ).not.toThrow();
         });
 
-        it('rejects missing or widened timeout-minutes, continue-on-error, unpinned action, and missing or altered low-speed config', () => {
+        it('rejects missing or widened timeout-minutes, unpinned action, and missing or altered low-speed config on Checkout', () => {
             expect(() =>
                 assertStaticValidationCheckoutBounds(
                     mutateStaticCheckout((step) => {
@@ -2117,14 +3200,6 @@ print('fixture passed')
                     })
                 )
             ).toThrow('timeout-minutes');
-
-            expect(() =>
-                assertStaticValidationCheckoutBounds(
-                    mutateStaticCheckout((step) => {
-                        step['continue-on-error'] = true;
-                    })
-                )
-            ).toThrow('continue-on-error');
 
             expect(() =>
                 assertStaticValidationCheckoutBounds(
@@ -2165,7 +3240,150 @@ print('fixture passed')
             ).toThrow('GIT_CONFIG entry 1');
         });
 
-        it('rejects a missing or widened job timeout and altered immutable provenance inputs', () => {
+        it('rejects a first Checkout with false or missing continue-on-error, wrong or missing id, or an if condition', () => {
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step['continue-on-error'] = false;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        delete step['continue-on-error'];
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        delete step.id;
+                    })
+                )
+            ).toThrow('id: static-checkout');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step.id = 'wrong-checkout';
+                    })
+                )
+            ).toThrow('id: static-checkout');
+
+            expect(() =>
+                assertStaticValidationCheckoutBounds(
+                    mutateStaticCheckout((step) => {
+                        step.if = 'failure()';
+                    })
+                )
+            ).toThrow('unconditional');
+        });
+
+        it('rejects a missing retry or a retry that is not immediately before Set up pnpm', () => {
+            const missingRetry = mutateStaticSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === STATIC_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertStaticValidationCheckoutBounds(missingRetry)).toThrow(STATIC_RETRY_STEP_NAME);
+
+            const movedRetry = mutateStaticSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === STATIC_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+                if (setupPnpmIndex < 0) {
+                    throw new Error('missing Set up pnpm step');
+                }
+                steps.splice(setupPnpmIndex + 1, 0, retry);
+            });
+            expect(() => assertStaticValidationCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
+
+            const separatedRetry = mutateStaticSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertStaticValidationCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateStaticRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertStaticValidationCheckoutBounds(removedIf)).toThrow(STATIC_RETRY_CONDITION);
+
+            const unconditional = mutateStaticRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertStaticValidationCheckoutBounds(unconditional)).toThrow(STATIC_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateStaticRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertStaticValidationCheckoutBounds(wrongStepCondition)).toThrow(STATIC_RETRY_CONDITION);
+
+            const successCondition = mutateStaticRetry((retry) => {
+                retry.if = "${{ steps.static-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertStaticValidationCheckoutBounds(successCondition)).toThrow(STATIC_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateStaticRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertStaticValidationCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateStaticRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertStaticValidationCheckoutBounds(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateStaticRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertStaticValidationCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a retry that changes action, inputs, or environment', () => {
+            const unpinnedUses = mutateStaticRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertStaticValidationCheckoutBounds(unpinnedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateStaticRetry((retry) => {
+                retry.env = { ...toObject(retry.env, 'retry env'), GIT_CONFIG_VALUE_0: '0' };
+            });
+            expect(() => assertStaticValidationCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const changedFetchDepth = mutateStaticRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), 'fetch-depth': 1 };
+            });
+            expect(() => assertStaticValidationCheckoutBounds(changedFetchDepth)).toThrow('deep-equal Checkout with');
+
+            const changedRef = mutateStaticRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), ref: 'refs/heads/main' };
+            });
+            expect(() => assertStaticValidationCheckoutBounds(changedRef)).toThrow('deep-equal Checkout with');
+        });
+
+        it('rejects a second soft Types and contracts step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateStaticSteps((steps) => {
+                staticStepNamed(steps, 'Install dependencies')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertStaticValidationCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
+
+        it('rejects a missing or widened job timeout and altered first Checkout provenance inputs', () => {
             expect(() =>
                 assertStaticValidationCheckoutBounds(
                     mutateStaticJob((job) => {
@@ -2201,6 +3419,1594 @@ print('fixture passed')
                     })
                 )
             ).toThrow('ref');
+        });
+    });
+
+    describe('Lint checkout stall retry', () => {
+        const LINT_CHECKOUT_ID = 'lint-checkout';
+        const LINT_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const LINT_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const LINT_RETRY_CONDITION = `steps.${LINT_CHECKOUT_ID}.outcome == 'failure'`;
+
+        const assertLintValidationCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'lint');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml lint job must declare an integer timeout-minutes');
+            }
+            if (jobTimeout !== 60) {
+                throw new Error(
+                    'validation.yml lint job must keep timeout-minutes: 60 covering both checkout attempts'
+                );
+            }
+
+            const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+            const startIndex = steps.findIndex((step) => step.name === 'Start checkout observation');
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+            const reportIndex = steps.findIndex((step) => step.name === 'Report checkout observation');
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (startIndex < 0) {
+                throw new Error('validation.yml lint must define Start checkout observation');
+            }
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml lint must define Checkout');
+            }
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml lint must define ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (reportIndex < 0) {
+                throw new Error('validation.yml lint must define Report checkout observation');
+            }
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml lint must define Set up pnpm');
+            }
+            if (!(startIndex < checkoutIndex)) {
+                throw new Error('Start checkout observation must precede Lint Checkout');
+            }
+            if (checkoutIndex !== startIndex + 1) {
+                throw new Error('Start checkout observation must run immediately before Lint Checkout');
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`validation.yml lint ${LINT_RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            if (reportIndex !== retryIndex + 1) {
+                throw new Error(`Report checkout observation must run immediately after ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (setupPnpmIndex !== reportIndex + 1) {
+                throw new Error('Set up pnpm must run immediately after Report checkout observation');
+            }
+
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml lint must define Checkout');
+            }
+            if (checkout.id !== LINT_CHECKOUT_ID) {
+                throw new Error(`Lint Checkout must set id: ${LINT_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Lint Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Lint Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 10) {
+                throw new Error('Lint Checkout must keep timeout-minutes: 10');
+            }
+            if (checkout.uses !== LINT_CHECKOUT_USES) {
+                throw new Error('Lint Checkout must keep the pinned actions/checkout ref');
+            }
+            const checkoutKeys = Object.keys(checkout).sort();
+            if (!isDeepStrictEqual(checkoutKeys, ['continue-on-error', 'id', 'name', 'timeout-minutes', 'uses'])) {
+                throw new Error(
+                    'Lint Checkout must keep only its name, id, timeout-minutes, continue-on-error, and pinned action'
+                );
+            }
+
+            const start = steps[startIndex];
+            if (start === undefined) {
+                throw new Error('validation.yml lint must define Start checkout observation');
+            }
+            if (start.if !== "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}") {
+                throw new Error('Start checkout observation must keep its first-attempt condition');
+            }
+            if (start['continue-on-error'] !== true || start['timeout-minutes'] !== 1) {
+                throw new Error('Start checkout observation must keep its soft failure and 1-minute timeout');
+            }
+
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml lint must define ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== LINT_RETRY_CONDITION) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must run only when ${LINT_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 10) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must keep timeout-minutes: 10`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${LINT_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const report = steps[reportIndex];
+            if (report === undefined) {
+                throw new Error('validation.yml lint must define Report checkout observation');
+            }
+            if (report.if !== "${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}") {
+                throw new Error('Report checkout observation must keep its diagnostic condition');
+            }
+            if (report['continue-on-error'] !== true || report['timeout-minutes'] !== 1) {
+                throw new Error('Report checkout observation must keep its soft failure and 1-minute timeout');
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (
+                !isDeepStrictEqual(softStepNames, [
+                    'Checkout',
+                    'Report checkout observation',
+                    'Set up Node',
+                    'Start checkout observation',
+                ])
+            ) {
+                throw new Error(
+                    'validation.yml lint may soft-fail only Checkout (allowlisted for the retry), Start checkout observation, Report checkout observation, and Set up Node'
+                );
+            }
+
+            const downstreamTimeouts = new Map<string, number>([
+                ['Set up pnpm', 10],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ]);
+            for (const [name, expectedTimeout] of downstreamTimeouts) {
+                const index = steps.findIndex((step) => step.name === name);
+                if (index < 0) {
+                    throw new Error(`validation.yml lint must define ${name}`);
+                }
+                if (index <= reportIndex) {
+                    throw new Error(`validation.yml lint ${name} must run after Report checkout observation`);
+                }
+                const downstream = steps[index];
+                if (downstream === undefined) {
+                    throw new Error(`validation.yml lint must define ${name}`);
+                }
+                if (downstream.if !== undefined) {
+                    throw new Error(
+                        `validation.yml lint ${name} must keep the default success() condition after the retry`
+                    );
+                }
+                if (downstream['timeout-minutes'] !== expectedTimeout) {
+                    throw new Error(
+                        `validation.yml lint ${name} must keep timeout-minutes: ${String(expectedTimeout)}`
+                    );
+                }
+            }
+            for (const step of steps.slice(reportIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml lint ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (declaredStepTimeouts !== 60) {
+                throw new Error(
+                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 1 + 10 + 10 + 1 + 10 + 3 + 5 + 20 = 60`
+                );
+            }
+        };
+
+        const mutateLintSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'lint');
+            const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'lint', job);
+            return cloned;
+        };
+
+        const lintStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateLintCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateLintSteps((steps) => {
+                mutate(lintStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateLintRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateLintSteps((steps) => {
+                mutate(lintStepNamed(steps, LINT_RETRY_STEP_NAME));
+            });
+
+        const mutateLintJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'lint');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'lint', job);
+            return cloned;
+        };
+
+        it('gives the Lint checkout a bounded blocking retry inside the 60-minute job budget', () => {
+            expect(() => assertLintValidationCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects a first Checkout with missing or wrong id, missing or false continue-on-error, or an if condition', () => {
+            const missingId = mutateLintCheckout((step) => {
+                delete step.id;
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingId)).toThrow(`id: ${LINT_CHECKOUT_ID}`);
+
+            const wrongId = mutateLintCheckout((step) => {
+                step.id = 'wrong-checkout';
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongId)).toThrow(`id: ${LINT_CHECKOUT_ID}`);
+
+            const missingSoftFailure = mutateLintCheckout((step) => {
+                delete step['continue-on-error'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingSoftFailure)).toThrow('continue-on-error');
+
+            const falseSoftFailure = mutateLintCheckout((step) => {
+                step['continue-on-error'] = false;
+            });
+            expect(() => assertLintValidationCheckoutBounds(falseSoftFailure)).toThrow('continue-on-error');
+
+            const conditionalCheckout = mutateLintCheckout((step) => {
+                step.if = 'failure()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(conditionalCheckout)).toThrow('unconditional');
+        });
+
+        it('rejects extra Lint Checkout settings such as env, with, or persisted credentials', () => {
+            const addedEnv = mutateLintCheckout((step) => {
+                step.env = { GIT_CONFIG_COUNT: '1' };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedEnv)).toThrow('must keep only');
+
+            const addedWith = mutateLintCheckout((step) => {
+                step.with = { 'persist-credentials': true };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWith)).toThrow('must keep only');
+        });
+
+        it('rejects a Checkout with a missing or changed timeout or a changed action pin', () => {
+            const missingTimeout = mutateLintCheckout((step) => {
+                delete step['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 10');
+
+            for (const timeout of [9, 11]) {
+                const changedTimeout = mutateLintCheckout((step) => {
+                    step['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 10'
+                );
+            }
+
+            const unpinned = mutateLintCheckout((step) => {
+                step.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertLintValidationCheckoutBounds(unpinned)).toThrow('pinned actions/checkout ref');
+
+            const wrongPin = mutateLintCheckout((step) => {
+                step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongPin)).toThrow('pinned actions/checkout ref');
+        });
+
+        it('rejects a missing retry or a retry misplaced between Checkout and Report', () => {
+            const missingRetry = mutateLintSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingRetry)).toThrow(LINT_RETRY_STEP_NAME);
+
+            const movedRetry = mutateLintSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const reportIndex = steps.findIndex((step) => step.name === 'Report checkout observation');
+                if (reportIndex < 0) {
+                    throw new Error('missing Report checkout observation step');
+                }
+                steps.splice(reportIndex + 1, 0, retry);
+            });
+            expect(() => assertLintValidationCheckoutBounds(movedRetry)).toThrow('immediately after Checkout');
+
+            const separatedRetry = mutateLintSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                if (checkoutIndex < 0) {
+                    throw new Error('missing Checkout step');
+                }
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertLintValidationCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry with a missing, widened, wrong-step, or success condition', () => {
+            const removedIf = mutateLintRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertLintValidationCheckoutBounds(removedIf)).toThrow(LINT_RETRY_CONDITION);
+
+            const unconditional = mutateLintRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(unconditional)).toThrow(LINT_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateLintRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongStepCondition)).toThrow(LINT_RETRY_CONDITION);
+
+            const successCondition = mutateLintRetry((retry) => {
+                retry.if = "${{ steps.lint-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertLintValidationCheckoutBounds(successCondition)).toThrow(LINT_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing, narrowed, or widened retry timeout', () => {
+            const softenedRetry = mutateLintRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertLintValidationCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateLintRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 10');
+
+            for (const timeout of [9, 10.5, 11]) {
+                const changedTimeout = mutateLintRetry((retry) => {
+                    retry['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 10'
+                );
+            }
+        });
+
+        it('rejects a retry that changes action, env, or with, or adds run or working-directory', () => {
+            const changedUses = mutateLintRetry((retry) => {
+                retry.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateLintRetry((retry) => {
+                retry.env = { GIT_CONFIG_COUNT: '1' };
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const addedWith = mutateLintRetry((retry) => {
+                retry.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateLintRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateLintRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects altered Start or Report observer conditions, soft-failure allowances, or timeouts', () => {
+            const startCondition = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Start checkout observation').if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(startCondition)).toThrow('first-attempt condition');
+
+            const reportCondition = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Report checkout observation').if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportCondition)).toThrow('diagnostic condition');
+
+            const reportHardFailure = mutateLintSteps((steps) => {
+                delete lintStepNamed(steps, 'Report checkout observation')['continue-on-error'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportHardFailure)).toThrow(
+                'soft failure and 1-minute timeout'
+            );
+
+            const reportWidenedTimeout = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Report checkout observation')['timeout-minutes'] = 2;
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportWidenedTimeout)).toThrow(
+                'soft failure and 1-minute timeout'
+            );
+        });
+
+        it('rejects softening Install dependencies or Lint or adding another soft step', () => {
+            for (const name of ['Install dependencies', 'Lint']) {
+                const softened = mutateLintSteps((steps) => {
+                    lintStepNamed(steps, name)['continue-on-error'] = true;
+                });
+                expect(() => assertNoContinueOnError(softened, localActions), name).toThrow('continue-on-error');
+                expect(() => assertLintValidationCheckoutBounds(softened), name).toThrow('soft-fail only');
+            }
+
+            const extraSoft = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra diagnostic', 'continue-on-error': true, run: 'true' });
+            });
+            expect(() => assertNoContinueOnError(extraSoft, localActions)).toThrow('continue-on-error');
+            expect(() => assertLintValidationCheckoutBounds(extraSoft)).toThrow('soft-fail only');
+        });
+
+        it('rejects conditional steps after Report so a failed retry skips setup, install, and lint', () => {
+            for (const condition of ['always()', 'failure()']) {
+                for (const name of ['Set up pnpm', 'Set up Node', 'Install dependencies', 'Lint']) {
+                    const conditional = mutateLintSteps((steps) => {
+                        lintStepNamed(steps, name).if = condition;
+                    });
+                    expect(() => assertLintValidationCheckoutBounds(conditional), `${name} ${condition}`).toThrow(name);
+                }
+
+                const inserted = mutateLintSteps((steps) => {
+                    steps.push({ name: 'Inserted after retry', if: condition, run: 'true' });
+                });
+                expect(() => assertLintValidationCheckoutBounds(inserted), condition).toThrow('Inserted after retry');
+            }
+        });
+
+        it('rejects a missing or wrong job timeout or a changed declared step timeout sum', () => {
+            const missingJobTimeout = mutateLintJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const timeout of [50, 61]) {
+                const altered = mutateLintJob((job) => {
+                    job['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(altered), String(timeout)).toThrow(
+                    'timeout-minutes: 60'
+                );
+            }
+
+            const changedLintCap = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 21;
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const widenedLintCap = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 30;
+            });
+            expect(() => assertLintValidationCheckoutBounds(widenedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const addedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 1 });
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedStepTimeout)).toThrow('exceeds the job timeout');
+
+            const addedOversizedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 10 });
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedOversizedStepTimeout)).toThrow(
+                'exceeds the job timeout'
+            );
+        });
+
+        it('rejects a changed timeout cap on each downstream Lint budget step', () => {
+            for (const [name, timeout] of new Map<string, number>([
+                ['Set up pnpm', 10],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ])) {
+                const changed = mutateLintSteps((steps) => {
+                    lintStepNamed(steps, name)['timeout-minutes'] = timeout - 1;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changed), name).toThrow(
+                    `validation.yml lint ${name} must keep timeout-minutes: ${String(timeout)}`
+                );
+            }
+        });
+    });
+
+    describe('WASM freshness checkout bounds', () => {
+        const WASM_FRESHNESS_CHECKOUT_ID = 'wasm-freshness-checkout';
+        const WASM_FRESHNESS_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const WASM_FRESHNESS_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const WASM_FRESHNESS_RETRY_CONDITION = `steps.${WASM_FRESHNESS_CHECKOUT_ID}.outcome == 'failure'`;
+        const WASM_FRESHNESS_VERIFY_STEP_NAME = 'Verify WASM artifact freshness';
+        const WASM_FRESHNESS_UPLOAD_STEP_NAME = 'Upload rebuilt WASM on freshness failure';
+
+        const assertWasmFreshnessCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'wasm-freshness');
+            const steps = toArray(job.steps, 'wasm freshness steps').map((step) =>
+                toObject(step, 'wasm freshness step')
+            );
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml wasm-freshness must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml wasm-freshness must define Checkout');
+            }
+            if (checkout.uses !== WASM_FRESHNESS_CHECKOUT_USES) {
+                throw new Error('WASM freshness Checkout must keep the pinned actions/checkout SHA');
+            }
+            if (checkout.id !== WASM_FRESHNESS_CHECKOUT_ID) {
+                throw new Error(`WASM freshness Checkout must set id: ${WASM_FRESHNESS_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('WASM freshness Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('WASM freshness Checkout must set continue-on-error: true');
+            }
+            const timeout = checkout['timeout-minutes'];
+            if (timeout !== 4) {
+                throw new Error('WASM freshness Checkout must keep timeout-minutes: 4');
+            }
+            const checkoutWith = toObject(checkout.with, 'WASM freshness Checkout with');
+            if (checkoutWith.ref !== '${{ github.event.pull_request.head.sha }}') {
+                throw new Error('WASM freshness Checkout must keep ref: ${{ github.event.pull_request.head.sha }}');
+            }
+            if (checkoutWith['fetch-depth'] !== 0) {
+                throw new Error('WASM freshness Checkout must keep fetch-depth: 0');
+            }
+            if (checkoutWith['persist-credentials'] !== false) {
+                throw new Error('WASM freshness Checkout must keep persist-credentials: false');
+            }
+            if (checkout.env !== undefined) {
+                throw new Error('WASM freshness Checkout must keep its pre-existing env (none)');
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml wasm-freshness must define ${WASM_FRESHNESS_RETRY_STEP_NAME}`);
+            }
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml wasm-freshness must define Set up pnpm');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
+                throw new Error(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_RETRY_STEP_NAME} must run immediately after Checkout`
+                );
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml wasm-freshness must define ${WASM_FRESHNESS_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== WASM_FRESHNESS_RETRY_CONDITION) {
+                throw new Error(
+                    `${WASM_FRESHNESS_RETRY_STEP_NAME} must run only when ${WASM_FRESHNESS_RETRY_CONDITION}`
+                );
+            }
+            if (retry['timeout-minutes'] !== 4) {
+                throw new Error(`${WASM_FRESHNESS_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${WASM_FRESHNESS_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${WASM_FRESHNESS_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${WASM_FRESHNESS_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${WASM_FRESHNESS_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${WASM_FRESHNESS_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error('validation.yml wasm-freshness may soft-fail only Checkout and Set up Node');
+            }
+
+            const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+            if (verifyIndex < 0 || verifyIndex <= retryIndex) {
+                throw new Error(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+                );
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.name === WASM_FRESHNESS_UPLOAD_STEP_NAME) {
+                    continue;
+                }
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml wasm-freshness ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml wasm-freshness job must declare an integer timeout-minutes');
+            }
+            if (jobTimeout !== 45) {
+                throw new Error(
+                    'validation.yml wasm-freshness job must keep timeout-minutes: 45 covering both checkout attempts and the 3-minute Node setup'
+                );
+            }
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml wasm-freshness declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (declaredStepTimeouts !== 11) {
+                throw new Error(
+                    `validation.yml wasm-freshness declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 3 = 11`
+                );
+            }
+            const nodeSetup = steps.find((step) => step.name === 'Set up Node');
+            if (nodeSetup === undefined) {
+                throw new Error('validation.yml wasm-freshness must define Set up Node');
+            }
+            if (nodeSetup['timeout-minutes'] !== 3) {
+                throw new Error('validation.yml wasm-freshness Set up Node must keep timeout-minutes: 3');
+            }
+        };
+
+        const mutateWasmFreshnessSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'wasm-freshness');
+            const steps = toArray(job.steps, 'wasm freshness steps').map((step) =>
+                toObject(step, 'wasm freshness step')
+            );
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'wasm-freshness', job);
+            return cloned;
+        };
+
+        const wasmFreshnessStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateWasmFreshnessCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateWasmFreshnessSteps((steps) => {
+                mutate(wasmFreshnessStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateWasmFreshnessRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateWasmFreshnessSteps((steps) => {
+                mutate(wasmFreshnessStepNamed(steps, WASM_FRESHNESS_RETRY_STEP_NAME));
+            });
+
+        const mutateWasmFreshnessJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'wasm-freshness');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'wasm-freshness', job);
+            return cloned;
+        };
+
+        it('bounds WASM freshness Checkout and retries a stalled checkout before setup', () => {
+            expect(() => assertWasmFreshnessCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects missing or widened timeout-minutes, a changed pinned action, or an added Checkout env', () => {
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        delete step['timeout-minutes'];
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step['timeout-minutes'] = 5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step['timeout-minutes'] = 1.5;
+                    })
+                )
+            ).toThrow('timeout-minutes');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.uses = 'actions/checkout@v7';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+                    })
+                )
+            ).toThrow('pinned actions/checkout SHA');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.env = { GIT_CONFIG_COUNT: '2' };
+                    })
+                )
+            ).toThrow('env');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.env = {};
+                    })
+                )
+            ).toThrow('env');
+        });
+
+        it('rejects a first Checkout with false or missing continue-on-error, wrong or missing id, or an if condition', () => {
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step['continue-on-error'] = false;
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        delete step['continue-on-error'];
+                    })
+                )
+            ).toThrow('continue-on-error');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        delete step.id;
+                    })
+                )
+            ).toThrow(`id: ${WASM_FRESHNESS_CHECKOUT_ID}`);
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.id = 'wrong-checkout';
+                    })
+                )
+            ).toThrow(`id: ${WASM_FRESHNESS_CHECKOUT_ID}`);
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        step.if = 'failure()';
+                    })
+                )
+            ).toThrow('unconditional');
+        });
+
+        it('rejects a missing retry or a retry that does not immediately follow Checkout before Set up pnpm', () => {
+            const missingRetry = mutateWasmFreshnessSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(missingRetry)).toThrow(WASM_FRESHNESS_RETRY_STEP_NAME);
+
+            const movedRetry = mutateWasmFreshnessSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+                if (setupPnpmIndex < 0) {
+                    throw new Error('missing Set up pnpm step');
+                }
+                steps.splice(setupPnpmIndex + 1, 0, retry);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
+
+            const separatedRetry = mutateWasmFreshnessSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateWasmFreshnessRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(removedIf)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
+
+            const unconditional = mutateWasmFreshnessRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(unconditional)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateWasmFreshnessRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(wrongStepCondition)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
+
+            const successCondition = mutateWasmFreshnessRetry((retry) => {
+                retry.if = "${{ steps.wasm-freshness-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(successCondition)).toThrow(WASM_FRESHNESS_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateWasmFreshnessRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertWasmFreshnessCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateWasmFreshnessRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateWasmFreshnessRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes');
+
+            const fractionalTimeout = mutateWasmFreshnessRetry((retry) => {
+                retry['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(fractionalTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a retry that changes action, inputs, or environment or adds run or working-directory', () => {
+            const changedUses = mutateWasmFreshnessRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(changedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateWasmFreshnessRetry((retry) => {
+                retry.env = { GIT_CONFIG_COUNT: '2' };
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const changedFetchDepth = mutateWasmFreshnessRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), 'fetch-depth': 1 };
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(changedFetchDepth)).toThrow('deep-equal Checkout with');
+
+            const changedRef = mutateWasmFreshnessRetry((retry) => {
+                retry.with = { ...toObject(retry.with, 'retry with'), ref: 'refs/heads/main' };
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(changedRef)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateWasmFreshnessRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateWasmFreshnessRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects a second soft WASM freshness step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Install dependencies')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertWasmFreshnessCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
+
+        it('rejects a missing or changed job timeout and a declared step budget other than 4 + 4 + 3 = 11', () => {
+            const missingJobTimeout = mutateWasmFreshnessJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const jobTimeout of [25, 44, 46, 1.5]) {
+                const alteredJobTimeout = mutateWasmFreshnessJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertWasmFreshnessCheckoutBounds(alteredJobTimeout), String(jobTimeout)).toThrow(
+                    'timeout-minutes'
+                );
+            }
+
+            const shortenedNodeTimeout = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(shortenedNodeTimeout)).toThrow('must be 4 + 4 + 3 = 11');
+
+            const addedStepTimeout = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(addedStepTimeout)).toThrow('must be 4 + 4 + 3 = 11');
+
+            const oversizedStepTimeout = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 40;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+        });
+
+        it('rejects a Verify WASM artifact freshness step that does not keep the default success() condition', () => {
+            for (const condition of ['always()', 'failure()']) {
+                const conditionedVerify = mutateWasmFreshnessSteps((steps) => {
+                    wasmFreshnessStepNamed(steps, WASM_FRESHNESS_VERIFY_STEP_NAME).if = condition;
+                });
+                expect(() => assertWasmFreshnessCheckoutBounds(conditionedVerify), condition).toThrow(
+                    `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must keep the default success() condition after the retry`
+                );
+            }
+        });
+
+        it('rejects an inserted conditional step after the retry', () => {
+            for (const condition of ['always()', 'failure()']) {
+                const insertedStep = mutateWasmFreshnessSteps((steps) => {
+                    const retryIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_RETRY_STEP_NAME);
+                    steps.splice(retryIndex + 1, 0, {
+                        name: 'Inserted conditional step',
+                        if: condition,
+                        run: 'true',
+                    });
+                });
+                expect(() => assertWasmFreshnessCheckoutBounds(insertedStep), condition).toThrow(
+                    'validation.yml wasm-freshness Inserted conditional step must keep the default success() condition after the retry'
+                );
+            }
+        });
+
+        it('rejects a Verify WASM artifact freshness step that does not follow the retry', () => {
+            const movedVerify = mutateWasmFreshnessSteps((steps) => {
+                const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+                const verify = steps.splice(verifyIndex, 1)[0];
+                if (verify === undefined) {
+                    throw new Error('missing Verify step');
+                }
+                steps.splice(0, 0, verify);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(movedVerify)).toThrow(
+                `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+            );
+
+            const missingVerify = mutateWasmFreshnessSteps((steps) => {
+                const verifyIndex = steps.findIndex((step) => step.name === WASM_FRESHNESS_VERIFY_STEP_NAME);
+                if (verifyIndex < 0) {
+                    throw new Error('missing Verify step');
+                }
+                steps.splice(verifyIndex, 1);
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(missingVerify)).toThrow(
+                `validation.yml wasm-freshness ${WASM_FRESHNESS_VERIFY_STEP_NAME} must follow ${WASM_FRESHNESS_RETRY_STEP_NAME}`
+            );
+        });
+
+        it('rejects a shortened first Checkout cap that lowers the declared total', () => {
+            const shortenedCheckout = mutateWasmFreshnessCheckout((step) => {
+                step['timeout-minutes'] = 3;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(shortenedCheckout)).toThrow(
+                'WASM freshness Checkout must keep timeout-minutes: 4'
+            );
+        });
+
+        it('pins the Set up Node timeout and rejects a shortened or reallocated 4 + 4 + 3 = 11 budget', () => {
+            const shortenedNodeTimeout = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(shortenedNodeTimeout)).toThrow('must be 4 + 4 + 3 = 11');
+
+            const reallocatedBudget = mutateWasmFreshnessSteps((steps) => {
+                wasmFreshnessStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+                wasmFreshnessStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertWasmFreshnessCheckoutBounds(reallocatedBudget)).toThrow(
+                'Set up Node must keep timeout-minutes: 3'
+            );
+        });
+
+        it('rejects altered first Checkout provenance inputs', () => {
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith['fetch-depth'] = 1;
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('fetch-depth');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith.ref = 'refs/heads/main';
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('ref');
+
+            expect(() =>
+                assertWasmFreshnessCheckoutBounds(
+                    mutateWasmFreshnessCheckout((step) => {
+                        const checkoutWith = toObject(step.with, 'with');
+                        checkoutWith['persist-credentials'] = true;
+                        step.with = checkoutWith;
+                    })
+                )
+            ).toThrow('persist-credentials');
+        });
+    });
+
+    describe('Module boundaries checkout bounds', () => {
+        const BOUNDARIES_CHECKOUT_ID = 'boundaries-checkout';
+        const BOUNDARIES_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const BOUNDARIES_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const BOUNDARIES_RETRY_CONDITION = `steps.${BOUNDARIES_CHECKOUT_ID}.outcome == 'failure'`;
+        const BOUNDARIES_CHECKOUT_ENV = {
+            GIT_HTTP_LOW_SPEED_LIMIT: '1000',
+            GIT_HTTP_LOW_SPEED_TIME: '60',
+        };
+        const BOUNDARIES_DOWNSTREAM_STEP_NAMES = [
+            'Set up pnpm',
+            'Set up Node',
+            'Install dependencies',
+            'Validate the dependency graph',
+        ];
+
+        const assertBoundariesCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'boundaries');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml boundaries job must declare an integer timeout-minutes');
+            }
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml boundaries declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (jobTimeout !== 20) {
+                throw new Error(
+                    'validation.yml boundaries job must keep timeout-minutes: 20 covering both checkout attempts and the 3-minute Node setup'
+                );
+            }
+
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml boundaries must define Checkout');
+            }
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml boundaries must define Checkout');
+            }
+            if (checkout.uses !== BOUNDARIES_CHECKOUT_USES) {
+                throw new Error('Module boundaries Checkout must keep the pinned actions/checkout SHA');
+            }
+            if (checkout.id !== BOUNDARIES_CHECKOUT_ID) {
+                throw new Error(`Module boundaries Checkout must set id: ${BOUNDARIES_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Module boundaries Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Module boundaries Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 5) {
+                throw new Error('Module boundaries Checkout must keep timeout-minutes: 5');
+            }
+            if (checkout.with !== undefined) {
+                throw new Error('Module boundaries Checkout must not set with');
+            }
+            if (!isDeepStrictEqual(checkout.env, BOUNDARIES_CHECKOUT_ENV)) {
+                throw new Error(
+                    'Module boundaries Checkout env must be exactly { GIT_HTTP_LOW_SPEED_LIMIT: "1000", GIT_HTTP_LOW_SPEED_TIME: "60" }'
+                );
+            }
+
+            const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml boundaries must define ${BOUNDARIES_RETRY_STEP_NAME}`);
+            }
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml boundaries must define Set up pnpm');
+            }
+            if (!(checkoutIndex < retryIndex && retryIndex < setupPnpmIndex)) {
+                throw new Error(
+                    `validation.yml boundaries ${BOUNDARIES_RETRY_STEP_NAME} must follow Checkout and precede Set up pnpm`
+                );
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(
+                    `validation.yml boundaries ${BOUNDARIES_RETRY_STEP_NAME} must run immediately after Checkout`
+                );
+            }
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml boundaries must define ${BOUNDARIES_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== BOUNDARIES_RETRY_CONDITION) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must run only when ${BOUNDARIES_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 5) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must keep timeout-minutes: 5`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${BOUNDARIES_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${BOUNDARIES_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (!isDeepStrictEqual(softStepNames, ['Checkout', 'Set up Node'])) {
+                throw new Error('validation.yml boundaries may soft-fail only Checkout and Set up Node');
+            }
+
+            for (const name of BOUNDARIES_DOWNSTREAM_STEP_NAMES) {
+                const index = steps.findIndex((step) => step.name === name);
+                if (index < 0) {
+                    throw new Error(`validation.yml boundaries must define ${name}`);
+                }
+                if (index <= retryIndex) {
+                    throw new Error(`validation.yml boundaries ${name} must run after ${BOUNDARIES_RETRY_STEP_NAME}`);
+                }
+                const downstream = steps[index];
+                if (downstream === undefined) {
+                    throw new Error(`validation.yml boundaries must define ${name}`);
+                }
+                if (downstream.if !== undefined) {
+                    throw new Error(
+                        `validation.yml boundaries ${name} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+            for (const step of steps.slice(retryIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml boundaries ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            if (declaredStepTimeouts !== 13) {
+                throw new Error(
+                    `validation.yml boundaries declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 5 + 5 + 3 = 13`
+                );
+            }
+            const nodeSetup = steps.find((step) => step.name === 'Set up Node');
+            if (nodeSetup === undefined) {
+                throw new Error('validation.yml boundaries must define Set up Node');
+            }
+            if (nodeSetup['timeout-minutes'] !== 3) {
+                throw new Error('validation.yml boundaries Set up Node must keep timeout-minutes: 3');
+            }
+        };
+
+        const mutateBoundariesSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'boundaries');
+            const steps = toArray(job.steps, 'boundaries steps').map((step) => toObject(step, 'boundaries step'));
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'boundaries', job);
+            return cloned;
+        };
+
+        const boundariesStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateBoundariesCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateBoundariesSteps((steps) => {
+                mutate(boundariesStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateBoundariesRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateBoundariesSteps((steps) => {
+                mutate(boundariesStepNamed(steps, BOUNDARIES_RETRY_STEP_NAME));
+            });
+
+        const mutateBoundariesJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'boundaries');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'boundaries', job);
+            return cloned;
+        };
+
+        it('bounds Module boundaries Checkout and retries a stalled checkout before setup', () => {
+            expect(() => assertBoundariesCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects a first Checkout with missing or wrong id, missing or false continue-on-error, or an if condition', () => {
+            const missingId = mutateBoundariesCheckout((step) => {
+                delete step.id;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingId)).toThrow(`id: ${BOUNDARIES_CHECKOUT_ID}`);
+
+            const wrongId = mutateBoundariesCheckout((step) => {
+                step.id = 'wrong-checkout';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongId)).toThrow(`id: ${BOUNDARIES_CHECKOUT_ID}`);
+
+            const missingSoftFailure = mutateBoundariesCheckout((step) => {
+                delete step['continue-on-error'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingSoftFailure)).toThrow('continue-on-error');
+
+            const falseSoftFailure = mutateBoundariesCheckout((step) => {
+                step['continue-on-error'] = false;
+            });
+            expect(() => assertBoundariesCheckoutBounds(falseSoftFailure)).toThrow('continue-on-error');
+
+            const conditionalCheckout = mutateBoundariesCheckout((step) => {
+                step.if = 'failure()';
+            });
+            expect(() => assertBoundariesCheckoutBounds(conditionalCheckout)).toThrow('unconditional');
+        });
+
+        it('rejects a Checkout with a missing or changed timeout, changed action pin, changed env, or added with', () => {
+            const missingTimeout = mutateBoundariesCheckout((step) => {
+                delete step['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 5');
+
+            for (const timeout of [4, 6]) {
+                const changedTimeout = mutateBoundariesCheckout((step) => {
+                    step['timeout-minutes'] = timeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 5'
+                );
+            }
+
+            const unpinned = mutateBoundariesCheckout((step) => {
+                step.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unpinned)).toThrow('pinned actions/checkout SHA');
+
+            const wrongPin = mutateBoundariesCheckout((step) => {
+                step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongPin)).toThrow('pinned actions/checkout SHA');
+
+            const changedLimit = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_LIMIT: '0',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedLimit)).toThrow('env');
+
+            const changedTime = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_TIME: '61',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedTime)).toThrow('env');
+
+            const addedEnv = mutateBoundariesCheckout((step) => {
+                step.env = {
+                    ...toObject(step.env, 'Checkout env'),
+                    GIT_HTTP_LOW_SPEED_EXTRA: '1',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedEnv)).toThrow('env');
+
+            const missingEnv = mutateBoundariesCheckout((step) => {
+                delete step.env;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingEnv)).toThrow('env');
+
+            const addedWith = mutateBoundariesCheckout((step) => {
+                step.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWith)).toThrow('must not set with');
+        });
+
+        it('rejects a missing retry or a retry that does not immediately follow Checkout before Set up pnpm', () => {
+            const missingRetry = mutateBoundariesSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingRetry)).toThrow(BOUNDARIES_RETRY_STEP_NAME);
+
+            const movedRetry = mutateBoundariesSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+                if (setupPnpmIndex < 0) {
+                    throw new Error('missing Set up pnpm step');
+                }
+                steps.splice(setupPnpmIndex + 1, 0, retry);
+            });
+            expect(() => assertBoundariesCheckoutBounds(movedRetry)).toThrow('precede Set up pnpm');
+
+            const separatedRetry = mutateBoundariesSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertBoundariesCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry missing its failure condition or widened to another condition', () => {
+            const removedIf = mutateBoundariesRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertBoundariesCheckoutBounds(removedIf)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const unconditional = mutateBoundariesRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unconditional)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateBoundariesRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongStepCondition)).toThrow(BOUNDARIES_RETRY_CONDITION);
+
+            const successCondition = mutateBoundariesRetry((retry) => {
+                retry.if = "${{ steps.boundaries-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertBoundariesCheckoutBounds(successCondition)).toThrow(BOUNDARIES_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing or widened retry timeout', () => {
+            const softenedRetry = mutateBoundariesRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertBoundariesCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateBoundariesRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 5');
+
+            const widenedTimeout = mutateBoundariesRetry((retry) => {
+                retry['timeout-minutes'] = 6;
+            });
+            expect(() => assertBoundariesCheckoutBounds(widenedTimeout)).toThrow('timeout-minutes: 5');
+        });
+
+        it('rejects a retry that changes action, env, or with, or adds run or working-directory', () => {
+            const unpinnedUses = mutateBoundariesRetry((retry) => {
+                retry.uses = 'actions/checkout@v4';
+            });
+            expect(() => assertBoundariesCheckoutBounds(unpinnedUses)).toThrow('same pinned action');
+
+            const wrongPin = mutateBoundariesRetry((retry) => {
+                retry.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertBoundariesCheckoutBounds(wrongPin)).toThrow('same pinned action');
+
+            const changedEnv = mutateBoundariesRetry((retry) => {
+                retry.env = {
+                    ...toObject(retry.env, 'retry env'),
+                    GIT_HTTP_LOW_SPEED_LIMIT: '0',
+                };
+            });
+            expect(() => assertBoundariesCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const missingEnv = mutateBoundariesRetry((retry) => {
+                delete retry.env;
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingEnv)).toThrow('deep-equal Checkout env');
+
+            const addedWith = mutateBoundariesRetry((retry) => {
+                retry.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateBoundariesRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateBoundariesRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects a second soft boundaries step through assertNoContinueOnError and the retry contract', () => {
+            const secondSoftStep = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Install dependencies')['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
+            expect(() => assertBoundariesCheckoutBounds(secondSoftStep)).toThrow('soft-fail only');
+        });
+
+        it('rejects conditional downstream steps after the retry', () => {
+            for (const name of BOUNDARIES_DOWNSTREAM_STEP_NAMES) {
+                for (const condition of ['always()', 'failure()']) {
+                    const conditional = mutateBoundariesSteps((steps) => {
+                        boundariesStepNamed(steps, name).if = condition;
+                    });
+                    expect(() => assertBoundariesCheckoutBounds(conditional), `${name} ${condition}`).toThrow(
+                        `validation.yml boundaries ${name} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            for (const condition of ['always()', 'failure()']) {
+                const insertedStep = mutateBoundariesSteps((steps) => {
+                    const retryIndex = steps.findIndex((step) => step.name === BOUNDARIES_RETRY_STEP_NAME);
+                    steps.splice(retryIndex + 1, 0, {
+                        name: 'Inserted conditional step',
+                        if: condition,
+                        run: 'true',
+                    });
+                });
+                expect(() => assertBoundariesCheckoutBounds(insertedStep), condition).toThrow(
+                    'validation.yml boundaries Inserted conditional step must keep the default success() condition after the retry'
+                );
+            }
+        });
+
+        it('rejects a missing or changed job timeout and a declared step budget other than 5 + 5 + 3 = 13', () => {
+            const missingJobTimeout = mutateBoundariesJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertBoundariesCheckoutBounds(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const jobTimeout of [10, 12]) {
+                const shortenedJobTimeout = mutateBoundariesJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(shortenedJobTimeout), String(jobTimeout)).toThrow(
+                    'exceeds the job timeout'
+                );
+            }
+
+            for (const jobTimeout of [21, 25]) {
+                const widenedJobTimeout = mutateBoundariesJob((job) => {
+                    job['timeout-minutes'] = jobTimeout;
+                });
+                expect(() => assertBoundariesCheckoutBounds(widenedJobTimeout), String(jobTimeout)).toThrow(
+                    'must keep timeout-minutes: 20'
+                );
+            }
+
+            const fractionalJobTimeout = mutateBoundariesJob((job) => {
+                job['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertBoundariesCheckoutBounds(fractionalJobTimeout)).toThrow('integer timeout-minutes');
+
+            const shortenedNodeTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+            });
+            expect(() => assertBoundariesCheckoutBounds(shortenedNodeTimeout)).toThrow('must be 5 + 5 + 3 = 13');
+
+            const addedStepTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertBoundariesCheckoutBounds(addedStepTimeout)).toThrow('must be 5 + 5 + 3 = 13');
+
+            const oversizedStepTimeout = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 20;
+            });
+            expect(() => assertBoundariesCheckoutBounds(oversizedStepTimeout)).toThrow('exceeds the job timeout');
+
+            const reallocatedBudget = mutateBoundariesSteps((steps) => {
+                boundariesStepNamed(steps, 'Set up Node')['timeout-minutes'] = 2;
+                boundariesStepNamed(steps, 'Install dependencies')['timeout-minutes'] = 1;
+            });
+            expect(() => assertBoundariesCheckoutBounds(reallocatedBudget)).toThrow(
+                'Set up Node must keep timeout-minutes: 3'
+            );
         });
     });
 });

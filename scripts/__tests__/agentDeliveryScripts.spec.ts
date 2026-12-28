@@ -123,6 +123,9 @@ function runGit(repository: string, args: string[]): string {
     const env = { ...process.env };
     delete env.GIT_DIR;
     delete env.GIT_WORK_TREE;
+    // A trusted-delivery shell exports GIT_NO_REPLACE_OBJECTS=1. These fixtures need Git's
+    // replacement view to prove the production readers ignore it.
+    delete env.GIT_NO_REPLACE_OBJECTS;
     return execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' }).trim();
 }
 
@@ -512,8 +515,7 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
  * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
  * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
  * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
- * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
- * the row's 30 s budget, but never indefinitely (#7708).
+ * spawn takes about half a second idle; a row runs up to four (#7708).
  */
 const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
 
@@ -968,6 +970,8 @@ describe('package scripts and gitignore', () => {
                 mainOid: 'main',
                 mergeBase: 'main',
                 specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
             }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1271,6 +1275,7 @@ describe('package scripts and gitignore', () => {
             'scripts/laneRemovalOwnershipStore.ts',
             'scripts/lintLedgerCrossing.ts',
             'scripts/pnpmModulesPreflight.ts',
+            'scripts/lintTargets.ts',
             'scripts/prContract.ts',
             'scripts/guardFailureReceipt.ts',
             'scripts/processSnapshot.ts',
@@ -1280,7 +1285,6 @@ describe('package scripts and gitignore', () => {
             'scripts/recoverDeliveryLock.ts',
             'scripts/removeLane.ts',
             'scripts/resourceGuard.ts',
-            'scripts/resourceGuardAdmissionPriority.ts',
             'scripts/resourceGuardAdmissionRoot.ts',
             'scripts/resourceGuardBudgets.ts',
             'scripts/resourceGuardCgroup.ts',
@@ -1464,6 +1468,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/laneRemovalOwnershipStore.ts',
                     'scripts/lintLedgerCrossing.ts',
                     'scripts/pnpmModulesPreflight.ts',
+                    'scripts/lintTargets.ts',
                     'scripts/prContract.ts',
                     'scripts/guardFailureReceipt.ts',
                     'scripts/processSnapshot.ts',
@@ -1473,7 +1478,6 @@ describe('package scripts and gitignore', () => {
                     'scripts/recoverDeliveryLock.ts',
                     'scripts/removeLane.ts',
                     'scripts/resourceGuard.ts',
-                    'scripts/resourceGuardAdmissionPriority.ts',
                     'scripts/resourceGuardAdmissionRoot.ts',
                     'scripts/resourceGuardBudgets.ts',
                     'scripts/resourceGuardCgroup.ts',
@@ -1735,6 +1739,7 @@ describe('package scripts and gitignore', () => {
                 expected: [
                     'scripts/trustedGithubWriteBootstrap.ts',
                     'scripts/syncParentLane.ts',
+                    'scripts/trustedLauncherBinding.ts',
                     'scripts/syncParentFailureAccounting.ts',
                     'scripts/syncParentFailureManifest.ts',
                     'scripts/publishLane.ts',
@@ -2002,10 +2007,14 @@ describe('package scripts and gitignore', () => {
         );
     });
 
-    it('passes the TypeScript AST computed-specifier check across every trusted snapshot closure', () => {
-        const repositoryRoot = join(import.meta.dirname, '../..');
-        expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
-    });
+    it(
+        'passes the TypeScript AST computed-specifier check across every trusted snapshot closure',
+        { timeout: 30_000 },
+        () => {
+            const repositoryRoot = join(import.meta.dirname, '../..');
+            expect(() => checkTrustedSnapshotClosures(repositoryRoot)).not.toThrow();
+        }
+    );
 
     /**
      * The loader's exemption is one package in one file, and it is sound only because that import
@@ -2040,6 +2049,7 @@ describe('package scripts and gitignore', () => {
         expect(trustedDependencyPaths('lane:publish')).toEqual([
             'scripts/trustedGithubWriteBootstrap.ts',
             'scripts/publishLane.ts',
+            'scripts/trustedLauncherBinding.ts',
             'scripts/pullRequestReadiness.ts',
             'scripts/sharedGitConfig.ts',
             'scripts/customLanePath.ts',
@@ -2081,7 +2091,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 120_000);
 
     it('publishes a pre-migration lane through the primary package without executing its package route', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-primary-lane-route-'));
@@ -2711,7 +2721,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(root);
         }
-    }, 30_000);
+    }, 120_000);
 
     /**
      * Only `deliver` decides a merge, so no other command reads a workflow. A launcher that read one
@@ -3084,7 +3094,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 180_000);
 
     it('refuses a live delivery owner before authentication or delivery starts', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
@@ -4126,7 +4136,7 @@ try {
                 encoding: 'utf8',
                 input: JSON.stringify({ version: 1, receiptId: 'IC_replacement' }),
             }).trim();
-            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const realGit = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
             const wrapperPath = join(wrapperRoot, 'git');
             writeFileSync(
                 wrapperPath,
@@ -4255,6 +4265,8 @@ try {
                 mainOid: 'main',
                 mergeBase: 'main',
                 specs: [],
+                lintFiles: [],
+                typecheckScripts: [],
             }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),

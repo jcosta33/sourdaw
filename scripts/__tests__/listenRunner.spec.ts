@@ -48,9 +48,9 @@ describe('device names', () => {
 
 describe('playhead text', () => {
     it('turns bar.beat.tick into beats at 480 ticks per beat in 4/4', () => {
-        expect(parsePlayheadBeat('Bars1.1.000')).toBe(0);
-        expect(parsePlayheadBeat('Bars25.1.000')).toBe(96);
-        expect(parsePlayheadBeat('Bars3.2.240')).toBe(8 + 1 + 0.5);
+        expect(parsePlayheadBeat('1.1.000')).toBe(0);
+        expect(parsePlayheadBeat('25.1.000')).toBe(96);
+        expect(parsePlayheadBeat('3.2.240')).toBe(8 + 1 + 0.5);
         expect(parsePlayheadBeat('00:12.345')).toBeNull();
     });
 

@@ -267,6 +267,8 @@ export const legacyLoopAnchorInverseByActionType: {
     restoreClipLoopLength: keepAction,
     createGrooveTemplate: keepAction,
     renameGrooveTemplate: keepAction,
+    editMixerSnapshot: keepAction,
+    applyMixerSnapshot: keepAction,
     restoreGrooveTemplateName: keepAction,
     deleteGrooveTemplate: keepAction,
     restoreDeletedGrooveTemplate: keepAction,

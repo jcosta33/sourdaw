@@ -138,9 +138,7 @@ const runtimeMocks = vi.hoisted(() => ({
     renderOfflineInput: vi.fn<typeof import('#/modules/AudioEngine/useCases').renderOfflineInput>(),
     renderTrackSubgraphOffline: vi.fn<typeof import('#/modules/AudioEngine/useCases').renderTrackSubgraphOffline>(),
     resolveToasterPadBinding: vi.fn(() => null),
-    retainAgentMeasurementRenders: vi.fn<
-        typeof import('#/modules/AudioRendering/useCases').retainAgentMeasurementRenders
-    >(() => []),
+    retainAgentAuditionPair: vi.fn<typeof import('#/modules/AudioRendering/useCases').retainAgentAuditionPair>(),
     setTrackGain: vi.fn(),
     setTrackMute: vi.fn(),
     setTrackPan: vi.fn(),
@@ -250,7 +248,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 
 vi.mock('#/modules/AudioRendering/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioRendering/useCases')>()),
-    retainAgentMeasurementRenders: runtimeMocks.retainAgentMeasurementRenders,
+    retainAgentAuditionPair: runtimeMocks.retainAgentAuditionPair,
 }));
 
 vi.mock('#/modules/Routing/useCases', async (importOriginal) => ({
@@ -3003,7 +3001,12 @@ async function withAdmittedCreativeReading(
 }
 
 describe('agent acceptance corpora', { timeout: CORPUS_RUN_TIMEOUT_MS }, () => {
-    beforeEach(() => fixtureLifetime.drain());
+    beforeEach(async () => {
+        await fixtureLifetime.drain();
+        for (const mock of Object.values(runtimeMocks)) {
+            mock.mockClear();
+        }
+    });
     it.each([
         ['A small vintage receiver', 'commit'],
         ['A polished broadcast sound', 'commit'],

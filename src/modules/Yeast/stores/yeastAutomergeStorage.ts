@@ -630,20 +630,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             });
         },
         pendingView: {
-            readActivation: () => projectedView,
-            project: (groups) => {
-                const deviceId = authoringDeviceId();
-                const baseline = resolveRackFor(deviceId);
-                if (deviceId === null) {
-                    return buildViewState(baseline);
-                }
-                const authored = pendingRackWrites(groups).filter((intent) => intent.deviceId === deviceId);
-                const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
-                const processors = lastDeviceRackWrite(intents, deviceId);
-                const view = buildViewState(processors ? encodeRack(processors) : baseline);
-                const local = getLocalState();
-                return local && valuesEqual(local, view) ? local : view;
-            },
+            project: (groups) => projectRackView(authoringDeviceId(), groups),
         },
         rebasePending: rebasePendingYeastState,
     });
@@ -685,13 +672,16 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     };
 
     /**
-     * A device's rack as the view reads it now. The viewed device's live view — including any write still
-     * pending in the store — IS that device's rack; the decoded mirror alone would lag every edit since
-     * the last hydrate (audit CC-1 skips this slot's projection on local writes).
+     * A device's rack as the view reads it now: the decoded rack with the caller's pending journal
+     * replayed over it. The decoded mirror alone would lag every edit since the last hydrate (audit
+     * CC-1 skips this slot's projection on local writes).
      */
     function readCurrentRack(deviceId: string): YeastState {
         syncPreviewActiveDevice();
-        if (deviceId === authoringDeviceId()) {
+        // A preview keeps its own journal and value; outside one the journal projection is the
+        // owner-scoped rack, so a transaction never reads another open owner's uncommitted edit
+        // through the shared store value.
+        if (rawStorage.isIsolated?.() && deviceId === authoringDeviceId()) {
             return getLocalState() ?? buildViewState(resolveRackFor(deviceId));
         }
         return buildStoredViewState(deviceId);
@@ -700,9 +690,8 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
     /**
      * The pending rack writes the caller may see, oldest first. A write reaches `decodedRacks` only at
      * commit, and a rollback drops it from its journal. Inside a scoped transaction these are that
-     * transaction's writes and the unscoped write's, so the journal it lays over a non-viewed device never
-     * carries another open transaction's uncommitted edit (the viewed device's live store value is shared
-     * by every owner and is not filtered here); outside every transaction (a selection change during an
+     * transaction's writes and the unscoped write's, so every rack it projects — viewed or not — excludes
+     * another open transaction's uncommitted edit; outside every transaction (a selection change during an
      * action's `await`) they are every owner's, which also survives a later write that journals nothing
      * becoming the visible one.
      */
@@ -712,15 +701,28 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
         return groups.flat().toSorted((left, right) => left.sequence - right.sequence);
     }
 
-    /** The rack the newest pending write put under `deviceId`, if one is still pending. */
-    function lastPendingRackWrite(deviceId: string): readonly YeastProcessorInfo[] | undefined {
-        return lastDeviceRackWrite(pendingRackWrites(), deviceId);
+    /**
+     * A device's rack as stored, with every pending write that addresses it replayed over the
+     * decoded rack in authoring order. The newest write is only a view of the last set: its base
+     * already contains earlier journal edits, so replaying it alone would treat that base as the
+     * authority and drop them.
+     */
+    function projectRackView(deviceId: string | null, journals: readonly (readonly RackWriteIntent[])[]): YeastState {
+        const baseline = resolveRackFor(deviceId);
+        if (deviceId === null) {
+            return buildViewState(baseline);
+        }
+        const authored = pendingRackWrites(journals).filter((intent) => intent.deviceId === deviceId);
+        const intents = rebaseRackWriteIntents(authored, () => decodeProcessors(baseline));
+        const processors = lastDeviceRackWrite(intents, deviceId);
+        const view = buildViewState(processors ? encodeRack(processors) : baseline);
+        const local = getLocalState();
+        return local && valuesEqual(local, view) ? local : view;
     }
 
-    /** A device's rack as stored, with its still-pending write laid over it. */
+    /** A device's rack as stored, with its still-pending writes laid over the decoded rack. */
     function buildStoredViewState(deviceId: string | null): YeastState {
-        const pending = deviceId === null ? undefined : lastPendingRackWrite(deviceId);
-        return buildViewState(pending ? encodeRack(pending) : resolveRackFor(deviceId));
+        return projectRackView(deviceId, rawStorage.readPendingWriteMetadata());
     }
 
     return {
@@ -767,7 +769,7 @@ export function createYeastAutomergeStorage(input: YeastAutomergeStorageInput): 
             }
         },
         listRackDeviceIds: () => {
-            // The same journals `lastPendingRackWrite` reads, so a device whose only rack is a pending
+            // The same journals the rack projection reads, so a device whose only rack is a pending
             // write is listed from outside its owner's scope too, and inside a transaction only its own.
             const writtenIds = writtenRackDeviceIds(pendingRackWrites());
             const firstDeviceId = resolveFirstYeastDeviceId();

@@ -28,7 +28,7 @@ import {
     cleanupUnusedFreezeFiles,
     setTrackGain as setTrackGainArrangement,
     setTrackPan as setTrackPanArrangement,
-    setDeviceParameter,
+    createMappedDeviceParameterGesture,
     initStalenessDetection,
     initTimelineViewReconciliation,
     setArrangementEventBus,
@@ -39,6 +39,7 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { setMixAnalysisDisplayLifecycle } from '#/modules/AudioAnalysis/useCases';
 import {
+    captureDeviceParameterRuntimeWriteAuthority,
     buildLevainZoneTables,
     updateDeviceParam,
     updateDevicePatch,
@@ -50,6 +51,7 @@ import {
 } from '#/modules/AudioEngine/useCases';
 import { stageAudioBufferAsset } from '#/modules/AudioRendering/useCases';
 import {
+    captureTouchAutomationRecordingAuthority,
     prepareAutomationTimeOperation,
     prepareAutomationTimeStateRestore,
     isValidAutomationTimeStateRestorePlan,
@@ -83,7 +85,7 @@ import {
     syncActionReplayMetadata,
     resetActionReplayAuthority,
 } from '#/modules/Command/useCases';
-import { setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
+import { createMappedDeviceParameterCoordinator, setMidiLearnDependencies } from '#/modules/ControlSurface/useCases';
 import {
     captureProjectRootIdentity,
     initBranchState,
@@ -138,7 +140,7 @@ import {
     repairRuntimeGraphFromProject,
     forgetHeldSynthVoices,
 } from '#/modules/Transport/useCases';
-import { setWorkspaceEventBus } from '#/modules/WorkspaceShell/useCases';
+import { setWorkspaceEventBus, startWindowVisibilityObservation } from '#/modules/WorkspaceShell/useCases';
 import { setYeastEventBus } from '#/modules/Yeast/stores';
 import { configureYeastRuntime, processRealtimeMidiInput, teardownYeastRuntime } from '#/modules/Yeast/useCases';
 import { logCapabilities } from '#/utils/capabilities';
@@ -158,6 +160,7 @@ import { initDeviceStateReconciliation } from './initDeviceStateReconciliation';
 import { initInputMonitoringProjectAccess } from './initInputMonitoringProjectAccess';
 import { initLevainDeviceStateProjectAccess } from './initLevainDeviceStateProjectAccess';
 import { registerCommandPorts } from './registerCommandPorts';
+import { registerCompoundModulationRestore } from './registerCompoundModulationRestore';
 import { eventBus, logger } from './registerDependencies';
 import { registerDeviceEnginePorts } from './registerDeviceEnginePorts';
 import { registerDeviceStatePorts } from './registerDeviceStatePorts';
@@ -311,6 +314,8 @@ function configureProjectTimeAndIdentity(): void {
 }
 
 function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => void): void {
+    const stopWindowVisibility = startWindowVisibilityObservation();
+
     function disposeYeastRealtimeBridge(): void {
         disposeWebMidiRealtimeProcessor();
         teardownYeastRuntime();
@@ -332,6 +337,7 @@ function installPageLifecycleHandlers(disposeWebMidiRealtimeProcessor: () => voi
     // Disposer is wired to HMR so a hot reload does not stack duplicate handlers.
     const disposeGlobalErrorHandlers = registerGlobalErrorHandlers({ logger });
     import.meta.hot?.dispose(() => {
+        stopWindowVisibility();
         disposeGlobalErrorHandlers();
         window.removeEventListener('beforeunload', handleBeforeUnload);
         disposeYeastRealtimeBridge();
@@ -392,6 +398,8 @@ function configureDeviceControlDependencies(): void {
         getCompensationDelay,
     });
 
+    registerCompoundModulationRestore();
+
     setModulationDependencies({
         updateDeviceParam,
         getPluginParamRange: (deviceType, paramId) => {
@@ -410,10 +418,15 @@ function configureDeviceControlDependencies(): void {
         quantiseValue: quantiseDeviceParameterValue,
     });
 
+    const beginMappedDeviceParameterGesture = createMappedDeviceParameterGesture({
+        captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+        captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+    });
+    const mappedDeviceParameter = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter,
+        setDeviceParameter: mappedDeviceParameter,
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,

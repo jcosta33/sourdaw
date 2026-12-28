@@ -1,7 +1,9 @@
 import { type KeyboardEvent, type ReactElement, type RefObject } from 'react';
 
 import { Check } from 'lucide-react';
+import { createPortal } from 'react-dom';
 
+import { menuPositionStyle } from '#/components/daw/DawContextMenuSurface';
 import { DawMenuMutedRow, DawMenuSeparator } from '#/components/daw/DawMenuParts';
 import { CHOICE_HOVER_CLASS_NAME, PICK_ONE_ROW_CLASS_NAMES } from '#/components/daw/rowState';
 import { Row } from '#/components/layout';
@@ -158,7 +160,7 @@ const ChordEmptyMenu = ({
     return (
         <>
             <DawMenuMutedRow className="px-2">Beat {Math.floor(contextMenu.beat)}</DawMenuMutedRow>
-            {PITCH_CLASSES.slice(0, 7).map((root) => (
+            {PITCH_CLASSES.map((root) => (
                 <Button
                     variant="bare"
                     size="bare"
@@ -239,11 +241,19 @@ export const ChordTrackMenu = ({
 }: ChordTrackMenuProps): ReactElement => {
     const handleBlur = useCloseOnFocusLeave({ surfaceRef: menuRef, pending, onLeave: onFocusLeave });
 
-    return (
+    // Uses createPortal + menuPositionStyle directly (escaping #main-content's contain: content and overflow: hidden):
+    // DawContextMenuSurface's unconditional unmount focus-return and blur close conflict with our focus, pending, and Tab contracts.
+    return createPortal(
         <div
             ref={menuRef}
-            className="daw-floating-surface fixed z-50 min-w-[140px] rounded-lg p-1"
-            style={{ left: contextMenu.x, top: contextMenu.y }}
+            className="daw-floating-surface fixed z-50 min-w-[140px] max-w-[calc(100vw-16px)] rounded-lg p-1"
+            style={menuPositionStyle({
+                x: contextMenu.x,
+                y: contextMenu.y,
+                xClampOffset: 200,
+                yClampOffset: contextMenu.kind === 'empty' ? 400 : 240,
+                anchorY: 'auto',
+            })}
             aria-label={
                 contextMenu.kind === 'chord'
                     ? `Chord actions for ${getChordEventName(contextMenu.event, useFlats)}`
@@ -276,7 +286,8 @@ export const ChordTrackMenu = ({
                     onDeleteChord={onDeleteChord}
                 />
             ) : null}
-        </div>
+        </div>,
+        document.body
     );
 };
 

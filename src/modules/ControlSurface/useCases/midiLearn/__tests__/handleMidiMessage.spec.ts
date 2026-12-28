@@ -179,7 +179,13 @@ describe('handleMidiMessage', () => {
 
         handleMidiMessage(0, 7, 127);
 
-        expect(deps.setDeviceParameter).toHaveBeenCalledWith('dev1', 'cutoff', 1);
+        expect(deps.setDeviceParameter).toHaveBeenCalledWith({
+            deviceId: 'dev1',
+            paramId: 'cutoff',
+            value: 1,
+            channel: 0,
+            cc: 7,
+        });
     });
 
     it('routes fermenterGlobalParam to the first fermenter device found across all tracks', () => {

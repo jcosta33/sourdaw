@@ -47,7 +47,7 @@ export function lastMarkerLine(body: string, marker: string): string | undefined
     return found;
 }
 
-function isJsonValue(value: unknown): value is JsonValue {
+export function isJsonValue(value: unknown): value is JsonValue {
     if (value === null || typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') {
         return true;
     }

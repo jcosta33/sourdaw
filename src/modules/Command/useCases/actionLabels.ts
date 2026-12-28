@@ -31,6 +31,8 @@ export const ACTION_LABELS: Record<string, string> = {
     addDevice: 'Add device',
     setDeviceParameter: 'Set parameter',
     setToasterMasterGain: 'Set Toaster Master gain',
+    editMixerSnapshot: 'Edit mixer snapshot',
+    applyMixerSnapshot: 'Recall mixer snapshot',
     setTrackGain: 'Set gain',
     setTrackPan: 'Set pan',
     setTrackColor: 'Set color',

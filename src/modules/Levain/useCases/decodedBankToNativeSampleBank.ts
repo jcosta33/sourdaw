@@ -133,13 +133,19 @@ export function decodedBankToNativeSampleBank(bank: DecodedBank) {
         };
     });
 
-    const legatoTransitions = bank.legatoTransitions.map((transition) => ({
-        sampleId: sampleIdForFile(bank, sampleIdByFile, transition.file),
-        interval: transition.interval,
-        transitionType: transition.transitionType,
-        dynamic: transition.dynamic,
-        crossfadeOutMs: transition.crossfadeOutMs,
-    }));
+    const legatoTransitions = bank.legatoTransitions.map((transition) => {
+        const translated = {
+            sampleId: sampleIdForFile(bank, sampleIdByFile, transition.file),
+            interval: transition.interval,
+            transitionType: transition.transitionType,
+            dynamic: transition.dynamic,
+            crossfadeOutMs: transition.crossfadeOutMs,
+        };
+        if (transition.micId === undefined) {
+            return translated;
+        }
+        return { ...translated, micId: transition.micId };
+    });
 
     return {
         instrumentId: bank.instrumentId,

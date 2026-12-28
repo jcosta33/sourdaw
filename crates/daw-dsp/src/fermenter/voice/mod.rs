@@ -115,6 +115,10 @@ pub struct Voice {
     lfo: Lfo,
     audio_lfo: Lfo, // Second LFO for audio-rate modulation (up to 5000 Hz)
     spectral_warp: SpectralWarp,
+    /// Fundamental phase the time-domain warp reads on engines that render
+    /// through no single oscillator of their own (FM, String, Granular,
+    /// Additive, Sampler).
+    warp_phase: f32,
     mseg: Mseg,
     step_seq: StepSequencer,
     lorenz: LorenzMod,
@@ -185,6 +189,7 @@ impl Voice {
             lfo: Lfo::new(),
             audio_lfo: Lfo::new(),
             spectral_warp: SpectralWarp::new(),
+            warp_phase: 0.0,
             mseg: Mseg::new(sample_rate),
             step_seq: StepSequencer::new(),
             lorenz: LorenzMod::new(),
@@ -253,6 +258,7 @@ impl Voice {
         self.osc.reset_phase();
         self.polyblep_osc.reset_phase();
         self.unison_osc.reset_phase();
+        self.warp_phase = 0.0;
         self.amp_env = Envelope::new(sample_rate);
         self.filter_env = Envelope::new(sample_rate);
         // Start the envelopes — they begin in Attack state

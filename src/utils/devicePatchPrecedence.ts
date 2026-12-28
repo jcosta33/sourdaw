@@ -47,9 +47,11 @@ function replayGrinderParameters(parameterValues: ParameterValues): Array<[strin
  *
  * Mirrors the native body laws in `crates/daw-engine/src/scheduler.rs`:
  * - Crust: `CRUST_PATCH_PRECEDENCE` (`style` first, so exact `algorithm` pick lands last).
- * - Gluten: `GLUTEN_MACRO_KEYS` (`style`, `topology`, `amount` — `style` leads
- *   because the engine's style write also selects the style's own topology, so
- *   an explicit `topology` entry must land after it to win).
+ * - Gluten: `GLUTEN_MACRO_KEYS` (`style`, `topology`, `amount`, `vcaType` — `style`
+ *   leads because the engine's style write also selects the style's own topology,
+ *   so an explicit `topology` entry must land after it to win; `vcaType` leads
+ *   because writing it presets `vcaCharacter`, so a saved Color must land after
+ *   it to win).
  * - Grinder: `GRINDER_PATCH_PRECEDENCE` (`neuralEnabled`).
  * - Fermenter: `LAYER_ROUTING_KEY` (`activeLayer` / `active_layer`).
  * - Toaster: `TOASTER_PATCH_PRECEDENCE` (`pad0_engine_type` ... `pad15_engine_type`).
@@ -93,7 +95,7 @@ export const PATCH_REPLAY_BY_TYPE: { readonly [Type in BuiltinDeviceType]: Repla
     levain: replayInInsertionOrder,
     'builtin-crumbs': replayInInsertionOrder,
     'grand-boule': replayInInsertionOrder,
-    gluten: replayPrecedenceFirst(['style', 'topology', 'amount']),
+    gluten: replayPrecedenceFirst(['style', 'topology', 'amount', 'vcaType']),
     crust: replayPrecedenceFirst(['style']),
     bacteria: replayBacteriaProjection,
     grinder: replayGrinderParameters,

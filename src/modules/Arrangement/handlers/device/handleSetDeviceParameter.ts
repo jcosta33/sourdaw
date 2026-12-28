@@ -7,7 +7,7 @@ import { type HandlerValidationContext } from '#/utils/handlerContract';
 import { runAllEffects } from '#/utils/runEffects';
 
 import { getPluginById } from '../../models/DeviceParameter';
-import { clampDeviceParameterValue, findDeviceParameterDefault } from '../../models/DeviceParameterLaw';
+import { clampDeviceParameterValue } from '../../models/DeviceParameterLaw';
 import { derivedDeviceParameterValue, linkedDeviceParameterValues } from '../../models/LinkedParametersByDeviceType';
 import {
     isLinkedParameterReplayFor,
@@ -16,10 +16,11 @@ import {
     planLinkedParameterWrites,
 } from '../../models/LinkedParameterWrites';
 import { type Device } from '../../models/Track';
+import { valueWhenParameterIsAbsent } from '../../models/ValueWhenParameterIsAbsent';
 import { getPlannedDevicePatchState } from '../../useCases/device/getPlannedDevicePatchState';
 import { setDeviceParameter } from '../../useCases/device/setDeviceParameter/setDeviceParameter';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
+import { toGuardedHandlerExecutionResult } from '../toHandlerExecutionResult';
 
 import { describeParameterOutcome } from './describeParameterOutcome';
 import { planReplayLinkedValues } from './planReplayLinkedValues';
@@ -106,18 +107,6 @@ function resolveDeviceTarget(
         return plannedDeviceTarget(action, context);
     }
     return liveDeviceTarget(action.payload.deviceId);
-}
-
-function valueWhenParameterIsAbsent(
-    device: Pick<Device, 'type' | 'parameterValues'>,
-    paramId: string
-): number | undefined {
-    const legacyMaster =
-        device.type === 'levain' && paramId === 'masterGain' ? device.parameterValues.master_gain : undefined;
-    if (legacyMaster !== undefined && Number.isFinite(legacyMaster)) {
-        return clampDeviceParameterValue({ deviceType: device.type, paramId, value: legacyMaster });
-    }
-    return findDeviceParameterDefault({ deviceType: device.type, paramId });
 }
 
 function nativeUnitMatches(
@@ -309,7 +298,7 @@ function handleGuardedSetDeviceParameter(
             automationRecordingPolicy: action.payload.automationRecordingPolicy,
         }
     );
-    return toHandlerExecutionResult(didWrite);
+    return toGuardedHandlerExecutionResult(didWrite, { guarded: hasExecutionGuards(action) });
 }
 
 function createRuntimeParameterRollbackFailure(input: {
@@ -520,6 +509,7 @@ function describeSetDeviceParameter(alpha: { payload: DescribePayload }, context
 }
 
 export const handleSetDeviceParameter = createHandler<'setDeviceParameter'>({
+    canReportConflict: true,
     canReapplyAfterDivergence: (action) =>
         action.payload.expectedTrackId !== undefined &&
         action.payload.expectedDeviceType !== undefined &&

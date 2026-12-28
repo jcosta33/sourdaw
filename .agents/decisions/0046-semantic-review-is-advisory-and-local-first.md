@@ -2,7 +2,7 @@
 type: adr
 id: 0046
 title: Semantic model review is advisory, local-first, and never merge-authoritative
-status: superseded by 0047
+status: superseded by 0055
 date: 2026-09-20
 owner: The Sourdaw team
 sources:
@@ -17,12 +17,16 @@ sources:
 
 # 0046 - Semantic model review is advisory, local-first, and never merge-authoritative
 
-> **Superseded by [0047](0047-advisory-semantic-review-also-runs-in-ci.md) on 2026-09-20.** The
-> owner accepted the three costs this ADR deferred — paid provider spend, sending pull-request
-> source to a third party, and a new workflow trust class — and the advisory review now also runs
-> automatically on every non-draft same-repository pull request. 0047 carries forward every ruling
-> here that it does not change, including all of them about authority; what it replaces is ruling 3
-> and the "local-first" in the title. Read 0047 for the current decision.
+> **Superseded by [0055](0055-retire-automatic-semantic-review.md) on 2026-10-28.** 0055 retires
+> automatic semantic review and supersedes both this ADR and
+> [0047](0047-advisory-semantic-review-also-runs-in-ci.md). Read 0055 for the current decision.
+>
+> **Previously superseded by [0047](0047-advisory-semantic-review-also-runs-in-ci.md) on
+> 2026-09-20.** The owner accepted the three costs this ADR deferred — paid provider spend, sending
+> pull-request source to a third party, and a new workflow trust class — and the advisory review
+> then also ran automatically on every non-draft same-repository pull request. 0047 carried
+> forward every ruling here that it did not change, including all of them about authority; what it
+> replaced was ruling 3 and the "local-first" in the title.
 
 ## Context
 
@@ -34,7 +38,7 @@ something up.
 
 Three properties of the existing pipeline decided the shape of what was built.
 
-First, the review bundle is the *blind reviewers' input*. `review:prepare` writes
+First, the review bundle is the _blind reviewers' input_. `review:prepare` writes
 `.agents/review-bundles/<pr>-<head-sha>/` and the orchestrator dispatches blind reviewers against it
 under the root Review rules. A semantic sidecar placed inside that bundle would hand every reviewer
 the model's proposed verdicts and probabilities — exactly the anchoring the blind-dispatch rule
@@ -42,7 +46,7 @@ exists to prevent. The proposal's own suggestion was to put it there.
 
 Second, this repository has no code orchestrator. "Integrate with the orchestration procedure" means
 editing `AGENTS.md` and the delivery-orchestration skill, which an agent then follows. A model
-assessment can therefore be made *available* to the orchestrator, but its use cannot be enforced in
+assessment can therefore be made _available_ to the orchestrator, but its use cannot be enforced in
 the way a script's refusal can.
 
 Third, the workflow trust model is deliberate. `health-gates.yml` answers to `pull_request` alone and
@@ -106,7 +110,7 @@ file consumed it and a twenty-two-path change reported zero eligible units. The 
 regions by raw bytes, but JSON escapes every newline in a source file to two bytes, so a unit sized
 by it overran the request limit by roughly one byte per line. The provider rounds its Choice
 distributions, so a legitimate three-way answer sums to 0.99 — and a `0.01` sum tolerance fails on
-`|0.99 - 1|` alone, which broke roughly one request in twelve. And a rule about *removing* previously
+`|0.99 - 1|` alone, which broke roughly one request in twelve. And a rule about _removing_ previously
 checked behavior was demanding before-side evidence from wholly added files, which marked every unit
 `unresolved` and made the whole run inconclusive on a change that only adds files.
 
@@ -160,7 +164,7 @@ capability, not to one entry point, and the check that proves it must cover ever
 
 Three identity gaps followed the same shape. The policy digest omitted the probability-sum tolerance
 and the severe-category set, each of which changes an outcome, so two runs with different dispositions
-could name the same policy. A verify report recorded the *scan* rules digest although its questions
+could name the same policy. A verify report recorded the _scan_ rules digest although its questions
 are built elsewhere, naming a question set that did not produce it. And the advertised cost figure was
 provider-controlled: the bound added in the first round checked shape, not magnitude, so a
 schema-valid `MAX_SAFE_INTEGER` reported roughly USD 378 million. The bound is now the submitted byte
@@ -183,7 +187,7 @@ header, a connection string, then Azure account keys and OAuth client secrets. T
 the set of live credential shapes is unbounded, so a list that must be complete cannot be finished,
 and reviewing harder only finds the next vendor prefix.
 
-The detector now screens the *form* a secret takes in source rather than enumerating who issues it: a
+The detector now screens the _form_ a secret takes in source rather than enumerating who issues it: a
 secret-named key assigned a long opaque value, credentials in a URI, a secret in a query parameter, a
 key-value connection string, plus the cheap precise vendor prefixes as a fast path. That covers the
 class instead of the instances, which is what makes it finishable — and it is why the answer to "one
@@ -195,7 +199,7 @@ rather than tracking a secret, which is the honest reason this is defense in dep
 security boundary. The boundary is that the tool is advisory and holds no authority, which is
 structural and does not depend on the detector being complete.
 
-What remains unmeasured is whether the signals are *useful*. The rules are proposed assessment tasks,
+What remains unmeasured is whether the signals are _useful_. The rules are proposed assessment tasks,
 not demonstrated accuracy; on this change the run returned no additional signals, which is the
 correct answer for a change that adds a new tool rather than altering product behavior, and it is
 also a single sample. No claim of improved defect detection or reduced review time is supported yet.
