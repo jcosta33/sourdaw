@@ -137,7 +137,7 @@ many notes it touched.
 > | **CvGate**     | None of its panel controls.                                                                                                  |
 > | **Fermenter**  | None of its panel controls.                                                                                                  |
 > | **Gluten**     | Individual control gestures after release, and preset loads. Quick moves are not recorded.                                   |
-> | **Grinder**    | Gain knob gestures after release, loading Rectifier Heavy, and committed microphone drags.                                   |
+> | **Grinder**    | Gain knob gestures after release, loading Rectifier Heavy, committed microphone drags, and pedal chain-order moves.          |
 > | **Knead**      | Committing a pitch edit records the clip edit; its device controls are not recorded.                                         |
 > | **Levain**     | None. Instrument and articulation selections save and sync but are not undoable.                                             |
 > | **Proof**      | None of its panel controls.                                                                                                  |
