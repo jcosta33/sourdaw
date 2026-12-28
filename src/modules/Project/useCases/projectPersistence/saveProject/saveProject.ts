@@ -23,6 +23,7 @@ import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
 import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
+import { retryStaleOwnIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
@@ -534,6 +535,16 @@ async function persistProjectSnapshot(
     }
 
     try {
+        const staleIdentityCleared = await retryStaleOwnIdentityCleanup({
+            key: recentKey,
+            projectId: project.projectId,
+        });
+        if (!staleIdentityCleared) {
+            throw new Error('[saveProject] The saved version from before joining could not be cleared');
+        }
+        if (!isCurrent()) {
+            return false;
+        }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
 
         await migrateActiveProjectIdentity();

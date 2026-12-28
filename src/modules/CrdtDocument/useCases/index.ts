@@ -9,6 +9,7 @@ export { captureProjectRevision } from './captureProjectRevision';
 export { captureRootDocumentHeads } from './captureRootDocumentHeads';
 export { readDocumentOrigins } from './readDocumentOrigins';
 export { captureDurableDocumentWitness } from './captureDurableDocumentWitness';
+export { capturePendingProjectWriteWitness } from './capturePendingProjectWriteWitness';
 export { durableDocumentMatchesLiveIgnoringSaveWrites } from './durableDocumentMatchesLiveIgnoringSaveWrites';
 export { projectRevisionMatchesLiveIgnoringCommandCheckpoint } from './projectRevisionMatchesLiveIgnoringCommandCheckpoint';
 export { projectRevisionMatchesLiveIgnoringSaveWrites } from './projectRevisionMatchesLiveIgnoringSaveWrites';

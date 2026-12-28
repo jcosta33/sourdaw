@@ -736,6 +736,42 @@ describe('openSharedProject', () => {
         );
     });
 
+    it.each(['rename', 'key root', 'scale'] as const)(
+        "stays when a direct project %s edit waits for its frame after choosing Don't Save",
+        async (edit) => {
+            const { document } = await createHostThenOwn();
+            mocks.failWriteOf = () => true;
+            mocks.confirmUser.mockResolvedValue(true);
+            spies.push(vi.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1));
+            mocks.beforeFolderClear = async () => {
+                if (edit === 'rename') {
+                    runtime.project.renameProject("Renamed after Don't Save");
+                } else if (edit === 'key root') {
+                    runtime.project.setProjectKeyRoot(5);
+                } else {
+                    runtime.project.setProjectScaleName('dorian');
+                }
+            };
+
+            expect(await join(document)).toBe('stayed');
+
+            expect(openName()).toBe(edit === 'rename' ? "Renamed after Don't Save" : 'Own');
+            expect(runtime.projectStores.projectStore.value?.keyRoot).toBe(edit === 'key root' ? 5 : 0);
+            expect(runtime.projectStores.projectStore.value?.scaleName).toBe(edit === 'scale' ? 'dorian' : 'chromatic');
+            expect(trackNames()).toContain('Own track');
+            expect(trackNames()).not.toContain('Host track');
+            expect(runtime.projectStores.projectStore.value?.dirty).toBe(true);
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Save failed — your latest changes could not be persisted.',
+                'error'
+            );
+            expect(mocks.notifyUser).toHaveBeenCalledWith(
+                'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+                'warning'
+            );
+        }
+    );
+
     it('copies an own version under the same key, which survives the shared project being saved', async () => {
         const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
 
@@ -754,6 +790,88 @@ describe('openSharedProject', () => {
         expect(await runtime.project.loadRecentProject(copyKey)).toBe('committed');
         expect(openName()).toBe('Own (before joining)');
         expect(trackNames()).toContain('Own track');
+    });
+
+    it('surfaces a stale snapshot cleanup failure and clears it on the next save', async () => {
+        const { document, hostKey, ownId } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        const deleteIndexedDb = runtime.storageSupport.deleteIndexedDb;
+        let failSnapshotDelete = false;
+        let failedOnce = false;
+        spies.push(
+            vi.spyOn(runtime.storageSupport, 'deleteIndexedDb').mockImplementation(async (key: string) => {
+                if (failSnapshotDelete && key === hostKey && !failedOnce) {
+                    failedOnce = true;
+                    throw new Error('IndexedDB delete failed');
+                }
+                return deleteIndexedDb(key);
+            })
+        );
+        mocks.beforeFolderClear = async () => {
+            failSnapshotDelete = true;
+        };
+
+        expect(await join(document)).toBe('opened');
+
+        expect(failedOnce).toBe(true);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
+            'error'
+        );
+        expect(await runtime.readNamedProjectJson(hostKey)).not.toBeNull();
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)?.projectId).toBe(ownId);
+
+        expect(await runtime.project.saveProject()).toBe(true);
+
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)?.projectId).not.toBe(ownId);
+        expect(recentNames()).toContain('Host');
+        expect(recentNames()).toContain('Own (before joining)');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
+    });
+
+    it('surfaces a stale Recent cleanup failure and clears it on the next save', async () => {
+        const { document, hostKey, ownId } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+        let armRecentFailure = false;
+        let failRecentWrite = false;
+        let failedOnce = false;
+        const setItem = Storage.prototype.setItem;
+        spies.push(
+            vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+                this: Storage,
+                key: string,
+                value: string
+            ) {
+                if (failRecentWrite && !failedOnce && key === RECENT_PROJECTS_KEY) {
+                    failedOnce = true;
+                    throw new DOMException('Recent is full', 'QuotaExceededError');
+                }
+                setItem.call(this, key, value);
+            })
+        );
+        mocks.beforeFolderClear = async () => {
+            armRecentFailure = true;
+        };
+        mocks.afterNamedProjectRead = (key) => {
+            if (armRecentFailure && key === hostKey) {
+                failRecentWrite = true;
+            }
+        };
+
+        expect(await join(document)).toBe('opened');
+
+        expect(failedOnce).toBe(true);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
+            'error'
+        );
+        expect(await runtime.readNamedProjectJson(hostKey)).not.toBeNull();
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)?.projectId).toBe(ownId);
+
+        expect(await runtime.project.saveProject()).toBe(true);
+
+        expect(runtime.project.getRecentProjects().find((entry) => entry.key === hostKey)?.projectId).not.toBe(ownId);
+        expect(recentNames()).toContain('Host');
+        expect(recentNames()).toContain('Own (before joining)');
+        expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
     });
 
     it('stops before the switch when the own version cannot be copied', async () => {

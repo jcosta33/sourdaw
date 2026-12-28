@@ -19,6 +19,7 @@ import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 const mocks = vi.hoisted(() => ({
     events: [] as string[],
     notifyUser: vi.fn(),
+    pendingWriteWitness: '',
     confirmBranchLoss: vi.fn<() => Promise<'leave' | 'stay'>>(),
     loadProject: vi.fn<(input: { shouldProceed?: () => boolean }) => Promise<boolean>>(),
     packageRootDocument: vi.fn(),
@@ -36,6 +37,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: mocks.notifyUser }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
     captureDurableDocumentWitness: () => 'content',
+    capturePendingProjectWriteWitness: () => mocks.pendingWriteWitness,
     packageRootDocument: mocks.packageRootDocument,
     prepareExternalProjectDocument: () => Promise.resolve({ commit: () => undefined }),
 }));
@@ -77,6 +79,7 @@ const initialBranches = branchStore.value;
 beforeEach(() => {
     vi.clearAllMocks();
     mocks.events.length = 0;
+    mocks.pendingWriteWitness = '';
     mocks.confirmBranchLoss.mockImplementation(() => {
         mocks.events.push('ask-branches');
         return Promise.resolve('leave');
@@ -220,6 +223,23 @@ describe("openSharedProject after choosing Don't Save for a dirty project", () =
         mocks.loadProject.mockImplementation(({ shouldProceed }) => {
             pluginStateEditCount.record();
             markDirty();
+            return Promise.resolve(shouldProceed?.() ?? true);
+        });
+
+        expect(await join()).toBe('stayed');
+
+        expect(mocks.notifyUser).toHaveBeenCalledOnce();
+        expect(mocks.notifyUser).toHaveBeenCalledWith(
+            'Joining stopped because your project changed while the shared project was opening. Your project is still open.',
+            'warning'
+        );
+    });
+
+    it('stays when a direct project write is still waiting for its frame', async () => {
+        projectStore.set({ ...projectStore.value!, dirty: true });
+        mocks.saveProjectBeforeReplacement.mockResolvedValueOnce('discard');
+        mocks.loadProject.mockImplementation(({ shouldProceed }) => {
+            mocks.pendingWriteWitness = 'pending-project-edit';
             return Promise.resolve(shouldProceed?.() ?? true);
         });
 

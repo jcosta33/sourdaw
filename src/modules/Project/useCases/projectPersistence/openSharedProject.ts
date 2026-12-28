@@ -4,13 +4,12 @@ import { countSettledTakes, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
-import { removeNamedProjectJsonByKey } from '../../repositories/project/removeNamedProjectJsonByKey';
 import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getRecentProjects } from '../recentProjects/helpers';
-import { removeFromRecentProjects } from '../recentProjects/removeFromRecentProjects';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
+import { clearStaleOwnIdentityAfterJoin } from './helpers/clearStaleJoinIdentity';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
 import { discardKeptVersion } from './helpers/discardKeptVersion';
 import { isSameAsOpenProject } from './helpers/isSameAsOpenProject';
@@ -95,8 +94,12 @@ async function undoPreparation(kept: KeptOwnVersion, restoreFolderLinks: () => P
 }
 
 /** Once the shared project is open: drop a copy that holds nothing different, and say what is left. */
-async function settleKeptVersion(kept: KeptOwnVersion, folderCopyName: string | null): Promise<void> {
-    if (kept.status === 'kept' && (await isSameAsOpenProject(kept.original))) {
+async function settleKeptVersion(
+    kept: KeptOwnVersion,
+    copyWasSameAsOpen: boolean,
+    folderCopyName: string | null
+): Promise<void> {
+    if (kept.status === 'kept' && copyWasSameAsOpen) {
         await discardKeptVersion(kept);
         announceOwnCopies(null, folderCopyName);
         return;
@@ -269,32 +272,23 @@ async function switchToSharedProject({
     }
     const sharedKey = getProjectSnapshotKey(shared.createdAt);
     const openedProjectId = projectStore.value?.projectId;
-    if (
-        kept.status === 'kept' &&
-        kept.original.meta.projectId !== undefined &&
-        kept.original.meta.projectId !== openedProjectId
-    ) {
-        try {
-            // The own version is kept under its copy key. The stale original
-            // would otherwise refuse the shared project's first save of this key.
-            await removeNamedProjectJsonByKey(sharedKey);
-        } catch (error) {
-            logger.error(
-                new Error('The own saved version under the shared key could not be removed', { cause: error })
-            );
-        }
+    const copyWasSameAsOpen = kept.status === 'kept' ? await isSameAsOpenProject(kept.original) : false;
+    let staleIdentityCleared = true;
+    if (kept.status === 'kept') {
+        staleIdentityCleared = await clearStaleOwnIdentityAfterJoin({
+            sharedKey,
+            kept,
+            openedProjectId,
+            keptCopyKey: copyWasSameAsOpen ? null : kept.copyKey,
+        });
     }
-    if (
-        getRecentProjects().some(
-            (entry) => entry.key === sharedKey && entry.projectId !== undefined && entry.projectId !== openedProjectId
-        )
-    ) {
-        // The project that saved under this key is now open as a kept copy.
-        // Clearing its stale identity lets the shared project's first save
-        // claim the key instead of being refused as another project's.
-        removeFromRecentProjects(sharedKey);
+    await settleKeptVersion(kept, copyWasSameAsOpen, folder.folderCopyName);
+    if (!staleIdentityCleared) {
+        notifyUser(
+            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
+            'error'
+        );
     }
-    await settleKeptVersion(kept, folder.folderCopyName);
     return outgoingProject === 'discard' ? 'opened-without-saving' : 'opened';
 }
 

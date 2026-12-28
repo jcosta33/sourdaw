@@ -385,6 +385,12 @@ type PendingAutomergeStorageWrite = {
     readonly didDefer: () => void;
     readonly docId: AutomergeStorageDocId;
     /**
+     * Fingerprint of the durable value this pending write would carry, or
+     * `null` when its durable projection still equals its base. A transient
+     * store field can be set without scheduling a durable change.
+     */
+    readonly readDurableWitness: () => string | null;
+    /**
      * The storage backend was swapped underneath this write. The presence
      * snapshot described the outgoing backend's document, so it is dropped —
      * no stale snapshot may vouch for a document that no longer exists — and
@@ -401,7 +407,7 @@ type PendingAutomergeStorageWrite = {
     readonly claim: () => ClaimedAutomergeStorageWrite | null;
 };
 
-type ClaimedAutomergeStorageWrite = Omit<PendingAutomergeStorageWrite, 'claim'> & {
+type ClaimedAutomergeStorageWrite = Omit<PendingAutomergeStorageWrite, 'claim' | 'readDurableWitness'> & {
     readonly didCommit: () => void;
     readonly didCommitSameHeads?: () => boolean;
     readonly didConflict: () => void;
@@ -1355,6 +1361,22 @@ export function flushAutomergeStorageWrites(snapshotTransaction?: object): void 
 /** Exists so a test helper can prove a write it made added a pending write, not just that one already exists. */
 export function countPendingAutomergeStorageWrites(): number {
     return pendingAutomergeStorageWrites.size;
+}
+
+/**
+ * A read-only fingerprint of the durable value carried by pending writes on
+ * `docId`. Transient-only store writes contribute nothing, so a caller that
+ * captures this before a transition cannot mistake a loading or dirty flag
+ * publication for an edit. A pending durable write participates before its
+ * animation frame flushes, which is the state a hard switch must not discard.
+ */
+export function capturePendingAutomergeStorageDurableWrites(docId: AutomergeStorageDocId): string {
+    return JSON.stringify(
+        [...pendingAutomergeStorageWrites]
+            .filter((pending) => pending.docId === docId)
+            .map((pending) => pending.readDurableWitness())
+            .filter((witness): witness is string => witness !== null)
+    );
 }
 
 /** Pending writes from another owner can make projected stores newer than the committed document. */
@@ -2538,6 +2560,12 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const write: PendingAutomergeStorageWrite = {
             abort: () => abortPendingWrite(getPending()),
             commitOwner: context.commitOwner,
+            readDurableWitness: () => {
+                const current = getPending();
+                const durableValue = narrowToCrdt(current.value);
+                const durableBase = narrowToCrdt(current.baseValue);
+                return sameDurableValue(durableValue, durableBase) ? null : canonicalProjectionKey(durableValue);
+            },
             // Audit CC-5 — the deferred terminal. The write is dropped but
             // its value stays visible: the value is retained as the effective
             // committed baseline (issue #4109), so later recomputes fall back

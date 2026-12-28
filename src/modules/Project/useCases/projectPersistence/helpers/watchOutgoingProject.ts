@@ -1,4 +1,4 @@
-import { captureDurableDocumentWitness } from '#/modules/CrdtDocument/useCases';
+import { captureDurableDocumentWitness, capturePendingProjectWriteWitness } from '#/modules/CrdtDocument/useCases';
 import { countSettledTakes, isTransportIdle } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
@@ -16,6 +16,11 @@ export function watchOutgoingProject(takesAtSave: number, outgoingProject: 'save
     // The content-addressed heads ignore a transient store flush that changes no
     // project content, such as the loading flag.
     const contentAtWatch = captureDurableDocumentWitness();
+    // A public project setter updates its store now but flushes the document
+    // write on the next frame. Capture durable pending values before that
+    // frame can land, so a direct setter after this baseline is not invisible
+    // while the dirty flag is already true.
+    const pendingWritesAtWatch = capturePendingProjectWriteWitness();
     const dirtyAtWatch = projectStore.value?.dirty === true;
     // A successful save is clean when it returns. If it is dirty by the time
     // this baseline is taken, something changed while the save was finishing
@@ -39,6 +44,7 @@ export function watchOutgoingProject(takesAtSave: number, outgoingProject: 'save
             (projectStore.value?.dirty === true && !dirtyAtWatch) ||
             (retainedProjectTransition.hasPendingOutgoingEdit() && !pendingOutgoingEditAtWatch) ||
             pluginStateEditCount.read() !== pluginEditsAtWatch ||
+            capturePendingProjectWriteWitness() !== pendingWritesAtWatch ||
             captureDurableDocumentWitness() !== contentAtWatch;
         return edited;
     }
