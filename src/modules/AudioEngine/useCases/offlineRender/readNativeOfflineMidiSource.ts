@@ -18,7 +18,7 @@ import { type NativeOfflineMidiSource } from './projectNativeOfflineMidiCommands
  * (`nativeRefusedDeviceLane`) rather than printing a file without it.
  */
 
-type CapturedRender = ReturnType<typeof captureOfflineRenderInput>;
+type CapturedRender = Pick<ReturnType<typeof captureOfflineRenderInput>, 'renderContext' | 'scheduling'>;
 
 type HostedChannelMessages = NativeOfflineMidiSource['hostedChannelMessages'];
 
