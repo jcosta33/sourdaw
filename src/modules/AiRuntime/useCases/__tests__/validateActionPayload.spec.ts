@@ -2,10 +2,12 @@ import { describe, expect, expectTypeOf, it } from 'vitest';
 
 import { getExecutableAppActionToolSchemas } from '#/modules/Command/useCases';
 import { getSupportedGrooveSubdivisions } from '#/modules/MIDI/useCases';
+import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 import { FADER_MAX_GAIN } from '#/utils/audioLevelLaw';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { type RuntimeAction, type RuntimeActionType } from '../../models/RuntimeAction';
+import { transportTimelineActionNames } from '../../transformers/llmActionStrategies/transportTimelineStrategy';
 import { PAYLOAD_VALIDATORS } from '../validateActionPayload';
 import { validateActions } from '../validateActions';
 
@@ -1098,6 +1100,89 @@ const guardedPayloadContractCases = [
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
+    it('accepts exact application-bound remove and arp guards while retaining legacy shapes', () => {
+        const remove = PAYLOAD_VALIDATORS.removeYeastProcessor;
+        const arp = PAYLOAD_VALIDATORS.setYeastArpPattern;
+        if (remove === 'unchecked' || arp === 'unchecked') {
+            throw new Error('Expected validators');
+        }
+        const step = {
+            active: true,
+            stepType: 'note',
+            noteSelector: { type: 'next' },
+            velocity: 100,
+            velocityOverride: false,
+            gateMul: 1,
+            octaveOffset: 0,
+            semitoneOffset: 0,
+            probability: 1,
+            ratchet: 1,
+        };
+        const saved = {
+            id: 'processor',
+            type: 'arpeggiator',
+            name: 'Arp',
+            bypassed: false,
+            params: { pattern_len: 1 },
+        };
+        expect(remove({ processorId: 'processor' })).toBe(true);
+        expect(
+            remove({ deviceId: 'device-b', processorId: 'processor', expectedProcessor: saved, expectedIndex: 0 })
+        ).toBe(true);
+        expect(
+            remove({
+                deviceId: 'device-b',
+                processorId: 'processor',
+                expectedProcessor: { ...saved, id: 'other' },
+                expectedIndex: 0,
+            })
+        ).toBe(false);
+        expect(arp({ processorId: 'processor', steps: [step] })).toBe(true);
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step], expectedSteps: [step] })).toBe(
+            true
+        );
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step] })).toBe(false);
+    });
+
+    it('accepts scalar presence guards without accepting incomplete or delete-bearing provider actions', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorParam;
+        if (validate === 'unchecked') {
+            throw new Error('Expected validator');
+        }
+        const base = { deviceId: 'device-b', processorId: 'processor', paramId: 'strum_ms', value: 42 };
+        expect(validate({ processorId: 'processor', paramId: 'strum_ms', value: 42 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: false })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0 })).toBe(true);
+        expect(validate({ ...base, expectedValuePresent: true })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: false, expectedValue: 0 })).toBe(false);
+        expect(validate({ ...base, expectedValuePresent: true, expectedValue: 0, deleteParameter: true })).toBe(false);
+    });
+
+    it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
+        const add = PAYLOAD_VALIDATORS.addYeastProcessor;
+        const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;
+        if (add === 'unchecked' || reorder === 'unchecked') {
+            throw new Error('Expected validators');
+        }
+        expect(add({ deviceId: 'device-b', processorId: 'new', type: 'arpeggiator', name: 'Arp' })).toBe(true);
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1, expectedOrder: ['one', 'two'] })).toBe(
+            true
+        );
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1 })).toBe(false);
+    });
+
+    it('accepts application-bound Yeast bypass guards without accepting incomplete guards', () => {
+        const validate = PAYLOAD_VALIDATORS.setYeastProcessorBypass;
+        if (validate === 'unchecked') {
+            throw new Error('Expected a validator');
+        }
+        expect(
+            validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true, expectedBypassed: false })
+        ).toBe(true);
+        expect(validate({ deviceId: 'device-b', processorId: 'processor', bypassed: true })).toBe(false);
+        expect(validate({ processorId: 'processor', bypassed: true })).toBe(true);
+    });
+
     it('backs every executable app-action tool with a strict payload validator', () => {
         for (const schema of getExecutableAppActionToolSchemas()) {
             const validatorEntry = Object.entries(PAYLOAD_VALIDATORS).find(
@@ -2179,5 +2264,19 @@ describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
             expect(admitsDrawClip({ ...valid, ripple: true })).toBe(false);
             expect(admitsDrawClip({ ...valid, extra: true })).toBe(false);
         });
+    });
+});
+
+describe('transport timeline payload validator ownership', () => {
+    it('publishes exactly the Transport strategy actions from the Transport owner', () => {
+        expect(Object.keys(transportTimelinePayloadValidators).sort()).toEqual(
+            [...transportTimelineActionNames].sort()
+        );
+
+        for (const actionType of transportTimelineActionNames) {
+            const validator = transportTimelinePayloadValidators[actionType];
+            expect(validator).toBeTypeOf('function');
+            expect(validator).toBe(PAYLOAD_VALIDATORS[actionType]);
+        }
     });
 });

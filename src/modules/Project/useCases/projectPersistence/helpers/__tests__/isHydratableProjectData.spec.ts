@@ -172,6 +172,48 @@ function buildValidProjectData(): HydratableProjectData {
     };
 }
 
+describe('isHydratableProjectData mixer snapshot collections', () => {
+    const snapshot = {
+        id: 'verse',
+        name: 'Verse',
+        createdAt: 1,
+        channels: [{ trackId: 'track-1', gain: 0.5, pan: -10, muted: false, soloed: true }],
+    };
+
+    it('accepts legacy omission and losslessly readable current collections', () => {
+        const project = buildValidProjectData();
+        const { projectId: _projectId, ...legacyMeta } = project.meta;
+        expect(isHydratableProjectData({ ...project, version: 1, meta: legacyMeta })).toBe(true);
+        expect(isHydratableProjectData(project)).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [] } })).toBe(true);
+        expect(isHydratableProjectData({ ...project, mixerSnapshots: { snapshots: [snapshot] } })).toBe(true);
+    });
+
+    it.each([
+        { name: 'an explicit undefined', payload: undefined },
+        { name: 'null', payload: null },
+        { name: 'an unknown shape', payload: { schemaVersion: 1, snapshots: {} } },
+        { name: 'duplicate snapshot IDs', payload: { snapshots: [snapshot, { ...snapshot, name: 'Duplicate' }] } },
+        { name: 'an unknown field', payload: { snapshots: [{ ...snapshot, extra: true }] } },
+        {
+            name: 'one malformed channel among valid data',
+            payload: {
+                snapshots: [
+                    snapshot,
+                    {
+                        id: 'bridge',
+                        name: 'Bridge',
+                        createdAt: 2,
+                        channels: [{ trackId: 'track-1', gain: 0.7, pan: 10, muted: false }],
+                    },
+                ],
+            },
+        },
+    ])('rejects a present collection containing $name', ({ payload }) => {
+        expect(isHydratableProjectData({ ...buildValidProjectData(), mixerSnapshots: payload })).toBe(false);
+    });
+});
+
 describe('isHydratableProjectData', () => {
     it.each(['active MIDI', 'saved arrangement', 'inline clip'])(
         'rejects malformed %s expression before import',

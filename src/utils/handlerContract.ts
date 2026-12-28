@@ -234,6 +234,15 @@ type ActionHandlerCommon<Action extends AppAction> = {
     /** Capture an owner-provided rollback for non-CRDT pre-commit state before dispatch begins. */
     prepareAbort?: (action: Action, context?: HandlerValidationContext) => HandlerAfterCommit;
     /**
+     * Reserves the runtime state this handler's `describe` needs for one described
+     * action and returns its synchronous release. A batch calls it once per described
+     * occurrence immediately before `describe`, and runs the returned release exactly
+     * once when the batch is finished with that described action — after any execution
+     * attempt, or on refusal, cancellation or preparation failure. Handlers without
+     * this hook keep their describe behaviour.
+     */
+    leaseDescription?: (action: Action) => () => void;
+    /**
      * Called with this inverse action once a redo has replayed the entry it inverts.
      *
      * A forward replay re-creates what its inverse removes, and the state that

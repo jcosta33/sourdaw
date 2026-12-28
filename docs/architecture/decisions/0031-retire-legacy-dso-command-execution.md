@@ -1,4 +1,4 @@
-# ADR 0031: Retire legacy DSO command execution
+# Architecture ADR 0031: Retire legacy DSO command execution
 
 - Status: Accepted
 - Date: 2026-08-03
@@ -18,7 +18,7 @@ The unreachable subsystem still retained a second mutation architecture: its own
 5. Keep the literal retired action name only as a persistence tombstone in undo and macro hydration. Existing browser data containing that action is discarded rather than made executable or cast into the current registry. AI history hydration also rejects legacy groups containing JSON-edit receipts so the UI cannot offer undo for an action that no longer has an executable record.
 6. A rejected, malformed, or empty provider plan has no alternate mutation fallback. Adding command coverage requires a typed registry entry and the shared validation, confirmation, Automerge, receipt, and undo path.
 
-This decision supersedes ADR 0019's clause that a complete empty provider plan may enter DSO parsing and ADR 0021's legacy DSO confirmation exception.
+This decision supersedes Architecture ADR 0019's clause that a complete empty provider plan may enter DSO parsing and Architecture ADR 0021's legacy DSO confirmation exception.
 
 ## Consequences
 

@@ -69,10 +69,11 @@ function clamp(value: number, min: number, max: number): number {
     return Math.min(max, Math.max(min, value));
 }
 
-const AMOUNT_FIELDS = [
+const DERIVED_FIELDS = [
     GLUTEN_PARAM_IDS.amount,
     GLUTEN_PARAM_IDS.threshold,
     GLUTEN_PARAM_IDS.ratio,
+    GLUTEN_PARAM_IDS.vcaCharacter,
 ] as const satisfies readonly NumericField[];
 
 type NumericField = (typeof NUMERIC_FIELDS)[number];
@@ -162,9 +163,9 @@ function restoreRemovedFields(
     return patch;
 }
 
-function hydratePlayedAmountFields(patch: GlutenPatch, encoded: Readonly<Record<string, number>>): GlutenPatch {
-    // Amount and the values it sets show what plays even when unsaved.
-    for (const field of AMOUNT_FIELDS) {
+function hydratePlayedFields(patch: GlutenPatch, encoded: Readonly<Record<string, number>>): GlutenPatch {
+    // Amount sets Threshold and Ratio, and VCA type sets Color.
+    for (const field of DERIVED_FIELDS) {
         if (!Object.hasOwn(encoded, field)) {
             const played = derivedDeviceParameterValue('gluten', field, encoded) ?? DEFAULT_PATCH[field];
             patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
@@ -201,7 +202,7 @@ export function hydrateGlutenPatchFromProject(
         patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
     }
 
-    patch = hydratePlayedAmountFields(patch, encoded);
+    patch = hydratePlayedFields(patch, encoded);
 
     for (const field of BOOLEAN_FIELDS) {
         patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);

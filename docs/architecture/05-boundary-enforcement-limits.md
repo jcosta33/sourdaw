@@ -75,13 +75,15 @@ the real worker's synchronous-hang deadline in a subprocess and its cleanup thro
 
 ## The six laundering patterns
 
-1. **Type-only imports can be invisible.** With `tsPreCompilationDeps` unset, `import type` edges do
-   not exist, so a module can import another module's private model/handler _types_ with zero
-   value-edge violations.
-   → **Closed by** the dedicated **types cruise** (`scripts/boundaries/dependency-cruiser.types.cjs`,
-   `tsPreCompilationDeps: 'specify'`), which re-runs the boundary rules against `type-only` edges as
-   `<rule>-type-only`, plus scoped Oxlint `sourdaw/no-type-only-private-module-import`. A deep type import
-   from `src/app`/`src/routes` trips `external-module-contracts-only-type-only`.
+1. **Type-only imports still need type-aware rules.** The main cruise sets
+   `tsPreCompilationDeps: 'specify'`, so `import type` edges are emitted and tagged `type-only`, and
+   its rules see them alongside value edges (for example `no-usecase-type-exports-on-index` filters
+   to `type-only`). The **types cruise**
+   (`scripts/boundaries/dependency-cruiser.types.cjs`) is a second pass that applies the selected
+   boundary rules to `dependencyTypes: ['type-only']` as type-only twins (`<rule>-type-only`, except
+   `no-usecase-type-exports-on-index` keeps its name), plus scoped Oxlint
+   `sourdaw/no-type-only-private-module-import`. A deep type import from `src/app`/`src/routes` is
+   caught by the main `external-module-contracts-only` rule and by its types-cruise twin.
 
 2. **Re-export laundering through a barrel.** A legal contract barrel (or a use-case file) can
    `export { fn } from '../repositories/Y'` and launder a private symbol out through a public

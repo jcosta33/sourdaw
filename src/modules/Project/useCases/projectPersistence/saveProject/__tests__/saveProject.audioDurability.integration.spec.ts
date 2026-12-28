@@ -18,7 +18,9 @@ import type { ProjectData } from '../../../../models/ProjectData';
 
 const CREATED_AT = 1_700_000_000_000;
 const IMPORTED_CREATED_AT = CREATED_AT + 100;
-const PCM = new Float32Array([0, 1, -1, 0]);
+const PCM_SOURCE = new Float32Array([0, 1, -1, 0]);
+// PCM16 codes normalize by 32768, so a source at ±1 decodes as ±32767 / 32768.
+const PCM = new Float32Array([0, 0x7fff / 0x8000, -0x7fff / 0x8000, 0]);
 const IMPORTED_SOURCE_PCM = new Float32Array([0.8]);
 const PREVIOUS_PCM = new Float32Array([0.2]);
 const IMPORTED_BUFFER_ID = 'imported-replacement';
@@ -62,7 +64,7 @@ function decodeMonoWave(bytes: ArrayBuffer): AudioBuffer {
     const sampleCount = view.getUint32(40, true) / Int16Array.BYTES_PER_ELEMENT;
     const channel = new Float32Array(sampleCount);
     for (let index = 0; index < sampleCount; index++) {
-        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x7fff;
+        channel[index] = view.getInt16(44 + index * Int16Array.BYTES_PER_ELEMENT, true) / 0x8000;
     }
     return {
         copyFromChannel: (destination: Float32Array, _channelNumber: number, startInChannel = 0) => {
@@ -287,7 +289,7 @@ describe('saveProject audio durability integration', () => {
                 });
 
                 indexedDb.pauseAudioWriteSettlements();
-                await importAudioFile(makeMonoWave(PCM), { shouldContinue: () => true });
+                await importAudioFile(makeMonoWave(PCM_SOURCE), { shouldContinue: () => true });
                 scope.throwIfAborted();
 
                 const importedClip = trackStore.value?.tracks.flatMap((track) => track.clips)[0];
@@ -323,6 +325,7 @@ describe('saveProject audio durability integration', () => {
                 expect(saved).toBe(false);
                 expect(dirtyAfterSave).toBe(true);
                 expect(workingSamples).toEqual(PCM);
+                expect(workingSamples?.[1]).toBe(0x7fff / 0x8000);
 
                 indexedDb.allowAudioWrites();
                 const importedTrack = trackStore.value?.tracks.find((track) =>

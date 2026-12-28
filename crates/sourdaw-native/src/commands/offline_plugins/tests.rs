@@ -15,8 +15,9 @@ use super::*;
 use crate::block_on_test;
 use crate::commands::crumbs::CrumbsState;
 use crate::commands::graph::{
-    apply_graph_commands, render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest,
-    MAX_OFFLINE_RENDER_FRAMES,
+    apply_graph_commands, begin_graph_offline_with, next_graph_offline_section,
+    render_graph_offline_with, OfflineRenderHead, OfflineRenderRequest, MAX_OFFLINE_RENDER_FRAMES,
+    OFFLINE_SECTION_FRAMES,
 };
 use crate::commands::plugins::{
     create_hosted_runtime, read_plugin_state_chunk, VettedRegistryEntry,
@@ -397,6 +398,7 @@ impl InstalledFx {
             before_restore: None,
             before_re_read: None,
             before_runtime_gate: None,
+            after_settle: None,
         }
     }
 }
@@ -572,7 +574,7 @@ fn a_ui_thread_task_is_counted_before_its_caller_is_answered() {
     const LOAD_BOUND: std::time::Duration = std::time::Duration::from_millis(500);
     let cores = thread::available_parallelism().map_or(2, usize::from);
     let _load = SpinLoad::start((cores / 2).max(1));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let started = std::time::Instant::now();
 
     for expected in 1..=ROUND_TRIPS {
@@ -832,21 +834,21 @@ fn impulse_track(devices: Value) -> Vec<Value> {
     ]
 }
 
-fn render(
+fn render<Ui: UiThread + 'static>(
     batch: Value,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
     render_frames(batch, FRAMES as u32, state, ui, seams, render_id)
 }
 
-fn render_frames(
+fn render_frames<Ui: UiThread + 'static>(
     batch: Value,
     frames: u32,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
@@ -861,15 +863,39 @@ fn render_frames(
     )
 }
 
-fn render_frames_from(
+fn decode_stereo_frames(bytes: &[u8]) -> (Vec<f32>, Vec<f32>) {
+    let frames = bytes.len() / 8;
+    let mut left = Vec::with_capacity(frames);
+    let mut right = Vec::with_capacity(frames);
+    for frame in bytes.as_chunks::<8>().0 {
+        left.push(f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]));
+        right.push(f32::from_le_bytes([frame[4], frame[5], frame[6], frame[7]]));
+    }
+    (left, right)
+}
+
+fn render_frames_from<Ui: UiThread + 'static>(
     batch: Value,
     frames: u32,
     head: OfflineRenderHead,
     state: &AppState,
-    ui: &dyn UiThread,
+    ui: &Arc<Ui>,
     seams: &OfflinePluginSeams,
     render_id: Option<&str>,
 ) -> Result<Vec<f32>, String> {
+    render_frames_stereo_from(batch, frames, head, state, ui, seams, render_id)
+        .map(|(left, _)| left)
+}
+
+fn render_frames_stereo_from<Ui: UiThread + 'static>(
+    batch: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: Option<&str>,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
     block_on_test(render_graph_offline_with(
         batch,
         OfflineRenderRequest {
@@ -878,18 +904,105 @@ fn render_frames_from(
             head,
         },
         render_id.map(str::to_string),
-        ui,
+        Arc::clone(ui) as Arc<dyn UiThread>,
         state,
         seams,
     ))
     .map_err(|refusal| refusal.to_string())
-    .map(|bytes| {
-        let (frames, _) = bytes.as_chunks::<8>();
-        frames
-            .iter()
-            .map(|frame| f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]))
-            .collect()
+    .map(|bytes| decode_stereo_frames(&bytes))
+}
+
+static SECTIONED_RENDER_SEQUENCE: AtomicUsize = AtomicUsize::new(0);
+
+fn sectioned_render_id(label: &str) -> String {
+    format!(
+        "{label}-{}",
+        SECTIONED_RENDER_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+    )
+}
+
+/// Begin one retained sectioned render under `render_id`.
+fn request_sectioned<Ui: UiThread + 'static>(
+    batch_json: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    render_id: &str,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+) -> Result<(), String> {
+    block_on_test(begin_graph_offline_with(
+        batch_json,
+        OfflineRenderRequest {
+            frames,
+            sample_rate: EXPORT_RATE,
+            head,
+        },
+        render_id.to_string(),
+        Arc::clone(ui) as Arc<dyn UiThread>,
+        state,
+        seams,
+    ))
+    .map(|_| ())
+    .map_err(|refusal| refusal.to_string())
+}
+
+/// Pull a sectioned render's whole left channel. An empty section is progress
+/// while the compensation head is still being consumed.
+fn render_sectioned_frames_from<Ui: UiThread + 'static>(
+    batch_json: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: &str,
+) -> Result<Vec<f32>, String> {
+    render_sectioned_frames_stereo_from(batch_json, frames, head, state, ui, seams, render_id)
+        .map(|(left, _)| left)
+}
+
+/// Pull a sectioned render's whole stereo pair. An empty section is progress
+/// while the compensation head is still being consumed.
+fn render_sectioned_frames_stereo_from<Ui: UiThread + 'static>(
+    batch_json: Value,
+    frames: u32,
+    head: OfflineRenderHead,
+    state: &AppState,
+    ui: &Arc<Ui>,
+    seams: &OfflinePluginSeams,
+    render_id: &str,
+) -> Result<(Vec<f32>, Vec<f32>), String> {
+    request_sectioned(batch_json, frames, head, render_id, state, ui, seams)?;
+    block_on_test(async {
+        let expected = frames as usize * 2 * 4;
+        let mut bytes = Vec::with_capacity(expected);
+        while bytes.len() < expected {
+            bytes.extend_from_slice(
+                &next_graph_offline_section(render_id.to_string(), state).await?,
+            );
+        }
+        Ok(decode_stereo_frames(&bytes))
     })
+}
+
+/// Wait until a render's session and admission slot are both gone.
+fn wait_until_render_released(state: &AppState, render_id: &str) {
+    let started = Instant::now();
+    loop {
+        let released = {
+            let renders = state.offline_renders.lock().expect("renders");
+            renders.session(render_id).is_none() && renders.in_flight(render_id).is_none()
+        };
+        if released {
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "render '{render_id}' was not released"
+        );
+        thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// `g * (D[n - L] + 0.5 * D[n - L - E])`, with `g` read per frame.
@@ -991,7 +1104,7 @@ fn record_offline_state(runtimes: &[Arc<SharedHostedPlugin>]) {
 fn the_print_is_the_dry_render_through_the_live_instances_settings(format: Format) {
     let fx = InstalledFx::create(&format!("print-{format:?}"));
     let (state, live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(Some(record_offline_state)));
@@ -1078,7 +1191,7 @@ fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
     for format in [Format::Clap, Format::Vst3] {
         let fx = InstalledFx::create(&format!("stock-eq-{format:?}"));
         let (state, _live) = state_with_live_fx(&fx, format);
-        let ui = RecordingUiThread::start();
+        let ui = Arc::new(RecordingUiThread::start());
         let seams = fx.seams();
         // The narrow boosted band changes the impulse and keeps its tail in
         // the normal float range for the duration of this comparison.
@@ -1106,7 +1219,7 @@ fn stock_eq_and_hosted_plugins_both_sound_in_a_native_print() {
 fn a_dry_track_lands_aligned_with_the_offline_instances_latency_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dry_track = vec![
         strip("t2", json!([])),
@@ -1150,7 +1263,7 @@ fn a_dry_track_lands_aligned_with_the_offline_instances_latency_in(format: Forma
 fn a_trimmed_print_starts_on_the_masters_timeline_frame_zero_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-head-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dry_track = vec![
         strip("t2", json!([])),
@@ -1203,7 +1316,7 @@ fn a_trimmed_vst3_print_starts_on_the_masters_timeline_frame_zero() {
 fn a_trimmed_print_whose_head_passes_the_ceiling_is_refused_as_such_in(format: Format) {
     let fx = InstalledFx::create(&format!("pdc-head-ceiling-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let frames = u32::try_from(MAX_OFFLINE_RENDER_FRAMES).expect("the ceiling fits a u32");
 
@@ -1259,7 +1372,7 @@ fn a_hosted_parameter_write_mid_render_moves_the_offline_instance_in(format: For
     const SECOND_WRITE: usize = BLOCK_HEAD + 200;
     let fx = InstalledFx::create(&format!("automation-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let dc_track = |devices: Value| vec![strip("t1", devices), clip("t1", "dc", 0, FRAMES)];
     let write = |value: f64, frame: usize| {
@@ -1308,7 +1421,7 @@ fn a_clap_class_that_requires_real_time_refuses_the_render_by_name() {
         DeviceKind::Effect,
     );
     register_material(&state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -1375,7 +1488,7 @@ fn a_reload_under_the_same_id_never_pairs_one_loads_state_with_anothers_file() {
     let fx = InstalledFx::create("reload-first");
     let reloaded_fx = InstalledFx::create("reload-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     RELOAD.with(|reload| {
         *reload.borrow_mut() = Some((
@@ -1422,7 +1535,7 @@ fn a_live_runtime_reloaded_away_during_its_state_read_is_retired_not_dropped_by_
     let fx = InstalledFx::create("retired-first");
     let reloaded_fx = InstalledFx::create("retired-second");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let teardown_threads = Arc::new(Mutex::new(Vec::new()));
     live.witness_teardown(Arc::clone(&teardown_threads));
     let reloaded_away = Arc::downgrade(&live);
@@ -1465,7 +1578,7 @@ fn a_live_runtime_reloaded_away_during_its_state_read_is_retired_not_dropped_by_
         );
     }
 
-    state.sweep_retired_engine_plugins(&ui);
+    state.sweep_retired_engine_plugins(ui.as_ref());
     assert_eq!(
         *teardown_threads.lock().expect("teardown"),
         vec![ui.thread_id],
@@ -1482,7 +1595,7 @@ fn a_reload_between_the_mapping_and_the_build_refuses_the_render_by_name() {
     let fx = InstalledFx::create("replaced-first");
     let reloaded_fx = InstalledFx::create("replaced-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let reloaded = Arc::new(SharedHostedPlugin::new(live_runtime(
         &reloaded_fx,
@@ -1535,7 +1648,7 @@ fn a_same_named_replacement_under_the_mapped_engine_id_refuses_the_render_by_nam
     let fx = InstalledFx::create("same-name-first");
     let replacement_fx = InstalledFx::create("same-name-second");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let replacement = Arc::new(SharedHostedPlugin::new(live_runtime(
         &replacement_fx,
@@ -1587,7 +1700,7 @@ fn a_same_named_replacement_under_the_mapped_engine_id_refuses_the_render_by_nam
 fn an_unchanged_instance_re_attached_under_a_new_engine_id_still_prints() {
     let fx = InstalledFx::create("re-attached");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let descriptor = processing_class(Format::Clap);
     let unchanged = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -1645,7 +1758,7 @@ fn forbidden_in(tree: &TempTree) -> ForbiddenRoots {
 fn export_through_production_seams(name: &str, granted: bool) -> Result<Vec<f32>, String> {
     let fx = InstalledFx::create(name);
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let tree = TempTree::create(name);
     let forbidden = forbidden_in(&tree);
     if granted {
@@ -1698,7 +1811,7 @@ fn a_plugin_quarantined_after_its_live_load_refuses_the_render_by_name() {
         "Plugin scan helper timed out".to_string(),
         1,
     );
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -1721,7 +1834,7 @@ fn a_plugin_quarantined_after_its_live_load_refuses_the_render_by_name() {
 fn an_unreadable_live_state_refuses_the_render_by_name_and_builds_nothing() {
     let fx = InstalledFx::create("unreadable-state");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = |_, _, _| {
         Err(PluginCommandError::Control(
@@ -1828,7 +1941,7 @@ fn the_held_notes_printed(format: Format) -> Vec<f32> {
 fn a_hosted_instrument_prints_the_notes_scheduled_on_it(format: Format) {
     let fx = InstalledFx::create(&format!("instrument-{format:?}"));
     let (state, _live) = state_with_live_instrument(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(Some(record_offline_state)));
@@ -1878,7 +1991,7 @@ fn mixed_midi_print_preserves_both_instruments_and_rack_timing(format: Format) {
     let fx = InstalledFx::create(&format!("mixed-midi-{format:?}"));
     let (state, _live_instrument) = state_with_live_instrument(&fx, format);
     let effect_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     let fermenter = vec![
@@ -3069,7 +3182,7 @@ fn native_clap_detector_preserves_stereo_pcm_across_live_and_offline_blocks() {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &RecordingUiThread::start(),
+        Arc::new(RecordingUiThread::start()),
         &state,
         &fx.seams(),
     ))
@@ -3124,14 +3237,16 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
 
     const BLOCK: usize = daw_engine::offline::OFFLINE_BLOCK_FRAMES;
     const FRAMES: usize = 3 * BLOCK;
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let fx = InstalledFx::create("vst3-detector-route");
     let descriptor = format_class_id(&VST3_DETECTOR_CLASS_ID);
     let bundle = fx.vst3_bundle.clone();
     let class = descriptor.clone();
-    let wrapper = call_on_ui_thread(&ui, move || Vst3Wrapper::new(&bundle, &class, LIVE_RATE))
-        .expect("construct the effect on its UI thread")
-        .expect("instantiate the stereo VST3 detector fixture");
+    let wrapper = call_on_ui_thread(ui.as_ref(), move || {
+        Vst3Wrapper::new(&bundle, &class, LIVE_RATE)
+    })
+    .expect("construct the effect on its UI thread")
+    .expect("instantiate the stereo VST3 detector fixture");
     let (mut engine, mut output) =
         daw_engine::capture_lifecycle_fixture(64, false).expect("native output callback");
     let state = AppState::default();
@@ -3222,7 +3337,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
             with_lease(commands),
             &state,
             &crumbs,
-            Some(&ui),
+            Some(ui.as_ref()),
         ))
         .expect("submit the graph batch")
     };
@@ -3268,21 +3383,23 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
     let stop = || json!({ "kind": "set-transport", "playing": false, "positionSeconds": 0 });
     let write_controller = |param, value| {
         hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, move |plugin| {
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), move |plugin| {
                 plugin.apply_host_parameter_write_to_editor(param, value);
             })
             .expect("write the probe controller on the UI thread");
     };
     let service_restart = || {
         hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
                 plugin.apply_component_restart()
             })
             .expect("run the plugin-requested restart on the fixture UI thread")
     };
     let trace = || {
         let chunk = hosted
-            .with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| plugin.get_state())
+            .with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
+                plugin.get_state()
+            })
             .expect("read the lifecycle state on the UI thread")
             .expect("VST3 state");
         decode_vst3_container(&chunk)
@@ -3367,7 +3484,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &ui,
+        Arc::clone(&ui) as Arc<dyn UiThread>,
         &state,
         &fx.seams(),
     ))
@@ -3490,7 +3607,7 @@ fn native_vst3_detector_routes_one_live_aux_across_callback_and_restart() {
     drop(output);
     assert_eq!(Arc::strong_count(&hosted), 1);
     let ui_thread = ui.thread_id;
-    call_on_ui_thread(&ui, move || {
+    call_on_ui_thread(ui.as_ref(), move || {
         assert_eq!(thread::current().id(), ui_thread);
         drop(hosted);
     })
@@ -3573,7 +3690,7 @@ fn mixed_rack_device_output_matches_export(format: Format) {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &RecordingUiThread::start(),
+        Arc::new(RecordingUiThread::start()),
         &state,
         &fx.seams(),
     ))
@@ -3847,7 +3964,7 @@ fn delay_and_bitcrusher_mixed_rack_matches_export(format: Format) {
             head: OfflineRenderHead::EngineFrameZero,
         },
         None,
-        &RecordingUiThread::start(),
+        Arc::new(RecordingUiThread::start()),
         &state,
         &fx.seams(),
     ))
@@ -4025,6 +4142,167 @@ fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
     assert_rolling_bus_edits_preserve_hosted_latency(Format::Vst3);
 }
 
+fn assert_rolling_hosted_tail_splice(format: Format) {
+    const BLOCK: usize = 1_024;
+    const STAGES: usize = 12;
+    const FRAMES: usize = (STAGES + 1) * BLOCK;
+    const WET: [[f32; 2]; 2] = [[0.03125, -0.0625], [-0.125, 0.03125]];
+    const DRY: [f32; 2] = [0.015625, 0.0625];
+
+    let edits = ["bus", "return", "master"]
+        .into_iter()
+        .flat_map(|track| [
+            json!({ "kind": "insert-device", "trackId": track, "index": 0,
+                "device": { "id": "stock-gain", "type": "builtin-gain", "bypassed": false,
+                            "parameterValues": { "gain_db": 20 } } }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": true }),
+            json!({ "kind": "set-device-bypass", "trackId": track, "deviceId": "stock-gain", "bypassed": false }),
+            json!({ "kind": "remove-device", "trackId": track, "deviceId": "stock-gain" }),
+        ])
+        .collect::<Vec<_>>();
+
+    let render = |with_edits: bool| {
+        let fx = InstalledFx::create(&format!("rolling-tail-splice-{format:?}-{with_edits}"));
+        let (mut engine, mut output) = daw_engine::capture_lifecycle_fixture(128, false).unwrap();
+        let (state, hosted) = state_with_live_fx(&fx, format);
+        let crumbs = CrumbsState::default();
+        engine
+            .add_hosted_plugin(ENGINE_PLUGIN_ID, Box::new(HostedPluginSlot::new(hosted)))
+            .unwrap();
+        engine
+            .set_effect_latency(ENGINE_PLUGIN_ID, LATENCY_FRAMES)
+            .unwrap();
+        *state.engine.lock().unwrap() = Some(engine);
+        for (id, pulse) in [("wet-a", WET[0]), ("wet-b", WET[1]), ("dry-marker", DRY)] {
+            state.timeline_samples.lock().unwrap().insert(
+                id.into(),
+                TimelineSample {
+                    left: vec![pulse[0], 0.0].into(),
+                    right: vec![pulse[1], 0.0].into(),
+                    sample_rate: LIVE_RATE as f32,
+                },
+            );
+        }
+        let bus = |id| {
+            json!({ "kind": "create-bus-strip", "busId": id, "name": id,
+            "state": { "gain": 1, "pan": 0, "muted": false, "soloGated": false, "vcaMultiplier": 1 },
+            "devices": [], "honorMuted": true, "contributesAudio": false })
+        };
+        let to_master = |id| {
+            json!({ "kind": "set-track-output", "trackId": id,
+            "target": { "kind": "track", "trackId": "master" } })
+        };
+        let mut setup = vec![
+            strip("wet", json!([fx_device()])),
+            strip("dry", json!([])),
+            strip("master", json!([])),
+            bus("bus"),
+            bus("return"),
+            json!({ "kind": "set-track-output", "trackId": "wet", "target": { "kind": "bus", "busId": "bus" } }),
+            json!({ "kind": "add-send", "trackId": "bus", "busId": "return", "tap": "post-fader", "level": 0.5 }),
+            to_master("dry"),
+            to_master("bus"),
+            to_master("return"),
+            json!({ "kind": "set-transport", "playing": true, "positionSeconds": 0 }),
+        ];
+        // Both wet markers enter before the edit; their delayed outputs straddle it.
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            for (track, source, at) in [
+                ("wet", "wet-a", boundary - 300),
+                ("wet", "wet-b", boundary - 32),
+                ("dry", "dry-marker", boundary - 12),
+            ] {
+                setup.push(json!({ "kind": "schedule-clip", "playback": {
+                    "trackId": track, "source": { "sourceId": source },
+                    "startTime": at as f64 / LIVE_RATE, "sourceOffsetSeconds": 0,
+                    "durationSeconds": 2.0 / LIVE_RATE, "playbackRate": 1, "gain": 1,
+                    "fade": { "microFadeSeconds": 0 }
+                } }));
+            }
+        }
+        let apply = |commands| {
+            let answer =
+                block_on_test(apply_graph_commands(batch(commands), &state, &crumbs)).unwrap();
+            assert_eq!(answer["application"], "applied", "{answer}");
+        };
+        apply(setup);
+        let mut pcm = Vec::with_capacity(2 * FRAMES);
+        for block in 0..=STAGES {
+            if with_edits && block > 0 {
+                apply(vec![edits[block - 1].clone()]);
+            }
+            output.service_owner_commands();
+            pcm.extend_from_slice(output.render_pcm(BLOCK).unwrap());
+            let position =
+                block_on_test(crate::commands::engine_transport::engine_transport_position(&state))
+                    .unwrap();
+            assert!(position.playing, "{format:?} block {block}");
+            assert_eq!(position.playhead_frame, ((block + 1) * BLOCK) as f64);
+        }
+        pcm
+    };
+    let expected = |with_edits: bool| {
+        let mut pcm = vec![0.0_f32; 2 * FRAMES];
+        for stage in 0..STAGES {
+            let boundary = (stage + 1) * BLOCK;
+            let active = with_edits && (stage % 4 == 0 || stage % 4 == 2);
+            let previous_active = with_edits && (stage % 4 == 1 || stage % 4 == 3);
+            let amplified = [15.0, 6.0, 15.0][stage / 4];
+            let wet_gain = if active { amplified } else { 1.5 };
+            let previous_gain = if previous_active { amplified } else { 1.5 };
+            let dry_gain = if active && stage / 4 == 2 { 10.0 } else { 1.0 };
+            for (pulse, at) in [(WET[0], boundary - 300), (WET[1], boundary - 32)] {
+                let direct = at + LATENCY_FRAMES;
+                let direct_gain = if direct < boundary {
+                    previous_gain
+                } else {
+                    wet_gain
+                };
+                for (frame, gain) in [
+                    (direct, direct_gain),
+                    (direct + ECHO_FRAMES, wet_gain * 0.5),
+                ] {
+                    for channel in 0..2 {
+                        pcm[2 * frame + channel] += pulse[channel] * LIVE_GAIN as f32 * gain;
+                    }
+                }
+            }
+            for channel in 0..2 {
+                pcm[2 * (boundary - 12 + LATENCY_FRAMES) + channel] += DRY[channel] * dry_gain;
+            }
+        }
+        pcm
+    };
+    for with_edits in [false, true] {
+        let actual = render(with_edits);
+        let expected = expected(with_edits);
+        assert_eq!(actual.len(), expected.len());
+        let (actual, actual_remainder) = actual.as_chunks::<2>();
+        let (expected, expected_remainder) = expected.as_chunks::<2>();
+        assert!(actual_remainder.is_empty());
+        assert!(expected_remainder.is_empty());
+        for (frame, (actual, expected)) in actual.iter().zip(expected).enumerate() {
+            for channel in 0..2 {
+                assert_eq!(
+                    actual[channel], expected[channel],
+                    "{format:?} edits={with_edits} frame={frame} channel={channel}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rolling_hosted_tail_splice_clap() {
+    assert_rolling_hosted_tail_splice(Format::Clap);
+}
+
+#[test]
+fn rolling_hosted_tail_splice_vst3() {
+    assert_rolling_hosted_tail_splice(Format::Vst3);
+}
+
 /// The notes land on the one device the batch addresses: the same render with
 /// no notes prints silence, so the level above is the notes' and not the
 /// instrument's idle output.
@@ -4032,7 +4310,7 @@ fn rolling_bus_edits_preserve_vst3_latency_and_tail() {
 fn a_hosted_instrument_with_no_notes_prints_silence() {
     let fx = InstalledFx::create("instrument-idle");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let print = render(
         batch(vec![strip("t1", json!([fx_device()]))]),
@@ -4070,7 +4348,7 @@ fn the_probe_admits_the_attached_instrument_the_render_prints() {
 fn a_hosted_instrument_on_a_silent_strip_builds_no_instance() {
     let fx = InstalledFx::create("instrument-silent");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut silent = strip("t1", json!([fx_device()]));
     silent["contributesAudio"] = json!(false);
 
@@ -4105,7 +4383,7 @@ fn a_hosted_instrument_prints_a_part_longer_than_the_live_store_holds(format: Fo
     }
     let fx = InstalledFx::create(&format!("instrument-long-{format:?}"));
     let (state, _live) = state_with_live_instrument(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let notes = (0..LONG_PART_NOTES)
         .flat_map(|index| {
             let velocity = long_part_velocity(index);
@@ -4161,7 +4439,7 @@ fn notes_past_the_offline_ceiling_across_batches_refuse_the_render_by_name() {
     const CEILING: usize = super::OFFLINE_NOTE_EVENT_CEILING;
     let fx = InstalledFx::create("instrument-ceiling");
     let (state, _live) = state_with_live_instrument(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let half = (0..CEILING / 2 + 1)
         .map(|index| note(index, 60, 100, true))
         .collect::<Vec<_>>();
@@ -4186,7 +4464,7 @@ fn notes_past_the_offline_ceiling_across_batches_refuse_the_render_by_name() {
 fn a_cancel_mid_render_stops_the_render_of(format: Format) {
     let fx = InstalledFx::create(&format!("cancel-{format:?}"));
     let (state, _live) = state_with_live_fx(&fx, format);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -4199,7 +4477,7 @@ fn a_cancel_mid_render_stops_the_render_of(format: Format) {
                 head: OfflineRenderHead::EngineFrameZero,
             },
             Some("render-1".to_string()),
-            &ui,
+            Arc::clone(&ui) as Arc<dyn UiThread>,
             state,
             &seams,
         ))
@@ -4289,7 +4567,7 @@ fn attach_second_live_fx(fx: &InstalledFx, state: &AppState) -> Value {
 fn a_cancel_after_the_mapping_constructs_no_instance() {
     let fx = InstalledFx::create("cancel-before-construct");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.after_mapping = Some(Box::new(|state: &AppState| {
         cancel_graph_offline("render-mapped".to_string(), state).expect("the cancel lands");
@@ -4316,7 +4594,7 @@ fn a_cancel_while_building_constructs_no_further_instance() {
     let fx = InstalledFx::create("cancel-while-building");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let second_fx_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let first_restore = Mutex::new(Some((restoring, restore_released)));
@@ -4372,7 +4650,7 @@ fn a_cancel_while_building_constructs_no_further_instance() {
 fn a_cancel_while_the_build_waits_on_the_runtime_gate_constructs_no_instance() {
     let fx = InstalledFx::create("cancel-at-gate");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let gate_hold = crate::commands::plugins::hold_plugin_runtime_gate_exclusively();
     let (waiting, wait_reached) = mpsc::channel::<()>();
     let waiting = Mutex::new(waiting);
@@ -4458,10 +4736,10 @@ fn a_construction_posted_before_quit_and_run_after_it_opens_no_plugin() {
     let fx = InstalledFx::create("cancel-posted-construction");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let (announce_post, post_announced) = mpsc::channel();
-    let ui = PumpedUiThread {
+    let ui = Arc::new(PumpedUiThread {
         posted: crate::host::ui_thread::PostedUiThread::new(Duration::from_secs(10)),
         announce_post: Mutex::new(announce_post),
-    };
+    });
     COUNTED_CONSTRUCTIONS.store(0, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.construct = count_then_construct;
@@ -4500,7 +4778,7 @@ fn a_construction_posted_before_quit_and_run_after_it_opens_no_plugin() {
 fn a_cancel_between_the_capture_and_the_first_construction_runs_no_ui_task() {
     let fx = InstalledFx::create("cancel-before-first-construction");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = capture_then_cancel_the_render;
     let gate_hold = crate::commands::plugins::hold_plugin_runtime_gate_exclusively();
@@ -4592,7 +4870,7 @@ fn a_cancel_cuts_short_a_live_state_capture_waiting_on_a_held_control_gate() {
         ENGINE_PLUGIN_ID,
     );
     register_material(&state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     GATE_WAIT_READ_NO_CANCEL.store(false, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = watch_gate_wait_then_read_live_state;
@@ -4683,7 +4961,7 @@ fn hold_control_gate<'scope>(
 fn an_uncancelled_capture_waits_out_a_gate_held_past_the_offline_control_timeout() {
     let fx = InstalledFx::create("held-gate-print");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     let printed = thread::scope(|scope| {
@@ -4721,7 +4999,7 @@ fn a_capture_behind_a_gate_held_past_its_deadline_marks_the_live_instance_unresp
         DeviceKind::Effect,
         ENGINE_PLUGIN_ID,
     );
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
 
     thread::scope(|scope| {
@@ -4787,7 +5065,7 @@ fn a_cancel_during_construction_wins_over_the_activation_refusal() {
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
     let state = Arc::new(state);
     *CANCELLING_CONSTRUCTION.lock().expect("state") = Some(Arc::clone(&state));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.construct = cancel_then_construct_an_unactivated_runtime;
 
@@ -4829,7 +5107,7 @@ fn a_cancel_during_the_live_state_capture_reads_no_further_state_and_returns_eve
     let fx = InstalledFx::create("cancel-while-capturing");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
     let second_fx_device = attach_second_live_fx(&fx, &state);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     CANCELLING_CAPTURES.store(0, Ordering::SeqCst);
     let mut seams = fx.seams();
     seams.capture_state = capture_then_cancel_the_render;
@@ -4876,7 +5154,7 @@ fn a_cancel_during_the_live_state_capture_reads_no_further_state_and_returns_eve
 fn a_cancel_before_the_final_instances_restore_refuses_the_build_without_restoring_it() {
     let fx = InstalledFx::create("cancel-before-final-restore");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let restore_handshake = Mutex::new((restoring, restore_released));
@@ -4931,7 +5209,7 @@ fn a_cancel_before_the_final_instances_restore_refuses_the_build_without_restori
 fn a_cancel_that_arrives_before_its_render_still_cancels_it_and_builds_nothing() {
     let fx = InstalledFx::create("cancel-early");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     cancel_graph_offline("render-early".to_string(), &state).expect("an early cancel is kept");
     let refusal = render(
@@ -4988,7 +5266,7 @@ fn the_pending_cancel_record_is_bounded_and_forgets_the_oldest() {
 fn a_cancel_after_its_render_finished_does_not_cancel_the_next_render_under_its_id() {
     let fx = InstalledFx::create("cancel-late");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let print = || {
         render(
@@ -5051,7 +5329,7 @@ fn a_cancel_for_a_finished_id_still_cancels_once_a_render_begins_under_it_again(
 fn a_render_id_is_bounded_on_the_render_and_the_cancel_alike() {
     let fx = InstalledFx::create("render-id-bound");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let seams = fx.seams();
     let at_the_limit = "r".repeat(RENDER_ID_MAX_BYTES);
     let one_over = "r".repeat(RENDER_ID_MAX_BYTES + 1);
@@ -5098,7 +5376,7 @@ fn a_render_id_is_bounded_on_the_render_and_the_cancel_alike() {
 fn the_export_sample_rate_is_bounded_before_anything_is_built() {
     let fx = InstalledFx::create("rate-bound");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     seams.capture_state = |_, _, _| {
         Err(PluginCommandError::Control(
@@ -5116,7 +5394,7 @@ fn the_export_sample_rate_is_bounded_before_anything_is_built() {
                 head: OfflineRenderHead::EngineFrameZero,
             },
             None,
-            &ui,
+            Arc::clone(&ui) as Arc<dyn UiThread>,
             &state,
             &seams,
         ))
@@ -5149,7 +5427,7 @@ fn an_unload_of_every_plugin_does_not_wait_out_an_exports_build() {
     let _serial = crate::commands::plugins::serialize_against_exclusive_gate_holds();
     let fx = InstalledFx::create("gate-scope");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (restoring, restore_reached) = mpsc::channel::<()>();
     let (release_restore, restore_released) = mpsc::channel::<()>();
     let restore_released = Mutex::new(restore_released);
@@ -5208,7 +5486,7 @@ fn an_unload_of_every_plugin_does_not_wait_out_an_exports_build() {
 fn a_live_instance_with_parameter_writes_pending_refuses_the_render_by_that_reason() {
     let fx = InstalledFx::create("pending-writes");
     let (state, live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     live.enqueue_parameter(GAIN_PARAM_ID, 0.7)
         .expect("the write is queued for the live engine");
     assert!(live.has_pending_parameter_writes());
@@ -5268,7 +5546,7 @@ fn holding_its_slot(
 fn a_render_past_the_in_flight_limit_is_refused_by_name_until_a_slot_is_released() {
     let fx = InstalledFx::create("admission-limit");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let (admitted, admissions) = mpsc::channel();
     let (release_unnamed, unnamed_released) = mpsc::channel();
     let (release_named, named_released) = mpsc::channel();
@@ -5335,7 +5613,7 @@ fn a_render_past_the_in_flight_limit_is_refused_by_name_until_a_slot_is_released
 fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budget() {
     let fx = InstalledFx::create("quit-cancel");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -5350,7 +5628,7 @@ fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budg
                     head: OfflineRenderHead::EngineFrameZero,
                 },
                 Some("export-at-quit".to_string()),
-                &ui,
+                Arc::clone(&ui) as Arc<dyn UiThread>,
                 &state,
                 &seams,
             ))
@@ -5374,11 +5652,12 @@ fn the_quit_step_cancels_an_offline_render_in_flight_and_returns_within_its_budg
         }
         let mut charged = Duration::ZERO;
         let started = std::time::Instant::now();
-        let left_running = crate::shutdown::stop_offline_renders(&state, &ui, &mut |poll| {
-            thread::sleep(poll);
-            charged += poll;
-            poll
-        });
+        let left_running =
+            crate::shutdown::stop_offline_renders(&state, ui.as_ref(), &mut |poll| {
+                thread::sleep(poll);
+                charged += poll;
+                poll
+            });
         let stopped_in = started.elapsed();
         let outcome = rendering.join().expect("the render thread returns");
         (outcome, left_running, stopped_in, charged)
@@ -5420,7 +5699,7 @@ fn a_cancel_mid_render_stops_it_and_releases_its_vst3_instance_on_the_ui_thread(
 fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
     let fx = InstalledFx::create("unserved");
     let (state, _live) = state_with_live_fx(&fx, Format::Clap);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     // Closing the lifecycle is what an unload does; the slot then passes
     // every block through dry.
@@ -5458,7 +5737,7 @@ fn an_offline_instance_that_misses_a_block_refuses_the_render_by_name() {
 fn an_offline_instance_that_fails_a_block_refuses_the_render_by_name(format: Format) {
     let fx = InstalledFx::create(&format!("process-error-{format:?}"));
     let (state, _live) = state_with_live_class(&fx, format, &failing_class(format));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     let mut seams = fx.seams();
     let watch = OfflineInstanceWatch::default();
     seams.after_build = Some(watch.after_build(None));
@@ -5516,7 +5795,7 @@ fn an_offline_vst3_instance_that_fails_a_block_refuses_the_render_by_name() {
 fn an_offline_instance_that_refuses_to_start_processing_refuses_the_render(format: Format) {
     let fx = InstalledFx::create(&format!("start-refused-{format:?}"));
     let (state, _live) = state_with_live_class(&fx, format, &start_refusing_class(format));
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
 
     let refusal = render(
         batch(impulse_track(json!([fx_device()]))),
@@ -5633,9 +5912,9 @@ fn modulated_at(share: f64) -> Vec<PluginParameterEvent> {
 fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
     let fx = InstalledFx::create("restore-remap");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
-    live.with_control_on_ui_thread(Duration::from_secs(2), &ui, |plugin| {
+    live.with_control_on_ui_thread(Duration::from_secs(2), ui.as_ref(), |plugin| {
         plugin.apply_component_restart().map(|_| ())
     })
     .expect("the live instance answers")
@@ -5666,7 +5945,7 @@ fn an_export_reads_the_controller_again_after_a_restore_moves_a_mapping() {
 fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivation() {
     let fx = InstalledFx::create("restore-io-changed");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, IO_CHANGED_ON_RESTORE_PARAM_ID);
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
 
@@ -5710,14 +5989,14 @@ fn a_restore_that_changes_the_buses_and_a_mapping_is_re_read_with_no_reactivatio
 fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
     let fx = InstalledFx::create("cancel-before-re-read");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
     let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
-    let shell = StallingUiThread {
-        ui: &ui,
+    let shell = Arc::new(StallingUiThread {
+        ui: Arc::clone(&ui),
         stalled: Arc::new(AtomicBool::new(true)),
         queued: Arc::clone(&queued),
-    };
+    });
     let (reading, re_read_reached) = mpsc::channel::<()>();
     let (release_re_read, re_read_released) = mpsc::channel::<()>();
     let re_read_handshake = Mutex::new((reading, re_read_released));
@@ -5760,13 +6039,13 @@ fn a_cancel_before_the_re_read_ends_the_render_without_posting_it() {
 /// A shell that, once `stalled` is set, does not start the next call that
 /// carries a deadline: the call is withdrawn unrun and stays in `queued` for
 /// the queue's next turn.
-struct StallingUiThread<'a> {
-    ui: &'a RecordingUiThread,
+struct StallingUiThread {
+    ui: Arc<RecordingUiThread>,
     stalled: Arc<AtomicBool>,
     queued: Arc<Mutex<Vec<Arc<UiThreadTask>>>>,
 }
 
-impl UiThread for StallingUiThread<'_> {
+impl UiThread for StallingUiThread {
     fn is_ui_thread(&self) -> bool {
         self.ui.is_ui_thread()
     }
@@ -5796,15 +6075,15 @@ impl UiThread for StallingUiThread<'_> {
 fn a_re_read_the_ui_thread_does_not_start_in_time_leaves_the_export_its_map() {
     let fx = InstalledFx::create("restore-stalled");
     let (state, live) = state_with_live_emitter(&fx);
-    let ui = RecordingUiThread::start();
+    let ui = Arc::new(RecordingUiThread::start());
     switch_emitter(&live, &ui, REMAP_CC1_PARAM_ID);
     let stalled = Arc::new(AtomicBool::new(false));
     let queued = Arc::new(Mutex::new(Vec::<Arc<UiThreadTask>>::new()));
-    let shell = StallingUiThread {
-        ui: &ui,
+    let shell = Arc::new(StallingUiThread {
+        ui: Arc::clone(&ui),
         stalled: Arc::clone(&stalled),
         queued: Arc::clone(&queued),
-    };
+    });
 
     let mut seams = fx.seams();
     seams.before_restore = Some(Box::new(move || stalled.store(true, Ordering::SeqCst)));
@@ -6068,3 +6347,1070 @@ mod cargo_json_artifact_tests {
 }
 
 mod hosted_reload;
+
+// ── The retained sectioned render ───────────────────────────────────────
+
+/// The impulse the sectioned tests put just before one section boundary, and
+/// the programme length that carries the effect's echo into the next section.
+const SECTIONED_IMPULSE_FRAME: usize = OFFLINE_SECTION_FRAMES - 128;
+const SECTIONED_EFFECT_FRAMES: usize = OFFLINE_SECTION_FRAMES + 4_096;
+
+/// A stateful hosted effect whose impulse lands late in the first section and
+/// whose echo lands in the second prints sample-for-sample what the one-shot
+/// render prints, for both the untrimmed and the compensation-trimmed head.
+fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-effect-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let seams = fx.seams();
+    // A stereo-distinct impulse, so the right channel cannot pass by copying
+    // the left: the effect's per-channel law must print each independently.
+    {
+        let mut samples = state.timeline_samples.lock().expect("samples");
+        samples.insert(
+            "sectioned-stereo-impulse".to_string(),
+            TimelineSample {
+                left: vec![1.0, 0.0, 0.0, 0.0].into(),
+                right: vec![-0.5, 0.0, 0.0, 0.0].into(),
+                sample_rate: EXPORT_RATE as f32,
+            },
+        );
+    }
+    let batch_json = batch(vec![
+        strip("t1", json!([fx_device()])),
+        clip("t1", "sectioned-stereo-impulse", SECTIONED_IMPULSE_FRAME, 4),
+    ]);
+
+    // What the impulse track must print in each channel, before and after a
+    // trimmed head. The fixture's effect is per-channel: y[n] = g*(x[n-L] +
+    // 0.5*x[n-L-E]), so the right impulse's -0.5 is the analytic expectation.
+    let mut dry_left = vec![0.0f32; SECTIONED_EFFECT_FRAMES + LATENCY_FRAMES];
+    let mut dry_right = vec![0.0f32; SECTIONED_EFFECT_FRAMES + LATENCY_FRAMES];
+    dry_left[SECTIONED_IMPULSE_FRAME] = 1.0;
+    dry_right[SECTIONED_IMPULSE_FRAME] = -0.5;
+    let raw_left = through_the_effect(&dry_left, |_| LIVE_GAIN as f32);
+    let raw_right = through_the_effect(&dry_right, |_| LIVE_GAIN as f32);
+    const {
+        assert!(
+            SECTIONED_IMPULSE_FRAME + LATENCY_FRAMES + ECHO_FRAMES > OFFLINE_SECTION_FRAMES,
+            "the echo must land in the next section"
+        );
+    };
+
+    for head in [
+        OfflineRenderHead::EngineFrameZero,
+        OfflineRenderHead::MasterCompensationTrimmed,
+    ] {
+        let label = match head {
+            OfflineRenderHead::EngineFrameZero => "untrimmed",
+            OfflineRenderHead::MasterCompensationTrimmed => "trimmed",
+        };
+        let (one_left, one_right) = render_frames_stereo_from(
+            batch_json.clone(),
+            SECTIONED_EFFECT_FRAMES as u32,
+            head,
+            &state,
+            &ui,
+            &seams,
+            None,
+        )
+        .expect("the one-shot print renders");
+        let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
+            batch_json.clone(),
+            SECTIONED_EFFECT_FRAMES as u32,
+            head,
+            &state,
+            &ui,
+            &seams,
+            &sectioned_render_id(label),
+        )
+        .expect("the sectioned print renders");
+
+        assert_eq!(sectioned_left.len(), SECTIONED_EFFECT_FRAMES);
+        assert_eq!(sectioned_right.len(), SECTIONED_EFFECT_FRAMES);
+        assert_frames_equal(&sectioned_left, &one_left);
+        assert_frames_equal(&sectioned_right, &one_right);
+        let expected_left = match head {
+            OfflineRenderHead::EngineFrameZero => &raw_left[..SECTIONED_EFFECT_FRAMES],
+            OfflineRenderHead::MasterCompensationTrimmed => {
+                &raw_left[LATENCY_FRAMES..LATENCY_FRAMES + SECTIONED_EFFECT_FRAMES]
+            }
+        };
+        let expected_right = match head {
+            OfflineRenderHead::EngineFrameZero => &raw_right[..SECTIONED_EFFECT_FRAMES],
+            OfflineRenderHead::MasterCompensationTrimmed => {
+                &raw_right[LATENCY_FRAMES..LATENCY_FRAMES + SECTIONED_EFFECT_FRAMES]
+            }
+        };
+        assert_frames_equal(&sectioned_left, expected_left);
+        assert_frames_equal(&sectioned_right, expected_right);
+    }
+}
+
+#[test]
+fn a_sectioned_clap_hosted_effect_print_matches_the_one_shot_across_the_boundary() {
+    a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(Format::Clap);
+}
+
+#[test]
+fn a_sectioned_vst3_hosted_effect_print_matches_the_one_shot_across_the_boundary() {
+    a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(Format::Vst3);
+}
+
+/// A hosted instrument's held note sounds at its exact level through a section
+/// boundary, prints what the one-shot prints, and stops at its note-off in the
+/// second section.
+fn a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-instrument-{format:?}"));
+    let (state, _live) = state_with_live_instrument(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let seams = fx.seams();
+    const NOTE_ON: usize = 1_024;
+    const NOTE_OFF: usize = OFFLINE_SECTION_FRAMES + 2_048;
+    const FRAMES: usize = OFFLINE_SECTION_FRAMES + 4_096;
+    let batch_json = batch(vec![
+        strip("t1", json!([fx_device()])),
+        schedule_notes(vec![
+            note(NOTE_ON, 60, 127, true),
+            note(NOTE_OFF, 60, 127, false),
+        ]),
+    ]);
+
+    let (one_left, one_right) = render_frames_stereo_from(
+        batch_json.clone(),
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        None,
+    )
+    .expect("the one-shot print renders");
+    let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
+        batch_json,
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        &sectioned_render_id("instrument"),
+    )
+    .expect("the sectioned print renders");
+
+    assert_frames_equal(&sectioned_left, &one_left);
+    assert_frames_equal(&sectioned_right, &one_right);
+    let mut expected = vec![0.0f32; FRAMES];
+    expected[NOTE_ON..NOTE_OFF].fill(instrument_level(format, 127));
+    assert_frames_equal(&sectioned_left, &expected);
+    assert_frames_equal(&sectioned_right, &expected);
+    assert_ne!(
+        sectioned_left[OFFLINE_SECTION_FRAMES], 0.0,
+        "the held note sounds across the section boundary"
+    );
+}
+
+#[test]
+fn a_sectioned_clap_hosted_instrument_print_holds_a_note_across_the_boundary() {
+    a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(Format::Clap);
+}
+
+#[test]
+fn a_sectioned_vst3_hosted_instrument_print_holds_a_note_across_the_boundary() {
+    a_sectioned_hosted_instrument_print_holds_a_note_across_the_boundary_in(Format::Vst3);
+}
+
+/// A hosted instrument holding one note across four full sections and into a
+/// fifth: the note-on is inside the first section, the note-off inside the
+/// fifth, so every pull continues the same held state and prints the same
+/// level in both channels as one-shot.
+fn a_sectioned_hosted_instrument_holds_a_note_across_four_sections_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-instrument-four-{format:?}"));
+    let (state, _live) = state_with_live_instrument(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let seams = fx.seams();
+    const NOTE_ON: usize = 1_024;
+    const NOTE_OFF: usize = OFFLINE_SECTION_FRAMES * 4 + 2_048;
+    const FRAMES: usize = OFFLINE_SECTION_FRAMES * 4 + 4_096;
+    let batch_json = batch(vec![
+        strip("t1", json!([fx_device()])),
+        schedule_notes(vec![
+            note(NOTE_ON, 60, 127, true),
+            note(NOTE_OFF, 60, 127, false),
+        ]),
+    ]);
+
+    let (one_left, one_right) = render_frames_stereo_from(
+        batch_json.clone(),
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        None,
+    )
+    .expect("the one-shot print renders");
+    let (sectioned_left, sectioned_right) = render_sectioned_frames_stereo_from(
+        batch_json,
+        FRAMES as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        &sectioned_render_id("instrument-four"),
+    )
+    .expect("the four-section print renders");
+
+    assert_frames_equal(&sectioned_left, &one_left);
+    assert_frames_equal(&sectioned_right, &one_right);
+    let mut expected = vec![0.0f32; FRAMES];
+    expected[NOTE_ON..NOTE_OFF].fill(instrument_level(format, 127));
+    assert_frames_equal(&sectioned_left, &expected);
+    assert_frames_equal(&sectioned_right, &expected);
+    for section in 1..=4 {
+        assert_ne!(
+            sectioned_left[OFFLINE_SECTION_FRAMES * section],
+            0.0,
+            "the held note sounds into section {}",
+            section + 1
+        );
+    }
+}
+
+#[test]
+fn a_sectioned_clap_instrument_holds_a_note_across_four_sections() {
+    a_sectioned_hosted_instrument_holds_a_note_across_four_sections_in(Format::Clap);
+}
+
+/// A sectioned render that reaches its last frame leaves every instance in the
+/// processing state on the worker that processed it, then releases the
+/// instance on the UI thread and gives the admission slot back.
+fn a_sectioned_render_that_finishes_releases_its_instance_on_the_ui_thread_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-finish-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let render_id = sectioned_render_id("finish");
+    const FRAMES: u32 = 4_096;
+
+    let print = render_sectioned_frames_from(
+        batch(impulse_track(json!([fx_device()]))),
+        FRAMES,
+        OfflineRenderHead::EngineFrameZero,
+        &state,
+        &ui,
+        &seams,
+        &render_id,
+    )
+    .expect("the sectioned print finishes");
+
+    assert_eq!(print.len(), FRAMES as usize);
+    wait_until_render_released(&state, &render_id);
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        2,
+        "one construction and one release, both on the UI thread"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+#[test]
+fn a_sectioned_clap_render_that_finishes_releases_its_instance_on_the_ui_thread() {
+    a_sectioned_render_that_finishes_releases_its_instance_on_the_ui_thread_in(Format::Clap);
+}
+
+#[test]
+fn a_sectioned_vst3_render_that_finishes_releases_its_instance_on_the_ui_thread() {
+    a_sectioned_render_that_finishes_releases_its_instance_on_the_ui_thread_in(Format::Vst3);
+}
+
+/// A block the hosted instance fails makes the section pull refuse by device
+/// and plugin name, drops the session and admission, and releases the
+/// instance on the UI thread.
+fn a_sectioned_render_whose_instance_fails_a_block_refuses_by_name_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-process-error-{format:?}"));
+    let (state, _live) = state_with_live_class(&fx, format, &failing_class(format));
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let render_id = sectioned_render_id("failed-block");
+
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+
+    let refusal = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect_err("the failed block refuses the section");
+    assert!(
+        refusal.contains("'d-fx'")
+            && refusal.contains("'Sourdaw Harness Fx'")
+            && refusal.contains("it failed to process a block of the render"),
+        "{refusal}"
+    );
+
+    wait_until_render_released(&state, &render_id);
+    {
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "the error path retains no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "the error path gives its slot back"
+        );
+    }
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        2,
+        "the refused section still releases its instance"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+#[test]
+fn a_sectioned_clap_render_whose_instance_fails_a_block_refuses_by_name() {
+    a_sectioned_render_whose_instance_fails_a_block_refuses_by_name_in(Format::Clap);
+}
+
+#[test]
+fn a_sectioned_vst3_render_whose_instance_fails_a_block_refuses_by_name() {
+    a_sectioned_render_whose_instance_fails_a_block_refuses_by_name_in(Format::Vst3);
+}
+
+/// A cancel that lands while the worker waits between two pulls wakes it with
+/// no further pull, drops the session and admission, and releases the plugin
+/// on the UI thread.
+#[test]
+fn a_cancel_between_sections_releases_the_section_and_its_plugin_without_another_pull() {
+    let fx = InstalledFx::create("section-cancel-between");
+    let (state, _live) = state_with_live_fx(&fx, Format::Clap);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let render_id = sectioned_render_id("cancel-between");
+    let frames = OFFLINE_SECTION_FRAMES + 1;
+
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        frames as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+    let first = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect("the first section arrives");
+    assert_eq!(first.len(), OFFLINE_SECTION_FRAMES * 2 * 4);
+    assert!(
+        state
+            .offline_renders
+            .lock()
+            .expect("renders")
+            .session(&render_id)
+            .is_some(),
+        "the programme is not over after its first section"
+    );
+
+    cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+    wait_until_render_released(&state, &render_id);
+    {
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "the cancel retains no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "the cancel gives its slot back"
+        );
+    }
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        2,
+        "one construction and one release, both on the UI thread"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+
+    let refusal = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect_err("the cancelled session answers no more sections");
+    assert!(
+        refusal.starts_with("offline-render-session-unknown"),
+        "{refusal}"
+    );
+}
+
+/// A second pull while the first is still rendering is refused as busy before
+/// it reaches the worker; the first pull then answers the cancel and the
+/// render gives its instance and slot back.
+#[test]
+fn a_second_pull_while_one_is_rendering_is_refused_as_busy() {
+    let fx = InstalledFx::create("section-busy");
+    let (state, _live) = state_with_live_fx(&fx, Format::Clap);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let render_id = sectioned_render_id("busy");
+    let frames = OFFLINE_SECTION_FRAMES + 4_096;
+
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        frames as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+
+    thread::scope(|scope| {
+        let first_pull =
+            scope.spawn(|| block_on_test(next_graph_offline_section(render_id.clone(), &state)));
+        loop {
+            let rendering = state
+                .offline_renders
+                .lock()
+                .expect("renders")
+                .in_flight(&render_id)
+                .is_some_and(|control| control.rendered_frames() > 0);
+            if rendering {
+                break;
+            }
+            assert!(
+                !first_pull.is_finished(),
+                "the first pull ended before it was observed rendering"
+            );
+            thread::yield_now();
+        }
+
+        let refusal = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+            .expect_err("a concurrent pull is refused");
+        assert!(
+            refusal.starts_with("offline-render-session-busy"),
+            "{refusal}"
+        );
+
+        cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+        let refusal = first_pull
+            .join()
+            .expect("the pull returns")
+            .expect_err("the cancelled pull answers no section");
+        assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    });
+
+    wait_until_render_released(&state, &render_id);
+    {
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(renders.holds_no_sessions_or_in_flight());
+        assert_eq!(renders.admitted_count(), 0);
+    }
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(ui.tasks_run(), 2);
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+/// Progress after two section pulls is the whole programme's rendered frames,
+/// and a cancel that lands between sections keeps that cumulative figure.
+#[test]
+fn section_pulls_report_cumulative_progress_and_cancel_between_sections_keeps_it() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let seams = OfflinePluginSeams::production();
+    let render_id = sectioned_render_id("cumulative-progress");
+    let frames = OFFLINE_SECTION_FRAMES * 2 + 1;
+
+    request_sectioned(
+        batch(vec![]),
+        frames as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+    let control = state
+        .offline_renders
+        .lock()
+        .expect("renders")
+        .in_flight(&render_id)
+        .expect("the session holds an admission control");
+
+    let first = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect("the first section arrives");
+    assert_eq!(first.len(), OFFLINE_SECTION_FRAMES * 2 * 4);
+    assert_eq!(control.rendered_frames(), OFFLINE_SECTION_FRAMES);
+
+    let second = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect("the second section arrives");
+    assert_eq!(second.len(), OFFLINE_SECTION_FRAMES * 2 * 4);
+    assert_eq!(
+        control.rendered_frames(),
+        OFFLINE_SECTION_FRAMES * 2,
+        "the second pull reports the frames the first section already rendered"
+    );
+
+    cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+    wait_until_render_released(&state, &render_id);
+    assert!(control.is_cancelled());
+    assert_eq!(
+        control.rendered_frames(),
+        OFFLINE_SECTION_FRAMES * 2,
+        "cancelling between sections keeps the cumulative progress"
+    );
+    let renders = state.offline_renders.lock().expect("renders");
+    assert!(renders.holds_no_sessions_or_in_flight());
+    assert_eq!(renders.admitted_count(), 0);
+}
+
+/// A cancel inside a later section reports the whole programme's rendered
+/// frames: the prior section's frames plus the blocks of this one already
+/// rendered, not just this pull's local count.
+#[test]
+fn a_cancel_in_a_later_section_reports_cumulative_programme_frames() {
+    let fx = InstalledFx::create("section-progress-cancel");
+    let (state, _live) = state_with_live_fx(&fx, Format::Clap);
+    let ui = Arc::new(RecordingUiThread::start());
+    let seams = fx.seams();
+    let render_id = sectioned_render_id("progress-cancel");
+    let frames = OFFLINE_SECTION_FRAMES * 2 + 1;
+
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        frames as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+    let first = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+        .expect("the first section arrives");
+    assert_eq!(first.len(), OFFLINE_SECTION_FRAMES * 2 * 4);
+
+    thread::scope(|scope| {
+        let second_pull =
+            scope.spawn(|| block_on_test(next_graph_offline_section(render_id.clone(), &state)));
+        loop {
+            let rendered = state
+                .offline_renders
+                .lock()
+                .expect("renders")
+                .in_flight(&render_id)
+                .is_some_and(|control| control.rendered_frames() > OFFLINE_SECTION_FRAMES);
+            if rendered {
+                break;
+            }
+            assert!(
+                !second_pull.is_finished(),
+                "the second pull ended before it was observed rendering"
+            );
+            thread::yield_now();
+        }
+
+        cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+        let refusal = second_pull
+            .join()
+            .expect("the pull returns")
+            .expect_err("the cancelled second section answers no section");
+        assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+        let reported = refusal
+            .split_once(" was cancelled after ")
+            .and_then(|(_, rest)| rest.split_once(" frames"))
+            .and_then(|(frames, _)| frames.parse::<usize>().ok())
+            .expect("the cancellation names the frames rendered");
+        assert!(
+            reported > OFFLINE_SECTION_FRAMES,
+            "the later section reports the prior section's frames too, got {reported}"
+        );
+    });
+
+    wait_until_render_released(&state, &render_id);
+    let renders = state.offline_renders.lock().expect("renders");
+    assert!(renders.holds_no_sessions_or_in_flight());
+    assert_eq!(renders.admitted_count(), 0);
+}
+
+/// The id of an idle sectioned render is still in use until its worker has
+/// released it; a cancel frees the id for a later render.
+#[test]
+fn a_second_begin_under_a_live_section_id_is_refused_until_the_first_releases() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let seams = OfflinePluginSeams::production();
+    let render_id = sectioned_render_id("duplicate");
+    let batch_json = batch(vec![]);
+
+    request_sectioned(
+        batch_json.clone(),
+        1_024,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the first session begins");
+
+    let refusal = request_sectioned(
+        batch_json,
+        1_024,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect_err("the id is still in use");
+    assert!(refusal.starts_with("offline-render-id-in-use"), "{refusal}");
+
+    cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+    wait_until_render_released(&state, &render_id);
+    assert_eq!(ui.tasks_run(), 0, "an empty batch builds no instance");
+}
+
+/// A cancel that lands after the batch mapped ends the begin before any
+/// plugin is constructed, and nothing of the session survives it.
+#[test]
+fn a_cancel_after_mapping_ends_the_section_begin_before_building_its_plugin() {
+    let fx = InstalledFx::create("section-cancel-mapping");
+    let (state, _live) = state_with_live_fx(&fx, Format::Clap);
+    let ui = Arc::new(RecordingUiThread::start());
+    let render_id = sectioned_render_id("cancel-mapping");
+    let mut seams = fx.seams();
+    let cancelling = render_id.clone();
+    seams.after_mapping = Some(Box::new(move |state: &AppState| {
+        cancel_graph_offline(cancelling.clone(), state).expect("the cancel lands");
+    }));
+
+    let refusal = request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect_err("the cancelled begin answers no session");
+
+    assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    assert_eq!(
+        ui.tasks_run(),
+        0,
+        "no plugin is constructed after the cancel"
+    );
+    let renders = state.offline_renders.lock().expect("renders");
+    assert!(renders.session(&render_id).is_none());
+    assert!(renders.in_flight(&render_id).is_none());
+}
+
+/// A cancel that lands after the begin's last pre-session check, and so
+/// immediately before the session is registered, must not leave an unspawned-
+/// but-registered idle worker: the registration and the decision are one
+/// critical section, and the begin answers cancelled with nothing retained.
+#[test]
+fn a_cancel_at_session_registration_removes_the_session_without_spawning_a_worker() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let render_id = sectioned_render_id("cancel-registration");
+    let mut seams = OfflinePluginSeams::production();
+    let cancelling = render_id.clone();
+    seams.after_settle = Some(Box::new(move |state: &AppState| {
+        cancel_graph_offline(cancelling.clone(), state).expect("the cancel lands");
+    }));
+
+    let refusal = request_sectioned(
+        batch(vec![]),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect_err("the cancelled begin answers no session");
+
+    assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+    let renders = state.offline_renders.lock().expect("renders");
+    assert!(renders.session(&render_id).is_none());
+    assert!(renders.in_flight(&render_id).is_none());
+    assert_eq!(ui.tasks_run(), 0, "an empty batch builds no instance");
+}
+
+/// Quit's first step cancels an idle sectioned render and waits for its
+/// worker to drop its renderer and release its plugin, with no pull pending.
+#[test]
+fn quit_cancels_an_idle_sectioned_render_and_waits_for_its_plugin_to_release() {
+    let fx = InstalledFx::create("section-quit");
+    let (state, _live) = state_with_live_fx(&fx, Format::Clap);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let render_id = sectioned_render_id("quit");
+
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        (OFFLINE_SECTION_FRAMES + 1) as u32,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the session begins");
+
+    let left_running = crate::shutdown::stop_offline_renders(&state, ui.as_ref(), &mut |poll| {
+        thread::sleep(poll);
+        poll
+    });
+    assert_eq!(left_running, 0, "the idle session gave its slot back");
+
+    {
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "quit retains no session or admission entry"
+        );
+        assert_eq!(renders.admitted_count(), 0, "quit gives the slot back");
+    }
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(ui.tasks_run(), 2);
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+/// A renderer replacement that lands after a sectioned begin has mapped,
+/// built and settled its hosted instance but before the session is registered
+/// must abort that begin: no session is registered, no worker spawns, the
+/// plugin is released on the UI thread and the admission slot is given back.
+/// Two such replacements recover both slots, and a fresh begin succeeds.
+fn a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-pre-registration-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let generation_before = state.session_generation();
+
+    for cycle in 0..2 {
+        seams.after_settle = Some(Box::new(|state: &AppState| {
+            state.begin_renderer_session();
+        }));
+        let render_id = sectioned_render_id(&format!("pre-registration-{cycle}"));
+        let refusal = request_sectioned(
+            batch(impulse_track(json!([fx_device()]))),
+            (OFFLINE_SECTION_FRAMES + 1) as u32,
+            OfflineRenderHead::EngineFrameZero,
+            &render_id,
+            &state,
+            &ui,
+            &seams,
+        )
+        .expect_err("a replacement before registration aborts the begin");
+        assert!(refusal.starts_with(OFFLINE_RENDER_CANCELLED), "{refusal}");
+
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "the aborted begin retains no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "the aborted begin gives its slot back"
+        );
+    }
+    assert_eq!(
+        state.session_generation(),
+        generation_before + 2,
+        "two replacements advanced the generation"
+    );
+
+    seams.after_settle = None;
+    let fresh_id = sectioned_render_id("pre-registration-fresh");
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &fresh_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("a fresh-id begin succeeds after both aborted begins");
+    cancel_graph_offline(fresh_id.clone(), &state).expect("the fresh cancel lands");
+    wait_until_render_released(&state, &fresh_id);
+
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        6,
+        "two aborted constructions and one fresh construction, each released on the UI thread"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+#[test]
+fn a_renderer_replacement_before_registration_aborts_a_clap_sectioned_begin() {
+    a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(Format::Clap);
+}
+
+#[test]
+fn a_renderer_replacement_before_registration_aborts_a_vst3_sectioned_begin() {
+    a_renderer_replacement_before_registration_aborts_the_sectioned_begin_in(Format::Vst3);
+}
+
+/// A renderer replacement loses every render id the old renderer held. Each
+/// retained sectioned session must be cancelled by the actual replacement
+/// path, release its worker's renderer, plugin instance and admission slot,
+/// and leave admission open: twice over, so both slots are recovered and a
+/// fresh-id begin still succeeds.
+fn a_renderer_replacement_cancels_retained_sectioned_sessions_in(format: Format) {
+    let fx = InstalledFx::create(&format!("section-replacement-{format:?}"));
+    let (state, _live) = state_with_live_fx(&fx, format);
+    let ui = Arc::new(RecordingUiThread::start());
+    let mut seams = fx.seams();
+    let watch = OfflineInstanceWatch::default();
+    seams.after_build = Some(watch.after_build(None));
+    let frames = (OFFLINE_SECTION_FRAMES + 1) as u32;
+
+    for cycle in 0..2 {
+        let render_id = sectioned_render_id(&format!("replacement-{cycle}"));
+        request_sectioned(
+            batch(impulse_track(json!([fx_device()]))),
+            frames,
+            OfflineRenderHead::EngineFrameZero,
+            &render_id,
+            &state,
+            &ui,
+            &seams,
+        )
+        .expect("the session begins under the old renderer");
+        {
+            let renders = state.offline_renders.lock().expect("renders");
+            assert!(renders.session(&render_id).is_some());
+            assert!(renders.in_flight(&render_id).is_some());
+        }
+
+        let generation = state.begin_renderer_session();
+        assert!(
+            generation > cycle as u64,
+            "each replacement advances the generation"
+        );
+        wait_until_render_released(&state, &render_id);
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&render_id).is_none());
+        assert!(renders.in_flight(&render_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "a replacement retains no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "a replacement recovers its slot"
+        );
+    }
+
+    let fresh_id = sectioned_render_id("replacement-fresh");
+    request_sectioned(
+        batch(impulse_track(json!([fx_device()]))),
+        4_096,
+        OfflineRenderHead::EngineFrameZero,
+        &fresh_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("a fresh-id begin succeeds after both replacements recovered their slots");
+    cancel_graph_offline(fresh_id.clone(), &state).expect("the fresh cancel lands");
+    wait_until_render_released(&state, &fresh_id);
+    {
+        let renders = state.offline_renders.lock().expect("renders");
+        assert!(renders.session(&fresh_id).is_none());
+        assert!(renders.in_flight(&fresh_id).is_none());
+        assert!(
+            renders.holds_no_sessions_or_in_flight(),
+            "the fresh cancel leaves no session or admission entry"
+        );
+        assert_eq!(
+            renders.admitted_count(),
+            0,
+            "the fresh cancel gives its slot back"
+        );
+    }
+
+    watch.assert_every_instance_left_processing();
+    watch.assert_every_instance_torn_down_on(&ui);
+    assert_eq!(
+        ui.tasks_run(),
+        6,
+        "three constructions and three releases, all on the UI thread"
+    );
+    assert!(state
+        .retired_engine_plugins
+        .lock()
+        .expect("retired")
+        .is_empty());
+}
+
+#[test]
+fn a_renderer_replacement_cancels_a_clap_sectioned_session_and_frees_its_slot() {
+    a_renderer_replacement_cancels_retained_sectioned_sessions_in(Format::Clap);
+}
+
+#[test]
+fn a_renderer_replacement_cancels_a_vst3_sectioned_session_and_frees_its_slot() {
+    a_renderer_replacement_cancels_retained_sectioned_sessions_in(Format::Vst3);
+}
+
+/// A session past the one-shot reply ceiling begins under the sectioned path;
+/// the frame count it carries is not refused before its first section.
+#[test]
+fn a_sectioned_session_admits_a_programme_past_the_one_shot_ceiling() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let seams = OfflinePluginSeams::production();
+    let render_id = sectioned_render_id("over-one-shot");
+    let frames = u32::try_from(MAX_OFFLINE_RENDER_FRAMES + 1).expect("the one-shot ceiling fits");
+
+    request_sectioned(
+        batch(vec![]),
+        frames,
+        OfflineRenderHead::EngineFrameZero,
+        &render_id,
+        &state,
+        &ui,
+        &seams,
+    )
+    .expect("the sectioned session has no one-shot frame limit");
+
+    cancel_graph_offline(render_id.clone(), &state).expect("the cancel lands");
+    wait_until_render_released(&state, &render_id);
+}
+
+/// The session's retained render memory is the fixed planar section pair and
+/// one section's reply, independent of how long the programme is.
+#[test]
+fn a_sectioned_session_retains_one_fixed_section_however_long_the_programme() {
+    let ui = Arc::new(RecordingUiThread::start());
+    let state = AppState::default();
+    let seams = OfflinePluginSeams::production();
+    let short_id = sectioned_render_id("memory-short");
+    let long_id = sectioned_render_id("memory-long");
+    let short_frames = OFFLINE_SECTION_FRAMES + 1;
+    let long_frames = OFFLINE_SECTION_FRAMES * 4 + 1;
+
+    for (render_id, frames) in [(&short_id, short_frames), (&long_id, long_frames)] {
+        request_sectioned(
+            batch(vec![]),
+            frames as u32,
+            OfflineRenderHead::EngineFrameZero,
+            render_id,
+            &state,
+            &ui,
+            &seams,
+        )
+        .expect("the session begins");
+        let section = block_on_test(next_graph_offline_section(render_id.clone(), &state))
+            .expect("the first section arrives");
+        assert_eq!(section.len(), OFFLINE_SECTION_FRAMES * 2 * 4);
+
+        let handle = state
+            .offline_renders
+            .lock()
+            .expect("renders")
+            .session(render_id)
+            .expect("the session is still alive");
+        let (reply, report) = mpsc::sync_channel(1);
+        handle
+            .request_retained_memory(reply)
+            .expect("the worker takes the report request");
+        let report = report
+            .recv_timeout(Duration::from_secs(10))
+            .expect("the worker answers its retained memory");
+
+        assert_eq!(report.section_planar_frames, OFFLINE_SECTION_FRAMES);
+        assert_eq!(
+            report.section_planar_bytes,
+            OFFLINE_SECTION_FRAMES * 2 * std::mem::size_of::<f32>()
+        );
+        assert_eq!(
+            report.last_reply_capacity_bytes,
+            OFFLINE_SECTION_FRAMES * 2 * std::mem::size_of::<f32>()
+        );
+        assert_eq!(report.programme_frames, frames);
+        assert!(
+            report.section_planar_bytes < frames * 2 * std::mem::size_of::<f32>(),
+            "the fixed section is smaller than a whole-programme planar pair"
+        );
+    }
+
+    cancel_graph_offline(short_id.clone(), &state).expect("the short cancel lands");
+    cancel_graph_offline(long_id.clone(), &state).expect("the long cancel lands");
+    wait_until_render_released(&state, &short_id);
+    wait_until_render_released(&state, &long_id);
+    assert_eq!(ui.tasks_run(), 0, "an empty batch builds no instance");
+}

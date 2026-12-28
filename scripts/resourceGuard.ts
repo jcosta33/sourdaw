@@ -41,7 +41,7 @@ import {
 } from './guardFailureReceipt.ts';
 import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
-import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
+import { canonicalPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
 import {
     RESOURCE_ROOT_ENV,
@@ -63,6 +63,7 @@ import {
     parseLintTargetReplacement,
     resolveRecoveryLintCommand,
     type LintTargetReplacement,
+    type ResolvedRecoveryLintCommand,
 } from './resourceGuardLintRecovery.ts';
 import {
     compareStoredStart,
@@ -88,6 +89,11 @@ import {
     type ProcessTreeState,
 } from './resourceGuardProcessTree.ts';
 import {
+    createExplicitRecoveryProof,
+    resolveRecoveryCwd,
+    runTestFilterSelectionProof,
+} from './resourceGuardRecovery.ts';
+import {
     createGuardStorage,
     diskStorageFailure,
     resolveGuardStorageRoot,
@@ -96,6 +102,13 @@ import {
     type StorageProcessIdentity,
     type StorageRecoveryPorts,
 } from './resourceGuardStorage.ts';
+import {
+    assertReceiptLaneIdentity,
+    parseTestFilterReplacement,
+    resolveTestFilterRecovery,
+    sameLaneIdentity,
+    type ResolvedTestFilterRecovery,
+} from './resourceGuardTestFilterRecovery.ts';
 
 export {
     RESOURCE_ROOT_ENV,
@@ -216,66 +229,6 @@ type GuardedCommandInput = {
 
 function isCleanExit(result: GuardedCommandResult): boolean {
     return result.code === 0 && result.reason === undefined;
-}
-
-type ExplicitRecoveryProof = {
-    port: number;
-    origin: string;
-};
-
-function createNodeE2eRecoveryProof(
-    receipt: GuardFailureReceipt,
-    recoveryCwd: string,
-    laneRoot: string
-): ExplicitRecoveryProof {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    const entrypoint = join(canonicalLaneRoot, 'scripts', 'e2eDevServer.ts');
-    if (
-        recoveryCwd !== canonicalLaneRoot ||
-        realpathSync(entrypoint) !== entrypoint ||
-        !statSync(entrypoint).isFile()
-    ) {
-        throw new Error('recorded node E2E server must use its own lane-root entrypoint and cwd');
-    }
-    const rawPort = receipt.args[1];
-    if (receipt.args.length !== 2 || rawPort === undefined || !/^[0-9]+$/.test(rawPort)) {
-        throw new Error('recorded node E2E server requires exactly one explicit decimal port');
-    }
-    const port = Number(rawPort);
-    if (!Number.isInteger(port) || port < 1 || port > 65535) {
-        throw new Error(`recorded node E2E server has an invalid port: ${rawPort}`);
-    }
-    return { port, origin: `http://127.0.0.1:${port}` };
-}
-
-function createExplicitRecoveryProof(
-    receipt: GuardFailureReceipt,
-    recoveryCwd: string,
-    laneRoot: string
-): ExplicitRecoveryProof {
-    if (receipt.command === 'node' && receipt.args[0] === 'scripts/e2eDevServer.ts') {
-        return createNodeE2eRecoveryProof(receipt, recoveryCwd, laneRoot);
-    }
-    let port = 5173;
-    for (let index = 0; index < receipt.args.length; index++) {
-        const argument = receipt.args[index];
-        if (argument === undefined) {
-            continue;
-        }
-        const inlinePort = argument.startsWith('--port=') ? argument.slice('--port='.length) : undefined;
-        const rawPort = argument === '--port' ? receipt.args[index + 1] : inlinePort;
-        if (rawPort === undefined) {
-            if (argument === '--port') {
-                throw new Error('recorded pnpm dev command has a missing port');
-            }
-            continue;
-        }
-        port = Number(rawPort);
-        if (!Number.isInteger(port) || port < 1 || port > 65535) {
-            throw new Error(`recorded pnpm dev command has an invalid port: ${rawPort}`);
-        }
-    }
-    return { port, origin: `http://127.0.0.1:${port}` };
 }
 
 type RecoveryServerObservation = {
@@ -1746,7 +1699,7 @@ export function emitGuardedResult(label: string, result: GuardedCommandResult, s
     if (result.reason === 'memory') {
         const budgetMiB = Math.ceil(result.maxRssBytes / 1024 ** 2);
         console.error(
-            `${label}: peak ${peakMiB} MiB exceeded the ${budgetMiB} MiB RSS budget; rerun with --max-rss-mib above the peak, or record a budget above it in measuredScriptBudgets`
+            `${label}: peak ${peakMiB} MiB exceeded the ${budgetMiB} MiB RSS budget; rerun with --max-rss-mib above the peak, or record a budget above it in scripts/resourceGuardBudgets.ts`
         );
     }
     if (result.reason !== undefined || result.signal !== null || result.code === null || result.code >= 128) {
@@ -1945,59 +1898,10 @@ type CliInput = {
     recover: boolean;
     lintTargetReplacements: LintTargetReplacement[];
     originalCwd?: string;
+    testFilterReplacement?: string;
     command: string;
     args: string[];
 };
-
-function canonicalRecoveryDirectory(path: string, invocationCwd: string, laneRoot: string, label: string): string {
-    const canonicalLaneRoot = realpathSync(laneRoot);
-    let canonicalDirectory: string;
-    try {
-        canonicalDirectory = realpathSync(resolve(invocationCwd, path));
-    } catch {
-        throw new Error(`${label} must identify an existing directory`);
-    }
-    if (!statSync(canonicalDirectory).isDirectory()) {
-        throw new Error(`${label} must identify an existing directory`);
-    }
-    if (!containsPath(canonicalLaneRoot, canonicalDirectory)) {
-        throw new Error(`${label} is outside the author lane`);
-    }
-    return canonicalDirectory;
-}
-
-function resolveRecoveryCwd(input: {
-    receipt: GuardFailureReceipt;
-    originalCwd?: string;
-    invocationCwd: string;
-    laneRoot: string;
-}): string {
-    const attestedCwd =
-        input.originalCwd === undefined
-            ? undefined
-            : canonicalRecoveryDirectory(input.originalCwd, input.invocationCwd, input.laneRoot, '--original-cwd');
-
-    if (input.receipt.cwd === undefined) {
-        if (attestedCwd === undefined) {
-            throw new Error('legacy guard-failure receipt requires --original-cwd to attest its original directory');
-        }
-        return attestedCwd;
-    }
-
-    const recordedCwd = canonicalRecoveryDirectory(
-        input.receipt.cwd,
-        input.invocationCwd,
-        input.laneRoot,
-        'guard-failure receipt cwd'
-    );
-    if (recordedCwd !== input.receipt.cwd) {
-        throw new Error('guard-failure receipt cwd is not canonical');
-    }
-    if (attestedCwd !== undefined && attestedCwd !== recordedCwd) {
-        throw new Error('--original-cwd conflicts with recorded cwd');
-    }
-    return recordedCwd;
-}
 
 export function parseCliArgs(args: string[]): CliInput {
     let profile: ResourceProfile = 'focused';
@@ -2009,6 +1913,7 @@ export function parseCliArgs(args: string[]): CliInput {
     let showOutput = false;
     let recover = false;
     let originalCwd: string | undefined;
+    let testFilterReplacement: string | undefined;
     const lintTargetReplacements: LintTargetReplacement[] = [];
     let index = 0;
     for (; index < args.length; index += 1) {
@@ -2023,6 +1928,14 @@ export function parseCliArgs(args: string[]): CliInput {
         }
         if (argument === '--replace-lint-target') {
             lintTargetReplacements.push(parseLintTargetReplacement(args[index + 1]));
+            index += 1;
+            continue;
+        }
+        if (argument === '--replace-test-filter') {
+            if (testFilterReplacement !== undefined) {
+                throw new Error('--replace-test-filter may be specified only once');
+            }
+            testFilterReplacement = parseTestFilterReplacement(args[index + 1]);
             index += 1;
             continue;
         }
@@ -2092,6 +2005,9 @@ export function parseCliArgs(args: string[]): CliInput {
     if (originalCwd !== undefined && !recover) {
         throw new Error('--original-cwd requires --recover');
     }
+    if (testFilterReplacement !== undefined && !recover) {
+        throw new Error('--replace-test-filter requires --recover');
+    }
     if (command === undefined) {
         if (recover) {
             const parsed: CliInput = {
@@ -2111,6 +2027,9 @@ export function parseCliArgs(args: string[]): CliInput {
             }
             if (diskReserveBytes !== undefined) {
                 parsed.diskReserveBytes = diskReserveBytes;
+            }
+            if (testFilterReplacement !== undefined) {
+                parsed.testFilterReplacement = testFilterReplacement;
             }
             return parsed;
         }
@@ -2134,6 +2053,9 @@ export function parseCliArgs(args: string[]): CliInput {
     }
     if (diskReserveBytes !== undefined) {
         parsed.diskReserveBytes = diskReserveBytes;
+    }
+    if (testFilterReplacement !== undefined) {
+        parsed.testFilterReplacement = testFilterReplacement;
     }
     return parsed;
 }
@@ -2166,6 +2088,14 @@ export async function main(
             if (lane === undefined) {
                 throw new Error('--recover must be run inside an author worktree');
             }
+            if (input.testFilterReplacement !== undefined) {
+                if (input.lintTargetReplacements.length > 0) {
+                    throw new Error('--replace-test-filter cannot be combined with --replace-lint-target');
+                }
+                if (input.command !== '') {
+                    throw new Error('--replace-test-filter cannot be combined with an explicit recovery proof');
+                }
+            }
             const recoveredReceipt = readGuardFailureReceiptAdoptingOrphans(
                 lane.primaryRoot,
                 lane.laneName,
@@ -2179,6 +2109,9 @@ export async function main(
             const snapshot = recoveredReceipt.snapshot;
             const receipt = snapshot?.receipt;
             if (receipt === undefined) {
+                if (input.testFilterReplacement !== undefined) {
+                    throw new Error('--replace-test-filter requires an active guard-failure receipt');
+                }
                 if (input.command !== '') {
                     throw new Error('explicit recovery proof requires an active guard-failure receipt');
                 }
@@ -2190,6 +2123,11 @@ export async function main(
                 }
                 log(`guard: no active guard-failure receipt for lane ${lane.laneName}`);
                 return 0;
+            }
+            let testFilterRecovery: ResolvedTestFilterRecovery | undefined;
+            if (input.testFilterReplacement !== undefined) {
+                assertReceiptLaneIdentity(receipt, lane);
+                testFilterRecovery = resolveTestFilterRecovery(receipt, input.testFilterReplacement);
             }
             const recoveryCwd = resolveRecoveryCwd({
                 receipt,
@@ -2220,18 +2158,27 @@ export async function main(
                 hasExplicitProof || observesRecordedE2eServer
                     ? createExplicitRecoveryProof(receipt, recoveryCwd, lane.worktreePath)
                     : undefined;
-            const recoveryTarget = hasExplicitProof
-                ? {
-                      command: input.command,
-                      args: input.args,
-                      translatedFromRawQualityOxlint: false,
-                  }
-                : resolveRecoveryLintCommand({
-                      receipt,
-                      replacements: input.lintTargetReplacements,
-                      cwd: recoveryCwd,
-                      laneRoot: lane.worktreePath,
-                  });
+            let recoveryTarget: ResolvedRecoveryLintCommand;
+            if (testFilterRecovery !== undefined) {
+                recoveryTarget = {
+                    command: testFilterRecovery.command,
+                    args: testFilterRecovery.args,
+                    translatedFromRawQualityOxlint: false,
+                };
+            } else if (hasExplicitProof) {
+                recoveryTarget = {
+                    command: input.command,
+                    args: input.args,
+                    translatedFromRawQualityOxlint: false,
+                };
+            } else {
+                recoveryTarget = resolveRecoveryLintCommand({
+                    receipt,
+                    replacements: input.lintTargetReplacements,
+                    cwd: recoveryCwd,
+                    laneRoot: lane.worktreePath,
+                });
+            }
             const recoveryCommand = recoveryTarget.command;
             const recoveryArgs = recoveryTarget.args;
             const { translatedFromRawQualityOxlint } = recoveryTarget;
@@ -2278,6 +2225,27 @@ export async function main(
             } else if (translatedFromRawQualityOxlint) {
                 recoveryMaxRssBytes = Math.max(receipt.maxRssBytes, defaultRecoveryMaxRssBytes);
             }
+            if (testFilterRecovery !== undefined) {
+                const proofOutcome = await runTestFilterSelectionProof({
+                    recovery: testFilterRecovery,
+                    lane,
+                    proofCwd: lane.worktreePath,
+                    profile: resolvedProfile,
+                    maxRssBytes: recoveryMaxRssBytes,
+                    timeoutMs: input.timeoutMs,
+                    diskReserveBytes: input.diskReserveBytes,
+                    showOutput: input.showOutput,
+                    detectLaneCwd: cwd,
+                    detectLane,
+                    runCommand,
+                    emitGuardedResult,
+                    log,
+                    error,
+                });
+                if (proofOutcome.status === 'refused') {
+                    return proofOutcome.exitCode;
+                }
+            }
             try {
                 const recoveryInput: GuardedCommandInput = {
                     command: recoveryCommand,
@@ -2316,6 +2284,18 @@ export async function main(
                 isVerifiedE2eServerStop(result, observationResult);
             if (isCleanExit(result) || stoppedVerifiedE2eServer) {
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
+                if (testFilterRecovery !== undefined) {
+                    const laneAfterRun = detectLane(cwd);
+                    if (!sameLaneIdentity(lane, laneAfterRun)) {
+                        error(
+                            `guard: corrected test-filter evidence is not at the current lane head; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
+                        );
+                        return 1;
+                    }
+                    log(
+                        `guard: verified current lane head ${lane.headSha}; clearing guard-failure receipt for lane ${lane.laneName}`
+                    );
+                }
                 const cleared = clearGuardFailureReceiptIfUnchanged(lane.primaryRoot, lane.laneName, receipt, {
                     ...options.clearReceiptPorts,
                     snapshot,
@@ -2341,6 +2321,7 @@ export async function main(
             } else {
                 if (
                     input.lintTargetReplacements.length === 0 &&
+                    input.testFilterReplacement === undefined &&
                     isGuardFailureReason(result.reason) &&
                     result.refusedBeforeStart !== true
                 ) {
@@ -2357,7 +2338,13 @@ export async function main(
                     });
                 }
                 emitGuardedResult(recoveryCommand, result, input.showOutput);
-                error(`guard: recovery failed; lane ${lane.laneName} remains stopped`);
+                if (testFilterRecovery !== undefined) {
+                    error(
+                        `guard: corrected test-filter recovery failed; the guard-failure receipt for lane ${lane.laneName} is preserved and remains unresolved`
+                    );
+                } else {
+                    error(`guard: recovery failed; lane ${lane.laneName} remains stopped`);
+                }
                 return 1;
             }
         }

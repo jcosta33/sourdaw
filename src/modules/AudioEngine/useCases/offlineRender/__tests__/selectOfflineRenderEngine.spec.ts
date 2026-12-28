@@ -35,10 +35,10 @@ import { defaultPluginScanState, pluginScanStore } from '#/modules/PluginHost/st
 import { type TransportState } from '#/modules/Transport/stores';
 
 import { type NativeGraphTransport } from '../../../repositories/nativeGraph/nativeGraphTransport';
+import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../../../repositories/nativeGraph/nativeOfflineRenderFrames';
 import { type NativeGraphAvailability } from '../../../repositories/nativeGraph/probeNativeGraphTransport';
 import { configureAudioDeviceRuntimeSink } from '../../configureAudioDeviceRuntimeSink';
 import { renderOffline } from '../../renderOffline';
-import { NATIVE_OFFLINE_RENDER_MAX_FRAMES } from '../constants';
 import { nativeOfflineDeviceEntries } from '../nativeOfflineDeviceEntries';
 import { type NativeOfflineHostedRuntime } from '../nativeOfflineHostedDevice';
 import { readScannedPluginKind } from '../readScannedPluginKind';
@@ -79,6 +79,8 @@ const stubTransport: NativeGraphTransport = {
     commitLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     releaseLevainBank: () => Promise.reject(new Error('the selection spec issues no command')),
     renderGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    beginGraphOffline: () => Promise.reject(new Error('the selection spec issues no command')),
+    nextGraphOfflineSection: () => Promise.reject(new Error('the selection spec issues no command')),
     mapGraphBatch: () => Promise.reject(new Error('the selection spec issues no command')),
     applyGraphCommands: () => Promise.reject(new Error('the selection spec issues no command')),
 };
@@ -141,7 +143,7 @@ function createClip(
     };
 }
 
-/** Ten minutes at 44.1 kHz: inside the native render's frame ceiling. */
+/** Ten minutes at 44.1 kHz: inside the native one-shot reply bound. */
 const FITTING_FRAME_COUNT = 44_100 * 600;
 
 /** A project the native engine can hold: no gate applies. */
@@ -382,25 +384,36 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
     });
 
     /**
-     * #6782 — the native render refuses a frame count past its ceiling from
-     * inside the render phase, which does not fall back, so the selection
-     * keeps such an export on Web Audio.
+     * The one-shot reply has an allocation bound, not a programme-length
+     * ceiling: a longer export streams through the sectioned render session.
+     * The u32 wire frame count is the native selection gate's remaining limit.
      */
-    describe('the native frame ceiling', () => {
-        it('degrades an export one frame past the ceiling, naming both figures', async () => {
+    describe('the native frame limits', () => {
+        it('hands a programme past the one-shot bound to the native sectioned render', async () => {
             mocks.availability = { available: true, transport: stubTransport };
             const frameCount = NATIVE_OFFLINE_RENDER_MAX_FRAMES + 1;
 
             const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
 
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
+        });
+
+        it('refuses a frame count past the wire u32, naming that real limit', async () => {
+            mocks.availability = { available: true, transport: stubTransport };
+            const frameCount = 0x1_0000_0000;
+
+            const selection = await selectOfflineRenderEngine({ ...cleanProject(), frameCount });
+
             expect(selection).toEqual({
                 engine: 'web-audio/offline',
-                reason: `the export is ${frameCount} frames long, past the native render's ceiling of ${NATIVE_OFFLINE_RENDER_MAX_FRAMES} frames`,
+                reason:
+                    `the export is ${frameCount} frames long, past the native renderer's u32 frame-count ` +
+                    `limit of ${0xffff_ffff} frames`,
                 degraded: true,
             });
         });
 
-        it('hands an export exactly at the ceiling to the native engine', async () => {
+        it('hands an export exactly at the one-shot bound to the native engine', async () => {
             mocks.availability = { available: true, transport: stubTransport };
 
             const selection = await selectOfflineRenderEngine({
@@ -505,6 +518,54 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
                 reason: 'track "Fade A" plays a clip partial fade the native render does not apply',
             },
             {
+                name: 'a Knead pitch edit',
+                project: () => {
+                    const track = createTrack({
+                        id: 'track-a',
+                        name: 'Vocal A',
+                        devices: [
+                            {
+                                id: 'knead-1',
+                                name: 'Knead',
+                                type: 'knead',
+                                bypassed: false,
+                                parameterValues: {},
+                            },
+                        ],
+                        clips: [
+                            createClip({
+                                id: 'clip-knead',
+                                trackId: 'track-a',
+                                audioBufferId: 'mat-a',
+                                kneadState: {
+                                    blobs: [
+                                        {
+                                            id: 'blob-1',
+                                            startTime: 0,
+                                            endTime: 1,
+                                            pitchCenterCents: 6600,
+                                            originalPitchCenterCents: 6000,
+                                            pitchCurveCents: [6000, 6600],
+                                            voicedConfidence: 0.95,
+                                        },
+                                    ],
+                                    retuneSpeedMs: 25,
+                                    humanizePercent: 0,
+                                    formantPreserve: true,
+                                },
+                            }),
+                        ],
+                    });
+                    return {
+                        renderableTracks: [track],
+                        scheduledTracks: [track],
+                        frameCount: FITTING_FRAME_COUNT,
+                        sidechainRoutes: [],
+                    };
+                },
+                reason: 'track "Vocal A" plays Knead pitch edits the native render does not apply',
+            },
+            {
                 name: 'a region render starting inside an uncut clip fade',
                 project: () => {
                     const track = createTrack({
@@ -578,6 +639,88 @@ describe('selectOfflineRenderEngine — the choice and its reason (#2225)', () =
             const selection = await selectOfflineRenderEngine(project());
 
             expect(selection).toEqual({ engine: 'web-audio/offline', reason, degraded: true });
+        });
+    });
+
+    describe('Knead pitch edits — only an edit the processor would apply gates', () => {
+        const shiftedEdit: NonNullable<Track['clips'][number]['kneadState']> = {
+            blobs: [
+                {
+                    id: 'blob-1',
+                    startTime: 0,
+                    endTime: 1,
+                    pitchCenterCents: 6600,
+                    originalPitchCenterCents: 6000,
+                    pitchCurveCents: [6000, 6600],
+                    voicedConfidence: 0.95,
+                },
+            ],
+            retuneSpeedMs: 25,
+            humanizePercent: 0,
+            formantPreserve: true,
+        };
+
+        function trackWith(
+            kneadState: Track['clips'][number]['kneadState'],
+            options: { kneadDevice?: boolean; bypassed?: boolean; clipMuted?: boolean } = {}
+        ): Track {
+            const { kneadDevice = true, bypassed = false, clipMuted = false } = options;
+            const devices: Track['devices'] = [];
+            if (kneadDevice) {
+                devices.push({ id: 'knead-1', name: 'Knead', type: 'knead', bypassed, parameterValues: {} });
+            }
+            const clip = createClip({
+                id: 'clip-knead',
+                trackId: 'track-a',
+                audioBufferId: 'mat-a',
+                muted: clipMuted,
+            });
+            if (kneadState) {
+                clip.kneadState = kneadState;
+            }
+            return createTrack({
+                id: 'track-a',
+                name: 'Vocal A',
+                devices,
+                clips: [clip],
+            });
+        }
+
+        it.each([
+            {
+                name: 'a track with no Knead device',
+                track: trackWith(shiftedEdit, { kneadDevice: false }),
+            },
+            {
+                name: 'a Knead device with no clip edit',
+                track: trackWith(undefined),
+            },
+            {
+                name: 'a Knead edit that shifts no pitch',
+                track: trackWith({
+                    ...shiftedEdit,
+                    blobs: shiftedEdit.blobs.map((blob) => ({ ...blob, pitchCenterCents: 6000 })),
+                }),
+            },
+            {
+                name: 'a bypassed Knead device',
+                track: trackWith(shiftedEdit, { bypassed: true }),
+            },
+            {
+                name: 'a muted clip whose Knead edit is inaudible',
+                track: trackWith(shiftedEdit, { clipMuted: true }),
+            },
+        ])('keeps native for $name', async ({ track }) => {
+            mocks.availability = { available: true, transport: stubTransport };
+
+            const selection = await selectOfflineRenderEngine({
+                renderableTracks: [track],
+                scheduledTracks: [track],
+                frameCount: FITTING_FRAME_COUNT,
+                sidechainRoutes: [],
+            });
+
+            expect(selection).toEqual({ engine: 'native/offline', transport: stubTransport });
         });
     });
 

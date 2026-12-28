@@ -104,7 +104,7 @@ function initializeSchedulerSessionState(
     // whole new session — while the old frozen source keeps playing out of
     // sync with the restarted playhead. For every caller that came through a
     // full teardown (stop/dispose already cleared these) this is a no-op.
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     schedulerSession.lastLoopSeamAudioTime = null;
     stopActiveSources(schedulerSession.activeAudioSources, ctx);

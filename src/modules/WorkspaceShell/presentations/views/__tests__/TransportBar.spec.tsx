@@ -14,7 +14,7 @@ import {
     setTrackState,
 } from '#/modules/Arrangement/useCases';
 import { togglePlayback } from '#/modules/Transport/useCases';
-import { selectorDeclaring } from '#/styles/testing/mainStylesheetRules';
+import { selectorDeclaring, stylesheetRules } from '#/styles/testing/mainStylesheetRules';
 
 import { defaultWorkspaceState } from '../../../models/WorkspaceState';
 import { workspaceStore } from '../../../stores/workspaceStore';
@@ -86,6 +86,10 @@ vi.mock('../Transport/PlayheadDisplay', () => ({
     PlayheadDisplay: () => <div data-testid="playhead-display">0:0:0</div>,
 }));
 
+vi.mock('../Transport/TransportOutputMeter', () => ({
+    TransportOutputMeter: () => <div data-testid="transport-output-meter" />,
+}));
+
 vi.mock('../Transport/AutoScrollToggle', () => ({
     AutoScrollToggle: () => <button data-testid="autoscroll-toggle">AutoScroll</button>,
 }));
@@ -127,9 +131,40 @@ vi.mock('#/modules/WorkspaceShell/useCases/windowChrome', () => ({
     }),
 }));
 
-vi.mock('#/modules/TimelineEditor/presentations/views', () => ({
-    TempoEditor: () => <div data-testid="tempo-editor">Tempo</div>,
-}));
+/** A case that turns this on gets a first control with a tooltip, as the real Tempo field has. */
+const tempoEditorMock = vi.hoisted(() => ({ hasField: false }));
+const readoutPopover = vi.hoisted(() => ({ open: false, triggerClicked: vi.fn() }));
+vi.mock('#/modules/TimelineEditor/presentations/views', async () => {
+    const { Tooltip, TooltipContent, TooltipTrigger } = await import('#/components/ui/tooltip');
+    return {
+        TempoEditor: () => (
+            <div data-testid="tempo-editor">
+                Tempo
+                {tempoEditorMock.hasField ? (
+                    <Tooltip>
+                        <TooltipTrigger asChild>
+                            <button type="button">Tempo field</button>
+                        </TooltipTrigger>
+                        <TooltipContent>Tempo tooltip</TooltipContent>
+                    </Tooltip>
+                ) : null}
+                {readoutPopover.open ? (
+                    <>
+                        <button
+                            type="button"
+                            aria-haspopup="dialog"
+                            aria-expanded
+                            onClick={readoutPopover.triggerClicked}
+                        >
+                            4/4
+                        </button>
+                        <div role="dialog" aria-label="Time signature" />
+                    </>
+                ) : null}
+            </div>
+        ),
+    };
+});
 
 // Spread `importOriginal` first: an exhaustive factory resolves any export added
 // to the barrel later to `undefined`, and the transport bar renders these, so the
@@ -195,9 +230,15 @@ let voiceInputAvailable = false;
  * platform's own controls.
  */
 const DRAG_REGION_SELECTOR = selectorDeclaring('app-region', 'drag');
-const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'env(titlebar-area-x, 0px)');
+// The env values count from the window's edge and the row starts 6px in, so both declarations take that off.
+const TITLEBAR_INSET_SELECTOR = selectorDeclaring('margin-left', 'max(0px, env(titlebar-area-x, 0px) - 6px)');
+const TITLEBAR_WIDTH_SELECTOR = selectorDeclaring(
+    'width',
+    'min(env(titlebar-area-width, 100%), 100% - max(0px, env(titlebar-area-x, 0px) - 6px))'
+);
 const VIEWPORT_FULL_WIDTH = 1440;
 const VIEWPORT_COMPACT_WIDTH = 1024;
+const VIEWPORT_NARROW_WIDTH = 819;
 
 const setViewportWidth = (width: number): void => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width });
@@ -277,6 +318,8 @@ describe('TransportBar', () => {
         // Reset the hoisted hook return-values to defaults after clearAllMocks.
         transportState.isRecording = false;
         transportState.isPlaying = false;
+        transportState.metronomeEnabled = false;
+        transportState.countInEnabled = false;
         undoState.canUndo = false;
         undoState.canRedo = false;
         projectState.name = 'Test';
@@ -301,6 +344,30 @@ describe('TransportBar', () => {
                 <TransportBar onReviewRun={() => undefined} />
             </TooltipProvider>
         );
+
+    // The position's text colours are measured against the recess floor, so this is the surface it needs.
+    it.each([VIEWPORT_FULL_WIDTH, VIEWPORT_COMPACT_WIDTH])(
+        'draws the position in a recessed well at %i wide',
+        (width) => {
+            setViewportWidth(width);
+            renderTransportBar();
+
+            expect(screen.getByTestId('playhead-display').closest('.daw-recess')).not.toBeNull();
+        }
+    );
+
+    it('holds the output meter from 1328 wide and not below', () => {
+        setViewportWidth(1328);
+        renderTransportBar();
+        expect(screen.getAllByTestId('transport-output-meter')).toHaveLength(1);
+
+        setViewportWidth(1327);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.queryByTestId('transport-output-meter')).not.toBeInTheDocument();
+    });
 
     describe('timeline clip browsing', () => {
         let restoreBrowseFixture: (() => void) | null = null;
@@ -556,9 +623,55 @@ describe('TransportBar', () => {
 
         const region = screen.getByTestId('window-titlebar-region');
         expect(region.matches(TITLEBAR_INSET_SELECTOR)).toBe(true);
+        expect(region.matches(TITLEBAR_WIDTH_SELECTOR)).toBe(true);
         expect(region.matches(DRAG_REGION_SELECTOR)).toBe(true);
         // The traffic lights are the platform's own; the app draws none.
         expect(screen.queryByTestId('window-controls')).not.toBeInTheDocument();
+    });
+
+    it('draws no window margin strip when the shell runs neither desktop chrome', () => {
+        renderTransportBar();
+
+        expect(screen.queryByTestId('window-titlebar-strip')).not.toBeInTheDocument();
+    });
+
+    it('drags the frameless window by the margin above the project plate and maximizes on a double-click', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+
+        const strip = screen.getByTestId('window-titlebar-strip');
+        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        fireEvent.doubleClick(strip);
+        expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
+    });
+
+    it('drags the overlaid window by the margin above the project plate and leaves its double-click to the system', () => {
+        windowChromeMocks.windowControlsOverlay = true;
+        renderTransportBar();
+
+        const strip = screen.getByTestId('window-titlebar-strip');
+        expect(strip.matches(DRAG_REGION_SELECTOR)).toBe(true);
+        expect(strip.matches(TITLEBAR_INSET_SELECTOR)).toBe(false);
+        fireEvent.doubleClick(strip);
+        expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
+    });
+
+    it('lays the drag strip in the 6px margin above the header', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+        const strip = screen.getByTestId('window-titlebar-strip');
+
+        const rules = stylesheetRules().filter(
+            ({ selector, declarations }) =>
+                declarations.some(({ property, value }) => property === 'bottom' && value === '100%') &&
+                strip.matches(selector)
+        );
+
+        expect(rules).toHaveLength(1);
+        expect(rules[0]?.declarations).toContainEqual({ property: 'position', value: 'absolute' });
+        expect(rules[0]?.declarations).toContainEqual({ property: 'height', value: '6px' });
+        expect(rules[0]?.conditional).toEqual([]);
     });
 
     it('leaves a double-click on the overlaid titlebar row to the operating system', () => {
@@ -576,6 +689,19 @@ describe('TransportBar', () => {
 
         fireEvent.doubleClick(screen.getByTestId('window-titlebar-region'));
 
+        expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the whole Undo/Redo group out of the drag region while both keys are unavailable', () => {
+        windowChromeMocks.frameless = true;
+        renderTransportBar();
+        expect(screen.getByRole('button', { name: 'Undo' })).toBeDisabled();
+        expect(screen.getByRole('button', { name: 'Redo' })).toBeDisabled();
+
+        fireEvent.doubleClick(screen.getByRole('group', { name: 'Undo/Redo' }));
+        expect(windowChromeMocks.toggleMaximize).not.toHaveBeenCalled();
+
+        fireEvent.doubleClick(screen.getByTestId('window-titlebar-region'));
         expect(windowChromeMocks.toggleMaximize).toHaveBeenCalledTimes(1);
     });
 
@@ -662,24 +788,52 @@ describe('TransportBar', () => {
         expect(voiceRuntimeMocks.toggleVoiceInput).toHaveBeenCalledWith(expect.any(Event));
     });
 
-    it('applies the recording background styling when transport is recording', () => {
+    it.each([false, true])('paints the header and both plates from the shared sheet alone (recording: %s)', (on) => {
+        transportState.isRecording = on;
+        renderTransportBar();
+
+        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
+        const plates = Array.from(header.children);
+        expect(plates).toHaveLength(2);
+        for (const plate of plates) {
+            expect(plate).toHaveClass('daw-panel-surface', 'rounded-lg');
+        }
+        for (const surface of [header, ...plates]) {
+            expect(surface).not.toHaveAttribute('style');
+            expect(surface.className).not.toMatch(/black|bg-|shadow/u);
+        }
+        expect(header.outerHTML).not.toContain('rgba(10');
+    });
+
+    it('marks recording with the pressed Record key, its bright disc and the status text', () => {
         transportState.isRecording = true;
         renderTransportBar();
 
-        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
-        // Recording header uses a red-tinted gradient (the load-bearing styling branch).
-        expect(header.style.background).toContain('255, 64, 50');
-        expect(header.style.borderTop).toContain('255, 64, 50');
+        const record = screen.getByRole('button', { name: 'Stop recording', pressed: true });
+        expect(record).toHaveClass('daw-key-on');
+        expect(record.querySelector('svg')).toHaveClass('fill-lamp-record');
+        expect(screen.getByText('Recording')).toHaveAttribute('role', 'status');
     });
 
-    it('applies the neutral background styling when not recording', () => {
-        transportState.isRecording = false;
+    it('puts undo and redo in the project row', () => {
         renderTransportBar();
 
-        const header = screen.getByRole('toolbar', { name: 'Transport controls' });
-        // Non-recording header uses a neutral white-tinted gradient.
-        expect(header.style.background).toContain('255, 255, 255');
-        expect(header.style.borderTop).toContain('255, 255, 255');
+        const row = within(screen.getByTestId('window-titlebar-region'));
+        expect(row.getByRole('button', { name: 'Undo' })).toBeInTheDocument();
+        expect(row.getByRole('button', { name: 'Redo' })).toBeInTheDocument();
+    });
+
+    it.each([
+        { width: 1000, shown: true },
+        { width: 999, shown: false },
+    ])('keeps the four toggles in the row from 1000px up (width: $width)', ({ width, shown }) => {
+        setViewportWidth(width);
+        renderTransportBar();
+
+        expect(screen.getByTestId('transport-loop')).toBeInTheDocument();
+        for (const testId of ['transport-metronome', 'transport-punch', 'transport-countin']) {
+            expect(screen.queryAllByTestId(testId)).toHaveLength(shown ? 1 : 0);
+        }
     });
 
     it('derives showOverdub from armed midi tracks and surfaces the overdub control', () => {
@@ -695,6 +849,7 @@ describe('TransportBar', () => {
         });
 
         renderTransportBar();
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
 
         expect(screen.getByRole('button', { name: /overdub/i })).toBeInTheDocument();
     });
@@ -760,7 +915,7 @@ describe('TransportBar', () => {
         const projectName = screen.getByTestId('project-name');
         const menuTrigger = screen.getByTestId('recent-projects');
 
-        expect(splitControl).toHaveClass('gap-0', 'shrink-0');
+        expect(splitControl).toHaveClass('gap-0');
         expect(Array.from(splitControl.children)).toEqual([projectName, menuTrigger]);
         expect(screen.queryByRole('button', { name: 'Project controls' })).not.toBeInTheDocument();
     });
@@ -788,12 +943,29 @@ describe('TransportBar', () => {
         expect(screen.getByRole('button', { name: 'Project controls' })).toBeInTheDocument();
     });
 
-    it('restores focus when the focused transport control unmounts during a mode change', () => {
+    it.each([
+        { testId: 'transport-metronome', width: VIEWPORT_NARROW_WIDTH },
+        { testId: 'transport-undo', width: VIEWPORT_COMPACT_WIDTH },
+    ])('restores focus when the focused $testId unmounts at width $width', ({ testId, width }) => {
+        undoState.canUndo = true;
         renderTransportBar();
         screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+        screen.getByTestId(testId).focus();
+
+        setViewportWidth(width);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+    });
+
+    it('restores focus when a toggle unmounts between the two compact widths', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
         screen.getByTestId('transport-metronome').focus();
 
-        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
         act(() => {
             window.dispatchEvent(new Event('resize'));
         });
@@ -847,11 +1019,165 @@ describe('TransportBar', () => {
         expect(screen.getByRole('button', { name: 'Stop' })).not.toHaveFocus();
     });
 
-    it('mounts punch as a compact cluster on the expanded action row', () => {
+    it.each([
+        { control: 'a Solo mode', find: (settings: HTMLElement) => within(settings).getByTestId('solo-mode-pfl') },
+        {
+            control: 'the punch recording settings',
+            find: (settings: HTMLElement) => within(settings).getByRole('button', { name: 'Punch recording settings' }),
+        },
+    ])('moves focus within open transport settings when $control leaves them', ({ find }) => {
+        renderTransportBar();
+        screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+        const settings = screen.getByRole('dialog', { name: 'Transport settings' });
+        const leaving = find(settings);
+        act(() => leaving.focus());
+
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        expect(leaving).not.toBeInTheDocument();
+        expect(settings).toBeInTheDocument();
+        expect(within(settings).getByRole('button', { name: 'Metronome' })).toHaveFocus();
+    });
+
+    it.each(['Arrangement menu', 'Tempo map editor'])(
+        'returns focus to Stop when the portaled %s closes with a mode change',
+        (label) => {
+            renderTransportBar();
+            screen.getByRole('menu', { name: 'Arrangement menu' }).remove();
+            const surface = document.createElement('div');
+            surface.setAttribute('aria-label', label);
+            const control = document.createElement('button');
+            surface.appendChild(control);
+            document.body.appendChild(surface);
+            control.focus();
+
+            setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+            act(() => {
+                window.dispatchEvent(new Event('resize'));
+                surface.remove();
+            });
+
+            expect(screen.getByRole('button', { name: 'Stop' })).toHaveFocus();
+        }
+    );
+
+    it('opens More on its own surface, so one Escape closes it and returns to its key', async () => {
+        tempoEditorMock.hasField = true;
+        try {
+            setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+            renderTransportBar();
+            const moreTrigger = screen.getByRole('button', { name: 'More transport controls' });
+            act(() => moreTrigger.focus());
+
+            // A key that activates a button reaches it as a click.
+            fireEvent.click(moreTrigger);
+
+            const surface = screen.getByRole('dialog', { name: 'More transport controls' });
+            expect(surface).toHaveFocus();
+            expect(screen.queryByRole('tooltip', { name: 'Tempo tooltip' })).not.toBeInTheDocument();
+
+            fireEvent.keyDown(surface, { key: 'Escape' });
+
+            expect(surface).not.toBeInTheDocument();
+            await waitFor(() => expect(moreTrigger).toHaveFocus());
+        } finally {
+            tempoEditorMock.hasField = false;
+        }
+    });
+
+    it('is reached by a keyboard focus outline inside the More sheet edge', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
+        const moreTrigger = screen.getByRole('button', { name: 'More transport controls' });
+        act(() => moreTrigger.focus());
+        fireEvent.click(moreTrigger);
+        const surface = screen.getByRole('dialog', { name: 'More transport controls' });
+        expect(surface).toHaveFocus();
+
+        const outlineRules = (outline: string) =>
+            stylesheetRules().filter(
+                ({ selector, declarations }) =>
+                    declarations.some(({ property, value }) => property === 'outline' && value === outline) &&
+                    surface.matches(selector)
+            );
+        const focusRules = outlineRules('1px solid var(--color-ring)');
+        const forcedRules = outlineRules('2px solid Highlight');
+
+        expect(focusRules).toHaveLength(1);
+        // jsdom cannot tell keyboard focus from mouse focus, so this pins the pseudo-class.
+        expect(focusRules[0]?.selector).toContain(':focus-visible');
+        expect(focusRules[0]?.declarations).toContainEqual({ property: 'outline-offset', value: '-1px' });
+        expect(focusRules[0]?.conditional).toEqual([]);
+
+        // The sheet's own border takes a system colour there, so the outline must lie inside it.
+        expect(forcedRules).toHaveLength(1);
+        expect(forcedRules[0]?.selector).toContain(':focus-visible');
+        expect(forcedRules[0]?.declarations).toContainEqual({ property: 'outline-offset', value: '-4px' });
+        expect(forcedRules[0]?.conditional).toEqual(['@media (forced-colors: active)']);
+    });
+
+    it('keeps More open when the window goes from 1024 to 819', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        renderTransportBar();
+        const moreTrigger = screen.getByRole('button', { name: 'More transport controls' });
+        fireEvent.click(moreTrigger);
+        expect(moreTrigger).toHaveAttribute('aria-expanded', 'true');
+
+        setViewportWidth(VIEWPORT_NARROW_WIDTH);
+        act(() => {
+            window.dispatchEvent(new Event('resize'));
+        });
+
+        // The toggles leaving the row is what shows the new width was read.
+        expect(screen.queryByTestId('transport-metronome')).not.toBeInTheDocument();
+        expect(moreTrigger).toHaveAttribute('aria-expanded', 'true');
+    });
+
+    it('holds overdub, volume, bars, punch and solo in the wide transport settings', () => {
+        const originalTracks = trackStore.value;
+        if (originalTracks === null) {
+            throw new Error('Arrangement trackStore must be initialized');
+        }
+        restoreTracks = () => setTrackState(originalTracks);
+        setTrackState({
+            tracks: [{ ...makeBrowseTrack('t1', 'T1', 'c1', 'C1'), armed: true, kind: 'midi' }],
+            selectedTrackId: null,
+        });
+        transportState.metronomeEnabled = true;
+        transportState.countInEnabled = true;
         renderTransportBar();
 
         expect(screen.queryByRole('button', { name: 'More transport controls' })).not.toBeInTheDocument();
-        expect(screen.getByTestId('punch-recording')).toHaveAttribute('data-compact', 'true');
+        expect(screen.queryByTestId('punch-recording')).not.toBeInTheDocument();
+        expect(screen.queryByRole('radiogroup', { name: 'Solo mode' })).not.toBeInTheDocument();
+
+        fireEvent.click(screen.getByRole('button', { name: 'Transport settings' }));
+        const settings = within(screen.getByRole('dialog', { name: 'Transport settings' }));
+        expect(settings.getByRole('button', { name: 'Overdub' })).toBeInTheDocument();
+        expect(settings.getByLabelText('Metronome volume: 50%')).toBeInTheDocument();
+        expect(settings.getByRole('button', { name: 'Count-in bars: 1. Click to cycle.' })).toBeInTheDocument();
+        expect(settings.getByTestId('punch-recording')).toHaveAttribute('data-compact', 'true');
+        expect(settings.getByRole('radiogroup', { name: 'Solo mode' })).toBeInTheDocument();
+    });
+
+    it('leaves Escape to an open readout popover when the focus is outside it', () => {
+        setViewportWidth(VIEWPORT_COMPACT_WIDTH);
+        readoutPopover.open = true;
+        renderTransportBar();
+        fireEvent.click(screen.getByRole('button', { name: 'More transport controls' }));
+        const reachedDocument = vi.fn();
+        document.addEventListener('keydown', reachedDocument, true);
+
+        fireEvent.keyDown(document.body, { key: 'Escape' });
+
+        document.removeEventListener('keydown', reachedDocument, true);
+        readoutPopover.open = false;
+        expect(readoutPopover.triggerClicked).not.toHaveBeenCalled();
+        expect(reachedDocument).toHaveBeenCalledOnce();
     });
 
     it('closes nested punch settings on the first Escape and More on the second', async () => {

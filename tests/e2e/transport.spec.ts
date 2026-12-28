@@ -56,7 +56,7 @@ test.describe('Transport & Engine', () => {
         // 3. Click Stop (returns to beginning)
         await stopButton.click();
 
-        // Assert playhead returns to initial position (it may format as 'Bars1.1.000' or with newlines)
+        // Assert playhead returns to initial position (it may format with newlines)
         await expect(playheadReadout).toHaveText(/1\.1\.000/);
     });
 });

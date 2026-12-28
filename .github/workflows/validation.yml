@@ -652,7 +652,7 @@ jobs:
     # contract checks answer to files a prose-classified path can still touch.
     if: needs.decide.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Start checkout observation
         if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
@@ -781,7 +781,21 @@ jobs:
           (root / 'done').touch()
           PYOBSERVER
 
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 10-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and lint keep the default success() condition and are
+      # skipped if it fails.
       - name: Checkout
+        id: lint-checkout
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.lint-checkout.outcome == 'failure'
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -849,8 +863,9 @@ jobs:
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
       # rather than the Corepack download path that failed in #3851.
+      # Allow setup-node manifest retries and its direct download fallback to finish.
       - name: Set up pnpm
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json
@@ -886,7 +901,24 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 5-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and validation keep the default success() condition and
+      # are skipped if it fails.
       - name: Checkout
+        id: boundaries-checkout
+        timeout-minutes: 5
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        env:
+          GIT_HTTP_LOW_SPEED_LIMIT: '1000'
+          GIT_HTTP_LOW_SPEED_TIME: '60'
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.boundaries-checkout.outcome == 'failure'
         timeout-minutes: 5
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         env:
@@ -1169,7 +1201,30 @@ jobs:
     steps:
       # Rebuild from the exact PR head, not the merged test commit, so the
       # comparison observes the same tree whose committed artifacts gate.
+      # A checkout fetch can stall before transfer speed is observed. The
+      # 4-minute cap bounds the whole attempt and kills the action before its
+      # internal retry sees a failed child; this soft-failed first attempt only
+      # lets the job reach the retry below.
       - name: Checkout
+        id: wasm-freshness-checkout
+        timeout-minutes: 4
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The retry re-enters the pinned action as a fresh step, which removes
+      # stale locks from the cancelled attempt and reinitializes an unusable
+      # workspace. A failed retry is blocking; the 45-minute job budget covers
+      # 4 + 4 minutes for both checkout attempts plus the 3-minute Node setup
+      # (11 declared minutes). Every later success-gated step keeps the default
+      # success() condition, so the freshness check never runs against an
+      # incomplete tree.
+      - name: Retry stalled checkout
+        if: steps.wasm-freshness-checkout.outcome == 'failure'
+        timeout-minutes: 4
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.pull_request.head.sha }}
@@ -1759,10 +1814,11 @@ jobs:
 
       # A fetch can stall before any transfer speed is observed (for example
       # while connecting), so the low-speed limit never aborts it. This step
-      # runs one bounded attempt; the retry below re-runs the same script as a
-      # fresh step and connection with its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # runs one fetch bounded below its 4-minute cap and clears stale git lock
+      # files left by an earlier ended attempt before fetching. The retry below
+      # re-runs the same script as a fresh step and connection with its own
+      # bound. A failed retry is blocking; every later pr-secrets step keeps the
+      # default success() condition, so no scan runs against incomplete history.
       - name: Fetch immutable base SHA
         id: fetch-immutable-base
         working-directory: scan-target
@@ -1770,6 +1826,10 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1777,7 +1837,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
@@ -1790,16 +1856,21 @@ jobs:
             exit 1
           fi
 
-      # The retry re-runs the fetch script in a fresh step and connection,
-      # giving the second attempt its own 4-minute cap. A failed retry is
-      # blocking; every later pr-secrets step keeps the default success()
-      # condition, so no scan runs against incomplete history.
+      # The retry re-runs the bounded fetch script in a fresh step and
+      # connection, giving the second attempt its own 4-minute cap and clearing
+      # stale lock files from the failed attempt before it fetches. A failed
+      # retry is blocking; every later pr-secrets step keeps the default
+      # success() condition, so no scan runs against incomplete history.
       - name: Retry stalled immutable base fetch
         if: steps.fetch-immutable-base.outcome == 'failure'
         working-directory: scan-target
         timeout-minutes: 4
         run: |
           set -euo pipefail
+          # A fetch killed by its step timeout can leave git lock files behind
+          # and block a fresh attempt. Each attempt bounds its own fetch below
+          # the step cap, so an earlier fetch attempt cannot still hold a lock.
+          find .git -name '*.lock' -type f -delete
           is_shallow=$(git rev-parse --is-shallow-repository)
           if [ "$is_shallow" != false ] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null || ! git cat-file -e "$HEAD_SHA^{commit}" 2>/dev/null; then
             fetch_args=(--no-tags --no-recurse-submodules)
@@ -1807,7 +1878,13 @@ jobs:
               fetch_args+=(--unshallow)
             fi
             fetch_args+=(origin "$BASE_SHA" "$HEAD_SHA")
-            git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"
+            if timeout --kill-after=10s 220s git -c http.lowSpeedLimit=1000 -c http.lowSpeedTime=60 fetch "${fetch_args[@]}"; then
+              :
+            else
+              status=$?
+              find .git -name '*.lock' -type f -delete
+              exit "$status"
+            fi
           fi
           if [ "$(git rev-parse --is-shallow-repository)" != false ]; then
             printf 'PR secret scan requires complete pinned histories\n' >&2
