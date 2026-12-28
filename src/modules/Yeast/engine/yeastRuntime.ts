@@ -25,6 +25,14 @@ import {
     type ProjectionRecord,
     type InitialYeastProjection,
 } from './yeastRuntimeSession';
+import {
+    classifyQueuedYeastAdmission,
+    redeemPreparedYeastWorker,
+    runYeastTransactionAttempts,
+    type QueuedTransaction,
+    type YeastTransactionAttemptResult,
+    type YeastTransactionState,
+} from './yeastRuntimeTransactions';
 import { createYeastWorker, type YeastWorkerResult } from './YeastWorkerClient';
 
 import type { YeastNotesOffPayload } from '../events/YeastNotesOffPayload';
@@ -716,17 +724,6 @@ async function prepareRawWorker(
     }
 }
 
-type QueuedTransaction = {
-    input: ProcessYeastRuntimeTransactionInput;
-    ticket: BrowserPlayStartup | undefined;
-    preparedRaw: YeastWorkerResult | undefined;
-    transactionGeneration: number;
-    onlyWhileWorkerHolds: boolean;
-    callTimeRecord: ProjectionRecord | null;
-    rackId: string;
-    routeId: string;
-};
-
 function handleAdmittedYeastFailure(
     state: QueuedTransaction,
     node: YeastWorkerResult,
@@ -807,87 +804,14 @@ async function processAdmittedYeastTransaction(
     }
 }
 
-function admitsYeastRoute(state: QueuedTransaction): boolean {
-    const { input, ticket, preparedRaw, onlyWhileWorkerHolds } = state;
-    if (onlyWhileWorkerHolds && !workerHoldsProcessorsOf(session, input.projection)) {
-        return false;
-    }
-    if (ticket && !preparedRaw && !session.node && !session.nodePromise) {
-        return false;
-    }
-    return true;
-}
-
-type QueuedYeastAdmission = 'admitted' | 'generation-expired' | 'rejected';
-
-function retireMatchingPreparedWorker(preparedRaw: YeastWorkerResult | undefined): void {
-    if (preparedRaw && session.preparedWorker?.raw === preparedRaw) {
-        retirePreparedWorker();
-    }
-}
-
-function classifyQueuedYeastAdmission(state: QueuedTransaction): QueuedYeastAdmission {
-    const { input, ticket, preparedRaw, transactionGeneration } = state;
-    if (session.preparedWorker && !session.preparedWorker.owner.isCurrent()) {
-        retirePreparedWorker();
-    }
-    if (ticket && !ticket.isCurrent()) {
-        retireMatchingPreparedWorker(preparedRaw);
-        return 'rejected';
-    }
-    if (session.preparedWorker && session.preparedWorker.raw !== preparedRaw) {
-        retireMatchingPreparedWorker(preparedRaw);
-        return 'rejected';
-    }
-    if (session.context !== input.context) {
-        retireMatchingPreparedWorker(preparedRaw);
-        return 'rejected';
-    }
-    if (session.generation !== transactionGeneration) {
-        retireMatchingPreparedWorker(preparedRaw);
-        return 'generation-expired';
-    }
-    if (!admitsYeastRoute(state)) {
-        return 'rejected';
-    }
-    return 'admitted';
-}
-
-function redeemPreparedYeastWorker(preparedRaw: YeastWorkerResult | undefined): boolean {
-    if (preparedRaw) {
-        const stage = session.preparedWorker;
-        if (!stage || stage.raw !== preparedRaw || !stage.owner.isCurrent()) {
-            if (stage?.raw === preparedRaw) {
-                retirePreparedWorker();
-            }
-            return false;
-        }
-        session.preparedWorker = null;
-    }
-    return true;
-}
-
-type YeastTransactionAttemptResult = {
-    events: MidiEvent[] | null;
-    generationExpired: boolean;
-};
-
-type YeastTransactionState = {
-    input: ProcessYeastRuntimeTransactionInput;
-    ticket: BrowserPlayStartup | undefined;
-    onlyWhileWorkerHolds: boolean;
-    rackId: string;
-    routeId: string;
-};
-
 async function processQueuedYeastTransaction(state: QueuedTransaction): Promise<YeastTransactionAttemptResult> {
     const { input, ticket, preparedRaw, transactionGeneration, callTimeRecord } = state;
-    const admission = classifyQueuedYeastAdmission(state);
+    const admission = classifyQueuedYeastAdmission(session, state, retirePreparedWorker);
     if (admission !== 'admitted') {
         return { events: null, generationExpired: admission === 'generation-expired' };
     }
     const record = callTimeRecord ?? recordProjection(session, input.projection);
-    if (!redeemPreparedYeastWorker(preparedRaw)) {
+    if (!redeemPreparedYeastWorker(session, preparedRaw, retirePreparedWorker)) {
         return { events: null, generationExpired: false };
     }
     const node = await ensureYeastRuntimeInternal(
@@ -964,31 +888,6 @@ async function runYeastTransactionAttempt(
     );
 }
 
-function shouldRetryYeastTransaction(
-    state: YeastTransactionState,
-    result: YeastTransactionAttemptResult,
-    skippedColdAdmission: boolean
-): boolean {
-    const { ticket, input } = state;
-    if (!skippedColdAdmission || !result.generationExpired || !ticket) {
-        return false;
-    }
-    return ticket.isCurrent() && session.context === input.context;
-}
-
-async function runYeastTransactionAttempts(
-    state: YeastTransactionState,
-    transactionGeneration: number,
-    skippedColdAdmission: boolean
-): Promise<MidiEvent[] | null> {
-    const first = await runYeastTransactionAttempt(state, transactionGeneration);
-    if (!shouldRetryYeastTransaction(state, first, skippedColdAdmission)) {
-        return first.events;
-    }
-    const retry = await runYeastTransactionAttempt(state, session.generation);
-    return retry.events;
-}
-
 export async function processYeastRuntimeTransaction(
     input: ProcessYeastRuntimeTransactionInput
 ): Promise<MidiEvent[] | null> {
@@ -1010,10 +909,11 @@ export async function processYeastRuntimeTransaction(
         return null;
     }
     const skippedColdAdmission = ticket !== undefined && !onlyWhileWorkerHolds && session.node !== null;
+    const transactionState: YeastTransactionState = { input, ticket, onlyWhileWorkerHolds, rackId, routeId };
     return runYeastTransactionAttempts(
-        { input, ticket, onlyWhileWorkerHolds, rackId, routeId },
-        transactionGeneration,
-        skippedColdAdmission
+        session,
+        { state: transactionState, transactionGeneration, skippedColdAdmission },
+        (generation) => runYeastTransactionAttempt(transactionState, generation)
     );
 }
 
