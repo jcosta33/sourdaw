@@ -1,11 +1,12 @@
-import type { trackStore } from '#/modules/Arrangement/stores';
-import type { automationStore } from '#/modules/Automation/stores';
 import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } from '#/utils/automationDeviceTarget';
 
 import { automationState } from './automationState';
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 import { restoreAutomationBaseValue, type RestoreAutomationBaseValueInput } from './restoreAutomationBaseValue';
+
+import type { trackStore } from '#/modules/Arrangement/stores';
+import type { automationStore } from '#/modules/Automation/stores';
 
 export function retireZeroSpanDuplicate({
     lane,
