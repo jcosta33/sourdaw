@@ -354,7 +354,6 @@ export const useTimelineFileDrop = ({
                     });
                     decoded = { id: bufferId, buffer };
                     if (!authority.isCurrent()) {
-                        discardDecodedAudioFileIfCurrent(bufferId, buffer);
                         return;
                     }
                     const model = buildTimelineRenderModel();
@@ -406,15 +405,18 @@ export const useTimelineFileDrop = ({
                         notifyUser(`Failed to import "${file.name}" — unsupported format or corrupt file`, 'error');
                     }
                 } finally {
-                    if (!committed) {
-                        if (stagedAssetLeaseId) {
-                            assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
+                    try {
+                        if (!committed) {
+                            if (stagedAssetLeaseId) {
+                                assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
+                            }
+                            if (decoded) {
+                                discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
+                            }
                         }
-                        if (decoded) {
-                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
-                        }
+                    } finally {
+                        hold.release();
                     }
-                    hold.release();
                 }
             }
         } finally {

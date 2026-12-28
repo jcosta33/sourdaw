@@ -274,7 +274,10 @@ function retainsPlacedMedia(result: BatchResult): boolean {
     return result.status === 'committed' || result.status === 'committed-with-warning' || result.status === 'ambiguous';
 }
 
-function releaseAuditionStage(staged: StagedAsset | undefined, transfer: AssetTransfer): void {
+function releaseAuditionStage(staged: StagedAsset | { failure: string } | undefined, transfer: AssetTransfer): void {
+    if (staged && 'failure' in staged) {
+        return;
+    }
     if (!staged) {
         return;
     }
@@ -313,12 +316,12 @@ export async function applyAgentAuditionCandidate({
     const assetTransfer = getAssetTransfer();
     const clipName = receipt.candidate.displayName;
     const staged = await stageAuditionedAsset(assetTransfer, verified, clipName);
-    if (staged && 'failure' in staged) {
-        return auditionStageFailure(staged.failure);
-    }
     if (!canCommitProject()) {
         releaseAuditionStage(staged, assetTransfer);
         return { status: 'rejected', reason: 'project-write-refused' };
+    }
+    if (staged && 'failure' in staged) {
+        return auditionStageFailure(staged.failure);
     }
     if (staged?.warning) {
         notifyUser(staged.warning, 'warning');
