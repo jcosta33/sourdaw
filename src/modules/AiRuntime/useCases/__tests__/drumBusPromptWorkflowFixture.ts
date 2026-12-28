@@ -38,6 +38,7 @@ import { clearPendingActionConfirmations } from '../../stores/pendingActionConfi
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
 
+import { resetAiWorkflowCommandCheckpointRuntime } from './aiWorkflowCommandCheckpointRuntime';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 // The divergence classifier answers an ambiguous divergence when its project inspection fails.
@@ -1069,7 +1070,7 @@ export async function setupDrumBusPromptWorkflow(): Promise<void> {
     setActionHistoryMetadataPort(noActionHistoryMetadataPort);
     clearAiHistory();
     clearPendingActionConfirmations();
-    localStorage.removeItem('sourdaw:command-batch-idempotency:v1');
+    resetAiWorkflowCommandCheckpointRuntime();
     clearAgentSectionRenderArtifacts();
     setArrangementEventBus({ emit: () => Promise.resolve() });
     setNotificationEventBus({ emit: () => Promise.resolve(), on: () => () => undefined });
