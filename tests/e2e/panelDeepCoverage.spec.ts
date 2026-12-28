@@ -1,5 +1,11 @@
 import { expect, test } from './e2eTest';
-import { launch_from_template, launch_new_project, open_browser_instrument, setupWorkspace } from './e2eUtils';
+import {
+    launch_from_template,
+    launch_new_project,
+    open_audio_status,
+    open_browser_instrument,
+    setupWorkspace,
+} from './e2eUtils';
 
 const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
@@ -117,8 +123,8 @@ test.describe('Tempo map editor', () => {
     });
 
     test('Adding a tempo change replaces the empty state with a change row', async ({ page }) => {
-        await page.getByRole('button', { name: 'Toggle tempo map' }).click();
-        const dialog = page.getByRole('dialog', { name: 'Tempo map editor' });
+        await page.getByTestId('transport-tempo').click();
+        const dialog = page.getByRole('region', { name: 'Tempo map editor' });
         await expect(dialog).toBeVisible();
         await expect(dialog.getByText('No tempo changes')).toBeVisible();
 
@@ -145,9 +151,9 @@ test.describe('Status bar last-action text', () => {
         await add_track(page, 'MIDI');
         await page.waitForTimeout(500);
 
-        const status = page.getByRole('contentinfo', { name: 'Application status' });
-        await expect(status.getByText(/Last:/i)).toBeVisible();
-        await expect(status.getByText(/Add midi track/i)).toBeVisible();
+        const card = await open_audio_status(page);
+        await expect(card.getByText(/Last:/i)).toBeVisible();
+        await expect(card.getByText(/Add midi track/i)).toBeVisible();
     });
 });
 
