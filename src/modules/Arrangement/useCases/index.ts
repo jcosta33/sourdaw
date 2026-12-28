@@ -221,12 +221,7 @@ export { removeSection } from './marker/sectionOperations/removeSection';
 export { renameSection } from './marker/sectionOperations/renameSection';
 export { resolveMusicalRange } from './marker/sectionOperations/resolveMusicalRange';
 
-export { saveMixerSnapshot } from './mixerSnapshot/operations/saveMixerSnapshot';
-export { recallMixerSnapshot } from './mixerSnapshot/operations/recallMixerSnapshot';
-export { restoreMixerChannels } from './mixerSnapshot/operations/restoreMixerChannels';
 export { getMixerSnapshots } from './mixerSnapshot/operations/getMixerSnapshots';
-export { deleteMixerSnapshot } from './mixerSnapshot/operations/deleteMixerSnapshot';
-export { renameMixerSnapshot } from './mixerSnapshot/operations/renameMixerSnapshot';
 
 // ── Preset ────────────────────────────────────────────────────────────────────
 

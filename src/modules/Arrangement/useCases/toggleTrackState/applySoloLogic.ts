@@ -11,6 +11,7 @@ type ApplySoloLogicUseCaseInput = {
     applyActions?: boolean;
     resetSavedGains?: boolean;
     trackId?: string;
+    refreshSavedGainsFor?: ReadonlySet<string>;
 };
 
 function applySoloEffects(
@@ -65,6 +66,7 @@ export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
     trackId,
+    refreshSavedGainsFor,
 }: ApplySoloLogicUseCaseInput = {}): void {
     if (resetSavedGains) {
         savedGains = new Map();
@@ -72,6 +74,15 @@ export function applySoloLogic({
     const state = getTrackStoreState();
     if (!state) {
         return;
+    }
+
+    if (refreshSavedGainsFor) {
+        // A static recall replaces the baseline that a PFL override will restore.
+        for (const track of state.tracks) {
+            if (refreshSavedGainsFor.has(track.id) && savedGains.has(track.id)) {
+                savedGains.set(track.id, track.gain);
+            }
+        }
     }
 
     const liveStripTrackIds = new Set(
