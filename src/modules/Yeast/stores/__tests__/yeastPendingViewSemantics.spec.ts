@@ -26,14 +26,16 @@ type RootDocument = { yeast?: unknown };
 let document: Doc<RootDocument>;
 
 function processor(id: string, rate?: number): YeastProcessorInfo {
-    const params = rate === undefined ? undefined : { rate_denom: rate };
-    return {
+    const info: YeastProcessorInfo = {
         id,
         type: 'arpeggiator',
         name: id,
         bypassed: false,
-        ...(params ? { params } : {}),
     };
+    if (rate !== undefined) {
+        info.params = { rate_denom: rate };
+    }
+    return info;
 }
 
 function seedDevices(): void {
@@ -100,7 +102,10 @@ function peerSetsRate(deviceId: string, processorId: string, rate: number): void
         if (!entity?.value) {
             throw new Error(`Expected a persisted processor ${processorId} in ${deviceId}`);
         }
-        entity.value.params = { ...(entity.value.params ?? {}), rate_denom: rate };
+        if (!entity.value.params) {
+            entity.value.params = {};
+        }
+        entity.value.params.rate_denom = rate;
     });
 }
 

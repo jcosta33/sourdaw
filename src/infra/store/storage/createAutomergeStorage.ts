@@ -2088,13 +2088,14 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const recomputeCachedValue = (localValue: TData | null = null): void => {
-        const visibleMetadata = options?.pendingView
-            ? collectPendingViewMetadata(
-                  pendingWritesByOwner,
-                  getCurrentAutomergeStorageMutationOwner(),
-                  unscopedCommitOwner
-              )
-            : undefined;
+        let visibleMetadata: readonly TWriteMetadata[] | undefined;
+        if (options?.pendingView) {
+            visibleMetadata = collectPendingViewMetadata(
+                pendingWritesByOwner,
+                getCurrentAutomergeStorageMutationOwner(),
+                unscopedCommitOwner
+            );
+        }
         const { value: visibleValue, revision: visibleRevision } = projectAutomergeStorageView(
             { value: committedCacheValue, revision: committedCacheRevision },
             pendingWritesByOwner,
