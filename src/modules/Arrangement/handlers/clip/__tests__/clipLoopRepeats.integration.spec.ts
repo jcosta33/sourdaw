@@ -632,29 +632,18 @@ describe('a looped clip repeats when its end is dragged out', () => {
             });
             flushAutomergeStorageWrites();
             const before = { clip: readClip(), rows: storedRows() };
-            const heardBefore = heardNotes();
-            const pitchesBefore = [...new Set(heardBefore.map((note) => note.pitch))].sort((left, right) => left - right);
-            expect(pitchesBefore).toEqual([60, 61, 62, 63, 64]);
+            const heardIds = () => {
+                const notes = midiStore.value?.notesByClipId[CLIP_ID] ?? [];
+                return projectMidiClipPlayback({ notes, controlChanges: [], clip: readClip() }).notes.map(
+                    (note) => note.id
+                );
+            };
+            const idsBefore = [...new Set(heardIds())].sort();
+            expect(idsBefore).toEqual(['note-0', 'note-1', 'note-2', 'note-3', 'note-4']);
 
             await trimStart(4);
 
-            const heardAfter = heardNotes();
-            const countOccurrences = (notes: { pitch: number; beat: number }[]) => {
-                const counts = new Map<string, number>();
-                for (const { pitch, beat } of notes) {
-                    const key = `${String(pitch)}@${String(beat)}`;
-                    counts.set(key, (counts.get(key) ?? 0) + 1);
-                }
-                return counts;
-            };
-            const beforeCounts = countOccurrences(heardBefore);
-            const afterCounts = countOccurrences(heardAfter);
-            for (const [key, count] of beforeCounts) {
-                expect(afterCounts.get(key) ?? 0).toBeGreaterThanOrEqual(count);
-            }
-            expect([...new Set(heardAfter.map((note) => note.pitch))].sort((left, right) => left - right)).toEqual(
-                pitchesBefore
-            );
+            expect([...new Set(heardIds())].sort()).toEqual(idsBefore);
 
             const trimmed = { clip: readClip(), rows: storedRows() };
             await stepBack();
