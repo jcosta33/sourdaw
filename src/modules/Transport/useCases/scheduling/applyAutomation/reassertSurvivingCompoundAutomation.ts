@@ -7,7 +7,7 @@ import {
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 
 import type { keptLinkedDeviceParameterValues } from '#/modules/Arrangement/useCases';
-import type { RestoreAutomationBaseValueInput } from './restoreAutomationBaseValue';
+import type { LinkedAutomationRelease } from './LinkedAutomationRelease';
 
 export function reassertSurvivingCompoundAutomation({
     trackId,
@@ -22,7 +22,7 @@ export function reassertSurvivingCompoundAutomation({
     sourceParamId: string;
     sourceValue: number;
     linkedValues: NonNullable<ReturnType<typeof keptLinkedDeviceParameterValues>>;
-    linkedRelease: NonNullable<RestoreAutomationBaseValueInput['linkedRelease']>;
+    linkedRelease: LinkedAutomationRelease;
 }): void {
     const values: [string, number][] = [[sourceParamId, sourceValue]];
     const modulationLeaves: string[] = [];

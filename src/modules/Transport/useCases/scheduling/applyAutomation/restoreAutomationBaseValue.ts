@@ -20,6 +20,8 @@ import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParam
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 import { restoreCompoundAutomation } from './restoreCompoundAutomation';
 
+import type { LinkedAutomationRelease } from './LinkedAutomationRelease';
+
 type RestoreTargetDevice = {
     id: string;
     type: string;
@@ -50,19 +52,10 @@ type RestoreBase = {
     gainAutomationTrackIds?: Set<string>;
 };
 
-type LinkedRelease = {
-    defer: (restore: () => void) => void;
-    readValue: (
-        deviceId: string,
-        paramId: string
-    ) => { source: 'automation' | 'modulation'; value: number } | undefined;
-    recordModulation: (deviceId: string, paramId: string) => void;
-};
-
 export type RestoreAutomationBaseValueInput = RestoreBase &
     (
-        | { compoundOnly: { onDeferred: () => void }; linkedRelease: LinkedRelease }
-        | { compoundOnly?: never; linkedRelease?: LinkedRelease }
+        | { compoundOnly: { onDeferred: () => void }; linkedRelease: LinkedAutomationRelease }
+        | { compoundOnly?: never; linkedRelease?: LinkedAutomationRelease }
     );
 
 /**
@@ -236,7 +229,14 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             const { trackId, deviceId } = targetOwner;
 
             function restore(): void {
-                restoreCompoundAutomation({ input, trackId, deviceId, sourceParamId, delivered, linkedValues });
+                restoreCompoundAutomation({
+                    linkedRelease: input.linkedRelease,
+                    trackId,
+                    deviceId,
+                    sourceParamId,
+                    delivered,
+                    linkedValues,
+                });
             }
             if (input.linkedRelease) {
                 input.linkedRelease.defer(restore);

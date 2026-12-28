@@ -359,8 +359,8 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // reviewed live write path stays singular.
         'src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts': 2,
         // Count provenance: #807 added the lane-stop base restore, split out of
-        // the drive path above. The 4 are the scalar and grouped runtime writer
-        // imports and their respective call sites.
+        // the drive path above. The scalar writer is counted here; grouped writers
+        // now live in the owner-local operations listed below.
         //
         // Read the family name carefully: 'persistence-runtime' is a *combined*
         // family. Its pattern counts both the CRDT persistence identifiers
@@ -378,7 +378,11 @@ const EXPECTED_SINK_COUNTS: Record<SinkFamily, CountByPath> = {
         // `resolveEligibleDeviceWriteTarget` ownership guard as the sibling drive
         // path above and as the modulation twin `revertMappingsToBase`, both of
         // which are censused here and guard-listed below.
-        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 4,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts': 2,
+        // Both grouped runtime sinks are reached only from the eligible owner
+        // resolved by restoreAutomationBaseValue, with no project-state write.
+        'src/modules/Transport/useCases/scheduling/applyAutomation/restoreCompoundAutomation.ts': 2,
+        'src/modules/Transport/useCases/scheduling/applyAutomation/reassertSurvivingCompoundAutomation.ts': 2,
         // Count provenance: measured 2 in code — the `updateDeviceParam`
         // import and its single call site, both on the transient preview
         // branch.
