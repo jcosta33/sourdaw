@@ -106,7 +106,7 @@ describe('restoreSnapshot', () => {
 
         expect(restoreSnapshot(snapshot(payload))).toBe(true);
 
-        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(payload.tracks);
+        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(payload.tracks, { settleInterruptedFreezes: true });
         expect(mocks.restoreArrangementMetadataSnapshot).toHaveBeenCalledWith({
             markers: payload.markers,
             takeLanes: payload.takeLanes,
@@ -125,7 +125,7 @@ describe('restoreSnapshot', () => {
 
         expect(restoreSnapshot(snapshot({ tracks }))).toBe(true);
 
-        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(tracks);
+        expect(mocks.restoreTrackSnapshot).toHaveBeenCalledWith(tracks, { settleInterruptedFreezes: true });
         expect(mocks.restoreArrangementMetadataSnapshot).not.toHaveBeenCalled();
         expect(mocks.restoreTransportSnapshot).not.toHaveBeenCalled();
         expect(mocks.setMidiStoreState).not.toHaveBeenCalled();

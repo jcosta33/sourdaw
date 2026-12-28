@@ -6,12 +6,14 @@ import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegistere
 import { fillCrdtDocumentRegisteredPorts } from '#/app/__tests__/fillCrdtDocumentRegisteredPorts';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, type Track, trackStore } from '#/modules/Arrangement/stores';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
@@ -177,6 +179,7 @@ describe('Gluten complete editor through the real project action', () => {
     let unsubscribeNotifications: () => void;
 
     beforeEach(async () => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         fillCommandRegisteredPorts();
         fillCrdtDocumentRegisteredPorts();
         updateDeviceParam.mockClear();

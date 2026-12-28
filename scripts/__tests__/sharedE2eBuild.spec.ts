@@ -1,11 +1,13 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
+import { build } from 'vite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { packagedDecoderAssets } from '../packagedDecoderAssets.ts';
 import { buildSharedE2e, prepareSharedE2e } from '../sharedE2eBuild.ts';
 
 const roots: string[] = [];
@@ -14,6 +16,7 @@ function fixture(): string {
     const root = mkdtempSync(join(tmpdir(), 'shared-e2e-'));
     roots.push(root);
     mkdirSync(join(root, 'public', 'assets'), { recursive: true });
+    cpSync(resolve('public/wasm/daw-wasm-decoder'), join(root, 'public/wasm/daw-wasm-decoder'), { recursive: true });
     mkdirSync(join(root, 'dist', 'assets'), { recursive: true });
     writeFileSync(join(root, 'public', 'static.txt'), 'static');
     writeFileSync(join(root, 'public', 'assets', 'collision.js'), 'public');
@@ -51,6 +54,22 @@ function checkedOutSha(env: NodeJS.ProcessEnv): string {
 }
 
 describe('shared e2e build', () => {
+    it('builds the slim artifact with the real decoder plugin and restores the verified pair', async () => {
+        const root = fixture();
+        writeFileSync(join(root, 'index.html'), '<html><body>shared fixture</body></html>');
+        await buildSharedE2e(root, sha, (config) =>
+            build({ ...config, configFile: false, plugins: [packagedDecoderAssets()], logLevel: 'silent' })
+        );
+        const directory = join(root, 'dist/wasm/daw-wasm-decoder');
+        expect(existsSync(directory)).toBe(false);
+        await prepareSharedE2e(root, sha);
+        for (const name of ['daw_wasm_decoder.js', 'daw_wasm_decoder_bg.wasm']) {
+            expect(readFileSync(join(directory, name))).toEqual(
+                readFileSync(join(root, 'public/wasm/daw-wasm-decoder', name))
+            );
+        }
+    });
+
     it('builds in e2e mode without public copy before writing identity', async () => {
         const root = fixture();
         const build = vi.fn(async () => {
@@ -63,6 +82,30 @@ describe('shared e2e build', () => {
             mode: 'e2e',
         });
     });
+
+    for (const name of ['daw_wasm_decoder.js', 'daw_wasm_decoder_bg.wasm']) {
+        it(`rejects a missing worker decoder asset ${name}`, async () => {
+            const root = fixture();
+            rmSync(join(root, 'public/wasm/daw-wasm-decoder', name));
+            await buildSharedE2e(root, sha, async () => {});
+            await expect(prepareSharedE2e(root, sha)).rejects.toThrow(name);
+        });
+
+        it(`rejects a corrupt existing worker decoder asset ${name} without replacing it`, async () => {
+            const root = fixture();
+            const output = join(root, 'dist/wasm/daw-wasm-decoder', name);
+            mkdirSync(join(root, 'dist/wasm/daw-wasm-decoder'), { recursive: true });
+            const bytes = readFileSync(join(root, 'public/wasm/daw-wasm-decoder', name));
+            const lastByteOffset = bytes.length - 1;
+            bytes.writeUInt8(bytes.readUInt8(lastByteOffset) ^ 1, lastByteOffset);
+            writeFileSync(output, bytes);
+            await buildSharedE2e(root, sha, async () => {});
+            await expect(prepareSharedE2e(root, sha)).rejects.toThrow(
+                `Packaged decoder asset differs from manifest for public/wasm/daw-wasm-decoder/${name}`
+            );
+            expect(readFileSync(output)).toEqual(bytes);
+        });
+    }
 
     it('restores public assets while generated output wins collisions', async () => {
         const root = fixture();

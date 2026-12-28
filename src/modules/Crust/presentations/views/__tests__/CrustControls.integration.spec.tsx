@@ -2,13 +2,15 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { createEventBus } from '#/infra/events/createEventBus';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { defaultTrackState, sanitizeTrackSnapshot, trackStore } from '#/modules/Arrangement/stores';
-import { getArrangementHandlers } from '#/modules/Arrangement/useCases';
+import { getArrangementHandlers, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
+import { configureAudioDeviceRuntimeSink } from '#/modules/AudioEngine/useCases';
 import { leaveSession } from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
@@ -45,6 +47,7 @@ import {
     updateCrustMeters,
 } from '../../../stores/crustStore';
 import { paramBatcher } from '../../../useCases/crustParamBridge/helpers';
+import { crustParameterPersistencePort } from '../../../useCases/crustParameterPersistencePort';
 import { setCrustPanelUiLevel } from '../../../useCases/setCrustPanelUiLevel';
 import { CrustPanel } from '../CrustPanel';
 
@@ -118,6 +121,8 @@ async function expectCrustParameter(deviceId: string, parameter: string, value: 
 
 describe('Crust rendered project controls', () => {
     beforeEach(async () => {
+        crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         setNotificationEventBus(
             createEventBus<{
                 'ui.notify': NotifyPayload;
@@ -808,14 +813,14 @@ describe('Crust rendered project controls', () => {
         selectSection('Dither');
         const dither = screen.getByRole('combobox', { name: 'Dither mode' });
         expect(dither).toHaveValue('off');
-        fireEvent.change(dither, { target: { value: 'tpdf24' } });
+        fireEvent.change(dither, { target: { value: 'powr2' } });
         await waitFor(() => {
-            expect(dither).toHaveValue('tpdf24');
-            expect(getCrustState('crust-a').patch.dither).toBe('tpdf24');
+            expect(dither).toHaveValue('powr2');
+            expect(getCrustState('crust-a').patch.dither).toBe('powr2');
         });
-        await expectCrustParameter('crust-a', 'dither', 2);
+        await expectCrustParameter('crust-a', 'dither', 4);
         await waitFor(() =>
-            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 2)
+            expect(audioEngine.updateDeviceParam).toHaveBeenCalledWith('master', 'crust-a', 'dither', 4)
         );
 
         const depth24 = screen.getByRole('button', { name: '24-bit' });
@@ -825,7 +830,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(depth32).toHaveAttribute('aria-pressed', 'true');
             expect(depth24).not.toHaveAttribute('aria-pressed', 'true');
-            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'tpdf24', outputBitDepth: 32 });
+            expect(getCrustState('crust-a').patch).toMatchObject({ dither: 'powr2', outputBitDepth: 32 });
         });
         await expectCrustParameter('crust-a', 'outputBitDepth', 32);
         await waitFor(() =>
@@ -857,13 +862,10 @@ describe('Crust rendered project controls', () => {
         updateCrustMeters('crust-b', { outputDb: -6, lufsIntegrated: -15, truepeakMax: -2, truepeakExceeded: true });
         render(<CrustPanel deviceId="crust-a" />);
         const reset = screen.getByRole('button', { name: 'Reset' });
-        const leftMeter = document.getElementById('crust-meter-l');
-        if (!leftMeter) {
-            throw new Error('Crust left output meter is missing');
-        }
+        const peakMeter = screen.getByRole('meter', { name: 'Processed peak' });
         expect(reset).toBeEnabled();
         expect(screen.getByLabelText('Integrated LUFS: -9.0')).toHaveTextContent('-9.0');
-        expect(leftMeter).not.toHaveAttribute('aria-valuenow', '0');
+        expect(peakMeter).toHaveAttribute('aria-valuenow', '-10');
         const patch = getCrustState('crust-a').patch;
 
         fireEvent.click(reset);
@@ -871,7 +873,7 @@ describe('Crust rendered project controls', () => {
         await waitFor(() => {
             expect(getCrustMeters('crust-a')).toEqual(INITIAL_METERS);
             expect(screen.getByLabelText('Integrated LUFS: -100.0')).toHaveTextContent('—');
-            expect(leftMeter).toHaveAttribute('aria-valuenow', '0');
+            expect(peakMeter).toHaveAttribute('aria-valuetext', 'Below meter floor');
             expect(screen.getByRole('combobox', { name: 'Crust section' })).toBeVisible();
             expect(reset).toBeEnabled();
         });

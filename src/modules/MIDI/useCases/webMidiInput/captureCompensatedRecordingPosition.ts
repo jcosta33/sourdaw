@@ -1,4 +1,4 @@
-import { audioEngine, getCompensationDelay } from '#/modules/AudioEngine/useCases';
+import { getCompensationDelay, readAudioEngine } from '#/modules/AudioEngine/useCases';
 
 import { captureEventPositionAt } from './captureEventBeat';
 
@@ -10,7 +10,7 @@ export function captureCompensatedRecordingPosition(
     beat: number;
     passIndex: number;
 } {
-    const context = audioEngine.context;
+    const context = readAudioEngine().context;
     const delay = (context.baseLatency || 0) + (context.outputLatency || 0) + getCompensationDelay(trackId);
     return captureEventPositionAt({ audioTime: audioTime - delay });
 }

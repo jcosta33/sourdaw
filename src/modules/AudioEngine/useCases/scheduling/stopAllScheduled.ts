@@ -1,5 +1,9 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
-export function stopAllScheduled(): void {
-    audioEngine.stopAllScheduled();
+export function stopAllScheduled(editCutoff?: number): void {
+    if (editCutoff === undefined) {
+        readAudioEngine().stopAllScheduled();
+        return;
+    }
+    readAudioEngine().stopAllScheduled(editCutoff);
 }

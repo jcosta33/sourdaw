@@ -33,6 +33,8 @@ test.describe('Bacteria cultures search — narrows list, clear restores', () =>
         const search = page.getByPlaceholder('Search cultures');
         const shown = page.getByText(/^\d+ shown$/);
 
+        await search.focus();
+
         // Baseline: every culture is listed (BACTERIA_PRESETS has 15 entries).
         const baseline = Number.parseInt((await shown.innerText()).trim(), 10);
         expect(baseline).toBeGreaterThanOrEqual(2);

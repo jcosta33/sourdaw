@@ -4,7 +4,7 @@ import {
     resolveNoteExpressionControls,
     type NoteExpressionWireValues,
 } from '../../engine/noteExpression';
-import { audioEngine } from '../engineAccess/getAudioContext';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 type ApplyNoteExpressionInput = {
     /** Track owning the instrument — the resolved instrument track, not the source track. */
@@ -55,7 +55,7 @@ export function applyNoteExpression({
         return false;
     }
 
-    const strip = audioEngine.getTrackStrip(trackId);
+    const strip = readAudioEngine().getTrackStrip(trackId);
     if (!strip) {
         return false;
     }

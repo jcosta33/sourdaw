@@ -1,5 +1,10 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { getNativeMasterDisplayAnalysers } from './nativeMasterDisplayFeed';
+import { readAudioEngine } from './readAudioEngine';
 
 export function getMasterAnalyser(): AnalyserNode {
-    return audioEngine.masterAnalyser;
+    const composite = getNativeMasterDisplayAnalysers();
+    if (composite) {
+        return composite.mono;
+    }
+    return readAudioEngine().masterAnalyser;
 }

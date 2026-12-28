@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { analyze_pitch_wasm } from '#/modules/AudioEngine/wasm/daw_dsp.js';
 
@@ -112,48 +113,16 @@ describe('analyzePitchForClip', () => {
         expect(unlistenMock).toHaveBeenCalled();
     });
 
-    it('should pass the audio buffer id to native analysis when file id is missing', async () => {
-        const currentTrackState = trackStore.value;
-        if (!currentTrackState) {
-            throw new Error('expected the track store to be seeded');
-        }
-        trackStore.set({
-            ...currentTrackState,
-            tracks: currentTrackState.tracks.map((track) => ({
-                ...track,
-                clips: track.clips.map((clip) => {
-                    if (clip.id !== 'c1') {
-                        return clip;
-                    }
-
-                    return {
-                        ...clip,
-                        fileId: undefined,
-                    };
-                }),
-            })),
-        });
-        const mockContour = { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' };
-        vi.mocked(listenPitchAnalysisProgress).mockResolvedValue(vi.fn());
-        vi.mocked(analyzeNativePitch).mockResolvedValue(mockContour);
-
-        await analyzePitchForClip({ clipId: 'c1', onStart: vi.fn(), onProgress: vi.fn() });
-
-        expect(analyzeNativePitch).toHaveBeenCalledWith({
-            analysisId: expect.any(String),
-            audioPath: 'buffer-c1',
-        });
-    });
-
     it('should fallback to WASM when native progress listening is unavailable', async () => {
         const mockContour = { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' };
         const onProgress = vi.fn();
 
         vi.mocked(listenPitchAnalysisProgress).mockResolvedValue(null);
-        vi.mocked(audioBufferCache.get).mockReturnValue({
-            sampleRate: 44100,
-            getChannelData: vi.fn().mockReturnValue(new Float32Array(100)),
-        } as any);
+        const buffer = MockAudioBuffer.create(2, 4, 44100);
+        const left = buffer.getChannelData(0);
+        left.set([0.1, 0.2, 0.3, 0.4]);
+        buffer.getChannelData(1).set([-0.5, -0.6, -0.7, -0.8]);
+        vi.mocked(audioBufferCache.get).mockReturnValue(buffer);
 
         vi.mocked(analyze_pitch_wasm).mockReturnValue(JSON.stringify(mockContour));
 
@@ -164,7 +133,7 @@ describe('analyzePitchForClip', () => {
             onProgress: expect.any(Function),
         });
         expect(analyzeNativePitch).not.toHaveBeenCalled();
-        expect(analyze_pitch_wasm).toHaveBeenCalled();
+        expect(analyze_pitch_wasm).toHaveBeenCalledExactlyOnceWith(left, 44100);
         // Regression: the daw_dsp wasm-bindgen module must be initialized on
         // the main thread before analyze_pitch_wasm reads its glue. Without it
         // the call threw `Cannot read properties of undefined (reading
@@ -251,6 +220,44 @@ describe('analyzePitchForClip', () => {
         vi.mocked(listenPitchAnalysisProgress).mockResolvedValue(vi.fn());
 
         const result = await analyzePitchForClip({ clipId: 'c1', onStart: vi.fn(), onProgress: vi.fn() });
+        expect(result).toEqual({ status: 'analyzed', contour: mockContour });
+    });
+
+    // A buffer id is not a path: the native analyzer can only read a file.
+    it('should analyze the cached buffer and skip native analysis when file id is missing', async () => {
+        const currentTrackState = trackStore.value;
+        if (!currentTrackState) {
+            throw new Error('expected the track store to be seeded');
+        }
+        trackStore.set({
+            ...currentTrackState,
+            tracks: currentTrackState.tracks.map((track) => ({
+                ...track,
+                clips: track.clips.map((clip) => {
+                    if (clip.id !== 'c1') {
+                        return clip;
+                    }
+
+                    return {
+                        ...clip,
+                        fileId: undefined,
+                    };
+                }),
+            })),
+        });
+        const mockContour = { points: [], sample_rate: 44100, hop_size: 256, algorithm: 'pyin' };
+        vi.mocked(listenPitchAnalysisProgress).mockResolvedValue(vi.fn());
+        // The native command refuses anything that does not resolve to an existing file.
+        vi.mocked(analyzeNativePitch).mockRejectedValue(new Error('no such file'));
+        const samples = new Float32Array([0.1, 0.2, 0.3, 0.4]);
+        const buffer = MockAudioBuffer.create(1, samples.length, 44100);
+        buffer.getChannelData(0).set(samples);
+        vi.mocked(audioBufferCache.get).mockReturnValue(buffer);
+        vi.mocked(analyze_pitch_wasm).mockReturnValue(JSON.stringify(mockContour));
+
+        const result = await analyzePitchForClip({ clipId: 'c1', onStart: vi.fn(), onProgress: vi.fn() });
+
+        expect(analyzeNativePitch).not.toHaveBeenCalled();
         expect(result).toEqual({ status: 'analyzed', contour: mockContour });
     });
 });

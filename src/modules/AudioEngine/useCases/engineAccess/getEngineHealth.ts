@@ -1,7 +1,7 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from './readAudioEngine';
 
 import type { AudioEngineHealth } from '../../models/AudioEngineState';
 
 export function getEngineHealth(): AudioEngineHealth {
-    return audioEngine.getHealth();
+    return readAudioEngine().getHealth();
 }

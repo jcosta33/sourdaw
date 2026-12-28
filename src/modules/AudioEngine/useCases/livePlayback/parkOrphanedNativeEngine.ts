@@ -13,13 +13,20 @@
  * one moment it must, or those strips sound a second time beside whatever
  * Web Audio is already carrying them.
  *
+ * The park also lets go the player's live holds (sustain, sostenuto, soft and
+ * the wheel), because a transport stop deliberately leaves them where the
+ * player put them.
+ *
  * Queued on the session's own command chain so it orders after any start or
  * stop already queued on it.
  */
 
 import { logger } from '#/infra/logger/appLogger';
 
+import { captureNativeClapAuxReturnRecordingRelease } from '../../stores/nativeClapAuxReturnStatusStore';
+
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
+import { waitForNativeMonitorFence } from './waitForNativeMonitorFence';
 
 import type { AudioGraphBackend } from '../../models/AudioGraphBackend';
 
@@ -45,10 +52,12 @@ export function parkOrphanedNativeEngine(): Promise<void> {
         if (orphan === null) {
             return;
         }
+        const releaseClapRecording = captureNativeClapAuxReturnRecordingRelease();
         try {
             const result = await orphan.apply({
                 schemaVersion: 1,
                 commands: [
+                    { kind: 'release-live-holds' },
                     {
                         kind: 'set-transport',
                         playing: false,
@@ -63,9 +72,21 @@ export function parkOrphanedNativeEngine(): Promise<void> {
                     })),
                 ],
             });
-            if (result.application === 'applied') {
-                retireOrphan(orphan);
+            if (result.application !== 'applied') {
+                return;
             }
+            if (
+                releaseClapRecording &&
+                !(await waitForNativeMonitorFence(
+                    result,
+                    () => nativeLiveGraphSession.orphanedBackend === orphan,
+                    (position) => !position.playing
+                ))
+            ) {
+                return;
+            }
+            releaseClapRecording?.();
+            retireOrphan(orphan);
             // Any other application — the engine stalled again between the
             // reading and this batch — leaves the orphan in place. The next
             // `running: true` reading retries.

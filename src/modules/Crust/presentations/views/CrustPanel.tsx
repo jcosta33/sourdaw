@@ -23,8 +23,10 @@ import { CRUST_PRESETS } from '../../useCases/crustPresets';
 import { resetCrustPanelMeters } from '../../useCases/resetCrustPanelMeters';
 import { resetCrustTruePeakIndicator } from '../../useCases/resetCrustTruePeakIndicator';
 import { selectCrustFactoryPreset } from '../../useCases/selectCrustFactoryPreset';
-import { CrustControlZone, CrustStyleControls } from '../components/CrustControlZone';
+import { setCrustStreamingPreset } from '../../useCases/setCrustStreamingPreset';
+import { CrustControlZone } from '../components/CrustControlZone';
 import { CrustGainStrip } from '../components/CrustGainStrip';
+import { CrustLimiterModeControls } from '../components/CrustLimiterModeControls';
 import { CrustMeteringStrip } from '../components/CrustMeteringStrip';
 import { CrustWaveformDisplay } from '../components/CrustWaveformDisplay';
 import { useCrustMeters } from '../hooks/useCrustMeters';
@@ -220,7 +222,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             if (transient === undefined) {
                 numeric.start(key);
             }
-            void numeric.change(key, value, transient ?? false, recordingSample);
+            void numeric.change(key, value, { transient: transient ?? false, recordingSample });
             return;
         }
         setCrustParamWithAudio(deviceId, key, value);
@@ -233,6 +235,15 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
             void numeric.settle('ceiling');
         }
         setCeilingDraft(null);
+    }
+
+    async function handleSelectStreamingPreset(preset: StreamingPreset): Promise<void> {
+        setOpenMenu(null);
+        const writeCeiling = preset.id !== 'custom' ? numeric.capture(CRUST_PARAM_IDS.ceiling) : null;
+        const accepted = await setCrustStreamingPreset(deviceId, preset.id);
+        if (accepted && writeCeiling) {
+            writeCeiling(preset.tpCeiling);
+        }
     }
 
     return (
@@ -299,11 +310,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                                         active={patch.streamingPreset === preset.id}
                                         className="crust-window w-full rounded-md"
                                         onPress={() => {
-                                            handleSetParam(CRUST_PARAM_IDS.streamingPreset, preset.id);
-                                            if (preset.id !== 'custom') {
-                                                handleSetParam(CRUST_PARAM_IDS.ceiling, preset.tpCeiling);
-                                            }
-                                            setOpenMenu(null);
+                                            void handleSelectStreamingPreset(preset);
                                         }}
                                         role="option"
                                         aria-selected={patch.streamingPreset === preset.id}
@@ -317,12 +324,6 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                         <DawPluginLed tone="copper" className="w-28 justify-center whitespace-nowrap tabular-nums">
                             {normalizationLoss > 0.25 ? `Watch ${normalizationLoss.toFixed(1)} dB` : 'On target'}
                         </DawPluginLed>
-                        <div className="min-w-16 text-right">
-                            <div className="text-micro uppercase tracking-wider text-text-secondary">Ceiling</div>
-                            <div className="whitespace-nowrap font-mono text-compact tabular-nums text-foreground">
-                                {patch.ceiling.toFixed(1)} dBTP
-                            </div>
-                        </div>
                     </Row>
                 </Grid>
 
@@ -365,6 +366,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                             monospace
                             aria-label="Output ceiling in dBTP"
                         />
+                        <span className="text-micro text-muted-foreground">dBTP</span>
                     </Row>
 
                     <DawPluginChip
@@ -387,7 +389,7 @@ export const CrustPanel = ({ deviceId }: { deviceId: string }): ReactElement => 
                     </DawPluginChip>
                 </Row>
 
-                <CrustStyleControls patch={patch} setParam={handleSetParam} />
+                <CrustLimiterModeControls patch={patch} setParam={handleSetParam} />
 
                 <Grid gap={2} className="@3xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
                     <Grid gap={2} className="crust-window min-w-0 p-2 @5xl:grid-cols-[minmax(0,1fr)_13rem]">

@@ -54,18 +54,22 @@
  */
 
 import { logger } from '#/infra/logger/appLogger';
-import { clapAuxReturnStore } from '#/modules/Routing/stores';
+import { clapAuxReturnKey, readClapAuxReturn, readClapAuxReturnWitness } from '#/modules/Routing/stores';
 
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
 import { getEngineTransportPosition } from '../../repositories/engineTransport/getEngineTransportPosition';
 import {
     invalidatedClapAuxReturnReason,
     nativeClapAuxReturnStatusStore,
+    readNativeClapAuxReturnStatus,
+    setNativeClapAuxReturnStatus,
 } from '../../stores/nativeClapAuxReturnStatusStore';
 
+import { captureGlutenFeedAuthority } from './captureGlutenFeedAuthority';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveMidiWriter } from './nativeLiveMidiWriterState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { observeGlutenModulationRecovery } from './observeGlutenModulationRecovery';
 import { publishNativeTunerTelemetry } from './publishNativeTunerTelemetry';
 import { pumpNativeLiveAutomationWriter } from './pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from './pumpNativeLiveMidiWriter';
@@ -83,12 +87,20 @@ export const nativeEnginePlayheadFeed: {
      * whether the run that issued it is still the live one.
      */
     epoch: number;
+    /**
+     * Monotonic discontinuity counter bumped on in-place transport/writer rearms,
+     * locates and rolled-session replacements that do NOT stop the playhead feed
+     * (`epoch` only changes on feed start/stop). Display PCM consumers read it
+     * to drop samples from before a seek or session swap.
+     */
+    rearmEpoch: number;
     /** The epoch whose request is unanswered, or `null` when none is. */
     inFlightEpoch: number | null;
     reading: EngineTransportPosition | null;
 } = {
     running: false,
     epoch: 0,
+    rearmEpoch: 0,
     inFlightEpoch: null,
     reading: null,
 };
@@ -111,6 +123,7 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
         return writerEpoch;
     }
     rearmNativeLiveAutomationWriterInPlace({ provenAfterBatch: pending.provenAfterBatch, positionSeconds });
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     return nativeLiveAutomationWriter.epoch;
 }
 
@@ -123,29 +136,52 @@ function takePendingRearm(writerEpoch: number, positionSeconds: number): number 
  * pump behind it stands down on the claim the arm is holding rather than
  * stacking a second batch on the same notes.
  */
-function takePendingMidiRearm(writerEpoch: number, positionSeconds: number): number {
-    if (!nativeLiveMidiWriter.pendingRearm || nativeLiveMidiWriter.epoch !== writerEpoch) {
+function takePendingMidiRearm(writerEpoch: number, positionSeconds: number, loopWraps: number): number {
+    if (
+        !nativeLiveMidiWriter.pendingRearm ||
+        nativeLiveMidiWriter.epoch !== writerEpoch ||
+        nativeLiveMidiWriter.loopBatchInFlight
+    ) {
         return writerEpoch;
     }
-    void rearmNativeLiveMidiWriterInPlace({ positionSeconds });
+    void rearmNativeLiveMidiWriterInPlace({ positionSeconds, loopWraps });
+    nativeEnginePlayheadFeed.rearmEpoch += 1;
     return nativeLiveMidiWriter.epoch;
+}
+
+function ownsClapAuxReturnStatus(
+    busId: string,
+    status: NonNullable<ReturnType<typeof readNativeClapAuxReturnStatus>>
+): boolean {
+    return (
+        status === readNativeClapAuxReturnStatus(busId) &&
+        status.witness !== undefined &&
+        status.witness === readClapAuxReturnWitness(status.route) &&
+        clapAuxReturnKey(status.route) === clapAuxReturnKey(readClapAuxReturn(busId))
+    );
 }
 
 function publishClapAuxReturnInvalidation(
     reading: EngineTransportPosition,
     auxiliary: typeof nativeClapAuxReturnStatusStore.value
 ): void {
-    if (
-        reading.clapAuxReturnReadiness === 'activation-invalidated' &&
-        reading.running &&
-        auxiliary?.active &&
-        auxiliary.admission &&
-        reading.engineIncarnation === auxiliary.admission.engineIncarnation &&
-        reading.batchesApplied >= auxiliary.admission.batchesApplied &&
-        auxiliary === nativeClapAuxReturnStatusStore.value &&
-        auxiliary.route === clapAuxReturnStore.value?.route
-    ) {
-        nativeClapAuxReturnStatusStore.set({ ...auxiliary, active: false, reason: invalidatedClapAuxReturnReason });
+    if (!reading.running) {
+        return;
+    }
+    for (const [busId, readiness] of Object.entries(reading.clapAuxReturnReadiness ?? {})) {
+        if (readiness !== 'activation-invalidated') {
+            continue;
+        }
+        const status = readNativeClapAuxReturnStatus(busId, auxiliary);
+        if (
+            status?.active &&
+            status.admission &&
+            reading.engineIncarnation === status.admission.engineIncarnation &&
+            reading.batchesApplied >= status.admission.batchesApplied &&
+            ownsClapAuxReturnStatus(busId, status)
+        ) {
+            setNativeClapAuxReturnStatus(busId, { ...status, active: false, reason: invalidatedClapAuxReturnReason });
+        }
     }
 }
 
@@ -170,6 +206,7 @@ export function pollNativeEnginePlayheadOnce(): void {
     nativeEnginePlayheadFeed.inFlightEpoch = epoch;
     const auxiliary = nativeClapAuxReturnStatusStore.value;
     const sentSeconds = performance.now() / 1000;
+    const glutenAuthority = captureGlutenFeedAuthority();
     void getEngineTransportPosition()
         .then((reading) => {
             // A reading that lands after its own run ended belongs to a session
@@ -180,6 +217,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             }
             publishClapAuxReturnInvalidation(reading, auxiliary);
             nativeEnginePlayheadFeed.reading = reading;
+            observeGlutenModulationRecovery(reading, epoch, sentSeconds, glutenAuthority);
             nativeRecordingCaptureClockState.observe(reading, sentSeconds, performance.now() / 1000);
             // Before the stopped-transport return below, deliberately. A tuner
             // on a native strip goes on analysing whatever reaches its input
@@ -209,7 +247,7 @@ export function pollNativeEnginePlayheadOnce(): void {
             void pumpNativeLiveMidiWriter({
                 positionSeconds: reading.positionSeconds,
                 loopWraps: reading.loopWraps,
-                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds),
+                writerEpoch: takePendingMidiRearm(midiWriterEpoch, reading.positionSeconds, reading.loopWraps),
             });
         })
         .catch((error: unknown) => {

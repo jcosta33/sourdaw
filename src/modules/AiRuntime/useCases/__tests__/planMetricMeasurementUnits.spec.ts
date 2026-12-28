@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { adjustmentLayerStore, type AdjustmentLayer } from '#/modules/Arrangement/stores';
 import { configureOfflinePpqEndpointProjection } from '#/modules/AudioEngine/useCases';
 import {
@@ -49,6 +50,7 @@ function groupSpans(unit: ReturnType<typeof planMetricMeasurementUnits>[number] 
 
 describe('preview measurement units under a prefix document with its own tempo map', () => {
     beforeEach(() => {
+        fillAudioEngineToken();
         restoreTransportSnapshot({ tempo: LIVE.tempo });
         restoreTimelineMapSnapshot({ tempoMap: { changes: LIVE.changes } });
         configureOfflinePpqEndpointProjection({

@@ -1,18 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { type Track } from '#/modules/Arrangement/stores';
 import { BACTERIA_BAND_PARAMETER_IDS } from '#/utils/bacteriaParameterReplay';
 
 import { createMockAudioContext, type MockAudioContext } from '../../../../helpers/__tests__/audioContext.mock';
 import { createBacteriaRuntimeParameterIds } from '../../models/BacteriaRuntimeControl';
+import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
+import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
+import { configureAudioDeviceRuntimeSink } from '../configureAudioDeviceRuntimeSink';
+import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
+import { renderOffline } from '../renderOffline';
+
 import {
     createAudioEngineTopologyTestHarness,
     type AudioEngineTopologyTestHarness,
-} from '../../repositories/__tests__/createAudioEngineTopologyTestHarness';
-import { cachePreviewAudioBuffer } from '../cachePreviewAudioBuffer';
-import { compileRuntimeGraphDelta } from '../compileRuntimeGraphDelta';
-import { playCachedAudioBufferPreview } from '../playCachedAudioBufferPreview';
-import { renderOffline } from '../renderOffline';
+} from './createAudioEngineTopologyTestHarness';
 
 const previewSeamMocks = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
@@ -26,15 +29,17 @@ const previewSeamMocks = vi.hoisted(() => ({
 // `cachePreviewAudioBuffer.ts`/`playCachedAudioBufferPreview.ts`, so this test
 // controls exactly what "the live context" is without touching the app
 // singleton (`audioEngine`) other tests in this file construct directly.
-vi.mock('../engineAccess/getAudioContext', async () => {
+vi.mock('../engineAccess/getAudioContext', () => ({
+    getAudioContext: previewSeamMocks.getAudioContext,
+}));
+vi.mock('../engineAccess/readAudioEngine', async () => {
     const { createAudioPreviewIntents } = await import('../../services/audioPreview/createAudioPreviewIntents');
     const intents = createAudioPreviewIntents();
     return {
-        getAudioContext: previewSeamMocks.getAudioContext,
-        audioEngine: {
+        readAudioEngine: () => ({
             beginAudioPreviewIntent: () => intents.beginOrdinary(),
             auditionMainOutput: previewSeamMocks.auditionMainOutput,
-        },
+        }),
     };
 });
 vi.mock('../scheduling/createBufferSource', () => ({
@@ -318,6 +323,27 @@ describe('agent runtime graph boundary', () => {
         });
     });
 
+    it('compiles an expanded saved Bacteria topology with its construction revision', () => {
+        const parameterIds = [...SAVED_BACTERIA_PRESET_PARAMETER_IDS, 'linearCrossoverRevision'].sort((left, right) =>
+            left.localeCompare(right)
+        );
+
+        expect(compileRuntimeGraphDelta(createSavedBacteriaInitialization(parameterIds))).toMatchObject({
+            status: 'compiled',
+            delta: {
+                command: 'initialize-track-strip',
+                nodes: [
+                    {
+                        devices: [
+                            { id: 'bacteria-preset', parameterIds },
+                            { id: 'bacteria-sentinel', parameterIds: SAVED_BACTERIA_BASE_PARAMETER_IDS },
+                        ],
+                    },
+                ],
+            },
+        });
+    });
+
     it('rejects unknown identifiers and other devices above the generic cap', () => {
         const withUnknownId = [...SAVED_BACTERIA_PRESET_PARAMETER_IDS, 'band2_unknown'].sort((left, right) =>
             left.localeCompare(right)
@@ -569,6 +595,7 @@ describe('agent runtime graph boundary — live engine rejection', () => {
     let originalAudioWorkletNode: typeof AudioWorkletNode;
 
     beforeEach(() => {
+        configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
         workletNodeCallCount = 0;
         originalAudioWorkletNode = globalThis.AudioWorkletNode;
         globalThis.AudioWorkletNode = new Proxy(originalAudioWorkletNode, {

@@ -1,0 +1,341 @@
+import { type ReactElement, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
+
+import { X } from 'lucide-react';
+
+import { DawHeaderBand } from '#/components/daw/DawHeaderBand';
+import { DawPanelSurface } from '#/components/daw/DawPanelSurface';
+import { DawTabStrip, getDawTabId, type DawTabStripItem } from '#/components/daw/DawTabStrip';
+import { Button } from '#/components/ui/button';
+import { DragResizeHandle } from '#/components/ui/DragResizeHandle';
+import { TakeLanesView } from '#/modules/Arrangement/presentations/views';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { detectVariationLaneEnabling } from '#/modules/Arrangement/useCases';
+import { ModulationMatrix } from '#/modules/Automation/presentations/views';
+import { ElasticEditorPanel } from '#/modules/ElasticAudio/presentations/views';
+import { AnalysisPanel } from '#/modules/Metering/presentations/views';
+import { MixerPanel } from '#/modules/MixerConsole/presentations/views';
+import { RoutingMatrix } from '#/modules/Routing/presentations/views';
+import { LoopStationPanel, SessionView } from '#/modules/SessionLauncher/presentations/views';
+import { SetlistPanel } from '#/modules/Setlist/presentations/views';
+import { AutomationBottomPanel, ClipView } from '#/modules/TimelineEditor/presentations/views';
+import { VIRTUAL_KEYBOARD_HEIGHT_BOUNDS } from '#/utils/Layout/panelDimensionBounds';
+import { clamp } from '#/utils/Math/clamp';
+
+import { onShowDevicePanel } from '../../../useCases/panels/devicePanels/onShowDevicePanel';
+import { openMixer } from '../../../useCases/togglePanel/panelToggles/openMixer';
+import { toggleMixer } from '../../../useCases/togglePanel/panelToggles/toggleMixer';
+import { toggleVirtualKeyboard } from '../../../useCases/togglePanel/panelToggles/toggleVirtualKeyboard';
+import { updateWorkspaceState } from '../../../useCases/workspaceState';
+import { ErrorBoundary } from '../../components/ErrorBoundary';
+import { useDockPressOrigin } from '../../hooks/useDockPressOrigin';
+import { AgentWorkspace } from '../AgentWorkspace';
+import { VirtualKeyboard } from '../VirtualKeyboard';
+
+import type { WorkspaceState } from '../../../models/WorkspaceState';
+import type { useBottomDockResize } from '../../hooks/useBottomDockResize';
+
+export type BottomTabValue =
+    | 'editor'
+    | 'mixer'
+    | 'session'
+    | 'routing'
+    | 'analysis'
+    | 'automation'
+    | 'setlist'
+    | 'loopStation'
+    | 'modulation'
+    | 'elastic'
+    | 'takes'
+    | 'agent';
+
+type BottomTabState = {
+    value: BottomTabValue;
+    selectedClipId: string | null;
+};
+
+// The dock tabs in display order. Elastic and Takes are conditional; see `isBottomTabVisible`.
+const BOTTOM_TABS: readonly DawTabStripItem<BottomTabValue>[] = [
+    { id: 'mixer', label: 'Mixer' },
+    { id: 'editor', label: 'Editor' },
+    { id: 'automation', label: 'Automation' },
+    { id: 'session', label: 'Session' },
+    { id: 'routing', label: 'Routing' },
+    { id: 'analysis', label: 'Analysis' },
+    {
+        id: 'setlist',
+        label: 'Setlist',
+        attributes: { 'data-onboarding': 'setlist-tab' },
+    },
+    {
+        id: 'loopStation',
+        label: 'Loop Station',
+        attributes: { 'data-onboarding': 'loop-station-tab' },
+    },
+    {
+        id: 'modulation',
+        label: 'Modulation',
+        attributes: { 'data-onboarding': 'modulation-tab' },
+    },
+    {
+        id: 'agent',
+        label: 'Agent',
+        attributes: { 'data-testid': 'agent-tab-button' },
+    },
+    {
+        id: 'elastic',
+        label: 'Elastic',
+        attributes: { 'data-testid': 'elastic-tab-button' },
+    },
+    {
+        id: 'takes',
+        label: 'Takes',
+        attributes: { 'data-testid': 'takes-tab-button' },
+    },
+];
+const BOTTOM_TAB_ID_PREFIX = 'bottom-dock-tab';
+const BOTTOM_TABPANEL_ID = 'bottom-dock-tabpanel';
+
+type BottomTabAvailability = {
+    isAudioClipSelected: boolean;
+    takesTabAvailable: boolean;
+};
+
+const isBottomTabVisible = (value: BottomTabValue, availability: BottomTabAvailability): boolean => {
+    if (value === 'elastic') {
+        return availability.isAudioClipSelected;
+    }
+    if (value === 'takes') {
+        return availability.takesTabAvailable;
+    }
+    return true;
+};
+
+type BottomDockTabsInput = {
+    selectedClipId: string | null;
+    isAudioClipSelected: boolean;
+    takesTabAvailable: boolean;
+    variationLanesShown: ReadonlyMap<string, boolean>;
+    mixerOpen: boolean;
+};
+
+export type BottomDockTabs = {
+    activeBottomTab: BottomTabValue;
+    visibleBottomTabs: readonly DawTabStripItem<BottomTabValue>[];
+    setBottomTab: (value: BottomTabValue) => void;
+    requestedAgentRun: { runId: string } | null;
+    reviewAgentRun: (runId: string) => void;
+};
+
+export const useBottomDockTabs = ({
+    selectedClipId,
+    isAudioClipSelected,
+    takesTabAvailable,
+    variationLanesShown,
+    mixerOpen,
+}: BottomDockTabsInput): BottomDockTabs => {
+    const [bottomTabState, setBottomTabState] = useState<BottomTabState>({ value: 'mixer', selectedClipId: null });
+    const selectedClipChanged = bottomTabState.selectedClipId !== selectedClipId;
+    const selectedClipBottomTab = selectedClipChanged && selectedClipId !== null ? 'editor' : bottomTabState.value;
+    const elasticBottomTabUnavailable = selectedClipBottomTab === 'elastic' && !isAudioClipSelected;
+    const takesBottomTabUnavailable = selectedClipBottomTab === 'takes' && !takesTabAvailable;
+    let activeBottomTab: BottomTabValue = selectedClipBottomTab;
+    if (elasticBottomTabUnavailable) {
+        activeBottomTab = 'editor';
+    } else if (takesBottomTabUnavailable) {
+        activeBottomTab = 'mixer';
+    }
+
+    if (selectedClipChanged || elasticBottomTabUnavailable || takesBottomTabUnavailable) {
+        setBottomTabState({
+            value: activeBottomTab,
+            selectedClipId,
+        });
+    }
+
+    const setBottomTab = (value: BottomTabValue): void => {
+        setBottomTabState({ value, selectedClipId });
+    };
+
+    const [requestedAgentRun, setRequestedAgentRun] = useState<{ runId: string } | null>(null);
+    const reviewAgentRun = (runId: string): void => {
+        setRequestedAgentRun({ runId });
+        setBottomTab('agent');
+        updateWorkspaceState({ mixerOpen: true });
+    };
+
+    // Switching a track's variation lanes on reveals the take panel, which lives
+    // in the Takes tab. It acts on that edge only: a project loading with lanes
+    // already on, or lanes switching off, must not move the dock, and the user
+    // can leave the tab while lanes stay on. The first observation only seeds
+    // the comparison.
+    const variationLanesShownRef = useRef<ReadonlyMap<string, boolean> | null>(null);
+    useEffect(() => {
+        const { shown, enabledTrackIds } = detectVariationLaneEnabling(
+            variationLanesShownRef.current,
+            trackStore.value?.tracks ?? []
+        );
+        variationLanesShownRef.current = shown;
+        if (enabledTrackIds.length === 0) {
+            return;
+        }
+        setBottomTabState({ value: 'takes', selectedClipId });
+        openMixer();
+    }, [variationLanesShown, selectedClipId]);
+
+    // Auto-switch bottom tab when clip selected
+    useEffect(() => {
+        if (selectedClipId) {
+            openMixer();
+        }
+    }, [selectedClipId]);
+
+    // Listen for automation tab activation (from 'A' key). Automation is not a
+    // device panel — it rides the same generic `panel.showDevice` event, and
+    // this subscriber is the only consumer of its `automation` device type.
+    useEffect(() => {
+        return onShowDevicePanel(({ deviceType }) => {
+            if (deviceType !== 'automation') {
+                return;
+            }
+            setBottomTabState({ value: 'automation', selectedClipId });
+            if (!mixerOpen) {
+                openMixer();
+            }
+        });
+    }, [mixerOpen, selectedClipId]);
+
+    const visibleBottomTabs = BOTTOM_TABS.filter((tab) =>
+        isBottomTabVisible(tab.id, { isAudioClipSelected, takesTabAvailable })
+    );
+
+    return { activeBottomTab, visibleBottomTabs, setBottomTab, requestedAgentRun, reviewAgentRun };
+};
+
+type RenderTabContent = (activeBottomTab: BottomTabValue, requestedAgentRun: { runId: string } | null) => ReactNode;
+
+type TabRenderer = (requestedAgentRun: { runId: string } | null) => ReactNode;
+
+const renderRoutingTab: TabRenderer = () => <RoutingMatrix />;
+
+const TAB_RENDERERS: Partial<Record<BottomTabValue, TabRenderer>> = {
+    editor: () => <ClipView />,
+    mixer: () => <MixerPanel style={{ height: '100%' }} />,
+    routing: renderRoutingTab,
+    automation: () => <AutomationBottomPanel />,
+    session: () => <SessionView />,
+    analysis: () => <AnalysisPanel />,
+    setlist: () => <SetlistPanel />,
+    loopStation: () => <LoopStationPanel />,
+    modulation: () => <ModulationMatrix />,
+    elastic: () => <ElasticEditorPanel />,
+    takes: () => <TakeLanesView />,
+    agent: (requestedAgentRun) => <AgentWorkspace requestedRun={requestedAgentRun} />,
+};
+
+const renderBottomTabContent: RenderTabContent = (activeBottomTab, requestedAgentRun) => {
+    const renderTab = TAB_RENDERERS[activeBottomTab] ?? renderRoutingTab;
+    return renderTab(requestedAgentRun);
+};
+
+type BottomDockProps = {
+    workspaceState: WorkspaceState;
+    bottomTabs: BottomDockTabs;
+    bottomDock: ReturnType<typeof useBottomDockResize>;
+    separatorRef: RefObject<HTMLDivElement | null>;
+};
+
+export const BottomDock = ({
+    workspaceState,
+    bottomTabs,
+    bottomDock,
+    separatorRef,
+}: BottomDockProps): ReactElement | null => {
+    const surfaceRef = useRef<HTMLDivElement>(null);
+    useDockPressOrigin(surfaceRef);
+    if (!workspaceState.mixerOpen) {
+        return null;
+    }
+    const { activeBottomTab, visibleBottomTabs, setBottomTab, requestedAgentRun } = bottomTabs;
+    return (
+        <>
+            <DragResizeHandle ref={separatorRef} side="top" {...bottomDock.separatorProps} />
+            <DawPanelSurface
+                ref={surfaceRef}
+                tone="dock"
+                className="shrink contain-strict overflow-hidden"
+                style={bottomDock.style}
+            >
+                {/* Bottom panel tab bar */}
+                <DawHeaderBand compact className="flex items-center gap-0.5 px-2 py-0.5">
+                    <DawTabStrip
+                        label="Bottom dock"
+                        idPrefix={BOTTOM_TAB_ID_PREFIX}
+                        items={visibleBottomTabs}
+                        activeId={activeBottomTab}
+                        panelId={BOTTOM_TABPANEL_ID}
+                        onChange={setBottomTab}
+                        className="flex-1"
+                        scrollerClassName="gap-0.5 py-px"
+                    />
+
+                    <Button variant="ghost" size="icon-xs" onClick={toggleMixer} aria-label="Close bottom dock">
+                        <X className="size-3.5" />
+                    </Button>
+                </DawHeaderBand>
+                {/* Panel content */}
+                <div
+                    role="tabpanel"
+                    id={BOTTOM_TABPANEL_ID}
+                    aria-labelledby={getDawTabId(BOTTOM_TAB_ID_PREFIX, activeBottomTab)}
+                    tabIndex={0}
+                    className="flex-1 overflow-hidden"
+                >
+                    <ErrorBoundary variant="inline">
+                        {renderBottomTabContent(activeBottomTab, requestedAgentRun)}
+                    </ErrorBoundary>
+                </div>
+            </DawPanelSurface>
+        </>
+    );
+};
+
+type VirtualKeyboardDockProps = {
+    workspaceState: WorkspaceState;
+    separatorRef: RefObject<HTMLDivElement | null>;
+};
+
+export const VirtualKeyboardDock = ({
+    workspaceState,
+    separatorRef,
+}: VirtualKeyboardDockProps): ReactElement | null => {
+    if (!workspaceState.virtualKeyboardOpen) {
+        return null;
+    }
+    return (
+        <>
+            <DragResizeHandle
+                ref={separatorRef}
+                side="top"
+                aria-label="Resize virtual keyboard"
+                onResize={(d) => {
+                    const next = clamp(
+                        workspaceState.virtualKeyboardHeight + d,
+                        VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min,
+                        VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.max
+                    );
+                    updateWorkspaceState({ virtualKeyboardHeight: next });
+                }}
+            />
+            <div
+                className="overflow-hidden"
+                data-testid="virtual-keyboard-dock"
+                style={{
+                    height: workspaceState.virtualKeyboardHeight,
+                    minHeight: VIRTUAL_KEYBOARD_HEIGHT_BOUNDS.min,
+                }}
+            >
+                <VirtualKeyboard onClose={toggleVirtualKeyboard} />
+            </div>
+        </>
+    );
+};

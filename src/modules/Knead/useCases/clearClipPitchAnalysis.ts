@@ -1,7 +1,6 @@
-import { updateClipInStore } from '#/modules/Arrangement/stores';
-
 import { kneadStore } from '../stores/kneadStore';
 
+import { kneadClipOperations } from './kneadClipOperations';
 import { projectClipKneadState } from './projectClipKneadState';
 
 /**
@@ -52,6 +51,6 @@ export function clearClipPitchAnalysis(clipId: string): void {
     // back on the next load. The store-shaped state is projected onto the declared
     // clip shape (#2571), same as every persisting Knead write.
     if (clearedClipState && clearedClipState !== clipState) {
-        updateClipInStore(clipId, (clip) => ({ ...clip, kneadState: projectClipKneadState(clearedClipState) }));
+        kneadClipOperations.read('clearClipPitchAnalysis').updateState(clipId, projectClipKneadState(clearedClipState));
     }
 }

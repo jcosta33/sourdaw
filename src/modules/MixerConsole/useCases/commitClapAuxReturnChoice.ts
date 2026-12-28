@@ -1,9 +1,11 @@
+import { readNativeClapAuxReturnStatus } from '#/modules/AudioEngine/stores';
 import { executeUserAppAction } from '#/modules/Command/useCases';
 import { listClapAuxOutputs } from '#/modules/PluginHost/useCases';
-import { readClapAuxReturnInstance } from '#/modules/Routing/stores';
+import { clapAuxReturnKey, readClapAuxReturnInstance } from '#/modules/Routing/stores';
 import {
     describeClapAuxReturnEndpointRefusal,
     getClapAuxReturn,
+    prepareLiveClapAuxReturnRemoval,
     rememberClapAuxReturnWitness,
 } from '#/modules/Routing/useCases';
 import { isTransportIdle } from '#/modules/Transport/useCases';
@@ -26,13 +28,54 @@ function isSelectionCurrent(
     );
 }
 
-export async function commitClapAuxReturnChoice(choice: Choice | null, busId: string): Promise<string | null> {
+type LiveSelection = {
+    route: NonNullable<ReturnType<typeof getClapAuxReturn>>;
+    native: NonNullable<ReturnType<typeof readNativeClapAuxReturnStatus>>;
+};
+
+async function disconnectDuringPlayback(live: LiveSelection): Promise<string | null> {
+    const { busId } = live.route;
+    const prepared = prepareLiveClapAuxReturnRemoval(live.route, live.native);
+    if ('reason' in prepared) {
+        return prepared.reason;
+    }
+    const publication = { committed: false };
+    try {
+        await executeUserAppAction(prepared.action, {
+            onCommitted: () => {
+                publication.committed = true;
+            },
+        });
+    } catch (error) {
+        if (readNativeClapAuxReturnStatus(busId)?.disconnectState !== 'reconcile') {
+            throw error;
+        }
+    }
+    if (publication.committed || readNativeClapAuxReturnStatus(busId)?.disconnectState === 'reconcile') {
+        return null;
+    }
+    return prepared.refusal() ?? 'The Bus input could not be changed.';
+}
+
+export async function commitClapAuxReturnChoice(
+    choice: Choice | null,
+    busId: string,
+    live?: LiveSelection
+): Promise<string | null> {
+    if (choice === null && live) {
+        return disconnectDuringPlayback(live);
+    }
+    return commitStoppedClapAuxReturnChoice(choice, busId);
+}
+
+async function commitStoppedClapAuxReturnChoice(choice: Choice | null, busId: string): Promise<string | null> {
     if (!isTransportIdle()) {
         return stoppedClapAuxReturnReason;
     }
-    const expectedRoute = getClapAuxReturn();
+    const options = { replaceMissingSingleton: choice !== null };
+    const expectedRoute = getClapAuxReturn(busId, options);
     if (!choice) {
-        if (expectedRoute?.busId === busId) {
+        if (expectedRoute) {
             await executeUserAppAction({ type: 'setClapAuxReturn', payload: { route: null, expectedRoute } });
         }
         return null;
@@ -48,6 +91,9 @@ export async function commitClapAuxReturnChoice(choice: Choice | null, busId: st
     }
     if (!isSelectionCurrent(selection, outputs)) {
         return reason ?? 'The selected CLAP output changed. Open the Bus input and select it again.';
+    }
+    if (clapAuxReturnKey(getClapAuxReturn(busId, options)) !== clapAuxReturnKey(expectedRoute)) {
+        return 'The selected CLAP auxiliary return changed. Open the Bus input again.';
     }
     const invalid = describeClapAuxReturnEndpointRefusal(route);
     if (invalid) {

@@ -8,5 +8,11 @@
 
 pub(crate) mod policy;
 
+#[cfg(any(windows, test))]
+mod clock;
+
+#[cfg(any(windows, test))]
+mod transaction;
+
 #[cfg(windows)]
 pub(crate) mod backend;

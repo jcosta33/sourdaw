@@ -10,7 +10,6 @@ import {
     configureAutomergeStoragePort,
     countPendingAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
-import * as aiRuntimeUseCases from '#/modules/AiRuntime/useCases';
 import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
 import { getArrangementHandlers, runtimeGraphTopology, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { audioBufferCache } from '#/modules/AudioEngine/stores';
@@ -21,6 +20,7 @@ import {
     getAudioRenderingHandlers,
     retryAgentProjectSectionRenders,
 } from '#/modules/AudioRendering/useCases';
+import * as collaborationPorts from '#/modules/Collaboration/ports';
 import * as collaborationUseCases from '#/modules/Collaboration/useCases';
 import { clearHandlerRegistry, macroStore, registerHandlerMap, undoStore } from '#/modules/Command/stores';
 import {
@@ -31,6 +31,7 @@ import {
     commandTrackDefaultsPort,
     configureCommandBatchIdempotency,
     getVersionedCommandBatchIdempotentReplay,
+    parseVersionedCommandBatchEnvelope,
     redo,
     resetActionReplayAuthority,
     setActionHistoryMetadataPort,
@@ -52,7 +53,6 @@ import {
 import { sidechainStore } from '#/modules/Routing/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
-import { type ToolSchema } from '../../models/ToolDefinitions';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
 import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
 import { replacePendingActionConfirmationForTest } from '../../stores/__tests__/pendingActionConfirmationStoreTestSupport';
@@ -66,20 +66,15 @@ import {
     type PendingAppActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
-import { getDrumRenderComparisonPromptScope } from '../agentReference/getDrumRenderComparisonPromptScope';
 import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfirmationAdmission';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { getAgentApprovalView } from '../getAgentApprovalView';
+import * as getProjectContextModule from '../getProjectContext';
 import { getProjectContext } from '../getProjectContext';
-import * as inference from '../llmOrchestration/inference';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
+import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
 
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
-import { advertisedAnswerSchema, readLocalPromptTool } from './answerWireFixture';
-import { type ScriptedTurn } from './highLevelIntentWorkflowFixture';
-import { literalMetricIntakeTurn, readMetricPublication } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 // The divergence classifier answers an ambiguous divergence when its project inspection fails.
@@ -98,8 +93,6 @@ const MF01_PROMPT = 'Route every drum track except the parallel-compression retu
 const MF01_PARAPHRASE =
     'Send the complete drum kit to the existing Drum Bus, but leave its parallel compression return routed as it is.';
 const MF06_PROMPT = 'Create a sidechain from the kick to every bass compressor that supports sidechain input.';
-const EX06_PROMPT = 'Reduce kick/bass masking without replacing either basic sound.';
-// The routing/Undo control makes no claim that a sidechain proves reduced masking.
 const EX06_ROUTING_CONTROL_PROMPT = MF06_PROMPT;
 const EX11_PROMPT =
     'Create a Drum Bus for Kick, Snare, and Hats, create a parallel-compression bus fed post-fader from the Drum Bus at -12 dB, keep Drum Room routed directly to Master, lower the parallel-compression bus by 1.5 dB, and render Verse One and Chorus One for comparison.';
@@ -691,7 +684,7 @@ function assertDiscoveredCommandSchemas(
     if (
         !isRecord(discoveryReceipt) ||
         discoveryReceipt.status !== 'success' ||
-        discoveryReceipt.turn !== 2 ||
+        discoveryReceipt.turn !== 1 ||
         !isRecord(discoveryReceipt.data) ||
         discoveryReceipt.data.schema !== 'sourdaw.agent-tool-catalog' ||
         discoveryReceipt.data.schemaVersion !== 1 ||
@@ -721,46 +714,32 @@ function assertDiscoveredCommandSchemas(
 }
 
 /**
- * Intake, command discovery, then the proposal use the production tool loop.
+ * Command discovery, then the proposal use the production tool loop.
  *
  * `planningRounds` sizes the fixture for the bounded correction loop: one
- * correction attempt repeats the intake, so a case that exercises a
- * rejected-then-retried plan admits `planningRounds: 2` (six provider turns)
+ * correction attempt repeats discovery and proposal, so a case that exercises a
+ * rejected-then-retried plan admits `planningRounds: 2` (four provider turns)
  * instead of failing the fixture on the correction round's first turn.
  */
 function createTurnTrackedWebLlmResponder(
     buildFinalCalls: (userMessage: string) => Array<{ name: string; arguments: Record<string, unknown> }>,
-    { planningRounds = 1, intake = literalMetricIntakeTurn }: { planningRounds?: number; intake?: ScriptedTurn } = {}
+    { planningRounds = 1 }: { planningRounds?: number } = {}
 ): (systemPrompt: string, userMessage: string) => Promise<string> {
     let turn = 0;
-    const turnsPerRound = intake === maskingMetricIntake ? 4 : 3;
+    const turnsPerRound = 2;
     const maxTurns = planningRounds * turnsPerRound;
-    return (systemPrompt, userMessage) => {
+    return (_systemPrompt, userMessage) => {
         turn += 1;
         if (turn > maxTurns) {
             throw new Error(`Expected at most ${maxTurns} WebLLM provider turns`);
         }
         const phase = (turn - 1) % turnsPerRound;
-        if (phase === 3) {
-            return Promise.resolve(
-                JSON.stringify([
-                    {
-                        name: 'analysis.measure',
-                        arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-                    },
-                ])
-            );
-        }
-        if (phase === 0) {
-            return Promise.resolve(JSON.stringify(intake(userMessage, systemPrompt)));
-        }
         const finalCalls = buildFinalCalls(userMessage);
-        if (phase === 1) {
+        if (phase === 0) {
             return Promise.resolve(JSON.stringify(catalogDiscoveryPlan(finalCalls)));
         }
         assertDiscoveredCommandSchemas(getApplicationToolReceipts(userMessage), finalCalls);
-        const response = finalCalls;
-        return Promise.resolve(JSON.stringify(response));
+        return Promise.resolve(JSON.stringify(finalCalls));
     };
 }
 
@@ -785,11 +764,10 @@ function toolCallsResponse(calls: readonly { name: string; arguments: Record<str
 /** The hosted-provider equivalent of {@link createTurnTrackedWebLlmResponder}. */
 function createTurnTrackedHostedResponder(
     buildFinalCalls: (userMessage: string) => Array<{ name: string; arguments: Record<string, unknown> }>,
-    intake: ScriptedTurn = literalMetricIntakeTurn,
     planningRounds = 1
 ): (...args: Parameters<typeof fetch>) => ReturnType<typeof fetch> {
     let turn = 0;
-    const turnsPerRound = intake === maskingMetricIntake ? 4 : 3;
+    const turnsPerRound = 2;
     const maxTurns = planningRounds * turnsPerRound;
     return (_input, init) => {
         if (typeof init?.body !== 'string') {
@@ -801,22 +779,8 @@ function createTurnTrackedHostedResponder(
         }
         const userMessage = getHostedUserMessage(init.body);
         const phase = (turn - 1) % turnsPerRound;
-        if (phase === 0) {
-            const request = JSON.parse(init.body) as { tools: ToolSchema[] };
-            return Promise.resolve(toolCallsResponse(intake(userMessage, request.tools)));
-        }
-        if (phase === 3) {
-            return Promise.resolve(
-                toolCallsResponse([
-                    {
-                        name: 'analysis.measure',
-                        arguments: { scope: { kind: 'master' }, range: { sectionId: 'missing-section' } },
-                    },
-                ])
-            );
-        }
         const finalCalls = buildFinalCalls(userMessage);
-        if (phase === 1) {
+        if (phase === 0) {
             return Promise.resolve(toolCallsResponse(catalogDiscoveryPlan(finalCalls)));
         }
         assertDiscoveredCommandSchemas(getReplayedToolReceipts(init.body), finalCalls);
@@ -1176,25 +1140,18 @@ function getMf06ProtectedTargetIds(userMessage: string): string[] {
 }
 
 function useMf06WebLlmFixture(
-    transform: (plan: ReturnType<typeof createMf06ProviderPlanFromUserMessage>) => void = () => undefined,
-    intake: ScriptedTurn = literalMetricIntakeTurn
+    transform: (plan: ReturnType<typeof createMf06ProviderPlanFromUserMessage>) => void = () => undefined
 ): void {
     runtimeMocks.generateWebLlmCompletion.mockImplementation(
-        createTurnTrackedWebLlmResponder(
-            (userMessage) => {
-                const plan = createMf06ProviderPlanFromUserMessage(userMessage);
-                transform(plan);
-                return asCommandBatchProposal(plan, getMf06ProtectedTargetIds(userMessage));
-            },
-            { intake }
-        )
+        createTurnTrackedWebLlmResponder((userMessage) => {
+            const plan = createMf06ProviderPlanFromUserMessage(userMessage);
+            transform(plan);
+            return asCommandBatchProposal(plan, getMf06ProtectedTargetIds(userMessage));
+        })
     );
 }
 
-function useMf06HostedFixture({
-    reverse = false,
-    intake = literalMetricIntakeTurn,
-}: { reverse?: boolean; intake?: ScriptedTurn } = {}): void {
+function useMf06HostedFixture({ reverse = false }: { reverse?: boolean } = {}): void {
     runtimeMocks.fetch.mockImplementation(
         createTurnTrackedHostedResponder((userMessage) => {
             const plan = createMf06ProviderPlanFromUserMessage(userMessage);
@@ -1202,66 +1159,9 @@ function useMf06HostedFixture({
                 plan.reverse();
             }
             return asCommandBatchProposal(plan, getMf06ProtectedTargetIds(userMessage));
-        }, intake)
+        })
     );
 }
-
-const maskingMetricIntake: ScriptedTurn = (userMessage, providerView) => {
-    const capability = getProviderContext(userMessage).sidechainRoutingCapability;
-    if (
-        !isRecord(capability) ||
-        !isRecord(capability.allowedAction) ||
-        !Array.isArray(capability.allowedAction.exactRoutes)
-    ) {
-        throw new TypeError('Expected the published sidechain routes for the masking proposal.');
-    }
-    let workflowParameters: unknown;
-    if (typeof providerView === 'string') {
-        workflowParameters = readLocalPromptTool(providerView, 'selectWorkflowCapability')?.parameters;
-    } else {
-        workflowParameters = providerView?.find((tool) => tool.function.name === 'selectWorkflowCapability')?.function
-            .parameters;
-    }
-    if (
-        !isRecord(workflowParameters) ||
-        !isRecord(workflowParameters.properties) ||
-        !isRecord(workflowParameters.properties.catalogId)
-    ) {
-        throw new TypeError('Expected the actual workflow metric-intake schema.');
-    }
-    const catalogId = workflowParameters.properties.catalogId.const;
-    if (typeof catalogId !== 'string') {
-        throw new TypeError('Expected a published workflow metric catalog identity.');
-    }
-
-    const objective = readMetricPublication({ function: advertisedAnswerSchema(providerView) }).find(
-        (candidate) => candidate.kind === 'unsupported'
-    );
-    if (objective === undefined) {
-        throw new TypeError('Expected the published unsupported masking objective.');
-    }
-    return [
-        {
-            name: 'selectWorkflowCapability',
-            arguments: {
-                capabilityId: 'sidechain-routing',
-                catalogId,
-                metricIntent: {
-                    kind: 'perceptual',
-                    uncertainty: 'none',
-                    objectives: [
-                        {
-                            objectiveId: objective.id,
-                            scopeCandidateId: null,
-                            referenceScopeCandidateId: null,
-                            rangeCandidateId: null,
-                        },
-                    ],
-                },
-            },
-        },
-    ];
-};
 
 describe('drum bus prompt workflow', () => {
     // Set only by the two tests that spy on the real `applyRuntimeGraphDelta` to
@@ -1307,7 +1207,7 @@ describe('drum bus prompt workflow', () => {
         commandProjectRevisionPort.setProvider(captureProjectRevision);
         commandProjectRevisionPort.setLiveMatchIgnoringSaveWrites(projectRevisionMatchesLiveIgnoringSaveWrites);
         configureCommandBatchIdempotency({ canExecute: () => true });
-        collaborationUseCases.configureCollaborationAssetOwner({
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'project:drum-bus-workflow',
         });
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(
@@ -1358,7 +1258,7 @@ describe('drum bus prompt workflow', () => {
         clearPendingActionConfirmations();
         audioEngineUseCases.configureRuntimeGraphProjectRevisionValidator(null);
         audioEngineUseCases.configureRuntimeGraphTopologyValidator(null);
-        audioEngineUseCases.audioEngine.setUseCaseDeviceCollaborators(null);
+        audioEngineUseCases.readAudioEngine().setUseCaseDeviceCollaborators(null);
         clearAgentSectionRenderArtifacts();
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         markerStore.set({ markers: [], sections: [] });
@@ -1492,7 +1392,7 @@ describe('drum bus prompt workflow', () => {
             throw new Error('document inspection touched ambient preflight state');
         };
         const ambientSpies = [
-            vi.spyOn(aiRuntimeUseCases, 'getProjectContext').mockImplementation(ambientFailure),
+            vi.spyOn(getProjectContextModule, 'getProjectContext').mockImplementation(ambientFailure),
             vi.spyOn(audioBufferCache, 'has').mockImplementation(ambientFailure),
             vi.spyOn(collaborationUseCases, 'getAssetTransfer').mockImplementation(ambientFailure),
             vi.spyOn(crdtDocumentUseCases, 'captureProjectRevision').mockImplementation(ambientFailure),
@@ -1532,7 +1432,7 @@ describe('drum bus prompt workflow', () => {
 
         await sendChatMessage(EX11_PROMPT);
 
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
         const confirmation = getPendingActionConfirmation(
             chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
                 ?.pendingActionConfirmationId ?? ''
@@ -1740,7 +1640,7 @@ describe('drum bus prompt workflow', () => {
             'Build the close-drum and parallel buses, keep the room direct, trim the parallel return 1.5 dB, then render the first verse and chorus as a comparison.'
         );
 
-        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.fetch).toHaveBeenCalledTimes(2);
         const hostedMessage = getHostedUserMessage(getHostedRequestBody());
         expect(hostedMessage).toContain('drumRenderComparisonCapability');
         expect(hostedMessage).toContain('track-room');
@@ -1875,7 +1775,13 @@ describe('drum bus prompt workflow', () => {
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
     });
 
-    it('aborts the whole EX-11 batch when a routed target changes after confirmation', async () => {
+    /**
+     * `beforeEach` wires `failProjectInspection` on `agentProjectInspectionPort`,
+     * so `inspectAgentProjectDivergence` answers `ambiguous-same-object` for any
+     * settled post-proposal revision change (including an edit to an unrelated
+     * track such as `Bass DI`).
+     */
+    it('aborts the whole EX-11 batch with ambiguous-same-object divergence when project inspection fails after a post-proposal change', async () => {
         setEx11Project();
         useEx11WebLlmFixture();
         await sendChatMessage(EX11_PROMPT);
@@ -1903,6 +1809,87 @@ describe('drum bus prompt workflow', () => {
             throw new Error(`Expected invalidated confirmation, received ${result.status}`);
         }
         expect(result.reason).toBe(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
+        expect(trackStore.value?.tracks).toEqual(collaboratorState);
+        expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
+        expect(getAgentSectionRenderArtifacts()).toEqual([]);
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('revalidates and requests reapproval for EX-11 when an unrelated track is renamed with project inspection configured', async () => {
+        setEx11Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useEx11WebLlmFixture();
+        await sendChatMessage(EX11_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected EX-11 confirmation');
+        }
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-bass' ? { ...track, name: 'Bass DI Renamed' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorState = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'reapproval_required',
+            divergence: {
+                kind: 'non-overlapping',
+                mayReapply: true,
+                repairCandidates: [],
+                targetIds: [],
+            },
+        });
+        expect(trackStore.value?.tracks).toEqual(collaboratorState);
+        expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
+        expect(getAgentSectionRenderArtifacts()).toEqual([]);
+        expect(runtimeMocks.renderOffline).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
+    });
+
+    it('invalidates EX-11 naming only the changed routed target when project inspection is configured', async () => {
+        setEx11Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useEx11WebLlmFixture();
+        await sendChatMessage(EX11_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected EX-11 confirmation');
+        }
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-snare' ? { ...track, outputId: 'track-bass' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorState = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'invalidated',
+            reason: AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON,
+            divergence: {
+                kind: 'ambiguous-same-object',
+                mayReapply: false,
+                repairCandidates: [{ kind: 'review-ambiguous-target', targetIds: ['track-snare'] }],
+                targetIds: ['track-snare'],
+            },
+        });
         expect(trackStore.value?.tracks).toEqual(collaboratorState);
         expect(trackStore.value?.tracks.some((track) => track.name === 'Drum Bus')).toBe(false);
         expect(getAgentSectionRenderArtifacts()).toEqual([]);
@@ -3528,7 +3515,7 @@ describe('drum bus prompt workflow', () => {
         expect(parallel).toMatchObject({
             kind: 'bus',
             outputId: 'master',
-            gain: 1,
+            gain: 0.8,
             devices: [{ type: 'builtin-compressor' }],
             sends: [],
         });
@@ -3756,7 +3743,6 @@ describe('drum bus prompt workflow', () => {
                         'drum-routing',
                         asCommandBatchProposal(mf01ProviderPlan.slice(0, 3))
                     ),
-                literalMetricIntakeTurn,
                 // The rejection is correctable now, so the app gives the provider
                 // one bounded repair round. Role evidence is application-owned:
                 // the provider cannot manufacture it, so it re-proposes the same
@@ -4140,13 +4126,16 @@ describe('drum bus prompt workflow', () => {
     it('rejects provider enlargement that would route the protected Parallel Compression track', async () => {
         runtimeMocks.generateWebLlmCompletion.mockImplementation(
             createTurnTrackedWebLlmResponder(() =>
-                asCommandBatchProposal([
-                    ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
-                    {
-                        name: 'setTrackOutput',
-                        arguments: { trackId: 'track-parallel', outputId: '$drum-bus' },
-                    },
-                ])
+                asCommandBatchProposal(
+                    [
+                        ...providerPlan.map((call) => ({ name: call.name, arguments: { ...call.arguments } })),
+                        {
+                            name: 'setTrackOutput',
+                            arguments: { trackId: 'track-parallel', outputId: '$drum-bus' },
+                        },
+                    ],
+                    ['track-parallel']
+                )
             )
         );
         const before = structuredClone(trackStore.value?.tracks);
@@ -4475,75 +4464,6 @@ describe('drum bus prompt workflow', () => {
         ).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
     });
 
-    it.each(['webllm', 'cloud'] as const)(
-        'keeps the original unmeasured masking proposal visible with Confirm blocked on %s',
-        async (backend) => {
-            setMf06Project();
-            settleFixtureProjectWrites();
-            const before = {
-                tracks: structuredClone(trackStore.value),
-                routes: structuredClone(sidechainStore.value),
-                undo: structuredClone(undoStore.value),
-                revision: captureProjectRevision(),
-            };
-            if (backend === 'cloud') {
-                runtimeMocks.backend.value = 'cloud';
-                useMf06HostedFixture({ intake: maskingMetricIntake });
-            } else {
-                useMf06WebLlmFixture(() => undefined, maskingMetricIntake);
-            }
-
-            const planning = vi.spyOn(inference, 'generateToolPlanningOutcome');
-            onTestFinished(() => {
-                planning.mockRestore();
-            });
-            await sendChatMessage(EX06_PROMPT);
-
-            const [intakeTurn, nextTurn] = planning.mock.calls;
-            expect(intakeTurn?.[11]).toHaveProperty('keptCapabilityIds', expect.any(Array));
-            expect(intakeTurn?.[11]).not.toHaveProperty('admittedCapabilityId');
-            expect(nextTurn?.[11]).toHaveProperty('admittedCapabilityId', 'sidechain-routing');
-            const confirmationId =
-                chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
-                    ?.pendingActionConfirmationId ?? '';
-            const confirmation = getPendingActionConfirmation(confirmationId);
-            if (!confirmation) {
-                throw new TypeError('Expected the complete original masking proposal to remain visible.');
-            }
-            const metricState = confirmation.approvalSnapshot.metricGoalState;
-            expect(metricGoalStateCodec(metricState)?.authorities).toMatchObject([
-                { origin: 'admitted-workflow', kind: 'perceptual', goals: [{ relation: 'unsupported' }] },
-            ]);
-            expect(confirmation.approvalSnapshot.agentApproval?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.metricGoalState).toBe(metricState);
-            expect(agentRunLifecycle.get(confirmation.runId ?? '')?.plan?.applicationToolReceipts).toContainEqual(
-                expect.objectContaining({
-                    toolName: 'analysis.measure',
-                    status: 'failure',
-                    error: expect.objectContaining({ code: 'unknown-section' }),
-                })
-            );
-            expect(confirmation?.actions.map((action) => action.type)).toEqual([
-                'addSidechainRoute',
-                'addSidechainRoute',
-                'addSidechainRoute',
-            ]);
-            expect(getAgentApprovalView({ confirmationId })).toMatchObject({
-                canConfirm: false,
-                metricGoals: { status: 'blocked' },
-            });
-            await expect(confirmPendingChatActions({ confirmationId })).resolves.toMatchObject({
-                status: 'failed',
-                reason: expect.stringMatching(/metric|objective|measur/u),
-            });
-            expect(trackStore.value).toEqual(before.tracks);
-            expect(sidechainStore.value).toEqual(before.routes);
-            expect(undoStore.value).toEqual(before.undo);
-            expect(captureProjectRevision()).toBe(before.revision);
-            expect(runtimeMocks.wireSidechainRoute).not.toHaveBeenCalled();
-        }
-    );
-
     it('executes, receipts, undoes, and redoes a separate literal sidechain-routing control without replacing either sound', async () => {
         setMf06Project();
         const originalTracks = structuredClone(trackStore.value?.tracks);
@@ -4711,14 +4631,11 @@ describe('drum bus prompt workflow', () => {
     );
 
     /**
-     * Settling the collaborator's write is what makes this deterministic, and it
-     * is also what the confirmation gate reads: `captureProjectRevision` folds
-     * any settled mutation into the revision, and the batch is refused there
-     * before a single command is revalidated. The exact generic project-changed
-     * reason asserted below is the proof of that — the divergence-classified
-     * refusal carries a different message. So the route conflict is realistic
-     * setup, not the cause, and what this pins is the revision gate refusing the
-     * whole batch atomically. Any settled post-proposal mutation lands here.
+     * `commandProjectDivergencePort` is wired to `inspectAgentProjectDivergence`,
+     * and `beforeEach` wires `agentProjectInspectionPort` to `failProjectInspection`.
+     * Any settled post-proposal change (including this collaborator route) therefore
+     * returns `ambiguous-same-object` (`AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON`)
+     * without revalidating individual commands or naming only changed targets.
      */
     it('refuses EX-06 routing atomically when the project changes after the proposal, leaving no receipt or runtime prefix', async () => {
         setMf06Project();
@@ -4756,6 +4673,81 @@ describe('drum bus prompt workflow', () => {
             (message) => message.pendingActionConfirmationId === confirmation?.id
         );
         expect(terminalMessage?.content).toContain(AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON);
+    });
+
+    /**
+     * #2883 decision: `handleAddSidechainRoute`'s `canReapplyAfterDivergence`
+     * (`hasCompleteSnapshot`) preserves conservative refusal for incomplete or
+     * invalid snapshots (`handleAddSidechainRoute.spec.ts` covers blank `routeId`,
+     * empty `targetDeviceId`, and non-finite `gain`). Contrary to the earlier
+     * #2883 premise, `routeId` is NOT absent from the compiled proposal
+     * envelope: `migrateLegacyAppActionToVersionedCommandEnvelope` runs
+     * `materializeCommandHandlerArguments` -> `resolveRoute`, so
+     * `commandBatch.serialized` carries a materialized `routeId`,
+     * `targetDeviceId`, `targetParameterId`, and `gain` even though raw
+     * `confirmation.actions` still omits `routeId`. With
+     * `captureAgentProjectInspectionState` configured, renaming
+     * `track-bass-synth` therefore classifies as `compatible-same-object`
+     * (`mayReapply: true`) and requests reapproval instead of failing closed.
+     */
+    it('requests reapproval as compatible-same-object for MF-06 when project inspection is configured because proposal compilation materializes routeId', async () => {
+        setMf06Project();
+        agentProjectInspectionPort.setProvider(captureAgentProjectInspectionState);
+        useMf06WebLlmFixture();
+        await sendChatMessage(MF06_PROMPT);
+        const confirmation = getPendingActionConfirmation(
+            chatStore.value?.messages.find((message) => message.pendingActionConfirmationId)
+                ?.pendingActionConfirmationId ?? ''
+        );
+        if (!confirmation) {
+            throw new Error('Expected MF-06 confirmation');
+        }
+        const sidechainActions = confirmation.actions.filter((action) => action.type === 'addSidechainRoute');
+        expect(sidechainActions.length).toBeGreaterThan(0);
+        expect(sidechainActions.every((action) => action.payload.routeId === undefined)).toBe(true);
+        const commandBatch = confirmation.approvalSnapshot.commandBatch;
+        if (!commandBatch) {
+            throw new Error('Expected compiled MF-06 command batch');
+        }
+        const parsedBatch = parseVersionedCommandBatchEnvelope(commandBatch.serialized, commandBatch.authority);
+        if (parsedBatch.status !== 'valid') {
+            throw new Error(`Expected valid MF-06 command batch envelope: ${parsedBatch.reason}`);
+        }
+        const compiledSidechainCommands = parsedBatch.envelope.commands.filter(
+            (command) => command.operation === 'addSidechainRoute'
+        );
+        expect(compiledSidechainCommands).toHaveLength(sidechainActions.length);
+        expect(
+            compiledSidechainCommands.every(
+                (command) =>
+                    typeof command.arguments.routeId === 'string' && command.arguments.routeId.startsWith('sidechain-')
+            )
+        ).toBe(true);
+        trackStore.set({
+            tracks: (trackStore.value?.tracks ?? []).map((track) =>
+                track.id === 'track-bass-synth' ? { ...track, name: 'Bass Synth Renamed' } : track
+            ),
+            selectedTrackId: null,
+            ghostClips: [],
+        });
+        flushFixtureStorageOwner('tracks');
+        const collaboratorTracks = structuredClone(trackStore.value?.tracks ?? []);
+
+        const result = await confirmPendingChatActions({ confirmationId: confirmation.id });
+
+        expect(result).toEqual({
+            status: 'reapproval_required',
+            divergence: {
+                kind: 'compatible-same-object',
+                mayReapply: true,
+                repairCandidates: [],
+                targetIds: ['track-bass-synth'],
+            },
+        });
+        expect(trackStore.value?.tracks).toEqual(collaboratorTracks);
+        expect(sidechainStore.value?.routes).toEqual([]);
+        expect(runtimeMocks.wireSidechainRoute).not.toHaveBeenCalled();
+        expect(undoStore.value?.past).toEqual([]);
     });
 
     it('normalizes a reversed hosted MF-06 plan to the app-owned WebLLM action order', async () => {
@@ -4933,7 +4925,7 @@ describe('drum bus prompt workflow', () => {
         });
     });
 
-    /** Same revision-gate contract as the EX-06 case, over the MF-06 batch. */
+    /** Same fail-closed inspection-failure divergence behavior as the EX-06 case, over the MF-06 batch. */
     it('refuses the whole MF-06 batch before runtime when the project changes after the proposal', async () => {
         setMf06Project();
         useMf06WebLlmFixture();

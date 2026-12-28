@@ -214,8 +214,8 @@ pub struct EngineTransportPosition {
     pub batches_applied: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_monitor_ready: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub clap_aux_return_readiness: Option<ClapAuxReturnReadinessPayload>,
+    #[serde(default)]
+    pub clap_aux_return_readiness: BTreeMap<String, ClapAuxReturnReadinessPayload>,
     /// String: witnessed handle; null: modern no-handle; absent: unavailable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engine_incarnation: Option<Option<String>>,
@@ -368,9 +368,7 @@ fn transport_position_payload(
         loop_wraps: snapshot.loop_wraps as f64,
         batches_applied: snapshot.batches_applied as f64,
         input_monitor_ready: None,
-        clap_aux_return_readiness: snapshot
-            .clap_aux_return_readiness
-            .map(ClapAuxReturnReadinessPayload::from),
+        clap_aux_return_readiness: BTreeMap::new(),
         engine_incarnation: None,
         tempo: snapshot.tempo,
         time_sig_num: snapshot.time_sig_num,
@@ -516,7 +514,7 @@ fn loop_region(
 
 /// Why a maps write could not be turned into engine maps.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum TransportMapsRefusal {
+pub(crate) enum TransportMapsRefusal {
     Value(ValueRefusal),
     UnusableTempo(TransportMapError),
     UnusableTimeSignature(TransportMapError),
@@ -547,7 +545,7 @@ impl From<ValueRefusal> for TransportMapsRefusal {
 /// Split out of the command so the mapping — the part that can silently swap a
 /// numerator for a denominator, or derive a frame against the wrong rate — is
 /// testable without a live device.
-fn transport_maps_commands(
+pub(crate) fn transport_maps_commands(
     payload: &TransportMapsPayload,
     sample_rate: f32,
 ) -> Result<(Vec<GraphCommand>, TransportMapsApplied), TransportMapsRefusal> {
@@ -631,6 +629,126 @@ pub async fn set_transport_maps(
     Ok(applied)
 }
 
+/// Largest stereo frame block one `engine_master_pcm_chunk` poll returns.
+const MAX_MASTER_PCM_FRAMES: u32 = 8_192;
+
+/// Read non-shadowed master PCM from the engine's lock-free analysis rings into
+/// planar little-endian bytes: an 8-byte header (`u32` frame count, `f32` sample
+/// rate) followed by `frame_count` left samples then `frame_count` right samples.
+///
+/// With `reset = true`, drains both master PCM rings under the engine lock and
+/// returns an empty byte vector without popping into output buffers, so a
+/// restarting or discontinuous display reader never replays backlog PCM.
+///
+/// A stopped engine answers with an empty byte vector; the renderer treats that
+/// (and a zero frame count) as "no PCM this frame", not as an error. Polling at
+/// UI rate keeps the callback's side purely lock-free pushes into `rtrb`.
+pub async fn engine_master_pcm_chunk(
+    max_frames: u32,
+    reset: bool,
+    state: &AppState,
+) -> Result<Vec<u8>, String> {
+    if reset {
+        let mut engine_guard = state
+            .engine
+            .lock()
+            .map_err(|error| format!("Failed to lock engine: {error}"))?;
+        if let Some(engine) = engine_guard.as_mut() {
+            engine.clear_master_pcm();
+        }
+        return Ok(Vec::new());
+    }
+
+    let cap = usize::try_from(max_frames.clamp(1, MAX_MASTER_PCM_FRAMES))
+        .map_err(|error| format!("Invalid master PCM max_frames: {error}"))?;
+    let mut left = vec![0.0f32; cap];
+    let mut right = vec![0.0f32; cap];
+
+    let (frames, sample_rate) = {
+        let mut engine_guard = state
+            .engine
+            .lock()
+            .map_err(|error| format!("Failed to lock engine: {error}"))?;
+        let Some(engine) = engine_guard.as_mut() else {
+            return Ok(Vec::new());
+        };
+        let sample_rate = engine.sample_rate();
+        let frames = engine.read_master_pcm(&mut left, &mut right);
+        (frames, sample_rate)
+    };
+
+    encode_master_pcm_chunk(&left[..frames], &right[..frames], sample_rate)
+}
+
+fn encode_master_pcm_chunk(
+    left: &[f32],
+    right: &[f32],
+    sample_rate: f32,
+) -> Result<Vec<u8>, String> {
+    let frame_count = u32::try_from(left.len())
+        .map_err(|error| format!("Invalid master PCM frame count: {error}"))?;
+    let mut bytes = Vec::with_capacity(8 + left.len() * 8);
+    bytes.extend_from_slice(&frame_count.to_le_bytes());
+    bytes.extend_from_slice(&sample_rate.to_le_bytes());
+    for sample in left {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    for sample in right {
+        bytes.extend_from_slice(&sample.to_le_bytes());
+    }
+    Ok(bytes)
+}
+
+#[cfg(test)]
+mod master_pcm_tests {
+    use super::*;
+
+    #[test]
+    fn encodes_planar_little_endian_frames_after_an_eight_byte_header() {
+        let left = [0.25f32, -0.5, 0.125];
+        let right = [-0.75f32, 1.5, -1.0];
+        let bytes = encode_master_pcm_chunk(&left, &right, 44_100.0).unwrap();
+
+        assert_eq!(bytes.len(), 8 + 6 * 4);
+        assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 3);
+        assert_eq!(
+            f32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+            44_100.0
+        );
+        for (index, expected) in left.iter().enumerate() {
+            let start = 8 + index * 4;
+            let actual = f32::from_le_bytes(bytes[start..start + 4].try_into().unwrap());
+            assert_eq!(&actual, expected);
+        }
+        for (index, expected) in right.iter().enumerate() {
+            let start = 8 + left.len() * 4 + index * 4;
+            let actual = f32::from_le_bytes(bytes[start..start + 4].try_into().unwrap());
+            assert_eq!(&actual, expected);
+        }
+    }
+
+    #[test]
+    fn zero_frame_chunk_still_carries_the_header_and_rate() {
+        let bytes = encode_master_pcm_chunk(&[], &[], 48_000.0).unwrap();
+
+        assert_eq!(bytes.len(), 8);
+        assert_eq!(u32::from_le_bytes(bytes[0..4].try_into().unwrap()), 0);
+        assert_eq!(
+            f32::from_le_bytes(bytes[4..8].try_into().unwrap()),
+            48_000.0
+        );
+    }
+
+    #[test]
+    fn reset_and_read_commands_without_engine_return_empty_payloads() {
+        let state = AppState::default();
+        let reset_bytes = crate::block_on_test(engine_master_pcm_chunk(1, true, &state)).unwrap();
+        let read_bytes = crate::block_on_test(engine_master_pcm_chunk(1, false, &state)).unwrap();
+        assert!(reset_bytes.is_empty());
+        assert!(read_bytes.is_empty());
+    }
+}
+
 /// Read where the engine's transport stands.
 ///
 /// Returns the not-running shape rather than an error when no engine exists,
@@ -688,6 +806,18 @@ pub async fn engine_transport_position(
         sample_rate,
         rendering,
     );
+    payload.clap_aux_return_readiness = snapshot
+        .clap_aux_return_readiness
+        .into_iter()
+        .flatten()
+        .filter_map(|(bus_id, readiness)| {
+            let id = registry_guard.bus_id_for_native_id(bus_id)?;
+            Some((
+                id.to_owned(),
+                ClapAuxReturnReadinessPayload::from(readiness),
+            ))
+        })
+        .collect();
     payload.capture_clock_query = Some(EngineCaptureClockQuery {
         epoch,
         entered_seconds,
@@ -1258,7 +1388,7 @@ mod tests {
             loop_wraps: 2.0,
             batches_applied: 11.0,
             input_monitor_ready: None,
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: BTreeMap::new(),
             engine_incarnation: None,
             capture_clock: Some(EngineCaptureClock {
                 epoch: 7,
@@ -1301,7 +1431,7 @@ mod tests {
             json,
             concat!(
                 r#"{"running":true,"playing":true,"positionSeconds":1.5,"#,
-                r#""playheadFrame":72000.0,"loopWraps":2.0,"batchesApplied":11.0,"#,
+                r#""playheadFrame":72000.0,"loopWraps":2.0,"batchesApplied":11.0,"clapAuxReturnReadiness":{},"#,
                 r#""tempo":128.0,"timeSigNum":5,"timeSigDenom":4,"masterPeak":0.5,"#,
                 r#""stripPeaks":{"strip-a":0.25,"strip-b":0.5},"#,
                 r#""tunerTelemetry":{"d-tuner":{"active":true,"frequency":440.5,"#,
@@ -1346,6 +1476,7 @@ mod tests {
                 "playheadFrame": 0.0,
                 "loopWraps": 0.0,
                 "batchesApplied": 0.0,
+                "clapAuxReturnReadiness": {},
                 "tempo": 0.0,
                 "timeSigNum": 0,
                 "timeSigDenom": 0,
@@ -1446,7 +1577,7 @@ mod tests {
     #[test]
     fn the_payload_carries_the_master_peak_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             ..TransportPositionSnapshot::default()
@@ -1504,7 +1635,7 @@ mod tests {
     #[test]
     fn a_position_is_the_transport_snapshot_the_engine_published() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,
@@ -1549,7 +1680,7 @@ mod tests {
     #[test]
     fn a_stalled_engine_answers_running_false_with_its_last_counters() {
         let snapshot = TransportPositionSnapshot {
-            clap_aux_return_readiness: None,
+            clap_aux_return_readiness: [None; 2],
             playing: true,
             playhead_frame: 72_000,
             loop_wraps: 2,

@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { type DeviceWriteTargetResolution } from '#/modules/Arrangement/stores';
 
 import { grinderStore } from '../../../stores/grinderStore';
+import { grinderParameterPersistencePort } from '../../grinderParameterPersistencePort';
 import { paramBatcher } from '../helpers';
 import { setGrinderParamWithAudio } from '../setGrinderParamWithAudio';
 
@@ -30,7 +31,6 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     trackStore: deps.trackStore,
-    persistDeviceParam: deps.persistDeviceParam,
     resolveEligibleDeviceWriteTarget: deps.resolveEligibleDeviceWriteTarget,
 }));
 
@@ -38,6 +38,7 @@ describe('setGrinderParamWithAudio engineMode precedence', () => {
     let rafQueue: Array<FrameRequestCallback>;
 
     beforeEach(() => {
+        grinderParameterPersistencePort.configure(deps.persistDeviceParam);
         vi.clearAllMocks();
         deps.resolveEligibleDeviceWriteTarget.mockReturnValue({
             status: 'eligible',

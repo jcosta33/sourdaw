@@ -1,7 +1,9 @@
-import { type MidiNote, type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
+import { type MidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { projectMidiClipPlayback } from '#/modules/MIDI/useCases';
 
 import { type Clip } from '../models/Track';
+
+type MidiNote = MidiStoreState['notesByClipId'][string][number];
 
 /**
  * The rows of a loop-4 phrase whose loop region is `[0, 4)` in media beats:

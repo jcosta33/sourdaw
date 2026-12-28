@@ -353,14 +353,7 @@ export async function createEdmTemplate(): Promise<void> {
         { startBeat: 96, endBeat: 120, name: 'Drop', color: 'oklch(0.38 0.09 0)' },
         { startBeat: 120, endBeat: totalBeats, name: 'Outro', color: 'oklch(0.38 0.08 270)' },
     ]);
-    addMarkers([
-        { beat: 0, name: 'Intro' },
-        { beat: 16, name: 'Build' },
-        { beat: 48, name: 'Drop' },
-        { beat: 80, name: 'Breakdown' },
-        { beat: 96, name: 'Drop 2' },
-        { beat: 120, name: 'Outro' },
-    ]);
+    addMarkers([{ beat: 96, name: 'Drop 2' }]);
 
     setMasterChain(masterTrack, 'edm');
 

@@ -14,11 +14,6 @@ const SOLO_MODES: { value: SoloMode; label: string; description: string }[] = [
         description: 'Solo In Place — mutes non-soloed tracks',
     },
     {
-        value: 'afl',
-        label: 'AFL',
-        description: 'After Fader Listen — solo with fader applied',
-    },
-    {
         value: 'pfl',
         label: 'PFL',
         description: 'Pre Fader Listen — solo at unity gain',
@@ -72,7 +67,7 @@ export const SoloModeSelector = ({ soloMode, compact = false }: SoloModeSelector
                         {SOLO_MODES.map((message) => (
                             <Button
                                 key={message.value}
-                                variant={soloMode === message.value ? 'secondary' : 'ghost'}
+                                variant={soloMode === message.value ? 'default' : 'ghost'}
                                 size="sm"
                                 role="radio"
                                 aria-checked={soloMode === message.value}
@@ -95,7 +90,7 @@ export const SoloModeSelector = ({ soloMode, compact = false }: SoloModeSelector
                 <Tooltip key={message.value}>
                     <TooltipTrigger asChild>
                         <Button
-                            variant={soloMode === message.value ? 'secondary' : 'ghost'}
+                            variant={soloMode === message.value ? 'default' : 'ghost'}
                             size="xs"
                             role="radio"
                             aria-checked={soloMode === message.value}

@@ -78,14 +78,14 @@ describe('offline Faust note admission', () => {
         const second = render();
         expect(() => plan.schedule(strike)).toThrow('Faust offline note plan is closed');
 
-        await expect(second).rejects.toThrow('Faust offline context was already claimed for rendering');
+        await expect(second).rejects.toThrow('Offline worklet context was already claimed for rendering');
         expect(startRendering).not.toHaveBeenCalled();
         expect(close).not.toHaveBeenCalled();
         expect(node.port.postMessage).toHaveBeenCalledTimes(1);
         node.port.receive({ type: 'ready' });
 
         await expect(first).resolves.toBe(buffer);
-        await expect(render()).rejects.toThrow('Faust offline context was already claimed for rendering');
+        await expect(render()).rejects.toThrow('Offline worklet context was already claimed for rendering');
         expect(startRendering).toHaveBeenCalledTimes(1);
         expect(close).not.toHaveBeenCalled();
         plan.dispose();
@@ -140,7 +140,7 @@ describe('offline Faust note admission', () => {
         const result = expect(render()).rejects.toThrow(error);
         await trigger(instance);
         await result;
-        await expect(render()).rejects.toThrow('Faust offline context was already claimed for rendering');
+        await expect(render()).rejects.toThrow('Offline worklet context was already claimed for rendering');
         node.port.receive({ type: 'ready' });
         await Promise.resolve();
 

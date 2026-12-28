@@ -6,6 +6,7 @@ import { initDeviceStateReconciliation } from '#/app/initDeviceStateReconciliati
 import { initLevainDeviceStateProjectAccess } from '#/app/initLevainDeviceStateProjectAccess';
 import { nativeSampleBankKey } from '#/app/nativeSampleBanks';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
+import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
 import { injectDependencies } from '#/infra/di/testing/injectDependencies';
 import {
     configureAutomergeStoragePort,
@@ -46,7 +47,6 @@ import { setNotificationEventBus } from '#/utils/Notification/notificationEventB
 import { type MicPositionType } from '../../../models/LevainPatch';
 import { levainStore, setLoadedMicPositions } from '../../../stores/levainStore';
 import { type autoLoadLevainSamples as loadSamples } from '../../../useCases/autoLoadSamples';
-import { configureLevainDeviceStateProjectAccess } from '../../../useCases/configureLevainDeviceStateProjectAccess';
 import { getLevainHandlers } from '../../../useCases/getLevainHandlers';
 import { levainBridge } from '../../../useCases/levainParamBridge/levainBridge';
 import { registerLevainDevice } from '../../../useCases/levainParamBridge/registerLevainDevice';
@@ -163,16 +163,15 @@ beforeEach(async () => {
     autoLoadLevainSamples.mockReset().mockImplementation(() => Promise.resolve(null));
     writeNativeBuiltinParameters.mockClear();
     setNotificationEventBus({ emit: emitNotification, on: vi.fn() });
-    configureAudioDeviceRuntimeSink({ nativeSampleBankKey });
+    configureAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), nativeSampleBankKey });
 });
 
 afterEach(() => {
     cleanup();
     stopReconciliation();
     stopProjection();
-    configureAudioDeviceRuntimeSink({});
+    configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
     vi.unstubAllGlobals();
-    configureLevainDeviceStateProjectAccess(null);
     trackStore.set({ ...defaultTrackState, tracks: [] });
     flushAutomergeStorageWrites();
     levainStore.set({});

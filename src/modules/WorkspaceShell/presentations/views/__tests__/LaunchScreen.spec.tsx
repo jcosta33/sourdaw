@@ -1,10 +1,24 @@
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { Container } from '#/infra/di/Container';
+import { branchStore } from '#/modules/CrdtDocument/stores';
+
+import { setWorkspaceEventBus, type WorkspaceEventBus } from '../../../useCases/workspaceEventBus';
 import { LaunchScreen } from '../LaunchScreen';
 
 type TemplateFixture = { id: string; name: string; description: string; category: string };
 type RecentProjectFixture = { key: string; name: string; updatedAt: number };
+type StoredProjectFixture =
+    | {
+          readonly status: 'readable';
+          readonly key: string;
+          readonly name: string;
+          readonly createdAt: number;
+          readonly updatedAt: number;
+          readonly projectId?: string;
+      }
+    | { readonly status: 'unreadable'; readonly key: string; readonly label: string };
 const mocks = vi.hoisted(() => ({
     createFromTemplate: vi.fn(),
     executeUserAppAction: vi.fn(),
@@ -12,11 +26,34 @@ const mocks = vi.hoisted(() => ({
     getPreviewLoop: vi.fn(() => undefined),
     getTemplates: vi.fn((): TemplateFixture[] => []),
     importDroppedLaunchFiles: vi.fn(),
+    confirmUser: vi.fn<() => Promise<boolean>>(),
+    listStoredProjects: vi.fn(async (): Promise<readonly StoredProjectFixture[]> => []),
     loadRecentProject: vi.fn(),
     newProject: vi.fn(),
     notifyUser: vi.fn(),
     pickAndImportDawProject: vi.fn(),
 }));
+
+type EventHandler = (payload: unknown) => void | Promise<void>;
+const createFakeWorkspaceEventBus = (): WorkspaceEventBus & { fire: (event: string, payload?: unknown) => void } => {
+    const handlersByEvent = new Map<string, Set<EventHandler>>();
+    return {
+        emit: vi.fn().mockResolvedValue(undefined),
+        on: vi.fn((event: string, handler: EventHandler) => {
+            const set = handlersByEvent.get(event) ?? new Set<EventHandler>();
+            set.add(handler);
+            handlersByEvent.set(event, set);
+            return () => {
+                handlersByEvent.get(event)?.delete(handler);
+            };
+        }),
+        fire(event: string, payload?: unknown) {
+            for (const handler of handlersByEvent.get(event) ?? []) {
+                void handler(payload);
+            }
+        },
+    };
+};
 
 vi.mock('#/modules/Command/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Command/useCases')>()),
@@ -34,6 +71,7 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     getRecentProjects: mocks.getRecentProjects,
     getPreviewLoop: mocks.getPreviewLoop,
     getTemplates: mocks.getTemplates,
+    listStoredProjects: mocks.listStoredProjects,
     loadRecentProject: mocks.loadRecentProject,
     newProject: mocks.newProject,
 }));
@@ -46,13 +84,36 @@ vi.mock('#/utils/Notification/notifyUser', () => ({
     notifyUser: mocks.notifyUser,
 }));
 
+vi.mock('#/utils/Notification/confirmUser', () => ({ confirmUser: mocks.confirmUser }));
+
+/** Main, open, followed by one unopened branch for each name. */
+const branchListFixture = (...names: string[]) => ({
+    activeBranchId: 'main',
+    branches: ['Main', ...names].map((name) => ({
+        branchId: name.toLowerCase(),
+        name,
+        rootDocId: name === 'Main' ? 'root' : `branch_${name}`,
+        sourceBranchId: name === 'Main' ? null : 'main',
+        createdAt: 100,
+        createdFromHeads: [],
+        note: '',
+    })),
+});
+
 describe('LaunchScreen', () => {
+    let eventBus: ReturnType<typeof createFakeWorkspaceEventBus>;
+
     beforeEach(() => {
+        Container.clear();
         vi.clearAllMocks();
+        branchStore.set(branchListFixture());
+        eventBus = createFakeWorkspaceEventBus();
+        setWorkspaceEventBus(eventBus);
         mocks.createFromTemplate.mockResolvedValue(true);
         mocks.getRecentProjects.mockReturnValue([]);
         mocks.getTemplates.mockReturnValue([]);
         mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'completed', failedFileNames: [] });
+        mocks.listStoredProjects.mockResolvedValue([]);
         mocks.loadRecentProject.mockResolvedValue(true);
         mocks.newProject.mockResolvedValue(true);
         mocks.pickAndImportDawProject.mockResolvedValue(true);
@@ -258,6 +319,132 @@ describe('LaunchScreen', () => {
 
         expect(screen.getByRole('button', { name: /Demo Session/ })).toBeInTheDocument();
         expect(screen.queryByRole('button', { name: /Basic Band/ })).not.toBeInTheDocument();
+    });
+
+    describe('with other branches in the project behind the launch screen', () => {
+        const routes = [
+            {
+                route: 'New Project',
+                choose: () => fireEvent.click(screen.getByRole('button', { name: /New Project/ })),
+                chosenFrom: /New Project/,
+                replacement: mocks.newProject,
+            },
+            {
+                route: 'a Recent entry',
+                choose: () => fireEvent.click(screen.getByRole('button', { name: 'Open recent project Recent Mix' })),
+                chosenFrom: 'Open recent project Recent Mix',
+                replacement: mocks.loadRecentProject,
+            },
+            {
+                route: 'a template',
+                choose: () => {
+                    fireEvent.click(screen.getByRole('button', { name: /Templates/ }));
+                    fireEvent.click(screen.getByRole('button', { name: /Basic Band/ }));
+                },
+                chosenFrom: /Basic Band/,
+                replacement: mocks.createFromTemplate,
+            },
+        ];
+
+        beforeEach(() => {
+            branchStore.set(branchListFixture('Idea'));
+            mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+            mocks.getTemplates.mockReturnValue([
+                { id: 'basic-band', name: 'Basic Band', description: 'A band', category: 'music' },
+            ]);
+        });
+
+        it.each(routes)('asks before $route and leaves the view as it was on Cancel', async (entry) => {
+            const answer = Promise.withResolvers<boolean>();
+            mocks.confirmUser.mockReturnValueOnce(answer.promise);
+            render(<LaunchScreen exiting={false} />);
+
+            entry.choose();
+
+            await waitFor(() => expect(mocks.confirmUser).toHaveBeenCalledOnce());
+            // No loading view while the question is open: the launch controls are still up.
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+            await act(async () => {
+                answer.resolve(false);
+                await answer.promise;
+            });
+            // A replacement switches to the loading view in the same turn it starts.
+            expect(screen.getByRole('button', { name: entry.chosenFrom })).toBeInTheDocument();
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+            expect(entry.replacement).not.toHaveBeenCalled();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+
+        it.each(routes)('runs $route once the user chose to delete the branches', async (entry) => {
+            mocks.confirmUser.mockResolvedValue(true);
+            render(<LaunchScreen exiting={false} />);
+
+            entry.choose();
+
+            await waitFor(() => expect(entry.replacement).toHaveBeenCalledOnce());
+        });
+
+        it('shows the loading view only once a dropped-file import is approved', async () => {
+            let approveReplacement: () => void = () => {
+                throw new Error('The drop handed the import no approval callback.');
+            };
+            mocks.importDroppedLaunchFiles.mockImplementation(
+                ({ onReplacementApproved }: { onReplacementApproved?: () => void }) => {
+                    if (onReplacementApproved) {
+                        approveReplacement = onReplacementApproved;
+                    }
+                    return new Promise(() => {});
+                }
+            );
+            render(<LaunchScreen exiting={false} />);
+
+            fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+                dataTransfer: { files: [new File(['audio'], 'drums.wav', { type: 'audio/wav' })] },
+            });
+
+            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+            expect(screen.queryByText(/Preparing/)).not.toBeInTheDocument();
+            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            act(() => {
+                approveReplacement();
+            });
+            expect(screen.getByText(/Preparing/)).toBeInTheDocument();
+            expect(screen.queryByRole('button', { name: /New Project/ })).not.toBeInTheDocument();
+        });
+
+        it('returns to the home view when a drop that had nothing to ask about is kept open', async () => {
+            branchStore.set(branchListFixture());
+            const outcome = Promise.withResolvers<{ status: 'kept-open' }>();
+            mocks.importDroppedLaunchFiles.mockReturnValue(outcome.promise);
+            render(<LaunchScreen exiting={false} />);
+
+            fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+                dataTransfer: { files: [new File(['audio'], 'drums.wav', { type: 'audio/wav' })] },
+            });
+
+            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+            expect(screen.getByText(/Preparing/)).toBeInTheDocument();
+            await act(async () => {
+                outcome.resolve({ status: 'kept-open' });
+                await outcome.promise;
+            });
+            expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument();
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
+
+        it('stays on the home view without an error when a dropped-file import is declined', async () => {
+            mocks.importDroppedLaunchFiles.mockResolvedValue({ status: 'kept-open' });
+            const audioFile = new File(['audio'], 'drums.wav', { type: 'audio/wav' });
+            render(<LaunchScreen exiting={false} />);
+
+            fireEvent.drop(screen.getByRole('dialog', { name: /Sourdaw — start a project/ }), {
+                dataTransfer: { files: [audioFile] },
+            });
+
+            await waitFor(() => expect(mocks.importDroppedLaunchFiles).toHaveBeenCalledOnce());
+            await waitFor(() => expect(screen.getByRole('button', { name: /New Project/ })).toBeInTheDocument());
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
     });
 
     it('loads a selected recent project', async () => {
@@ -513,5 +700,112 @@ describe('LaunchScreen', () => {
         mocks.getRecentProjects.mockReturnValue([]);
         render(<LaunchScreen exiting={false} />);
         expect(screen.queryByRole('list', { name: /Recent projects/ })).not.toBeInTheDocument();
+    });
+
+    it('shows All projects… in the Recent Projects header when recent projects exist', () => {
+        mocks.getRecentProjects.mockReturnValue([{ key: 'recent-1', name: 'Recent Mix', updatedAt: Date.now() }]);
+        render(<LaunchScreen exiting={false} />);
+        expect(screen.getByRole('list', { name: /Recent projects/ })).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'All projects…' })).toBeInTheDocument();
+    });
+
+    it('shows All projects… when Recent is empty but stored projects exist and loads an 11th+ project', async () => {
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:1100',
+                name: 'Eleventh Song',
+                createdAt: 1100,
+                updatedAt: Date.now() - 10_000,
+            },
+            { status: 'unreadable', key: 'sourdaw:project:999', label: '999' },
+        ]);
+        mocks.loadRecentProject.mockResolvedValue('committed');
+
+        render(<LaunchScreen exiting={false} />);
+
+        const allProjectsButton = await screen.findByRole('button', { name: 'All projects…' });
+        fireEvent.click(allProjectsButton);
+
+        expect(await screen.findByRole('heading', { name: 'All projects' })).toBeInTheDocument();
+        expect(await screen.findByText('Unreadable')).toBeInTheDocument();
+        fireEvent.click(screen.getByRole('button', { name: /Eleventh Song/ }));
+
+        await waitFor(() => expect(mocks.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:1100'));
+    });
+
+    it('switches to All projects view when dialog.openAllProjects fires', async () => {
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:500',
+                name: 'Desktop Menu Song',
+                createdAt: 500,
+                updatedAt: Date.now() - 5_000,
+            },
+        ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        act(() => {
+            eventBus.fire('dialog.openAllProjects');
+        });
+
+        expect(await screen.findByRole('heading', { name: 'All projects' })).toBeInTheDocument();
+        expect(await screen.findByRole('button', { name: /Desktop Menu Song/ })).toBeInTheDocument();
+    });
+
+    it('shows All projects… when Recent is empty and storage fails so the user can retry', async () => {
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects
+            .mockRejectedValueOnce(new Error('IDB unavailable'))
+            .mockRejectedValueOnce(new Error('IDB unavailable'))
+            .mockResolvedValueOnce([
+                {
+                    status: 'readable',
+                    key: 'sourdaw:project:700',
+                    name: 'Recovered Launch Song',
+                    createdAt: 700,
+                    updatedAt: Date.now() - 5_000,
+                },
+            ]);
+
+        render(<LaunchScreen exiting={false} />);
+
+        const allProjectsButton = screen.getByRole('button', { name: 'All projects…' });
+        fireEvent.click(allProjectsButton);
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Could not load stored projects.');
+        fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+        expect(await screen.findByRole('button', { name: /Recovered Launch Song/ })).toBeInTheDocument();
+    });
+
+    it('does not notify failure or reset to home when a stored project load is aborted', async () => {
+        const load = Promise.withResolvers<'aborted'>();
+        mocks.getRecentProjects.mockReturnValue([]);
+        mocks.listStoredProjects.mockResolvedValue([
+            {
+                status: 'readable',
+                key: 'sourdaw:project:800',
+                name: 'Superseded Song',
+                createdAt: 800,
+                updatedAt: Date.now() - 5_000,
+            },
+        ]);
+        mocks.loadRecentProject.mockReturnValue(load.promise);
+
+        render(<LaunchScreen exiting={false} />);
+
+        fireEvent.click(screen.getByRole('button', { name: 'All projects…' }));
+        fireEvent.click(await screen.findByRole('button', { name: /Superseded Song/ }));
+
+        await waitFor(() => expect(mocks.loadRecentProject).toHaveBeenCalledWith('sourdaw:project:800'));
+        await act(async () => {
+            load.resolve('aborted');
+            await load.promise;
+        });
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+        expect(screen.queryByRole('button', { name: /New Project/ })).not.toBeInTheDocument();
     });
 });

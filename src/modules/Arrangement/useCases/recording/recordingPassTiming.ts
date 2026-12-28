@@ -11,7 +11,10 @@ import { playheadClockRef, readSecondsAtBeat, transportStore } from '#/modules/T
 import { isRecord } from '#/utils/structuralEquality';
 
 import { placeTakeOnClipMedia, type Take } from '../../models/TakeLane';
+import { activeRecordingRef } from '../../stores/activeRecordingRef';
 import { liveTempoTimeline } from '../liveTempoTimeline';
+
+import { takeOwnsRecordingRoot } from './takeOwnsRecordingRoot';
 
 type RecordingEnd = { contextSeconds: number; beatAtContextSeconds: (seconds: number) => number };
 
@@ -413,7 +416,13 @@ function retireRecordingPassTiming(clipId: string): void {
 export const recordingPassTiming = {
     isCurrent: (clipId: string, kind: 'audio' | 'midi'): boolean => {
         const timing = recordingPassTimings.get(clipId);
-        return timing ? currentRecordingPassTiming(clipId) !== undefined : kind === 'midi';
+        if (timing) {
+            return currentRecordingPassTiming(clipId) !== undefined;
+        }
+        if (kind !== 'midi') {
+            return false;
+        }
+        return !activeRecordingRef.current.includes(clipId) || takeOwnsRecordingRoot();
     },
     begin: beginRecordingPassTiming,
     stage: stageRecordingPassTiming,
@@ -434,6 +443,10 @@ export const recordingPassTiming = {
     replacementTakeId: (clipId: string): string | undefined => {
         const pending = currentRecordingPassTiming(clipId)?.pendingSeam;
         return pending?.cancelled ? pending.takeId : undefined;
+    },
+    unsoundedTakeId: (clipId: string): string | undefined => {
+        const timing = currentRecordingPassTiming(clipId);
+        return timing?.ending?.takeId ?? (timing?.pendingSeam?.cancelled ? timing.pendingSeam.takeId : undefined);
     },
     nextStartBeat: (clipId: string): number | undefined =>
         currentRecordingPassTiming(clipId)?.nextPassStartBeat ?? undefined,

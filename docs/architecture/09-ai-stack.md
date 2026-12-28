@@ -24,14 +24,19 @@ source build. Model weights are separate artifacts with separate terms.
 
 ## Audio and speech models
 
-| Capability      | Current truth                                                                                                                                                       |
-| --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Basic Pitch     | Bundled and admitted for audio-to-MIDI.                                                                                                                             |
-| Kokoro          | Code is present and admitted on demand; voice weights are downloaded and cached locally.                                                                            |
-| DDSP            | Code is present and admitted on demand. Sourdaw downloads checkpoints directly and does not redistribute their weights; the exact checkpoint license is unverified. |
-| Whisper         | Desktop-native dictation uses a cached or explicitly supplied local model.                                                                                          |
-| RAVE            | Unavailable; its model path is withheld from admission.                                                                                                             |
-| Stem separation | Unavailable; no compatible model is admitted.                                                                                                                       |
+| Capability      | Current truth                                                                                                                                                               |
+| --------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Basic Pitch     | Bundled and admitted for audio-to-MIDI.                                                                                                                                     |
+| Kokoro          | Code is present and admitted on demand; voice weights are downloaded and cached locally.                                                                                    |
+| DDSP            | Code is present but withheld from release behind the admission gate pending a verified checkpoint weight license; checkpoints are neither bundled nor offered for download. |
+| Whisper         | Desktop-native dictation uses a cached or explicitly supplied local model.                                                                                                  |
+| RAVE            | Unavailable; its model path is withheld from admission.                                                                                                                     |
+| Stem separation | Unavailable; no compatible model is admitted.                                                                                                                               |
+
+Whisper download consent, release admission, size and digest checks, cancellation, and native
+installation remain in the operation; its repository reads the pinned artifact and computes the
+digest. Kokoro rendering admits the known voice and owns render cancellation, while its repository
+fetches and verifies the voice embedding before caching it and returning a separate style slice.
 
 The source tree can contain runtime code, manifests, and integration paths that
 are not release-admitted. Admission is the product boundary, not the import graph.

@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+
+import { type AudioEngine } from '../../../models/AudioEngineState';
 import { claimCarriedStrips } from '../claimCarriedStrips';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 
-const boundary = vi.hoisted(() => ({ setCueNativeOwned: vi.fn(), setNativeCarriedTracks: vi.fn() }));
-vi.mock('../../../repositories/createWebAudioEngine', () => ({ audioEngine: boundary }));
+const boundary = { setCueNativeOwned: vi.fn(), setNativeCarriedTracks: vi.fn() } satisfies Partial<AudioEngine>;
 
 describe('claimCarriedStrips Cue authority', () => {
     beforeEach(() => {
+        fillAudioEngineToken(boundary as unknown as AudioEngine);
         boundary.setCueNativeOwned.mockClear();
         boundary.setNativeCarriedTracks.mockClear();
         nativeLiveGraphSession.backend = null;

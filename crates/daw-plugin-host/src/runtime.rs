@@ -14,7 +14,7 @@ use crate::clap_wrapper::ClapWrapper;
 use crate::parameter_events::PluginParameterEventQueue;
 use crate::params::PluginParameter;
 use crate::traits::{
-    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutput, ClapAuxOutputBinding,
+    AudioPlugin, AudioPort, AudioPortLayoutUnavailable, ClapAuxOutputBinding, ClapAuxOutputs,
     ClapDetectorBinding, EditorWindowAsks, EditorWindowResizer, HostMidiEvent, HostParameterUpdate,
     HostTransport, HostedDetectorBinding, HostedPluginRuntime, LatencyChangeNotifier, PluginError,
     PluginHostRequestNotifier, ProcessingGate, ServiceChange, SharedEditorWindow,
@@ -52,6 +52,14 @@ pub enum HostedRuntime {
 }
 
 impl HostedRuntime {
+    /// Whether a successful state restore can establish a hosted reload receipt.
+    pub fn supports_hosted_reload_state_restore(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.supports_state_restore(),
+            Self::Vst3(_) => true,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
@@ -167,6 +175,10 @@ impl AudioPlugin for HostedRuntime {
 
     fn editor_can_resize(&self) -> bool {
         delegate!(self, backend => backend.editor_can_resize())
+    }
+
+    fn editor_aspect_ratio(&self) -> Option<f64> {
+        delegate!(self, backend => backend.editor_aspect_ratio())
     }
 
     fn request_editor_size(&mut self, width: u32, height: u32) -> Result<(u32, u32), PluginError> {
@@ -310,17 +322,17 @@ impl HostedPluginRuntime for HostedRuntime {
         }
     }
 
-    fn process_with_clap_aux_output(
+    fn process_with_clap_aux_outputs(
         &mut self,
         inputs: &[&[f32]],
         outputs: &mut [&mut [f32]],
         num_samples: usize,
         midi_events: &[HostMidiEvent],
         parameter_updates: &[HostParameterUpdate],
-        auxiliary: ClapAuxOutput<'_>,
+        auxiliary: ClapAuxOutputs<'_>,
     ) {
         match self {
-            Self::Clap(plugin) => plugin.process_with_aux_output(
+            Self::Clap(plugin) => plugin.process_with_aux_outputs(
                 inputs,
                 outputs,
                 num_samples,
@@ -374,6 +386,14 @@ impl HostedPluginRuntime for HostedRuntime {
 
     fn apply_component_restart(&mut self) -> Result<bool, PluginError> {
         delegate!(self, backend => HostedPluginRuntime::apply_component_restart(backend))
+    }
+
+    fn re_read_controller(&mut self) {
+        delegate!(self, backend => HostedPluginRuntime::re_read_controller(backend))
+    }
+
+    fn controller_re_read_pending(&self) -> bool {
+        delegate!(self, backend => HostedPluginRuntime::controller_re_read_pending(backend))
     }
 
     fn report_plugin_observations(&mut self) {
@@ -454,6 +474,22 @@ impl HostedRuntime {
                 Ok(())
             }
             Self::Vst3(_) => Err(CommandFixtureError::Vst3HasNoFixture),
+        }
+    }
+
+    /// Whether a CLAP instance needs its inactive flush on the main thread.
+    pub fn has_inactive_parameter_flush(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.has_inactive_parameter_flush(),
+            Self::Vst3(_) => false,
+        }
+    }
+
+    /// Flush an inactive CLAP instance on the host main thread.
+    pub fn flush_inactive_parameters_on_main_thread(&mut self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.flush_inactive_parameters_on_main_thread(),
+            Self::Vst3(_) => false,
         }
     }
 

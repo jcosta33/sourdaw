@@ -6,6 +6,7 @@ import { getMidiAccess } from '../getMidiAccess';
 import { getNativeMode } from '../getNativeMode';
 import { NATIVE_IDENTITY_SCHEME, WEB_MIDI_IDENTITY_SCHEME } from '../selectedInputIdStorageKeys';
 import { setState } from '../setState';
+import { webMidiRuntime } from '../state';
 
 import { attachInput } from './helpers';
 import { listNativeMidiInputs } from './listNativeMidiInputs';
@@ -27,17 +28,39 @@ type SelectMidiInputInput = {
  * and the index would then open a different instrument (issue #1837 F9).
  */
 async function openNativePort({ deviceId, onMidiMessage }: SelectMidiInputInput): Promise<void> {
+    webMidiRuntime.selectRequestGeneration += 1;
+    const requestGeneration = webMidiRuntime.selectRequestGeneration;
+    let expectedSelectionGeneration: number | undefined;
+
     try {
         const port = (await listNativeMidiInputs()).find((entry) => entry.id === deviceId);
+        if (requestGeneration !== webMidiRuntime.selectRequestGeneration) {
+            return;
+        }
         if (!port) {
             logger.warn('[MIDI] Requested MIDI input is no longer present:', deviceId);
             notifyUser('MIDI input is no longer available', 'warning');
             return;
         }
 
-        await selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
+        const selectPromise = selectMidiInputNative({ portIndex: port.portIndex, portName: port.name, onMidiMessage });
+        expectedSelectionGeneration = webMidiRuntime.selectionGeneration;
+        await selectPromise;
+        if (
+            requestGeneration !== webMidiRuntime.selectRequestGeneration ||
+            expectedSelectionGeneration !== webMidiRuntime.selectionGeneration
+        ) {
+            return;
+        }
         setState({ selectedInputId: deviceId }, { persistSelection: true, identityScheme: NATIVE_IDENTITY_SCHEME });
     } catch (error: unknown) {
+        if (
+            requestGeneration !== webMidiRuntime.selectRequestGeneration ||
+            (expectedSelectionGeneration !== undefined &&
+                expectedSelectionGeneration !== webMidiRuntime.selectionGeneration)
+        ) {
+            return;
+        }
         logger.warn('[MIDI] Failed to open MIDI input:', error);
         notifyUser('Could not open MIDI input', 'warning');
     }

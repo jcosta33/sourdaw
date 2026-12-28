@@ -1,3 +1,4 @@
+import { LOOP_MODULO_NOISE_TOLERANCE } from '#/utils/clipLoopOrigin';
 import { projectClipLoopExpansion } from '#/utils/clipLoopProjection';
 
 import { type FrozenMidiTakeSource } from './isFrozenMidiTakeSource';
@@ -31,6 +32,11 @@ export type FrozenMidiTakeRepeat = {
     readonly strideBeats: number;
     /** Whether the fragment loops, so the repeat folds the material before its read into its tail as live does. */
     readonly loops: boolean;
+    /**
+     * True for the last repeat, which reads to the fragment end or ends a rounding remainder short of it;
+     * readers ask this instead of comparing beats.
+     */
+    readonly endsFragment: boolean;
 };
 
 function fragmentLoop(fragment: FrozenMidiTakeFragment) {
@@ -44,17 +50,23 @@ function fragmentLoop(fragment: FrozenMidiTakeFragment) {
 function repeatOf(
     source: FrozenMidiTakeSource,
     fragment: FrozenMidiTakeFragment,
-    loopLengthBeats: number,
+    { iterationCount, loopLengthBeats }: { iterationCount: number; loopLengthBeats: number },
     absoluteOccurrenceIndex: number
 ): FrozenMidiTakeRepeat {
     const startBeat = fragment.startBeat + absoluteOccurrenceIndex * loopLengthBeats;
+    let endBeat = Math.min(fragment.endBeat, startBeat + loopLengthBeats);
+    const endsFragment = absoluteOccurrenceIndex === iterationCount - 1;
+    if (endsFragment && Math.abs(fragment.endBeat - endBeat) <= LOOP_MODULO_NOISE_TOLERANCE) {
+        endBeat = fragment.endBeat;
+    }
     return {
         absoluteOccurrenceIndex,
         startBeat,
-        endBeat: Math.min(fragment.endBeat, startBeat + loopLengthBeats),
+        endBeat,
         passHeadBeat: source.phaseHeadBeat + absoluteOccurrenceIndex * loopLengthBeats,
         strideBeats: loopLengthBeats,
         loops: fragment.loopEnabled === true,
+        endsFragment,
     };
 }
 
@@ -69,7 +81,7 @@ export function frozenMidiTakeRepeat(
     fragment: FrozenMidiTakeFragment,
     absoluteOccurrenceIndex: number
 ): FrozenMidiTakeRepeat {
-    return repeatOf(source, fragment, fragmentLoop(fragment).loopLengthBeats, absoluteOccurrenceIndex);
+    return repeatOf(source, fragment, fragmentLoop(fragment), absoluteOccurrenceIndex);
 }
 
 /** Every repeat that ends after `fromBeat` and starts before `toBeat`, in order. */
@@ -84,7 +96,7 @@ export function frozenMidiTakeRepeats(
     const last = Math.min(iterationCount, Math.ceil((toBeat - fragment.startBeat) / loopLengthBeats));
     const repeats: FrozenMidiTakeRepeat[] = [];
     for (let absoluteOccurrenceIndex = first; absoluteOccurrenceIndex < last; absoluteOccurrenceIndex++) {
-        repeats.push(repeatOf(source, fragment, loopLengthBeats, absoluteOccurrenceIndex));
+        repeats.push(repeatOf(source, fragment, { iterationCount, loopLengthBeats }, absoluteOccurrenceIndex));
     }
     return repeats;
 }
@@ -98,8 +110,27 @@ export function frozenMidiTakeRepeatAt(
     if (beat < fragment.startBeat || beat >= fragment.endBeat) {
         return null;
     }
-    const { loopLengthBeats } = fragmentLoop(fragment);
-    return repeatOf(source, fragment, loopLengthBeats, Math.floor((beat - fragment.startBeat) / loopLengthBeats));
+    const { iterationCount, loopLengthBeats } = fragmentLoop(fragment);
+    const index = Math.min(iterationCount - 1, Math.floor((beat - fragment.startBeat) / loopLengthBeats));
+    return repeatOf(source, fragment, { iterationCount, loopLengthBeats }, index);
+}
+
+/**
+ * The source beat read at `timelineBeat` on pass 0 of a frozen MIDI take:
+ * `timelineBeat - (source.phaseHeadBeat - source.sourceEntryBeat)`.
+ *
+ * Matches `projectFrozenMidiTakeWindow`'s `beatOffset` subtraction bit-for-bit
+ * so non-dyadic beats (e.g. triplets) never drift by ULPs across callers.
+ */
+export function frozenMidiTakeSourceBeat(
+    source: FrozenMidiTakeSource,
+    timelineBeat: number,
+    passHeadBeat: number = source.phaseHeadBeat
+): number {
+    if (timelineBeat === passHeadBeat) {
+        return source.sourceEntryBeat;
+    }
+    return timelineBeat - (passHeadBeat - source.sourceEntryBeat);
 }
 
 /**

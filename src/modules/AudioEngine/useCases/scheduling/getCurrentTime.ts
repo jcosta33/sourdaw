@@ -1,5 +1,5 @@
-import { audioEngine } from '../../repositories/createWebAudioEngine';
+import { readAudioEngine } from '../engineAccess/readAudioEngine';
 
 export function getCurrentTime(): number {
-    return audioEngine.context.currentTime;
+    return readAudioEngine().context.currentTime;
 }

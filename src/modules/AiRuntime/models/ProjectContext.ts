@@ -19,6 +19,9 @@ export type ProjectContext = {
     punchInBeat: number;
     punchOutBeat: number;
     metronomeEnabled: boolean;
+    /** Read by the Prompt Bar toggle presets, which state the opposite of what holds; never sent to a provider. */
+    countInEnabled?: boolean;
+    preRollEnabled?: boolean;
     metronomeVolume: number;
     metronomeVolumeDb?: number | null;
     masterGain: number;
@@ -42,10 +45,10 @@ export type ProjectContext = {
     availableDeviceTypes?: ProjectContextAvailableDeviceType[];
     adjustmentLayers?: ProjectContextAdjustmentLayer[];
     automationLanes?: ProjectContextAutomationLane[];
+    modulators?: ProjectContextModulator[];
     sidechainRoutes?: ProjectContextSidechainRoute[];
     sections?: ProjectContextSection[];
     markers?: ProjectContextMarker[];
-    vcaGroups?: ProjectContextVcaGroup[];
     tracks: ProjectContextTrack[];
     selectedTrackId: string | null;
     selectedClipId: string | null;
@@ -233,6 +236,18 @@ export type ProjectContextAutomationLane = {
     createdByPlan?: true;
 };
 
+export type ProjectContextModulatorMapping = {
+    targetTrackId: string;
+    targetDeviceId: string;
+    targetParamId: string;
+};
+
+export type ProjectContextModulator = {
+    id: string;
+    trackId: string;
+    mappings: ProjectContextModulatorMapping[];
+};
+
 export type ProjectContextSidechainRoute = {
     id: string;
     sourceTrackId: string;
@@ -240,15 +255,6 @@ export type ProjectContextSidechainRoute = {
     targetDeviceId: string;
     targetParameterId: string;
     gain: number;
-};
-
-export type ProjectContextVcaGroup = {
-    id: string;
-    name: string;
-    gain: number;
-    gainDb?: number | null;
-    muted: boolean;
-    trackIds: string[];
 };
 
 export type ProjectContextClip = {
@@ -334,6 +340,7 @@ export type ProjectContextTrack = {
     soloSafe: boolean;
     armed: boolean;
     frozen?: boolean;
+    followChordTrack?: boolean;
     gain: number;
     /** {@link gain} in decibels; `null` at silence, which has no finite reading. */
     gainDb?: number | null;

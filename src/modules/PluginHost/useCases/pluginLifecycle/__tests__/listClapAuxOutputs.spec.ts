@@ -12,7 +12,7 @@ vi.mock('../../../repositories/pluginBridge/readClapAuxOutputs', () => ({ readCl
 
 const INSTANCE_ID = 'loaded-instrument';
 const PLUGIN_ID = 'clap:fixture.instrument';
-const RETURN_A = { portId: 12, name: 'Return A', layoutWitness: '57' };
+const RETURN_A = { portId: 12, name: 'Return A', layoutWitness: '57', channelCount: 1 as const };
 const LOADED_INSTRUMENT = {
     instance_id: INSTANCE_ID,
     plugin_id: PLUGIN_ID,
@@ -51,7 +51,7 @@ describe('listClapAuxOutputs', () => {
 
     it('returns the declared output IDs, names and layout witness of the active instrument', async () => {
         await activateInstrument();
-        const outputs = [{ portId: 13, name: 'Return B', layoutWitness: '57' }, RETURN_A];
+        const outputs = [{ portId: 13, name: 'Return B', layoutWitness: '57', channelCount: 2 as const }, RETURN_A];
         vi.mocked(readClapAuxOutputs).mockResolvedValueOnce(outputs);
 
         await expect(listClapAuxOutputs(INSTANCE_ID)).resolves.toEqual({ outputs, reason: null });

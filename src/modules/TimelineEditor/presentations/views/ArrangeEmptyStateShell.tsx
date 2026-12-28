@@ -14,10 +14,8 @@ export const ArrangeEmptyStateShell = ({
 }: ArrangeEmptyStateShellProps): ReactElement => (
     <div
         className={cn(
-            'mx-4 flex w-full max-w-xs flex-col items-center gap-4 rounded-2xl border p-7 shadow-[0_8px_32px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.04)] transition-all duration-300',
-            active
-                ? 'scale-[1.02] border-2 border-[var(--color-accent-orange)] bg-[var(--color-accent-orange)]/5'
-                : 'border-border-soft/40 bg-surface-overlay/70 backdrop-blur-xl',
+            'mx-4 flex w-full max-w-sm flex-col items-center gap-4 rounded-lg border p-7 transition-all duration-300',
+            active ? 'border-2 border-lit bg-lit/5' : 'border-border-soft bg-surface-overlay',
             className
         )}
         {...props}

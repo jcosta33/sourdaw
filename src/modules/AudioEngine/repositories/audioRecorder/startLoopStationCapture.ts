@@ -1,7 +1,8 @@
+import { RECORDING_RING_CONTROL_INTS } from '#/infra/audioWorklet/recordingRingLayout';
 import { logger } from '#/infra/logger/appLogger';
 import { runAllEffects } from '#/utils/runEffects';
 
-import { readRecordingPublication, RECORDING_RING_CONTROL_INTS } from '../../models/RecordingRingProtocol';
+import { readRecordingPublication } from '../../models/RecordingRingProtocol';
 import { MAX_MONO_FLOAT32_RIFF_SAMPLES } from '../../models/RecordingWavLimits';
 
 import { acquireSharedMediaStream } from './acquireSharedMediaStream';
@@ -13,13 +14,26 @@ import { releaseSharedMediaStream } from './releaseSharedMediaStream';
 import { removeRecordingTempFile } from './removeRecordingTempFile';
 import { sweepAbandonedRecordingTempFilesOnce } from './sweepAbandonedRecordingTempFiles';
 
+import type { AudioEngine } from '../../models/AudioEngineState';
+import type { OverdubCaptureRing } from '../../models/LoopStationOverdubPages';
 import type { RecordingPublication } from '../../models/RecordingRingProtocol';
-import type { audioEngine } from '../createWebAudioEngine';
 
-type LoopCaptureInput = { slotId: string; trackId: string; inputId: string | null; startFrame?: number };
+type LoopCaptureInput = {
+    slotId: string;
+    trackId: string;
+    inputId: string | null;
+    startFrame?: number;
+    prepareLivePreview?: (capture: OverdubCaptureRing) => Promise<void>;
+};
 type CaptureFrame = { sampleZeroContextFrame: number; sampleRate: number };
 type Terminal =
-    | ({ kind: 'completed'; buffer: AudioBuffer; inputLatencySeconds: number | null } & CaptureFrame)
+    | ({
+          kind: 'completed';
+          buffer: AudioBuffer;
+          inputLatencySeconds: number | null;
+          /** Quanta the recorder dated past a stale worklet `currentFrame` instead of abandoning the take. */
+          correctedQuanta: number;
+      } & CaptureFrame)
     | { kind: 'failed'; reason: string }
     | { kind: 'cancelled' };
 type CaptureHandle = {
@@ -43,8 +57,8 @@ type WorkerReply =
       }
     | { type: 'error'; message: string };
 
-type StoppedCapture = CaptureFrame & { sampleCount: number };
-type CaptureEngine = Pick<typeof audioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
+type StoppedCapture = CaptureFrame & { sampleCount: number; correctedQuanta: number };
+type CaptureEngine = Pick<AudioEngine, 'context' | 'isAudioAvailable' | 'resume'>;
 type CaptureSession = {
     context: AudioContext;
     resources: CaptureResources;
@@ -113,7 +127,7 @@ function retireCaptureNodes(resources: CaptureNodes): void {
 export function startLoopStationCapture(input: LoopCaptureInput, engine: CaptureEngine): CaptureHandle {
     sweepAbandonedRecordingTempFilesOnce();
     const session = createCaptureSession(input, engine.context);
-    void openCapture(session, engine, input.inputId).catch((error: unknown) =>
+    void openCapture(session, engine, input).catch((error: unknown) =>
         session.fail('Could not open the selected audio input.', error)
     );
     return {
@@ -191,10 +205,7 @@ function stopCapture(session: CaptureSession, endFrame?: number): void {
     if (session.status !== 'recording') {
         return;
     }
-    if (
-        session.startFrame !== undefined &&
-        (endFrame === undefined || !Number.isSafeInteger(endFrame) || endFrame <= session.startFrame)
-    ) {
+    if (!validFinishFrame(session.startFrame, endFrame)) {
         session.fail('The selected Finish boundary is outside the recording interval.');
         return;
     }
@@ -209,6 +220,13 @@ function stopCapture(session: CaptureSession, endFrame?: number): void {
     session.resources.recordingNode?.port.postMessage(
         endFrame === undefined ? { type: 'stop' } : { type: 'stop', endFrame }
     );
+}
+
+function validFinishFrame(startFrame: number | undefined, endFrame: number | undefined): boolean {
+    if (endFrame === undefined) {
+        return startFrame === undefined;
+    }
+    return Number.isSafeInteger(endFrame) && endFrame > (startFrame ?? -1);
 }
 
 function millisecondsUntilFrame(context: AudioContext, frame: number | undefined): number {
@@ -231,6 +249,7 @@ function readCaptureFrame(
         sampleZeroContextFrame: publication.sampleZeroContextFrame,
         sampleRate,
         sampleCount: publication.sampleCount,
+        correctedQuanta: publication.correctedQuanta,
     };
 }
 
@@ -292,7 +311,7 @@ function matchesFinalizedTake(
 
 async function readFinalizedTake(
     session: CaptureSession,
-    { sampleZeroContextFrame, sampleRate, sampleCount }: StoppedCapture,
+    { sampleZeroContextFrame, sampleRate, sampleCount, correctedQuanta }: StoppedCapture,
     { channelCount, inputLatencySeconds }: RecorderFormat
 ): Promise<void> {
     const frameCount = sampleCount / channelCount;
@@ -304,7 +323,19 @@ async function readFinalizedTake(
         ownsSession
     );
     if (buffer && ownsSession()) {
-        session.settle({ kind: 'completed', buffer, sampleZeroContextFrame, sampleRate, inputLatencySeconds });
+        if (correctedQuanta > 0) {
+            logger.info(
+                `Loop Station capture dated ${correctedQuanta} render quanta past a stale worklet currentFrame`
+            );
+        }
+        session.settle({
+            kind: 'completed',
+            buffer,
+            sampleZeroContextFrame,
+            sampleRate,
+            inputLatencySeconds,
+            correctedQuanta,
+        });
     }
 
     function ownsSession(): boolean {
@@ -314,13 +345,16 @@ async function readFinalizedTake(
 
 function matchesCaptureWindow(session: CaptureSession, capture: StoppedCapture, channelCount: 1 | 2): boolean {
     const { startFrame, endFrame } = session;
-    return (
-        startFrame === undefined ||
-        (endFrame !== undefined &&
-            capture.sampleZeroContextFrame === startFrame &&
-            // A late command can still seal the requested prefix of uninterrupted PCM.
-            capture.sampleCount >= (endFrame - startFrame) * channelCount)
-    );
+    const { sampleZeroContextFrame, sampleCount } = capture;
+    if (startFrame !== undefined && sampleZeroContextFrame !== startFrame) {
+        return false;
+    }
+    if (endFrame === undefined) {
+        return startFrame === undefined;
+    }
+    const prefixFrames = endFrame - sampleZeroContextFrame;
+    // A delayed command may acknowledge a longer take. Only its requested complete prefix is retained.
+    return prefixFrames > 0 && sampleCount / channelCount >= prefixFrames;
 }
 
 function armRecorder(session: CaptureSession, worker: Worker, node: AudioWorkletNode, format: RecorderFormat): void {
@@ -376,7 +410,11 @@ function armRecorder(session: CaptureSession, worker: Worker, node: AudioWorklet
     node.onprocessorerror = (event) => session.fail('The audio capture processor stopped unexpectedly.', event);
 }
 
-async function openCapture(session: CaptureSession, engine: CaptureEngine, inputId: string | null): Promise<void> {
+async function openCapture(
+    session: CaptureSession,
+    engine: CaptureEngine,
+    { inputId, prepareLivePreview }: LoopCaptureInput
+): Promise<void> {
     const { context, resources } = session;
     if (!engine.isAudioAvailable()) {
         throw new Error('The Web Audio engine is unavailable.');
@@ -416,13 +454,24 @@ async function openCapture(session: CaptureSession, engine: CaptureEngine, input
     resources.recordingNode = node;
     node.port.postMessage({ type: 'init', sab, channelCount });
     source.connect(node);
+    const inputLatencySeconds = readInputLatency(settings);
+    if (prepareLivePreview) {
+        await prepareLivePreview({ sab, channelCount, inputLatencySeconds });
+        if (!isOpening()) {
+            return;
+        }
+        if (context !== engine.context) {
+            session.fail('The audio engine changed while preparing the live overdub.');
+            return;
+        }
+    }
     const tempFile = `rec-tmp-${crypto.randomUUID()}.pcm`;
     liveLoopRecordingTempFiles.add(tempFile);
     resources.tempFile = tempFile;
     const worker = new Worker(new URL('../../workers/recordingWorker.ts', import.meta.url), { type: 'module' });
     resources.worker = worker;
     session.status = 'starting';
-    armRecorder(session, worker, node, { control, channelCount, inputLatencySeconds: readInputLatency(settings) });
+    armRecorder(session, worker, node, { control, channelCount, inputLatencySeconds });
     session.deadline = setTimeout(
         () => session.fail('The selected input did not supply its first PCM frame.'),
         STOP_FLUSH_TIMEOUT_MS

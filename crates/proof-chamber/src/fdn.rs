@@ -8,6 +8,8 @@
 /// - Multiple incommensurate-frequency LFOs for modulation
 use std::f32::consts::TAU;
 
+use crate::predelay_transition::PredelayTransition;
+
 // The `decay` contract is crate-wide: `decay` is a normalised coefficient, and
 // this engine is the one that needs it expressed in seconds.
 use crate::decay_curve::{decay_to_rt60_seconds, MAX_RT60_SECONDS, MIN_RT60_SECONDS};
@@ -410,7 +412,7 @@ pub struct FdnReverb {
     // Pre-delay
     predelay_buf: Vec<f32>,
     predelay_pos: usize,
-    predelay_len: usize,
+    predelay_transition: PredelayTransition,
 
     // Soft saturation for infinite sustain
     pub saturation_enabled: bool,
@@ -495,7 +497,10 @@ impl FdnReverb {
             use_hadamard: true,
             predelay_buf: vec![0.0; predelay_max],
             predelay_pos: 0,
-            predelay_len: ((15.0 / 1000.0) * sample_rate) as usize,
+            predelay_transition: PredelayTransition::new(
+                ((15.0 / 1000.0) * sample_rate) as usize,
+                sample_rate,
+            ),
             saturation_enabled: false,
             output: OutputStage::new(sample_rate),
             smooth_mix: 0.3,
@@ -561,7 +566,8 @@ impl FdnReverb {
 
         self.predelay_buf.fill(0.0);
         self.predelay_pos = 0;
-        self.predelay_len = ((15.0 / 1000.0) * sample_rate) as usize;
+        self.predelay_transition =
+            PredelayTransition::new(((15.0 / 1000.0) * sample_rate) as usize, sample_rate);
 
         self.saturation_enabled = false;
         self.output.reset();
@@ -619,8 +625,9 @@ impl FdnReverb {
             "mod_depth" => self.mod_depth = value.clamp(0.0, 1.0),
             "early_late" => self.early_late_balance = value.clamp(0.0, 1.0),
             "predelay" => {
-                self.predelay_len = ((value / 1000.0) * self.sample_rate) as usize;
-                self.predelay_len = self.predelay_len.min(self.predelay_buf.len() - 1);
+                let delay = (((value / 1000.0) * self.sample_rate) as usize)
+                    .min(self.predelay_buf.len() - 1);
+                self.predelay_transition.set(delay);
             }
             "matrix" => self.use_hadamard = value > 0.5,
             "saturation" => self.saturation_enabled = value > 0.5,
@@ -723,8 +730,11 @@ impl FdnReverb {
             // Pre-delay
             let pd_len = self.predelay_buf.len();
             self.predelay_buf[self.predelay_pos % pd_len] = mono;
-            let pd_read = (self.predelay_pos + pd_len - self.predelay_len) % pd_len;
-            let predelayed = self.predelay_buf[pd_read];
+            let buffer = &self.predelay_buf;
+            let pos = self.predelay_pos;
+            let predelayed = self
+                .predelay_transition
+                .read(|delay| buffer[(pos + pd_len - delay) % pd_len]);
             self.predelay_pos = (self.predelay_pos + 1) % pd_len;
 
             // Early reflections

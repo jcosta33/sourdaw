@@ -1,6 +1,6 @@
 import { type parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 
-import { type AgentRunGrants } from '../models/AgentRun';
+import { type AgentRunGrants, type AgentRunPlan } from '../models/AgentRun';
 import { type ApplicationToolReceipt } from '../models/ApplicationOwnedTool';
 import { type AgentRunPlanBoundRefusal } from '../validators/readAgentRunPlanBoundRefusal';
 
@@ -9,7 +9,7 @@ import { agentRunLifecycle } from './agentRunLifecycle';
 type BeatRange = { readonly startBeat: number; readonly endBeat: number };
 
 /** The compiled batch's scope and grants, which the run's plan copies. */
-type PlanAuthority = {
+export type PromptBarPlanAuthority = {
     scope: {
         targetIds: readonly string[];
         targetRanges: readonly BeatRange[];
@@ -34,15 +34,16 @@ export function recordPromptBarRunPlan(input: {
     metricGoalState: string | undefined;
     receipts: ApplicationToolReceipt[] | undefined;
     envelope: PlannedEnvelope;
-    authority: PlanAuthority;
+    authority: PromptBarPlanAuthority;
     revision: string;
+    plan?: AgentRunPlan;
 }): AgentRunPlanBoundRefusal | null {
     const run = agentRunLifecycle.get(input.runId);
     if (!run) {
         throw new Error('Admitted prompt run disappeared before command planning.');
     }
     const { authority } = input;
-    const record = {
+    const record: Parameters<typeof agentRunLifecycle.recordPlan>[0] = {
         runId: input.runId,
         summary: input.actionLabels.join('\n'),
         metricGoalState: input.metricGoalState,
@@ -62,6 +63,9 @@ export function recordPromptBarRunPlan(input: {
         },
         budgets: run.budgets,
     };
+    if (input.plan !== undefined) {
+        record.plan = input.plan;
+    }
     const refusal = agentRunLifecycle.admitPlan(record);
     if (refusal === null) {
         agentRunLifecycle.recordPlan(record);

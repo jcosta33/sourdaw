@@ -120,20 +120,44 @@ function trackClips(): Clip[] {
     return trackStore.value?.tracks.find((track) => track.id === TRACK_ID)?.clips ?? [];
 }
 
-function deleteKeyDescriptor(): KeyDescriptor {
-    return { key: 'Delete', mod: false, shift: false, alt: false, repeat: false, keyTarget: 'workspace' };
+function deleteKeyDescriptor(key: 'Delete' | 'Backspace' = 'Delete'): KeyDescriptor {
+    return { key, mod: false, shift: false, alt: false, repeat: false, keyTarget: 'workspace' };
+}
+
+function protectSelectedClips(kind: 'locked' | 'frozen'): void {
+    const state = trackStore.value;
+    if (!state) {
+        throw new Error('Missing track state fixture');
+    }
+    trackStore.set({
+        ...state,
+        tracks: state.tracks.map((track) => {
+            if (track.id !== TRACK_ID) {
+                return track;
+            }
+            return {
+                ...track,
+                frozen: track.frozen || kind === 'frozen',
+                clips: track.clips.map((clip) => ({
+                    ...clip,
+                    locked: clip.locked || (kind === 'locked' && clip.id === 'clip-a'),
+                })),
+            };
+        }),
+    });
+    flushAutomergeStorageWrites();
 }
 
 /**
  * Issue #3627 end to end: the Delete key travels the whole chain a user's
  * keypress does — the real shortcut store's shipped `editing.deleteSelection`
- * binding resolves the key, `deleteSelectionShortcut` dispatches one
- * registered `removeClip` per selected clip under one fresh undo group, the
+ * binding resolves the key, `deleteSelectionShortcut` dispatches one batch
+ * of registered `removeClip` actions under one fresh undo group, the
  * real arrangement handlers retire the clips with their MIDI data and
  * satellites, and a single real `undo()` replays the grouped inverses so both
  * clips return with their notes, pitch bend, gain envelope, warp marker, and
- * ripple geometry. Nothing here is mocked: the grouped-dispatch seam the unit
- * specs pin with a mocked `executeUserAppAction` is the real kernel here.
+ * ripple geometry. Nothing here is mocked: the `deleteClips` seam the unit
+ * specs pin with a mock is the real use case and kernel here.
  *
  * Lives in CommandInterface because `handleKeydown` is internal to this module
  * (no barrel exports it), and test files may not deep-import foreign module
@@ -213,8 +237,8 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         const prevent = handleKeydown(deleteKeyDescriptor());
         expect(prevent).toBe(true);
 
-        // `handleKeydown` returns while the shortcut settles its per-clip
-        // actions in sequence, so the real kernel's completion is observed through
+        // `handleKeydown` returns while the shortcut settles its batch, so the
+        // real kernel's completion is observed through
         // the state it owns: both clips gone and both history entries landed.
         await vi.waitFor(() => {
             expect(trackClips()).toEqual([]);
@@ -222,11 +246,11 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         });
 
         // One keypress, one undo group: both history entries share the
-        // keyboard gesture's fresh `keyboard-delete-*` group id. The barrel's
+        // gesture's fresh `delete-clips-*` group id. The barrel's
         // `undoStore` read model freezes entries down to their label, so the
         // id is read through the history-capture use case instead.
         const capturedPast = captureUndoHistory().past;
-        expect(capturedPast[0]?.groupId).toMatch(/^keyboard-delete-/u);
+        expect(capturedPast[0]?.groupId).toMatch(/^delete-clips-/u);
         expect(capturedPast[1]?.groupId).toBe(capturedPast[0]?.groupId);
         expect(clipSelectionStore.value?.selectedClipIds).toEqual([]);
         expect(clipSelectionStore.value?.selectedClipId).toBeNull();
@@ -286,4 +310,37 @@ describe('handleKeydown deleteSelection integration (issue #3627)', () => {
         expect(undoStore.value?.past).toEqual([]);
         expect(undoStore.value?.future).toHaveLength(2);
     });
+
+    it.each([
+        ['Delete', 'locked', ['Clip "Clip clip-a" on track "Keys" is locked']],
+        ['Backspace', 'locked', ['Clip "Clip clip-a" on track "Keys" is locked']],
+        [
+            'Delete',
+            'frozen',
+            ['Track "Keys" is frozen', 'Clip "Clip clip-a" on track "Keys"', 'Clip "Clip clip-b" on track "Keys"'],
+        ],
+        [
+            'Backspace',
+            'frozen',
+            ['Track "Keys" is frozen', 'Clip "Clip clip-a" on track "Keys"', 'Clip "Clip clip-b" on track "Keys"'],
+        ],
+    ] as const)(
+        'refuses %s of a selection containing a %s clip as one step and names the protection',
+        async (key, kind, fragments) => {
+            protectSelectedClips(kind);
+            const before = JSON.stringify(trackClips());
+
+            const prevent = handleKeydown(deleteKeyDescriptor(key));
+            expect(prevent).toBe(true);
+
+            await vi.waitFor(() => expect(notifications).toHaveLength(1));
+            expect(notifications[0]?.level).toBe('warning');
+            expect(notifications[0]?.message).toContain('Delete 2 clips was refused:');
+            for (const fragment of fragments) {
+                expect(notifications[0]?.message).toContain(fragment);
+            }
+            expect(JSON.stringify(trackClips())).toBe(before);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+    );
 });

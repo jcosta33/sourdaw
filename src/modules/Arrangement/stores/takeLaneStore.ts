@@ -16,6 +16,7 @@ import {
 import { type CompRegion, type Take, type TakeLane } from '../models/TakeLane';
 
 import { isValidTakePlacement } from './isValidTakePlacement';
+import { isValidTakeRange } from './isValidTakeRange';
 import {
     appendTakeLaneWriteJournal,
     captureTakeLaneWriteJournal,
@@ -61,10 +62,6 @@ function has_exact_keys({ value, required_keys, optional_keys = [] }: HasExactKe
     return required_keys.every((key) => Object.hasOwn(value, key)) && value_keys.every((key) => allowed_keys.has(key));
 }
 
-function is_finite_non_negative_number(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value) && value >= 0;
-}
-
 function is_unknown_array(value: unknown): value is unknown[] {
     return Array.isArray(value);
 }
@@ -105,11 +102,7 @@ function is_valid_take(value: unknown): value is Take {
         typeof value.clipId === 'string' &&
         'name' in value &&
         typeof value.name === 'string' &&
-        'startBeat' in value &&
-        is_finite_non_negative_number(value.startBeat) &&
-        'endBeat' in value &&
-        is_finite_non_negative_number(value.endBeat) &&
-        value.endBeat >= value.startBeat &&
+        isValidTakeRange(value) &&
         'selected' in value &&
         typeof value.selected === 'boolean' &&
         isValidTakePlacement(value) &&
@@ -162,11 +155,7 @@ function is_valid_comp_region(value: unknown): value is CompRegion {
     return (
         value !== null &&
         typeof value === 'object' &&
-        'startBeat' in value &&
-        is_finite_non_negative_number(value.startBeat) &&
-        'endBeat' in value &&
-        is_finite_non_negative_number(value.endBeat) &&
-        value.endBeat >= value.startBeat &&
+        isValidTakeRange(value) &&
         'takeId' in value &&
         typeof value.takeId === 'string' &&
         (!('audioSource' in value) || isAudioSourceSnapshot(value.audioSource))

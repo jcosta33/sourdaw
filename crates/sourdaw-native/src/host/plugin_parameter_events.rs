@@ -30,19 +30,11 @@
 //!
 //! ## Why the flush answer lives here too
 //!
-//! `clap_host_params.request_flush` is annotated `[thread-safe]`, so a plugin
-//! may raise it from inside `process()`. That rules out the host-request
-//! watcher, whose wake copies an instance id and sends on a channel — an
-//! allocation the render thread may not make. So the backend records the ask as
-//! a flag and raises a second process-wide hint, and this thread answers it.
-//!
-//! Answering *does* take the control seam, because `params.flush()` is a call
-//! into the plugin. That is the one thing this thread does under a lock, and it
-//! never waits for one: the gate an instance's control commands serialize on is
-//! taken only if it is free right now, and the seam the audio thread holds for
-//! the length of a block is waited on under a short timeout. An instance it
-//! could not get into is skipped, and the hint goes back up for the next tick,
-//! so no plugin's knob feed is ever behind another plugin's `open_gui`.
+//! CLAP `request_flush` is thread-safe but cannot be called from the audio
+//! thread. The backend records the request and raises a process-wide hint.
+//! Active instances are served under the exclusive control seam. An inactive
+//! CLAP instance is carried to the registered UI thread, with a bounded hop;
+//! requests that cannot reach their owner remain pending for a later tick.
 //!
 //! ## And the tail, process-failure, and editor-resize answers
 //!
@@ -66,7 +58,9 @@
 use crate::events::{EventSink, EventSinkExt};
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::plugin_editor_asks::answer_pending_editor_window_asks;
-use crate::host::plugin_host_requests::apply_pending_editor_resizes;
+use crate::host::plugin_host_requests::{
+    apply_pending_editor_resizes, is_registered_ui_thread, registered_ui_thread,
+};
 use crate::host::process_refusal_reporter::report_pending_process_refusals;
 use crate::host::service_watcher::publish_pending_service_changes;
 use crate::host::tail_watcher::publish_pending_tail_changes;
@@ -83,8 +77,8 @@ use daw_plugin_host::{
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 /// Wire event name. The TS listener mirrors this string verbatim — never rename.
 pub const PLUGIN_PARAMETER_EVENTS_EVENT: &str = "plugin-parameter-events";
@@ -262,31 +256,158 @@ fn drain_once(
     }
 }
 
-/// Answer the flush requests plugins raised, off the audio thread.
-///
-/// The hint names no instance — it cannot, because it is raised from the audio
-/// thread where copying an id would allocate — so this visits every engine-owned
-/// instance and lets each backend answer for itself: it takes that instance's
-/// own recorded flag and does nothing when there is none.
-///
-/// Reports whether the ask was answered anywhere. Answered, not necessarily
-/// carried out: a visit that finds the plugin mid-block consumes the flag and
-/// leaves the output to `process()`, which is CLAP's own rule for `flush` while
-/// processing.
+/// Failed UI hops are throttled by owner, not by a reusable instance id.
+static INACTIVE_FLUSH_RETRY: Mutex<Vec<(Weak<SharedHostedPlugin>, Instant)>> =
+    Mutex::new(Vec::new());
+static INACTIVE_FLUSH_LAST: Mutex<Option<String>> = Mutex::new(None);
+const INACTIVE_FLUSH_RETRY_DELAY: Duration = Duration::from_millis(100);
+const INACTIVE_FLUSH_HOP_BUDGET: Duration = Duration::from_millis(10);
+
+fn inactive_flush_admitted(runtime: &Arc<SharedHostedPlugin>) -> bool {
+    let mut retries = INACTIVE_FLUSH_RETRY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    retries.retain(|(owner, until)| owner.strong_count() > 0 && *until > Instant::now());
+    !retries
+        .iter()
+        .any(|(owner, _)| owner.ptr_eq(&Arc::downgrade(runtime)))
+}
+
+fn clear_inactive_flush_retry(runtime: &Arc<SharedHostedPlugin>) {
+    let owner = Arc::downgrade(runtime);
+    INACTIVE_FLUSH_RETRY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner())
+        .retain(|(candidate, _)| !candidate.ptr_eq(&owner));
+}
+
+fn retry_inactive_flush(runtime: &Arc<SharedHostedPlugin>) {
+    if runtime.ensure_public_control_allowed().is_err() {
+        return;
+    }
+    let mut retries = INACTIVE_FLUSH_RETRY
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let owner = Arc::downgrade(runtime);
+    retries.retain(|(candidate, _)| !candidate.ptr_eq(&owner));
+    retries.push((owner, Instant::now() + INACTIVE_FLUSH_RETRY_DELAY));
+    signal_pending_parameter_flush();
+}
+
+enum InactiveFlushResult {
+    Answered,
+    Retry,
+    Rescan,
+    Replaced,
+    Stale,
+}
+
+/// Visit active runtimes directly and carry one inactive CLAP flush to the UI.
 fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> bool {
     let mut answered = false;
-
+    let mut inactive = Vec::new();
     for (instance_id, runtime) in all_engine_runtimes(engine_plugins, "parameter flush") {
-        let reached = runtime.try_with_control(FLUSH_CONTROL_TIMEOUT, |plugin| {
-            Ok::<_, std::convert::Infallible>(plugin.flush_parameters_off_audio_thread())
+        let visit = match runtime.try_control_visit() {
+            Ok(visit) => visit,
+            Err(error) => {
+                retry_unanswered_flush(&runtime, &instance_id, &error);
+                continue;
+            }
+        };
+        let pending = visit.with_seam(FLUSH_CONTROL_TIMEOUT, |plugin| {
+            if plugin.has_inactive_parameter_flush() {
+                return Ok::<_, std::convert::Infallible>(true);
+            }
+            plugin.flush_parameters_off_audio_thread();
+            Ok(false)
         });
-
-        match reached {
-            Ok(_) => answered = true,
+        match pending {
+            Ok(true) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
+            Ok(false) => {
+                clear_inactive_flush_retry(&runtime);
+                answered = true;
+            }
             Err(error) => retry_unanswered_flush(&runtime, &instance_id, &error),
         }
     }
-
+    if inactive.is_empty() {
+        return answered;
+    }
+    inactive.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+    let pending_count = inactive.len();
+    let admitted: Vec<_> = inactive
+        .into_iter()
+        .filter(|(_, runtime)| inactive_flush_admitted(runtime))
+        .collect();
+    if admitted.is_empty() {
+        signal_pending_parameter_flush();
+        return answered;
+    }
+    if pending_count > 1 {
+        signal_pending_parameter_flush();
+    }
+    let mut last = INACTIVE_FLUSH_LAST
+        .lock()
+        .unwrap_or_else(|error| error.into_inner());
+    let index = last
+        .as_ref()
+        .and_then(|last| admitted.iter().position(|(id, _)| id > last))
+        .unwrap_or(0);
+    let (instance_id, runtime) = &admitted[index];
+    *last = Some(instance_id.clone());
+    drop(last);
+    let visit = match runtime.try_control_visit() {
+        Ok(visit) => visit,
+        Err(error) => {
+            retry_unanswered_flush(runtime, instance_id, &error);
+            return answered;
+        }
+    };
+    let Some(ui) = registered_ui_thread() else {
+        retry_inactive_flush(runtime);
+        return answered;
+    };
+    let expected_ui = Arc::clone(&ui);
+    let owner = Arc::clone(runtime);
+    let instances = Arc::clone(engine_plugins);
+    let id = instance_id.clone();
+    let reached = visit.on_ui_thread_within(
+        ui.as_ref(),
+        INACTIVE_FLUSH_HOP_BUDGET,
+        INACTIVE_FLUSH_HOP_BUDGET,
+        move |plugin| {
+            if !matches!(is_registered_ui_thread(&expected_ui), Ok(true)) {
+                return InactiveFlushResult::Retry;
+            }
+            match instances.try_lock() {
+                Ok(instances) => match instances.get(&id) {
+                    Some(entry) if Arc::ptr_eq(&entry.runtime, &owner) => {}
+                    Some(_) => return InactiveFlushResult::Replaced,
+                    None => return InactiveFlushResult::Stale,
+                },
+                Err(_) => return InactiveFlushResult::Retry,
+            }
+            if owner.ensure_public_control_allowed().is_err() {
+                return InactiveFlushResult::Stale;
+            }
+            if !plugin.has_inactive_parameter_flush() {
+                return InactiveFlushResult::Rescan;
+            }
+            plugin.flush_inactive_parameters_on_main_thread();
+            InactiveFlushResult::Answered
+        },
+    );
+    match reached {
+        Ok(InactiveFlushResult::Answered) => {
+            clear_inactive_flush_retry(runtime);
+            answered = true;
+        }
+        Ok(InactiveFlushResult::Stale) => {}
+        Ok(InactiveFlushResult::Rescan | InactiveFlushResult::Replaced) => {
+            signal_pending_parameter_flush()
+        }
+        Ok(InactiveFlushResult::Retry) | Err(_) => retry_inactive_flush(runtime),
+    }
     answered
 }
 
@@ -507,6 +628,393 @@ mod tests {
         );
     }
 
+    #[test]
+    fn replaced_owner_at_ui_landing_wakes_the_replacement_without_flushing_old() {
+        use crate::host::plugin_host_requests::registered_ui_thread_guard;
+        use crate::host::ui_thread::{UiThread, UiThreadError, UiThreadTask};
+        use std::sync::atomic::Ordering;
+
+        struct ReplacingUi {
+            instances: EnginePlugins,
+            replacement: Mutex<Option<EnginePluginInstanceData>>,
+        }
+        impl UiThread for ReplacingUi {
+            fn is_ui_thread(&self) -> bool {
+                false
+            }
+            fn run_on_ui_thread_within(
+                &self,
+                task: &Arc<UiThreadTask>,
+                _: Duration,
+            ) -> Result<(), UiThreadError> {
+                if let Some(record) = self.replacement.lock().unwrap().take() {
+                    self.instances
+                        .lock()
+                        .unwrap()
+                        .insert("inst-1".into(), record);
+                }
+                task.run();
+                Ok(())
+            }
+        }
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let mut original = fixture_wrapper();
+        let old = original.install_engine_owned_flush_witness();
+        original.deactivate_engine_owned_command_fixture();
+        old[4].store(1, Ordering::Release);
+        original.request_engine_owned_flush_witness();
+        let (instances, _, _old_runtime) = instance_map(original);
+        let mut replacement = fixture_wrapper();
+        let new = replacement.install_engine_owned_flush_witness();
+        replacement.deactivate_engine_owned_command_fixture();
+        new[4].store(2, Ordering::Release);
+        replacement.request_engine_owned_flush_witness();
+        let (replacement_map, _, _) = instance_map(replacement);
+        let record = replacement_map.lock().unwrap().remove("inst-1").unwrap();
+        let ui = Arc::new(ReplacingUi {
+            instances: Arc::clone(&instances),
+            replacement: Mutex::new(Some(record)),
+        });
+        let _registered = registered_ui_thread_guard(Some(ui as Arc<dyn UiThread>));
+        let sink = RecordingEventSink::default();
+
+        tick(&instances, &sink);
+        assert_eq!(old[0].load(Ordering::Acquire), 0);
+        assert_eq!(new[0].load(Ordering::Acquire), 0);
+        assert_eq!(new[4].load(Ordering::Acquire), 2);
+        assert!(sink.events().is_empty());
+        tick(&instances, &sink);
+        assert_eq!(old[0].load(Ordering::Acquire), 0);
+        assert_eq!(new[0].load(Ordering::Acquire), 1);
+        assert_eq!(sink.events().len(), 1);
+        assert_eq!(sink.events()[0].1["events"][0]["value"], 0.25);
+    }
+
+    #[test]
+    fn withdrawn_flush_does_not_run_late_or_delay_replacement() {
+        use crate::host::plugin_host_requests::{registered_ui_thread_guard, use_ui_thread};
+        use crate::host::ui_thread::{PostedUiThread, UiThread, UiThreadError, UiThreadTask};
+        use std::sync::atomic::Ordering;
+
+        struct UnpumpedUi(PostedUiThread);
+        impl UiThread for UnpumpedUi {
+            fn is_ui_thread(&self) -> bool {
+                false
+            }
+            fn run_on_ui_thread_within(
+                &self,
+                task: &Arc<UiThreadTask>,
+                deadline: Duration,
+            ) -> Result<(), UiThreadError> {
+                self.0.post_and_wait_within(task, deadline, || Ok(()))
+            }
+        }
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let parked = Arc::new(UnpumpedUi(PostedUiThread::new(Duration::from_secs(1))));
+        let _registered =
+            registered_ui_thread_guard(Some(Arc::clone(&parked) as Arc<dyn UiThread>));
+        let mut original = fixture_wrapper();
+        let old = original.install_engine_owned_flush_witness();
+        original.deactivate_engine_owned_command_fixture();
+        old[4].store(1, Ordering::Release);
+        original.request_engine_owned_flush_witness();
+        let (instances, _, old_runtime) = instance_map(original);
+        let sink = RecordingEventSink::default();
+        tick(&instances, &sink);
+        assert_eq!(old[0].load(Ordering::Acquire), 0);
+        assert_eq!(old[4].load(Ordering::Acquire), 1);
+
+        let mut replacement = fixture_wrapper();
+        let new = replacement.install_engine_owned_flush_witness();
+        replacement.deactivate_engine_owned_command_fixture();
+        new[4].store(2, Ordering::Release);
+        replacement.request_engine_owned_flush_witness();
+        let (replacement_map, _, _) = instance_map(replacement);
+        let record = replacement_map.lock().unwrap().remove("inst-1").unwrap();
+        instances.lock().unwrap().insert("inst-1".into(), record);
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        use_ui_thread(ui as Arc<dyn UiThread>);
+        parked.0.drain();
+        assert_eq!(old[0].load(Ordering::Acquire), 0);
+        tick(&instances, &sink);
+        assert_eq!(new[0].load(Ordering::Acquire), 1);
+        assert_eq!(old[0].load(Ordering::Acquire), 0);
+        assert_eq!(sink.events().len(), 1);
+        assert_eq!(sink.events()[0].1["events"][0]["value"], 0.25);
+        drop(old_runtime);
+    }
+
+    #[test]
+    fn active_service_ends_an_old_inactive_retry_episode() {
+        use crate::host::plugin_host_requests::{registered_ui_thread_guard, use_ui_thread};
+        use crate::host::ui_thread::UiThread;
+        use daw_plugin_host::HostedRuntime;
+        use std::sync::atomic::Ordering;
+
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let _registered = registered_ui_thread_guard(None);
+        let mut wrapper = fixture_wrapper();
+        let observations = wrapper.install_engine_owned_flush_witness();
+        wrapper.deactivate_engine_owned_command_fixture();
+        observations[4].store(1, Ordering::Release);
+        wrapper.request_engine_owned_flush_witness();
+        let (instances, _, runtime) = instance_map(wrapper);
+        let sink = RecordingEventSink::default();
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 0);
+        {
+            let mut retries = INACTIVE_FLUSH_RETRY.lock().unwrap();
+            assert_eq!(retries.len(), 1);
+            retries[0].1 = Instant::now() + Duration::from_secs(60);
+        }
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                let HostedRuntime::Clap(wrapper) = plugin else {
+                    panic!("expected CLAP")
+                };
+                assert!(wrapper.activate_engine_owned_flush_witness());
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(sink.events().len(), 1);
+        observations[4].store(2, Ordering::Release);
+        runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                let HostedRuntime::Clap(wrapper) = plugin else {
+                    panic!("expected CLAP")
+                };
+                wrapper.deactivate_engine_owned_command_fixture();
+                wrapper.request_engine_owned_flush_witness();
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        use_ui_thread(Arc::new(DedicatedUiWindowHost::start()) as Arc<dyn UiThread>);
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 2);
+        assert_eq!(sink.events().len(), 2);
+        assert_eq!(sink.events()[1].1["events"][0]["value"], 0.25);
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 2);
+        assert_eq!(sink.events().len(), 2);
+    }
+
+    #[test]
+    fn inactive_flush_waits_for_a_registered_ui_and_retries_once() {
+        use crate::host::plugin_host_requests::{registered_ui_thread_guard, use_ui_thread};
+        use crate::host::ui_thread::UiThread;
+        use std::sync::atomic::Ordering;
+
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let _registered = registered_ui_thread_guard(None);
+        let mut wrapper = fixture_wrapper();
+        let observations = wrapper.install_engine_owned_flush_witness();
+        wrapper.deactivate_engine_owned_command_fixture();
+        observations[4].store(2, Ordering::Release);
+        wrapper.request_engine_owned_flush_witness();
+        let (instances, _, _) = instance_map(wrapper);
+        let sink = RecordingEventSink::default();
+
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 0);
+        assert_eq!(observations[4].load(Ordering::Acquire), 2);
+        assert!(sink.events().is_empty());
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        use_ui_thread(ui as Arc<dyn UiThread>);
+        std::thread::sleep(INACTIVE_FLUSH_RETRY_DELAY + Duration::from_millis(10));
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(observations[4].load(Ordering::Acquire), 0);
+        assert_eq!(sink.events().len(), 1);
+        tick(&instances, &sink);
+        assert_eq!(observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(sink.events().len(), 1);
+    }
+
+    #[test]
+    fn repeated_inactive_requester_does_not_starve_another_owner() {
+        use crate::host::plugin_host_requests::registered_ui_thread_guard;
+        use crate::host::ui_thread::UiThread;
+        use daw_plugin_host::HostedRuntime;
+        use std::sync::atomic::Ordering;
+
+        let _guard = hint_guard();
+        *INACTIVE_FLUSH_LAST.lock().unwrap() = None;
+        INACTIVE_FLUSH_RETRY.lock().unwrap().clear();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(ui as Arc<dyn UiThread>));
+        let mut first = fixture_wrapper();
+        let first_observations = first.install_engine_owned_flush_witness();
+        first.deactivate_engine_owned_command_fixture();
+        first_observations[4].store(1, Ordering::Release);
+        first.request_engine_owned_flush_witness();
+        let (instances, _, first_runtime) = instance_map(first);
+        let mut second = fixture_wrapper();
+        let second_observations = second.install_engine_owned_flush_witness();
+        second.deactivate_engine_owned_command_fixture();
+        second_observations[4].store(2, Ordering::Release);
+        second.request_engine_owned_flush_witness();
+        let (second_map, _, _) = instance_map(second);
+        let second_record = second_map.lock().unwrap().remove("inst-1").unwrap();
+        instances
+            .lock()
+            .unwrap()
+            .insert("inst-2".into(), second_record);
+        let sink = RecordingEventSink::default();
+
+        tick(&instances, &sink);
+        assert_eq!(first_observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(second_observations[0].load(Ordering::Acquire), 0);
+        first_observations[4].store(1, Ordering::Release);
+        first_runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                let HostedRuntime::Clap(wrapper) = plugin else {
+                    panic!("expected CLAP")
+                };
+                wrapper.request_engine_owned_flush_witness();
+                Ok::<_, String>(())
+            })
+            .unwrap();
+        tick(&instances, &sink);
+        assert_eq!(first_observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(second_observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(sink.events().len(), 2);
+    }
+
+    #[test]
+    fn failed_ui_reactivation_flushes_once_on_the_registered_ui() {
+        use crate::commands::plugins::{
+            register_runtime_with_engine, RegisteredPlugin, VettedRegistryEntry,
+        };
+        use crate::host::latency_watcher::sweep_registered_for_test;
+        use crate::host::plugin_host_requests::registered_ui_thread_guard;
+        use crate::host::ui_thread::{call_on_ui_thread, UiThread};
+        use crate::state::AppState;
+        use daw_plugin_host::{HostedPluginRuntime, HostedRuntime};
+        use std::sync::atomic::Ordering;
+
+        let _hint_guard = hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let (engine, mut audio) = daw_engine::capture_lifecycle_fixture(64, false).unwrap();
+        let state = Arc::new(AppState::default());
+        *state.engine.lock().unwrap() = Some(engine);
+        let (wrapper, observations) = call_on_ui_thread(ui.as_ref(), || {
+            ClapWrapper::mark_engine_owned_flush_witness_thread(7);
+            let mut wrapper = fixture_wrapper();
+            let observations = wrapper.install_engine_owned_flush_witness();
+            assert!(wrapper.activate_engine_owned_flush_witness());
+            (wrapper, observations)
+        })
+        .unwrap();
+        assert_eq!(observations[5].load(Ordering::Acquire), 1);
+        assert_eq!(observations[6].load(Ordering::Acquire), 7);
+        let runtime = HostedRuntime::from(wrapper);
+        let processing = runtime.processing_gate();
+        let registration = register_runtime_with_engine(
+            state.engine.lock().unwrap().as_mut().unwrap(),
+            &state,
+            "inst-1",
+            runtime,
+            RegisteredPlugin {
+                name: "Drain Fixture",
+                parameters: &[],
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                latency_frames: 0,
+                load_resolution: &VettedRegistryEntry::fixture(),
+                reload_receipt: None,
+                loading_document: None,
+            },
+        )
+        .unwrap_or_else(|_| panic!("fixture registers"));
+        audio.render(64).unwrap();
+        let runtime = Arc::clone(&registration.runtime);
+        std::thread::spawn(move || {
+            runtime
+                .with_control(Duration::from_secs(2), |plugin| {
+                    let HostedRuntime::Clap(wrapper) = plugin else {
+                        panic!("expected CLAP")
+                    };
+                    wrapper.restart_engine_owned_flush_witness();
+                    Ok::<_, String>(())
+                })
+                .unwrap()
+        })
+        .join()
+        .unwrap();
+        let sink = Arc::new(RecordingEventSink::default());
+        let sweep_state = Arc::clone(&state);
+        let sweep_sink = Arc::clone(&sink);
+        std::thread::spawn(move || {
+            sweep_registered_for_test(
+                &sweep_state.engine_plugins,
+                &sweep_state.engine,
+                sweep_sink.as_ref(),
+            )
+        })
+        .join()
+        .unwrap();
+        assert_eq!(observations[5].load(Ordering::Acquire), 2);
+        assert_eq!(observations[6].load(Ordering::Acquire), 7);
+        assert!(!processing.is_processing());
+        let runtime = Arc::clone(&registration.runtime);
+        observations[4].store(2, Ordering::Release);
+        std::thread::spawn(move || {
+            runtime
+                .with_control(Duration::from_secs(2), |plugin| {
+                    let HostedRuntime::Clap(wrapper) = plugin else {
+                        panic!("expected CLAP")
+                    };
+                    assert!(!wrapper.is_activated());
+                    wrapper.request_engine_owned_flush_witness();
+                    Ok::<_, String>(())
+                })
+                .unwrap()
+        })
+        .join()
+        .unwrap();
+        let events = Arc::clone(&state.engine_plugins);
+        let tick_sink = Arc::clone(&sink);
+        let worker_id = std::thread::spawn(move || {
+            ClapWrapper::mark_engine_owned_flush_witness_thread(2);
+            run_tick(
+                &events,
+                &CommandPlugins::default(),
+                &mut OpenGestures::new(),
+                tick_sink.as_ref(),
+            );
+            std::thread::current().id()
+        })
+        .join()
+        .unwrap();
+        let emitted = sink.events();
+        eprintln!("inactive witness: ui={:?}, worker={worker_id:?}, activations={}, activation_label={}, flush={}, flush_label={}, events={emitted:?}", ui.thread_id, observations[5].load(Ordering::Acquire), observations[6].load(Ordering::Acquire), observations[0].load(Ordering::Acquire), observations[1].load(Ordering::Acquire));
+        assert_ne!(worker_id, ui.thread_id);
+        assert_eq!(observations[0].load(Ordering::Acquire), 1);
+        assert_eq!(observations[1].load(Ordering::Acquire), 7);
+        assert_eq!(
+            emitted
+                .iter()
+                .filter(|(event, _)| event == PLUGIN_PARAMETER_EVENTS_EVENT)
+                .count(),
+            1
+        );
+        assert!(emitted
+            .iter()
+            .any(|(event, payload)| event == PLUGIN_PARAMETER_EVENTS_EVENT
+                && payload["events"][0]["value"] == 0.25));
+    }
+
     /// The whole point of the thread: an edit the plugin made on its own reaches
     /// the renderer without anyone asking for it.
     #[test]
@@ -549,7 +1057,7 @@ mod tests {
         );
     }
 
-    /// `request_flush` is the ask a plugin may raise from the audio thread, and
+    /// `request_flush` is an ask from a plugin outside the audio thread, and
     /// nothing else answers it: the request watcher never hears about it, so a
     /// tick that skipped the flush leg would leave the plugin's changes inside it
     /// for good.
@@ -1259,6 +1767,10 @@ mod tests {
 
         fn set_resizable(&self, resizable: bool) {
             self.inner.set_resizable(resizable);
+        }
+
+        fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+            self.inner.set_aspect_ratio(aspect_ratio);
         }
 
         fn show_and_focus(&self) {

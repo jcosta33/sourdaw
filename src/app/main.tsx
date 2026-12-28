@@ -1,6 +1,7 @@
 import { logger } from '#/infra/logger/appLogger';
 
 import { mountBrowserDisplayScaleHost, resetBrowserDisplayScaleForChildStartup } from './browserDisplayScaleHost';
+import { loadAppFonts } from './loadAppFonts';
 import { reloadApplication } from './reloadApplication';
 import { resolveAppComposition } from './resolveAppComposition';
 
@@ -61,6 +62,7 @@ function importApplicationModules() {
         import('./registerKernelPorts'),
         import('./registerLiveMidiInputPorts'),
         import('./initAudioBufferCacheAccess'),
+        import('./configureDeviceRuntimeSink'),
     ]);
 }
 
@@ -101,7 +103,14 @@ async function renderApplication(): Promise<void> {
     const [, { createRoot }, { ApplicationFirstPaint }, { registerNotificationEventBus }] = renderingModules;
     registerNotificationEventBus();
     const reactRoot = createRoot(root);
-    reactRoot.render(<ApplicationFirstPaint />);
+    // The first render waits for the fonts for at most one second (see loadAppFonts).
+    // A failed load is logged and the paint goes ahead.
+    const firstPaint = loadAppFonts()
+        .catch((error: unknown) => {
+            logger.error(new Error('The application fonts failed to load', { cause: error }));
+        })
+        .then(() => reactRoot.render(<ApplicationFirstPaint />));
+    // The chain starts before the fonts settle so the download overlaps the wait.
     // The identical specifiers preserve evaluated module identities; retry only
     // this graph's failed fetch, without replaying any startup work above.
     void importApplicationModules()
@@ -122,12 +131,14 @@ async function renderApplication(): Promise<void> {
                 { registerKernelPorts },
                 { registerLiveMidiInputPorts },
                 { initAudioBufferCacheAccess },
+                { configureDeviceRuntimeSink },
             ]) => {
                 // Bootstrap resolves independently and may not have run yet. The
                 // preset browser reads factory presets while App renders, and the
                 // factory library seed App starts on mount caches enough buffers to
                 // reach the audio cache's eviction, which reads the buffer-cache
-                // ports. So these five port groups are filled here, before the
+                // ports, and the device runtime sink throws when read unfilled. So
+                // these six port groups are filled here, before the
                 // first App render, whichever import finishes first. Bootstrap
                 // fills them again in its own order; a registrar fills the same
                 // ports with the same implementations each time, so the second
@@ -137,19 +148,25 @@ async function renderApplication(): Promise<void> {
                 registerKernelPorts();
                 registerLiveMidiInputPorts();
                 initAudioBufferCacheAccess();
+                configureDeviceRuntimeSink();
                 return App;
             }
         )
         .then(
-            (App) => reactRoot.render(<App />),
-            (error: unknown) => {
+            async (App) => {
+                await firstPaint;
+                return reactRoot.render(<App />);
+            },
+            async (error: unknown) => {
+                await firstPaint;
                 // Logged, not raised: the reload view below recovers this failure, so it is
                 // no uncaught page error, unlike a failed first paint.
                 logger.error(new Error('The application module failed to load', { cause: error }));
                 document.documentElement.style.visibility = 'visible';
-                reactRoot.render(<ApplicationFirstPaint onReload={() => reloadApplication(window.location)} />);
+                return reactRoot.render(<ApplicationFirstPaint onReload={() => reloadApplication(window.location)} />);
             }
         );
+    await firstPaint;
 }
 
 async function renderDesktopStartupError(): Promise<void> {

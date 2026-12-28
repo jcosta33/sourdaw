@@ -167,7 +167,7 @@ if (typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.releasePo
     HTMLElement.prototype.releasePointerCapture = (): void => {};
 }
 
-// Web Audio — module singleton `createWebAudioEngine` instantiates on import; jsdom has no Audio APIs.
+// Web Audio — the engine is composed over this stub when a spec asks for one; jsdom has no Audio APIs.
 const DEFAULT_STUB_SAMPLE_RATE = 48_000;
 
 function createMinimalBaseAudioContext(sampleRate: number = DEFAULT_STUB_SAMPLE_RATE): {

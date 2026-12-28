@@ -88,7 +88,7 @@ const SendRow = ({ track, bus, send }: SendRowProps): ReactElement => {
             />
             <LatchButton
                 active={isPreFader}
-                variant="amber"
+                variant="lit"
                 size="icon-sm"
                 className="shrink-0 text-[5px] font-bold leading-tight px-0.5"
                 onClick={(event) => {
