@@ -112,6 +112,16 @@ function executeCapturedAudioTrim(alpha: TrimClipStartAction, audio: AudioTrimCa
     return { status: 'written', commitValidation: proof };
 }
 
+/** A recorded pre-anchor leftward trim that the fresh left-reveal mint would otherwise capture. */
+function isLegacyLeftwardAnchorlessTrim(alpha: TrimClipStartAction, clip: Clip): boolean {
+    return (
+        clip.type === 'midi' &&
+        clip.loopEnabled === true &&
+        clip.loopOriginBeat === undefined &&
+        alpha.payload.newStartBeat < clip.startBeat
+    );
+}
+
 /** The anchor the trim writes: the exact one a recorded leg carries, else the request's own. */
 function writtenAnchor(
     alpha: TrimClipStartAction,
@@ -131,13 +141,7 @@ function writtenAnchor(
     } catch {
         return anchor;
     }
-    if (
-        !clip ||
-        clip.type !== 'midi' ||
-        clip.loopEnabled !== true ||
-        clip.loopOriginBeat !== undefined ||
-        payload.newStartBeat >= clip.startBeat
-    ) {
+    if (!clip || !isLegacyLeftwardAnchorlessTrim(alpha, clip)) {
         return anchor;
     }
     // Redo does not pass through the undo seam's legacy-anchor normalization:
@@ -303,6 +307,24 @@ function holdsExpectedState(payload: TrimClipStartAction['payload'], clip: Clip 
     );
 }
 
+function isHistoricAudioRedo(
+    clip: Clip,
+    historicRedo: boolean,
+    replay: HandlerValidationContext['recordedRedo']
+): replay is NonNullable<HandlerValidationContext['recordedRedo']> {
+    return historicRedo && clip.type === 'audio' && replay !== undefined;
+}
+
+function usesAudioTrimCapture(alpha: TrimClipStartAction, clip: Clip, historicRedo: boolean): boolean {
+    return (
+        clip.type === 'audio' &&
+        !historicRedo &&
+        !Object.hasOwn(alpha.payload, 'loopOriginBeat') &&
+        !Object.hasOwn(alpha.payload, 'audioOffsetBeats') &&
+        !Object.hasOwn(alpha.payload, 'midiOffsetBeats')
+    );
+}
+
 export const handleTrimClipStart = createHandler<'trimClipStart'>({
     canReportConflict: true,
     canReapplyAfterDivergence: (alpha) => hasExpectation(alpha.payload),
@@ -348,7 +370,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
                 return { label, inverseAction: null };
             }
 
-            if (historicRedo && clip.type === 'audio' && replay) {
+            if (isHistoricAudioRedo(clip, historicRedo, replay)) {
                 const before = structuredClone(clip);
                 const after = prepareLegacyAudioClipStartTrim(
                     before,
@@ -369,13 +391,7 @@ export const handleTrimClipStart = createHandler<'trimClipStart'>({
                 preparedLegacyRedos.delete(alpha);
             }
 
-            if (
-                clip.type === 'audio' &&
-                !historicRedo &&
-                !Object.hasOwn(alpha.payload, 'loopOriginBeat') &&
-                !Object.hasOwn(alpha.payload, 'audioOffsetBeats') &&
-                !Object.hasOwn(alpha.payload, 'midiOffsetBeats')
-            ) {
+            if (usesAudioTrimCapture(alpha, clip, historicRedo)) {
                 return describeAudioTrim(alpha, clip, label);
             }
 
