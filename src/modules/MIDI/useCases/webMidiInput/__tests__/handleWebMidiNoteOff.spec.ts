@@ -47,6 +47,8 @@ vi.mock('../recordingMidiAdmissionPort', () => ({
         getRecordingMidiAdmission: () => undefined,
         retireRecordingMidiAdmission: () => undefined,
         takeOwnsRecordingRoot: () => true,
+        recordingMidiSourceBeatAt: (clipId: string, position: { beat: number; passIndex: number }) =>
+            clipId === 'clip-1' ? position.beat : null,
     },
 }));
 
@@ -1617,6 +1619,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
     const PITCH = 60;
 
     let recorded: RecordedNote[];
+    let recordedCC: Parameters<HandleWebMidiNoteOffDependencies['bufferRecordedMidiCC']>[0][];
     let noteOff: (channel: number, note: number, velocity?: number, timeStamp?: { audioTime: number }) => Promise<void>;
     let pitchBend: (channel: number, lsb: number, msb: number, timeStamp?: { audioTime: number }) => void;
     let controlChange: (channel: number, cc: number, value: number, timeStamp?: { audioTime: number }) => void;
@@ -1646,6 +1649,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
             appendRecordedMidiNote: ({ note }: { note: RecordedNote }) => {
                 recorded.push(note);
             },
+            bufferRecordedMidiCC: (input) => recordedCC.push(input),
             getMidiLearnState: () => null,
             applyMidiMappings: () => {},
             getSynthParamsForTrack: () => ({ detune: 0, release: 0.3 }),
@@ -1700,10 +1704,13 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         pitchBend(MEMBER_CHANNEL, raw & 0x7f, raw >> 7);
     }
 
-    function setBendRange(semitones: number): void {
-        controlChange(MEMBER_CHANNEL, 101, 0);
-        controlChange(MEMBER_CHANNEL, 100, 0);
-        controlChange(MEMBER_CHANNEL, 6, semitones);
+    function setBendRange(
+        semitones: number,
+        timeStamp?: { audioTime: number; recordingBeat: number; recordingPassIndex: number }
+    ): void {
+        controlChange(MEMBER_CHANNEL, 101, 0, timeStamp);
+        controlChange(MEMBER_CHANNEL, 100, 0, timeStamp);
+        controlChange(MEMBER_CHANNEL, 6, semitones, timeStamp);
     }
 
     beforeEach(() => {
@@ -1716,6 +1723,7 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         audio_clock.baseLatency = 0;
         audio_clock.outputLatency = 0;
         recorded = [];
+        recordedCC = [];
         setUp();
     });
 
@@ -1782,13 +1790,19 @@ describe('handleWebMidiNoteOff recording held MPE expression', () => {
         at(1);
         const pending = noteOn(MEMBER_CHANNEL, 62, 100, { audioTime: 1, recordingBeat: 2 });
         at(1.25);
-        setBendRange(48);
+        setBendRange(48, { audioTime: 1.25, recordingBeat: 2.5, recordingPassIndex: 0 });
         at(3.1);
         finishPredecessor();
         await pending;
         at(4);
         await noteOff(MEMBER_CHANNEL, 62, 0, { audioTime: 4 });
 
+        expect(recordedCC).toContainEqual(
+            expect.objectContaining({
+                clipId: 'clip-1',
+                row: expect.objectContaining({ controller: 6, value: 48, channel: MEMBER_CHANNEL, beat: 2.5 }),
+            })
+        );
         expect(recorded[0]).toMatchObject({
             pitchBend: 1024,
             pitchBendRangeSemitones: 48,
