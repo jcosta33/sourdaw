@@ -26,10 +26,11 @@ type LoopAnchorKey = 'loopOriginBeat' | 'audioLoopPassOriginBeat';
  *
  * Where the rate changes, the loop length scales by the before/after rate ratio,
  * loop on or off. The loop anchor is restamped at the head when the loop turns
- * on, so it scales while the loop is on. The audio pass origin is the repeat
- * grid that survives cuts and loop-off stretches, so it scales even while the
- * loop is off. An audio clip with only a beat offset keeps both anchors, as that
- * offset does not scale either.
+ * on, so it scales while the loop is on, including on a beat-offset-only clip
+ * whose playback still reads it. The audio pass origin is the repeat grid that
+ * survives cuts and loop-off stretches, so it scales even while the loop is
+ * off when the clip carries canonical source seconds. A beat-offset-only clip
+ * keeps that pass origin, as that offset does not scale either.
  */
 export function planStretchLoopFields(clip: Clip, { stretchMode, stretchRatio }: StretchResult): StretchLoopFields {
     if (clip.type !== 'audio') {
@@ -45,9 +46,9 @@ export function planStretchLoopFields(clip: Clip, { stretchMode, stretchRatio }:
     const fields = scaledLoopLength(clip, factor);
     if (clip.audioOffsetSeconds !== undefined) {
         Object.assign(fields, scaledLoopAnchors(clip, factor, ['audioLoopPassOriginBeat']));
-        if (clip.loopEnabled) {
-            Object.assign(fields, scaledLoopAnchors(clip, factor, ['loopOriginBeat']));
-        }
+    }
+    if (clip.loopEnabled) {
+        Object.assign(fields, scaledLoopAnchors(clip, factor, ['loopOriginBeat']));
     }
     return fields;
 }

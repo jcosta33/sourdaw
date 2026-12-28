@@ -43,6 +43,27 @@ describe('planStretchLoopFields', () => {
         expect(fields.audioLoopPassOriginBeat).toBeCloseTo(-0.1, 9);
     });
 
+    it('scales the loop anchor of beat-offset-only audio when the source rate changes', () => {
+        // Playback reads the loop anchor for one of these legacy clips. Scaling
+        // only the length would move the phase the stretch is meant to preserve.
+        const clip = ClipDummy.create({
+            type: 'audio',
+            startBeat: 5,
+            endBeat: 9,
+            loopEnabled: true,
+            loopLength: 4,
+            loopOriginBeat: 0,
+            audioOffsetBeats: 1,
+            stretchMode: 'timestretch',
+            stretchRatio: 1,
+        });
+
+        const fields = planStretchLoopFields(clip, { stretchMode: 'timestretch', stretchRatio: 2 });
+
+        expect(fields.loopLength).toBeCloseTo(2, 9);
+        expect(fields.loopOriginBeat).toBeCloseTo(2.5, 9);
+    });
+
     it('scales a retained ratio when a stretch mode starts using it', () => {
         const clip = ClipDummy.create({
             type: 'audio',
