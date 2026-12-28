@@ -598,3 +598,149 @@ fn time_domain_formant_changes_the_tone_on_every_engine() {
         gain_only.join("; ")
     );
 }
+
+// ── Filter Resonance and Cutoff must use their whole knob travel (#9397) ──
+//
+// The panel and descriptor draw Resonance over 0.5–20 (Q) and Cutoff over
+// 20 Hz–20 kHz on a logarithmic control. Three model laws ignored the top of
+// that travel: Moog's ladder clamped Q to 4, Diode's clamped it to 1 (so the
+// default of 1 was already its maximum), and Formant mapped cutoff linearly
+// to 5000 Hz, pinning every value above it to "U". These probes render the
+// same note through the voice and require audio in the upper travel to differ
+// from audio below the dead region. The models whose laws already used the
+// full span stay in the loop as controls.
+
+/// Render one note through `filter_model` at the given cutoff and resonance.
+fn render_filter(
+    tables: &[Wavetable],
+    filter_model: u8,
+    base_cutoff: f32,
+    resonance: f32,
+    blocks: usize,
+) -> Vec<f32> {
+    let mut voice = sounding_voice(0, 69);
+    let mod_matrix = ModMatrix::new();
+    let params = VoiceParams {
+        tables,
+        base_cutoff,
+        resonance,
+        filter_mode: FilterMode::Lowpass,
+        filter_drive: 0.0,
+        filter_keytrack: 0.0,
+        lfo_rate: 0.0,
+        lfo_shape: 0,
+        lfo_filter_amount: 0.0,
+        mod_matrix: &mod_matrix,
+        sample_rate: SAMPLE_RATE,
+        osc_level: 0.8,
+        osc_coarse: 0.0,
+        osc_fine: 0.0,
+        filter_model,
+        mseg_to_filter: 0.0,
+        seq_rate: 4.0,
+        seq_to_pitch: 0.0,
+        per_voice_drive: 0.0,
+        warp_mode: 0,
+        warp_amount: 0.0,
+        audio_mod_rate: 0.0,
+        audio_mod_depth: 0.0,
+        audio_mod_target: 0,
+        chaos_amount: 0.0,
+        chaos_speed: 1.0,
+    };
+    let mut left = vec![0.0f32; BLOCK];
+    let mut right = vec![0.0f32; BLOCK];
+    let mut out = Vec::with_capacity(blocks * BLOCK);
+    for _ in 0..blocks {
+        left.fill(0.0);
+        right.fill(0.0);
+        voice.render(&mut left, &mut right, &params);
+        out.extend_from_slice(&left);
+    }
+    out
+}
+
+#[test]
+fn filter_knob_travel_resonance_stays_live_through_the_upper_travel() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    const FILTER_MODELS: [&str; 6] = ["SVF", "Moog", "Diode", "Formant", "MS-20", "SEM"];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+
+    for (model, name) in FILTER_MODELS.iter().enumerate() {
+        let levels = [1.0_f32, 4.0, 10.0, 20.0];
+        let renders: Vec<Vec<f32>> = levels
+            .iter()
+            .map(|resonance| render_filter(&tables, model as u8, 1_000.0, *resonance, blocks))
+            .collect();
+        for (index, pair) in renders.windows(2).enumerate() {
+            let delta = peak_delta(&pair[0], &pair[1]);
+            assert!(
+                delta > 1e-4,
+                "{name}: Resonance {} and {} must sound different, peak delta {delta}",
+                levels[index],
+                levels[index + 1]
+            );
+        }
+    }
+}
+
+#[test]
+fn filter_knob_travel_formant_cutoff_stays_live_at_the_top() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+    let cutoffs = [5_000.0_f32, 10_000.0, 20_000.0];
+    let renders: Vec<Vec<f32>> = cutoffs
+        .iter()
+        .map(|cutoff| render_filter(&tables, 3, *cutoff, 1.0, blocks))
+        .collect();
+
+    for (index, pair) in renders.windows(2).enumerate() {
+        let delta = peak_delta(&pair[0], &pair[1]);
+        assert!(
+            delta > 1e-4,
+            "Formant: Cutoff {} Hz and {} Hz must sound different, peak delta {delta}",
+            cutoffs[index],
+            cutoffs[index + 1]
+        );
+    }
+}
+
+#[test]
+fn filter_knob_travel_default_and_top_resonance_stay_audible() {
+    let tables = [
+        Wavetable::sine(),
+        Wavetable::saw(),
+        Wavetable::square(),
+        Wavetable::triangle(),
+    ];
+    const FILTER_MODELS: [&str; 6] = ["SVF", "Moog", "Diode", "Formant", "MS-20", "SEM"];
+    let blocks = WARMUP_BLOCKS + MEASURE_BLOCKS;
+
+    for (model, name) in FILTER_MODELS.iter().enumerate() {
+        for resonance in [1.0_f32, 20.0] {
+            let rendered = render_filter(&tables, model as u8, 1_000.0, resonance, blocks);
+            let window = &rendered[WARMUP_BLOCKS * BLOCK..];
+            let rms = (window.iter().map(|sample| sample * sample).sum::<f32>()
+                / window.len() as f32)
+                .sqrt();
+            assert!(
+                window.iter().all(|sample| sample.is_finite()),
+                "{name}: Resonance {resonance} produced a non-finite sample"
+            );
+            assert!(
+                rms > 1e-3,
+                "{name}: Resonance {resonance} fell silent; RMS {rms}"
+            );
+        }
+    }
+}
