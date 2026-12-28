@@ -9,8 +9,11 @@ import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../../models/ProjectData';
 import { isProjectFileTooLargeError } from '../../../models/ProjectFileTooLargeError';
-import { projectOriginalMediaPort } from '../../../ports/projectOriginalMediaPort';
-import { downloadProjectFile } from '../../../repositories/project/downloadProjectFile';
+import { projectOriginalMediaPort, type CapturedProjectOriginals } from '../../../ports/projectOriginalMediaPort';
+import {
+    downloadProjectFile,
+    type DownloadProjectFileOutcome,
+} from '../../../repositories/project/downloadProjectFile';
 import { writePortableProjectBundle } from '../../../repositories/project/portableProjectBundleWriter';
 import { projectLoadFailureStore } from '../../../stores/projectLoadFailureStore';
 import { projectStore } from '../../../stores/projectStore';
@@ -18,7 +21,7 @@ import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalH
 import { captureExternalPluginStates } from '../saveProject/captureExternalPluginStates';
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
-import { captureProjectSnapshot } from './captureProjectSnapshot';
+import { captureProjectSnapshot, type ProjectSnapshot } from './captureProjectSnapshot';
 
 type ExportRefusal = 'load-failed' | 'not-ready' | 'needs-repair' | 'project-changed' | 'too-large' | 'failed';
 
@@ -116,6 +119,23 @@ function captureSnapshotRootDocument(): Uint8Array | null {
     return bytes === null ? null : bytes.slice();
 }
 
+type OpenedAudioExport = ReturnType<typeof openCachedAudioBufferExport>;
+type CapturedAudioBuffers = Awaited<ReturnType<OpenedAudioExport['exportBuffers']>>;
+
+type PreparedProjectExport = {
+    snapshot: ProjectSnapshot;
+    projectId: string;
+    pluginEditsAtCapture: number;
+    everyPluginCaptured: boolean;
+    rootDocumentBytes: Uint8Array | null;
+    originalHashes: string[];
+    audioExport: OpenedAudioExport;
+};
+
+type ProjectExportStart = PreparedProjectExport | { outcome: ExportProjectFileOutcome };
+
+type DownloadResolution = { outcome: ExportProjectFileOutcome } | { fileName: string };
+
 type WrittenExport = {
     fileName: string;
     missingBufferCount: number;
@@ -167,118 +187,208 @@ function announceWritten(written: WrittenExport): void {
     }
 }
 
+async function prepareProjectExport(
+    selection: OpenSelection,
+    onAudioExportOpened: (release: () => void) => void
+): Promise<ProjectExportStart> {
+    const refusalAtStart = readExportRefusal(selection);
+    if (refusalAtStart) {
+        return { outcome: reportRefusal(refusalAtStart) };
+    }
+
+    const pluginEditsAtCapture = pluginStateEditCount.read();
+    const everyPluginCaptured = await captureEveryPluginState();
+
+    const refusalBeforeSnapshot = readExportRefusal(selection);
+    if (refusalBeforeSnapshot) {
+        return { outcome: reportRefusal(refusalBeforeSnapshot) };
+    }
+
+    // One synchronous turn: the complete project state, the root document
+    // bytes, and the audio pins all belong to the same instant. After this
+    // the export is of the snapshot, not of the live project.
+    const snapshot = captureProjectSnapshot();
+    if (!snapshot) {
+        return { outcome: reportRefusal(readExportRefusal(selection) ?? 'not-ready') };
+    }
+    const projectId = snapshot.data.meta.projectId;
+    if (!projectId) {
+        logger.error(new Error('Project export has no stable project identity'));
+        return { outcome: reportRefusal('failed') };
+    }
+
+    const rootDocumentBytes = captureSnapshotRootDocument();
+    const audioExport = openCachedAudioBufferExport({ bufferIds: [...snapshot.audioBufferIds] });
+    onAudioExportOpened(audioExport.release);
+    const originalHashes = collectProjectOriginalHashes(snapshot.data);
+    return {
+        snapshot,
+        projectId,
+        pluginEditsAtCapture,
+        everyPluginCaptured,
+        rootDocumentBytes,
+        originalHashes,
+        audioExport,
+    };
+}
+
+function resolveCapturedAudioForExport(
+    snapshot: ProjectSnapshot,
+    capturedAudio: CapturedAudioBuffers
+): { audioBuffers: CapturedAudioBuffers; missingBufferIds: string[] } {
+    const resolvedAudioBufferIds = new Set(Object.keys(capturedAudio));
+    for (const id of snapshot.freezeOnlyBufferIds) {
+        if (!resolvedAudioBufferIds.has(id)) {
+            continue;
+        }
+        const buffer = capturedAudio[id];
+        if (buffer) {
+            capturedAudio[id] = { ...buffer, freezeProjectId: snapshot.data.meta.createdAt };
+        }
+    }
+    const missingBufferIds = snapshot.audioBufferIds.filter((id) => !resolvedAudioBufferIds.has(id));
+    return { audioBuffers: capturedAudio, missingBufferIds };
+}
+
+async function captureOriginalMediaForExport(
+    selection: OpenSelection,
+    projectId: string,
+    originalHashes: readonly string[]
+): Promise<CapturedProjectOriginals> {
+    if (originalHashes.length === 0) {
+        return { media: new Map<string, Blob>(), unavailable: [] };
+    }
+    return projectOriginalMediaPort.capture(projectId, originalHashes, () => readExportRefusal(selection) === null);
+}
+
+type DownloadProjectExportInput = {
+    selection: OpenSelection;
+    snapshot: ProjectSnapshot;
+    projectId: string;
+    audioBuffers: CapturedAudioBuffers;
+    missingBufferIds: readonly string[];
+    originals: CapturedProjectOriginals;
+    rootDocumentBytes: Uint8Array | null;
+};
+
+function downloadProjectExport({
+    selection,
+    snapshot,
+    projectId,
+    audioBuffers,
+    missingBufferIds,
+    originals,
+    rootDocumentBytes,
+}: DownloadProjectExportInput): Promise<DownloadProjectFileOutcome> {
+    return downloadProjectFile({
+        projectName: snapshot.data.meta.name,
+        shouldWrite: () => readExportRefusal(selection) === null,
+        writeBundle: async (sink, checkContinue) => {
+            await writePortableProjectBundle({
+                projectId,
+                snapshot: snapshot.data,
+                audioBuffers,
+                missingBufferIds,
+                originalMedia: originals.media,
+                unavailableOriginals: originals.unavailable,
+                rootDocumentBytes,
+                sink,
+                checkContinue,
+            });
+        },
+    });
+}
+
+function resolveDownloadOutcome(selection: OpenSelection, outcome: DownloadProjectFileOutcome): DownloadResolution {
+    if (outcome.status === 'cancelled') {
+        return { outcome: 'cancelled' };
+    }
+    if (outcome.status === 'rejected-stale') {
+        return { outcome: reportRefusal(readExportRefusal(selection) ?? 'failed') };
+    }
+    return { fileName: outcome.fileName };
+}
+
+function wasProjectEditedDuringExport(selection: OpenSelection, snapshotRevision: string): boolean {
+    if (!isStillOpen(selection)) {
+        return false;
+    }
+    try {
+        return !settledProjectRevisionMatchesLiveIgnoringSaveWrites(snapshotRevision);
+    } catch (error) {
+        logger.warn('[exportProjectFile] Could not confirm the written file still matches this project:', error);
+        return true;
+    }
+}
+
+function finalizeWrittenExport(input: {
+    selection: OpenSelection;
+    snapshotRevision: string;
+    fileName: string;
+    missingBufferCount: number;
+    unavailableOriginalCount: number;
+    everyPluginCaptured: boolean;
+    pluginEditsAtCapture: number;
+}): 'written' {
+    const editedDuringExport = wasProjectEditedDuringExport(input.selection, input.snapshotRevision);
+    announceWritten({
+        fileName: input.fileName,
+        missingBufferCount: input.missingBufferCount,
+        unavailableOriginalCount: input.unavailableOriginalCount,
+        everyPluginCaptured: input.everyPluginCaptured,
+        pluginEditedDuringExport: pluginStateEditCount.read() !== input.pluginEditsAtCapture,
+        editedDuringExport,
+    });
+    return 'written';
+}
+
 export async function exportProjectFile(): Promise<ExportProjectFileOutcome> {
     const selection = captureOpenSelection();
     let releaseAudioReads: (() => void) | undefined;
     try {
-        const refusalAtStart = readExportRefusal(selection);
-        if (refusalAtStart) {
-            return reportRefusal(refusalAtStart);
+        const start = await prepareProjectExport(selection, (release) => {
+            releaseAudioReads = release;
+        });
+        if ('outcome' in start) {
+            return start.outcome;
         }
 
-        const pluginEditsAtCapture = pluginStateEditCount.read();
-        const everyPluginCaptured = await captureEveryPluginState();
-
-        const refusalBeforeSnapshot = readExportRefusal(selection);
-        if (refusalBeforeSnapshot) {
-            return reportRefusal(refusalBeforeSnapshot);
-        }
-
-        // One synchronous turn: the complete project state, the root document
-        // bytes, and the audio pins all belong to the same instant. After this
-        // the export is of the snapshot, not of the live project.
-        const snapshot = captureProjectSnapshot();
-        if (!snapshot) {
-            return reportRefusal(readExportRefusal(selection) ?? 'not-ready');
-        }
-        const projectId = snapshot.data.meta.projectId;
-        if (!projectId) {
-            logger.error(new Error('Project export has no stable project identity'));
-            return reportRefusal('failed');
-        }
-        const rootDocumentBytes = captureSnapshotRootDocument();
-        const audioExport = openCachedAudioBufferExport({ bufferIds: [...snapshot.audioBufferIds] });
-        releaseAudioReads = audioExport.release;
-        const originalHashes = collectProjectOriginalHashes(snapshot.data);
-
-        const capturedAudio = await audioExport.exportBuffers();
+        const capturedAudio = await start.audioExport.exportBuffers();
         const refusedAfterAudio = readExportRefusal(selection);
         if (refusedAfterAudio) {
             return reportRefusal(refusedAfterAudio);
         }
-        const resolvedAudioBufferIds = new Set(Object.keys(capturedAudio));
-        for (const id of snapshot.freezeOnlyBufferIds) {
-            if (!resolvedAudioBufferIds.has(id)) {
-                continue;
-            }
-            const buffer = capturedAudio[id];
-            if (buffer) {
-                capturedAudio[id] = { ...buffer, freezeProjectId: snapshot.data.meta.createdAt };
-            }
-        }
-        const missingBufferIds = snapshot.audioBufferIds.filter((id) => !resolvedAudioBufferIds.has(id));
+        const { audioBuffers, missingBufferIds } = resolveCapturedAudioForExport(start.snapshot, capturedAudio);
 
-        let originals: Awaited<ReturnType<typeof projectOriginalMediaPort.capture>> = {
-            media: new Map(),
-            unavailable: [],
-        };
-        if (originalHashes.length > 0) {
-            originals = await projectOriginalMediaPort.capture(
-                projectId,
-                originalHashes,
-                () => readExportRefusal(selection) === null
-            );
-        }
+        const originals = await captureOriginalMediaForExport(selection, start.projectId, start.originalHashes);
         const refusedAfterOriginals = readExportRefusal(selection);
         if (refusedAfterOriginals) {
             return reportRefusal(refusedAfterOriginals);
         }
 
-        const outcome = await downloadProjectFile({
-            projectName: snapshot.data.meta.name,
-            shouldWrite: () => readExportRefusal(selection) === null,
-            writeBundle: async (sink, checkContinue) => {
-                await writePortableProjectBundle({
-                    projectId,
-                    snapshot: snapshot.data,
-                    audioBuffers: capturedAudio,
-                    missingBufferIds,
-                    originalMedia: originals.media,
-                    unavailableOriginals: originals.unavailable,
-                    rootDocumentBytes,
-                    sink,
-                    checkContinue,
-                });
-            },
+        const outcome = await downloadProjectExport({
+            selection,
+            snapshot: start.snapshot,
+            projectId: start.projectId,
+            audioBuffers,
+            missingBufferIds,
+            originals,
+            rootDocumentBytes: start.rootDocumentBytes,
         });
-        if (outcome.status === 'cancelled') {
-            return 'cancelled';
-        }
-        if (outcome.status === 'rejected-stale') {
-            return reportRefusal(readExportRefusal(selection) ?? 'failed');
+        const download = resolveDownloadOutcome(selection, outcome);
+        if ('outcome' in download) {
+            return download.outcome;
         }
 
-        let editedDuringExport = false;
-        if (isStillOpen(selection)) {
-            try {
-                editedDuringExport = !settledProjectRevisionMatchesLiveIgnoringSaveWrites(snapshot.snapshotRevision);
-            } catch (error) {
-                logger.warn(
-                    '[exportProjectFile] Could not confirm the written file still matches this project:',
-                    error
-                );
-                editedDuringExport = true;
-            }
-        }
-        announceWritten({
-            fileName: outcome.fileName,
+        return finalizeWrittenExport({
+            selection,
+            snapshotRevision: start.snapshot.snapshotRevision,
+            fileName: download.fileName,
             missingBufferCount: missingBufferIds.length,
             unavailableOriginalCount: originals.unavailable.length,
-            everyPluginCaptured,
-            pluginEditedDuringExport: pluginStateEditCount.read() !== pluginEditsAtCapture,
-            editedDuringExport,
+            everyPluginCaptured: start.everyPluginCaptured,
+            pluginEditsAtCapture: start.pluginEditsAtCapture,
         });
-        return 'written';
     } catch (error) {
         const refusal = readExportRefusal(selection);
         if (refusal) {
