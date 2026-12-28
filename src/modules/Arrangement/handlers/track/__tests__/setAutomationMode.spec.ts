@@ -10,6 +10,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('../../../useCases/toggleTrackState/setAutomationMode', () => ({
     setAutomationMode: mocks.setAutomationMode,
+}));
+
+vi.mock('../../../useCases/toggleTrackState/finalizeDeferredTouchAutomation', () => ({
     finalizeDeferredTouchAutomation: mocks.finalizeDeferredTouchAutomation,
 }));
 

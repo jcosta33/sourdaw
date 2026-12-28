@@ -2,7 +2,8 @@ import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { finalizeDeferredTouchAutomation, setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
+import { finalizeDeferredTouchAutomation } from '../../useCases/toggleTrackState/finalizeDeferredTouchAutomation';
+import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';

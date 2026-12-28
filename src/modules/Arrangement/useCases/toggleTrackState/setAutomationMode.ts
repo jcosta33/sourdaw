@@ -14,10 +14,3 @@ export function setAutomationMode(
         releaseTouchAutomationForTrack(trackId);
     }
 }
-
-export function finalizeDeferredTouchAutomation(trackId: string): void {
-    const track = getTrackStoreState()?.tracks.find((candidate) => candidate.id === trackId);
-    if (track?.automationMode === 'read') {
-        releaseTouchAutomationForTrack(trackId);
-    }
-}
