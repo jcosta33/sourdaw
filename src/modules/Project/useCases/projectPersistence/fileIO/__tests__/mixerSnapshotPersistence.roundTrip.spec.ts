@@ -29,9 +29,14 @@ describe('mixer snapshot named project data', () => {
         };
         mixerSnapshotStore.set({ snapshots: [snapshot] });
         const built = await buildProjectData();
-        expect(built).not.toBeNull();
-        const data: unknown = JSON.parse(JSON.stringify(built!.data));
-        if (!isHydratableProjectData(data)) throw new Error('serialized project rejected');
+        if (!built) {
+            throw new Error('Expected the project to serialize');
+        }
+        const file = new File([JSON.stringify(built.data)], 'mixer-snapshot.sourdaw', { type: 'application/json' });
+        const data: unknown = JSON.parse(await file.text());
+        if (!isHydratableProjectData(data)) {
+            throw new Error('Serialized project rejected');
+        }
         mixerSnapshotStore.set({ snapshots: [] });
         hydrateModuleStoresFromProjectData(data);
         expect(getMixerSnapshots()).toEqual([snapshot]);

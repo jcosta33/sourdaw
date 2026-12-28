@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import { type MixerSnapshot } from '../../../../models/MixerSnapshotTypes';
 import { handleApplyMixerSnapshot } from '../../../../handlers/mixerSnapshot/handleApplyMixerSnapshot';
+import { type MixerSnapshot } from '../../../../models/MixerSnapshotTypes';
 
 type MockTrack = { id: string; gain: number; pan: number; muted: boolean; soloed: boolean };
 type MockTrackState = { tracks: MockTrack[]; selectedTrackId: string | null };

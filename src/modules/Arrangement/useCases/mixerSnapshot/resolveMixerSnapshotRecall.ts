@@ -1,6 +1,7 @@
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type MixerChannelSnapshot } from '../../models/MixerSnapshotTypes';
+import { type Track } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
 
 import { captureMixerChannel } from './captureMixerChannel';
@@ -39,34 +40,37 @@ function hasValidChannels(channels: MixerChannelSnapshot[]): boolean {
     );
 }
 
-export function resolveMixerSnapshotRecall({ payload }: ApplyMixerSnapshot): Recall {
-    const tracks = getTrackState()?.tracks ?? [];
-    if (payload.kind === 'replay') {
-        const { expected, replacement } = payload;
-        if (!hasValidChannels(expected) || !hasValidChannels(replacement) || expected.length !== replacement.length) {
-            return { kind: 'conflict' };
-        }
-
-        const current = new Map(tracks.map((track) => [track.id, captureMixerChannel(track)]));
-        const expectedIds = new Set(expected.map(({ trackId }) => trackId));
-        if (replacement.some(({ trackId }) => !expectedIds.has(trackId))) {
-            return { kind: 'conflict' };
-        }
-
-        const matchesCurrent = (channel: MixerChannelSnapshot) => {
-            const actual = current.get(channel.trackId);
-            return actual !== undefined && sameChannel(actual, channel);
-        };
-        if (replacement.every(matchesCurrent)) {
-            return { kind: 'no-write' };
-        }
-        if (!expected.every(matchesCurrent)) {
-            return { kind: 'conflict' };
-        }
-        return { kind: 'write', expected, replacement };
+function resolveReplay(
+    tracks: readonly Track[],
+    payload: Extract<ApplyMixerSnapshot['payload'], { kind: 'replay' }>
+): Recall {
+    const { expected, replacement } = payload;
+    if (!hasValidChannels(expected) || !hasValidChannels(replacement) || expected.length !== replacement.length) {
+        return { kind: 'conflict' };
     }
 
-    const snapshot = getMixerSnapshots().find(({ id }) => id === payload.snapshotId);
+    const current = new Map(tracks.map((track) => [track.id, captureMixerChannel(track)]));
+    const expectedIds = new Set(expected.map(({ trackId }) => trackId));
+    if (replacement.some(({ trackId }) => !expectedIds.has(trackId))) {
+        return { kind: 'conflict' };
+    }
+
+    function matchesCurrent(channel: MixerChannelSnapshot): boolean {
+        const actual = current.get(channel.trackId);
+        return actual !== undefined && sameChannel(actual, channel);
+    }
+
+    if (replacement.every(matchesCurrent)) {
+        return { kind: 'no-write' };
+    }
+    if (!expected.every(matchesCurrent)) {
+        return { kind: 'conflict' };
+    }
+    return { kind: 'write', expected, replacement };
+}
+
+function resolveFreshRecall(tracks: readonly Track[], snapshotId: string): Recall {
+    const snapshot = getMixerSnapshots().find(({ id }) => id === snapshotId);
     if (!snapshot) {
         return { kind: 'no-write' };
     }
@@ -91,4 +95,12 @@ export function resolveMixerSnapshotRecall({ payload }: ApplyMixerSnapshot): Rec
         return { kind: 'no-write' };
     }
     return { kind: 'write', expected, replacement };
+}
+
+export function resolveMixerSnapshotRecall({ payload }: ApplyMixerSnapshot): Recall {
+    const tracks = getTrackState()?.tracks ?? [];
+    if (payload.kind === 'replay') {
+        return resolveReplay(tracks, payload);
+    }
+    return resolveFreshRecall(tracks, payload.snapshotId);
 }

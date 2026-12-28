@@ -58,8 +58,12 @@ function encode(state: MixerSnapshotState): SnapshotDocument {
 }
 
 function compare(left: string, right: string): number {
-    if (left < right) return -1;
-    if (left > right) return 1;
+    if (left < right) {
+        return -1;
+    }
+    if (left > right) {
+        return 1;
+    }
     return 0;
 }
 
@@ -68,15 +72,18 @@ function decode(value: unknown): MixerSnapshotState {
     if (!isSnapshotDocument(value)) {
         return sanitizeMixerSnapshotState(value);
     }
-    const snapshots = Object.entries(value.snapshots).flatMap(([id, entity]) =>
-        isRecord(entity) &&
-        entity.deleted === false &&
-        isRecord(entity.value) &&
-        typeof entity.value.id === 'string' &&
-        entityKey(entity.value.id) === id
-            ? [entity.value]
-            : []
-    );
+    const snapshots: unknown[] = [];
+    for (const [id, entity] of Object.entries(value.snapshots)) {
+        if (
+            isRecord(entity) &&
+            entity.deleted === false &&
+            isRecord(entity.value) &&
+            typeof entity.value.id === 'string' &&
+            entityKey(entity.value.id) === id
+        ) {
+            snapshots.push(entity.value);
+        }
+    }
     return sortState(sanitizeMixerSnapshotState({ snapshots }));
 }
 
@@ -84,7 +91,9 @@ function sortState(state: MixerSnapshotState): MixerSnapshotState {
     return {
         snapshots: [...state.snapshots].sort((left, right) => {
             const timeOrder = left.createdAt - right.createdAt;
-            if (timeOrder !== 0) return timeOrder;
+            if (timeOrder !== 0) {
+                return timeOrder;
+            }
             return compare(left.id, right.id);
         }),
     };
@@ -156,6 +165,43 @@ function sync(current: Record<string, Entity>, state: MixerSnapshotState): void 
     }
 }
 
+function rebasePending({
+    baseValue,
+    pendingValue,
+    hydratedValue,
+}: {
+    baseValue: MixerSnapshotState | null;
+    pendingValue: MixerSnapshotState | null;
+    hydratedValue: MixerSnapshotState;
+}): MixerSnapshotState | null {
+    if (!pendingValue) {
+        return null;
+    }
+    const base = new Map(sanitizeMixerSnapshotState(baseValue).snapshots.map((snapshot) => [snapshot.id, snapshot]));
+    const pending = new Map(
+        sanitizeMixerSnapshotState(pendingValue).snapshots.map((snapshot) => [snapshot.id, snapshot])
+    );
+    const merged = new Map(
+        sanitizeMixerSnapshotState(hydratedValue).snapshots.map((snapshot) => [snapshot.id, snapshot])
+    );
+    for (const id of new Set([...base.keys(), ...pending.keys()])) {
+        const before = base.get(id);
+        const after = pending.get(id);
+        if (JSON.stringify(before) === JSON.stringify(after)) {
+            continue;
+        }
+        if (after && before && !merged.has(id)) {
+            continue;
+        }
+        if (after) {
+            merged.set(id, after);
+        } else {
+            merged.delete(id);
+        }
+    }
+    return sortState({ snapshots: [...merged.values()] });
+}
+
 export function createMixerSnapshotAutomergeStorage() {
     let conflict: SnapshotDocument | null = null;
     return createAutomergeStorage<MixerSnapshotState>('root', 'mixerSnapshots', {
@@ -207,35 +253,6 @@ export function createMixerSnapshotAutomergeStorage() {
             }
             sync(current.snapshots, desired);
         },
-        rebasePending: ({ baseValue, pendingValue, hydratedValue }) => {
-            if (!pendingValue) {
-                return null;
-            }
-            const base = new Map(
-                sanitizeMixerSnapshotState(baseValue).snapshots.map((snapshot) => [snapshot.id, snapshot])
-            );
-            const pending = new Map(
-                sanitizeMixerSnapshotState(pendingValue).snapshots.map((snapshot) => [snapshot.id, snapshot])
-            );
-            const merged = new Map(
-                sanitizeMixerSnapshotState(hydratedValue).snapshots.map((snapshot) => [snapshot.id, snapshot])
-            );
-            for (const id of new Set([...base.keys(), ...pending.keys()])) {
-                const before = base.get(id);
-                const after = pending.get(id);
-                if (JSON.stringify(before) === JSON.stringify(after)) {
-                    continue;
-                }
-                if (after && before && !merged.has(id)) {
-                    continue;
-                }
-                if (after) {
-                    merged.set(id, after);
-                } else {
-                    merged.delete(id);
-                }
-            }
-            return sortState({ snapshots: [...merged.values()] });
-        },
+        rebasePending,
     });
 }

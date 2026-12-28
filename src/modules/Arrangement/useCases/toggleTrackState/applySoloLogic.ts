@@ -1,5 +1,6 @@
 import { hostsPadOutputs, setTrackGain, setTrackMute, setTrackSoloGate } from '#/modules/AudioEngine/useCases';
 
+import { type Track } from '../../models/Track';
 import { applySoloLogic as calculateSoloLogic, type ApplySoloLogicOutput } from '../../services/applySoloLogic';
 import { soloModeStore } from '../../stores/soloModeStore';
 import { shouldCreateLiveTrackStrip } from '../../stores/trackEligibility';
@@ -62,6 +63,18 @@ function applySoloEffects(
     }
 }
 
+function refreshSavedGains(tracks: readonly Track[], trackIds: ReadonlySet<string> | undefined): void {
+    if (!trackIds) {
+        return;
+    }
+    // A static recall replaces the baseline that a PFL override will restore.
+    for (const track of tracks) {
+        if (trackIds.has(track.id) && savedGains.has(track.id)) {
+            savedGains.set(track.id, track.gain);
+        }
+    }
+}
+
 export function applySoloLogic({
     applyActions = true,
     resetSavedGains = false,
@@ -76,14 +89,7 @@ export function applySoloLogic({
         return;
     }
 
-    if (refreshSavedGainsFor) {
-        // A static recall replaces the baseline that a PFL override will restore.
-        for (const track of state.tracks) {
-            if (refreshSavedGainsFor.has(track.id) && savedGains.has(track.id)) {
-                savedGains.set(track.id, track.gain);
-            }
-        }
-    }
+    refreshSavedGains(state.tracks, refreshSavedGainsFor);
 
     const liveStripTrackIds = new Set(
         state.tracks

@@ -40,8 +40,6 @@ import { handleSetDeviceParameter } from '../handlers/device/handleSetDevicePara
 import { handleSetDeviceState } from '../handlers/device/handleSetDeviceState';
 import { handleSetExternalPluginState } from '../handlers/device/handleSetExternalPluginState';
 import { handleSetSend } from '../handlers/device/handleSetSend';
-import { handleApplyMixerSnapshot } from '../handlers/mixerSnapshot/handleApplyMixerSnapshot';
-import { handleEditMixerSnapshot } from '../handlers/mixerSnapshot/handleEditMixerSnapshot';
 import { handleAddMarker } from '../handlers/marker/handleAddMarker';
 import { handleAddSection } from '../handlers/marker/handleAddSection';
 import { handleMoveMarker } from '../handlers/marker/handleMoveMarker';
@@ -55,6 +53,8 @@ import { handleResizeSection } from '../handlers/marker/handleResizeSection';
 import { handleRestoreSectionBeats } from '../handlers/marker/handleRestoreSectionBeats';
 import { handleSetMarkerColor } from '../handlers/marker/handleSetMarkerColor';
 import { handleSetSectionColor } from '../handlers/marker/handleSetSectionColor';
+import { handleApplyMixerSnapshot } from '../handlers/mixerSnapshot/handleApplyMixerSnapshot';
+import { handleEditMixerSnapshot } from '../handlers/mixerSnapshot/handleEditMixerSnapshot';
 import { handleCreatePatternInstance } from '../handlers/patternInstance/handleCreatePatternInstance';
 import { handleDetachPatternInstance } from '../handlers/patternInstance/handleDetachPatternInstance';
 import { handleRestorePatternInstanceLink } from '../handlers/patternInstance/handleRestorePatternInstanceLink';
