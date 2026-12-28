@@ -2,6 +2,7 @@ import { getObjectId } from '@automerge/automerge';
 
 import { runOutsideAutomergeStoragePublisherScope } from '#/infra/store/storage/createAutomergeStorage';
 import { captureProjectIdentity, DOC_PREFIX_ROOT, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
+import { projectTransitionEpoch } from '#/modules/Project/stores';
 import { type HandlerCommitValidation } from '#/utils/handlerContract';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -26,6 +27,10 @@ function readTrack(
 
 export function captureTrackNameGuard(trackId: string): HandlerCommitValidation | null {
     return runOutsideAutomergeStoragePublisherScope(() => {
+        const editAuthority = projectTransitionEpoch.captureEditAuthority({ allowIdle: true });
+        if (!editAuthority.isCurrent()) {
+            return null;
+        }
         const document = getCrdtDoc<Readonly<Record<string, unknown>>>(DOC_PREFIX_ROOT);
         if (!document) {
             return null;
@@ -45,6 +50,7 @@ export function captureTrackNameGuard(trackId: string): HandlerCommitValidation 
         const matches = (candidate: Readonly<Record<string, unknown>>) => {
             const track = readTrack(candidate, trackId);
             return (
+                editAuthority.isCurrent() &&
                 captureProjectIdentity() === identityAtAdmission &&
                 track !== undefined &&
                 (track?.name ?? null) === rawName &&

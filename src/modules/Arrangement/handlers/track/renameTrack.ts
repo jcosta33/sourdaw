@@ -50,15 +50,15 @@ export const handleRenameTrack = createHandler<'renameTrack'>({
         const preview = context?.executionMode === 'isolated-preview';
         let guard = preview || !context || context.actions.length === 1 ? undefined : admissions.get(action);
         admissions.delete(action);
+        const currentName = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.name;
+        if (action.payload.expectedName !== undefined && currentName !== action.payload.expectedName) {
+            return { status: 'conflict' };
+        }
         if (action.payload.expectedName !== undefined && !preview && !guard) {
             guard = captureTrackNameGuard(action.payload.trackId) ?? undefined;
             if (!guard) {
                 return { status: 'conflict' };
             }
-        }
-        const currentName = getTrackStoreState()?.tracks.find((track) => track.id === action.payload.trackId)?.name;
-        if (action.payload.expectedName !== undefined && currentName !== action.payload.expectedName) {
-            return { status: 'conflict' };
         }
         renameTrack(action.payload.trackId, action.payload.name);
         return { status: 'written', commitValidation: guard };
