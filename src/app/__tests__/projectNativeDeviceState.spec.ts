@@ -314,7 +314,21 @@ describe('projectNativeDeviceState', () => {
         });
     });
 
-    it.each(['chunk-backed', 'chunkless'])('projects live session voicing when %s', (condition) => {
+    it.each([
+        {
+            condition: 'chunk-backed',
+            deviceState: { version: 1, data: {} },
+            supplied: {
+                ...BALANCED_MODEL_PATCH,
+                temperament: 0,
+                hammer_hardness: 0,
+                tone_tilt: 0,
+                stereo_width: 0.6,
+                velocity_curve: 1,
+            },
+        },
+        { condition: 'chunkless', deviceState: undefined, supplied: null },
+    ])('projects live session voicing when $condition', ({ deviceState, supplied }) => {
         const deviceId = 'grand-boule-session-voicing';
         const state = createDefaultGrandBouleState();
         createGrandBouleStore(deviceId).set({
@@ -322,7 +336,6 @@ describe('projectNativeDeviceState', () => {
             config: { ...state.config, stretchAmount: 1.7, attackBite: 0 },
             midiCalibration: { ...state.midiCalibration, sustainThreshold: 0.6, ccSmoothingMs: 40 },
         });
-        const deviceState = condition === 'chunk-backed' ? { version: 1, data: {} } : undefined;
         const input = { deviceId, deviceType: 'grand-boule', deviceState };
 
         expect(projectNativeDeviceState(input)).toMatchObject({
@@ -332,12 +345,7 @@ describe('projectNativeDeviceState', () => {
             cc_smoothing_ms: 40,
         });
 
-        const supplied = projectNativeDeviceState({ ...input, projectOnly: true, calibration: null });
-        expect(supplied).toEqual(condition === 'chunkless' ? null : expect.objectContaining(BALANCED_MODEL_PATCH));
-        expect(Object.keys(supplied ?? {})).not.toContain('stretch_amount');
-        expect(Object.keys(supplied ?? {})).not.toContain('attack_bite');
-        expect(Object.keys(supplied ?? {})).not.toContain('sustain_threshold');
-        expect(Object.keys(supplied ?? {})).not.toContain('cc_smoothing_ms');
+        expect(projectNativeDeviceState({ ...input, projectOnly: true, calibration: null })).toEqual(supplied);
     });
 
     it('answers null for a grand-boule device with no calibrated store', () => {
