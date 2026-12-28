@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-import { useLaneDragSession } from '../../../hooks/useLaneDragSession';
+import type { useLaneDragSession } from '../../../hooks/useLaneDragSession';
 
 type DragControls = Pick<ReturnType<typeof useLaneDragSession>, 'hasActiveDrag' | 'cancelDrag'>;
 
