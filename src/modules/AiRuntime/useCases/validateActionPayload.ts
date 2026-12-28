@@ -51,7 +51,7 @@ import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLim
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
-import { transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
+import { type transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
