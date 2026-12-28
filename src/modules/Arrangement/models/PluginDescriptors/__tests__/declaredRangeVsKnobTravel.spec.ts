@@ -703,18 +703,6 @@ function readKnobsFromFile(file: string): {
                   join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBoulePanel.tsx'),
                   'utf8'
               ),
-              hook: readFileSync(
-                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/useGrandBoulePanel.ts'),
-                  'utf8'
-              ),
-              actions: readFileSync(
-                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/grandBoulePanelActions.ts'),
-                  'utf8'
-              ),
-              primitives: readFileSync(
-                  join(REPO_ROOT, 'src/modules/GrandBoule/presentations/views/GrandBouleSectionPrimitives.tsx'),
-                  'utf8'
-              ),
           })
         : new Map<number, string>();
     const bound: KnobTravel[] = [];

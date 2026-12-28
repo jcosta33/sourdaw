@@ -313,6 +313,33 @@ describe('GrandBoulePanel', () => {
         expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('1');
     });
 
+    it('routes the Lid keyboard change independently of the microphone', async () => {
+        // The project store, dispatcher and audio-engine lookup are mocked in this fixture.
+        projectTrackState.current = {
+            tracks: [
+                { id: 'track-1', devices: [{ id: 'dev-1', parameterValues: { lidPosition: 1, micPosition: 1 } }] },
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        };
+        render(<GrandBoulePanel deviceId="dev-1" />);
+        const lid = screen.getByRole('slider', { name: 'Lid position' });
+        expect(lid).toHaveAttribute('aria-valuemin', '0');
+        expect(lid).toHaveAttribute('aria-valuemax', '1');
+        fireEvent.keyDown(lid, { key: 'Home' });
+        await waitFor(() => {
+            expect(executeUserAppAction).toHaveBeenCalledWith({
+                type: 'setDeviceParameter',
+                payload: { deviceId: 'dev-1', paramId: 'lidPosition', value: 0 },
+            });
+        });
+        expect(projectTrackState.current.tracks[0]?.devices[0]?.parameterValues).toMatchObject({
+            lidPosition: 0,
+            micPosition: 1,
+        });
+        expect(screen.getByRole('combobox', { name: 'Microphone position' })).toHaveValue('1');
+    });
+
     it('routes microphone changes through authoritative project truth into the device-owned config', async () => {
         projectTrackState.current = {
             tracks: [{ id: 'track-1', devices: [{ id: 'dev-1', parameterValues: { micPosition: 1 } }] }],
