@@ -52,11 +52,25 @@ fn compressed_engine() -> GlutenEngine {
 }
 
 /// Drive the compressor with a tone until it is reducing and its meters have
-/// left the initial silence.
-fn warm_up_compressing(engine: &mut GlutenEngine) {
+/// left the initial silence. Returns the input and output loudness trackers
+/// replayed from the same warm-up blocks, so a test can derive the
+/// gain-matched bypass compensation from the tracker rather than the audio.
+fn warm_up_compressing(engine: &mut GlutenEngine) -> (f32, f32) {
+    let loudness_coeff = (-1.0 / (0.4 * SAMPLE_RATE)).exp();
+    let mut input_loudness = 0.0_f32;
+    let mut output_loudness = 0.0_f32;
+
     for _ in 0..40 {
         let (mut left, mut right) = tone(0.25, false);
+        let dry_left = left.clone();
+        let dry_right = right.clone();
         engine.process_block(&mut left, &mut right);
+        for i in 0..BLOCK {
+            let in_sq = (dry_left[i] * dry_left[i] + dry_right[i] * dry_right[i]) * 0.5;
+            let out_sq = (left[i] * left[i] + right[i] * right[i]) * 0.5;
+            input_loudness = loudness_coeff * input_loudness + (1.0 - loudness_coeff) * in_sq;
+            output_loudness = loudness_coeff * output_loudness + (1.0 - loudness_coeff) * out_sq;
+        }
     }
     assert!(
         engine.current_gr_db() < -1.0,
@@ -68,6 +82,7 @@ fn warm_up_compressing(engine: &mut GlutenEngine) {
         "warm-up should publish an input level, got {} dB",
         engine.current_input_db()
     );
+    (input_loudness, output_loudness)
 }
 
 #[test]
@@ -172,17 +187,28 @@ fn unmatched_bypass_passes_the_input_through_untouched() {
 fn gain_matched_bypass_keeps_its_compensation_and_meters_the_result() {
     let mut engine = compressed_engine();
     engine.set_param("gain_match_bypass", 1.0);
-    warm_up_compressing(&mut engine);
+    let (input_loudness, output_loudness) = warm_up_compressing(&mut engine);
     engine.set_param("bypass", 1.0);
 
     let (mut left, mut right) = tone(0.05, false);
     let dry_left = left.clone();
     engine.process_block(&mut left, &mut right);
 
+    let expected_gain = (input_loudness / output_loudness).sqrt().clamp(0.1, 10.0);
+    assert!(
+        expected_gain > 1.05,
+        "warm-up should leave the compressor quieter than its input, got expected gain {expected_gain}"
+    );
     let gain = left[BLOCK / 4] / dry_left[BLOCK / 4];
     assert!(
         (0.1..=10.0).contains(&gain),
         "gain-matched bypass stays inside its compensation clamp, got {gain}"
+    );
+    assert_near(
+        gain,
+        expected_gain,
+        1e-3,
+        "gain-matched bypass compensation from the loudness tracker",
     );
     for n in 0..BLOCK {
         assert_near(
