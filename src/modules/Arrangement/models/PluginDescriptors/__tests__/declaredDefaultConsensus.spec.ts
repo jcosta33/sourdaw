@@ -1240,7 +1240,7 @@ const PANEL_FILES: readonly { readonly file: string; readonly declared?: number;
     { file: 'src/modules/Toaster/presentations/views/MasterKnob.tsx', declared: 1, readable: 1 },
     { file: 'src/modules/Toaster/presentations/views/toaster/panelControls.tsx', readable: 0 },
     { file: 'src/modules/Toaster/presentations/views/toaster/performanceSection.tsx', readable: 0 },
-    { file: 'src/modules/Tuner/presentations/views/TunerPanel.tsx', readable: 0 },
+    { file: 'src/modules/Tuner/presentations/views/TunerPanelSections.tsx', readable: 0 },
 ];
 
 /*

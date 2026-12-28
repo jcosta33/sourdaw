@@ -353,6 +353,10 @@
             "specifier": "/src/modules/WorkspaceShell/stores/workspaceStore.ts"
         },
         {
+            "file": "tests/e2e/proofOutputGainAutomationOffline.spec.ts",
+            "specifier": "/src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy.ts"
+        },
+        {
             "file": "tests/e2e/punchLoopTakeAcceptance.spec.ts",
             "specifier": "/src/modules/Arrangement/stores/takeLaneStore.ts"
         },
@@ -545,6 +549,10 @@
         {
             "file": "tests/e2e/midiCycleTakeAcceptance.spec.ts",
             "specifier": "../../src/modules/Project/models/ProjectData"
+        },
+        {
+            "file": "tests/e2e/proofOutputGainAutomationOffline.spec.ts",
+            "specifier": "../../src/modules/AudioEngine/repositories/deviceStrategy/NativeDspDeviceStrategy"
         }
     ]
 }
