@@ -707,14 +707,18 @@ function retireSupersededKeys(input: RetireSupersededKeysInput): {
     let cutAny = false;
     let supersededPlayable = false;
     for (const [partKey, record] of metadata) {
-        if (pruneMissingKeys) {
+        const trackIsScheduled = audioTrackIds.has(record.trackId);
+        // An absent track still owes its return and the cut of any source that
+        // owns its keys even when its recorded keys are already gone from the
+        // Set; only an absent record this pass must not retire (an only-track
+        // pass) may drop its stale keys before the absent branch.
+        if (pruneMissingKeys && (trackIsScheduled || !retireAbsentTracks)) {
             forgetMissingScheduledKeys(record, scheduledAudioClipsSet);
             if (record.scheduledKeys.size === 0) {
                 metadata.delete(partKey);
                 continue;
             }
         }
-        const trackIsScheduled = audioTrackIds.has(record.trackId);
         const candidates = candidatesByClipId.get(record.clipId) ?? [];
         if (!trackIsScheduled) {
             if (!retireAbsentTracks) {

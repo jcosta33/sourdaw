@@ -501,21 +501,20 @@ describe('scheduleAudioClips — comp parts', () => {
             const unlooped = sources[0]!;
 
             resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
-            const iter0 = steadyWindow(playback, 8.3);
+            const rejoined = steadyWindow(playback, 8.95);
 
-            expectStoppedAt(unlooped, 4.155);
+            expectStoppedAt(unlooped, 4.48);
             expect(playback.active).not.toContain(unlooped);
-            expect(iter0).toHaveLength(1);
-            expectStart(iter0[0], { when: 4.15, offset: 0.15, duration: 0.35 });
-
-            const iter1 = steadyWindow(playback, 8.7);
-            expect(iter1).toHaveLength(1);
-            expectStart(iter1[0], { when: 4.5, offset: 0, duration: 0.5 });
+            expect(rejoined).toHaveLength(2);
+            expectStart(rejoined[0], { when: 4.475, offset: 0.475, duration: 0.025 });
+            expectStart(rejoined[1], { when: 4.5, offset: 0, duration: 0.5 });
+            expect(steadyWindow(playback, 9.1)).toEqual([]);
         });
 
         it('cuts the active loop pass without doubling when loop is toggled OFF during playback', () => {
             const playback = newPlayback();
-            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
+            const looped = (loopEnabled: boolean) => compPart(8, 9.35, 0, { loopEnabled, loopLength: 1 });
+            resolvedParts.value = [looped(true)];
             runWindow(playback, 8, 8.2, 8);
             const iter0 = sources[0]!;
             const iter1Started = steadyWindow(playback, 8.9);
@@ -523,13 +522,13 @@ describe('scheduleAudioClips — comp parts', () => {
             const iter1 = iter1Started[0]!;
             iter0.onended?.();
 
-            resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: false, loopLength: 1 })];
+            resolvedParts.value = [looped(false)];
             const unlooped = steadyWindow(playback, 9.2);
 
             expectStoppedAt(iter1, 4.605);
             expect(playback.active).toHaveLength(1);
             expect(unlooped).toHaveLength(1);
-            expectStart(unlooped[0], { when: 4.6, offset: 0.6, duration: 1.4 });
+            expectStart(unlooped[0], { when: 4.6, offset: 0.6, duration: 0.075 });
             expect(steadyWindow(playback, 9.6)).toEqual([]);
         });
 
@@ -544,12 +543,15 @@ describe('scheduleAudioClips — comp parts', () => {
             const iter1 = iter1Started[0]!;
 
             resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2 })];
-            const rejoined = steadyWindow(playback, 9.2);
+            const rejoined = steadyWindow(playback, 9.95);
 
-            expectStoppedAt(iter1, 4.605);
-            expect(playback.active).toHaveLength(1);
-            expect(rejoined).toHaveLength(1);
-            expectStart(rejoined[0], { when: 4.6, offset: 0.6, duration: 0.4 });
+            expectStoppedAt(iter1, 4.98);
+            expect(playback.active).not.toContain(iter1);
+            expect(rejoined).toHaveLength(2);
+            expectStart(rejoined[0], { when: 4.975, offset: 0.975, duration: 0.025 });
+            expectStart(rejoined[1], { when: 5, offset: 0, duration: 1 });
+            expect(playback.active).toHaveLength(2);
+            expect(steadyWindow(playback, 10.1)).toEqual([]);
         });
 
         it('cuts the active source and rejoins at the updated playbackRate when stretch ratio changes', () => {
@@ -559,13 +561,13 @@ describe('scheduleAudioClips — comp parts', () => {
             const original = sources[0]!;
 
             resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'timestretch', stretchRatio: 2 })];
-            const stretched = steadyWindow(playback, 9.0);
+            const stretched = steadyWindow(playback, 11.95);
 
-            expectStoppedAt(original, 4.505);
+            expectStoppedAt(original, 5.98);
             expect(stretched).toHaveLength(1);
-            expectStart(stretched[0], { when: 4.5, offset: 1, duration: 3 });
+            expectStart(stretched[0], { when: 5.975, offset: 3.95, duration: 0.05 });
             expect(stretched[0]!.playbackRate.value).toBe(2);
-            expect(steadyWindow(playback, 9.4)).toEqual([]);
+            expect(steadyWindow(playback, 11.98)).toEqual([]);
         });
 
         it('schedules the slowed stretch ratio after a faster-stretched source already ended', () => {
@@ -910,10 +912,11 @@ describe('scheduleAudioClips — comp parts', () => {
             vi.mocked(getCachedAudioBuffer).mockImplementation(({ bufferId }) =>
                 bufferId === 'buf-1' ? longBuffer : null
             );
-            const restarted = steadyWindow(playback, 10.2);
+            const restarted = steadyWindow(playback, 11.9);
 
             expect(restarted).toHaveLength(1);
-            expectStart(restarted[0], { when: 5.1, offset: 1.1, duration: 0.9 });
+            expectStart(restarted[0], { when: 5.95, offset: 1.95, duration: 0.05 });
+            expect(steadyWindow(playback, 11.98)).toEqual([]);
         });
 
         it('rejoins a shorter replacement clip that starts before the look-ahead window after the old clip ended', () => {
@@ -964,16 +967,16 @@ describe('scheduleAudioClips — comp parts', () => {
 
         it('rejoins at the playhead when only startBeat changes inside the same region bounds', () => {
             const playback = newPlayback();
-            resolvedParts.value = [compPart(8, 12, 0)];
+            resolvedParts.value = [compPart(8, 9.8, 0)];
             runWindow(playback, 8, 8.2, 8);
-            expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
+            expectStart(sources[0], { when: 4, offset: 0, duration: 0.9 });
             sources[0]!.onended?.();
 
-            resolvedParts.value = [compPart(8, 12, 0, { startBeat: 8.2 })];
-            const restarted = steadyWindow(playback, 8.4);
+            resolvedParts.value = [compPart(8, 9.8, 0, { startBeat: 9.75 })];
+            const restarted = steadyWindow(playback, 9.7);
 
             expect(restarted).toHaveLength(1);
-            expectStart(restarted[0], { when: 4.2, offset: 0.1, duration: 1.8 });
+            expectStart(restarted[0], { when: 4.875, offset: 0, duration: 0.025 });
         });
 
         it('rejoins at the playhead when only endBeat changes inside the same region bounds', () => {
@@ -983,11 +986,11 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(sources[0], { when: 4, offset: 0, duration: 2 });
             sources[0]!.onended?.();
 
-            resolvedParts.value = [compPart(8, 12, 0, { endBeat: 11.5 })];
+            resolvedParts.value = [compPart(8, 12, 0, { endBeat: 8.55 })];
             const restarted = steadyWindow(playback, 8.4);
 
             expect(restarted).toHaveLength(1);
-            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 1.55 });
+            expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.075 });
         });
 
         it('rejoins the audible loop tail at the playhead when compensation changes after the iteration ended', () => {
@@ -1110,15 +1113,19 @@ describe('scheduleAudioClips — comp parts', () => {
                 loopStart: 0,
                 loopEnd: 4,
             });
-            resolvedParts.value = [compPart(4, 8, 0)];
+            const clip = (gain: number) => compPart(4, 4.35, 0, { gain });
+            resolvedParts.value = [clip(1)];
             runWindow(playback, 4, 4.2, 4);
-            expectStart(sources[0], { when: 2.25, offset: 0, duration: 2 });
+            expectStart(sources[0], { when: 2.25, offset: 0, duration: 0.175 });
+            const original = sources[0]!;
 
-            resolvedParts.value = [compPart(4, 8, 0, { gain: 0.5 })];
+            resolvedParts.value = [clip(0.5)];
             const restarted = steadyWindow(playback, 4.2);
 
+            expectStoppedAt(original, 2.1);
+            expect(playback.active).not.toContain(original);
             expect(restarted).toHaveLength(1);
-            expectStart(restarted[0], { when: 2.25, offset: 0, duration: 2 });
+            expectStart(restarted[0], { when: 2.25, offset: 0, duration: 0.175 });
         });
 
         it('keeps the incoming pass start after a compensated seam instead of shifting into the pre-loop tail', () => {
@@ -1622,6 +1629,89 @@ describe('scheduleAudioClips — comp parts', () => {
 
             expect(restarted).toHaveLength(1);
             expectStart(restarted[0], { when: 4.45, offset: 0.45, duration: 0.075 });
+        });
+
+        it('cuts the owning source and keeps the track return when the muted track record lost its only key', () => {
+            const playback = newPlayback();
+            const audioTracks = [
+                { track: { id: 'track-a' }, parts: [] },
+                { track: { id: 'track-b' }, parts: [] },
+            ];
+            trackStoreState.value = { tracks: [trackFixture('track-a'), trackFixture('track-b')] };
+            resolvedParts.byTrack = {
+                'track-a': [compPart(8, 9.05, 0, { id: 'clip-a' })],
+                'track-b': [compPart(8, 12, 0, { id: 'clip-b' })],
+            };
+            runWindow(playback, 8, 8.2, 8);
+            const original = sources.find(
+                (source) => (source as unknown as ScheduledPartSource).scheduledPart?.trackId === 'track-a'
+            )!;
+            const other = sources.find(
+                (source) => (source as unknown as ScheduledPartSource).scheduledPart?.trackId === 'track-b'
+            )!;
+            const tag = (original as unknown as ScheduledPartSource).scheduledPart!;
+            expect(playback.active).toContain(original);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(2);
+
+            // A caller removed this track's only dedup key directly while its
+            // source still owns it; the other track keeps the dedup set
+            // non-empty so the record is not discarded with the whole set.
+            playback.scheduled.delete(tag.scheduledKey);
+            trackStoreState.value = { tracks: [trackFixture('track-a', { muted: true }), trackFixture('track-b')] };
+            expect(steadyWindow(playback, 8.8)).toEqual([]);
+            expectStoppedAt(original, 4.405);
+            expect(playback.active).toEqual([other]);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).has('track-a')).toBe(
+                true
+            );
+
+            trackStoreState.value = { tracks: [trackFixture('track-a'), trackFixture('track-b')] };
+            const restarted = steadyWindow(playback, 8.9);
+
+            expect(restarted).toHaveLength(1);
+            expectStart(restarted[0], { when: 4.45, offset: 0.45, duration: 0.075 });
+            expect(playback.active).toContain(restarted[0]);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).size).toBe(0);
+        });
+    });
+
+    describe('an only-track pass leaves an unselected absent track alone', () => {
+        it('prunes its record without cutting its source or recording a return', () => {
+            const playback = newPlayback();
+            const audioTracks = [
+                { track: { id: 'track-a' }, parts: [] },
+                { track: { id: 'track-b' }, parts: [] },
+            ];
+            trackStoreState.value = { tracks: [trackFixture('track-a'), trackFixture('track-b')] };
+            resolvedParts.byTrack = {
+                'track-a': [compPart(8, 12, 0, { id: 'clip-a' })],
+                'track-b': [compPart(8, 12, 0, { id: 'clip-b' })],
+            };
+            runWindow(playback, 8, 8.2, 8);
+            const unselected = sources.find(
+                (source) => (source as unknown as ScheduledPartSource).scheduledPart?.trackId === 'track-a'
+            )!;
+            const tag = (unselected as unknown as ScheduledPartSource).scheduledPart!;
+            playback.scheduled.delete(tag.scheduledKey);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(2);
+
+            audioClock.seconds = 4.4;
+            scheduleAudioClips(
+                9,
+                9.2,
+                8.8,
+                playback.scheduled,
+                new Set(),
+                playback.active,
+                playback.transport,
+                undefined,
+                { onlyTrackId: 'track-b' }
+            );
+
+            expect(unselected.stop).not.toHaveBeenCalled();
+            expect(playback.active).toContain(unselected);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+            expect(scheduledAudioPartKeys.peekReenteredTrackIds(playback.scheduled, audioTracks).size).toBe(0);
         });
     });
 

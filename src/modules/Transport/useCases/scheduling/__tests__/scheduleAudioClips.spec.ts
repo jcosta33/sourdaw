@@ -24,7 +24,7 @@ import { gainNodePool } from '../audioClipSchedulingState';
 import { disposeAudioClipScheduling } from '../disposeAudioClipScheduling';
 import { scheduleAudioClips } from '../scheduleAudioClips';
 import { scheduleFrozenTrack } from '../scheduleFrozenTrack';
-import { type ScheduledPartSource } from '../scheduledAudioPartKeys';
+import { type ResolvedAudioPart, type ScheduledPartSource, scheduledAudioPartKeys } from '../scheduledAudioPartKeys';
 
 // trackStore holds a single active audio track; resolveClipsWithComping supplies
 // the clip(s) under test so the clip shape is controlled directly by each test.
@@ -2413,6 +2413,10 @@ describe('scheduleAudioClips', () => {
                 expect(when).toBeCloseTo(4.2, 9);
                 expect(offset).toBeCloseTo(0.2, 9);
                 expect(duration).toBeCloseTo(1.8, 9);
+                const firstTag = (first as unknown as ScheduledPartSource).scheduledPart!;
+                const secondTag = (second as unknown as ScheduledPartSource).scheduledPart!;
+                expect(secondTag.partKey).not.toBe(firstTag.partKey);
+                expect(secondTag.scheduledKey).not.toBe(firstTag.scheduledKey);
                 expect(ledger.nodes).toHaveLength(2);
                 expect(ledger.nodes[1]!.gain.setValueAtTime).toHaveBeenCalledWith(
                     expect.closeTo(10 ** (-10.8 / 20), 9),
@@ -2468,6 +2472,10 @@ describe('scheduleAudioClips', () => {
                 expect(when).toBeCloseTo(4.2, 9);
                 expect(offset).toBeCloseTo(0.2, 9);
                 expect(duration).toBeCloseTo(1.8, 9);
+                const firstTag = (first as unknown as ScheduledPartSource).scheduledPart!;
+                const secondTag = (second as unknown as ScheduledPartSource).scheduledPart!;
+                expect(secondTag.partKey).not.toBe(firstTag.partKey);
+                expect(secondTag.scheduledKey).not.toBe(firstTag.scheduledKey);
             });
         });
 
@@ -2520,6 +2528,10 @@ describe('scheduleAudioClips', () => {
                 expect(when).toBeCloseTo(4.2, 9);
                 expect(offset).toBeCloseTo(0.2, 9);
                 expect(duration).toBeCloseTo(1.8, 9);
+                const firstTag = (first as unknown as ScheduledPartSource).scheduledPart!;
+                const secondTag = (second as unknown as ScheduledPartSource).scheduledPart!;
+                expect(secondTag.partKey).not.toBe(firstTag.partKey);
+                expect(secondTag.scheduledKey).not.toBe(firstTag.scheduledKey);
                 const held = ledger.nodes
                     .flatMap((node) => node.gain.setValueAtTime.mock.calls)
                     .some(([gain, time]) => time === 4.2 && Math.abs(gain - 10 ** (-5.4 / 20)) < 1e-9);
@@ -2576,6 +2588,10 @@ describe('scheduleAudioClips', () => {
                 expect(when).toBeCloseTo(4.2, 9);
                 expect(offset).toBeCloseTo(0.2, 9);
                 expect(duration).toBeCloseTo(1.8, 9);
+                const firstTag = (first as unknown as ScheduledPartSource).scheduledPart!;
+                const secondTag = (second as unknown as ScheduledPartSource).scheduledPart!;
+                expect(secondTag.partKey).not.toBe(firstTag.partKey);
+                expect(secondTag.scheduledKey).not.toBe(firstTag.scheduledKey);
                 const rampedAtNewOffset = ledger.nodes.some((node) =>
                     node.gain.exponentialRampToValueAtTime.mock.calls.some(
                         ([gain, time]) => gain === 1 && Math.abs(time - 5.5) < 1e-9
@@ -2587,6 +2603,153 @@ describe('scheduleAudioClips', () => {
                     .some(([gain, time]) => time === 4.2 && Math.abs(gain - 10 ** (-10.4 / 20)) < 1e-9);
                 expect(held).toBe(true);
             });
+        });
+
+        it('keeps an unchanged enabled envelope scheduled across a steady pass after its source ended', () => {
+            const first = makeFakeSource();
+            mockCreateBufferSource.mockReturnValue(first as unknown as AudioBufferSourceNode);
+            mockGetCachedAudioBuffer.mockReturnValue({ duration: 100 } as AudioBuffer);
+            mockResolveClips.mockReturnValue([makeAudioClip()] as never);
+            trackStoreState.value = { tracks: [makeAudioTrack([])] };
+            (gainEnvelopeStore as { value: unknown }).value = {
+                envelopes: {
+                    'clip-1': {
+                        clipId: 'clip-1',
+                        enabled: true,
+                        points: [
+                            { id: 'point-a', beatOffset: 0, gainDb: -12 },
+                            { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                        ],
+                    },
+                },
+            };
+            vi.mocked(getGainEnvelopeSeries).mockReturnValue([
+                { beatOffset: 0, gainDb: -12 },
+                { beatOffset: 4, gainDb: 0 },
+            ]);
+
+            const scheduled = new Set<string>();
+            const active: AudioBufferSourceNode[] = [];
+            vi.mocked(getCurrentTime).mockReturnValue(4);
+            scheduleAudioClips(8, 8.2, 8, scheduled, new Set(), active, defaultTransportState);
+            const tag = (first as unknown as ScheduledPartSource).scheduledPart!;
+            const scheduledKey = (first as unknown as ScheduledPartSource).scheduledAudioKey!;
+            expect(scheduled.has(scheduledKey)).toBe(true);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(1);
+            first.onended?.();
+            expect(active).toEqual([]);
+            mockCreateBufferSource.mockClear();
+
+            vi.mocked(getCurrentTime).mockReturnValue(4.2);
+            scheduleAudioClips(8.6, 8.8, 8.4, scheduled, new Set(), active, defaultTransportState);
+
+            expect(mockCreateBufferSource).not.toHaveBeenCalled();
+            expect(scheduled.has(scheduledKey)).toBe(true);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(scheduled)).toBe(1);
+            expect((first as unknown as ScheduledPartSource).scheduledPart!.partKey).toBe(tag.partKey);
+        });
+    });
+
+    describe('a scheduled audio part key pins every programme input', () => {
+        const keyFor = (overrides: Record<string, unknown>): string =>
+            scheduledAudioPartKeys.audioPartKey(makeAudioClip(overrides) as ResolvedAudioPart, 'buf-1');
+
+        it.each([
+            { field: 'startBeat', before: {}, after: { startBeat: 8.2 } },
+            { field: 'endBeat', before: {}, after: { endBeat: 11.5 } },
+            { field: 'audioOffsetSeconds', before: { audioOffsetSeconds: 0 }, after: { audioOffsetSeconds: 1 } },
+            { field: 'audioOffsetBeats', before: {}, after: { audioOffsetBeats: 2 } },
+            { field: 'audioUnwrappedOffsetSeconds', before: {}, after: { audioUnwrappedOffsetSeconds: 0.5 } },
+            { field: 'audioLoopStartSeconds', before: {}, after: { audioLoopStartSeconds: 0.25 } },
+            { field: 'audioLoopPassEntrySeconds', before: {}, after: { audioLoopPassEntrySeconds: 0.25 } },
+            { field: 'audioLoopPassOriginBeat', before: {}, after: { audioLoopPassOriginBeat: 7 } },
+            { field: 'loopEnabled', before: {}, after: { loopEnabled: true } },
+            { field: 'loopLength', before: {}, after: { loopLength: 2 } },
+            { field: 'loopOriginBeat', before: {}, after: { loopOriginBeat: 9 } },
+            { field: 'stretchMode', before: {}, after: { stretchMode: 'timestretch' } },
+            { field: 'stretchRatio', before: {}, after: { stretchRatio: 2 } },
+            { field: 'gain', before: {}, after: { gain: 0.5 } },
+            { field: 'fadeInBeats', before: {}, after: { fadeInBeats: 2 } },
+            { field: 'fadeOutBeats', before: {}, after: { fadeOutBeats: 2 } },
+            { field: 'skipMicroFadeIn', before: {}, after: { skipMicroFadeIn: true } },
+            { field: 'skipMicroFadeOut', before: {}, after: { skipMicroFadeOut: true } },
+            {
+                field: 'fadeInStartGain',
+                before: { fadeInBeats: 0.5 },
+                after: { fadeInBeats: 0.5, fadeInStartGain: 0.25 },
+            },
+            {
+                field: 'fadeInEndGain',
+                before: { fadeInBeats: 0.5 },
+                after: { fadeInBeats: 0.5, fadeInEndGain: 0.5 },
+            },
+            {
+                field: 'fadeOutStartGain',
+                before: { fadeOutBeats: 0.5 },
+                after: { fadeOutBeats: 0.5, fadeOutStartGain: 0.5 },
+            },
+            {
+                field: 'fadeOutEndGain',
+                before: { fadeOutBeats: 0.5 },
+                after: { fadeOutBeats: 0.5, fadeOutEndGain: 0.25 },
+            },
+        ])('changes the programme snapshot and serialized key when $field changes', ({ before, after }) => {
+            const beforePart = makeAudioClip(before) as ResolvedAudioPart;
+            const afterPart = makeAudioClip(after) as ResolvedAudioPart;
+            expect(scheduledAudioPartKeys.partProgramme(afterPart)).not.toEqual(
+                scheduledAudioPartKeys.partProgramme(beforePart)
+            );
+            expect(keyFor(after)).not.toBe(keyFor(before));
+        });
+
+        it('changes the programme snapshot and serialized key for every envelope edit', () => {
+            const part = makeAudioClip() as ResolvedAudioPart;
+            const envelope = ({
+                enabled = true,
+                points = [
+                    { id: 'point-a', beatOffset: 0, gainDb: -12 },
+                    { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                ],
+            }: {
+                enabled?: boolean;
+                points?: { id: string; beatOffset: number; gainDb: number }[];
+            } = {}) => ({
+                envelopes: { 'clip-1': { clipId: 'clip-1', enabled, points } },
+            });
+            const key = () => scheduledAudioPartKeys.audioPartKey(part, 'buf-1');
+            const programme = () => scheduledAudioPartKeys.partProgramme(part);
+
+            (gainEnvelopeStore as { value: unknown }).value = null;
+            const withoutEnvelope = { key: key(), programme: programme() };
+            (gainEnvelopeStore as { value: unknown }).value = envelope();
+            const added = { key: key(), programme: programme() };
+            expect(added.key).not.toBe(withoutEnvelope.key);
+            expect(added.programme).not.toEqual(withoutEnvelope.programme);
+
+            (gainEnvelopeStore as { value: unknown }).value = envelope({ enabled: false });
+            const disabled = { key: key(), programme: programme() };
+            expect(disabled.key).not.toBe(added.key);
+            expect(disabled.programme).not.toEqual(added.programme);
+
+            (gainEnvelopeStore as { value: unknown }).value = envelope({
+                points: [
+                    { id: 'point-a', beatOffset: 0, gainDb: -6 },
+                    { id: 'point-b', beatOffset: 4, gainDb: 0 },
+                ],
+            });
+            const changedGain = { key: key(), programme: programme() };
+            expect(changedGain.key).not.toBe(added.key);
+            expect(changedGain.programme).not.toEqual(added.programme);
+
+            (gainEnvelopeStore as { value: unknown }).value = envelope({
+                points: [
+                    { id: 'point-a', beatOffset: 0, gainDb: -12 },
+                    { id: 'point-b', beatOffset: 3, gainDb: 0 },
+                ],
+            });
+            const changedOffset = { key: key(), programme: programme() };
+            expect(changedOffset.key).not.toBe(added.key);
+            expect(changedOffset.programme).not.toEqual(added.programme);
         });
     });
 });
