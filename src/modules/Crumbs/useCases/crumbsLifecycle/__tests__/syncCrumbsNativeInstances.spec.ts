@@ -390,6 +390,31 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsEngineAttachmentStore.value?.has(DEVICE)).toBe(true);
     });
 
+    it('retains the retirement hold after a delayed destroy while the successor create is pending', async () => {
+        const destroy = Promise.withResolvers<void>();
+        const create = Promise.withResolvers<{ attached: boolean }>();
+        stop = syncCrumbsNativeInstances();
+        projectWithCrumbs();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+
+        destroyMock.mockReturnValueOnce(destroy.promise);
+        createMock.mockReturnValueOnce(create.promise);
+        retireCrumbsProjectSessions();
+        projectWithCrumbs();
+
+        await vi.waitFor(() => expect(destroyMock).toHaveBeenCalledOnce());
+        destroy.resolve();
+        await vi.waitFor(() => expect(createMock).toHaveBeenCalledTimes(2));
+
+        markCrumbsEngineAttached({ instanceId: DEVICE });
+        expect(crumbsEngineAttachmentStore.value).toEqual(new Set());
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).not.toBe('bound');
+
+        create.resolve({ attached: true });
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+        expect(crumbsEngineAttachmentStore.value).toEqual(new Set([DEVICE]));
+    });
+
     it('retires a held create before creating the successor', async () => {
         const pending = Promise.withResolvers<{ attached: boolean }>();
         createMock.mockReturnValueOnce(pending.promise);
