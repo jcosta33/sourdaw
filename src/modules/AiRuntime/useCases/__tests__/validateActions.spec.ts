@@ -55,6 +55,54 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     },
     readMusicalRange: () => null,
     resolveEligibleDeviceWriteTarget: () => null,
+    // Reached only transitively, through the Transport use-case barrel the payload
+    // validator imports its timeline validators from. The validateActions path
+    // these tests exercise never calls or reads any of these.
+    activeRecordingRef: {
+        current: [],
+        capturedRootIdentity: null,
+        startWrapCount: 0,
+        startBeat: 0,
+        startedLooping: false,
+        passOrigins: new Map(),
+        midiAdmissions: [],
+        overdubTargets: [],
+    },
+    clipSelectionStore: {
+        get value() {
+            return null;
+        },
+    },
+    takeLaneStore: {
+        get value() {
+            return null;
+        },
+    },
+    soloModeStore: {
+        get value() {
+            return null;
+        },
+    },
+    adjustmentLayerStore: {
+        get value() {
+            return null;
+        },
+    },
+    gainEnvelopeStore: {
+        get value() {
+            return null;
+        },
+    },
+    clampDeviceParamWrite: vi.fn(),
+    clipHasActiveGainEnvelope: vi.fn(),
+    deriveEffectiveAudibility: vi.fn(),
+    deriveVcaMultiplier: vi.fn(),
+    findActiveVcaTrack: vi.fn(),
+    getGainEnvelopeSeries: vi.fn(),
+    getHeldClips: vi.fn(),
+    getTrackEligibility: vi.fn(),
+    isFrozenTrackRefusingRecording: vi.fn(),
+    shouldCreateLiveTrackStrip: vi.fn(),
 }));
 
 describe('validateActions', () => {
