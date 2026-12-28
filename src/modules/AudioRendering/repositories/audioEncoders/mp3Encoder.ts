@@ -30,7 +30,7 @@ async function writeMp3Stream(input: Mp3StreamInput): Promise<ExportEncodeResult
     async function writeStream(bytes: Uint8Array): Promise<void> {
         if (bytes.length > 0) {
             writtenBytes += bytes.length;
-            await writer.write(bytes);
+            await writer.write(new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
         }
     }
     writer.checkCancelled?.();
