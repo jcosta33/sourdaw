@@ -101,8 +101,11 @@ function validateDutyMean(
     return { tolerance, idleCount };
 }
 
-function rowCost(row: RecordValue, id: string): Cost {
-    const stats = record(row.stats, `${id} statistics`);
+function referencePopulation(
+    row: RecordValue,
+    stats: RecordValue,
+    id: string
+): { count: number; zeroFraction: number } {
     const count = finite(row.sampleCount, `${id} sample count`);
     const zeroTicks = finite(row.zeroTickSamples, `${id} zero ticks`);
     if (
@@ -117,10 +120,15 @@ function rowCost(row: RecordValue, id: string): Cost {
     ) {
         throw new Error(`Whole-engine reference row ${id} has invalid population`);
     }
+    return { count, zeroFraction: zeroTicks / count };
+}
+
+function rowCost(row: RecordValue, id: string): Cost {
+    const stats = record(row.stats, `${id} statistics`);
+    const { count, zeroFraction } = referencePopulation(row, stats, id);
     const median = nonnegative(stats.median, `${id} median`);
     const floor = nonnegative(stats.floor, `${id} floor`);
-    const zeroFraction = nonnegative(row.zeroFraction, `${id} zero fraction`);
-    if (floor > median || zeroFraction > 1 || row.floorMeasurable !== (floor > 0 && zeroFraction <= 0.01)) {
+    if (floor > median || row.floorMeasurable !== (floor > 0 && zeroFraction <= 0.01)) {
         throw new Error(`Whole-engine reference row ${id} has invalid floor evidence`);
     }
     const measurable = row.floorMeasurable === true;
