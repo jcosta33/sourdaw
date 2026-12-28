@@ -75,6 +75,37 @@ function selectProjectParameterValues(state: TrackStoreState | null, deviceId: s
     return null;
 }
 
+const SliceAutoDetectControl = ({
+    deviceId,
+    sampleLoaded,
+}: {
+    deviceId: string;
+    sampleLoaded: boolean;
+}): ReactElement => {
+    const hintId = useId();
+
+    return (
+        <Row align="center" wrap gap={2}>
+            <Button
+                variant="bare"
+                size="bare"
+                type="button"
+                className="rounded-md bg-white/[0.06] px-3 py-1.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-white/[0.1]"
+                disabled={!sampleLoaded}
+                aria-describedby={sampleLoaded ? undefined : hintId}
+                onClick={() => detectAndSetSlices(deviceId, 'superflux')}
+            >
+                Auto-detect slices
+            </Button>
+            {sampleLoaded ? null : (
+                <span id={hintId} className="text-[10px] text-muted-foreground">
+                    Drop a sample to auto-detect slices.
+                </span>
+            )}
+        </Row>
+    );
+};
+
 export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement => {
     // §209.1 — Typed defaults instead of non-null assertion on live values.
     const state = useStoreSelector(crumbsStore, (s) => s?.[deviceId] ?? defaultCrumbsState);
@@ -91,7 +122,6 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const nativeLifecycle = useStore(crumbsNativeLifecycleStore)[deviceId];
 
     const [isDragOver, setIsDragOver] = useState(false);
-    const sliceSampleHintId = useId();
     const recording = useStoreSelector(crumbsRecordingStore, (instances) => instances?.[deviceId]);
     const recordingPhase = recording?.phase ?? 'idle';
     const recordingActive = ['preparing', 'waiting', 'recording', 'finishing'].includes(recordingPhase);
@@ -365,24 +395,7 @@ export const CrumbsPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
                     ) : null}
                     {mode === 'slice' ? (
                         <SectionCard title="Slices" detail={`${slices?.markers.length ?? 0} markers`}>
-                            <Row align="center" wrap gap={2}>
-                                <Button
-                                    variant="bare"
-                                    size="bare"
-                                    type="button"
-                                    className="rounded-md bg-white/[0.06] px-3 py-1.5 text-[10px] font-medium text-foreground/80 transition-colors hover:bg-white/[0.1]"
-                                    disabled={!activeSample}
-                                    aria-describedby={activeSample ? undefined : sliceSampleHintId}
-                                    onClick={() => detectAndSetSlices(deviceId, 'superflux')}
-                                >
-                                    Auto-detect slices
-                                </Button>
-                                {activeSample ? null : (
-                                    <span id={sliceSampleHintId} className="text-[10px] text-muted-foreground">
-                                        Drop a sample to auto-detect slices.
-                                    </span>
-                                )}
-                            </Row>
+                            <SliceAutoDetectControl deviceId={deviceId} sampleLoaded={Boolean(activeSample)} />
                         </SectionCard>
                     ) : null}
                     {activeSample ? (
