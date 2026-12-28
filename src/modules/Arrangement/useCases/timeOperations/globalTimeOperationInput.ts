@@ -1,12 +1,12 @@
 import { hasExactAudioSourceFields } from '#/utils/hasExactAudioSourceFields';
 
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
 import { type Clip, type Track } from '../../models/Track';
 import { type TrackState } from '../../repositories/track/getTrackState';
 import { type MarkerStoreState } from '../../stores/markerStore';
 
 import { insertAudioSplitHelpers } from './insertAudioSplitHelpers';
 import { timeOperationAlternativeOwners } from './timeOperationAlternativeOwners';
-import { type TimeOperationDependencies } from './timeOperationDependencies';
 
 export type InsertGlobalTimeOperation = {
     type: 'insert';
@@ -38,16 +38,6 @@ export type ClipIdentityRequest = {
 
 export type ClipReplayIdentity = ClipIdentityRequest & {
     targetClipId: string;
-};
-
-type MidiPreparation = ReturnType<TimeOperationDependencies['prepareMidiGlobalTimeTransaction']>;
-type MidiReplayPlan = MidiPreparation['replayPlan'];
-
-export type GlobalTimeReplayPlan = {
-    version: 1;
-    operation: GlobalTimeOperation;
-    clips: readonly ClipReplayIdentity[];
-    midi: MidiReplayPlan;
 };
 
 export type ExecuteGlobalTimeOperationInput = {

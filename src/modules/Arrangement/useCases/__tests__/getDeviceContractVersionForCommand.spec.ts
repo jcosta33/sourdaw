@@ -59,7 +59,7 @@ const INTENTIONAL_DESCRIPTOR_VERSION_BUMPS: Readonly<Record<string, string>> = {
     // The stereo widener declares its Steep Mono Bass switch (ADR 0067).
     'builtin-stereo-widener': 'descriptor-v1:79aea814',
     // Fermenter model 5 (SEM) uses Q damping (1/Q) rather than 2 - value.
-    fermenter: 'descriptor-v1:2eb4bdb3',
+    fermenter: 'descriptor-v1:a35d1025',
     // #8748 documents the electric piano's 0.45 per-voice headroom scale in ELECTRIC_PIANO_GUIDANCE.
     'faust-rhodes': 'descriptor-v1:0a8866b4',
 };

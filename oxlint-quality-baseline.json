@@ -2087,11 +2087,6 @@
             "count": 2
         }
     },
-    "src/modules/AiRuntime/transformers/fitThreadContext.ts": {
-        "eslint/complexity": {
-            "count": 1
-        }
-    },
     "src/modules/AiRuntime/transformers/llmActionBridge.ts": {
         "eslint/complexity": {
             "count": 1
@@ -2372,17 +2367,6 @@
     "src/modules/AiRuntime/useCases/__tests__/digestCommandBatchContentCompileMintedIds.spec.ts": {
         "vitest/expect-expect": {
             "count": 4
-        }
-    },
-    "src/modules/AiRuntime/useCases/__tests__/drumBusPromptWorkflow.spec.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 6
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 12
-        },
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/drumPreviewBranchesPromptWorkflow.spec.ts": {
@@ -3728,9 +3712,6 @@
     "src/modules/AiRuntime/useCases/validateActionPayload.ts": {
         "eslint/complexity": {
             "count": 3
-        },
-        "typescript/no-unnecessary-type-parameters": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/validateAgentRiskApproval.ts": {
@@ -7040,23 +7021,6 @@
             "count": 14
         }
     },
-    "src/modules/AudioEngine/repositories/offlineScheduler/automationScheduling.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-depth": {
-            "count": 2
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 3
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 10
-        }
-    },
     "src/modules/AudioEngine/repositories/offlineScheduler/compileAutomationEvents.ts": {
         "eslint/complexity": {
             "count": 1
@@ -8117,9 +8081,6 @@
     "src/modules/AudioEngine/worklets/kneadProcessor.ts": {
         "eslint/complexity": {
             "count": 2
-        },
-        "eslint/max-depth": {
-            "count": 1
         },
         "eslint/max-lines-per-function": {
             "count": 1
@@ -12440,11 +12401,6 @@
             "count": 1
         }
     },
-    "src/modules/MIDI/useCases/midiNoteTransforms/projectMidiNotesByClipIdThroughRestores.ts": {
-        "sourdaw-craft/no-useless-clone-spread": {
-            "count": 2
-        }
-    },
     "src/modules/MIDI/useCases/midiNoteTransforms/projectShortMidiOverlapRemoval.ts": {
         "eslint/complexity": {
             "count": 1
@@ -12486,11 +12442,6 @@
     },
     "src/modules/MIDI/useCases/recordedControllerTake/__tests__/waitForOverdubLanding.spec.ts": {
         "sourdaw-craft/no-fixed-test-sleep": {
-            "count": 1
-        }
-    },
-    "src/modules/MIDI/useCases/recordedControllerTake/beginRecordedControllerTake.ts": {
-        "eslint/complexity": {
             "count": 1
         }
     },
@@ -12559,11 +12510,6 @@
             "count": 2
         },
         "eslint/max-params": {
-            "count": 2
-        }
-    },
-    "src/modules/MIDI/useCases/webMidiInput/handleWebMidiPitchBend.ts": {
-        "eslint/max-lines-per-function": {
             "count": 2
         }
     },
@@ -13476,9 +13422,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/saveProject.snapshotContinuation.integration.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
         }
