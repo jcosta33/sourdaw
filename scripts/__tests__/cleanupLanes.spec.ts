@@ -2696,21 +2696,33 @@ describe('Darwin cohort lane activity proof', () => {
         withDarwinPlatform(() => {
             const member = 900089;
             const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
+            const originalKill = process.kill;
+            const probe = vi.spyOn(process, 'kill').mockImplementation((pid, signal) => {
+                if (pid === member && signal === 0) {
+                    return true;
+                }
+                return originalKill.call(process, pid, signal);
+            });
             const withMember = [identityRow(process.pid), identityRow(member)].join('\n');
             const foreignDefunct = [identityRow(process.pid), identityRowFor(uid + 1, member, 'Z', oldBirth)].join(
                 '\n'
             );
-            const census = cohortShell({
-                identities: (sample) => (sample % 3 === 0 ? withMember : foreignDefunct),
-                broad: () => catalog,
-                targeted: () => {
-                    throw new Error('unexpected scoped inspection');
-                },
-            });
-            expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
-            expect(census.broadCalls()).toBe(1);
-            expect(census.lsofCalls()).toBe(1);
-            expect(census.selections()).toEqual([]);
+            try {
+                const census = cohortShell({
+                    identities: (sample) => (sample % 3 === 0 ? withMember : foreignDefunct),
+                    broad: () => catalog,
+                    targeted: () => {
+                        throw new Error('unexpected scoped inspection');
+                    },
+                });
+                expect(laneIsActive('/repo/lane', census.shell, clock.clock)).toBe(false);
+                expect(census.broadCalls()).toBe(1);
+                expect(census.lsofCalls()).toBe(1);
+                expect(census.selections()).toEqual([]);
+                expect(probe.mock.calls.filter(([pid, signal]) => pid === member && signal === 0)).toHaveLength(0);
+            } finally {
+                probe.mockRestore();
+            }
         });
     });
 
