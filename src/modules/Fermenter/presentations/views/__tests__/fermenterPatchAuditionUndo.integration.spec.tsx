@@ -1084,6 +1084,126 @@ describe('Fermenter whole-patch auditioning through Command', () => {
         }).toEqual({ rawMacro: 0.8, rawCenter: 0.42, hydratedMacro: 0.8, hydratedCenter: 0.42 });
     });
 
+    it('applies both XY macro axes from one diagonal gesture and retains them through recall', async () => {
+        const fixture = cloneFermenterPatch(initialPatch);
+        fixture.macros = [0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5];
+        fixture.macroMappings = [
+            {
+                targets: [
+                    { target: 'filterCutoff', center: 1000, depth: 500, min: 20, max: 20000, curve: 'linear' },
+                    { target: 'filterResonance', center: 1, depth: 0.25, min: 0.5, max: 20, curve: 'linear' },
+                ],
+            },
+            {
+                targets: [{ target: 'lfoFilterAmount', center: 0, depth: 1, min: -1, max: 1, curve: 'linear' }],
+            },
+            ...initialPatch.macroMappings!.slice(2),
+        ];
+        fixture.filterCutoff = 1000;
+        fixture.filterResonance = 1;
+        fixture.lfoFilterAmount = 0;
+        expect(await commit(fixture, 'XY macro fixture')).toBe(true);
+        fermenterStore.set({});
+        renderPanel();
+        await waitFor(() => expect(getFermenterState(DEVICE_ID).patch).toEqual(fixture));
+        expect(depth()).toBe(1);
+
+        const macroRig = screen.getByRole('complementary', { name: 'Macro rig' });
+        const canvas = macroRig.querySelector('canvas');
+        if (!canvas) {
+            throw new Error('Expected the XY pad canvas in the Macro rig');
+        }
+        vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+            width: 100,
+            height: 100,
+            left: 0,
+            top: 0,
+            right: 100,
+            bottom: 100,
+            x: 0,
+            y: 0,
+            toJSON: () => ({}),
+        });
+        const callbacks: FrameRequestCallback[] = [];
+        vi.spyOn(globalThis, 'requestAnimationFrame').mockImplementation((callback) => {
+            callbacks.push(callback);
+            return callbacks.length;
+        });
+        const flushLatestFrame = async (): Promise<void> => {
+            const callback = callbacks.pop();
+            if (!callback) {
+                throw new Error('Expected a queued Fermenter animation frame');
+            }
+            act(() => callback(0));
+            await waitFor(() => expect(committedPatch()).toEqual(getFermenterState(DEVICE_ID).patch));
+        };
+
+        fireEvent.pointerDown(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
+        fireEvent.pointerMove(canvas, { clientX: 80, clientY: 10, pointerId: 1 });
+        const topRight = getFermenterState(DEVICE_ID).patch;
+        expect(topRight.macros[0]).toBeCloseTo(0.8, 10);
+        expect(topRight.macros[1]).toBeCloseTo(0.9, 10);
+        expect(topRight.filterCutoff).toBeCloseTo(1300, 8);
+        expect(topRight.filterResonance).toBeCloseTo(1.15, 8);
+        expect(topRight.lfoFilterAmount).toBeCloseTo(0.8, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(topRight);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        fireEvent.pointerMove(canvas, { clientX: 20, clientY: 80, pointerId: 1 });
+        const bottomLeft = getFermenterState(DEVICE_ID).patch;
+        expect(bottomLeft.macros[0]).toBeCloseTo(0.2, 10);
+        expect(bottomLeft.macros[1]).toBeCloseTo(0.2, 10);
+        expect(bottomLeft.filterCutoff).toBeCloseTo(700, 8);
+        expect(bottomLeft.filterResonance).toBeCloseTo(0.85, 8);
+        expect(bottomLeft.lfoFilterAmount).toBeCloseTo(-0.6, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(bottomLeft);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+        fireEvent.pointerUp(canvas, { pointerId: 1 });
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Brightness$/ }), { key: 'ArrowUp' });
+        const brighter = getFermenterState(DEVICE_ID).patch;
+        expect(brighter.macros[0]).toBeCloseTo(0.21, 10);
+        expect(brighter.macros[1]).toBeCloseTo(0.2, 10);
+        expect(brighter.filterCutoff).toBeCloseTo(710, 8);
+        expect(brighter.filterResonance).toBeCloseTo(0.855, 8);
+        expect(brighter.lfoFilterAmount).toBeCloseTo(-0.6, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(brighter);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        fireEvent.keyDown(screen.getByRole('slider', { name: /^Motion$/ }), { key: 'ArrowUp' });
+        const moved = getFermenterState(DEVICE_ID).patch;
+        expect(moved.macros[0]).toBeCloseTo(0.21, 10);
+        expect(moved.macros[1]).toBeCloseTo(0.21, 10);
+        expect(moved.filterCutoff).toBeCloseTo(710, 8);
+        expect(moved.filterResonance).toBeCloseTo(0.855, 8);
+        expect(moved.lfoFilterAmount).toBeCloseTo(-0.58, 8);
+        await flushLatestFrame();
+        expect(committedPatch()).toEqual(moved);
+        expect(committedPatch().macroMappings).toEqual(fixture.macroMappings);
+        expect(depth()).toBe(1);
+
+        flushAutomergeStorageWrites();
+        const committed = committedPatch();
+        fermenterStore.set({});
+        const recalled = hydrateFermenterFromProject(DEVICE_ID);
+        if (!recalled) {
+            throw new Error('Expected the recalled Fermenter patch');
+        }
+        expect(recalled.macros[0]).toBeCloseTo(0.21, 10);
+        expect(recalled.macros[1]).toBeCloseTo(0.21, 10);
+        expect(recalled.filterCutoff).toBeCloseTo(710, 8);
+        expect(recalled.filterResonance).toBeCloseTo(0.855, 8);
+        expect(recalled.lfoFilterAmount).toBeCloseTo(-0.58, 8);
+        expect(recalled.macroMappings).toEqual(fixture.macroMappings);
+        expect(recalled).toEqual(committed);
+    });
+
     it('redo preserves a whole patch after a pending macro patch', async () => {
         const callbacks = new Map<number, FrameRequestCallback>();
         let nextId = 0;
