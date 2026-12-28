@@ -2605,7 +2605,6 @@ export function wasmReleaseInventoryContract(root: string, manifest: WasmManifes
             `wasm-pack ${manifest.toolchain.wasmPack}`,
             `wasm-bindgen ${manifest.toolchain.wasmBindgen}`,
             `wasm-opt ${manifest.toolchain.wasmOpt}`,
-            ...packages.map(([id, entry]) => `${id} ${entry.crateSourceHash}`),
         ],
         digests: [`sha256:${fileSha256(resolve(root, 'public/wasm/manifest.json'))}:public/wasm/manifest.json`],
         licenses: ['Apache-2.0', `per-package terms:${DEPENDENCY_LICENSE_REPORT_PATH}`],
