@@ -73,10 +73,12 @@ vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
-        isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && visibility.forceWithheld
-                ? true
-                : actual.isProviderWithheldAppActionType(type),
+        isProviderWithheldAppActionType: (type: string) => {
+            if (type === 'setYeastProcessorBypass' && visibility.forceWithheld) {
+                return true;
+            }
+            return actual.isProviderWithheldAppActionType(type);
+        },
     };
 });
 
@@ -244,10 +246,13 @@ function buildCommandEnvelope(action: AppAction, projectRevision: string) {
             { argument: 'endBeat', domain: 'musical', unit: 'beats', value: action.payload.endBeat }
         );
     }
-    const availableDeviceVersions =
-        action.type === 'setYeastProcessorBypass'
-            ? commandDeviceVersionsPort.capture({ argumentsValue: action.payload, operation: action.type })
-            : {};
+    let availableDeviceVersions = {};
+    if (action.type === 'setYeastProcessorBypass') {
+        availableDeviceVersions = commandDeviceVersionsPort.capture({
+            argumentsValue: action.payload,
+            operation: action.type,
+        });
+    }
     return createVersionedCommandEnvelope({
         action,
         availableDeviceVersions,
@@ -438,16 +443,19 @@ function setupCompiledProposal(input: {
     const runId = `run-${input.id}`;
     const batchId = `batch-${input.id}`;
     const batchActions = input.batchActions ?? input.declaredActions;
-    const commandEnvelopes = input.compileWithOwner
-        ? compilePendingActionCommandEnvelopes({
-              actions: batchActions,
-              actionLabels: batchActions.map((action) => action.type),
-              group: { groupId: batchId, groupLabel: 'Apply stored proposal' },
-              projectRevision,
-          })
-        : batchActions.map((action) =>
-              serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
-          );
+    let commandEnvelopes;
+    if (input.compileWithOwner) {
+        commandEnvelopes = compilePendingActionCommandEnvelopes({
+            actions: batchActions,
+            actionLabels: batchActions.map((action) => action.type),
+            group: { groupId: batchId, groupLabel: 'Apply stored proposal' },
+            projectRevision,
+        });
+    } else {
+        commandEnvelopes = batchActions.map((action) =>
+            serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
+        );
+    }
     const commandBatch = compileVersionedCommandBatchEnvelope({
         runId,
         batchId,
@@ -1249,15 +1257,16 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
         const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
         pendingActionConfirmationStore.set({
-            confirmations: state.confirmations.map((entry) =>
-                entry.id === id
-                    ? {
-                          ...entry,
-                          protectedUnchanged,
-                          approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
-                      }
-                    : entry
-            ),
+            confirmations: state.confirmations.map((entry) => {
+                if (entry.id !== id) {
+                    return entry;
+                }
+                return {
+                    ...entry,
+                    protectedUnchanged,
+                    approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                };
+            }),
         });
         expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
             status: 'failed',
@@ -1302,11 +1311,12 @@ describe('confirming stored proposals with retired runtime actions', () => {
                     }
                     return {
                         ...track,
-                        devices: track.devices.map((device) =>
-                            kind === 'missing'
-                                ? { ...device, id: 'replacement-device' }
-                                : { ...device, type: 'builtin-compressor' as const }
-                        ),
+                        devices: track.devices.map((device) => {
+                            if (kind === 'missing') {
+                                return { ...device, id: 'replacement-device' };
+                            }
+                            return { ...device, type: 'builtin-compressor' as const };
+                        }),
                     };
                 }),
             });
@@ -1379,15 +1389,16 @@ describe('confirming stored proposals with retired runtime actions', () => {
             throw new Error('Expected confirmation store');
         }
         pendingActionConfirmationStore.set({
-            confirmations: state.confirmations.map((entry) =>
-                entry.id === id
-                    ? {
-                          ...entry,
-                          actions: [actionA],
-                          approvalSnapshot: { ...entry.approvalSnapshot, actions: [actionA] },
-                      }
-                    : entry
-            ),
+            confirmations: state.confirmations.map((entry) => {
+                if (entry.id !== id) {
+                    return entry;
+                }
+                return {
+                    ...entry,
+                    actions: [actionA],
+                    approvalSnapshot: { ...entry.approvalSnapshot, actions: [actionA] },
+                };
+            }),
         });
         expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
         expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
@@ -1463,18 +1474,20 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 creativeAuthority: undefined,
                 providerProposal: null,
             });
+            let execution: Awaited<ReturnType<typeof confirmPendingChatActions>> | null = null;
+            let savedValue: number | undefined;
             if (grounded.status === 'grounded') {
                 setupCompiledProposal({
                     id: `worker-red-${processorType}`,
                     declaredActions: grounded.actions,
                     compileWithOwner: true,
                 });
-                expect(await confirmPendingChatActions({ confirmationId: `worker-red-${processorType}` })).toEqual({
-                    status: 'executed',
-                });
-                expect(readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params?.[paramId]).toBe(value);
+                execution = await confirmPendingChatActions({ confirmationId: `worker-red-${processorType}` });
+                savedValue = readYeastCommandGrounding('device-b')?.processors[0]?.snapshot.params?.[paramId];
             }
             expect(grounded.status).toBe(expectedStatus);
+            expect(execution).toEqual(expectedStatus === 'grounded' ? { status: 'executed' } : null);
+            expect(savedValue).toBe(expectedStatus === 'grounded' ? value : undefined);
         }
     );
 
@@ -1716,7 +1729,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
                                     {
                                         id: 'edit',
                                         name,
-                                        arguments: { ...args },
+                                        arguments: args,
                                         selector: {
                                             targetArgument: 'deviceId',
                                             entity: 'device',
@@ -1765,23 +1778,26 @@ describe('confirming stored proposals with retired runtime actions', () => {
             expect(description.actionLabels[0]).toContain('track-b');
             expect(description.actionLabels[0]).toContain('device-b');
             expect(description.actionLabels[0]).toContain(name === 'addYeastProcessor' ? 'Scale' : 'same-id');
+            const expectedDetail = {
+                addYeastProcessor: 'Add Yeast processor',
+                removeYeastProcessor: 'Remove Yeast processor',
+                reorderYeastProcessor: 'position 2',
+                setYeastProcessorBypass: 'Bypass Yeast processor',
+                setYeastArpPattern: '1 step',
+                setYeastProcessorParam: 'strum_ms = 42',
+            }[name];
+            expect(description.actionLabels[0]).toContain(expectedDetail);
+            let describesReenable = false;
             if (action.type === 'setYeastProcessorBypass') {
-                expect(description.actionLabels[0]).toContain('Bypass Yeast processor');
                 const enabled = { ...action, payload: { ...action.payload, bypassed: false } };
-                expect(
-                    describePendingActionConfirmation({ actions: [enabled], context, prompt: 'Re-enable' })
-                        .actionLabels[0]
-                ).toContain('Re-enable Yeast processor');
+                const enabledDescription = describePendingActionConfirmation({
+                    actions: [enabled],
+                    context,
+                    prompt: 'Re-enable',
+                }).actionLabels[0];
+                describesReenable = enabledDescription?.includes('Re-enable Yeast processor') ?? false;
             }
-            if (action.type === 'reorderYeastProcessor') {
-                expect(description.actionLabels[0]).toContain('position 2');
-            }
-            if (action.type === 'setYeastArpPattern') {
-                expect(description.actionLabels[0]).toContain('1 step');
-            }
-            if (action.type === 'setYeastProcessorParam') {
-                expect(description.actionLabels[0]).toContain('strum_ms = 42');
-            }
+            expect(describesReenable).toBe(name === 'setYeastProcessorBypass');
             const id = `structured-${name}`;
             setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
             expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
@@ -1789,9 +1805,13 @@ describe('confirming stored proposals with retired runtime actions', () => {
             const afterB = structuredClone(readYeastCommandGrounding('device-b'));
             expect(afterB).not.toEqual(beforeB);
             expect(trackStore.value?.selectedTrackId).toBe('track-a');
+            let addedProcessorId: string | undefined;
+            let lastAddedProcessorId: string | undefined;
             if (action.type === 'addYeastProcessor') {
-                expect(afterB?.processors.at(-1)?.snapshot.id).toBe(action.payload.processorId);
+                addedProcessorId = action.payload.processorId;
+                lastAddedProcessorId = afterB?.processors.at(-1)?.snapshot.id;
             }
+            expect(lastAddedProcessorId).toBe(addedProcessorId);
             await undo();
             expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
             expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
@@ -1831,10 +1851,10 @@ describe('confirming stored proposals with retired runtime actions', () => {
             }
             const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
             const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
-            const args =
-                name === 'removeYeastProcessor'
-                    ? { deviceId: 'device-b', processorId: 'same-id' }
-                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const args: Record<string, unknown> = { deviceId: 'device-b', processorId: 'same-id' };
+            if (name === 'setYeastArpPattern') {
+                args.steps = [step];
+            }
             const bridged = bridgeLlmCommandBatch({
                 context: getProjectContext(),
                 calls: [{ name, arguments: args }],
@@ -1845,12 +1865,17 @@ describe('confirming stored proposals with retired runtime actions', () => {
             if (!action || action.type !== name) {
                 throw new Error('Expected grounded Yeast action');
             }
+            let actualPreimage: unknown;
+            let expectedPreimage: unknown;
             if (action.type === 'removeYeastProcessor') {
-                expect(action.payload.expectedProcessor).toEqual(beforeB?.processors[0]?.snapshot);
+                actualPreimage = action.payload.expectedProcessor;
+                expectedPreimage = beforeB?.processors[0]?.snapshot;
             }
             if (action.type === 'setYeastArpPattern') {
-                expect(action.payload.expectedSteps).toEqual(beforeB?.processors[0]?.arpSteps);
+                actualPreimage = action.payload.expectedSteps;
+                expectedPreimage = beforeB?.processors[0]?.arpSteps;
             }
+            expect(actualPreimage).toEqual(expectedPreimage);
             const id = `confirm-grounded-${name}`;
             setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
             expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
@@ -1861,25 +1886,29 @@ describe('confirming stored proposals with retired runtime actions', () => {
             await undo();
             expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
             const undoneB = readYeastCommandGrounding('device-b');
+            const observedUndo: unknown[] = [];
+            const expectedUndo: unknown[] = [];
             if (name === 'removeYeastProcessor') {
-                expect(undoneB).toEqual(beforeB);
+                observedUndo.push(undoneB);
+                expectedUndo.push(beforeB);
             } else {
                 const beforeProcessor = beforeB?.processors[0];
                 const undoneProcessor = undoneB?.processors[0];
                 if (!beforeProcessor || !undoneProcessor) {
                     throw new Error('Expected arpeggiator');
                 }
-                expect(undoneProcessor.arpSteps).toEqual(beforeProcessor.arpSteps);
                 const { params: beforeParams, ...beforeIdentity } = beforeProcessor.snapshot;
                 const { params: undoneParams, ...undoneIdentity } = undoneProcessor.snapshot;
-                expect(undoneIdentity).toEqual(beforeIdentity);
                 const withoutPattern = (params: Record<string, number> | undefined) =>
                     Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => !key.startsWith('pattern_')));
-                expect(withoutPattern(undoneParams)).toEqual(withoutPattern(beforeParams));
+                observedUndo.push(undoneProcessor.arpSteps, undoneIdentity, withoutPattern(undoneParams));
+                expectedUndo.push(beforeProcessor.arpSteps, beforeIdentity, withoutPattern(beforeParams));
                 if (explicitPattern) {
-                    expect(undoneB).toEqual(beforeB);
+                    observedUndo.push(undoneB);
+                    expectedUndo.push(beforeB);
                 }
             }
+            expect(observedUndo).toEqual(expectedUndo);
             await redo();
             expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
             expect(readYeastCommandGrounding('device-b')).toEqual(afterB);
@@ -1902,10 +1931,10 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 probability: 1,
                 ratchet: 1,
             } as const;
-            const args =
-                name === 'removeYeastProcessor'
-                    ? { deviceId: 'device-b', processorId: 'same-id' }
-                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const args: Record<string, unknown> = { deviceId: 'device-b', processorId: 'same-id' };
+            if (name === 'setYeastArpPattern') {
+                args.steps = [step];
+            }
             const bridged = bridgeLlmCommandBatch({
                 context: getProjectContext(),
                 calls: [{ name, arguments: args }],
@@ -1957,10 +1986,10 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 probability: 1,
                 ratchet: 1,
             };
-            const args =
-                name === 'removeYeastProcessor'
-                    ? { deviceId: 'device-b', processorId: 'same-id' }
-                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const args: Record<string, unknown> = { deviceId: 'device-b', processorId: 'same-id' };
+            if (name === 'setYeastArpPattern') {
+                args.steps = [step];
+            }
             const bridged = bridgeLlmCommandBatch({
                 context: getProjectContext(),
                 calls: [{ name, arguments: args }],
@@ -2009,10 +2038,10 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 probability: 1,
                 ratchet: 1,
             };
-            const args =
-                name === 'removeYeastProcessor'
-                    ? { deviceId: 'device-b', processorId: 'same-id' }
-                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const args: Record<string, unknown> = { deviceId: 'device-b', processorId: 'same-id' };
+            if (name === 'setYeastArpPattern') {
+                args.steps = [step];
+            }
             const bridged = bridgeLlmCommandBatch({
                 context: getProjectContext(),
                 calls: [{ name, arguments: args }],
@@ -2033,15 +2062,16 @@ describe('confirming stored proposals with retired runtime actions', () => {
             }
             const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
             pendingActionConfirmationStore.set({
-                confirmations: state.confirmations.map((entry) =>
-                    entry.id === id
-                        ? {
-                              ...entry,
-                              protectedUnchanged,
-                              approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
-                          }
-                        : entry
-                ),
+                confirmations: state.confirmations.map((entry) => {
+                    if (entry.id !== id) {
+                        return entry;
+                    }
+                    return {
+                        ...entry,
+                        protectedUnchanged,
+                        approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                    };
+                }),
             });
             expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
                 status: 'failed',
@@ -2092,22 +2122,35 @@ describe('confirming stored proposals with retired runtime actions', () => {
             const id = `confirm-groove-${String(shared)}`;
             setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
             const result = await confirmPendingChatActions({ confirmationId: id });
+            const observedConfirmation: unknown[] = [
+                readYeastCommandGrounding('device-a'),
+                structuredClone(grooveTemplateStore.value?.assignments),
+            ];
+            const expectedConfirmation: unknown[] = [beforeA, shared ? assignments : []];
+            const observedReplay: unknown[] = [];
+            const expectedReplay: unknown[] = [];
             if (shared) {
-                expect(result.status).not.toBe('executed');
-                expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
-                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
-                expect(grooveTemplateStore.value?.assignments).toEqual(assignments);
-                expect(undoHistoryStore.value).toEqual(history);
-                return;
+                observedConfirmation.push(readYeastCommandGrounding('device-b'), undoHistoryStore.value);
+                expectedConfirmation.push(beforeB, history);
+            } else {
+                await undo();
+                observedReplay.push(
+                    structuredClone(readYeastCommandGrounding('device-b')),
+                    structuredClone(grooveTemplateStore.value?.assignments)
+                );
+                expectedReplay.push(beforeB, assignments);
+                await redo();
+                observedReplay.push(structuredClone(grooveTemplateStore.value?.assignments));
+                expectedReplay.push([]);
             }
-            expect(result).toEqual({ status: 'executed' });
-            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
-            expect(grooveTemplateStore.value?.assignments).toEqual([]);
-            await undo();
-            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
-            expect(grooveTemplateStore.value?.assignments).toEqual(assignments);
-            await redo();
-            expect(grooveTemplateStore.value?.assignments).toEqual([]);
+            const refusedResult = expect.objectContaining({ status: expect.not.stringMatching(/^executed$/u) });
+            let expectedResult: unknown = { status: 'executed' };
+            if (shared) {
+                expectedResult = refusedResult;
+            }
+            expect(result).toEqual(expectedResult);
+            expect(observedConfirmation).toEqual(expectedConfirmation);
+            expect(observedReplay).toEqual(expectedReplay);
         } finally {
             grooveTemplateStore.set(previousGroove);
         }
@@ -2148,9 +2191,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
             }
             expect(action.payload.expectedValuePresent).toBe(explicit);
             expect(Object.hasOwn(action.payload, 'expectedValue')).toBe(explicit);
-            if (explicit) {
-                expect(action.payload.expectedValue).toBe(0);
-            }
+            expect(action.payload.expectedValue).toBe(explicit ? 0 : undefined);
             const id = `confirm-scalar-${String(explicit)}`;
             setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
             expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
@@ -2353,19 +2394,18 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
         trackStore.set({
             ...state,
-            tracks: state.tracks.map((track) =>
-                track.id !== 'track-b'
-                    ? track
-                    : kind === 'frozen'
-                      ? { ...track, frozen: true }
-                      : {
-                            ...track,
-                            devices: track.devices.map((device) => ({
-                                ...device,
-                                type: 'builtin-compressor' as const,
-                            })),
-                        }
-            ),
+            tracks: state.tracks.map((track) => {
+                if (track.id !== 'track-b') {
+                    return track;
+                }
+                if (kind === 'frozen') {
+                    return { ...track, frozen: true };
+                }
+                return {
+                    ...track,
+                    devices: track.devices.map((device) => ({ ...device, type: 'builtin-compressor' as const })),
+                };
+            }),
         });
         flushAutomergeStorageWrites();
         clearUndoHistory();
@@ -2413,15 +2453,16 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
         const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
         pendingActionConfirmationStore.set({
-            confirmations: state.confirmations.map((entry) =>
-                entry.id === id
-                    ? {
-                          ...entry,
-                          protectedUnchanged,
-                          approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
-                      }
-                    : entry
-            ),
+            confirmations: state.confirmations.map((entry) => {
+                if (entry.id !== id) {
+                    return entry;
+                }
+                return {
+                    ...entry,
+                    protectedUnchanged,
+                    approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                };
+            }),
         });
         expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
             status: 'failed',

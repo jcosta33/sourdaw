@@ -687,8 +687,9 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             }),
             devices: [{ id: 'other-device', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} }],
         };
+        const existingTracks = trackStore.value?.tracks ?? [];
         trackStore.set({
-            tracks: [...(trackStore.value?.tracks ?? []), emptyTrack, nonYeastTrack],
+            tracks: [...existingTracks, emptyTrack, nonYeastTrack],
             selectedTrackId: TRACK_A,
             ghostClips: [],
         });
