@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { asBaseAudioContext, createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
+import { createMockAudioContext, createMockAudioNode } from '#/helpers/__tests__/audioContext.mock';
 
 import { createMasterDisplayAnalysers, type MasterDisplayAnalysers } from '../createMasterDisplayAnalysers';
 
@@ -62,7 +62,7 @@ function makeEngine(masterAvailable = true) {
         return node;
     });
     const engine = {
-        context: asBaseAudioContext(context),
+        context: context as AudioContext,
         masterAnalyser: masterMock,
         isAudioAvailable: () => masterAvailable,
     };

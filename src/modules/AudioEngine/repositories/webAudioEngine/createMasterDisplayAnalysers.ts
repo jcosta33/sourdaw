@@ -6,13 +6,13 @@ import { createNativeMasterPcmRing, type NativeMasterPcmRing } from '../engineTr
 import { createSpectrumAnalyser } from './createSpectrumAnalyser';
 
 type MasterDisplayEngine = Readonly<{
-    context: BaseAudioContext;
+    context: AudioContext;
     masterAnalyser: AudioNode;
     isAudioAvailable: () => boolean;
 }>;
 
 export type MasterDisplayAnalysers = Readonly<{
-    context: BaseAudioContext;
+    context: AudioContext;
     mono: AnalyserNode;
     spectrum: AnalyserNode;
     left: AnalyserNode;

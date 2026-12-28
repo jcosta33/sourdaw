@@ -120,6 +120,7 @@ describe('master native analysis selection and pump', () => {
     });
 
     afterEach(() => {
+        vi.restoreAllMocks();
         vi.resetModules();
     });
 
@@ -302,5 +303,92 @@ describe('master native analysis selection and pump', () => {
         mocks.playheadFeed.epoch += 1;
         lastTick()();
         expect(Atomics.load(headerB, 1)).toBe(genBefore + 1);
+    });
+
+    it('self-unregisters on tick when native carrier stops without a getter call even with IPC in flight', async () => {
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.running = true;
+
+        const inFlight = Promise.withResolvers<EngineMasterPcmResult>();
+        mocks.readPcm.mockReturnValueOnce(inFlight.promise);
+        const getters = await loadGetters();
+        getters.getMasterAnalyser();
+        const tick = lastTick();
+        tick();
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+
+        // Native carrier stops; no view calls any getter again before the next scheduler tick.
+        mocks.liveSession.audibleCarrier = false;
+        tick();
+
+        expect(mocks.animationUnregister).toHaveBeenCalledExactlyOnceWith('audio-engine/native-master-pcm-display');
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+
+        // Restart native and resolve the old in-flight request: its stale frames must never enter the ring.
+        mocks.readPcm.mockImplementation((maxFrames: number, left: Float32Array, right: Float32Array) =>
+            Promise.resolve(writePcmResult(left, right, 3, 48_000, 0.2))
+        );
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.epoch = 2;
+        getters.getMasterAnalyser();
+        lastTick()();
+        inFlight.resolve({ frames: 8, sampleRate: 48_000 });
+
+        const header = leftRingHeader(composite.ring);
+        await vi.waitFor(() => expect(Atomics.load(header, 0)).toBe(3));
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(2);
+    });
+
+    it('self-unregisters after more than 250 ms without a consumer getter call and restarts cleanly with a ring flush', async () => {
+        let nowMs = 10_000;
+        vi.spyOn(performance, 'now').mockImplementation(() => nowMs);
+        const engine = makeEngineFixture();
+        mocks.readAudioEngine.mockReturnValue(engine);
+        const composite = makeComposite(engine.context);
+        mocks.createComposite.mockReturnValue(composite);
+        mocks.liveSession.audibleCarrier = true;
+        mocks.playheadFeed.running = true;
+        mocks.readPcm.mockImplementation((maxFrames: number, left: Float32Array, right: Float32Array) =>
+            Promise.resolve(writePcmResult(left, right, 2, 48_000, 0.1))
+        );
+        const getters = await loadGetters();
+
+        expect(getters.getMasterAnalyser()).toBe(composite.mono);
+        const tick = lastTick();
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(1);
+
+        // Exactly 250 ms is still inside the consumer-observation window.
+        nowMs += 250;
+        tick();
+        expect(mocks.animationUnregister).not.toHaveBeenCalled();
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+
+        // 251 ms with no getter call self-stops before the in-flight latch check and unregisters.
+        nowMs += 1;
+        tick();
+        expect(mocks.animationUnregister).toHaveBeenCalledExactlyOnceWith('audio-engine/native-master-pcm-display');
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+
+        // Further stray ticks after self-stop neither poll nor unregister twice.
+        nowMs += 500;
+        tick();
+        expect(mocks.animationUnregister).toHaveBeenCalledTimes(1);
+        expect(mocks.readPcm).toHaveBeenCalledTimes(1);
+
+        // A subsequent consumer getter call restarts the pump cleanly and flushes the ring.
+        const header = leftRingHeader(composite.ring);
+        const genBeforeRestart = Atomics.load(header, 1);
+        nowMs += 16;
+        expect(getters.getMasterAnalyser()).toBe(composite.mono);
+        expect(mocks.animationRegister).toHaveBeenCalledTimes(2);
+        expect(mocks.animationUnregister).toHaveBeenCalledTimes(1);
+        expect(Atomics.load(header, 1)).toBe(genBeforeRestart + 1);
+
+        lastTick()();
+        expect(mocks.readPcm).toHaveBeenCalledTimes(2);
     });
 });

@@ -13,6 +13,7 @@ import { readAudioEngine } from './readAudioEngine';
 
 const NATIVE_MASTER_PCM_FEED_ID = 'audio-engine/native-master-pcm-display';
 const MAX_POLL_FRAMES = 8_192;
+const PUMP_IDLE_TIMEOUT_MS = 250;
 
 type MasterFeedState = {
     composite: MasterDisplayAnalysers | null;
@@ -20,6 +21,7 @@ type MasterFeedState = {
     epoch: number;
     inFlightEpoch: number | null;
     observedSessionEpoch: number;
+    lastConsumerAt: number;
     leftBuffer: Float32Array | null;
     rightBuffer: Float32Array | null;
 };
@@ -30,12 +32,17 @@ const state: MasterFeedState = {
     epoch: 0,
     inFlightEpoch: null,
     observedSessionEpoch: -1,
+    lastConsumerAt: 0,
     leftBuffer: null,
     rightBuffer: null,
 };
 
 function isNativeMasterFeedActive(): boolean {
     return nativeLiveGraphSession.audibleCarrier && nativeEnginePlayheadFeed.running;
+}
+
+function isPumpIdle(): boolean {
+    return performance.now() - state.lastConsumerAt > PUMP_IDLE_TIMEOUT_MS;
 }
 
 function stopPump(): void {
@@ -57,8 +64,22 @@ function disposeComposite(): void {
 }
 
 function pollMasterPcmOnce(): void {
+    if (!state.running) {
+        return;
+    }
+    // Self-termination checks run before the in-flight early return so an
+    // unanswered IPC round trip can never pin a stopped or unobserved pump.
+    if (!isNativeMasterFeedActive()) {
+        stopPump();
+        return;
+    }
+    if (isPumpIdle()) {
+        stopPump();
+        return;
+    }
     const composite = state.composite;
-    if (!state.running || !composite || !isNativeMasterFeedActive()) {
+    if (!composite) {
+        stopPump();
         return;
     }
     if (state.observedSessionEpoch !== nativeEnginePlayheadFeed.epoch) {
@@ -106,6 +127,7 @@ function startPump(composite: MasterDisplayAnalysers): void {
     }
     state.epoch += 1;
     state.observedSessionEpoch = nativeEnginePlayheadFeed.epoch;
+    state.lastConsumerAt = performance.now();
     state.running = true;
     composite.ring.flush();
     animationScheduler.register(NATIVE_MASTER_PCM_FEED_ID, pollMasterPcmOnce);
@@ -144,6 +166,7 @@ export function getNativeMasterDisplayAnalysers(): MasterDisplayAnalysers | null
         state.composite = composite;
     }
 
+    state.lastConsumerAt = performance.now();
     startPump(composite);
     return composite;
 }
