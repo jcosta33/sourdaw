@@ -1,4 +1,4 @@
-import { type ActionHandler, type AppAction, type HandlerAfterCommit } from '#/utils/handlerContract';
+import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
 
 export type BatchDescribedActions = {
     /** Acquire the description lease for the occurrence the batch is about to describe. */
@@ -13,7 +13,7 @@ export type BatchDescribedActions = {
  * reserved for a described occurrence the batch is finished with.
  */
 export function createBatchDescribedActions(): BatchDescribedActions {
-    const releases: HandlerAfterCommit[] = [];
+    const releases: Array<() => void> = [];
 
     return {
         track(action, handler) {
