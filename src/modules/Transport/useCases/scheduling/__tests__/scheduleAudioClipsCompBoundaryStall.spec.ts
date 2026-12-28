@@ -1357,7 +1357,7 @@ describe('scheduleAudioClips — comp parts', () => {
             const retainedTag = retained.scheduledPart!;
             expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(2);
 
-            stale.onended?.();
+            sources[0]!.onended?.();
             playback.scheduled.delete(staleTag.scheduledKey);
 
             expect(steadyWindow(playback, 20)).toEqual([]);
@@ -1975,6 +1975,7 @@ describe('scheduleAudioClips — comp parts', () => {
             schedulerSession.pendingSeam = {
                 seamAudioTime: 10.1,
                 destinationBeat: 4,
+                endBeat: 12,
                 anchorAudioTime: 9.9,
                 anchorPosition: 11.8,
             };
@@ -2015,6 +2016,7 @@ describe('scheduleAudioClips — comp parts', () => {
             schedulerSession.pendingSeam = {
                 seamAudioTime: 10.1,
                 destinationBeat: 4,
+                endBeat: 12,
                 anchorAudioTime: 9.9,
                 anchorPosition: 11.8,
             };
