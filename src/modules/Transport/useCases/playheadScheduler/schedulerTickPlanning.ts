@@ -335,7 +335,7 @@ function applyTempoOrLoopEdit(runtime: SchedulerRuntime, state: PlanningState): 
     discardStaleStoredMoves();
     state.reemitAfterEdit = true;
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     reanchorPendingSeamAfterEdit(state);
     resetMetronomeBeat(schedulerSession.lastScheduledBeat);
@@ -425,7 +425,7 @@ function applyLateWrap(runtime: SchedulerRuntime, state: PlanningState): void {
     forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx, seamAudioTime);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
     supersedePendingSeam(state);
     schedulerSession.pendingSeam = null;
