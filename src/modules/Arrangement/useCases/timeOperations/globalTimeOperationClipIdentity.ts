@@ -1,3 +1,4 @@
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
 import { type Clip } from '../../models/Track';
 import { getHeldClips } from '../../models/TrackAlternativeClips';
 import { type TrackState } from '../../repositories/track/getTrackState';
@@ -11,7 +12,6 @@ import {
     type ClipReplayIdentity,
     type DeleteGlobalTimeOperation,
     type GlobalTimeOperation,
-    type GlobalTimeReplayPlan,
     type NormalizedOwner,
     globalTimeOperationInput,
 } from './globalTimeOperationInput';

@@ -40,8 +40,6 @@ export type ClipReplayIdentity = ClipIdentityRequest & {
     targetClipId: string;
 };
 
-export type { GlobalTimeReplayPlan };
-
 export type ExecuteGlobalTimeOperationInput = {
     operation: GlobalTimeOperation;
     replayPlan?: GlobalTimeReplayPlan;

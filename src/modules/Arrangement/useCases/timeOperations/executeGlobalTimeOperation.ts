@@ -1,5 +1,6 @@
 import { batchStoreUpdates } from '#/infra/store/createStore';
 
+import { type GlobalTimeReplayPlan } from '../../models/GlobalTimeReplayPlan';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { setTrackState } from '../../repositories/track/setTrackState';
 import { markerStore } from '../../stores/markerStore';
@@ -18,7 +19,6 @@ import {
 import {
     type ClipReplayIdentity,
     type ExecuteGlobalTimeOperationInput,
-    type GlobalTimeReplayPlan,
     type GlobalTimeResult,
     type RejectedGlobalTimeResult,
     globalTimeOperationInput,
