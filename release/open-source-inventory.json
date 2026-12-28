@@ -420,7 +420,7 @@
             ],
             "digests": [
                 "sha256:9ee9fbdcfb1f65b4027b54bc76a9124e0f6c35558bcc6bf5757d2517f480731a",
-                "sha256:57f5b3fc8207b24fad956e3a8a52cfd2d527420cb753257bbd5f698d0cfc3e1e:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
+                "sha256:961f3867d55220a34e06d513162d6249e003823eb5c703063aa590cf96909742:public/legal/PLUGIN-INTERFACE-NOTICES.txt"
             ],
             "licenses": [
                 "per-package declared terms, retained legal files, or assembled license records",
@@ -1406,7 +1406,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:88613325925845c23aa0af31e022e1e621825bf78e47b174da97fd8090162662:public/wasm/manifest.json"
+                "sha256:4d5827b4e72be11b3d24a55bb1a507cd58fa06bbf02df9b0d1941cf6a578c41e:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1962,7 +1962,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "88613325925845c23aa0af31e022e1e621825bf78e47b174da97fd8090162662"
+            "sha256": "4d5827b4e72be11b3d24a55bb1a507cd58fa06bbf02df9b0d1941cf6a578c41e"
         }
     ],
     "externalReferences": [

@@ -30,6 +30,7 @@ export const bacteriainstance_new: (a: number) => number;
 export const bacteriainstance_process: (a: number, b: number) => number;
 export const bacteriainstance_reset: (a: number) => void;
 export const bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+export const bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
 export const commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
 export const crumbsinstance_active_voices: (a: number) => number;
 export const crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
