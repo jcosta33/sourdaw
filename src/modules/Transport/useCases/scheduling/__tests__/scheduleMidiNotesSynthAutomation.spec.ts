@@ -30,7 +30,7 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
-import { createSynthVoiceReader, createWindowProjections } from '../createSynthAutomationWindow';
+import { createSynthVoiceReader, createWindowProjections, readSynthOnsetParams } from '../createSynthAutomationWindow';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
 import type { PreparedInitialMidiWindow } from '../prepareInitialMidiWindow';
@@ -374,6 +374,20 @@ afterEach(() => {
 });
 
 describe('synth automation at an admitted frame', () => {
+    it('prepares ephemeral onset values only for eligible parameters', () => {
+        const track = trackStore.value!.tracks[0]!;
+        const device = track.devices[0]!;
+        const params = getSynthParamsFromDevices([device]);
+        const voice = builtinSynthVoice.read('scheduleMidiNotes');
+        const projection = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
+        expect(readSynthOnsetParams(projection, params, 1)?.filterCutoff).toBe(1000);
+        expect(params.filterCutoff).toBe(3000);
+        setLanes(lane({ enabled: false }));
+        const disabled = createWindowProjections(voice, automationStore.value!.lanes, [track])(track, device);
+        expect(readSynthOnsetParams(disabled, params, 1)).toBeNull();
+        expect(readSynthOnsetParams(null, params, 1)).toBeNull();
+    });
+
     it('reads the current lane and modulation before the next scheduler window', () => {
         const cutoffLane = lane({
             points: [

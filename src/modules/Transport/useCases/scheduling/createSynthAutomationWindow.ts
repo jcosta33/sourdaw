@@ -208,6 +208,28 @@ export function createWindowProjections(
     };
 }
 
+/** Read a newly admitted voice without keeping automation values in project state. */
+export function readSynthOnsetParams(
+    projection: BuiltinSynthAutomation | null,
+    params: HeldSynthVoice['params'],
+    beat: number
+): HeldSynthVoice['params'] | null {
+    if (!projection) {
+        return null;
+    }
+    const { followedParams } = projection.parametersForNote(beat, Infinity);
+    const keys = (Object.keys(params) as (keyof typeof params)[]).filter((key) => followedParams.has(key));
+    if (keys.length === 0) {
+        return null;
+    }
+    const effective = { ...params };
+    for (const key of keys) {
+        const reading = projection.readAtBeat(key, beat);
+        effective[key] = projection.modulatedValueAtBeat(key, beat, reading.value);
+    }
+    return effective;
+}
+
 function createLaneIdLookup(lanes: readonly SchedulerLane[]) {
     const laneIdsByTrack = new Map<string, ReadonlySet<string>>();
     return (trackId: string): ReadonlySet<string> => {
