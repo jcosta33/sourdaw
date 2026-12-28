@@ -1295,6 +1295,8 @@ describe('openSharedProject', () => {
         );
         expect((await savedProject(recentKey('Own (before joining)')))?.trackNames).toContain('Own track');
 
+        // Save is unavailable while the load-failure surface is showing.
+        runtime.projectStores.projectLoadFailureStore.set(null);
         expect(await runtime.project.saveProject()).toBe(true);
         expect((await savedProject(hostKey))?.trackNames).toEqual(['Host track']);
     });
