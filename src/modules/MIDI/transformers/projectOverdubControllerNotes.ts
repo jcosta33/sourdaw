@@ -1,7 +1,7 @@
 import { type AppAction, type AppActionType } from '#/utils/handlerContract';
 
-import { type MidiNote } from '../../models/MidiNote';
-import { cloneMidiNoteForAdmission } from '../../transformers/cloneMidiNoteForAdmission';
+import { type MidiNote } from '../models/MidiNote';
+import { cloneMidiNoteForAdmission } from './cloneMidiNoteForAdmission';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
 

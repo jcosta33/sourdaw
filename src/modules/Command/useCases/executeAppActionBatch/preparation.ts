@@ -493,6 +493,24 @@ function executionGateOutcome(
     return { kind: 'ready', batchValidation: validation.batchValidation };
 }
 
+function releaseOnThrow<Result>(release: () => void, run: () => Result): Result {
+    try {
+        return run();
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
+async function releaseOnReject<Result>(release: () => void, run: () => Promise<Result>): Promise<Result> {
+    try {
+        return await run();
+    } catch (error) {
+        release();
+        throw error;
+    }
+}
+
 export async function prepareAppActionBatch(input: {
     actions: readonly AppAction[];
     options: ExecuteAppActionBatchOptions | undefined;
@@ -538,19 +556,15 @@ export async function prepareAppActionBatch(input: {
     if (!productionBriefAdmission.allowsCurrent()) {
         return { kind: 'result', result: productionBriefConflict() };
     }
-    let prepared: ReturnType<typeof prepareActionBatchCommands>;
-    try {
-        prepared = prepareActionBatchCommands({
+    const prepared = releaseOnThrow(describedActions.releaseAll, () =>
+        prepareActionBatchCommands({
             canonicalizedActions: canonicalized.canonicalizedActions,
             recordedRedos,
             undoEntryIds,
             options: input.options,
             describedActions,
-        });
-    } catch (error) {
-        describedActions.releaseAll();
-        throw error;
-    }
+        })
+    );
     if (prepared.status === 'rejected') {
         describedActions.releaseAll();
         return { kind: 'result', result: rejectedResult(prepared.reason) };
@@ -559,17 +573,13 @@ export async function prepareAppActionBatch(input: {
         describedActions.releaseAll();
         return { kind: 'result', result: { status: 'no-op', actions: [] } };
     }
-    let admitted: Awaited<ReturnType<typeof admitPreparedBatchActions>>;
-    try {
-        admitted = await admitPreparedBatchActions({
+    const admitted = await releaseOnReject(describedActions.releaseAll, () =>
+        admitPreparedBatchActions({
             preparedActions: prepared.preparedActions,
             options: input.options,
             undoEntryIds,
-        });
-    } catch (error) {
-        describedActions.releaseAll();
-        throw error;
-    }
+        })
+    );
     if (admitted.kind === 'result') {
         describedActions.releaseAll();
         return admitted;

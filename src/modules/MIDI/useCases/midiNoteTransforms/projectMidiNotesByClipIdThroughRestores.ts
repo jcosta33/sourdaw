@@ -9,6 +9,10 @@ import { invertMidiNotes } from '../../transformers/invertMidiNotes';
 import { isMidiNoteSnapshot } from '../../transformers/isMidiNoteSnapshot';
 import { mapMidiVelocitiesByCurve } from '../../transformers/mapMidiVelocitiesByCurve';
 import { midiNotesEqual } from '../../transformers/midiNotesEqual';
+import {
+    projectAppendOverdubControllers,
+    projectRemoveOverdubControllers,
+} from '../../transformers/projectOverdubControllerNotes';
 import { quantizeMidiNoteLengths } from '../../transformers/quantizeMidiNoteLengths';
 import { quantizeMidiNotes } from '../../transformers/quantizeMidiNotes';
 import { retrogradeMidiNotes } from '../../transformers/retrogradeMidiNotes';
@@ -18,7 +22,6 @@ import { transposeMidiNotes } from '../../transformers/transposeMidiNotes';
 
 import { projectArpeggiateNotes } from './projectArpeggiateNotes';
 import { projectMidiNoteWrite } from './projectMidiNoteWrite';
-import { projectAppendOverdubControllers, projectRemoveOverdubControllers } from './projectOverdubControllerNotes';
 import { projectShortMidiOverlapRemoval } from './projectShortMidiOverlapRemoval';
 
 type ActionOf<Type extends AppActionType> = Extract<AppAction, { type: Type }>;
