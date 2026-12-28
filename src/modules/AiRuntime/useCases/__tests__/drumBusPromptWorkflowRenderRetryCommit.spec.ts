@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { trackStore } from '#/modules/Arrangement/stores';
 import { getAgentSectionRenderArtifacts } from '#/modules/AudioRendering/useCases';
 import { undoStore } from '#/modules/Command/stores';
 import { getVersionedCommandBatchIdempotentReplay, undo } from '#/modules/Command/useCases';
-import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
+
 import { replacePendingActionConfirmationForTest } from '../../stores/__tests__/pendingActionConfirmationStoreTestSupport';
 import { readAgentRunState } from '../../stores/agentRunStore';
 import { chatStore } from '../../stores/chatStore';
@@ -16,6 +17,7 @@ import {
 import { selectAgentRunPendingEffectRecoveries } from '../../stores/selectAgentRunPendingEffectRecoveries';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+
 import {
     EX11_PROMPT,
     sendChatMessage,

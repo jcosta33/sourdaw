@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
+
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -8,11 +9,13 @@ import { undoStore } from '#/modules/Command/stores';
 import { parseVersionedCommandBatchEnvelope, redo, undo } from '#/modules/Command/useCases';
 import { agentProjectInspectionPort, captureProjectRevision, getCrdtDoc } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
+
 import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
 import { chatStore } from '../../stores/chatStore';
 import { getPendingActionConfirmation } from '../../stores/pendingActionConfirmationStore';
 import { confirmationAdmission } from '../agentRequestOrchestration/resolveConfirmationAdmission';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import {
     MF06_PROMPT,

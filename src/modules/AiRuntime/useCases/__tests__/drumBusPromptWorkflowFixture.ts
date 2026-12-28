@@ -1,4 +1,5 @@
-import { type MockInstance, onTestFinished, vi } from 'vitest';
+import { type Mock, type MockInstance, onTestFinished, vi } from 'vitest';
+
 import { captureCommandBatchPreflightState } from '#/app/captureCommandBatchPreflightState';
 import { configureAutomergeStoragePort } from '#/infra/store/storage/createAutomergeStorage';
 import { markerStore, trackStore, type Track } from '#/modules/Arrangement/stores';
@@ -29,13 +30,14 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { sidechainStore } from '#/modules/Routing/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
+
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
-import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
 import { clearPendingActionConfirmations } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
 import { sendChatMessage as sendChatMessageUseCase } from '../sendChatMessage';
+
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 // The divergence classifier answers an ambiguous divergence when its project inspection fails.

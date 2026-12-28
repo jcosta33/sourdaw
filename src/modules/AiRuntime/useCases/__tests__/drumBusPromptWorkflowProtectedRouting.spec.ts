@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
@@ -6,7 +7,7 @@ import * as audioEngineUseCases from '#/modules/AudioEngine/useCases';
 import { undoStore } from '#/modules/Command/stores';
 import { undo } from '#/modules/Command/useCases';
 import { captureProjectRevision } from '#/modules/CrdtDocument/useCases';
-import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
+
 import { replacePendingActionConfirmationForTest } from '../../stores/__tests__/pendingActionConfirmationStoreTestSupport';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -15,7 +16,7 @@ import {
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
-import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
 import {
     PROMPT,
     MF01_PROMPT,
@@ -37,6 +38,7 @@ import {
     setupDrumBusPromptWorkflow,
     teardownDrumBusPromptWorkflow,
 } from './drumBusPromptWorkflowFixture';
+import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
 
 const fixtureStorageOwners = vi.hoisted(() => new Map<string, { flushPendingUnscopedWrite(): void }>());
 

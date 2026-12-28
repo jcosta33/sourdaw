@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { captureAgentProjectInspectionState } from '#/app/captureCommandBatchPreflightState';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
@@ -14,7 +15,7 @@ import {
     captureUnownedProjectMutations,
     getCrdtDoc,
 } from '#/modules/CrdtDocument/useCases';
-import { generateWebLlmCompletion } from '../../repositories/webLlm/generateWebLlmCompletion';
+
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore } from '../../stores/chatStore';
 import {
@@ -25,6 +26,7 @@ import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import * as getProjectContextModule from '../getProjectContext';
 import { getProjectContext } from '../getProjectContext';
 import { getDrumRenderComparisonPromptScope } from '../workflowScopes/getDrumRenderComparisonPromptScope';
+
 import { AMBIGUOUS_SAME_OBJECT_DIVERGENCE_REASON } from './aiWorkflowCommandPreflightFixture';
 import {
     EX11_PROMPT,

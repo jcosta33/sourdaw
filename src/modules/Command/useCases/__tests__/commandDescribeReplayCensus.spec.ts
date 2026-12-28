@@ -1,8 +1,11 @@
 import { afterEach, describe, expect, it } from 'vitest';
+
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { executableAppActionDescriptors } from '../executableAppActionRegistry';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
+
 import {
     PRE_EXISTING_MISSING_REPLAY_CONTRACTS,
     PRE_EXISTING_MISSING_ENTRY_VALIDATORS,

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
+
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
+
 import { createAstCensusAnalyzer } from './commandDescribeReplayCensusFixture';
 
 describe('command describe replay census and mutation self-test', () => {

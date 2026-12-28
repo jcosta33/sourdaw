@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+
 import { trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getArrangementHandlers } from '#/modules/Arrangement/useCases';
 import { getAudioRenderingHandlers } from '#/modules/AudioRendering/useCases';
@@ -10,6 +11,7 @@ import { defaultTransportState, transportStore } from '#/modules/Transport/store
 import { getTransportHandlers } from '#/modules/Transport/useCases';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
+
 import { clearHandlerRegistry } from '../../stores/handlerRegistry';
 import { getExecutableCommandRegistration } from '../getExecutableCommandRegistration';
 import { getInternalUndoSessionReplayContracts } from '../getInternalUndoSessionReplayContracts';
