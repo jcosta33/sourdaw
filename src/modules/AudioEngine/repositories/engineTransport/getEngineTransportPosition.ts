@@ -5,6 +5,7 @@ import {
     stoppedEngineTransportPosition,
     type ClapAuxReturnReadiness,
     type EngineTransportPosition,
+    type NativeFermenterReading,
     type NativeTunerReading,
     type EngineCaptureClock,
     type EngineCaptureClockQuery,
@@ -85,9 +86,78 @@ function readTunerTelemetry(payload: Record<string, unknown>): Readonly<Record<s
     return readings;
 }
 
+/** The fixed length of the Fermenter's left-channel telemetry window. */
+const FERMENTER_TELEMETRY_SCOPE_SAMPLES = 128;
+
+/**
+ * Keep only the Fermenter readings that carry a whole, well-formed meter,
+ * on their own keys.
+ *
+ * The same law [readStripPeaks] and [readTunerTelemetry] apply: nothing from a
+ * bridge call is trusted, and an entry whose voice count is not a non-negative
+ * safe integer, whose peaks are not peaks, or whose scope is not exactly 128
+ * finite samples is dropped whole rather than filled in. A partly coerced
+ * reading would put a number in front of the musician that no meter computed.
+ */
+function readFermenterTelemetry(payload: Record<string, unknown>): Readonly<Record<string, NativeFermenterReading>> {
+    const raw = payload.fermenterTelemetry;
+    if (typeof raw !== 'object' || raw === null) {
+        return {};
+    }
+
+    const readings: Record<string, NativeFermenterReading> = {};
+    for (const [deviceId, value] of Object.entries(raw as Record<string, unknown>)) {
+        const reading = asFermenterReading(value);
+        if (reading !== null) {
+            readings[deviceId] = reading;
+        }
+    }
+    return readings;
+}
+
+/** One payload entry as a Fermenter reading, or `null` when any part is unusable. */
+function asFermenterReading(value: unknown): NativeFermenterReading | null {
+    if (typeof value !== 'object' || value === null) {
+        return null;
+    }
+
+    const entry = value as Record<string, unknown>;
+    const activeVoices = entry.activeVoices;
+    if (typeof activeVoices !== 'number' || !Number.isSafeInteger(activeVoices) || activeVoices < 0) {
+        return null;
+    }
+    const peakL = peakLevel(entry.peakL);
+    const peakR = peakLevel(entry.peakR);
+    if (peakL === null || peakR === null) {
+        return null;
+    }
+
+    const scope = finiteNumberArray(entry.scope, FERMENTER_TELEMETRY_SCOPE_SAMPLES);
+    if (scope === null) {
+        return null;
+    }
+    return { activeVoices, peakL, peakR, scope };
+}
+
 /** A finite number as itself, and `null` for anything else. */
 function finiteNumber(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+/** A fixed-length array of finite numbers as it stands, or `null` for anything else. */
+function finiteNumberArray(value: unknown, length: number): number[] | null {
+    if (!Array.isArray(value) || value.length !== length) {
+        return null;
+    }
+    const numbers: number[] = [];
+    for (const sample of value) {
+        const number = finiteNumber(sample);
+        if (number === null) {
+            return null;
+        }
+        numbers.push(number);
+    }
+    return numbers;
 }
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -292,6 +362,7 @@ function toEngineTransportPosition(response: unknown): EngineTransportPosition {
         masterPeak: peakLevel(payload.masterPeak) ?? 0,
         stripPeaks: readStripPeaks(payload),
         tunerTelemetry: readTunerTelemetry(payload),
+        fermenterTelemetry: readFermenterTelemetry(payload),
     };
     readGraphObservation(payload, position);
     return position;
