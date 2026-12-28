@@ -248,7 +248,7 @@ function mergeGestureSamples(
     const merged = mergeAutomationPointBatchWithOrigins(existing, origins, thinned, {
         mergeEpsilon: DEFAULT_BEAT_MERGE_EPSILON,
         protectedIndices,
-        incomingOrigin: (claimedOrigin) => {
+        incomingOrigin: (claimedOrigin): GesturePointProvenance => {
             if (claimedOrigin === undefined || claimedOrigin.kind === 'peer') {
                 return { kind: 'gesture', baselineSlot: null };
             }
@@ -525,7 +525,7 @@ function assembleReleasedLane(
 function applyReleasedGesture(
     laneId: string,
     session: RecordingSession,
-    thinned: readonly AutomationPoint[],
+    thinned: AutomationPoint[],
     returnBeat: number
 ): AppliedReleasedGesture | undefined {
     const plan = planReleasedGesture(laneId, session);
@@ -543,7 +543,7 @@ function applyReleasedGesture(
     };
 }
 
-function flushHeldGesture(laneId: string, session: RecordingSession, thinned: readonly AutomationPoint[]): void {
+function flushHeldGesture(laneId: string, session: RecordingSession, thinned: AutomationPoint[]): void {
     const lane = automationStore.value?.lanes.find((candidate) => candidate.id === laneId);
     const snapshot = session.gestureLaneSnapshot;
     const baseline = session.gestureBaseline;
@@ -593,7 +593,7 @@ function addTouchReturnPoint(
 function applyGestureFlush(
     laneId: string,
     session: RecordingSession,
-    thinned: readonly AutomationPoint[],
+    thinned: AutomationPoint[],
     returnToCurve: boolean
 ): AppliedReleasedGesture | undefined {
     const lastThinned = thinned[thinned.length - 1];
