@@ -153,9 +153,26 @@ describe('CrustControlZone Loudness', () => {
     it('uses an opaque semantic role for every loudness label', () => {
         renderZone('Loudness');
 
-        for (const label of ['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']) {
+        for (const label of ['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']) {
             expect(screen.getByText(label)).toHaveClass('text-muted-foreground');
             expect(screen.getByText(label)).not.toHaveClass('text-muted-foreground/40');
+        }
+    });
+
+    it('labels live readings separately from the held true peak', () => {
+        renderZone('Loudness');
+
+        for (const [label, value] of [
+            ['ST Live', '-13.6 LUFS'],
+            ['MOM Live', '-12.1 LUFS'],
+            ['GR Live', '-2.3 dB'],
+            ['TP Max', '-0.8 dBTP'],
+        ]) {
+            expect(screen.getByText(label).parentElement).toHaveTextContent(value);
+        }
+
+        for (const label of ['ST Max', 'MOM Max', 'GR Max']) {
+            expect(screen.queryByText(label)).not.toBeInTheDocument();
         }
     });
 
