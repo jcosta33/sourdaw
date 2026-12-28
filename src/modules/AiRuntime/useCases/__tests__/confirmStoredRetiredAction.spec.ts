@@ -1962,7 +1962,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
     );
 
-    it.each([true, false])('checks live removal preimage before reserving work (stale: %s)', async (stale) => {
+    async function prepareLiveRemovalPreimage(id: string, expectedName: string) {
         await seedRealYeastPair('humanizer');
         flushAutomergeStorageWrites();
         clearUndoHistory();
@@ -1979,42 +1979,58 @@ describe('confirming stored proposals with retired runtime actions', () => {
                 deviceId: 'device-b',
                 processorId: 'same-id',
                 expectedIndex: 0,
-                expectedProcessor: { ...snapshot, name: stale ? 'stale-name' : snapshot.name },
+                expectedProcessor: { ...snapshot, name: expectedName },
             },
         } as const;
-        const id = `live-removal-preimage-${stale}`;
         const { runId } = setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+        return { beforeA, beforeB, history, runId };
+    }
+
+    it('refuses a stale live removal preimage before reserving work', async () => {
+        const id = 'live-removal-preimage-stale';
+        const { beforeA, beforeB, history, runId } = await prepareLiveRemovalPreimage(id, 'stale-name');
         const attempts = structuredClone(agentRunLifecycle.get(runId)?.budgetAttempts);
         const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
         const claim = vi.spyOn(agentRunWorkLease, 'claim');
         const reconcile = vi.spyOn(agentWorkBudget, 'reconcileCommandWork');
         try {
             const result = await confirmPendingChatActions({ confirmationId: id });
+            expect(result).toEqual({
+                status: 'failed',
+                reason: 'The approved Yeast processor is unavailable or changed.',
+            });
+            expect(reserve).not.toHaveBeenCalled();
+            expect(claim).not.toHaveBeenCalled();
+            expect(reconcile).not.toHaveBeenCalled();
+            expect(agentRunLifecycle.get(runId)?.budgetAttempts).toEqual(attempts);
             expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
-            if (stale) {
-                expect(result).toEqual({
-                    status: 'failed',
-                    reason: 'The approved Yeast processor is unavailable or changed.',
-                });
-                expect(reserve).not.toHaveBeenCalled();
-                expect(claim).not.toHaveBeenCalled();
-                expect(reconcile).not.toHaveBeenCalled();
-                expect(agentRunLifecycle.get(runId)?.budgetAttempts).toEqual(attempts);
-                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
-                expect(undoHistoryStore.value).toEqual(history);
-            } else {
-                expect(result).toEqual({ status: 'executed' });
-                expect(reserve).toHaveBeenCalledOnce();
-                expect(claim).toHaveBeenCalledOnce();
-                expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
-                expect((await undo()).headConsumed).toBe(true);
-                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
-                expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
-            }
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
         } finally {
             reserve.mockRestore();
             claim.mockRestore();
             reconcile.mockRestore();
+        }
+    });
+
+    it('confirms and undoes a matching removal on the named nonselected rack', async () => {
+        const id = 'live-removal-preimage-matching';
+        const { beforeA, beforeB } = await prepareLiveRemovalPreimage(id, 'Processor');
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        try {
+            const result = await confirmPendingChatActions({ confirmationId: id });
+            expect(result).toEqual({ status: 'executed' });
+            expect(reserve).toHaveBeenCalledOnce();
+            expect(claim).toHaveBeenCalledOnce();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
+            expect((await undo()).headConsumed).toBe(true);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
         }
     });
 
