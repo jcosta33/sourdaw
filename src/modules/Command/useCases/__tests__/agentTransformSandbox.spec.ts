@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type AppAction } from '#/utils/handlerContract';
 
@@ -27,6 +27,17 @@ import { createVersionedCommandEnvelope } from '../createVersionedCommandEnvelop
 import { materializeCommandApplicationIds } from '../materializeCommandApplicationIds';
 import { parseVersionedCommandBatchEnvelope } from '../parseVersionedCommandBatchEnvelope';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
+
+const stagedYeast = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
+    return {
+        isProviderWithheldAppActionType: (type: string) =>
+            type === 'setYeastProcessorBypass' && stagedYeast.enabled
+                ? false
+                : actual.isProviderWithheldAppActionType(type),
+    };
+});
 
 const COMPILER_SOURCE_PATHS = [
     '../compileDeclarativeTransform.ts',
@@ -474,6 +485,53 @@ describe('declarative transform sandbox', () => {
         );
 
         expect(commands.map((command) => command.arguments.velocity)).toEqual([1.5, 2]);
+    });
+
+    it('refuses one Yeast emit expanded to more than one rack', () => {
+        stagedYeast.enabled = true;
+        try {
+            const document = createDocument({
+                selectors: { tracks: { target: 'track', limit: 2 } },
+                steps: [
+                    {
+                        id: 'each-track',
+                        kind: 'each',
+                        selector: 'tracks',
+                        as: 'track',
+                        body: [
+                            {
+                                id: 'yeast-step',
+                                kind: 'emit',
+                                operation: 'setYeastProcessorBypass',
+                                arguments: {
+                                    deviceId: { itemId: 'track' },
+                                    processorId: { literal: 'same-id' },
+                                    bypassed: { literal: true },
+                                },
+                            },
+                        ],
+                    },
+                ],
+                assertions: [],
+            });
+            expect(rejectionReason(document, createSnapshot())).toBe('step "yeast-step" must resolve one Yeast rack');
+            const separate = createDocument({
+                steps: ['device-a', 'device-b'].map((deviceId) => ({
+                    id: `step-${deviceId}`,
+                    kind: 'emit' as const,
+                    operation: 'setYeastProcessorBypass',
+                    arguments: {
+                        deviceId: { literal: deviceId },
+                        processorId: { literal: 'same-id' },
+                        bypassed: { literal: true },
+                    },
+                })),
+                assertions: [],
+            });
+            expect(compileOrThrow(separate, createSnapshot())).toHaveLength(2);
+        } finally {
+            stagedYeast.enabled = false;
+        }
     });
 
     it('refuses an emit step naming an operation withheld from provider-authored commands', () => {

@@ -31,8 +31,9 @@ import {
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { defaultProjectStoreState, projectStore } from '#/modules/Project/stores';
 import { assignGrooveTemplate } from '#/modules/MIDI/useCases';
-import { readYeastCommandGrounding, readYeastDeviceControls } from '#/modules/Project/useCases';
+import { querySemanticProject, readYeastCommandGrounding, readYeastDeviceControls } from '#/modules/Project/useCases';
 import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
@@ -50,7 +51,10 @@ import { agentWorkBudget } from '../agentWorkBudget';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { compilePendingActionCommandEnvelopes } from '../compilePendingActionCommandEnvelopes';
 import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
+import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
+import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { getProjectContext } from '../getProjectContext';
+import { describePendingActionConfirmation } from '../describePendingActionConfirmation';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
@@ -543,6 +547,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
         clearHandlerRegistry();
         clearUndoHistory();
         resetActionReplayAuthority();
+        projectStore.set(null);
         setActiveYeastDevice(null);
         trackStore.set({ tracks: [], selectedTrackId: null, ghostClips: [] });
         chatStore.set(null);
@@ -1207,6 +1212,317 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
         expect(undoHistoryStore.value).toEqual(history);
     });
+
+    it('refuses one structured Yeast item resolving the same processor ID in two racks', async () => {
+        visibility.stagedActions = ['setYeastProcessorBypass'];
+        projectStore.set(structuredClone(defaultProjectStoreState));
+        await seedRealYeastPair();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const plan = {
+            semantic: { classification: 'simple', uncertainty: [] },
+            objective: 'Edit one processor',
+            constraints: [],
+            scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+            capabilityIds: [],
+            assetIds: [],
+            alternatives: [],
+            validationStrategy: [],
+            stoppingConditions: [],
+        };
+        const compiled = compileArbitraryCommandList({
+            context: getProjectContext(),
+            revision: captureProjectRevision(),
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan,
+                        list: {
+                            schemaVersion: 1,
+                            items: [
+                                {
+                                    id: 'edit',
+                                    name: 'setYeastProcessorBypass',
+                                    arguments: { processorId: 'same-id', bypassed: true },
+                                    selector: {
+                                        targetArgument: 'deviceId',
+                                        entity: 'device',
+                                        where: { type: 'yeast' },
+                                        quantity: { unit: 'targets', exactly: 2 },
+                                    },
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+        });
+        expect(compiled).toMatchObject({
+            status: 'rejected',
+            reason: 'A Yeast processor command must resolve exactly one rack.',
+        });
+        const context = getProjectContext();
+        const revision = captureProjectRevision();
+        const separate = compileArbitraryCommandList({
+            context,
+            revision,
+            calls: [
+                {
+                    name: 'command.batch.propose',
+                    arguments: {
+                        plan,
+                        list: {
+                            schemaVersion: 1,
+                            items: ['a', 'b'].map((rack) => ({
+                                id: `edit-${rack}`,
+                                name: 'setYeastProcessorBypass',
+                                arguments: { processorId: 'same-id', bypassed: true },
+                                selector: {
+                                    targetArgument: 'deviceId',
+                                    entity: 'device',
+                                    where: { trackId: `track-${rack}`, type: 'yeast' },
+                                    quantity: { unit: 'targets', exactly: 1 },
+                                },
+                            })),
+                        },
+                    },
+                },
+            ],
+        });
+        if (separate.status !== 'accepted' || !separate.compilerEvidence)
+            throw new Error('Expected separately bounded rack items');
+        const evidence = separate.compilerEvidence;
+        expect(
+            bridgeLlmCommandBatch({
+                context,
+                calls: evidence.commands,
+                compilerEvidence: evidence,
+                projectRevision: revision,
+            }).rejections
+        ).toEqual([]);
+        const [firstItem, secondItem] = evidence.items;
+        const [firstSelector, secondSelector] = evidence.selectors;
+        if (!firstItem || !secondItem || !firstSelector || !secondSelector)
+            throw new Error('Expected two compiler items');
+        const forgedEvidence = {
+            ...evidence,
+            items: [
+                {
+                    ...firstItem,
+                    canonicalStableIds: [...firstItem.canonicalStableIds, ...secondItem.canonicalStableIds],
+                    stableIds: [...firstItem.stableIds, ...secondItem.stableIds],
+                    declaredCommandIdentities: [
+                        ...firstItem.declaredCommandIdentities,
+                        ...secondItem.declaredCommandIdentities,
+                    ],
+                    declaredCommandCount: 2,
+                    commandCount: 2,
+                    representativeCommandIndexes: [0, 1],
+                },
+            ],
+            selectors: [
+                {
+                    ...firstSelector,
+                    stableIds: [...firstSelector.stableIds, ...secondSelector.stableIds],
+                    preconditions: [...firstSelector.preconditions, ...secondSelector.preconditions],
+                },
+            ],
+        };
+        expect(
+            bridgeLlmCommandBatch({
+                context,
+                calls: forgedEvidence.commands,
+                compilerEvidence: forgedEvidence,
+                projectRevision: revision,
+            }).rejections
+        ).toEqual([expect.objectContaining({ reason: 'A Yeast processor command must resolve exactly one rack.' })]);
+        expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+        expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+        expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it.each([
+        { name: 'addYeastProcessor', args: { type: 'scale', name: 'Scale' }, processorType: 'arpeggiator' },
+        { name: 'removeYeastProcessor', args: { processorId: 'same-id' }, processorType: 'arpeggiator' },
+        { name: 'reorderYeastProcessor', args: { processorId: 'same-id', toIndex: 1 }, processorType: 'arpeggiator' },
+        {
+            name: 'setYeastProcessorBypass',
+            args: { processorId: 'same-id', bypassed: true },
+            processorType: 'arpeggiator',
+        },
+        {
+            name: 'setYeastProcessorParam',
+            args: { processorId: 'same-id', paramId: 'strum_ms', value: 42 },
+            processorType: 'chord',
+        },
+        {
+            name: 'setYeastArpPattern',
+            args: {
+                processorId: 'same-id',
+                steps: [
+                    {
+                        active: true,
+                        stepType: 'note',
+                        noteSelector: { type: 'next' },
+                        velocity: 73,
+                        velocityOverride: true,
+                        gateMul: 1,
+                        octaveOffset: 0,
+                        semitoneOffset: 0,
+                        probability: 1,
+                        ratchet: 1,
+                    },
+                ],
+            },
+            processorType: 'arpeggiator',
+        },
+    ] as const)(
+        'compiles, grounds and confirms structured $name on its queried rack',
+        async ({ name, args, processorType }) => {
+            visibility.stagedActions = [name];
+            projectStore.set(structuredClone(defaultProjectStoreState));
+            await seedRealYeastPair(processorType);
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: 'device-b', processorId: 'second-id', type: 'scale', name: 'Scale' },
+            });
+            if (name === 'setYeastArpPattern') {
+                await executeAppAction({
+                    type: 'setYeastArpPattern',
+                    payload: {
+                        deviceId: 'device-b',
+                        processorId: 'same-id',
+                        steps: [
+                            {
+                                active: true,
+                                stepType: 'note',
+                                noteSelector: { type: 'next' },
+                                velocity: 91,
+                                velocityOverride: true,
+                                gateMul: 1,
+                                octaveOffset: 0,
+                                semitoneOffset: 0,
+                                probability: 1,
+                                ratchet: 1,
+                            },
+                        ],
+                    },
+                });
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const query = {
+                type: 'object' as const,
+                filters: { kind: 'yeast-processor', parentId: 'device-b' },
+                page: { limit: 1 },
+            };
+            const first = querySemanticProject(query);
+            expect(first.items).toHaveLength(1);
+            expect(first.items[0]).toMatchObject({ parentId: 'device-b', processorId: 'same-id' });
+            expect(first.nextCursor).toEqual(expect.any(String));
+            const second = querySemanticProject({ ...query, page: { limit: 1, cursor: first.nextCursor! } });
+            expect(second.items[0]).toMatchObject({ parentId: 'device-b', processorId: 'second-id' });
+            const revision = captureProjectRevision();
+            const context = getProjectContext();
+            const plan = {
+                semantic: { classification: 'simple', uncertainty: [] },
+                objective: 'Edit the named rack',
+                constraints: [],
+                scope: { targetIds: [], targetRanges: [], protectedTargetIds: [], protectedRanges: [] },
+                capabilityIds: [],
+                assetIds: [],
+                alternatives: [],
+                validationStrategy: [],
+                stoppingConditions: [],
+            };
+            const compiled = compileArbitraryCommandList({
+                calls: [
+                    {
+                        name: 'command.batch.propose',
+                        arguments: {
+                            plan,
+                            list: {
+                                schemaVersion: 1,
+                                items: [
+                                    {
+                                        id: 'edit',
+                                        name,
+                                        arguments: { ...args },
+                                        selector: {
+                                            targetArgument: 'deviceId',
+                                            entity: 'device',
+                                            where: { trackId: 'track-b', type: 'yeast' },
+                                            quantity: { unit: 'targets', exactly: 1 },
+                                        },
+                                    },
+                                ],
+                            },
+                        },
+                    },
+                ],
+                context,
+                revision,
+            });
+            if (compiled.status !== 'accepted') throw new Error(`Structured compilation failed: ${compiled.reason}`);
+            expect(compiled).toMatchObject({ status: 'accepted' });
+            const grounded = groundCompiledCommandBatch({
+                prompt: 'Edit the named rack',
+                toolCalls: compiled.compilerEvidence?.commands ?? [],
+                context,
+                projectRevision: revision,
+                workflowCapabilityId: undefined,
+                compilerEvidence: compiled.compilerEvidence,
+                selectedCompilations: [],
+                transformCommands: [],
+                transformTargetIds: [],
+                creativeAuthority: undefined,
+                providerProposal: null,
+            });
+            expect(grounded).toMatchObject({ status: 'grounded' });
+            if (grounded.status !== 'grounded') throw new Error(`Grounding failed: ${JSON.stringify(grounded)}`);
+            const action = grounded.actions[0];
+            if (!action || action.type !== name) throw new Error('Expected exact grounded action');
+            const description = describePendingActionConfirmation({
+                actions: [action],
+                context,
+                prompt: 'Edit the named rack',
+            });
+            expect(description.actionLabels[0]).toContain('track-b');
+            expect(description.actionLabels[0]).toContain('device-b');
+            expect(description.actionLabels[0]).toContain(name === 'addYeastProcessor' ? 'Scale' : 'same-id');
+            if (action.type === 'setYeastProcessorBypass') {
+                expect(description.actionLabels[0]).toContain('Bypass Yeast processor');
+                const enabled = { ...action, payload: { ...action.payload, bypassed: false } };
+                expect(
+                    describePendingActionConfirmation({ actions: [enabled], context, prompt: 'Re-enable' })
+                        .actionLabels[0]
+                ).toContain('Re-enable Yeast processor');
+            }
+            if (action.type === 'reorderYeastProcessor') expect(description.actionLabels[0]).toContain('position 2');
+            if (action.type === 'setYeastArpPattern') expect(description.actionLabels[0]).toContain('1 step');
+            if (action.type === 'setYeastProcessorParam')
+                expect(description.actionLabels[0]).toContain('strum_ms = 42');
+            const id = `structured-${name}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            const afterB = structuredClone(readYeastCommandGrounding('device-b'));
+            expect(afterB).not.toEqual(beforeB);
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+            if (action.type === 'addYeastProcessor')
+                expect(afterB?.processors.at(-1)?.snapshot.id).toBe(action.payload.processorId);
+            await undo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            await redo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(afterB);
+        }
+    );
 
     it.each([
         { name: 'removeYeastProcessor', explicitPattern: false },

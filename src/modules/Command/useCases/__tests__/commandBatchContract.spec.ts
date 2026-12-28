@@ -185,6 +185,25 @@ describe('command batch contract', () => {
         expect(parseVersionedCommandBatchEnvelope(compiled.serialized).status).toBe('valid');
         expect(parseProviderVersionedCommandBatchEnvelope(compiled.serialized)).toEqual({
             status: 'invalid',
+            reason: 'Yeast provider command requires an explicit stable device ID.',
+        });
+        const addressed = actionCommand({
+            action: {
+                type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-a', processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
+            },
+            commandId: GAIN_COMMAND_ID,
+        });
+        const addressedBatch = compileVersionedCommandBatchEnvelope({
+            runId: 'addressed-run',
+            batchId: 'addressed-batch',
+            projectId: 'project-1',
+            baseRevision: 'revision-1',
+            intent: 'Addressed',
+            commands: [JSON.stringify(addressed)],
+        });
+        expect(parseProviderVersionedCommandBatchEnvelope(addressedBatch.serialized)).toEqual({
+            status: 'invalid',
             reason: 'Command operation is withheld from provider input: setYeastProcessorBypass',
         });
         expect(parseProviderVersionedCommandBatchEnvelope(JSON.stringify(batch())).status).toBe('valid');

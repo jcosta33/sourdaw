@@ -31,6 +31,7 @@ import { selectTransformItems } from '../services/declarativeTransform/selectTra
 
 import { getExecutableAppActionEffect } from './executableAppActionEffects';
 import { isProviderWithheldAppActionType } from './isProviderWithheldAppActionType';
+import { isYeastProcessorActionType } from './isYeastProcessorActionType';
 
 /**
  * A binding resolves only because the producing command mints an application-owned identity the
@@ -272,6 +273,18 @@ function emitStep(
     const rendered = renderArguments(step, state, context);
     if (isFailure(rendered)) {
         return rendered;
+    }
+    if (isYeastProcessorActionType(step.operation)) {
+        const deviceId = rendered.values.deviceId;
+        const prior = state.commands.find((command) => command.stepId === step.id);
+        if (
+            typeof deviceId !== 'string' ||
+            !deviceId.trim() ||
+            deviceId.startsWith('$') ||
+            (prior && prior.arguments.deviceId !== deviceId)
+        ) {
+            return failed(`step "${step.id}" must resolve one Yeast rack`);
+        }
     }
     const key = commandKey(step.id, state.iterationPath);
     state.commands.push({

@@ -367,13 +367,30 @@ describe('external agent adapter conformance', () => {
         const withheld = makeBatch(
             {
                 type: 'setYeastProcessorBypass',
+                payload: { deviceId: 'device-1', processorId: 'processor-1', bypassed: true, expectedBypassed: false },
+            },
+            [
+                { argument: 'deviceId', id: 'device-1', scope: 'stable' },
+                { argument: 'processorId', id: 'processor-1', scope: 'stable' },
+            ],
+            []
+        );
+        expect(command.parseVersionedCommandBatchEnvelope(withheld).status).toBe('valid');
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: withheld }))).toEqual({
+            status: 'refused',
+            reason: 'payload-invalid',
+        });
+        expect(previewVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
+        const unaddressed = makeBatch(
+            {
+                type: 'setYeastProcessorBypass',
                 payload: { processorId: 'processor-1', bypassed: true, expectedBypassed: false },
             },
             [{ argument: 'processorId', id: 'processor-1', scope: 'stable' }],
             []
         );
-        expect(command.parseVersionedCommandBatchEnvelope(withheld).status).toBe('valid');
-        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: withheld }))).toEqual({
+        expect(command.parseVersionedCommandBatchEnvelope(unaddressed).status).toBe('valid');
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: unaddressed }))).toEqual({
             status: 'refused',
             reason: 'payload-invalid',
         });

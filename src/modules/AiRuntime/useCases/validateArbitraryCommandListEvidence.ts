@@ -1,4 +1,4 @@
-import { getExecutableAppActionGroundingRules } from '#/modules/Command/useCases';
+import { getExecutableAppActionGroundingRules, isYeastProcessorActionType } from '#/modules/Command/useCases';
 
 import { type ActionCommandGraph } from '../models/ActionCommandGraph';
 import { type CreativeRequestAuthority } from '../models/CreativeInterpretation';
@@ -181,6 +181,12 @@ export function validateArbitraryCommandListEvidence(input: {
             };
         }
         const selector = selectorByItemId.get(item.itemId);
+        if (
+            isYeastProcessorActionType(item.commandName) &&
+            (selector === undefined || selector.stableIds.length !== 1)
+        ) {
+            return { status: 'rejected', reason: 'A Yeast processor command must resolve exactly one rack.' };
+        }
         if (selector !== undefined && JSON.stringify(selector.stableIds) !== JSON.stringify(item.stableIds)) {
             return { status: 'rejected', reason: 'Structured command compiler evidence selector scope is invalid.' };
         }
