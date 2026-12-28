@@ -167,7 +167,7 @@ describe('CrustControlZone Loudness', () => {
             ['MOM Live', '-12.1 LUFS'],
             ['GR Live', '-2.3 dB'],
             ['TP Max', '-0.8 dBTP'],
-        ]) {
+        ] as const) {
             expect(screen.getByText(label).parentElement).toHaveTextContent(value);
         }
 
