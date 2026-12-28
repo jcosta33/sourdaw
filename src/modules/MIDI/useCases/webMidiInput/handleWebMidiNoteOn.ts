@@ -25,10 +25,10 @@ import { releaseCapturedYeastVoices } from '../../repositories/webMidi/releaseCa
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
 import { applyHeldNoteExpression } from './applyHeldNoteExpression';
-import { captureBrowserEventPositionAt } from './captureEventBeat';
+import { captureBrowserEventPositionAt } from './captureBrowserEventPositionAt';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
-import { prepareMonitoredSynthVoice } from './liveSynthOnsetPort';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
+import { prepareMonitoredSynthVoice } from './prepareMonitoredSynthVoice';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
 import { resolveBendRangeSemitones } from './resolveBendRangeSemitones';

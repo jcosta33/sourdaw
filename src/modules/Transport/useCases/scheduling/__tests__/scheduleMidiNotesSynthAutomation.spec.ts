@@ -30,11 +30,9 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
-import {
-    createSynthAutomationWindow,
-    createSynthVoiceReader,
-    createWindowProjections,
-} from '../createSynthAutomationWindow';
+import { createSynthAutomationWindow } from '../createSynthAutomationWindow';
+import { createSynthVoiceReader } from '../createSynthVoiceReader';
+import { createWindowProjections } from '../createWindowProjections';
 import { forgetHeldSynthVoices } from '../forgetHeldSynthVoices';
 import { heldSynthVoicesByTrack, monitoredSynthVoices, registerMonitoredSynthVoice } from '../heldSynthVoiceState';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';

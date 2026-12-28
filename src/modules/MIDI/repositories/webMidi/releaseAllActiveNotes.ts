@@ -82,6 +82,10 @@ function releaseOne(noteData: ActiveNoteData, input: ReleaseAllActiveNotesInput)
         });
     }
 
+    releaseOscillator(noteData, input);
+}
+
+function releaseOscillator(noteData: ActiveNoteData, input: ReleaseAllActiveNotesInput): void {
     if (!noteData.osc) {
         return;
     }

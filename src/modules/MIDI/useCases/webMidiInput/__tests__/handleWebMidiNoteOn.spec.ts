@@ -14,7 +14,7 @@ import { createWebMidiNoteKey } from '../../../models/WebMidiTypes';
 import { type RealtimeMidiInput } from '../../../repositories/webMidi/realtimeMidiProcessorState';
 
 const monitored_port = vi.hoisted(() => ({ prepare: vi.fn() }));
-vi.mock('../liveSynthOnsetPort', () => ({ prepareMonitoredSynthVoice: monitored_port.prepare }));
+vi.mock('../prepareMonitoredSynthVoice', () => ({ prepareMonitoredSynthVoice: monitored_port.prepare }));
 
 const target_track_id = vi.hoisted<{ value: string | null }>(() => ({ value: 'track-1' }));
 const mpe_enabled = vi.hoisted(() => ({ value: false }));

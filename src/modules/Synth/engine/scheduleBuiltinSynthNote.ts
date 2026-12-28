@@ -400,9 +400,10 @@ export function scheduleBuiltinSynthNote({
     result._env = env;
     if (!follower || !monitoredPitchBend) {
         disconnectOnEnded(ctx, osc1, cleanupNodes, () => follower?.end());
-        return follower
-            ? { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation }
-            : result;
+        if (!follower) {
+            return result;
+        }
+        return { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation };
     }
 
     const monitoredFollower = follower;

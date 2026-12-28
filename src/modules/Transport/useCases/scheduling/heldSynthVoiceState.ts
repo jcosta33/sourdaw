@@ -36,7 +36,7 @@ type MonitoredSynthVoice = {
 export const monitoredSynthVoices = new Set<MonitoredSynthVoice>();
 
 export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): MonitoredSynthVoice['retireAutomation'] {
-    const registration = { ...record };
+    const registration = { trackId: record.trackId, voice: record.voice, retireAutomation: record.retireAutomation };
     monitoredSynthVoices.add(registration);
     let retired = false;
     return (audioTime) => {

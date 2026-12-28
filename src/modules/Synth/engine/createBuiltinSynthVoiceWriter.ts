@@ -56,6 +56,42 @@ function writeHeldEnvelope({ envelope, last, previousPoint, releaseStart, corner
     return { cancelFrom: Math.min(releaseStart, ...corners.map((corner) => corner.time)), kept };
 }
 
+function holdTarget(audioParam: AudioParam, currentTime: number, holdTime: number): void {
+    if (typeof audioParam.cancelAndHoldAtTime === 'function') {
+        audioParam.cancelAndHoldAtTime(holdTime);
+        return;
+    }
+    const value = audioParam.value;
+    audioParam.cancelScheduledValues(currentTime);
+    audioParam.setValueAtTime(value, holdTime);
+}
+
+function holdWrittenTargets({
+    targets,
+    written,
+    currentTime,
+    audioTime,
+}: {
+    targets: ReadonlyMap<BuiltinSynthVoiceTarget, AudioParam>;
+    written: ReadonlyMap<BuiltinSynthVoiceTarget, WrittenValue>;
+    currentTime: number;
+    audioTime: number;
+}): boolean {
+    const holdTime = Math.max(currentTime, audioTime);
+    let envelopeHeld = false;
+    for (const target of written.keys()) {
+        const audioParam = targets.get(target);
+        if (!audioParam) {
+            continue;
+        }
+        holdTarget(audioParam, currentTime, holdTime);
+        if (target === 'envelope') {
+            envelopeHeld = true;
+        }
+    }
+    return envelopeHeld;
+}
+
 type CreateBuiltinSynthVoiceWriterInput = {
     targets: ReadonlyMap<BuiltinSynthVoiceTarget, AudioParam>;
     stages: BuiltinSynthVoiceStages;
@@ -148,24 +184,7 @@ export function createBuiltinSynthVoiceWriter({
     }
 
     function retireAutomation(audioTime: number): boolean {
-        const currentTime = now();
-        const holdTime = Math.max(currentTime, audioTime);
-        let envelopeHeld = false;
-        for (const target of written.keys()) {
-            const audioParam = targets.get(target)!;
-            if (typeof audioParam.cancelAndHoldAtTime === 'function') {
-                audioParam.cancelAndHoldAtTime(holdTime);
-            } else {
-                // The fallback holds the currently observable value, not a future ramp interpolation.
-                const value = audioParam.value;
-                audioParam.cancelScheduledValues(currentTime);
-                audioParam.setValueAtTime(value, holdTime);
-            }
-            if (target === 'envelope') {
-                envelopeHeld = true;
-            }
-        }
-        return envelopeHeld;
+        return holdWrittenTargets({ targets, written, currentTime: now(), audioTime });
     }
 
     return { write, writeProvisionalEnding, takeBackProvisionalEnding, retireAutomation };

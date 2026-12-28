@@ -1,11 +1,9 @@
 import { type builtinSynthVoice } from '#/modules/AudioEngine/useCases';
 
-import {
-    createLaneIdLookup,
-    createLateSynthLanes,
-    createSynthVoiceReader,
-    FIRST_POINT_REACH_SECONDS,
-} from './createSynthAutomationWindow';
+import { createLaneIdLookup } from './createLaneIdLookup';
+import { createLateSynthLanes } from './createLateSynthLanes';
+import { FIRST_POINT_REACH_SECONDS } from './createSynthAutomationWindow';
+import { createSynthVoiceReader } from './createSynthVoiceReader';
 import { registerMonitoredSynthVoice, type HeldSynthVoice } from './heldSynthVoiceState';
 import { prepareSynthProjection } from './prepareSynthProjection';
 
@@ -35,13 +33,13 @@ export function prepareMonitoredSynthVoice(trackId: string, deviceId: string) {
             monitoredPitchBend: { initialCents },
         });
         const lastRead: HeldSynthVoice['lastRead'] = new Map();
-        const lateLanes = createLateSynthLanes(
+        const lateLanes = createLateSynthLanes({
             followedParams,
             laneParams,
-            laneIdsAtNoteStart,
+            eligibleLaneIds: laneIdsAtNoteStart,
             trackId,
-            note.startTime + note.duration
-        );
+            gateEndTime: note.startTime + note.duration,
+        });
         const valueAt = createSynthVoiceReader({
             projection,
             params: note.params,

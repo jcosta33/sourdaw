@@ -17,7 +17,7 @@ import { resetNativeMidiTimeAnchor } from '../../../repositories/webMidi/resetNa
 import { setMpeEnabledInternal } from '../../../repositories/webMidi/setMpeEnabledInternal';
 import { setTargetTrackId } from '../../../repositories/webMidi/setTargetTrackId';
 import { activeNotes } from '../../../repositories/webMidi/state';
-import { captureBrowserEventPositionAt } from '../captureEventBeat';
+import { captureBrowserEventPositionAt } from '../captureBrowserEventPositionAt';
 
 beforeEach(() => {
     fillMidiRegisteredPorts();
