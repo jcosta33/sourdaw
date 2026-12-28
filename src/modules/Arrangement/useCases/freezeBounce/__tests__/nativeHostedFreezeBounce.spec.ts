@@ -1,49 +1,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { trackStore, type Device, type Track } from '#/modules/Arrangement/stores';
-import { automationStore } from '#/modules/Automation/stores';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { createNoopAudioDeviceRuntimeSink } from '#/helpers/__tests__/audioDeviceRuntimeSink.mock';
-import { configureAudioDeviceRuntimeSink } from '../../../../AudioEngine/useCases/configureAudioDeviceRuntimeSink';
-import { configureOfflinePpqEndpointProjection } from '../../../../AudioEngine/useCases/configureOfflinePpqEndpointProjection';
-import { configureOfflineMidiEventProjection } from '../../../../AudioEngine/useCases/configureOfflineMidiEventProjection';
-import { offlineRenderCapturePorts } from '../../../../AudioEngine/useCases/offlineRender/offlineRenderCapturePorts';
-import { offlineDeviceParameterLawState } from '../../../../AudioEngine/repositories/offlineScheduler/offlineDeviceParameterLawState';
 import {
-    type MapGraphBatchInput,
-    type NativeGraphTransport,
-} from '../../../../AudioEngine/repositories/nativeGraph/nativeGraphTransport';
-import { withNativeTimelineMaterialTransport } from '../../../../AudioEngine/repositories/nativeGraph/__tests__/withNativeTimelineMaterialTransport';
-import { type NativeGraphWireCommand } from '../../../../AudioEngine/repositories/nativeGraph/serializeAudioGraphCommand';
+    configureAudioDeviceRuntimeSink,
+    configureOfflineDeviceParameterLaw,
+    configureOfflineMidiEventProjection,
+    configureOfflinePpqEndpointProjection,
+} from '#/modules/AudioEngine/useCases';
+import { automationStore } from '#/modules/Automation/stores';
+import {
+    defaultExternalPluginParameterState,
+    defaultPluginScanState,
+    externalPluginParameterStore,
+    pluginScanStore,
+} from '#/modules/PluginHost/stores';
 import { projectStore } from '#/modules/Project/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type Device, type Track } from '../../../models/Track';
 import { updateTrack } from '../../../repositories/track/updateTrack';
-import { activeFreezeTasks, freezeTrack } from '../freezeTrack';
+import { trackStore } from '../../../stores/trackStore';
 import { bounceToNewTrack } from '../bounceToNewTrack';
+import { activeFreezeTasks, freezeTrack } from '../freezeTrack';
 import { writeBounceTracks } from '../writeBounceTracks';
-
-const SAMPLE_RATE = 44_100;
 
 const mocks = vi.hoisted(() => ({
     cacheAudioBuffer: vi.fn<(input: { buffer: AudioBuffer; bufferId: string }) => string>(),
-    probeNativeGraphTransport: vi.fn(),
-    readNativeOfflineHostedRuntime: vi.fn(),
-    gateReasons: [] as string[],
-    renderGraphOffline: vi.fn((input: { frames: number }) => {
-        const interleaved = new Float32Array(input.frames * 2).fill(0.25);
-        return Promise.resolve(new Uint8Array(interleaved.buffer));
-    }),
-    wireCommands: [] as NativeGraphWireCommand[],
 }));
 
 vi.mock('../../../repositories/track/updateTrack', () => ({ updateTrack: vi.fn() }));
 vi.mock('../digestFreezePrintInput', () => ({ digestFreezePrintInput: vi.fn(() => 'mock-hash') }));
 vi.mock('../captureBounceTrackSource', () => ({
-    captureBounceTrackSource: vi.fn((input: { trackId: string }) => {
+    captureBounceTrackSource: vi.fn((input: { trackId?: string }) => {
         const track = trackStore.value?.tracks.find((candidate) => candidate.id === input.trackId);
         return {
-            track,
+            track: track ?? hostedToneTrack(),
             isCurrentProject: () => true,
             matches: () => true,
             commitValidation: () => undefined,
@@ -67,57 +60,72 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
     cacheAudioBuffer: mocks.cacheAudioBuffer,
 }));
-vi.mock('../../../../AudioEngine/useCases/engineAccess/getAudioContext', () => ({
-    getAudioContext: () => ({ sampleRate: SAMPLE_RATE }),
-}));
-vi.mock('../../../../AudioEngine/useCases/offlineRender/createOfflineTrackStrip', () => ({
-    createOfflineTrackStrip: async (_ctx: unknown, track: { name: string; devices: Device[] }) => {
-        const hosted = track.devices.find((device) => device.type === 'external-plugin');
-        if (hosted) {
-            throw new Error(
-                `Track "${track.name}" hosts the plugin "${hosted.name}" (${hosted.type}), ` +
-                    'which only the native engine can render, so this render cannot include it. ' +
-                    'Bypass or remove the plugin to render without it.'
-            );
-        }
-        throw new Error('unexpected Web Audio strip in native hosted freeze/bounce spec');
-    },
-}));
-vi.mock('../../../../AudioEngine/repositories/nativeGraph/probeNativeGraphTransport', () => ({
-    probeNativeGraphTransport: mocks.probeNativeGraphTransport,
-}));
-vi.mock('../../../../AudioEngine/useCases/offlineRender/readNativeOfflineHostedRuntime', () => ({
-    readNativeOfflineHostedRuntime: mocks.readNativeOfflineHostedRuntime,
-}));
-vi.mock('../../../../AudioEngine/useCases/offlineRender/selectOfflineRenderEngine', async (importOriginal) => {
-    const actual =
-        await importOriginal<
-            typeof import('../../../../AudioEngine/useCases/offlineRender/selectOfflineRenderEngine')
-        >();
-    return {
-        ...actual,
-        selectOfflineRenderEngine: async (input: Parameters<typeof actual.selectOfflineRenderEngine>[0]) => {
-            const selection = await actual.selectOfflineRenderEngine(input);
-            if (selection.engine === 'web-audio/offline') {
-                mocks.gateReasons.push(selection.reason);
-            }
-            return selection;
-        },
-    };
-});
 
-function createTransport(): NativeGraphTransport {
-    return withNativeTimelineMaterialTransport({
-        registerTimelineSample: () => Promise.resolve({ frames: 0 }),
-        beginLevainBank: () => Promise.reject(new Error('no levain bank')),
-        registerLevainSample: () => Promise.reject(new Error('no levain sample')),
-        commitLevainBank: () => Promise.reject(new Error('no levain commit')),
-        releaseLevainBank: () => Promise.reject(new Error('no levain release')),
-        renderGraphOffline: mocks.renderGraphOffline,
-        applyGraphCommands: () => Promise.reject(new Error('offline must not start live engine')),
-        mapGraphBatch: (input: MapGraphBatchInput) => {
-            mocks.wireCommands.push(...input.batch.commands);
-            return Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] });
+type WireCommand = Record<string, unknown> & { kind: string };
+
+const bridgeState = {
+    wireCommands: [] as WireCommand[],
+    renderSampleRates: [] as number[],
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null;
+}
+
+function isWireCommand(value: unknown): value is WireCommand {
+    return isRecord(value) && typeof value.kind === 'string';
+}
+
+function lifecycleReceipt(request: unknown): Record<string, unknown> {
+    if (!isRecord(request)) {
+        return {};
+    }
+    if (request.action === 'open') {
+        return { owner: 'native-owner-1' };
+    }
+    if (request.action === 'prepare') {
+        return { lease: 'native-lease-1', missing: [] };
+    }
+    if (request.action === 'retire') {
+        return { complete: true, remainingReaders: 0, pendingFence: false };
+    }
+    return {};
+}
+
+function handleInvoke(command: string, positional: unknown[]): Promise<unknown> {
+    if (command === 'map_graph_batch') {
+        const batch = positional[1];
+        if (isRecord(batch) && Array.isArray(batch.commands)) {
+            bridgeState.wireCommands.push(...batch.commands.filter(isWireCommand));
+        }
+        return Promise.resolve({ acceptance: 'accepted', application: 'applied', reports: [] });
+    }
+    if (command === 'timeline_sample_lifecycle') {
+        return Promise.resolve(lifecycleReceipt(positional[0]));
+    }
+    return Promise.resolve({});
+}
+
+function handleBinaryResponse(command: string, positional: unknown[]): Promise<Uint8Array> {
+    if (command !== 'render_graph_offline') {
+        return Promise.resolve(new Uint8Array());
+    }
+    const frames = typeof positional[1] === 'number' ? positional[1] : 0;
+    const sampleRate = typeof positional[2] === 'number' ? positional[2] : 0;
+    bridgeState.renderSampleRates.push(sampleRate);
+    const interleaved = new Float32Array(frames * 2).fill(0.25);
+    return Promise.resolve(new Uint8Array(interleaved.buffer));
+}
+
+function installDesktopBridge(): void {
+    Object.defineProperty(window, 'sourdaw', {
+        configurable: true,
+        writable: true,
+        value: {
+            invoke: (command: string, positional: unknown[]) => handleInvoke(command, positional),
+            invokeBinary: () => Promise.resolve({}),
+            invokeBinaryResponse: (command: string, positional: unknown[]) => handleBinaryResponse(command, positional),
+            listen: () => () => {},
         },
     });
 }
@@ -183,35 +191,127 @@ class StubAudioBuffer {
         return data;
     }
 
-    copyToChannel(source: Float32Array, channel: number): void {
-        this.getChannelData(channel).set(source);
+    copyToChannel(source: Float32Array, channel: number, startInChannel = 0): void {
+        this.getChannelData(channel).set(source, startInChannel);
     }
+}
+
+function seedHostedPluginStores(): void {
+    externalPluginParameterStore.set({
+        ...defaultExternalPluginParameterState,
+        byInstanceId: {
+            'instance-1': {
+                engineAttached: true,
+                parameters: [
+                    {
+                        id: 7,
+                        name: 'Level',
+                        value: 0.5,
+                        defaultValue: 0,
+                        minValue: 0,
+                        maxValue: 1,
+                        unit: '',
+                        isAutomatable: true,
+                        displayText: null,
+                        stepCount: 0,
+                        isList: false,
+                        isReadOnly: false,
+                    },
+                ],
+            },
+        },
+    });
+    pluginScanStore.set({
+        ...defaultPluginScanState,
+        scannedPlugins: [
+            {
+                id: 'clap-tone',
+                descriptor_id: 'com.sourdaw.tone',
+                name: 'Sourdaw Harness Tone',
+                vendor: 'Sourdaw',
+                format: 'clap',
+                category: 'effect',
+                path: '/plugins/tone.clap',
+                version: '1.0',
+                num_inputs: 2,
+                num_outputs: 2,
+                num_parameters: 1,
+                has_custom_ui: false,
+            },
+        ],
+    });
+}
+
+function configureOfflineProjections(): void {
+    configureOfflinePpqEndpointProjection({
+        resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
+        project: ({ startPpq, endPpq, defaultTempo, sampleRate }) => {
+            const startSamples = Math.round((startPpq / defaultTempo) * 60 * sampleRate);
+            const endSamples = Math.round((endPpq / defaultTempo) * 60 * sampleRate);
+            return {
+                startSamples,
+                endSamples,
+                durationSamples: endSamples - startSamples,
+                startSeconds: startSamples / sampleRate,
+                endSeconds: endSamples / sampleRate,
+                durationSeconds: (endSamples - startSamples) / sampleRate,
+            };
+        },
+    });
+    configureOfflineMidiEventProjection({
+        createProjector: () => (input) => input.events,
+        selectProbability: () => true,
+        createChordPitchProjector: () => (input) => input.pitch,
+        evaluateAutomationValue: () => 0,
+    });
+    configureOfflineDeviceParameterLaw({
+        isAutomatable: () => true,
+        clampValue: ({ value }) => value,
+        quantiseValue: ({ value }) => value,
+        acceptsExternalPluginParameter: () => true,
+        clampExternalPluginValue: ({ value }) => value,
+        captureExternalPluginLaw: () => ({
+            acceptsExternalPluginParameter: () => true,
+            clampExternalPluginValue: ({ value }) => value,
+        }),
+    });
+}
+
+function configureTrackWrites(): void {
+    vi.mocked(updateTrack).mockImplementation((trackId, updater) => {
+        const state = trackStore.value;
+        if (state) {
+            trackStore.set({
+                ...state,
+                tracks: state.tracks.map((item) => (item.id === trackId ? updater(item) : item)),
+            });
+        }
+    });
+    vi.mocked(writeBounceTracks).mockImplementation((input) => {
+        const bouncedTrack = { ...input.targetTrack, id: 'bounced-track-1' };
+        return {
+            tracksAfter: [...input.freshState.tracks, bouncedTrack],
+            writtenTrack: bouncedTrack,
+            insertedTrack: bouncedTrack,
+            committedMixerAutomation: null,
+            copiedMixerAutomation: null,
+            replacedClipIds: [],
+            retiredTakeLanes: [],
+        };
+    });
 }
 
 describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        mocks.gateReasons.length = 0;
+        bridgeState.wireCommands.length = 0;
+        bridgeState.renderSampleRates.length = 0;
         vi.stubGlobal('AudioBuffer', StubAudioBuffer);
+        installDesktopBridge();
+        fillAudioEngineToken();
         configureAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
-        configureOfflinePpqEndpointProjection({
-            resolveTempoAtBeat: ({ defaultTempo: tempo }) => tempo,
-            project: ({ startPpq, endPpq, defaultTempo, sampleRate }) => {
-                const startSamples = Math.round((startPpq / defaultTempo) * 60 * sampleRate);
-                const endSamples = Math.round((endPpq / defaultTempo) * 60 * sampleRate);
-                return {
-                    startSamples,
-                    endSamples,
-                    durationSamples: endSamples - startSamples,
-                    startSeconds: startSamples / sampleRate,
-                    endSeconds: endSamples / sampleRate,
-                    durationSeconds: (endSamples - startSamples) / sampleRate,
-                };
-            },
-        });
-        mocks.wireCommands.length = 0;
-        const track = hostedToneTrack();
-        trackStore.set({ tracks: [track], selectedTrackId: null });
+        configureOfflineProjections();
+        trackStore.set({ tracks: [hostedToneTrack()], selectedTrackId: null });
         automationStore.set({
             lanes: [
                 {
@@ -232,61 +332,23 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
                 },
             ],
         });
-        offlineDeviceParameterLawState.quantiseValue = ({ value }) => value;
-        offlineDeviceParameterLawState.acceptsExternalPluginParameter = () => true;
-        offlineDeviceParameterLawState.clampExternalPluginValue = ({ value }) => value;
-        offlineRenderCapturePorts.captureExternalPluginLaw = () => ({
-            acceptsExternalPluginParameter: () => true,
-            clampExternalPluginValue: ({ value }) => value,
-        });
-        mocks.readNativeOfflineHostedRuntime.mockReturnValue({
-            loadedInstanceIds: new Set(['instance-1']),
-            onDesktopRuntime: true,
-            pluginKind: () => 'effect',
-        });
-        mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport: createTransport() });
+        seedHostedPluginStores();
         mocks.cacheAudioBuffer.mockImplementation((input) => input.bufferId);
-        configureOfflineMidiEventProjection({
-            createProjector: () => (input) => input.events,
-            selectProbability: () => true,
-            createChordPitchProjector: () => (input) => input.pitch,
-            evaluateAutomationValue: () => 0,
-        });
-        vi.mocked(updateTrack).mockImplementation((trackId, updater) => {
-            const state = trackStore.value;
-            if (state) {
-                trackStore.set({
-                    ...state,
-                    tracks: state.tracks.map((item) => (item.id === trackId ? updater(item) : item)),
-                });
-            }
-        });
-        vi.mocked(writeBounceTracks).mockImplementation((input) => {
-            const bouncedTrack = { ...input.targetTrack, id: 'bounced-track-1' };
-            return {
-                tracksAfter: [...input.freshState.tracks, bouncedTrack],
-                writtenTrack: bouncedTrack,
-                insertedTrack: bouncedTrack,
-                committedMixerAutomation: null,
-                copiedMixerAutomation: null,
-                replacedClipIds: [],
-                retiredTakeLanes: [],
-            };
-        });
+        configureTrackWrites();
         activeFreezeTasks.clear();
     });
 
     afterEach(() => {
+        Reflect.deleteProperty(window, 'sourdaw');
         vi.unstubAllGlobals();
+        trackStore.set({ tracks: [], selectedTrackId: null });
         automationStore.set({ lanes: [] });
-        offlineDeviceParameterLawState.quantiseValue = null;
-        offlineDeviceParameterLawState.acceptsExternalPluginParameter = null;
-        offlineDeviceParameterLawState.clampExternalPluginValue = null;
-        offlineRenderCapturePorts.captureExternalPluginLaw = null;
+        externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        pluginScanStore.set(defaultPluginScanState);
         activeFreezeTasks.clear();
     });
 
-    it('freezes the track to a frozen buffer containing native audio without the native-only refusal', async () => {
+    it('freezes the track through native render without the native-only refusal', async () => {
         expect(projectStore.value).not.toBeNull();
 
         const didFreeze = await freezeTrack('track-1');
@@ -295,14 +357,12 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
             didFreeze,
             JSON.stringify({
                 notify: vi.mocked(notifyUser).mock.calls,
-                renderCalls: mocks.renderGraphOffline.mock.calls.length,
-                probeCalls: mocks.probeNativeGraphTransport.mock.calls.length,
+                renderSampleRates: bridgeState.renderSampleRates,
                 freezeState: trackStore.value?.tracks[0]?.freezeState,
-                wireCount: mocks.wireCommands.length,
-                gateReasons: mocks.gateReasons,
+                wireCount: bridgeState.wireCommands.length,
             })
         ).toBe(true);
-        expect(mocks.renderGraphOffline).toHaveBeenCalledTimes(1);
+        expect(bridgeState.renderSampleRates).toHaveLength(1);
         expect(mocks.cacheAudioBuffer).toHaveBeenCalledTimes(1);
         const frozen = trackStore.value?.tracks.find((item) => item.id === 'track-1');
         expect(frozen?.freezeState.status).toBe('frozen');
@@ -310,7 +370,7 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
             expect.stringContaining('which only the native engine can render'),
             'error'
         );
-        const deviceWrites = mocks.wireCommands.filter((command) => command.kind === 'write-device-parameter');
+        const deviceWrites = bridgeState.wireCommands.filter((command) => command.kind === 'write-device-parameter');
         expect(deviceWrites.length).toBeGreaterThanOrEqual(2);
     });
 
@@ -321,12 +381,11 @@ describe('Freeze and Bounce with a native-only hosted effect (#9692)', () => {
             didBounce,
             JSON.stringify({
                 notify: vi.mocked(notifyUser).mock.calls,
-                renderCalls: mocks.renderGraphOffline.mock.calls.length,
-                probeCalls: mocks.probeNativeGraphTransport.mock.calls.length,
-                wireCount: mocks.wireCommands.length,
+                renderSampleRates: bridgeState.renderSampleRates,
+                wireCount: bridgeState.wireCommands.length,
             })
         ).toBe(true);
-        expect(mocks.renderGraphOffline).toHaveBeenCalledTimes(1);
+        expect(bridgeState.renderSampleRates).toHaveLength(1);
         expect(writeBounceTracks).toHaveBeenCalledTimes(1);
         const bouncedClipArg = vi.mocked(writeBounceTracks).mock.calls[0]?.[0].bouncedClip;
         expect(bouncedClipArg?.type).toBe('audio');

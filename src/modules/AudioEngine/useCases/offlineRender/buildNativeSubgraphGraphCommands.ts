@@ -7,9 +7,10 @@ import {
     type AudioGraphRouteTarget,
 } from '../../models/AudioGraphBackend';
 
+import { buildActiveVcaTrackCommands } from './buildActiveVcaTrackCommands';
 import { isTrackMutedWithVca } from './isTrackMutedWithVca';
-import { resolveOutputTarget } from './resolveOutputTarget';
 import { resolveContributorVcaMultiplier } from './resolveContributorVcaMultiplier';
+import { resolveOutputTarget } from './resolveOutputTarget';
 
 type BuildNativeSubgraphGraphCommandsInput = Readonly<{
     /** Subgraph tracks already shaped by `projectStripTrack` and the target's send option. */
@@ -17,6 +18,7 @@ type BuildNativeSubgraphGraphCommandsInput = Readonly<{
     projectTracks: readonly Track[];
     targetTrackId: string;
     printTrackIds: readonly string[];
+    includeAutomation: boolean;
     includeTargetVca: boolean;
     contributingTrackIds: ReadonlySet<string>;
     honorMutedTrackIds: ReadonlySet<string>;
@@ -52,10 +54,30 @@ function resolveSilentSinkBusId(stripIds: ReadonlySet<string>): string {
     return `${SILENT_SINK_BASE_ID}-${String(suffix)}`;
 }
 
+function shouldBindSubgraphVca(options: {
+    activeVcaId: string | undefined;
+    isTarget: boolean;
+    includeTargetVca: boolean;
+    includeAutomation: boolean;
+}): boolean {
+    if (options.activeVcaId === undefined) {
+        return false;
+    }
+    if (!options.isTarget) {
+        return true;
+    }
+    return options.includeTargetVca && options.includeAutomation;
+}
+
 function buildSubgraphStripState(track: Track, input: ResolvedSubgraphCommandsInput) {
     const isTarget = track.id === input.targetTrackId;
     const activeVca = findActiveVcaTrack(track.vcaGroupId, input.projectTracks);
-    const bindsVca = activeVca !== undefined && (!isTarget || input.includeTargetVca);
+    const bindsVca = shouldBindSubgraphVca({
+        activeVcaId: activeVca?.id,
+        isTarget,
+        includeTargetVca: input.includeTargetVca,
+        includeAutomation: input.includeAutomation,
+    });
     const state: {
         gain: number;
         pan: number;
@@ -108,7 +130,8 @@ function buildSubgraphStripCommands(input: ResolvedSubgraphCommandsInput): Audio
         honorMuted: true,
         contributesAudio: false,
     };
-    return [...stripCommands, sinkStrip];
+    const vcaCommands = buildActiveVcaTrackCommands(input.projectTracks, input.renderableTracks);
+    return [...vcaCommands, ...stripCommands, sinkStrip];
 }
 
 function resolveSubgraphOutputTarget(
@@ -116,8 +139,7 @@ function resolveSubgraphOutputTarget(
     input: ResolvedSubgraphCommandsInput,
     sets: SubgraphRoutingSets
 ): AudioGraphRouteTarget {
-    const printIds = new Set(input.printTrackIds);
-    if (track.id === input.targetTrackId || printIds.has(track.id)) {
+    if (track.id === input.targetTrackId || input.printTrackIds.includes(track.id)) {
         return { kind: 'master' };
     }
     // Only strips this render built carry a track's direct output in the
