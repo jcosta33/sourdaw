@@ -6,6 +6,7 @@ import { prepareMidiGlobalTimeTransaction, projectMidiClipPlayback } from '#/mod
 import { ClipDummy } from '../../../__tests__/ClipDummy';
 import { scoreMidiClips } from '../../../__tests__/midiClipScore';
 import { TrackDummy } from '../../../__tests__/TrackDummy';
+import { type Clip } from '../../../models/Track';
 import { createTake, createTakeLane, type TakeLane } from '../../../models/TakeLane';
 import { takeLaneStore } from '../../../stores/takeLaneStore';
 import { trackStore } from '../../../stores/trackStore';
@@ -1105,6 +1106,54 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(trackStore.value).toEqual(preparedState);
         expect(result.undo()).toBe(true);
         expect(trackStore.value).toBe(originalState);
+    });
+
+    it('accepts a publication that omits undefined-valued optional clip fields', () => {
+        const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
+        setArrangement([createTrack('target', [clip])]);
+        const originalSet = trackStore.set.bind(trackStore);
+        installMidiPreparation(() => ({
+            status: 'ready',
+            hasChanges: true,
+            replayPlan: { version: 1, notes: [] },
+            apply: () => true,
+            revert: () => true,
+        }));
+        const observed: { preparedGhost: Clip | null } = { preparedGhost: null };
+        vi.spyOn(trackStore, 'set').mockImplementationOnce((nextState) => {
+            const ghostClip = nextState.ghostClips?.[0];
+            if (!ghostClip) {
+                throw new Error('Expected a ghost clip');
+            }
+            // A prepared state may carry an optional field explicitly set to
+            // undefined, while the store omits that key when it publishes.
+            Object.defineProperty(ghostClip, 'audioOffsetBeats', {
+                configurable: true,
+                enumerable: true,
+                value: undefined,
+                writable: true,
+            });
+            observed.preparedGhost = ghostClip;
+            const publishedGhost = { ...ghostClip };
+            delete publishedGhost.audioOffsetBeats;
+            originalSet({
+                ...nextState,
+                ghostClips: nextState.ghostClips?.map((candidate, index) => (index === 0 ? publishedGhost : candidate)),
+            });
+        });
+
+        const result = requireApplied(
+            executeSelectedTimeRangeDeletion({
+                startBeat: 1,
+                endBeat: 5,
+                trackIds: ['target'],
+            })
+        );
+
+        expect(observed.preparedGhost && Object.hasOwn(observed.preparedGhost, 'audioOffsetBeats')).toBe(true);
+        const publishedGhost = trackStore.value?.ghostClips?.[0];
+        expect(publishedGhost && Object.hasOwn(publishedGhost, 'audioOffsetBeats')).toBe(false);
+        expect(result.undo()).toBe(true);
     });
 
     it('continues compensation and exposes original plus compensation failures', () => {

@@ -184,7 +184,7 @@ describe('deleteTimeRange', () => {
             other,
         ]);
         expect(firstAppliedArrangement?.tracks[1]).toBe(other);
-        expect(firstAppliedArrangement?.ghostClips).toBe(originalState.ghostClips);
+        expect(firstAppliedArrangement?.ghostClips).toEqual(originalState.ghostClips);
         expect(firstAppliedMidi?.notesByClipId['drop-midi']).toBeUndefined();
         expect(firstAppliedMidi?.notesByClipId['span-midi']).toEqual([
             { id: 'n-left', pitch: 60, startBeat: 1, duration: 1, velocity: 100 },

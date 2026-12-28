@@ -55,12 +55,30 @@ class UnrecoveredSelectedTimeRangeDeletionError extends Error {
 /**
  * A prepared batch of track states may be published through a scoped store
  * transaction, which can hand back a value-equal object under a new reference
- * after settling and reconciling the pending write. Compare project values so
- * the phase machine still refuses any real divergence without depending on
- * object identity.
+ * after settling and reconciling the pending write. The store also omits
+ * undefined-valued optional fields, so a prepared state may carry an explicit
+ * `undefined` where the published state has no key at all. Compare the project
+ * values both forms denote so the phase machine still refuses any real
+ * divergence without depending on object identity or optional-key encoding.
  */
+function withoutUndefinedObjectKeys(value: unknown): unknown {
+    if (Array.isArray(value)) {
+        return value.map(withoutUndefinedObjectKeys);
+    }
+    if (value === null || typeof value !== 'object') {
+        return value;
+    }
+    const normalized: Record<string, unknown> = {};
+    for (const [key, entry] of Object.entries(value)) {
+        if (entry !== undefined) {
+            normalized[key] = withoutUndefinedObjectKeys(entry);
+        }
+    }
+    return normalized;
+}
+
 function trackStateProjectValuesEqual(actual: TrackState | null, expected: TrackState | null): boolean {
-    return valuesEqual(actual, expected);
+    return valuesEqual(withoutUndefinedObjectKeys(actual), withoutUndefinedObjectKeys(expected));
 }
 
 function compensateExact(expectedState: TrackState, restoredState: TrackState): unknown[] {
