@@ -163,8 +163,9 @@ jobs:
       - name: Enable Corepack
         timeout-minutes: 1
         run: corepack enable
+      # Allow setup-node manifest retries and its direct download fallback to finish.
       - name: Set up pnpm
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json

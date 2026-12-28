@@ -640,6 +640,23 @@ describe('health-gate workflow contracts', () => {
     const workflows = parseHealthGateWorkflows(repositoryRoot);
     const localActions = listLocalCompositeActions(repositoryRoot);
 
+    it('allows pnpm setup acquisition retries while keeping failure blocking', () => {
+        for (const [file, job] of [
+            ['health-gates.yml', 'scope'],
+            ['validation.yml', 'lint'],
+        ] as const) {
+            const steps = toArray(getJob(workflows, file, job).steps, `${job} steps`).map((step) =>
+                toObject(step, 'step')
+            );
+            const setupSteps = steps.filter((step) => step.uses === './.github/actions/setup-pnpm');
+
+            expect(setupSteps).toHaveLength(1);
+            expect(setupSteps[0]['timeout-minutes']).toBe(10);
+            expect(setupSteps[0]['continue-on-error']).toBeUndefined();
+            expect(setupSteps[0].if).toBeUndefined();
+        }
+    });
+
     describe('registered workflow inventory', () => {
         it('matches the live .github/workflows directory', () => {
             expect(() => assertRegisteredWorkflowInventory(repositoryRoot)).not.toThrow();
