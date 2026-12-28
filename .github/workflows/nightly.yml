@@ -83,10 +83,10 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it compares
-      # recorded hashes — and a stale committed artifact is exactly what a path
-      # filter would hide.
-      - name: Artifact freshness
+      # Cheap and unconditional. `wasm:verify` rebuilds nothing — it checks
+      # recorded artifact hashes and schema/toolchain integrity — and a
+      # tampered committed artifact is exactly what a path filter would hide.
+      - name: WASM artifact integrity
         run: pnpm wasm:verify
 
       # This privileged systemd proof must run outside the confined unit account.
@@ -1605,8 +1605,8 @@ jobs:
     # one of them: it is the only test of daw-dsp, daw-wasm-decoder,
     # proof-chamber and scoring, which ship in the web bundle as the committed
     # `public/wasm/*` packages — `wasm:verify` proves those artifacts are
-    # fresh, not that they are correct, so only the Rust leg's own tests do
-    # that. The native macOS and Windows legs validate the desktop shell,
+    # coherent, not that they are correct, so only the Rust leg's own tests do
+    # that; the required PR WASM freshness gate proves they match a rebuild. The native macOS and Windows legs validate the desktop shell,
     # which this deployment does not ship, so their failures must not freeze
     # the web. The collaboration-server leg stays out of `needs` for the same
     # reason (#3516): the relay under `server/` ships nothing in this bundle,

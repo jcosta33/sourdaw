@@ -14,8 +14,7 @@
  *     served statically). The async init() is never called from worklet processors —
  *     they always use initSync() with pre-fetched bytes.
  *  4. Writes to src/modules/AudioEngine/wasm/daw_dsp.js
- *  5. Mirrors the wasm-pack .d.ts into the worklet tree and stamps every
- *     generated declaration with the crate-source hash (WB-4 drift gate).
+ *  5. Mirrors the wasm-pack .d.ts into the worklet tree unchanged.
  */
 
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -49,4 +48,4 @@ const worklet = generated.split(needle).join(replacement);
 
 writeFileSync(destFile, WORKLET_POLYFILLS + worklet, 'utf8');
 wasmArtifacts.regenerateDeclarations('daw-dsp');
-console.log(`✓ Generated ${destFile} (+ stamped declarations)`);
+console.log(`✓ Generated ${destFile} (+ mirrored declarations)`);
