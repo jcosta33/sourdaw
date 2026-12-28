@@ -2,6 +2,7 @@ import { change, from, type Doc } from '@automerge/automerge';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
+import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
 import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import {
     configureAutomergeStoragePort,
@@ -18,6 +19,8 @@ import {
     registerProductionCommandHandlers,
     undo,
 } from '#/modules/Command/useCases';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { assignGrooveTemplate, getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type YeastArpStepSnapshot } from '../../events/yeastAppActions';
@@ -28,6 +31,9 @@ import { reorderYeastProcessor } from '../../useCases/reorderYeastProcessor';
 import { setYeastArpPattern } from '../../useCases/setYeastArpPattern';
 import { setYeastProcessorBypass } from '../../useCases/setYeastProcessorBypass';
 import { setYeastProcessorParam } from '../../useCases/setYeastProcessorParam';
+import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
+import { handleAddYeastProcessor } from '../addYeastProcessor';
+import { handleRemoveYeastProcessor } from '../removeYeastProcessor';
 
 /*
  * The outcome table of a Yeast processor edit (setYeastProcessorParam, setYeastProcessorBypass,
@@ -486,7 +492,7 @@ describe('Yeast processor edit admission and replay', () => {
         };
     }
 
-    it('refuses an atomic add without guarded removal while a guarded reorder round-trips', async () => {
+    it('round-trips atomic add and guarded reorder', async () => {
         await seed();
         const before = snapshotRack();
         const historyBefore = pastLength();
@@ -499,12 +505,15 @@ describe('Yeast processor edit admission and replay', () => {
             ],
             ATOMIC_OPTIONS
         );
-        expect(add).toMatchObject({
-            status: 'rejected',
-            reason: 'Action compensation is not guarded inside an atomic batch: addYeastProcessor',
-        });
+        expect(add.status).toBe('committed');
+        const added = snapshotRack();
+        expect(pastLength()).toBe(historyBefore + 1);
+        await undo();
         expect(snapshotRack()).toEqual(before);
-        expect(pastLength()).toBe(historyBefore);
+        await redo();
+        expect(snapshotRack()).toEqual(added);
+        await undo();
+        clearUndoHistory();
 
         const reorder = await executeAppActionBatch(
             [
@@ -522,6 +531,189 @@ describe('Yeast processor edit admission and replay', () => {
         expect(snapshotRack()).toEqual(before);
         await redo();
         expect(snapshotRack()).toEqual(reordered);
+    });
+
+    it('round-trips an atomic remove with guarded restore', async () => {
+        await seed();
+        const before = snapshotRack();
+        const historyBefore = pastLength();
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'removeYeastProcessor',
+                    payload: {
+                        deviceId: DEVICE_ID,
+                        processorId: 'arp-1',
+                        expectedProcessor: structuredClone(processor('arp-1')),
+                        expectedIndex: 0,
+                    },
+                },
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(result.status).toBe('committed');
+        const removed = snapshotRack();
+        expect(pastLength()).toBe(historyBefore + 1);
+        await undo();
+        expect(snapshotRack()).toEqual(before);
+        await redo();
+        expect(snapshotRack()).toEqual(removed);
+    });
+
+    it('requires the exact prepared opposite action and unchanged structural preimage', async () => {
+        await seed();
+        const add = {
+            type: 'addYeastProcessor',
+            payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+        } as const;
+        expect(handleAddYeastProcessor.canReapplyAfterDivergence?.(add, { actions: [add], actionIndex: 0 })).toBe(
+            false
+        );
+        const described = handleAddYeastProcessor.describe(add, { actions: [add], actionIndex: 0 });
+        const inverse = described.inverseAction;
+        if (inverse?.type !== 'removeYeastProcessor') throw new Error('Expected remove inverse');
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
+        ).toBe(true);
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(structuredClone(inverse), {
+                actions: [add, inverse],
+                actionIndex: 1,
+            })
+        ).toBe(false);
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, {
+                actions: [setBypass('arp-1', true), inverse],
+                actionIndex: 1,
+            })
+        ).toBe(false);
+        const expectedDevice = inverse.payload.deviceId;
+        inverse.payload.deviceId = 'wrong-device';
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
+        ).toBe(false);
+        inverse.payload.deviceId = expectedDevice;
+        const expectedIndex = inverse.payload.expectedIndex;
+        inverse.payload.expectedIndex += 1;
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
+        ).toBe(false);
+        inverse.payload.expectedIndex = expectedIndex;
+        const expectedProcessor = inverse.payload.expectedProcessor;
+        inverse.payload.expectedProcessor = { ...expectedProcessor, name: 'wrong snapshot' };
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
+        ).toBe(false);
+        inverse.payload.expectedProcessor = expectedProcessor;
+        await executeAppAction(add);
+        expect(
+            handleRemoveYeastProcessor.canReapplyAfterDivergence?.(inverse, { actions: [add, inverse], actionIndex: 1 })
+        ).toBe(false);
+    });
+
+    it('refuses stale removal indexes and duplicate processor identities before writing', async () => {
+        await seed();
+        const before = snapshotRack();
+        const stale: AppAction = {
+            type: 'removeYeastProcessor',
+            payload: {
+                deviceId: DEVICE_ID,
+                processorId: 'arp-1',
+                expectedProcessor: structuredClone(processor('arp-1')),
+                expectedIndex: 1,
+            },
+        };
+        expect((await executeAppActionBatch([stale], ATOMIC_OPTIONS)).status).toBe('rejected');
+        expect(snapshotRack()).toEqual(before);
+        const state = yeastStore.value;
+        if (!state) throw new Error('Expected rack');
+        yeastStore.set({ ...state, processors: [...state.processors, structuredClone(processor('arp-1'))] });
+        const duplicated = snapshotRack();
+        const duplicate: AppAction = {
+            type: 'removeYeastProcessor',
+            payload: {
+                deviceId: DEVICE_ID,
+                processorId: 'arp-1',
+                expectedProcessor: structuredClone(processor('arp-1')),
+                expectedIndex: 0,
+            },
+        };
+        expect((await executeAppActionBatch([duplicate], ATOMIC_OPTIONS)).status).toBe('rejected');
+        expect(snapshotRack()).toEqual(duplicated);
+        expect(pastLength()).toBe(0);
+    });
+
+    it('refuses an atomic add followed by a parameter edit of the new processor', async () => {
+        await seed();
+        const before = snapshotRack();
+        const defaultGate = PROCESSOR_PARAM_DEFAULTS.arpeggiator.gate;
+        if (defaultGate === undefined) throw new Error('Expected arpeggiator gate default');
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+                },
+                {
+                    type: 'setYeastProcessorParam',
+                    payload: {
+                        deviceId: DEVICE_ID,
+                        processorId: 'new-arp',
+                        paramId: 'gate',
+                        value: 0.5,
+                        expectedValue: defaultGate,
+                    },
+                },
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(result.status).toBe('rejected');
+        expect(snapshotRack()).toEqual(before);
+        expect(pastLength()).toBe(0);
+    });
+
+    it('admits a guarded ordinary track change beside an atomic add', async () => {
+        fillAudioEngineToken();
+        await seed();
+        const currentGain = trackStore.value?.tracks[0]?.gain;
+        if (currentGain === undefined) throw new Error('Expected track gain');
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+                },
+                { type: 'setTrackGain', payload: { trackId: 'midi-track', gain: 0.5, expectedGain: currentGain } },
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(result.status).toBe('committed');
+        expect(order()).toEqual([...PROCESSOR_IDS, 'new-arp']);
+        expect(trackStore.value?.tracks[0]?.gain).toBe(0.5);
+        await undo();
+        expect(order()).toEqual(PROCESSOR_IDS);
+        expect(trackStore.value?.tracks[0]?.gain).toBe(currentGain);
+        await redo();
+        expect(order()).toEqual([...PROCESSOR_IDS, 'new-arp']);
+        expect(trackStore.value?.tracks[0]?.gain).toBe(0.5);
+    });
+
+    it('refuses a later rack-wide action before an atomic add writes', async () => {
+        await seed();
+        const before = snapshotRack();
+        const result = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+                },
+                addTrack(),
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(result.status).toBe('rejected');
+        expect(snapshotRack()).toEqual(before);
+        expect(pastLength()).toBe(0);
     });
 
     describe('a single action', () => {
@@ -900,6 +1092,85 @@ describe('Yeast processor edit admission and replay', () => {
             }
             flushAutomergeStorageWrites();
             clearUndoHistory();
+        });
+
+        it('round-trips atomic structural edits on independent racks with repeated legacy IDs', async () => {
+            const beforeA = structuredClone(readYeastRack(DEVICE_A));
+            const beforeB = structuredClone(readYeastRack(DEVICE_B));
+            const result = await executeAppActionBatch(
+                [removeOn(DEVICE_A, 'arp-2'), addOn(DEVICE_B, 'arp-3')],
+                ATOMIC_OPTIONS
+            );
+            expect(result.status).toBe('committed');
+            const afterA = structuredClone(readYeastRack(DEVICE_A));
+            const afterB = structuredClone(readYeastRack(DEVICE_B));
+            expect(afterA.processors.map((entry) => entry.id)).toEqual(['arp-1']);
+            expect(afterB.processors.map((entry) => entry.id)).toEqual(['arp-1', 'arp-2', 'arp-3']);
+            await undo();
+            expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+            expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+            await redo();
+            expect(readYeastRack(DEVICE_A)).toEqual(afterA);
+            expect(readYeastRack(DEVICE_B)).toEqual(afterB);
+        });
+
+        it('refuses removal of a shared Groove identity without touching either rack or assignment', async () => {
+            const previous = grooveTemplateStore.value ? structuredClone(grooveTemplateStore.value) : null;
+            try {
+                grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));
+                for (const deviceId of [DEVICE_A, DEVICE_B]) {
+                    await executeAppAction({
+                        type: 'addYeastProcessor',
+                        payload: { deviceId, processorId: 'shared-groove', type: 'groove', name: 'Groove' },
+                    });
+                }
+                flushAutomergeStorageWrites();
+                clearUndoHistory();
+                const unassignedRacks = [
+                    structuredClone(readYeastRack(DEVICE_A)),
+                    structuredClone(readYeastRack(DEVICE_B)),
+                ];
+                expect(
+                    (await executeAppActionBatch([removeOn(DEVICE_B, 'shared-groove')], ATOMIC_OPTIONS)).status
+                ).toBe('rejected');
+                expect([readYeastRack(DEVICE_A), readYeastRack(DEVICE_B)]).toEqual(unassignedRacks);
+                const consumerId = getScopedGrooveConsumerId({
+                    ownerId: YEAST_GROOVE_OWNER_ID,
+                    localId: 'shared-groove',
+                });
+                expect(
+                    assignGrooveTemplate({
+                        consumerType: 'yeast-processor',
+                        consumerId,
+                        templateId: 'swing-light',
+                        amount: 0.6,
+                    }).ok
+                ).toBe(true);
+                flushAutomergeStorageWrites();
+                clearUndoHistory();
+                const beforeA = structuredClone(readYeastRack(DEVICE_A));
+                const beforeB = structuredClone(readYeastRack(DEVICE_B));
+                const assignments = structuredClone(grooveTemplateStore.value?.assignments);
+                const result = await executeAppActionBatch([removeOn(DEVICE_B, 'shared-groove')], ATOMIC_OPTIONS);
+                expect(result.status).toBe('rejected');
+                expect(readYeastRack(DEVICE_A)).toEqual(beforeA);
+                expect(readYeastRack(DEVICE_B)).toEqual(beforeB);
+                expect(grooveTemplateStore.value?.assignments).toEqual(assignments);
+                expect(pastLength()).toBe(0);
+            } finally {
+                grooveTemplateStore.set(previous);
+            }
+        });
+
+        it('refuses two structural edits to one rack before either write', async () => {
+            const before = structuredClone(readYeastRack(DEVICE_B));
+            const result = await executeAppActionBatch(
+                [addOn(DEVICE_B, 'arp-3'), addOn(DEVICE_B, 'arp-4')],
+                ATOMIC_OPTIONS
+            );
+            expect(result.status).toBe('rejected');
+            expect(readYeastRack(DEVICE_B)).toEqual(before);
+            expect(pastLength()).toBe(0);
         });
 
         describe.each(CROSS_RACK_ROWS)('$name', ({ modes, batch, expectedA, expectedB }) => {

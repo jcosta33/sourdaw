@@ -2,6 +2,8 @@ import { markGrooveTemplateProjectWrite } from '#/modules/MIDI/useCases';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
 
+import { hasStructuralCompensationProof, rememberStructuralInverse } from './structuralCompensation';
+
 import { readYeastGrooveAssignments } from '../useCases/readYeastGrooveAssignments';
 import { removeYeastProcessor } from '../useCases/removeYeastProcessor';
 
@@ -57,6 +59,7 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
         const rack = resolveNoopProcessorRack(action.payload, context);
         return rack ? findRackProcessor(rack, action.payload.processorId) === undefined : false;
     },
+    canReapplyAfterDivergence: hasStructuralCompensationProof,
     describe: (action, context) => {
         const rack = resolveDescribedProcessorRack(action.payload, context);
         const processor = findRackProcessor(rack, action.payload.processorId);
@@ -82,6 +85,9 @@ export const handleRemoveYeastProcessor = createHandler<'removeYeastProcessor'>(
                     rack
                 ),
             };
+        }
+        if (inverseAction) {
+            rememberStructuralInverse(action, inverseAction, context);
         }
         return {
             label: 'Remove Yeast processor',
