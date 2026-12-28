@@ -20,6 +20,7 @@ import {
 import { type AppAction } from '#/utils/handlerContract';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
+import { readYeastDeviceScalarControls } from '../../useCases/readYeastDeviceScalarControls';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
@@ -271,6 +272,106 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             groupId,
         });
     }
+
+    it('reads fresh saved scalar controls for the addressed rack even with duplicate processor ids', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_A }));
+        await executeAppAction(addProcessorAction({ deviceId: DEVICE_B }));
+        await executeAppAction(
+            addProcessorAction({ deviceId: DEVICE_B, processorId: 'filter-2', type: 'filter', name: 'Filter' })
+        );
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_A, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 17 },
+        });
+        flushAutomergeStorageWrites();
+
+        const emptyTrack = midiTrack('track-empty', 'yeast-empty');
+        const nonYeastTrack = {
+            ...createTrack({
+                id: 'track-other',
+                initialAlternativeId: 'alt-other',
+                name: 'Other',
+                kind: 'midi',
+                withoutDefaultDevice: true,
+            }),
+            devices: [{ id: 'other-device', name: 'EQ', type: 'eq', bypassed: false, parameterValues: {} }],
+        };
+        trackStore.set({
+            tracks: [...(trackStore.value?.tracks ?? []), emptyTrack, nonYeastTrack],
+            selectedTrackId: TRACK_A,
+            ghostClips: [],
+        });
+
+        const activeBefore = readYeastDeviceScalarControls(DEVICE_A);
+        const otherBefore = readYeastDeviceScalarControls(DEVICE_B);
+        expect(activeBefore?.processors.map(({ id }) => id)).toEqual([PROCESSOR_ID]);
+        expect(otherBefore?.processors.map(({ id }) => id)).toEqual([PROCESSOR_ID, 'filter-2']);
+        expect(otherBefore?.processors[0]).toMatchObject({
+            id: PROCESSOR_ID,
+            type: 'chord',
+            name: 'Chord',
+            bypassed: false,
+        });
+        expect(otherBefore?.processors[0]?.parameters.map(({ id }) => id)).toEqual([
+            'chord_type',
+            'voicing',
+            'strum_ms',
+            'strum_direction',
+        ]);
+        expect(activeBefore?.processors[0]?.parameters[2]).toMatchObject({
+            id: 'strum_ms',
+            label: 'Strum',
+            kind: 'knob',
+            min: 0,
+            max: 100,
+            step: 1,
+            unit: 'ms',
+            value: 17,
+            valuePresent: true,
+        });
+        expect(otherBefore?.processors[0]?.parameters[2]).toMatchObject({ value: 0, valuePresent: false });
+        expect(otherBefore?.processors[0]?.parameters[0]).toMatchObject({
+            id: 'chord_type',
+            kind: 'choice',
+            options: [
+                { value: 0, label: 'Major' },
+                { value: 1, label: 'Minor' },
+                { value: 2, label: 'Dim' },
+                { value: 3, label: 'Aug' },
+                { value: 4, label: 'Sus2' },
+                { value: 5, label: 'Sus4' },
+                { value: 6, label: 'Dom7' },
+                { value: 7, label: 'Maj7' },
+                { value: 8, label: 'Min7' },
+                { value: 9, label: 'Dim7' },
+                { value: 10, label: '9th' },
+                { value: 11, label: '11th' },
+            ],
+            value: 0,
+            valuePresent: false,
+        });
+        expect(readYeastDeviceScalarControls('yeast-empty')).toEqual({ deviceId: 'yeast-empty', processors: [] });
+        expect(readYeastDeviceScalarControls('other-device')).toBeNull();
+        expect(readYeastDeviceScalarControls('missing')).toBeNull();
+        expect(readYeastDeviceScalarControls('')).toBeNull();
+
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: PROCESSOR_ID, paramId: 'strum_ms', value: 42 },
+        });
+        flushAutomergeStorageWrites();
+
+        expect(readYeastDeviceScalarControls(DEVICE_B)?.processors[0]?.parameters[2]).toMatchObject({
+            value: 42,
+            valuePresent: true,
+        });
+        expect(readYeastDeviceScalarControls(DEVICE_A)).toEqual(activeBefore);
+        expect(trackStore.value?.selectedTrackId).toBe(TRACK_A);
+        trackStore.set({ tracks: [midiTrack(TRACK_A, DEVICE_A)], selectedTrackId: TRACK_A, ghostClips: [] });
+        expect(readYeastDeviceScalarControls(DEVICE_B)).toBeNull();
+    });
 
     it('conflicts when a device-less addYeastProcessor envelope follows removeTrack in a batch', async () => {
         seedTwoYeastTracksSelectedA();
