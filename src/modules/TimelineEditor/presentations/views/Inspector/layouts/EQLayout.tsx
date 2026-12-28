@@ -6,9 +6,9 @@ import { type ReactElement } from 'react';
 
 import { EQCurve } from '#/components/daw/visualizers/EQCurve';
 import { Stack } from '#/components/layout';
-import { setDeviceParameter } from '#/modules/Arrangement/useCases';
 
 import { SurfaceCard } from '../../../components/Inspector/SurfaceCard';
+import { useDeviceParameterGroupGesture } from '../../../hooks/useDeviceParameterGroupGesture';
 import { type DeviceLayoutProps, filterParams, registerDeviceLayout } from '../deviceLayoutRegistry';
 import { DeviceParameterControl } from '../DeviceParameterControl';
 import { FitWidth } from '../FitWidth';
@@ -16,6 +16,14 @@ import { ParamCardGrid } from '../ParamCardGrid';
 import { SectionHeader } from '../SectionHeader';
 
 type P = DeviceLayoutProps['parameters'][number];
+const BAND_PARAM_IDS = new Set([
+    'eq-low-gain',
+    'eq-low-freq',
+    'eq-mid-gain',
+    'eq-mid-freq',
+    'eq-high-gain',
+    'eq-high-freq',
+]);
 const Param = ({
     param,
     device,
@@ -32,9 +40,14 @@ const Param = ({
 
 const EQLayout = ({ device, trackId, parameters }: DeviceLayoutProps): ReactElement => {
     const pv = device.parameterValues;
-    const change = (id: string, value: number): void => {
-        setDeviceParameter(device.id, id, value);
-    };
+    const bandParameters = parameters.filter((param) => BAND_PARAM_IDS.has(param.id));
+    const gesture = useDeviceParameterGroupGesture({
+        device,
+        trackId,
+        params: bandParameters,
+        groupLabel: 'Change EQ band',
+    });
+    const graphValue = (id: string, fallback: number): number => gesture.previews[id] ?? pv[id] ?? fallback;
 
     return (
         <Stack gap={3}>
@@ -43,18 +56,22 @@ const EQLayout = ({ device, trackId, parameters }: DeviceLayoutProps): ReactElem
                 <FitWidth fallbackWidth={240}>
                     {(width) => (
                         <EQCurve
-                            lowGain={pv['eq-low-gain'] ?? 0}
-                            lowFreq={pv['eq-low-freq'] ?? 100}
+                            lowGain={graphValue('eq-low-gain', 0)}
+                            lowFreq={graphValue('eq-low-freq', 100)}
                             lowQ={pv['eq-low-q'] ?? 1}
-                            midGain={pv['eq-mid-gain'] ?? 0}
-                            midFreq={pv['eq-mid-freq'] ?? 1000}
+                            midGain={graphValue('eq-mid-gain', 0)}
+                            midFreq={graphValue('eq-mid-freq', 1000)}
                             midQ={pv['eq-mid-q'] ?? 1}
-                            highGain={pv['eq-high-gain'] ?? 0}
-                            highFreq={pv['eq-high-freq'] ?? 8000}
+                            highGain={graphValue('eq-high-gain', 0)}
+                            highFreq={graphValue('eq-high-freq', 8000)}
                             highQ={pv['eq-high-q'] ?? 1}
                             width={width}
                             height={100}
-                            onParamChange={change}
+                            onParamChange={gesture.change}
+                            onGestureStart={gesture.startGesture}
+                            isGestureCurrent={gesture.isGestureCurrent}
+                            onGestureCommit={gesture.settleGesture}
+                            onGestureCancel={gesture.cancel}
                         />
                     )}
                 </FitWidth>

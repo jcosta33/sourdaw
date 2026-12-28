@@ -33,9 +33,7 @@ describe('XYPad', () => {
 
     describe('canvas element', () => {
         it('renders a canvas sized to the prop and with grab cursor + touchAction none', () => {
-            const { container } = render(
-                <XYPad xValue={0.5} yValue={0.5} onXChange={vi.fn()} onYChange={vi.fn()} size={80} />
-            );
+            const { container } = render(<XYPad xValue={0.5} yValue={0.5} onChange={vi.fn()} size={80} />);
             const canvas = container.querySelector('canvas')!;
             expect(canvas.style.width).toBe('80px');
             expect(canvas.style.height).toBe('80px');
@@ -81,7 +79,7 @@ describe('XYPad', () => {
                 }
                 return null;
             };
-            render(<XYPad xValue={0.5} yValue={0.5} onXChange={vi.fn()} onYChange={vi.fn()} size={80} />);
+            render(<XYPad xValue={0.5} yValue={0.5} onChange={vi.fn()} size={80} />);
             // default xLabel='X', yLabel='Y' are both drawn
             expect(texts).toContain('X');
             expect(texts).toContain('Y');
@@ -124,17 +122,7 @@ describe('XYPad', () => {
                 }
                 return null;
             };
-            render(
-                <XYPad
-                    xValue={0.5}
-                    yValue={0.5}
-                    xLabel="Cutoff"
-                    yLabel="Reso"
-                    onXChange={vi.fn()}
-                    onYChange={vi.fn()}
-                    size={80}
-                />
-            );
+            render(<XYPad xValue={0.5} yValue={0.5} xLabel="Cutoff" yLabel="Reso" onChange={vi.fn()} size={80} />);
             expect(texts).toContain('Cutoff');
             expect(texts).toContain('Reso');
             expect(texts).not.toContain('X');
@@ -145,93 +133,86 @@ describe('XYPad', () => {
     describe('pointer value mapping (updateFromPointer)', () => {
         it('normalises a pointer to x in [0,1] and y inverted, on pointer down', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0} yValue={0} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             // click at (30, 25) in a 100×100 box → x=0.30, y=1-0.25=0.75
             fireEvent.pointerDown(canvas, { clientX: 30, clientY: 25, pointerId: 1 });
-            expect(onXChange).toHaveBeenLastCalledWith(0.3);
-            expect(onYChange).toHaveBeenLastCalledWith(0.75);
+            expect(onChange).toHaveBeenLastCalledWith(0.3, 0.75);
         });
 
         it('clamps an out-of-range pointer to the [0,1] bounds', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0} yValue={0} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             // top-left corner (negative-ish) → clamped to (0, 1); bottom-right → (1, 0)
             fireEvent.pointerDown(canvas, { clientX: -50, clientY: -50, pointerId: 1 });
-            expect(onXChange).toHaveBeenLastCalledWith(0);
-            expect(onYChange).toHaveBeenLastCalledWith(1);
+            expect(onChange).toHaveBeenLastCalledWith(0, 1);
 
             fireEvent.pointerDown(canvas, { clientX: 200, clientY: 200, pointerId: 2 });
-            expect(onXChange).toHaveBeenLastCalledWith(1);
-            expect(onYChange).toHaveBeenLastCalledWith(0);
+            expect(onChange).toHaveBeenLastCalledWith(1, 0);
         });
 
         it('does not emit on pointer move before a pointer down (drag not started)', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0.5} yValue={0.5} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0.5} yValue={0.5} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             fireEvent.pointerMove(canvas, { clientX: 40, clientY: 40, pointerId: 1 });
-            expect(onXChange).not.toHaveBeenCalled();
-            expect(onYChange).not.toHaveBeenCalled();
+            expect(onChange).not.toHaveBeenCalled();
         });
 
         it('emits on pointer move only after a pointer down starts the drag', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0} yValue={0} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
             fireEvent.pointerMove(canvas, { clientX: 60, clientY: 80, pointerId: 1 });
-            expect(onXChange).toHaveBeenLastCalledWith(0.6);
+            expect(onChange).toHaveBeenCalledTimes(2);
+            const [lastX, lastY] = onChange.mock.calls.at(-1)!;
+            expect(lastX).toBeCloseTo(0.6, 10);
             // 1 - 80/100 = 0.1999... due to float; assert closeness
-            const lastY = onYChange.mock.calls.at(-1)![0];
             expect(lastY).toBeCloseTo(0.2, 10);
+        });
+
+        it('emits one callback carrying both axes for a diagonal pointer position', () => {
+            patchRect(100, 100);
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0.5} yValue={0.5} onChange={onChange} size={100} />);
+            const canvas = container.querySelector('canvas')!;
+            fireEvent.pointerDown(canvas, { clientX: 50, clientY: 50, pointerId: 1 });
+            expect(onChange).toHaveBeenCalledTimes(1);
+            fireEvent.pointerMove(canvas, { clientX: 80, clientY: 10, pointerId: 1 });
+            expect(onChange).toHaveBeenCalledTimes(2);
+            const [lastX, lastY] = onChange.mock.calls.at(-1)!;
+            expect(lastX).toBeCloseTo(0.8, 10);
+            expect(lastY).toBeCloseTo(0.9, 10);
         });
 
         it('stops emitting after pointer up ends the drag', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0} yValue={0} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
             fireEvent.pointerUp(canvas, { pointerId: 1 });
             fireEvent.pointerMove(canvas, { clientX: 90, clientY: 90, pointerId: 1 });
             // last call is still from the pointerDown, not the post-up move
-            expect(onXChange).toHaveBeenCalledTimes(1);
+            expect(onChange).toHaveBeenCalledTimes(1);
         });
 
         it('stops emitting after pointer cancel ends the drag', () => {
             patchRect(100, 100);
-            const onXChange = vi.fn();
-            const onYChange = vi.fn();
-            const { container } = render(
-                <XYPad xValue={0} yValue={0} onXChange={onXChange} onYChange={onYChange} size={100} />
-            );
+            const onChange = vi.fn();
+            const { container } = render(<XYPad xValue={0} yValue={0} onChange={onChange} size={100} />);
             const canvas = container.querySelector('canvas')!;
             fireEvent.pointerDown(canvas, { clientX: 10, clientY: 10, pointerId: 1 });
             fireEvent.pointerCancel(canvas, { pointerId: 1 });
             fireEvent.pointerMove(canvas, { clientX: 90, clientY: 90, pointerId: 1 });
             // only the pointerDown emitted; the post-cancel move is suppressed
-            expect(onXChange).toHaveBeenCalledTimes(1);
+            expect(onChange).toHaveBeenCalledTimes(1);
         });
     });
 
@@ -274,7 +255,7 @@ describe('XYPad', () => {
                 return null;
             };
             // size=100, xValue=0.4, yValue=0.3 → puckX=40, puckY=(1-0.3)*100=70
-            render(<XYPad xValue={0.4} yValue={0.3} onXChange={vi.fn()} onYChange={vi.fn()} size={100} />);
+            render(<XYPad xValue={0.4} yValue={0.3} onChange={vi.fn()} size={100} />);
             // the puck arc (radius 4.5) is drawn at (40, 70)
             expect(arcs).toContainEqual([40, 70, 4.5]);
         });
@@ -321,15 +302,7 @@ describe('XYPad', () => {
             };
 
             const { container } = render(
-                <XYPad
-                    xValue={0.4}
-                    yValue={0.3}
-                    xLabel="Cutoff"
-                    yLabel="Reso"
-                    onXChange={vi.fn()}
-                    onYChange={vi.fn()}
-                    size={100}
-                />
+                <XYPad xValue={0.4} yValue={0.3} xLabel="Cutoff" yLabel="Reso" onChange={vi.fn()} size={100} />
             );
 
             // Opaque dark base is filled first across the full canvas before the gradient
