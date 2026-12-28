@@ -4,14 +4,22 @@ import { handleMuteClip } from '../handleMuteClip';
 
 const mocks = vi.hoisted(() => ({
     muteClip: vi.fn(),
+    getTrackStoreState: vi.fn<() => { tracks: { id: string; clips: { id: string; muted: boolean }[] }[] } | null>(),
 }));
 
 vi.mock('../../../useCases/clipEditing/muteClip', () => ({
     muteClip: mocks.muteClip,
 }));
 
+vi.mock('../../../useCases/getTrackStoreState', () => ({
+    getTrackStoreState: mocks.getTrackStoreState,
+}));
+
 describe('handleMuteClip', () => {
-    beforeEach(() => vi.clearAllMocks());
+    beforeEach(() => {
+        vi.clearAllMocks();
+        mocks.getTrackStoreState.mockReturnValue(null);
+    });
 
     it('delegates to muteClip use case', () => {
         void handleMuteClip.execute({
@@ -47,5 +55,19 @@ describe('handleMuteClip', () => {
 
     it('is undoable', () => {
         expect(handleMuteClip.undoable).toBe(true);
+    });
+
+    it('returns conflict when guarded mute writer returns false', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', clips: [{ id: 'c1', muted: true }] }],
+        });
+        mocks.muteClip.mockReturnValue(false);
+
+        expect(
+            handleMuteClip.execute({
+                type: 'muteClip',
+                payload: { clipId: 'c1', muted: false, expectedMuted: true },
+            })
+        ).toEqual({ status: 'conflict' });
     });
 });

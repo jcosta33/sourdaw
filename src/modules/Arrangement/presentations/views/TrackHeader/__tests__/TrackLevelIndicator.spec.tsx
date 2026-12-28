@@ -2,6 +2,7 @@ import { act, render } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getTrackAnalyser } from '#/modules/AudioEngine/useCases';
+import { setDesktopWindowHidden } from '#/utils/DOM/windowVisibility';
 import { resetResolvedTokenCache } from '#/utils/UI/resolveToken';
 
 import { TrackLevelIndicator } from '../TrackLevelIndicator';
@@ -85,8 +86,10 @@ describe('TrackLevelIndicator', () => {
             document.documentElement.style.setProperty(name, value);
         }
         resetResolvedTokenCache();
+        setDesktopWindowHidden(false);
     });
     afterEach(() => {
+        setDesktopWindowHidden(false);
         vi.restoreAllMocks();
         vi.unstubAllGlobals();
         vi.useRealTimers();
@@ -180,6 +183,39 @@ describe('TrackLevelIndicator', () => {
         expect(vi.getTimerCount()).toBe(8);
         unmount();
         expect(observed.size).toBe(0);
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it('stops reading and painting while the desktop window is hidden, and resumes on show', () => {
+        const { ctx } = makeCapturingContext();
+        installContextSpy(ctx);
+        let notify: NotifyIntersections = () => {};
+        class Observer {
+            constructor(callback: NotifyIntersections) {
+                notify = callback;
+            }
+            observe() {}
+            unobserve() {}
+            disconnect() {}
+        }
+        vi.stubGlobal('IntersectionObserver', Observer);
+        vi.mocked(getTrackAnalyser).mockReturnValue(makeAnalyser(0.05));
+        const { container, unmount } = render(<TrackLevelIndicator trackId="one" height={26} />);
+        const canvas = container.querySelector('canvas')!;
+        act(() => notify([intersection(canvas, true)]));
+        expect(vi.getTimerCount()).toBe(1);
+        vi.mocked(getTrackAnalyser).mockClear();
+
+        act(() => setDesktopWindowHidden(true));
+        expect(vi.getTimerCount()).toBe(0);
+        fireFrame();
+        expect(getTrackAnalyser).not.toHaveBeenCalled();
+
+        act(() => setDesktopWindowHidden(false));
+        expect(vi.getTimerCount()).toBe(1);
+        expect(getTrackAnalyser).toHaveBeenCalled();
+
+        unmount();
         expect(vi.getTimerCount()).toBe(0);
     });
 

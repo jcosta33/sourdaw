@@ -279,6 +279,7 @@ export const GOVERNANCE_TRANSITION_PATHS = [
     'scripts/trackerStatusMigration.ts',
     'scripts/trackerStatusMigrationGh.ts',
     'scripts/trackerStatusResumeApply.ts',
+    'scripts/trustedLauncherBinding.ts',
     'scripts/trustedGithubWriteBootstrap.ts',
     'scripts/wasm-artifacts.ts',
     'scripts/wasmToolchainPins.ts',
