@@ -12,6 +12,7 @@ import { modulationDependenciesPort } from './modulationDependencies';
 import {
     appliedModulationValues,
     modulationParamSlew,
+    modulationRedelivery,
     modulationSlewEpoch,
     visitedModulationValues,
 } from './modulationSlewState';
@@ -262,6 +263,41 @@ function retireUnvisitedModulation(): void {
             appliedModulationValues.delete(key);
         }
     }
+    for (const key of modulationRedelivery.keys()) {
+        if (!visitedModulationValues.has(key)) {
+            modulationRedelivery.delete(key);
+        }
+    }
+}
+
+function shouldDeliverModulation({
+    key,
+    moved,
+    hadPrev,
+    isDiscontinuity,
+    competing,
+}: {
+    key: string;
+    moved: boolean;
+    hadPrev: boolean;
+    isDiscontinuity: boolean;
+    competing: boolean;
+}): boolean {
+    const guard = modulationRedelivery.get(key);
+    modulationRedelivery.delete(key);
+    const requested = guard?.() === true;
+    return !hadPrev || isDiscontinuity || moved || competing || requested;
+}
+
+function takeModulationDiscontinuity(discontinuityEpoch: number | undefined): boolean {
+    const isDiscontinuity =
+        discontinuityEpoch !== undefined &&
+        modulationSlewEpoch.last !== undefined &&
+        discontinuityEpoch !== modulationSlewEpoch.last;
+    if (discontinuityEpoch !== undefined) {
+        modulationSlewEpoch.last = discontinuityEpoch;
+    }
+    return isDiscontinuity;
 }
 
 export function applyModulationToEngine(
@@ -274,6 +310,7 @@ export function applyModulationToEngine(
     const state = modulationStore.value;
     if (!state?.modulators.some((modulator) => modulator.enabled && modulator.mappings.length > 0)) {
         appliedModulationValues.clear();
+        modulationRedelivery.clear();
         return;
     }
     const { deviceReadBeats, didWriteAutomation } = timing ?? {};
@@ -282,13 +319,7 @@ export function applyModulationToEngine(
     // discontinuity (seek, loop-wrap, follow-action jump) instead of gliding
     // ~90ms from the pre-jump smoothed value. The scheduler passes its
     // discontinuity epoch; a change means a jump.
-    const isDiscontinuity =
-        discontinuityEpoch !== undefined &&
-        modulationSlewEpoch.last !== undefined &&
-        discontinuityEpoch !== modulationSlewEpoch.last;
-    if (discontinuityEpoch !== undefined) {
-        modulationSlewEpoch.last = discontinuityEpoch;
-    }
+    const isDiscontinuity = takeModulationDiscontinuity(discontinuityEpoch);
     indexAutomatedBases(currentBeat, deviceReadBeats);
 
     for (const modulator of state.modulators) {
@@ -373,7 +404,15 @@ export function applyModulationToEngine(
 
             const alreadyVisited = visitedModulationValues.has(key);
             visitedModulationValues.add(key);
-            if (!hadPrev || isDiscontinuity || movedPastEpsilon || hasCompetingAutomationWrites) {
+            if (
+                shouldDeliverModulation({
+                    key,
+                    moved: movedPastEpsilon,
+                    hadPrev,
+                    isDiscontinuity,
+                    competing: hasCompetingAutomationWrites,
+                })
+            ) {
                 modulationDependenciesPort
                     .read()
                     .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, delivered);

@@ -86,3 +86,8 @@ export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationL
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
+
+export { readActiveModulationValue } from './modulation/readActiveModulationValue';
+export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
+export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';
