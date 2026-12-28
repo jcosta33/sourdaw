@@ -98,6 +98,10 @@ function savedParameters(): Record<string, number> {
     return structuredClone(device.parameterValues);
 }
 
+function withoutParameter(parameterValues: Record<string, number>, omitted: string): Record<string, number> {
+    return Object.fromEntries(Object.entries(parameterValues).filter(([name]) => name !== omitted));
+}
+
 function panelPatch() {
     return glutenStore.value?.[DEVICE_ID]?.patch ?? DEFAULT_PATCH;
 }
@@ -230,10 +234,8 @@ describe('Gluten VCA type and Color survive save and reopen', () => {
             writes.findIndex(([name]) => name === 'vcaCharacter')
         );
 
-        const colorOnly = { ...all };
-        delete colorOnly.vcaType;
-        const typeOnly = { ...all };
-        delete typeOnly.vcaCharacter;
+        const colorOnly = withoutParameter(all, 'vcaType');
+        const typeOnly = withoutParameter(all, 'vcaCharacter');
         const reopened = render(writes);
         const color = render(orderDeviceParametersForReplay('gluten', colorOnly));
         const type = render(orderDeviceParametersForReplay('gluten', typeOnly));
