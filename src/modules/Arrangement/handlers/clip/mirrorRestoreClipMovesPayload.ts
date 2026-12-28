@@ -81,8 +81,10 @@ function isMirrorableRestoreClipMovesPayload(
     );
 }
 
-function indexByClipId<T extends { readonly clipId: string }>(items: readonly T[]): Map<string, T> | null {
-    const byClipId = new Map<string, T>();
+function indexByClipId<ClipEntry extends { readonly clipId: string }>(
+    items: readonly ClipEntry[]
+): Map<string, ClipEntry> | null {
+    const byClipId = new Map<string, ClipEntry>();
     for (const item of items) {
         if (byClipId.has(item.clipId)) {
             return null;

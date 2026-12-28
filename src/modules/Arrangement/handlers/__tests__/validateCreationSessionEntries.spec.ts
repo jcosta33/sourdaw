@@ -393,16 +393,16 @@ describe('isMoveClipsSessionEntry', () => {
         const valid = validEntry([{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }]);
         expect(isMoveClipsSessionEntry(valid)).toBe(true);
 
-        const missingRedo = structuredClone(valid);
-        missingRedo.redoAction = undefined;
-        expect(isMoveClipsSessionEntry(missingRedo)).toBe(false);
-
-        const wrongType = structuredClone(valid);
-        wrongType.redoAction = {
-            type: 'moveClips',
-            payload: { moves: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }], ripple: false },
-        };
-        expect(isMoveClipsSessionEntry(wrongType)).toBe(false);
+        expect(isMoveClipsSessionEntry({ ...valid, redoAction: undefined })).toBe(false);
+        expect(
+            isMoveClipsSessionEntry({
+                ...valid,
+                redoAction: {
+                    type: 'moveClips',
+                    payload: { moves: [{ clipId: 'c1', trackId: 't2', startBeat: 6 }], ripple: false },
+                },
+            })
+        ).toBe(false);
     });
 
     it('rejects a redo whose expected placements or targets disagree with the inverse', () => {
