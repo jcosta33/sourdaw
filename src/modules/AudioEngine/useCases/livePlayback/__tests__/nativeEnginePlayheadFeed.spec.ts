@@ -24,6 +24,7 @@ import {
 import { nativeLiveAutomationWriter } from '../nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession } from '../nativeLiveGraphSessionState';
 import { nativeLiveMidiWriter } from '../nativeLiveMidiWriterState';
+import { publishNativeFermenterTelemetry } from '../publishNativeFermenterTelemetry';
 import { pumpNativeLiveAutomationWriter } from '../pumpNativeLiveAutomationWriter';
 import { pumpNativeLiveMidiWriter } from '../pumpNativeLiveMidiWriter';
 import { readNativeEnginePlayheadSeconds } from '../readNativeEnginePlayheadSeconds';
@@ -50,6 +51,9 @@ vi.mock('../pumpNativeLiveMidiWriter', () => ({
 }));
 vi.mock('../rearmNativeLiveMidiWriterInPlace', () => ({
     rearmNativeLiveMidiWriterInPlace: vi.fn<typeof rearmNativeLiveMidiWriterInPlace>(),
+}));
+vi.mock('../publishNativeFermenterTelemetry', () => ({
+    publishNativeFermenterTelemetry: vi.fn(),
 }));
 
 const rollingAt = (positionSeconds: number) => ({
@@ -160,6 +164,7 @@ describe('the native engine playhead feed', () => {
         nativeLiveGraphSession.loopRegion = null;
         nativeLiveGraphSession.loopEnabled = false;
         updateNativeTunerTelemetry.mockReset();
+        vi.mocked(publishNativeFermenterTelemetry).mockClear();
         setAudioDeviceRuntimeSink({ ...createNoopAudioDeviceRuntimeSink(), updateNativeTunerTelemetry });
         sessionCarries({ audible: true, carried: [], chains: {} });
     });
@@ -650,5 +655,25 @@ describe('the native engine playhead feed', () => {
 
         expect(updateNativeTunerTelemetry).toHaveBeenCalledWith('d-tuner', expect.objectContaining({ active: true }));
         expect(vi.mocked(pumpNativeLiveAutomationWriter)).not.toHaveBeenCalled();
+    });
+
+    it('forwards the parked engine reading to the Fermenter telemetry publisher before the playing return', async () => {
+        const reading: EngineTransportPosition = {
+            ...rollingAt(3.25),
+            playing: false,
+            fermenterTelemetry: {
+                'd-fermenter': {
+                    activeVoices: 0,
+                    peakL: 0,
+                    peakR: 0,
+                    scope: Array.from({ length: 128 }, () => 0),
+                },
+            },
+        };
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(reading);
+        startNativeEnginePlayheadFeed();
+
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(publishNativeFermenterTelemetry).toHaveBeenCalledWith(reading));
     });
 });
