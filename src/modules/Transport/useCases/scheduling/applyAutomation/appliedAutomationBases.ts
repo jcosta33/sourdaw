@@ -1,3 +1,5 @@
+export const reassertedModulationLeaves = new Map<string, Set<string>>();
+
 /**
  * The device-parameter values the live automation pass actually wrote
  * on the current tick, indexed `deviceId → parameterId → value`.
@@ -32,6 +34,7 @@ export const appliedAutomationBases = new Map<string, Map<string, number>>();
 
 /** Empty every per-device map in place, keeping the maps themselves allocated. */
 export function clearAppliedAutomationBases(): void {
+    reassertedModulationLeaves.clear();
     for (const byParameter of appliedAutomationBases.values()) {
         byParameter.clear();
     }
