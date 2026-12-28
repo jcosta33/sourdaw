@@ -321,6 +321,7 @@ async function closeInstance(
         }
     } catch (error) {
         logger.warn(`[Crumbs] could not destroy the native instance for ${deviceId}: ${String(error)}`);
+        holdFailedCloseCrumbsCarrier(sync, deviceId, closing);
     }
 }
 
@@ -403,6 +404,20 @@ function holdRetiredCrumbsCarrier(heldIds: Map<string, AttachmentHold>, deviceId
     forgetCrumbsInstanceLifecycle(deviceId);
     void syncCrumbsRecordingState(deviceId, 'detach');
     return hold;
+}
+
+function holdFailedCloseCrumbsCarrier(
+    sync: NativeCrumbsSyncState,
+    deviceId: string,
+    closing: ClosingCrumbsCarrier
+): void {
+    if (closing.hold) {
+        return;
+    }
+    const hold = sync.heldIds.get(deviceId) ?? { destroyed: false };
+    holdCrumbsInstanceAttachment(deviceId);
+    sync.heldIds.set(deviceId, hold);
+    closing.hold = hold;
 }
 
 function retireNativeCrumbsInstances(sync: NativeCrumbsSyncState): void {

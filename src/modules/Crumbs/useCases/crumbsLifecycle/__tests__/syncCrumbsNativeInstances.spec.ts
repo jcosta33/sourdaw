@@ -521,6 +521,34 @@ describe('syncCrumbsNativeInstances', () => {
         expect(crumbsNativeLifecycleStore.value?.[DEVICE]).not.toBe('bound');
     });
 
+    it('retains a failed close hold before retirement and refuses a duplicate successor', async () => {
+        const destroy = Promise.withResolvers<void>();
+        stop = syncCrumbsNativeInstances();
+        projectWithCrumbs();
+        await vi.waitFor(() => expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('bound'));
+
+        destroyMock.mockReturnValueOnce(destroy.promise);
+        emptyProject();
+        await vi.waitFor(() => expect(destroyMock).toHaveBeenCalledOnce());
+        destroy.reject(new Error('destroy refused'));
+        await settle();
+
+        markCrumbsEngineAttached({ instanceId: DEVICE });
+        expect(crumbsEngineAttachmentStore.value).toEqual(new Set());
+
+        createMock.mockRejectedValueOnce(new Error("Crumbs instance 'd-crumbs' already exists"));
+        retireCrumbsProjectSessions();
+        projectWithCrumbs({ saved: true });
+        await vi.waitFor(() => expect(createMock).toHaveBeenCalledTimes(2));
+        await settle();
+
+        markCrumbsEngineAttached({ instanceId: DEVICE });
+        expect(crumbsEngineAttachmentStore.value).toEqual(new Set());
+        expect(crumbsNativeLifecycleStore.value?.[DEVICE]).toBe('failed');
+        expect(crumbsStore.value?.[DEVICE]).toBeUndefined();
+        expect(loadSampleMock).not.toHaveBeenCalled();
+    });
+
     it('reseeds browser Crumbs state after retirement without native creation', async () => {
         nativeAvailableMock.mockReturnValue(false);
         stop = syncCrumbsNativeInstances();
