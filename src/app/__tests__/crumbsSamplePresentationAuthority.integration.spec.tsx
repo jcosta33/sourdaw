@@ -670,17 +670,27 @@ describe('Crumbs waveform authority from the actual application producer', () =>
     ] as const)('refuses outgoing %s publication after actual %s replacement', async (boundary, replacement) => {
         const request = await beginHeldDrop(boundary);
         const saved = clone(root());
+        // The required post-replacement rebuild builds an empty successor carrier;
+        // keep its saved sample empty so the stale outgoing a.wav publication remains observable.
+        const emptySuccessor = () =>
+            change(clone(saved), (document) => {
+                const target = document.tracks.tracks.find((track) => track.id === TRACK)?.devices[0];
+                if (!target) {
+                    throw new Error('Expected the successor Crumbs device');
+                }
+                target.deviceState = { version: 1, data: { mode: 'quick', activeSample: null } };
+            });
         const installation = captureProjectRootIdentity();
         // Keep the view on its preceding projection while committed truth changes.
         // This is the window before native cleanup; no newer load/leaf may mask the lifetime guard.
         disposeProjection();
         await act(async () => {
             if (replacement === 'root') {
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'root-recreate') {
                 removeCrdtDoc('root');
-                replaceCrdtDoc({ id: 'root', doc: clone(saved) });
+                replaceCrdtDoc({ id: 'root', doc: emptySuccessor() });
                 expect(captureProjectRootIdentity()).not.toBe(installation);
             } else if (replacement === 'device') {
                 editDevices((devices) => {
