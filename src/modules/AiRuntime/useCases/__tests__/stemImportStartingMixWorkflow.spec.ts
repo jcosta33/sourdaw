@@ -39,13 +39,13 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
-import type { AppAction } from '#/utils/handlerContract';
 
 import { readPersistedAgentRunText } from '../../__tests__/readPersistedAgentRunText';
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
+import { MAX_COLLECTION_LENGTH } from '../../models/AgentRunPlanBounds';
 import { cloudSession } from '../../repositories/cloudLlm/cloudSession';
-import { agentRunStore } from '../../stores/agentRunStore';
 import { createAgentRunLocalStorage } from '../../stores/agentRunLocalStorage';
+import { agentRunStore, persistAgentRunState, readAgentRunState } from '../../stores/agentRunStore';
 import { clearAiHistory } from '../../stores/aiActionHistoryStore';
 import { chatStore, stopGenerating } from '../../stores/chatStore';
 import {
@@ -54,13 +54,13 @@ import {
     pendingActionConfirmationStore,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
-import { agentRunLifecycle } from '../agentRunLifecycle';
 import { persistPromptActionConfirmation } from '../agentRequestOrchestration/persistPromptActionConfirmation';
+import { agentRunLifecycle } from '../agentRunLifecycle';
+import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { compileAgentActionExecution } from '../compileAgentActionExecution';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
-import { getProjectContext } from '../getProjectContext';
-import { cancelPendingChatActions } from '../cancelPendingChatActions';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
+import { getProjectContext } from '../getProjectContext';
 import { reproposePendingChatActions } from '../reproposePendingChatActions';
 import { sendChatMessage } from '../sendChatMessage';
 import { preparedStemImportResources } from '../stemImport/registerPreparedStemImportResources';
@@ -71,6 +71,8 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { withWorkflowCapabilitySelection } from './workflowCapabilitySelectionFixture';
+
+import type { AppAction } from '#/utils/handlerContract';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -447,11 +449,12 @@ function getExpectedCatalogCommandNames(finalCalls: readonly ProviderCall[]): st
             return [call.name];
         }
         const commands = call.arguments.commands;
-        return Array.isArray(commands)
-            ? commands.flatMap((command) =>
-                  isRecord(command) && typeof command.name === 'string' ? [command.name] : []
-              )
-            : [];
+        if (!Array.isArray(commands)) {
+            return [];
+        }
+        return commands.flatMap((command) =>
+            isRecord(command) && typeof command.name === 'string' ? [command.name] : []
+        );
     });
     return [...new Set(names)];
 }
@@ -761,12 +764,18 @@ describe('stem import and starting mix workflow', () => {
         await sendChatMessage(IMPORT_CONTROL_PROMPT);
         const original = getPendingActionConfirmation(confirmationId());
         const batch = original?.approvalSnapshot.commandBatch;
-        if (!original || !batch) throw new Error('Expected the original stem confirmation');
+        if (!original || !batch) {
+            throw new Error('Expected the original stem confirmation');
+        }
         const parsed = parseVersionedCommandBatchEnvelope(batch.serialized, batch.authority);
-        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
         const selectedIntentGroupIds = parsed.envelope.commands.map((command) => command.commandId);
         const result = await reproposePendingChatActions({ confirmationId: original.id, selectedIntentGroupIds });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         expect(mocks.stageDurableAsset).toHaveBeenCalledTimes(STEM_SOURCE_NAMES.length);
         expect(mocks.completeDurableCleanupRecovery).not.toHaveBeenCalled();
     });
@@ -806,15 +815,13 @@ describe('stem import and starting mix workflow', () => {
         const runId = `partial-stem-${crypto.randomUUID()}`;
         const revision = captureProjectRevision();
         const group = { groupId: 'partial-stem-fixture-batch', groupLabel: 'Two imports' };
-        const plannedActions: AppAction[] = includeCompanion
-            ? [
-                  ...actions,
-                  {
-                      type: 'setAutomationMode',
-                      payload: { trackId: 'track-guide', mode: 'touch', expectedMode: 'read' },
-                  },
-              ]
-            : actions;
+        const plannedActions: AppAction[] = [...actions];
+        if (includeCompanion) {
+            plannedActions.push({
+                type: 'setAutomationMode',
+                payload: { trackId: 'track-guide', mode: 'touch', expectedMode: 'read' },
+            });
+        }
         const actionLabels = plannedActions.map((action) => action.type);
         agentRunLifecycle.create({ runId, request: 'Import two sets', mode: 'apply', createdRevision: revision });
         agentRunLifecycle.transitionPhase({ runId, phase: 'planning' });
@@ -828,19 +835,27 @@ describe('stem import and starting mix workflow', () => {
             context: getProjectContext(),
             requiresConfirmation: true,
         });
-        if (!compiled.agentApproval) throw new Error('Expected approval');
+        if (!compiled.agentApproval) {
+            throw new Error('Expected approval');
+        }
         const parsed = parseVersionedCommandBatchEnvelope(
             compiled.commandBatch.serialized,
             compiled.commandBatch.authority
         );
-        if (parsed.status !== 'valid') throw new Error(parsed.reason);
-        const metricGoalState = withBoundPlan ? configuredLiteralMetricState(compiled.commandBatch) : undefined;
-        const agentApproval = withBoundPlan
-            ? compileAgentRiskApproval({ commandBatch: compiled.commandBatch, metricGoalState })
-            : compiled.agentApproval;
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
+        let metricGoalState: string | undefined;
+        let agentApproval = compiled.agentApproval;
+        if (withBoundPlan) {
+            metricGoalState = configuredLiteralMetricState(compiled.commandBatch);
+            agentApproval = compileAgentRiskApproval({ commandBatch: compiled.commandBatch, metricGoalState });
+        }
         if (withBoundPlan) {
             const run = agentRunLifecycle.get(runId);
-            if (!run) throw new Error('Expected run');
+            if (!run) {
+                throw new Error('Expected run');
+            }
             agentRunLifecycle.recordPlan({
                 runId,
                 summary: 'Import two sets',
@@ -880,7 +895,9 @@ describe('stem import and starting mix workflow', () => {
             parsedCommandBatch: parsed,
             content: 'Import two sets',
         });
-        if (!id) throw new Error('Expected the two-import proposal');
+        if (!id) {
+            throw new Error('Expected the two-import proposal');
+        }
         return { id, runId, actions, commandIds: parsed.envelope.commands.map((command) => command.commandId) };
     }
 
@@ -914,7 +931,9 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[0]!],
         });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         expect(getPendingActionConfirmation(result.confirmationId)?.actions).toEqual([actions[0]]);
         expect(getPendingActionConfirmation(id)).toMatchObject({
             status: 'invalidated',
@@ -967,7 +986,9 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[0]!],
         });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         await vi.waitFor(() =>
             expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
         );
@@ -995,7 +1016,9 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[2]!],
         });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         expect(getPendingActionConfirmation(result.confirmationId)?.actions.map((action) => action.type)).toEqual([
             'setAutomationMode',
         ]);
@@ -1035,7 +1058,9 @@ describe('stem import and starting mix workflow', () => {
                 confirmationId: id,
                 selectedIntentGroupIds: [commandIds[0]!],
             });
-            if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
             await vi.waitFor(() =>
                 expect(mocks.completeDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]')
             );
@@ -1088,7 +1113,9 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[0]!],
         });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         expect(getPendingActionConfirmation('unrelated-capacity-card')?.status).toBe('proposed');
         expect(unrelatedRelease).not.toHaveBeenCalled();
     });
@@ -1129,19 +1156,25 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[0]!],
         });
-        if (retried.status !== 'reproposed') throw new Error(JSON.stringify(retried));
+        if (retried.status !== 'reproposed') {
+            throw new Error(JSON.stringify(retried));
+        }
         expect(getPendingActionConfirmation(id)).toMatchObject({
             status: 'invalidated',
             supersededBy: retried.confirmationId,
         });
         const replacement = getPendingActionConfirmation(retried.confirmationId);
         const replacementBatch = replacement?.approvalSnapshot.commandBatch;
-        if (!replacementBatch) throw new Error('Expected replacement batch');
+        if (!replacementBatch) {
+            throw new Error('Expected replacement batch');
+        }
         const parsedReplacement = parseVersionedCommandBatchEnvelope(
             replacementBatch.serialized,
             replacementBatch.authority
         );
-        if (parsedReplacement.status !== 'valid') throw new Error(parsedReplacement.reason);
+        if (parsedReplacement.status !== 'valid') {
+            throw new Error(parsedReplacement.reason);
+        }
         expect(agentRunLifecycle.get(runId)?.batches).toEqual(
             expect.arrayContaining([
                 expect.objectContaining({ batchId: 'partial-stem-fixture-batch', status: 'cancelled' }),
@@ -1171,13 +1204,16 @@ describe('stem import and starting mix workflow', () => {
         const oldPlan = agentRunLifecycle.get(runId)?.plan;
         const durableBefore = readPersistedAgentRunText();
         const revisionBefore = captureProjectRevision();
-        if (!oldPlan?.metricGoalState || !original?.approvalSnapshot.commandBatch)
+        if (!oldPlan?.metricGoalState || !original?.approvalSnapshot.commandBatch) {
             throw new Error('Expected a bound source');
+        }
         const originalBatch = parseVersionedCommandBatchEnvelope(
             original.approvalSnapshot.commandBatch.serialized,
             original.approvalSnapshot.commandBatch.authority
         );
-        if (originalBatch.status !== 'valid') throw new Error(originalBatch.reason);
+        if (originalBatch.status !== 'valid') {
+            throw new Error(originalBatch.reason);
+        }
         expect(originalBatch.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
         expect(commandIds).toHaveLength(2);
         const setItem = Storage.prototype.setItem;
@@ -1215,7 +1251,9 @@ describe('stem import and starting mix workflow', () => {
             confirmationId: id,
             selectedIntentGroupIds: [commandIds[0]!],
         });
-        if (retried.status !== 'reproposed') throw new Error(JSON.stringify(retried));
+        if (retried.status !== 'reproposed') {
+            throw new Error(JSON.stringify(retried));
+        }
         const successor = getPendingActionConfirmation(retried.confirmationId);
         const livePlan = agentRunLifecycle.get(runId)?.plan;
         const durablePlan = createAgentRunLocalStorage()
@@ -1225,12 +1263,16 @@ describe('stem import and starting mix workflow', () => {
         expect(livePlan?.metricGoalState).toBe(successor?.approvalSnapshot.metricGoalState);
         expect(durablePlan).toEqual(livePlan);
         const replacementBatch = successor?.approvalSnapshot.commandBatch;
-        if (!replacementBatch) throw new Error('Expected replacement batch');
+        if (!replacementBatch) {
+            throw new Error('Expected replacement batch');
+        }
         const parsedReplacement = parseVersionedCommandBatchEnvelope(
             replacementBatch.serialized,
             replacementBatch.authority
         );
-        if (parsedReplacement.status !== 'valid') throw new Error(parsedReplacement.reason);
+        if (parsedReplacement.status !== 'valid') {
+            throw new Error(parsedReplacement.reason);
+        }
         const refreshedIds = parsedReplacement.envelope.commands.map((command) => command.commandId);
         expect(refreshedIds).toHaveLength(1);
         expect(commandIds).not.toContain(refreshedIds[0]);
@@ -1268,17 +1310,27 @@ describe('stem import and starting mix workflow', () => {
         const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
         const source = getPendingActionConfirmation(id);
         const sourceBatch = source?.approvalSnapshot.commandBatch;
-        if (!sourceBatch) throw new Error('Expected source batch');
+        if (!sourceBatch) {
+            throw new Error('Expected source batch');
+        }
         const parsedSource = parseVersionedCommandBatchEnvelope(sourceBatch.serialized, sourceBatch.authority);
-        if (parsedSource.status !== 'valid') throw new Error(parsedSource.reason);
+        if (parsedSource.status !== 'valid') {
+            throw new Error(parsedSource.reason);
+        }
         const revisionBefore = captureProjectRevision();
         const result = await reproposePendingChatActions({ confirmationId: id });
-        if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+        if (result.status !== 'reproposed') {
+            throw new Error(JSON.stringify(result));
+        }
         const successor = getPendingActionConfirmation(result.confirmationId);
         const successorBatch = successor?.approvalSnapshot.commandBatch;
-        if (!successorBatch) throw new Error('Expected replacement batch');
+        if (!successorBatch) {
+            throw new Error('Expected replacement batch');
+        }
         const parsed = parseVersionedCommandBatchEnvelope(successorBatch.serialized, successorBatch.authority);
-        if (parsed.status !== 'valid') throw new Error(parsed.reason);
+        if (parsed.status !== 'valid') {
+            throw new Error(parsed.reason);
+        }
         expect(parsed.envelope.commands.map((command) => command.commandId)).toEqual(commandIds);
         expect(parsed.envelope.idempotencyKey).toBe(parsedSource.envelope.idempotencyKey);
         const run = createAgentRunLocalStorage()
@@ -1299,6 +1351,41 @@ describe('stem import and starting mix workflow', () => {
         expect(mocks.prepareDurablePromotionRecovery).not.toHaveBeenCalled();
     });
 
+    it('reports the batch capacity refusal while keeping the prepared proposal unchanged', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports();
+        const state = readAgentRunState();
+        const run = state.runs.find((candidate) => candidate.runId === runId);
+        if (!run) {
+            throw new Error('Expected the pending run');
+        }
+        const filler = Array.from({ length: MAX_COLLECTION_LENGTH - run.batches.length }, (_, index) => ({
+            batchId: `prior-batch-${String(index)}`,
+            commandIds: [],
+            status: 'cancelled' as const,
+            receiptIdentity: null,
+        }));
+        persistAgentRunState({
+            ...state,
+            runs: state.runs.map((candidate) =>
+                candidate.runId === runId ? { ...candidate, batches: [...candidate.batches, ...filler] } : candidate
+            ),
+        });
+        const before = agentRunLifecycle.get(runId);
+        const durable = readPersistedAgentRunText();
+        const revision = captureProjectRevision();
+        const result = await reproposePendingChatActions({ confirmationId: id, selectedIntentGroupIds: commandIds });
+        expect(result).toEqual({
+            status: 'rejected',
+            reason: `the run cannot hold more than ${String(MAX_COLLECTION_LENGTH)} entries in run.batches`,
+        });
+        expect(chatStore.value?.messages.at(-1)?.content).toContain('run.batches');
+        expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
+        expect(agentRunLifecycle.get(runId)).toEqual(before);
+        expect(readPersistedAgentRunText()).toBe(durable);
+        expect(captureProjectRevision()).toBe(revision);
+        expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
+    });
+
     it('re-previews and cancels despite refused cleanup of an obsolete run part', async () => {
         const { id, runId, commandIds } = await proposeTwoIndependentImports();
         const orphan = 'sourdaw-agent-runs:run:obsolete-fixture';
@@ -1306,7 +1393,9 @@ describe('stem import and starting mix workflow', () => {
         const removeItem = Storage.prototype.removeItem;
         const setItem = vi.spyOn(Storage.prototype, 'setItem');
         const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
-            if (key === orphan) throw new Error('fixture orphan cleanup denied');
+            if (key === orphan) {
+                throw new Error('fixture orphan cleanup denied');
+            }
             removeItem.call(this, key);
         });
         try {
@@ -1314,7 +1403,9 @@ describe('stem import and starting mix workflow', () => {
                 confirmationId: id,
                 selectedIntentGroupIds: [commandIds[0]!],
             });
-            if (result.status !== 'reproposed') throw new Error(JSON.stringify(result));
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
             expect(setItem).toHaveBeenCalled();
             expect(removal).toHaveBeenCalledWith(orphan);
             expect(
@@ -1606,9 +1697,10 @@ describe('stem import and starting mix workflow', () => {
             if (isRecord(pending) && typeof pending.confirmationId === 'string') {
                 capturedPendingId = pending.confirmationId;
             }
-            const receipts = hasApplicationToolReceiptContext(userMessage)
-                ? getApplicationToolReceipts(userMessage)
-                : [];
+            let receipts: ReturnType<typeof getApplicationToolReceipts> = [];
+            if (hasApplicationToolReceiptContext(userMessage)) {
+                receipts = getApplicationToolReceipts(userMessage);
+            }
             const calls = getProviderCallsForUserMessage(userMessage, (plan) => plan, receipts);
             return Promise.resolve(
                 JSON.stringify(

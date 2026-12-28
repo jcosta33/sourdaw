@@ -3,10 +3,11 @@ import { getAssetTransfer } from '#/modules/Collaboration/useCases';
 import { getVersionedCommandBatchCommitProof } from '#/modules/Command/useCases';
 
 import { type ExecutableRuntimeAction } from '../../models/ExecutableRuntimeAction';
-import type { PendingActionResourceLease } from '../../stores/pendingActionConfirmationStore/types';
 
 import { preparedStemImportCleanup } from './discardPreparedStemImportResources';
 import { preparedStemImportResources } from './registerPreparedStemImportResources';
+
+import type { PendingActionResourceLease } from '../../stores/pendingActionConfirmationStore/types';
 
 type PreparedStemRecovery = Parameters<typeof preparedStemImportResources.protect>[0]['recovery'];
 
@@ -68,6 +69,33 @@ function getDurablePromotionBindings(stems: readonly { assetHash?: string; asset
 }
 
 type StemImportActionStem = Extract<ExecutableRuntimeAction, { type: 'importStemSet' }>['payload']['stems'][number];
+
+function partitionDurableStemLease(
+    stems: readonly StemImportActionStem[],
+    recoveryId: string | undefined,
+    actions: ExecutableRuntimeAction[]
+): ReturnType<NonNullable<PendingActionResourceLease['partitionPreparedStems']>> {
+    const selected = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
+    const remaining = [...stems];
+    for (const stem of selected) {
+        const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(stem));
+        if (index < 0) {
+            return null;
+        }
+        remaining.splice(index, 1);
+    }
+    if (remaining.length === 0) {
+        return null;
+    }
+    const excluded: PendingActionResourceLease = {
+        bytes: remaining.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
+        release: preparedStemImportCleanup.createRetryableCleanup(remaining).discard,
+    };
+    return {
+        kept: selected.length === 0 ? null : createDurablePromotionLease(selected, recoveryId, undefined),
+        excluded,
+    };
+}
 
 function createDurablePromotionLease(
     stems: readonly StemImportActionStem[],
@@ -131,28 +159,7 @@ function createDurablePromotionLease(
     }
     return {
         bytes: stems.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
-        partitionPreparedStems: (actions) => {
-            const selected = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
-            const remaining = [...stems];
-            for (const stem of selected) {
-                const index = remaining.findIndex((candidate) => JSON.stringify(candidate) === JSON.stringify(stem));
-                if (index < 0) {
-                    return null;
-                }
-                remaining.splice(index, 1);
-            }
-            if (remaining.length === 0) {
-                return null;
-            }
-            const excluded: PendingActionResourceLease = {
-                bytes: remaining.reduce((total, stem) => total + stem.sourceBytes + stem.decodedBytes, 0),
-                release: preparedStemImportCleanup.createRetryableCleanup(remaining).discard,
-            };
-            return {
-                kept: selected.length === 0 ? null : createDurablePromotionLease(selected, recoveryId, undefined),
-                excluded,
-            };
-        },
+        partitionPreparedStems: (actions) => partitionDurableStemLease(stems, recoveryId, actions),
         prepareForCommit,
         commit,
         release: async () => {

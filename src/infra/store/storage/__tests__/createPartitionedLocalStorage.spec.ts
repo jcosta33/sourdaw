@@ -156,7 +156,9 @@ describe('createPartitionedLocalStorage', () => {
             const removeItem = Storage.prototype.removeItem;
             const setItem = vi.spyOn(Storage.prototype, 'setItem');
             const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
-                if (key === `${PART_PREFIX}orphan`) throw new Error('orphan cleanup denied');
+                if (key === `${PART_PREFIX}orphan`) {
+                    throw new Error('orphan cleanup denied');
+                }
                 removeItem.call(this, key);
             });
             let failure: unknown = null;
@@ -186,7 +188,9 @@ describe('createPartitionedLocalStorage', () => {
         storage.set(first);
         const getItem = Storage.prototype.getItem;
         const denied = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (this: Storage, key) {
-            if (key === LEGACY_KEY) throw new Error('legacy read denied');
+            if (key === LEGACY_KEY) {
+                throw new Error('legacy read denied');
+            }
             return getItem.call(this, key);
         });
         const setItem = vi.spyOn(Storage.prototype, 'setItem');
@@ -204,7 +208,9 @@ describe('createPartitionedLocalStorage', () => {
         expect(storage.get()).toEqual(legacy);
         const removeItem = Storage.prototype.removeItem;
         const removal = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(function (this: Storage, key) {
-            if (key === LEGACY_KEY) throw new Error('legacy removal denied');
+            if (key === LEGACY_KEY) {
+                throw new Error('legacy removal denied');
+            }
             removeItem.call(this, key);
         });
         expect(() => storage.set({ version: 2, items: items(2) })).toThrow('legacy removal denied');

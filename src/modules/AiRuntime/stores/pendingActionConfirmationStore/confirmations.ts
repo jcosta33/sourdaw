@@ -3,6 +3,7 @@ import { batchStoreUpdates, createStore } from '#/infra/store/createStore';
 import { PENDING_ACTION_CONFIRMATION_RETENTION_POLICY } from '../../models/AgentRetentionPolicy';
 import { hasExactAgentCommandBatchAuthority } from '../../validators/hasExactAgentCommandBatchAuthority';
 
+import { readPreparedStemReplacement } from './preparedStemReplacementAdmission';
 import {
     replacePendingStemResourceLease,
     pendingActionResourceLeaseFits,
@@ -198,72 +199,16 @@ type ReplacePreparedStemConfirmationInput = ProposePendingActionConfirmationInpu
     commitRun: (replacement: PendingAppActionConfirmation) => void;
 };
 
-function preparedStemBytes(actions: ExecutableRuntimeAction[]): number | null {
-    const stems = actions.flatMap((action) => (action.type === 'importStemSet' ? action.payload.stems : []));
-    if (stems.length === 0) {
-        return null;
-    }
-    const buffers = new Set<string>();
-    const leases = new Set<string>();
-    let bytes = 0;
-    for (const stem of stems) {
-        if (
-            !stem.audioBufferId ||
-            !stem.assetLeaseId ||
-            !stem.assetHash ||
-            buffers.has(stem.audioBufferId) ||
-            leases.has(stem.assetLeaseId) ||
-            !Number.isSafeInteger(stem.sourceBytes) ||
-            stem.sourceBytes < 0 ||
-            !Number.isSafeInteger(stem.decodedBytes) ||
-            stem.decodedBytes < 0
-        ) {
-            return null;
-        }
-        buffers.add(stem.audioBufferId);
-        leases.add(stem.assetLeaseId);
-        bytes += stem.sourceBytes + stem.decodedBytes;
-        if (!Number.isSafeInteger(bytes)) {
-            return null;
-        }
-    }
-    return bytes;
-}
-
 /** Transfer the exact pending resource owner while publishing both card states together. */
 export function replacePreparedStemConfirmation(
     input: ReplacePreparedStemConfirmationInput
 ): PendingAppActionConfirmation | null {
     const state = pendingActionConfirmationStore.value;
-    const original = state?.confirmations.find((candidate) => candidate.id === input.expectedOriginal.id);
-    if (
-        !state ||
-        !original ||
-        original.status !== 'proposed' ||
-        original.supersededBy !== null ||
-        original.runId !== input.runId ||
-        input.supersedes !== original.id ||
-        input.resourceLease !== undefined ||
-        state.confirmations.some((candidate) => candidate.id === input.id) ||
-        JSON.stringify(original.approvalSnapshot) !== JSON.stringify(input.expectedOriginal.approvalSnapshot) ||
-        JSON.stringify(original.actions) !== JSON.stringify(original.approvalSnapshot.actions)
-    ) {
+    const admission = readPreparedStemReplacement(state, input);
+    if (!state || !admission) {
         return null;
     }
-    let nextOriginalIndex = 0;
-    for (const action of input.actions) {
-        const position = original.actions.findIndex(
-            (candidate, index) => index >= nextOriginalIndex && JSON.stringify(candidate) === JSON.stringify(action)
-        );
-        if (position < 0) {
-            return null;
-        }
-        nextOriginalIndex = position + 1;
-    }
-    const bytes = preparedStemBytes(original.actions);
-    if (bytes === null) {
-        return null;
-    }
+    const { original, bytes, partitionRequired } = admission;
     const snapshot = buildPendingActionApprovalSnapshot(input);
     const replacement = buildPendingActionConfirmation(input, snapshot);
     const result = clonePendingActionConfirmation(replacement);
@@ -281,19 +226,13 @@ export function replacePreparedStemConfirmation(
     const confirmations =
         combined.length > MAX_CONFIRMATIONS ? combined.filter((candidate) => candidate.id !== original.id) : combined;
     const retainedIds = new Set(confirmations.map((candidate) => candidate.id));
-    const originalStemCount = original.actions.flatMap((action) =>
-        action.type === 'importStemSet' ? action.payload.stems : []
-    ).length;
-    const retainedStemCount = input.actions.flatMap((action) =>
-        action.type === 'importStemSet' ? action.payload.stems : []
-    ).length;
     const transfer = replacePendingStemResourceLease({
         sourceId: original.id,
         destinationId: replacement.id,
         expectedBytes: bytes,
         expectedActions: original.actions,
         retainedActions: input.actions,
-        partitionRequired: retainedStemCount !== originalStemCount,
+        partitionRequired,
     });
     if (!transfer) {
         return null;

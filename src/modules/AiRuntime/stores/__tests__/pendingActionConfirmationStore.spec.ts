@@ -71,7 +71,9 @@ describe('pendingActionConfirmationStore', () => {
             projectRevision: 'revision',
         };
         const missing = proposePendingActionConfirmation({ ...base, id: 'missing' });
-        if (!missing) throw new Error('Expected original');
+        if (!missing) {
+            throw new Error('Expected original');
+        }
         expect(
             replacePreparedStemConfirmation({
                 ...base,
@@ -94,7 +96,9 @@ describe('pendingActionConfirmationStore', () => {
             id: 'settling',
             resourceLease: { bytes: 30, release },
         });
-        if (!settling) throw new Error('Expected original');
+        if (!settling) {
+            throw new Error('Expected original');
+        }
         const cleanup = settlePendingActionResourceLease({ confirmationId: 'settling', disposition: 'discard' });
         expect(
             replacePreparedStemConfirmation({
@@ -162,7 +166,9 @@ describe('pendingActionConfirmationStore', () => {
                 partitionPreparedStems: () => ({ kept: null, excluded: { bytes: 30, release: excludedRelease } }),
             },
         });
-        if (!original) throw new Error('Expected original');
+        if (!original) {
+            throw new Error('Expected original');
+        }
         const write = vi.spyOn(pendingActionConfirmationStore, 'set').mockImplementationOnce(() => {
             throw new Error('fixture publication failed');
         });

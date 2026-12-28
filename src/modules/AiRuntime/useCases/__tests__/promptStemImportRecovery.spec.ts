@@ -33,8 +33,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { type AgentResourceLimits, DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
-import { chatStore } from '../../stores/chatStore';
 import { persistAgentRunState, readAgentRunState } from '../../stores/agentRunStore';
+import { chatStore } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
@@ -43,8 +43,8 @@ import {
     settlePendingActionResourceLease,
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
-import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { cancelPendingChatActions } from '../cancelPendingChatActions';
+import { compilePlannedActionCommandBatch } from '../compilePlannedActionCommandBatch';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { getProjectContext } from '../getProjectContext';
@@ -637,7 +637,9 @@ describe('prompt stem import recovery', () => {
         });
         try {
             const result = await reproposePendingChatActions({ confirmationId: submission.confirmationId });
-            if (result.status !== 'reproposed') throw new TypeError(`Expected replacement, received ${result.status}`);
+            if (result.status !== 'reproposed') {
+                throw new TypeError(`Expected replacement, received ${result.status}`);
+            }
             expect(getPendingActionConfirmation(submission.confirmationId)).toMatchObject({
                 status: 'invalidated',
                 supersededBy: result.confirmationId,

@@ -135,42 +135,60 @@ export function registerPendingActionResourceLease(
 
 const deferredStemCleanups = new Map<string, DetachedPendingActionResourceCleanupEntry>();
 
-export function replacePendingStemResourceLease(input: {
+type StemLeaseReplacementInput = {
     sourceId: string;
     destinationId: string;
     expectedBytes: number;
     expectedActions: ExecutableRuntimeAction[];
     retainedActions: ExecutableRuntimeAction[];
     partitionRequired: boolean;
-}): { rollback: () => void; commit: () => void } | null {
-    const entry = pendingActionResourceLeases.get(input.sourceId);
+};
+
+function canReplaceStemLease(entry: PendingActionResourceLeaseEntry, input: StemLeaseReplacementInput): boolean {
     if (
-        !entry ||
         entry.disposition !== 'pending' ||
         entry.commitInFlight !== null ||
         entry.releaseInFlight !== null ||
-        entry.retainInFlight !== null ||
+        entry.retainInFlight !== null
+    ) {
+        return false;
+    }
+    if (
         entry.lease.bytes !== input.expectedBytes ||
-        JSON.stringify(entry.boundActions) !== JSON.stringify(input.expectedActions) ||
-        pendingActionResourceLeases.has(input.destinationId) ||
-        deferredStemCleanups.has(input.destinationId)
+        JSON.stringify(entry.boundActions) !== JSON.stringify(input.expectedActions)
+    ) {
+        return false;
+    }
+    return !pendingActionResourceLeases.has(input.destinationId) && !deferredStemCleanups.has(input.destinationId);
+}
+
+function partitionStemLease(entry: PendingActionResourceLeaseEntry, input: StemLeaseReplacementInput) {
+    if (!input.partitionRequired) {
+        return { kept: entry.lease, excluded: null };
+    }
+    const partition = entry.lease.partitionPreparedStems?.(input.retainedActions);
+    if (
+        !partition ||
+        !partition.excluded ||
+        (partition.kept?.bytes ?? 0) + partition.excluded.bytes !== entry.lease.bytes
     ) {
         return null;
     }
-    let kept: PendingActionResourceLease | null = entry.lease;
-    let excluded: PendingActionResourceLease | null = null;
-    if (input.partitionRequired) {
-        const partition = entry.lease.partitionPreparedStems?.(input.retainedActions);
-        if (
-            !partition ||
-            !partition.excluded ||
-            (partition.kept?.bytes ?? 0) + partition.excluded.bytes !== entry.lease.bytes
-        ) {
-            return null;
-        }
-        kept = partition.kept;
-        excluded = partition.excluded;
+    return partition;
+}
+
+export function replacePendingStemResourceLease(
+    input: StemLeaseReplacementInput
+): { rollback: () => void; commit: () => void } | null {
+    const entry = pendingActionResourceLeases.get(input.sourceId);
+    if (!entry || !canReplaceStemLease(entry, input)) {
+        return null;
     }
+    const partition = partitionStemLease(entry, input);
+    if (!partition) {
+        return null;
+    }
+    const { kept, excluded } = partition;
     const retainedEntry =
         kept === null ? null : { ...entry, lease: kept, boundActions: structuredClone(input.retainedActions) };
     const cleanup = excluded === null ? null : { lease: excluded, releaseInFlight: null, automaticAttempts: 0 };

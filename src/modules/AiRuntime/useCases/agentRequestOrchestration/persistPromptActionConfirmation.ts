@@ -183,6 +183,16 @@ function buildConfirmationMetricGoalPlan(
     const claim = deriveCardClaim(evidence, input.measuredPreview !== undefined && measuredPreview === undefined);
     const commandIds = input.parsedCommandBatch.envelope.commands.map((command) => command.commandId);
     const serializedBatchIdentity = input.parsedCommandBatch.envelope.idempotencyKey;
+    const plan = {
+        ...run.plan,
+        metricGoalState,
+        revision: input.projectRevision,
+        applicationToolReceipts: [...priorReceipts, ...previewReceipts],
+    };
+    if (input.preparedStemReplacement) {
+        plan.commandIds = commandIds;
+        plan.serializedBatchIdentity = serializedBatchIdentity;
+    }
     return {
         runId: input.runId,
         summary: run.plan.summary,
@@ -192,13 +202,7 @@ function buildConfirmationMetricGoalPlan(
         scope: run.scope,
         grants: run.grants,
         budgets: run.budgets,
-        plan: {
-            ...run.plan,
-            ...(input.preparedStemReplacement ? { commandIds, serializedBatchIdentity } : {}),
-            metricGoalState,
-            revision: input.projectRevision,
-            applicationToolReceipts: [...priorReceipts, ...previewReceipts],
-        },
+        plan,
         audibleClaim: claim ?? undefined,
     };
 }
@@ -215,6 +219,49 @@ function describeProposedPromptContent(
     return `${describeBatchPosition(input.batchPosition)}${input.content}${publicReading}\n\n${describeAgentRiskApproval(input.agentApproval)}`;
 }
 
+function buildConfirmationProposal(
+    input: PersistPromptActionConfirmationInput,
+    confirmationId: string,
+    semanticDiff: NonNullable<ConfirmationProposal['semanticDiff']>,
+    resourceLease: ConfirmationProposal['resourceLease']
+): ConfirmationProposal {
+    return {
+        id: confirmationId,
+        runId: input.runId,
+        prompt: input.prompt,
+        assistantMessageId: input.assistantMessageId,
+        actions: input.actions,
+        actionLabels: input.actionLabels,
+        commandEnvelopes: input.commandEnvelopes,
+        commandBatch: input.commandBatch,
+        agentApproval: input.agentApproval,
+        semanticDiff,
+        affectedIds: input.affectedIds,
+        protectedUnchanged: input.protectedUnchanged,
+        matchSelectorPredicates: input.matchSelectorPredicates,
+        adoptedRecipes: input.adoptedRecipes,
+        metricGoalState: input.metricGoalState ?? input.agentApproval.metricGoalState ?? undefined,
+        measuredPreview: bindMeasuredPreviewToBatch(input.measuredPreview, input.parsedCommandBatch.envelope),
+        batchPosition: input.batchPosition,
+        protectionFacts: input.protectionFacts,
+        briefReadings: input.briefReadings,
+        vibeValueChoice: input.vibeValueChoice,
+        plannedRunLines: input.plannedRunLines,
+        keptDirectionActionIndexes: input.keptDirectionActionIndexes,
+        workflowCapabilityId: input.workflowCapabilityId,
+        risk: {
+            level: input.agentApproval.policy.risk,
+            reason: input.agentApproval.policy.reasons.join(' ') || null,
+        },
+        executionMode: input.executionMode,
+        groupId: input.group.groupId,
+        groupLabel: input.group.groupLabel,
+        projectRevision: input.projectRevision,
+        supersedes: input.supersedes ?? null,
+        resourceLease,
+    };
+}
+
 export function persistPromptActionConfirmation(input: PersistPromptActionConfirmationInput): string | null {
     const confirmationId = input.confirmationId ?? createPromptConfirmationId();
     // A batch whose handlers cannot describe themselves still deserves a semantic view, so
@@ -227,51 +274,25 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
         envelope: input.parsedCommandBatch.envelope,
         recoveryByCommandId: described.status === 'described' ? described.recoveryByCommandId : {},
     });
-    const proposedContent = input.preparedStemReplacement
-        ? describeProposedPromptContent(input, input.metricGoalState ?? input.agentApproval.metricGoalState)
-        : '';
-    const resourceLease = input.preparedStemReplacement
-        ? undefined
-        : createStemImportConfirmationResourceLease(input.actions, `stem-promotion:${confirmationId}`, input.runId);
+    let proposedContent = '';
+    let resourceLease: ConfirmationProposal['resourceLease'];
+    if (input.preparedStemReplacement) {
+        proposedContent = describeProposedPromptContent(
+            input,
+            input.metricGoalState ?? input.agentApproval.metricGoalState
+        );
+    } else {
+        resourceLease = createStemImportConfirmationResourceLease(
+            input.actions,
+            `stem-promotion:${confirmationId}`,
+            input.runId
+        );
+    }
     // Lease construction transfers prepared resources away from run ownership.
     let confirmation: ReturnType<typeof proposePendingActionConfirmation> | undefined;
     try {
         input.onResourceOwnershipAcquired?.();
-        const proposal: ConfirmationProposal = {
-            id: confirmationId,
-            runId: input.runId,
-            prompt: input.prompt,
-            assistantMessageId: input.assistantMessageId,
-            actions: input.actions,
-            actionLabels: input.actionLabels,
-            commandEnvelopes: input.commandEnvelopes,
-            commandBatch: input.commandBatch,
-            agentApproval: input.agentApproval,
-            semanticDiff,
-            affectedIds: input.affectedIds,
-            protectedUnchanged: input.protectedUnchanged,
-            matchSelectorPredicates: input.matchSelectorPredicates,
-            adoptedRecipes: input.adoptedRecipes,
-            metricGoalState: input.metricGoalState ?? input.agentApproval.metricGoalState ?? undefined,
-            measuredPreview: bindMeasuredPreviewToBatch(input.measuredPreview, input.parsedCommandBatch.envelope),
-            batchPosition: input.batchPosition,
-            protectionFacts: input.protectionFacts,
-            briefReadings: input.briefReadings,
-            vibeValueChoice: input.vibeValueChoice,
-            plannedRunLines: input.plannedRunLines,
-            keptDirectionActionIndexes: input.keptDirectionActionIndexes,
-            workflowCapabilityId: input.workflowCapabilityId,
-            risk: {
-                level: input.agentApproval.policy.risk,
-                reason: input.agentApproval.policy.reasons.join(' ') || null,
-            },
-            executionMode: input.executionMode,
-            groupId: input.group.groupId,
-            groupLabel: input.group.groupLabel,
-            projectRevision: input.projectRevision,
-            supersedes: input.supersedes ?? null,
-            resourceLease,
-        };
+        const proposal = buildConfirmationProposal(input, confirmationId, semanticDiff, resourceLease);
         if (input.preparedStemReplacement) {
             const replacement = input.preparedStemReplacement;
             if (!replacement.stillAuthorized()) {
