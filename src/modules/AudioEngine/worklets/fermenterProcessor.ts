@@ -28,9 +28,16 @@ import {
 } from '#/infra/audioWorklet/workletFrameClock';
 
 import { FERMENTER_AUTOMATION_PARAM_IDS } from '../models/FermenterAutomationParams';
+import {
+    FERMENTER_OFFLINE_NOTES_ADMITTED,
+    type AdmitFermenterOfflineNotes,
+    type FermenterOfflineNote,
+    type FermenterNoteMessage,
+} from '../models/FermenterOfflineNotes';
 import { resolveProcessorWasmModule } from '../transformers/resolveProcessorWasmModule';
 import { initSync, FermenterInstance } from '../wasm/daw_dsp.js';
 
+import { assertFermenterOfflineNotePlan } from './assertFermenterOfflineNotePlan';
 import { beginTelemetryPublish, endTelemetryPublish } from './telemetrySeqlock';
 import { WasmView } from './wasmView';
 
@@ -120,40 +127,21 @@ type ParamAutomationSchedule = {
     lastValue: number | undefined;
 };
 
-/**
- * MPE per-note expression (audit MD-2). Values arrive already normalised to
- * engine units by `applyNoteExpression`, so the worklet only routes them.
- */
-type NoteExpressionMsg = {
-    type: 'noteExpression';
-    note: number;
-    channel: number;
-    bendSemitones: number;
-    pressure: number;
-    slide: number;
-    sampleFrame?: number;
-};
 type FermenterControlMsg =
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame?: number; channel?: number }
-    | { type: 'noteOff'; note: number; sampleFrame?: number; channel?: number }
-    | NoteExpressionMsg
+    | FermenterNoteMessage
     | { type: 'allNotesOff' }
     | { type: 'param'; name: string; value: number }
     | { type: 'paramAutomation'; paramId: number; segments: ParamAutomationSegment[] }
     | { type: 'patch'; patch: Record<string, number | number[]> };
 
 type FermenterMsg =
+    | AdmitFermenterOfflineNotes
     | { type: 'init' }
     | { type: typeof INIT_SAB_MESSAGE_TYPE; sab: SharedArrayBuffer; byteOffset: number }
     | { type: 'dispose' }
     | FermenterControlMsg;
 
-type FermenterScheduledEvent =
-    | { type: 'noteOn'; note: number; velocity: number; sampleFrame: number; channel?: number }
-    | { type: 'noteOff'; note: number; sampleFrame: number; channel?: number }
-    | (NoteExpressionMsg & { sampleFrame: number });
-
-type FermenterQueued = FermenterScheduledEvent & { queueSequence: number };
+type FermenterQueued = FermenterOfflineNote & { queueSequence: number };
 type FermenterSchedulingMode = 'live' | 'offline';
 
 function resolveSchedulingMode(options: unknown): FermenterSchedulingMode {
@@ -204,6 +192,7 @@ class FermenterProcessor extends AudioWorkletProcessor {
     _schedulingMode: FermenterSchedulingMode;
     _queue: FermenterQueued[] = [];
     _nextQueueSequence = 0;
+    _offlineNotesAdmitted = false;
     _paramAutomation: ParamAutomationSchedule[] = [];
     /** Telemetry slot floats (peaks + scope waveform); null until `init-sab`. */
     _telemetryView: Float32Array | null = null;
@@ -245,6 +234,8 @@ class FermenterProcessor extends AudioWorkletProcessor {
                     this._telemetryView = new Float32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
                     this._telemetrySeqView = new Int32Array(msg.sab, msg.byteOffset, TELEMETRY_SLOT_FLOATS);
                     this._lastPublishedLifecycleState = null;
+                } else if (msg.type === 'admit-offline-fermenter-notes') {
+                    this._admitOfflineNotes(msg.notes);
                 } else if (this._ready) {
                     this._handleMessage(msg);
                 }
@@ -317,7 +308,25 @@ class FermenterProcessor extends AudioWorkletProcessor {
         this.port.postMessage({ type: 'ready' });
     }
 
-    _enqueue(msg: FermenterScheduledEvent): void {
+    _admitOfflineNotes(notes: unknown): void {
+        if (this._schedulingMode !== 'offline' || this._isTerminated() || !this._ready) {
+            throw new Error('Fermenter offline processor is unavailable');
+        }
+        if (this._clock.started || currentFrame !== 0) {
+            throw new Error('Fermenter offline notes arrived after rendering started');
+        }
+        if (this._offlineNotesAdmitted || this._queue.length > 0) {
+            throw new Error('Fermenter offline notes were already queued');
+        }
+        assertFermenterOfflineNotePlan(notes);
+        for (const note of notes) {
+            this._enqueue(note);
+        }
+        this._offlineNotesAdmitted = true;
+        this.port.postMessage({ type: FERMENTER_OFFLINE_NOTES_ADMITTED });
+    }
+
+    _enqueue(msg: FermenterOfflineNote): void {
         if (this._schedulingMode === 'live' && this._queue.length >= MAX_PENDING_SCHEDULED_EVENTS) {
             throw new RangeError(
                 `Fermenter scheduled-event queue exceeded ${MAX_PENDING_SCHEDULED_EVENTS} pending events`

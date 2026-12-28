@@ -119,7 +119,19 @@ vi.mock('#/modules/Project/useCases', () => ({
 }));
 
 vi.mock('../../../useCases/clip/stageClipAudioAsset', () => ({
-    stageClipAudioAsset: mocks.stageClipAudioAsset,
+    stageClipAudioAsset: async (...args: unknown[]) => {
+        const staged = await mocks.stageClipAudioAsset(...args);
+        if (!staged) {
+            return null;
+        }
+        const owner = mocks.getAssetTransfer();
+        return {
+            ...staged,
+            getRefusal: () => null,
+            release: () => owner?.releaseStagedAsset(staged.leaseId),
+            promote: () => owner?.promoteStagedAsset(staged.leaseId),
+        };
+    },
 }));
 
 vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
@@ -127,6 +139,7 @@ vi.mock('../../../useCases/device/executeAddDeviceAction', () => ({
 }));
 
 vi.mock('#/modules/Command/useCases', () => ({
+    isAppActionConflictError: vi.fn(() => false),
     commitUndoEntry: vi.fn(),
     createUndoEntry: vi.fn(),
     getExecutableAppActionEffect: vi.fn(() => null),
@@ -664,7 +677,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -717,7 +731,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -1479,7 +1494,8 @@ describe('useTimelineFileDrop', () => {
         await waitFor(() => {
             expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
                 mockFile,
-                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+                expect.objectContaining({ shouldContinue: expect.any(Function) })
             );
             expect(batchPayload('addClip')).toEqual(expect.objectContaining({ audioBufferId: 'buf-flac' }));
         });
@@ -1802,13 +1818,31 @@ describe('useTimelineFileDrop', () => {
 
     it('persists the real no-session manager raw SHA from the actual drop into reopened local IDB', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
         const library = await vi.importActual<typeof import('#/modules/SampleLibrary/useCases')>(
             '#/modules/SampleLibrary/useCases'
         );
         const collaboration = await vi.importActual<typeof import('#/modules/Collaboration/useCases')>(
             '#/modules/Collaboration/useCases'
         );
-        collaboration.configureCollaborationAssetOwner({
+        const collaborationPorts = await vi.importActual<typeof import('#/modules/Collaboration/ports')>(
+            '#/modules/Collaboration/ports'
+        );
+        collaborationPorts.configureCollaborationAssetOwner({
             captureOwnerId: () => 'aaaaaaaa-aaaa-8aaa-8aaa-aaaaaaaaaaaa',
         });
         const transfer = collaboration.getAssetTransfer();

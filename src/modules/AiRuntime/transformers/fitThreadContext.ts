@@ -7,7 +7,7 @@ import {
     type ThreadMeasuredDelta,
 } from '../models/ThreadContext';
 
-import { type LlmActionMessageProfile } from './llmActionBridge';
+import { type LlmActionMessageProfile } from './llmActionMessages';
 
 export { MAX_THREAD_REQUEST_LENGTH } from '../models/ThreadContext';
 /** Bounds the receipt ids so the section's ids and counts alone always fit the smaller cap. */
@@ -162,7 +162,8 @@ export function fitThreadContext(thread: ThreadContext, profile: LlmActionMessag
         if (tryAdd(withCommand(command)) || command.arguments === undefined) {
             return;
         }
-        tryAdd(withCommand({ name: command.name, label: command.label, argumentsOmitted: true }));
+        const { name, label, commandId } = command;
+        tryAdd(withCommand({ name, label, commandId, argumentsOmitted: true }));
     };
     const tryAddCancelled = (): void => {
         if (thread.lastCancelled && tryAdd({ ...fitted, cancelled: true })) {

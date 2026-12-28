@@ -36,7 +36,6 @@ import {
     configureAiWorkflowCommandPreflightFixture,
     resetAiWorkflowCommandPreflightFixture,
 } from './aiWorkflowCommandPreflightFixture';
-import { literalMetricIntakeTurn } from './metricGoalWorkflowFixture';
 
 beforeEach(() => {
     fillCommandRegisteredPorts();
@@ -136,13 +135,8 @@ function createTrack(id: string, name: string): Track {
  */
 function installGreedyProvider(): void {
     const commandNames = [...new Set(PROVIDER_PLAN.map((call) => call.name))];
-    let admittedIntake = false;
     let answeredDiscovery = false;
-    runtimeMocks.generateWebLlmCompletion.mockImplementation((systemPrompt, userMessage) => {
-        if (!admittedIntake) {
-            admittedIntake = true;
-            return Promise.resolve(JSON.stringify(literalMetricIntakeTurn(userMessage, systemPrompt)));
-        }
+    runtimeMocks.generateWebLlmCompletion.mockImplementation(() => {
         if (!answeredDiscovery) {
             answeredDiscovery = true;
             return Promise.resolve(
@@ -259,7 +253,7 @@ describe('vibe mixing control loop (AC-045)', () => {
 
         // The greedy provider would answer forever; the application stopped after intake,
         // discovery and the terminal proposal for this exact literal control request.
-        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(3);
+        expect(runtimeMocks.generateWebLlmCompletion).toHaveBeenCalledTimes(2);
         expect(getConfirmations()).toHaveLength(1);
         expect(getRunIds()).toHaveLength(1);
     });

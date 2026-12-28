@@ -300,8 +300,8 @@ describe('split looped comp source preservation', () => {
             expect(before).toContainEqual({
                 timelineStart: 24000,
                 timelineEnd: period === undefined ? 264000 : 120000,
-                sourceStart: 120000,
-                sourceEnd: period === undefined ? 600000 : 312000,
+                sourceStart: 144000,
+                sourceEnd: period === undefined ? 624000 : 336000,
                 playbackRate: 2,
             });
 
@@ -342,15 +342,15 @@ describe('split looped comp source preservation', () => {
         expect(before).toContainEqual({
             timelineStart: 24000,
             timelineEnd: 72000,
-            sourceStart: 120000,
-            sourceEnd: 216000,
+            sourceStart: 144000,
+            sourceEnd: 240000,
             playbackRate: 2,
         });
         expect(before).toContainEqual({
             timelineStart: 168000,
             timelineEnd: 264000,
-            sourceStart: 264000,
-            sourceEnd: 456000,
+            sourceStart: 432000,
+            sourceEnd: 624000,
             playbackRate: 2,
         });
         expect(splitClip(clip.id, 2, 'right')).toBe('right');

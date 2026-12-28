@@ -27,7 +27,9 @@ export type UndoOutcome =
 type ActionGroupUndoOptions = Pick<
     NonNullable<Parameters<typeof executeAppActionBatch>[1]>,
     'shouldExecute' | 'onCommitted' | 'onAmbiguousCommit'
->;
+> & {
+    readonly startEpoch?: number;
+};
 
 /**
  * Replays one group's inverses as ONE atomic batch, newest-first (#3814
@@ -56,8 +58,11 @@ export async function executeActionGroupUndo(
     entries: readonly UndoEntry[],
     options?: ActionGroupUndoOptions
 ): Promise<UndoOutcome> {
+    const startEpoch = options?.startEpoch;
+    const staleGuard =
+        startEpoch !== undefined ? { startEpoch, onStale: (): UndoOutcome => ({ status: 'inert' }) } : undefined;
     try {
-        return await runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options));
+        return await runPreparedUndoReplay({ entries }, () => replayActionGroupUndo(entries, options), staleGuard);
     } catch (error) {
         // The batch settles its own refusals, so only a refused preparation reaches here.
         if (error instanceof AppActionBlockedError) {
@@ -89,12 +94,13 @@ async function replayActionGroupUndo(
     // state never carried — or, for a slip, re-wrap a captured offset the
     // forward law must never touch on a replay.
     const actions = [...entries].reverse().map((entry) => normalizeLegacyLoopAnchorInverse(entry.inverseAction!));
+    const { startEpoch: _startEpoch, ...executeBatchOptions } = options ?? {};
     const batchOptions: NonNullable<Parameters<typeof executeAppActionBatch>[1]> = {
         undoEntryIds: [...entries].reverse().map((entry) => entry.id),
         skipUndo: true,
         skipMacroRecording: true,
         source: entries[0]?.source,
-        ...options,
+        ...executeBatchOptions,
     };
     if (actions.some((action) => action.type === 'trimClipStart' && action.payload.midiOffsetBeats === undefined)) {
         batchOptions.preExecutionValidation = () => getLegacyInverseReplayFailure(actions, 'executeActionGroupUndo');

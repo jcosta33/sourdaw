@@ -1,16 +1,15 @@
 /**
- * VCA group store.
+ * Legacy VCA group store.
  *
- * §202.1 — prior to this file using \`createStore\`, the VCA groups lived
- * in a bare module-level \`let\` array, so inspector components reading
- * \`getVcaGroupsState()\` during render had no reactive subscription —
- * creating or renaming a VCA group left the dropdown options stale. The
- * store is now HMR-safe as well (§14.1 pattern).
+ * Retained only for CRDT/file migration of pre-canonical projects; canonical
+ * VCA fader state lives on `kind: 'vca'` tracks in `trackStore`.
  */
 
 import { createStore } from '#/infra/store/createStore';
 import { createAutomergeStorage } from '#/infra/store/storage/createAutomergeStorage';
 import { type Store } from '#/infra/store/types';
+
+import { type Track } from '../models/Track';
 
 const DOC_PREFIX_ROOT = 'root';
 
@@ -25,14 +24,6 @@ export type VcaGroup = {
 export type VcaGroupState = { groups: VcaGroup[] };
 
 export const defaultVcaGroupState: VcaGroupState = { groups: [] };
-
-export function getVcaGroupsState(): VcaGroup[] {
-    return vcaGroupStore.value?.groups ?? [];
-}
-
-export function setVcaGroupsState(groups: VcaGroup[]): void {
-    vcaGroupStore.set({ groups });
-}
 
 function isVcaGroup(value: unknown): value is VcaGroup {
     if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -148,31 +139,39 @@ export const vcaGroupStore: Store<VcaGroupState> = createStore<VcaGroupState>({
     sanitize: sanitizeVcaGroupState,
 });
 
+export function findActiveVcaTrack(
+    vcaGroupId: string | null | undefined,
+    tracks: readonly Track[] | undefined
+): Track | undefined {
+    if (!vcaGroupId || !tracks) {
+        return undefined;
+    }
+
+    return tracks.find((candidate) => candidate.kind === 'vca' && !candidate.disabled && candidate.id === vcaGroupId);
+}
+
 export type DeriveVcaMultiplierInput = {
     /** The track's `vcaGroupId`; `null`/`undefined` means it belongs to no group. */
     vcaGroupId: string | null | undefined;
-    groups: readonly VcaGroup[];
+    /** Project tracks; resolves canonical `kind === 'vca'` tracks. */
+    tracks?: readonly Track[];
 };
 
 /**
- * The plain gain multiplier a track's VCA group master contributes, or `1` when
- * the track is in no group (or names a group that no longer exists).
+ * The plain gain multiplier a track's VCA master contributes, or `1` when
+ * the track is in no group (or names a disabled/missing VCA).
  *
  * Kept as a pure derivation over explicit inputs rather than a store read so
  * both runtimes can share it: live resolves it through `getEffectiveGain`, and
  * the offline render — which cannot import Arrangement's use cases without
- * closing an import cycle — reads the group list and calls this directly. One
- * implementation, so a bounce cannot drift from what the mixer plays.
+ * closing an import cycle — reads the track list and calls this directly.
+ * One implementation, so a bounce cannot drift from what the mixer plays.
  */
-export function deriveVcaMultiplier({ vcaGroupId, groups }: DeriveVcaMultiplierInput): number {
-    if (!vcaGroupId) {
+export function deriveVcaMultiplier({ vcaGroupId, tracks }: DeriveVcaMultiplierInput): number {
+    const vcaTrack = findActiveVcaTrack(vcaGroupId, tracks);
+    if (!vcaTrack) {
         return 1;
     }
 
-    const group = groups.find((candidate) => candidate.id === vcaGroupId);
-    if (!group) {
-        return 1;
-    }
-
-    return group.gain;
+    return Number.isFinite(vcaTrack.gain) && vcaTrack.gain >= 0 ? vcaTrack.gain : 1;
 }

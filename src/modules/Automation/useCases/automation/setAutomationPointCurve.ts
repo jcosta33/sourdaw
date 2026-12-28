@@ -11,6 +11,10 @@ export function setAutomationPointCurve(
     if (!state) {
         return;
     }
+    const lane = state.lanes.find((candidate) => candidate.id === laneId);
+    if (!lane || lane.linkedLaneId) {
+        return;
+    }
     automationStore.set({
         lanes: state.lanes.map((length) => {
             if (length.id !== laneId) {

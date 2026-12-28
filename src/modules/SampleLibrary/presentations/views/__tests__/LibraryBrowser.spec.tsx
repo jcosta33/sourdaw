@@ -1,3 +1,5 @@
+import { useLayoutEffect } from 'react';
+
 import { act, fireEvent, render as renderTestingLibrary, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, type Mock } from 'vitest';
 
@@ -10,6 +12,13 @@ import { LibraryBrowser } from '../LibraryBrowser';
 import { LibrarySourceBpmDraftsProvider } from '../LibrarySourceBpmDrafts';
 
 const render = (ui: React.ReactElement) => renderTestingLibrary(ui, { wrapper: LibrarySourceBpmDraftsProvider });
+
+function LayoutStopProbe({ onLayout }: { onLayout: () => void }): null {
+    useLayoutEffect(() => {
+        onLayout();
+    });
+    return null;
+}
 
 type Preview = React.ComponentProps<typeof LibraryBrowser>['preview'];
 
@@ -318,6 +327,21 @@ describe('LibraryBrowser', () => {
         fireEvent.click(screen.getByRole('checkbox', { name: 'Sync to project tempo' }));
         fireEvent.click(screen.getByRole('button', { name: 'Play Second' }));
         expect(mocks.preview.play).toHaveBeenLastCalledWith('sample2', buffer);
+    });
+
+    it('names the sync checkbox as the control of its label', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'browser',
+            ext: 'wav',
+            rootRef: '',
+            relativePath: 'Kick.wav',
+            displayName: 'Kick',
+        });
+        render(<LibraryBrowser preview={mocks.preview} />);
+
+        const sync = screen.getByRole('checkbox', { name: 'Sync to project tempo' });
+        expect(sync.id).not.toBe('');
+        expect(screen.getByText('Sync to project tempo')).toHaveAttribute('for', sync.id);
     });
 
     it('keeps explicit drafts for the same record and discards them after replacement', () => {
@@ -846,6 +870,57 @@ describe('LibraryBrowser', () => {
         expect(preview.stop).toHaveBeenCalledTimes(1);
     });
 
+    it('stops the replacement preview handle on unmount after the preview prop changes', () => {
+        const initialPreview = { ...mocks.preview, stop: vi.fn() };
+        const updatedPreview = { ...mocks.preview, stop: vi.fn() };
+        const { rerender, unmount } = render(<LibraryBrowser preview={initialPreview} />);
+
+        rerender(<LibraryBrowser preview={updatedPreview} />);
+        unmount();
+
+        expect(initialPreview.stop).not.toHaveBeenCalled();
+        expect(updatedPreview.stop).toHaveBeenCalledTimes(1);
+    });
+
+    it('uses the latest preview stop handle for a layout-effect handler after the preview prop changes', () => {
+        mocks.libraryState = createLibraryState({
+            provider: 'desktop',
+            ext: 'wav',
+            rootRef: '/Users/jose/Samples',
+            relativePath: 'Drums/Kick.wav',
+            displayName: 'Kick',
+        });
+        const initialPreview = { ...mocks.preview, playingId: 'sample1', stop: vi.fn() };
+        const updatedPreview = { ...mocks.preview, playingId: 'sample1', stop: vi.fn() };
+        let stopOnLayout = false;
+        const layoutProbe = () => (
+            <LayoutStopProbe
+                onLayout={() => {
+                    if (stopOnLayout) {
+                        screen.getByRole('button', { name: 'Stop Kick' }).click();
+                    }
+                }}
+            />
+        );
+        const { rerender } = render(
+            <>
+                <LibraryBrowser preview={initialPreview} />
+                {layoutProbe()}
+            </>
+        );
+
+        stopOnLayout = true;
+        rerender(
+            <>
+                <LibraryBrowser preview={updatedPreview} />
+                {layoutProbe()}
+            </>
+        );
+
+        expect(updatedPreview.stop).toHaveBeenCalledTimes(1);
+        expect(initialPreview.stop).not.toHaveBeenCalled();
+    });
+
     it('plays cached factory sample buffer when clicked on browser provider', async () => {
         const dummyBuffer = {
             duration: 1,
@@ -896,6 +971,12 @@ describe('LibraryBrowser', () => {
         };
 
         render(<LibraryBrowser preview={mocks.preview} />);
+
+        // The breadcrumb draws the open folder as chosen, and the root above it as not.
+        expect(screen.getByRole('button', { name: 'Drums' })).toHaveClass('bg-choice-fill', 'daw-forced-on');
+        for (const rootButton of screen.getAllByRole('button', { name: 'Factory Samples' })) {
+            expect(rootButton).not.toHaveClass('daw-forced-on');
+        }
 
         fireEvent.click(screen.getByRole('button', { name: 'Play Kick' }));
 

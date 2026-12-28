@@ -22,15 +22,49 @@ const mockState = {
     mapOpen: false,
     setMapOpen: vi.fn(),
     handleTapTempo: vi.fn(),
-    editingTimeSig: false,
-    numValue: '4',
-    denValue: '4',
-    setNumValue: vi.fn(),
-    setDenValue: vi.fn(),
-    startTimeSigEdit: vi.fn(),
-    commitTimeSig: vi.fn(),
-    cancelTimeSigEdit: vi.fn(),
-    mapPanelRef: { current: null },
+    timeSignatureControl: {
+        hasTransportState: true,
+        editingTimeSig: false,
+        numValue: '4',
+        denValue: '4',
+        setNumValue: vi.fn(),
+        setDenValue: vi.fn(),
+        startTimeSigEdit: vi.fn(),
+        commitTimeSig: vi.fn(),
+        cancelTimeSigEdit: vi.fn(),
+        timeSignatureField: {
+            numerator: 4,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null as number | null,
+            editTarget: 'base' as 'base' | 'event',
+            isMidBarEvent: false,
+            differsFromBase: false,
+            hasBeatZeroOverride: false,
+        },
+        timeSigEditTarget: null as
+            | {
+                  kind: 'event';
+                  beat: number;
+                  initialNumerator: number;
+                  initialDenominator: number;
+                  baseNumerator: number;
+                  baseDenominator: number;
+              }
+            | {
+                  kind: 'base';
+                  initialNumerator: number;
+                  initialDenominator: number;
+                  hasBeatZeroOverride: boolean;
+              }
+            | null,
+        setTimeSigEditorElement: vi.fn(),
+        setTimeSigPanelElement: vi.fn(),
+        timeSigPanelPosition: { top: 0, left: 0 },
+    },
+    setMapTriggerElement: vi.fn(),
+    setMapPanelElement: vi.fn(),
     newBeat: '',
     setNewBeat: vi.fn(),
     newTempo: '',
@@ -108,9 +142,23 @@ describe('TempoEditor', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         mockState.mapOpen = false;
-        mockState.editingTimeSig = false;
-        mockState.numValue = '4';
-        mockState.denValue = '4';
+        mockState.timeSignatureControl.hasTransportState = true;
+        mockState.timeSignatureControl.editingTimeSig = false;
+        mockState.timeSignatureControl.numValue = '4';
+        mockState.timeSignatureControl.denValue = '4';
+        mockState.timeSignatureControl.timeSignatureField = {
+            numerator: 4,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: null,
+            editTarget: 'base',
+            isMidBarEvent: false,
+            differsFromBase: false,
+            hasBeatZeroOverride: false,
+        };
+        mockState.timeSignatureControl.timeSigEditTarget = null;
+        mockState.timeSignatureControl.timeSigPanelPosition = { top: 0, left: 0 };
         mockState.editingChangeId = null;
         mockState.editingChangeTempo = '';
         mockState.newBeat = '';
@@ -315,46 +363,170 @@ describe('TempoEditor', () => {
         const timeSigButton = screen.getByText('4/4');
         fireEvent.click(timeSigButton);
 
-        expect(mockState.startTimeSigEdit).toHaveBeenCalled();
+        expect(mockState.timeSignatureControl.startTimeSigEdit).toHaveBeenCalled();
     });
 
     it('should render time signature edit inputs and call setNumValue/setDenValue on change', () => {
-        mockState.editingTimeSig = true;
-        mockState.numValue = '3';
-        mockState.denValue = '8';
+        mockState.timeSignatureControl.editingTimeSig = true;
+        mockState.timeSignatureControl.numValue = '3';
+        mockState.timeSignatureControl.denValue = '8';
         render(<TempoEditor />);
 
         const numeratorInput = screen.getByLabelText('Time signature numerator');
         expect(numeratorInput).toHaveValue(3);
         fireEvent.change(numeratorInput, { target: { value: '5' } });
-        expect(mockState.setNumValue).toHaveBeenCalledWith('5');
+        expect(mockState.timeSignatureControl.setNumValue).toHaveBeenCalledWith('5');
 
         const denominatorSelect = screen.getByLabelText('Time signature denominator');
         expect(denominatorSelect).toHaveValue('8');
         fireEvent.change(denominatorSelect, { target: { value: '16' } });
-        expect(mockState.setDenValue).toHaveBeenCalledWith('16');
+        expect(mockState.timeSignatureControl.setDenValue).toHaveBeenCalledWith('16');
     });
 
     it('should commit time signature on Enter and cancel on Escape', () => {
-        mockState.editingTimeSig = true;
+        mockState.timeSignatureControl.editingTimeSig = true;
         render(<TempoEditor />);
         const numeratorInput = screen.getByLabelText('Time signature numerator');
 
         fireEvent.keyDown(numeratorInput, { key: 'Enter', isComposing: true });
-        expect(mockState.commitTimeSig).not.toHaveBeenCalled();
+        expect(mockState.timeSignatureControl.commitTimeSig).not.toHaveBeenCalled();
 
         fireEvent.keyDown(numeratorInput, { key: 'Enter' });
-        expect(mockState.commitTimeSig).toHaveBeenCalledTimes(1);
+        expect(mockState.timeSignatureControl.commitTimeSig).toHaveBeenCalledTimes(1);
 
         fireEvent.keyDown(numeratorInput, { key: 'Escape' });
-        expect(mockState.cancelTimeSigEdit).toHaveBeenCalledTimes(1);
+        expect(mockState.timeSignatureControl.cancelTimeSigEdit).toHaveBeenCalledTimes(1);
+    });
+
+    it('should commit on Enter and cancel on Escape from the denominator select while ignoring composing events', () => {
+        mockState.timeSignatureControl.editingTimeSig = true;
+        render(<TempoEditor />);
+        const denominatorSelect = screen.getByLabelText('Time signature denominator');
+
+        fireEvent.keyDown(denominatorSelect, { key: 'Enter', isComposing: true });
+        fireEvent.keyDown(denominatorSelect, { key: 'Escape', isComposing: true });
+        expect(mockState.timeSignatureControl.commitTimeSig).not.toHaveBeenCalled();
+        expect(mockState.timeSignatureControl.cancelTimeSigEdit).not.toHaveBeenCalled();
+
+        fireEvent.keyDown(denominatorSelect, { key: 'Enter' });
+        expect(mockState.timeSignatureControl.commitTimeSig).toHaveBeenCalledTimes(1);
+
+        fireEvent.keyDown(denominatorSelect, { key: 'Escape' });
+        expect(mockState.timeSignatureControl.cancelTimeSigEdit).toHaveBeenCalledTimes(1);
     });
 
     it('should commit time signature when the denominator select loses focus', () => {
-        mockState.editingTimeSig = true;
+        mockState.timeSignatureControl.editingTimeSig = true;
         render(<TempoEditor />);
         fireEvent.blur(screen.getByLabelText('Time signature denominator'));
-        expect(mockState.commitTimeSig).toHaveBeenCalledTimes(1);
+        expect(mockState.timeSignatureControl.commitTimeSig).toHaveBeenCalledTimes(1);
+    });
+
+    it('should render the active event meter with foreground styling and event aria-label without widening the button', () => {
+        mockState.timeSignatureControl.timeSignatureField = {
+            numerator: 6,
+            denominator: 8,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: 148,
+            editTarget: 'event',
+            isMidBarEvent: false,
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        };
+        render(<TempoEditor />);
+
+        const button = screen.getByTestId('transport-time-signature');
+        expect(button).toHaveClass('px-2', 'py-0.5');
+        expect(button).toHaveAttribute(
+            'aria-label',
+            'Time signature: 6/8 (event at beat 148, project base 4/4). Click to edit.'
+        );
+        expect(screen.getByText('6/8')).toHaveClass('text-foreground');
+        expect(
+            screen.getByText('Active meter at the playhead (event at beat 148; project base 4/4). Click to edit.')
+        ).toBeInTheDocument();
+    });
+
+    it('should disable opening a mid-bar meter event and explain why', () => {
+        mockState.timeSignatureControl.timeSignatureField = {
+            numerator: 3,
+            denominator: 4,
+            baseNumerator: 4,
+            baseDenominator: 4,
+            changeBeat: 5,
+            editTarget: 'event',
+            isMidBarEvent: true,
+            differsFromBase: true,
+            hasBeatZeroOverride: true,
+        };
+        render(<TempoEditor />);
+
+        const button = screen.getByTestId('transport-time-signature');
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAttribute('aria-label', 'Time signature: 3/4 (mid-bar event at beat 5, read-only here).');
+        expect(
+            screen.getByText('Active meter at the playhead (mid-bar event at beat 5; cannot be edited here).')
+        ).toBeInTheDocument();
+
+        fireEvent.click(button);
+        expect(mockState.timeSignatureControl.startTimeSigEdit).not.toHaveBeenCalled();
+    });
+
+    it('should disable the meter button while transport state has not loaded', () => {
+        mockState.timeSignatureControl.hasTransportState = false;
+        render(<TempoEditor />);
+
+        const button = screen.getByTestId('transport-time-signature');
+        expect(button).toHaveAttribute('aria-disabled', 'true');
+        expect(button).toHaveAttribute('aria-label', 'Time signature: 4/4 (transport state not loaded yet).');
+        expect(screen.getByText('The transport state has not loaded yet.')).toBeInTheDocument();
+
+        fireEvent.click(button);
+        expect(mockState.timeSignatureControl.startTimeSigEdit).not.toHaveBeenCalled();
+    });
+
+    it('should show the portaled event scope note linked via a generated aria-describedby id when editing a meter event', () => {
+        mockState.timeSignatureControl.editingTimeSig = true;
+        mockState.timeSignatureControl.numValue = '6';
+        mockState.timeSignatureControl.denValue = '8';
+        mockState.timeSignatureControl.timeSigEditTarget = {
+            kind: 'event',
+            beat: 148,
+            initialNumerator: 6,
+            initialDenominator: 8,
+            baseNumerator: 4,
+            baseDenominator: 4,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByTestId('transport-time-signature-scope');
+        expect(note).toHaveClass('pointer-events-none');
+        expect(note).toHaveTextContent('Meter event · beat 148');
+        expect(note).toHaveTextContent('Updates this event only. Project base is 4/4.');
+        expect(note.id).not.toBe('');
+        expect(note.id).not.toBe('time-signature-scope-description');
+        expect(screen.getByLabelText('Time signature numerator')).toHaveAttribute('aria-describedby', note.id);
+        expect(screen.getByLabelText('Time signature denominator')).toHaveAttribute('aria-describedby', note.id);
+        expect(screen.getByLabelText('Time signature numerator')).toHaveAccessibleDescription(/Meter event · beat 148/);
+        expect(screen.getByLabelText('Time signature denominator')).toHaveAccessibleDescription(
+            /Meter event · beat 148/
+        );
+    });
+
+    it('should show the project base scope note and beat-0 override warning when editing base meter', () => {
+        mockState.timeSignatureControl.editingTimeSig = true;
+        mockState.timeSignatureControl.timeSigEditTarget = {
+            kind: 'base',
+            initialNumerator: 4,
+            initialDenominator: 4,
+            hasBeatZeroOverride: true,
+        };
+        render(<TempoEditor />);
+
+        const note = screen.getByTestId('transport-time-signature-scope');
+        expect(note).toHaveTextContent('Project base meter');
+        expect(note).toHaveTextContent('A meter event at beat 0 currently overrides it.');
     });
 
     it('should render "No tempo changes" when the map is open and empty', () => {
@@ -440,5 +612,69 @@ describe('TempoEditor', () => {
 
         fireEvent.click(screen.getByLabelText('Add tempo change'));
         expect(mockState.handleAddTempoChange).toHaveBeenCalledTimes(1);
+    });
+
+    it('should show persistent visible Beat, BPM, and Curve labels linked to add controls even when populated', () => {
+        mockState.mapOpen = true;
+        mockState.newBeat = '0';
+        mockState.newTempo = '120';
+        mockState.newCurve = 'instant';
+        render(<TempoEditor />);
+
+        const beatLabel = screen.getByText('Beat');
+        const bpmLabel = screen.getByText('BPM');
+        const curveLabel = screen.getByText('Curve');
+
+        const beatInput = screen.getByLabelText('New tempo change beat');
+        const bpmInput = screen.getByLabelText('New tempo change BPM');
+        const curveSelect = screen.getByLabelText('New tempo change curve type');
+
+        expect(beatLabel).toHaveAttribute('for', beatInput.id);
+        expect(bpmLabel).toHaveAttribute('for', bpmInput.id);
+        expect(curveLabel).toHaveAttribute('for', curveSelect.id);
+        expect(beatInput).toHaveValue(0);
+        expect(bpmInput).toHaveValue(120);
+    });
+
+    it('should widen the tempo map dialog and prevent two-digit beat labels from wrapping', () => {
+        mockState.mapOpen = true;
+        mockState.tempoMap = {
+            changes: [
+                { id: 'c1', beat: 8, tempo: 120, curve: 'instant' },
+                { id: 'c2', beat: 24, tempo: 140, curve: 'linear' },
+            ],
+        };
+        render(<TempoEditor />);
+
+        expect(screen.getByRole('dialog', { name: 'Tempo map editor' })).toHaveClass('w-[22rem]');
+
+        const singleDigitBeat = screen.getByText('Beat 8');
+        const twoDigitBeat = screen.getByText('Beat 24');
+        expect(singleDigitBeat).toHaveClass('min-w-16', 'whitespace-nowrap');
+        expect(twoDigitBeat).toHaveClass('min-w-16', 'whitespace-nowrap');
+    });
+
+    it('should reserve non-wrapping width and fixed row height across integer and fractional tempos', () => {
+        for (const tempo of [120, 98.09, 300.99, 999.99]) {
+            mockState.transport.tempo = tempo;
+            mockState.tempoField = {
+                ...mockState.tempoField,
+                tempo,
+                maxTempo: tempo > 300 ? 999 : 300,
+            };
+
+            const { unmount } = render(<TempoEditor />);
+            const tempoInput = screen.getByTestId('tempo-input');
+            const tempoWrapper = screen.getByTestId('transport-tempo-bpm');
+            const readoutWell = tempoWrapper.closest('.daw-readout-well');
+
+            expect(tempoInput).toHaveValue(tempo);
+            expect(tempoWrapper).toHaveClass('min-w-24', 'shrink-0');
+            expect(tempoWrapper).not.toHaveClass('w-16');
+            expect(readoutWell).not.toBeNull();
+            expect(readoutWell).toHaveClass('h-8', 'shrink-0');
+
+            unmount();
+        }
     });
 });

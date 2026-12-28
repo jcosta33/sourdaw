@@ -4,7 +4,8 @@ Bacteria is a multi-band mangler: distortion, filter, chorus, phaser, granular, 
 frequency shift, lo-fi, and a body stage, split across up to six bands. Add it when a track needs
 texture, not a single dedicated compressor or reverb.
 
-The left rail heading is **Cultures**. The panel opens on **Play**. The header title is **Bacteria**.
+The header title is **Bacteria**. Open **Search cultures** to show **Cultures** and the
+**Preset drawer**. The panel opens on **Morph**.
 
 **Type** Audio effect · **Category** Creative FX · **Load from** Sidebar → Effects → Bacteria
 
@@ -12,60 +13,45 @@ The Effects card reads **Multi-band mangler · Distortion · Granular · Spectra
 
 ## At a glance
 
-- Five views: **Play**, **Shape**, **Build**, **Route**, **Lab**.
-- Factory cultures in the left rail, plus Input, Output, and Mix.
-- Per-band modules on **Shape**, all off on a new device.
-- Up to six bands, serial / parallel / mid-side routing.
+- Five tasks: **Morph**, **Bands**, **Split**, **Route**, **Mod**.
+- Band chips and **Input**, **Output**, and **Mix** stay available across tasks.
+- **Bands** edits the selected band's modules. **Split** holds crossover settings and the source dock.
+- Up to six bands, with serial, parallel, and mid-side routing.
 
 ## First moves
 
 1. Add Bacteria to a track and play material through it.
-2. Load a culture from **Preset drawer**, or stay on **Init** and open **Shape**.
-3. Click **Drive**, click **Enabled**, and turn **Drive**.
-4. Open **Build** only when you want more than one band.
+2. Open **Search cultures** and select a culture in **Preset drawer**, or stay on **Init**.
+3. If starting from **Init**, open **Bands** → **Drive** → **Enabled**, then turn **Drive**.
+4. Open **Split** to choose more bands, then select the routing in **Route**.
 
-A new device is one band, serial, Mix at 1, Input and Output at 0 dB. Every module starts off, so
-**Init** is a bypassed chain until you enable something or load a culture.
+A new device is one band, serial, with the Mix knob at 1 and Input and Output at 0 dB.
+Modules start off.
+**Live** / **Bypassed** is stored with the project. Bypassed passes the source through.
 
-## Play, Shape, Build, Route, Lab
+## Tasks
 
-The five chips in the header change how much of the panel you see. They do not bypass the device.
-The choice is this session only — it is not stored in the project.
+| Task      | What you get                                                                         |
+| --------- | ------------------------------------------------------------------------------------ |
+| **Morph** | Morph field, snapshots, current broth, performance cluster and crosshair offsets     |
+| **Bands** | Selected band's module controls and Fast movers                                      |
+| **Split** | Crossover tray, band cards, crossover controls and source dock                       |
+| **Route** | Signal petri, routing mode and lane overrides                                        |
+| **Mod**   | Shaper bench, Bezier drift, Sequencer, Spectral gate, motion core and bench controls |
 
-| Chip      | Heading           | What you get                                                                                          |
-| --------- | ----------------- | ----------------------------------------------------------------------------------------------------- |
-| **Play**  | **Morph floor**   | **Morph field**, **Current broth**, **Gain staging**, **Performance cluster**, **Crosshair offsets**. |
-| **Shape** | **Mutation deck** | One module at a time on the active band, plus **Fast movers**.                                        |
-| **Build** | **Band broth**    | **Crossover tray**, band cards, **Crossover controls**, **Source dock**.                              |
-| **Route** | **Dish map**      | **Signal petri**, **Routing mode**, **Lane overrides**.                                               |
-| **Lab**   | **Bench**         | Curve editors, **Motion core**, **Bench controls**.                                                   |
-
-From **Shape** onward, **Band 1** … chips pick the band the module knobs edit. That selection is
-this session only.
-
-The header LED shows the active module name (**Drive** on a new device). **Live** / **Bypassed**
-sits on the right. **Bypassed** silences the effect and remembers with the project.
+The band chips select which band the module controls edit. Selection stays with the session.
+The LED beside the chips names the active module.
 
 ## Cultures
 
-Search placeholder **Search cultures**. Category chips start on **All**. The other chips are
-**Saturation**, **Destruction**, **Filter**, **Granular**, **Lo-Fi**, **Creative**, **Spectral**,
-and **Performance**.
+**Search cultures** opens **Cultures**. Use search and category chips to filter the
+**Preset drawer**. Selecting a row replaces the whole patch, including band count, routing
+and enabled modules. The header shows the current patch name.
 
-**Preset drawer** lists matching cultures. Clicking a row replaces the whole patch. The drawer
-caption is the current patch name (**Init** until you load one).
+Category chips include **All**, **Saturation**, **Destruction**, **Filter**, **Granular**,
+**Lo-Fi**, **Creative**, **Spectral**, and **Performance**.
 
-Do not hunt the factory list for a complete catalogue — it will grow. Use search and the category
-chips.
-
-| Tile          | Shows                                        |
-| ------------- | -------------------------------------------- |
-| **Bands**     | How many bands are live                      |
-| **Routing**   | `serial`, `parallel`, or `mid/side`          |
-| **Active FX** | How many modules are on in the selected band |
-| **Mix**       | Global Mix as a percentage (100% at Mix 1)   |
-
-## Play
+## Morph
 
 ### Morph field
 
@@ -92,15 +78,17 @@ hyphen dropped (`serial`, `parallel`, `mid side`).
 
 ### Gain staging
 
-Heading **Gain staging**.
+The global **Input**, **Output**, and **Mix** controls sit above every task. The dry tap is taken
+before **Input**. At an effective Mix of 0, neither trim changes the original dry signal, which
+is delay-aligned. A Master Mix modulation route can offset the knob value.
 
-| Control    | Range         | Default | What it does            |
-| ---------- | ------------- | ------- | ----------------------- |
-| **Input**  | −24 to +24 dB | 0 dB    | Gain into the device    |
-| **Output** | −24 to +24 dB | 0 dB    | Gain after Mix          |
-| **Mix**    | 0 to 1        | 1       | Dry/wet. 1 is fully wet |
+| Control    | Range         | Default | What it does                                        |
+| ---------- | ------------- | ------- | --------------------------------------------------- |
+| **Input**  | −24 to +24 dB | 0 dB    | Gain into the wet processing path                   |
+| **Output** | −24 to +24 dB | 0 dB    | Gain on the wet path before Mix                     |
+| **Mix**    | 0 to 1        | 1       | Dry/wet blend. An effective value of 1 is fully wet |
 
-**Band energy** under that card is per-band level, **B1** … with a dB readout.
+**Band energy** in the footer shows per-band level, **B1** … with a dB readout.
 
 ### Performance cluster
 
@@ -110,17 +98,15 @@ Heading **Performance cluster**, badge **8 slots**.
 | ----------------- | ------ | ------- | ----------------- |
 | **Macro 1**–**8** | 0 to 1 | 0.5     | Performance knobs |
 
-> [!WARNING]
-> **Not yet active.** **Macro 1**–**8** remember their values and do not move a module. There is no
-> working assignment from a macro onto Drive, Filter, or anything else.
-> [#2389](https://github.com/jcosta33/sourdaw/issues/2389)
+**Macro 1**–**4** can be selected as sources in **Split** → **Source dock**.
+**Macro 5**–**8** are not offered in the dock. A macro can affect a target through a route.
+The audible result depends on the target and its settings.
 
-## Shape
+## Bands
 
-Heading is the selected module. Chips: **Drive**, **Filter**, **Chorus**, **Phaser**, **Granular**,
-**Spectral**, **Shift**, **Lo-Fi**, **Body**. Each page has **Enabled**. All nine start off.
-
-**Fast movers** stay under every module.
+Choose a band chip, then a module. Modules include **Drive**, **Filter**, **Chorus**, **Phaser**,
+**Granular**, **Spectral**, **Shift**, **Lo-Fi**, and **Body**. Each has **Enabled**.
+All start off. **Fast movers** stay under the module controls.
 
 ### Drive
 
@@ -143,8 +129,8 @@ Modes print with the hyphen dropped: **soft clip**, **hard clip**, **foldback**,
 > [#2392](https://github.com/jcosta33/sourdaw/issues/2392)
 
 > [!WARNING]
-> **Not yet active.** **custom** is on the chip row and still sounds like **soft clip**. Drawing on
-> Lab **Shaper bench** does not change it.
+> **Not yet active.** **custom** is on the chip row and still sounds like **soft clip**. The custom curve is not
+> applied to the sound.
 > [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
 
 ### Filter
@@ -249,12 +235,10 @@ Heading **Fast movers**. These are global, not per-band.
 | **Env Atk** | 0.1 to 100 ms | 5 ms    | Envelope-follower atk |
 | **Env Rel** | 1 to 2000 ms  | 200 ms  | Envelope-follower rel |
 
-> [!WARNING]
-> **Not yet active.** **LFO 1**, **LFO Amt**, **Env Atk**, and **Env Rel** remember their values
-> and do not move a module until an assignment exists.
-> [#2389](https://github.com/jcosta33/sourdaw/issues/2389)
+**LFO 1**, **LFO Amt**, **Env Atk**, and **Env Rel** set source values. To apply a source to a
+target, route it in **Split** → **Source dock**. The result depends on the target and its settings.
 
-## Build
+## Split
 
 ### Crossover tray
 
@@ -295,17 +279,17 @@ Corners used as the count grows: 200 Hz, 800 Hz, 2500 Hz, 6000 Hz, 12 000 Hz. 
 Heading **Source dock**. Pills: **LFO 1**, **LFO 2**, **Env Follow**, **Lorenz**, **Step Seq**,
 **Macro 1**–**4**.
 
-> [!WARNING]
-> **Not yet active.** The dock lists sources and cannot assign one to a knob. There is nothing to
-> remove on a new device, and remove does not write.
-> [#2389](https://github.com/jcosta33/sourdaw/issues/2389)
+Choose **Modulation source** and **Modulation target**, set the depth from −100% to +100%,
+and click **Add**. Targets include **Master Mix** and each active band's **Drive** and
+**Cutoff**. Click **×** on an active assignment row to remove it. Source activity alone does
+not establish an audible change. Check the target and listen to the result.
 
 ## Route
 
 ### Signal petri
 
-Heading **Signal petri**. A map of the live bands and global routing. It follows **Routing mode**;
-it is not a graph you rewire by dragging.
+Heading **Signal petri**. The diagram displays the band layout. Set the global routing separately
+in **Routing mode**. The diagram is not a graph you rewire by dragging.
 
 ### Routing mode
 
@@ -326,16 +310,19 @@ Heading **Lane overrides**. One row per live band: **Band 1** … with **serial*
 > bands.
 > [#2401](https://github.com/jcosta33/sourdaw/issues/2401)
 
-## Lab
+## Mod
 
 ### Shaper bench, Bezier drift, Sequencer, Spectral gate
 
 Headings **Shaper bench**, **Bezier drift**, **Sequencer** (badge **N steps**), **Spectral gate**.
 
 > [!WARNING]
-> **Not yet active.** The four Lab editors draw, but the strokes do not save and do not reach the
+> **Not yet active.** The four editors draw, but the strokes do not save and do not reach the
 > sound. **Sequencer**'s badge follows **Steps**; the grid itself does not.
 > [#2390](https://github.com/jcosta33/sourdaw/issues/2390)
+
+A fresh instance has zero-valued **Step Seq** steps. Adding an assignment alone will not create
+a modulation pattern. The current **Sequencer** grid cannot write step values.
 
 ### Motion core
 
@@ -343,7 +330,7 @@ Heading **Motion core**.
 
 | Control                                     | Range         | Default | What it does  |
 | ------------------------------------------- | ------------- | ------- | ------------- |
-| **LFO 1**                                   | 0.01 to 40 Hz | 2 Hz    | Same as Shape |
+| **LFO 1**                                   | 0.01 to 40 Hz | 2 Hz    | Same as Bands |
 | **Amt 1**                                   | 0 to 1        | 0.5     | LFO 1 amount  |
 | **LFO 2**                                   | 0.01 to 40 Hz | 0.5 Hz  | LFO 2 rate    |
 | **Amt 2**                                   | 0 to 1        | 0.5     | LFO 2 amount  |
@@ -365,42 +352,44 @@ Heading **Bench controls**.
 | **Beta**    | 0.1 to 10     | 2.667   | Lorenz beta           |
 | **Speed**   | 0.01 to 10    | 1       | Lorenz speed          |
 
-> [!WARNING]
-> **Not yet active.** **Motion core** and **Bench controls** remember their values and do not move
-> a module.
-> [#2389](https://github.com/jcosta33/sourdaw/issues/2389)
+**Motion core** and **Bench controls** set source values. Route a source in
+**Split** → **Source dock** to apply it to a target. The audible result depends on the target
+and its settings.
 
 ## Meters and readouts
 
 Footer tiles:
 
-| Tile            | Shows                            |
-| --------------- | -------------------------------- |
-| **Input**       | Input level, dB                  |
-| **Output**      | Output level, dB                 |
-| **Latency**     | Device latency, `N smp`          |
-| **Active band** | `B1` … for the selected band     |
-| **Band energy** | Per-band meters, same as on Play |
+| Tile            | Shows                        |
+| --------------- | ---------------------------- |
+| **Input**       | Input level, dB              |
+| **Output**      | Output level, dB             |
+| **Latency**     | Device latency, `N smp`      |
+| **Active band** | `B1` … for the selected band |
+| **Band energy** | Per-band meters              |
 
-The header also prints **In** / **Out** and **N active effects in band N**.
+The band-chip row names the active module.
 
 ## Presets
 
 Factory cultures live under **Cultures**. Loading one replaces the whole patch, including band
 count, routing, and which modules are on.
 
-**Play** / **Shape** / **Build** / **Route** / **Lab**, the module chip, the selected band, and the
-culture search stay with this session.
+**Morph** / **Bands** / **Split** / **Route** / **Mod**, the module chip, and the selected band
+stay with this session. Changing tasks closes the culture picker and clears its search.
 
 ## Automation and control
 
-These names appear as automation lanes. They save with the project.
+Automation lanes save with the project. **Bands** and **XOver Mode** are panel choices and
+cannot be automated because they can change processing latency.
 
-Mix, Input, Output, Bands, XOver 1–5, Slope, XOver Mode, Dist Mode, Drive, Asymmetry, Fold Thresh,
+The available automation lanes are listed below.
+
+Mix, Input, Output, XOver 1–5, Slope, Dist Mode, Drive, Asymmetry, Fold Thresh,
 Bit Depth, SR Reduce, Filter Mode, Cutoff, Resonance, Env Amount, Chorus Rate, Chorus
 Depth, Chorus FB, Chorus Mix, Phaser Rate, Phaser Depth, Phaser FB, Phaser Mix, Grain Size,
 Density, Position, Grain Pitch, Grain Mix, Spec Blur, Spec Mix, Freq Shift, Shift Mix, Lo-Fi,
-Codec, Body Mix, Separation, Macro 1–8, Morph X, Morph Y, LFO 1 Rate, LFO 1 Shape, LFO 1 Amt, LFO 2
+Codec, Body Mix, Separation, Macro 1–8, LFO 1 Rate, LFO 1 Shape, LFO 1 Amt, LFO 2
 Rate, LFO 2 Shape, LFO 2 Amt, Env Atk, Env Rel, Band Gain.
 
 The list has one Drive, Cutoff, and so on — not one per band. Drawing a lane moves every live
@@ -408,8 +397,8 @@ band's copy of that control.
 
 **Live** / **Bypassed** saves with the project and is not an automation lane.
 
-Macro and morph lanes still do not change the sound. See [#2388](https://github.com/jcosta33/sourdaw/issues/2388)
-and [#2389](https://github.com/jcosta33/sourdaw/issues/2389).
+**Morph X** and **Morph Y** are panel controls and are not listed as automation lanes. Macro
+lanes need a routed target to affect the sound.
 
 ## See also
 

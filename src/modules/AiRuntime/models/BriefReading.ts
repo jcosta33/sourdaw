@@ -52,6 +52,8 @@ export type BriefReadingOffer = {
      */
     providerProposal?: AgentRunProviderProposal;
     terminalMeasurementSettlement?: string;
+    /** Whole-mix quality words the request asked for that have no recipe in the catalog; omitted when empty. */
+    unmatchedQualities?: readonly string[];
 };
 
 /** What a brief card carries: the offer, and the ceiling its request ran under, which the chosen reading's batches keep. */

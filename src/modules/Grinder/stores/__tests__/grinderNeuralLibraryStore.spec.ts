@@ -76,4 +76,20 @@ describe('grinderNeuralLibraryStore', () => {
 
         expect(grinderNeuralLibraryStore.value?.importing).toBe(false);
     });
+
+    it('should preserve restoreError through entry upsert and removal', () => {
+        grinderNeuralLibraryStore.set({
+            ...DEFAULT_GRINDER_NEURAL_LIBRARY_STATE,
+            hydrated: true,
+            error: 'Storage access was denied.',
+            restoreError: 'Storage access was denied.',
+        });
+
+        upsertGrinderNeuralLibraryEntries([make_entry({ id: 'voice-a', imported_at: 100 })]);
+        expect(grinderNeuralLibraryStore.value?.restoreError).toBe('Storage access was denied.');
+        expect(grinderNeuralLibraryStore.value?.error).toBeNull();
+
+        removeGrinderNeuralLibraryEntry('voice-a');
+        expect(grinderNeuralLibraryStore.value?.restoreError).toBe('Storage access was denied.');
+    });
 });

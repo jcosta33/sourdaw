@@ -1,16 +1,21 @@
 import { deriveEffectiveAudibility, soloModeStore, trackStore, type Track } from '#/modules/Arrangement/stores';
+import { sidechainStore } from '#/modules/Routing/stores';
 import { resolveFrozenBufferTail } from '#/utils/frozenBufferTail';
 
 import { estimateRenderTailSeconds, type TailDeclarationLike } from '../../services/estimateRenderTailSeconds';
+import { getDeviceLatencyMs } from '../latencyCompensation/compensation/getDeviceLatencyMs';
+import { getStripDownstreamLatenciesMs } from '../latencyCompensation/compensation/getStripDownstreamLatenciesMs';
+import { type LatencyCompensationInput } from '../latencyCompensation/compensation/LatencyCompensationInput';
+import { roundRouteDelayToWholeFrames } from '../latencyCompensation/compensation/roundRouteDelayToWholeFrames';
 
 import { type HostedTailSamplesByInstanceId } from './hostedPluginTail';
-import { projectDeviceTails } from './projectDeviceTails';
+import { projectDeviceTails, type TailAutomationLane, type TailModulatorPlan } from './projectDeviceTails';
 import { shouldCreateOfflineStrip } from './shouldCreateOfflineStrip';
 
 type DeviceTailLookup = (deviceType: string) => TailDeclarationLike | undefined;
 /** What a hosted device's tail is read from: the instances' reports and the rate they are in. */
 type HostedTails = Pick<GetAutoDetectedTailSecondsInput, 'hostedTailSamplesByInstanceId' | 'engineSampleRate'>;
-type TailAutomationLane = { trackId: string; parameterId: string; enabled?: boolean };
+type TrackTailAutomationLane = TailAutomationLane & { trackId: string };
 
 type GetAutoDetectedTailSecondsInput = {
     /**
@@ -40,7 +45,8 @@ type GetAutoDetectedTailSecondsInput = {
     /** Explicit solo mode paired with `tracks`; defaults to the live workspace. */
     soloMode?: Parameters<typeof deriveEffectiveAudibility>[0]['soloMode'];
     /** Enabled automation lanes that can turn a state-backed effect on during this render. */
-    automationLanes?: readonly TailAutomationLane[];
+    automationLanes?: readonly TrackTailAutomationLane[];
+    modulatorPlans?: readonly (TailModulatorPlan & { targetTrackId: string })[];
 };
 
 /**
@@ -54,18 +60,36 @@ type GetAutoDetectedTailSecondsInput = {
  * processing that no longer runs; reading nothing at all would cut the decay
  * the buffer actually carries.
  */
-function projectDevices(
-    track: Track,
-    tailForDeviceType: DeviceTailLookup,
-    hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[]
-) {
+function projectDevices({
+    track,
+    tailForDeviceType,
+    hostedTails,
+    automationLanes,
+    modulatorPlans,
+}: {
+    track: Track;
+    tailForDeviceType: DeviceTailLookup;
+    hostedTails: HostedTails;
+    automationLanes: readonly TrackTailAutomationLane[];
+    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[];
+}) {
     return projectDeviceTails({
         devices: track.devices,
         automationLanes: automationLanes.filter((lane) => lane.trackId === track.id),
+        modulatorPlans: modulatorPlans.filter((plan) => plan.targetTrackId === track.id),
         tailForDeviceType,
         ...hostedTails,
     });
+}
+
+function routeDelayMsToSeconds(delayMs: number, engineSampleRate: number | null): number {
+    if (delayMs <= 0) {
+        return 0;
+    }
+    if (engineSampleRate !== null && engineSampleRate > 0) {
+        return roundRouteDelayToWholeFrames(delayMs, engineSampleRate).seconds;
+    }
+    return delayMs / 1000;
 }
 
 /**
@@ -75,30 +99,72 @@ function projectDevices(
  * Projected here rather than looked up there for the same reason the tail
  * declarations are: the service stays pure and evaluates only what it is handed.
  */
-function projectRouting(track: Track) {
-    return {
-        id: track.id,
-        outputId: track.outputId,
-        sends: track.sends.map((send) => ({ busId: send.busId })),
-    };
+function buildRouteLatencyInput(tracks: readonly Track[]): LatencyCompensationInput {
+    const deviceLatencyMs = new Map<string, number>();
+    for (const track of tracks) {
+        for (const device of track.devices) {
+            deviceLatencyMs.set(device.id, getDeviceLatencyMs(device.id, device.type));
+        }
+    }
+    return { tracks, routes: sidechainStore.value?.routes ?? [], deviceLatencyMs };
 }
 
-function projectTrack(
-    track: Track,
-    tailForDeviceType: DeviceTailLookup,
-    hostedTails: HostedTails,
-    automationLanes: readonly TailAutomationLane[]
-) {
+function projectRouting(track: Track, engineSampleRate: number | null, routeLatencyInput: LatencyCompensationInput) {
+    const { maxDownstreamMs, outputDownstreamMs, sendDownstreamMsByBusId } = getStripDownstreamLatenciesMs(
+        track.id,
+        routeLatencyInput
+    );
+    const outputDelaySeconds = routeDelayMsToSeconds(
+        Math.max(0, maxDownstreamMs - outputDownstreamMs),
+        engineSampleRate
+    );
+    const sends = track.sends.map((send) => {
+        const sendDownstreamMs = sendDownstreamMsByBusId.get(send.busId);
+        let delaySeconds = 0;
+        if (sendDownstreamMs !== undefined) {
+            delaySeconds = routeDelayMsToSeconds(Math.max(0, maxDownstreamMs - sendDownstreamMs), engineSampleRate);
+        }
+        if (delaySeconds > 0) {
+            return { busId: send.busId, delaySeconds };
+        }
+        return { busId: send.busId };
+    });
+    const routing: {
+        id: string;
+        outputId: string;
+        outputDelaySeconds?: number;
+        sends: Array<{ busId: string; delaySeconds?: number }>;
+    } = {
+        id: track.id,
+        outputId: track.outputId,
+        sends,
+    };
+    if (outputDelaySeconds > 0) {
+        routing.outputDelaySeconds = outputDelaySeconds;
+    }
+    return routing;
+}
+
+function projectTrack(params: {
+    track: Track;
+    tailForDeviceType: DeviceTailLookup;
+    hostedTails: HostedTails;
+    automationLanes: readonly TrackTailAutomationLane[];
+    modulatorPlans: readonly (TailModulatorPlan & { targetTrackId: string })[];
+    routeLatencyInput: LatencyCompensationInput;
+}) {
+    const { track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans, routeLatencyInput } = params;
+    const routing = projectRouting(track, hostedTails.engineSampleRate, routeLatencyInput);
     if (track.freezeState.status !== 'frozen') {
         return {
-            ...projectRouting(track),
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes),
+            ...routing,
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         };
     }
 
     const baked = resolveFrozenBufferTail(track.freezeState.renderSettings);
     if (baked.known) {
-        return { ...projectRouting(track), devices: [], bakedTailSeconds: baked.seconds };
+        return { ...routing, devices: [], bakedTailSeconds: baked.seconds };
     }
 
     // Unknown baked tail. The device chain is a proxy — freeze bypasses the
@@ -113,11 +179,11 @@ function projectTrack(
     // (`> MAX_AUTO_TAIL_SECONDS`) would read false for a truncated estimate.
     const chainOnly = estimateRenderTailSeconds([
         {
-            devices: projectDevices(track, tailForDeviceType, hostedTails, automationLanes),
+            devices: projectDevices({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans }),
         },
     ]).uncappedSeconds;
     return {
-        ...projectRouting(track),
+        ...routing,
         devices: [],
         bakedTailSeconds: Math.max(chainOnly, baked.atLeastSeconds),
     };
@@ -139,18 +205,29 @@ export function getAutoDetectedTailSeconds({
     tracks: explicitTracks,
     soloMode: explicitSoloMode,
     automationLanes = [],
+    modulatorPlans = [],
 }: GetAutoDetectedTailSecondsInput): ReturnType<typeof estimateRenderTailSeconds> {
     const hostedTails = { hostedTailSamplesByInstanceId, engineSampleRate };
     const tracks = explicitTracks ?? trackStore.value?.tracks ?? [];
     const busIds = new Set(tracks.filter((track) => track.kind === 'bus').map((track) => track.id));
     const renderable = tracks.filter((track) => !track.disabled && shouldCreateOfflineStrip(track));
+    const routeLatencyInput = buildRouteLatencyInput(tracks);
 
     if (!honorMuted) {
         // Stems carry the session's full content: `exportStems` builds strips
         // with `honorMuted: false`, so mute and solo change nothing about which
         // chains run and every renderable track keeps its tail.
         return estimateRenderTailSeconds(
-            renderable.map((track) => projectTrack(track, tailForDeviceType, hostedTails, automationLanes))
+            renderable.map((track) =>
+                projectTrack({
+                    track,
+                    tailForDeviceType,
+                    hostedTails,
+                    automationLanes,
+                    modulatorPlans,
+                    routeLatencyInput,
+                })
+            )
         );
     }
 
@@ -195,6 +272,8 @@ export function getAutoDetectedTailSeconds({
     });
 
     return estimateRenderTailSeconds(
-        contributing.map((track) => projectTrack(track, tailForDeviceType, hostedTails, automationLanes))
+        contributing.map((track) =>
+            projectTrack({ track, tailForDeviceType, hostedTails, automationLanes, modulatorPlans, routeLatencyInput })
+        )
     );
 }

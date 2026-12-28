@@ -46,6 +46,8 @@ export type NativeDspNode = {
     ready: Promise<Record<string, unknown>>;
     runtimeFailure?: Promise<never>;
     runtimeHealthCheck?: () => Promise<void>;
+    /** Posts an offline neural patch through the node's own target and sequence before setup completes. */
+    applyOfflineNeuralPatch?: (patch: Record<string, unknown>) => void;
     /** Consumes captured setup before the constructed strategy can admit rendering. */
     completeOfflineSetup?: () => Promise<void>;
     /** Set by every latent device: its engine's latency in frames after every parameter already posted. */
@@ -175,11 +177,15 @@ function createRuntimeFailureChannel(): RuntimeFailureChannel {
 }
 
 function offlineEffectFactory(
-    createNode: typeof createProofNode | typeof createGlutenNode | typeof createBacteriaNode
+    createNode: (
+        ctx: BaseAudioContext,
+        target: RuntimeDeviceControlTarget | undefined,
+        onFailure: (message: string) => void
+    ) => Promise<NativeDspNode>
 ) {
-    return async (ctx: BaseAudioContext): Promise<NativeDspNode> => {
+    return async (ctx: BaseAudioContext, controlTarget?: RuntimeDeviceControlTarget): Promise<NativeDspNode> => {
         const failure = createRuntimeFailureChannel();
-        const node = await createNode(ctx, undefined, undefined, undefined, failure.report);
+        const node = await createNode(ctx, controlTarget, failure.report);
         return {
             ...node,
             runtimeFailure: failure.promise,
@@ -198,7 +204,55 @@ function offlineEffectFactory(
 async function createFermenterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
     const runtimeFailure = createRuntimeFailureChannel();
     const node = await createFermenterNode(ctx, undefined, runtimeFailure.report);
-    return { ...bindChannelReleaseMelodicNotes(node), runtimeFailure: runtimeFailure.promise };
+    try {
+        await node.ready;
+    } catch (error) {
+        node.destroy();
+        throw error;
+    }
+    let unregister: (() => void) | undefined;
+    if (isOfflineAudioContext(ctx)) {
+        if (!node.admitOfflineNotes) {
+            node.destroy();
+            throw new Error('Fermenter offline note admission is unavailable');
+        }
+        unregister = registerOfflineWorkletPlan(ctx, node.workletNode, node.admitOfflineNotes);
+    }
+    return {
+        ...bindChannelReleaseMelodicNotes(node),
+        runtimeFailure: runtimeFailure.promise,
+        destroy() {
+            unregister?.();
+            node.destroy();
+        },
+    };
+}
+
+async function createCrustOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
+    const runtimeFailure = createRuntimeFailureChannel();
+    const node = await createCrustNode(
+        ctx,
+        undefined,
+        undefined,
+        undefined,
+        runtimeFailure.report,
+        (worklet, admit) => {
+            if (!isOfflineAudioContext(ctx)) {
+                throw new Error('Crust offline plan unavailable');
+            }
+            return registerOfflineWorkletPlan(ctx, worklet, admit);
+        }
+    );
+    return {
+        ...node,
+        runtimeFailure: runtimeFailure.promise,
+        runtimeHealthCheck: async () => {
+            if (!node.requestLatencySamples) {
+                throw new Error('Offline Crust cannot confirm processor health');
+            }
+            await node.requestLatencySamples();
+        },
+    };
 }
 
 async function createToasterOfflineNode(ctx: BaseAudioContext): Promise<NativeDspNode> {
@@ -345,19 +399,23 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'gluten',
         matches: isGlutenDevice,
-        create: offlineEffectFactory(createGlutenNode),
+        create: offlineEffectFactory((ctx, _target, onFailure) =>
+            createGlutenNode(ctx, undefined, undefined, undefined, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
         type: 'crust',
         matches: isCrustDevice,
-        create: (ctx) => createCrustNode(ctx),
+        create: createCrustOfflineNode,
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
         type: 'bacteria',
         matches: isBacteriaDevice,
-        create: offlineEffectFactory(createBacteriaNode),
+        create: offlineEffectFactory((ctx, target, onFailure) =>
+            createBacteriaNode(ctx, undefined, undefined, target, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {
@@ -369,7 +427,9 @@ export const NATIVE_DSP_DEVICE_FACTORIES: readonly NativeDspDeviceFactory[] = [
     {
         type: 'proof',
         matches: isProofDevice,
-        create: offlineEffectFactory(createProofNode),
+        create: offlineEffectFactory((ctx, _target, onFailure) =>
+            createProofNode(ctx, undefined, undefined, undefined, onFailure)
+        ),
         runtime: NATIVE_DSP_OFFLINE_RUNTIME,
     },
     {

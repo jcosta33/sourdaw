@@ -1,8 +1,10 @@
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 import { captureClipPitchAnalysis } from '#/modules/Knead/useCases';
 import { readTempoAtBeat } from '#/modules/Transport/stores';
+import { hasPartialFadeEndpoints, type PartialClipFadeEndpoints } from '#/utils/clipFadeEnvelope';
 import { createHandler } from '#/utils/createHandler';
 import { type AppAction } from '#/utils/handlerContract';
+import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type Clip } from '../../models/Track';
 import { captureClipAudioSource } from '../../useCases/clipEditing/clipAudioSourceFields';
@@ -19,6 +21,22 @@ import { isReverseClipSessionEntry } from './isReverseClipSessionEntry';
 import { admitWriteTargets, findWriteProtectionRefusal } from './writeProtection';
 
 type ReverseClipAction = Extract<AppAction, { type: 'reverseClip' }>;
+
+type CapturedReverseState = {
+    clip: Clip;
+    reversed: ReturnType<typeof resolveReversedSource>;
+    analysis: ReturnType<typeof captureClipPitchAnalysis>;
+};
+
+const capturedReverseStates = new WeakMap<object, CapturedReverseState>();
+
+function reverseStateMatchesCaptured(clip: Clip, captured: CapturedReverseState): boolean {
+    return (
+        valuesEqual(clip, captured.clip) &&
+        valuesEqual(resolveReversedSource(clip), captured.reversed) &&
+        valuesEqual(captureClipPitchAnalysis(clip.id), captured.analysis)
+    );
+}
 
 function findAudioClip(clipId: string) {
     for (const track of getTrackStoreState()?.tracks ?? []) {
@@ -76,6 +94,10 @@ function findRefusal(action: ReverseClipAction): string | null {
     if (clip.type !== 'audio' || !clip.audioBufferId) {
         return `Clip "${clipId}" is not an audio clip with audio to reverse`;
     }
+    const captured = capturedReverseStates.get(action);
+    if (captured !== undefined && !reverseStateMatchesCaptured(clip, captured)) {
+        return `Clip "${clipId}" state has changed`;
+    }
     return findWriteProtectionRefusal({ clipIds: [clipId] }) ?? findAudioRefusal(clip, action.payload.reversedBufferId);
 }
 
@@ -93,78 +115,135 @@ function findAudioRefusal(clip: Clip, reversedBufferId: string | undefined): str
     return null;
 }
 
+function buildReverseRestorePayloads(input: {
+    clip: Clip;
+    audioBufferId: string;
+    reversedBufferId: string;
+    reversed: ReturnType<typeof resolveReversedSource>;
+    originalAudioSource: ReturnType<typeof captureClipAudioSource>;
+    analysis: ReturnType<typeof captureClipPitchAnalysis>;
+}) {
+    const { clip, audioBufferId, reversedBufferId, reversed, originalAudioSource, analysis } = input;
+    const inversePayload: Extract<AppAction, { type: 'restoreReversedClip' }>['payload'] = {
+        clipId: clip.id,
+        expectedAudioBufferId: reversedBufferId,
+        audioBufferId,
+        name: clip.name,
+        fadeInBeats: clip.fadeInBeats,
+        fadeOutBeats: clip.fadeOutBeats,
+        audioOffsetBeatsCapture: captureBeatAlias(clip.audioOffsetBeats),
+        ...analysis,
+    };
+    const redoPayload: Extract<AppAction, { type: 'restoreReversedClip' }>['payload'] = {
+        clipId: clip.id,
+        expectedAudioBufferId: audioBufferId,
+        audioBufferId: reversedBufferId,
+        name: `${clip.name} (reversed)`,
+        fadeInBeats: clip.fadeOutBeats,
+        fadeOutBeats: clip.fadeInBeats,
+        audioOffsetBeatsCapture: captureBeatAlias(reversed.audioOffsetBeats),
+    };
+    if (clip.skipMicroFadeIn || clip.skipMicroFadeOut) {
+        inversePayload.skipMicroFadeCapture = {
+            in: clip.skipMicroFadeIn === true,
+            out: clip.skipMicroFadeOut === true,
+        };
+        redoPayload.skipMicroFadeCapture = {
+            in: clip.skipMicroFadeOut === true,
+            out: clip.skipMicroFadeIn === true,
+        };
+    }
+    if (hasPartialFadeEndpoints(clip)) {
+        const inversePartial: PartialClipFadeEndpoints = {};
+        const redoPartial: PartialClipFadeEndpoints = {};
+        if (clip.fadeInStartGain !== undefined) {
+            inversePartial.fadeInStartGain = clip.fadeInStartGain;
+            redoPartial.fadeOutEndGain = clip.fadeInStartGain;
+        }
+        if (clip.fadeInEndGain !== undefined) {
+            inversePartial.fadeInEndGain = clip.fadeInEndGain;
+            redoPartial.fadeOutStartGain = clip.fadeInEndGain;
+        }
+        if (clip.fadeOutStartGain !== undefined) {
+            inversePartial.fadeOutStartGain = clip.fadeOutStartGain;
+            redoPartial.fadeInEndGain = clip.fadeOutStartGain;
+        }
+        if (clip.fadeOutEndGain !== undefined) {
+            inversePartial.fadeOutEndGain = clip.fadeOutEndGain;
+            redoPartial.fadeInStartGain = clip.fadeOutEndGain;
+        }
+        inversePayload.partialFadeCapture = inversePartial;
+        redoPayload.partialFadeCapture = redoPartial;
+    }
+    if (clip.loopOriginBeat !== undefined) {
+        inversePayload.loopOriginBeat = clip.loopOriginBeat;
+        redoPayload.loopOriginBeat = clip.startBeat;
+    }
+    if (originalAudioSource) {
+        inversePayload.audioSource = originalAudioSource;
+    }
+    if (reversed.audioSource) {
+        redoPayload.audioSource = reversed.audioSource;
+    }
+    return { inversePayload, redoPayload };
+}
+
 export const handleReverseClip = createHandler<'reverseClip'>({
+    canReportConflict: true,
     batchExecution: 'singleton',
     admitForwardDispatch: admitWriteTargets((action: ReverseClipAction) => ({ clipIds: [action.payload.clipId] })),
     validate: (action) => findRefusal(action) === null,
     validationRefusalReason: findRefusal,
+    compensationRefusalReason: findRefusal,
     validateSessionEntry: isReverseClipSessionEntry,
-    execute: (alpha) => {
+    execute: (alpha, context) => {
         const bufferRefusal = findReversedBufferIdRefusal(alpha.payload.reversedBufferId, getTrackStoreState());
         if (bufferRefusal !== null) {
             return { status: 'conflict', reason: bufferRefusal };
         }
+        const captured = capturedReverseStates.get(alpha);
+        if (captured !== undefined) {
+            const clip = findAudioClip(alpha.payload.clipId);
+            if (!clip || !reverseStateMatchesCaptured(clip, captured)) {
+                return { status: 'conflict' };
+            }
+        }
         const didWrite = reverseClip(alpha.payload.clipId, alpha.payload.reversedBufferId);
+        if (!didWrite && (captured !== undefined || context?.replaysRecordedHistory === true)) {
+            return { status: 'conflict' };
+        }
         return toHandlerExecutionResult(didWrite);
     },
-    describe: (alpha) => {
-        // Reversing again is not the inverse. Each run mints a fresh buffer id, appends
-        // another " (reversed)" to the name and drops the clip's pitch analysis, so a
-        // second reverse restores the audio but leaves the metadata changed and the
-        // user's Knead edits destroyed. Capture all three and put them back together.
+    describe: (alpha, context) => {
         const clip = findAudioClip(alpha.payload.clipId);
         const reversedBufferId = alpha.payload.reversedBufferId;
         if (!clip || clip.type !== 'audio' || !clip.audioBufferId || !reversedBufferId) {
+            capturedReverseStates.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
         }
         const reversed = resolveReversedSource(clip);
         if (reversed.audioSource === null) {
-            // The forward run refuses a canonical entry it cannot mirror.
+            capturedReverseStates.delete(alpha);
             return { label: 'Reverse clip', inverseAction: null };
         }
         const analysis = captureClipPitchAnalysis(alpha.payload.clipId);
-        const remappedAudioOffsetBeats = reversed.audioOffsetBeats;
-        const originalAudioSource = captureClipAudioSource(clip);
+        if ((context?.actionIndex ?? 0) === 0) {
+            capturedReverseStates.set(alpha, structuredClone({ clip, reversed, analysis }));
+        } else {
+            capturedReverseStates.delete(alpha);
+        }
+        const { inversePayload, redoPayload } = buildReverseRestorePayloads({
+            clip,
+            audioBufferId: clip.audioBufferId,
+            reversedBufferId,
+            reversed,
+            originalAudioSource: captureClipAudioSource(clip),
+            analysis,
+        });
         return {
             label: 'Reverse clip',
-            inverseAction: {
-                type: 'restoreReversedClip',
-                payload: {
-                    clipId: clip.id,
-                    expectedAudioBufferId: reversedBufferId,
-                    audioBufferId: clip.audioBufferId,
-                    name: clip.name,
-                    fadeInBeats: clip.fadeInBeats,
-                    fadeOutBeats: clip.fadeOutBeats,
-                    audioOffsetBeatsCapture: captureBeatAlias(clip.audioOffsetBeats),
-                    // The forward run restamps the anchor at the clip's own start (the
-                    // mirrored buffer is a fresh media basis), so undo must put the
-                    // pre-reverse anchor back. Absent when the source was unanchored:
-                    // the restamp keeps the key absent then, so leaving it out of the
-                    // payload matches the restore's untouched default.
-                    ...(clip.loopOriginBeat !== undefined ? { loopOriginBeat: clip.loopOriginBeat } : {}),
-                    ...(originalAudioSource ? { audioSource: originalAudioSource } : {}),
-                    ...analysis,
-                },
-            },
-            redoAction: {
-                type: 'restoreReversedClip',
-                payload: {
-                    clipId: clip.id,
-                    expectedAudioBufferId: clip.audioBufferId,
-                    audioBufferId: reversedBufferId,
-                    name: `${clip.name} (reversed)`,
-                    // The forward path mirrors the fades along with the audio.
-                    fadeInBeats: clip.fadeOutBeats,
-                    fadeOutBeats: clip.fadeInBeats,
-                    // Redo replays the forward restamp: an anchored source re-anchors
-                    // at its start; an unanchored one stays unanchored, so no key.
-                    ...(clip.loopOriginBeat !== undefined ? { loopOriginBeat: clip.startBeat } : {}),
-                    audioOffsetBeatsCapture: captureBeatAlias(remappedAudioOffsetBeats),
-                    ...(reversed.audioSource ? { audioSource: reversed.audioSource } : {}),
-                    // The forward path clears pitch analysis, so redo restores none.
-                },
-            },
+            inverseAction: { type: 'restoreReversedClip', payload: inversePayload },
+            redoAction: { type: 'restoreReversedClip', payload: redoPayload },
         };
     },
     undoable: true,

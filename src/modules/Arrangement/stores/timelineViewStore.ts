@@ -1,12 +1,13 @@
 import { createStore } from '#/infra/store/createStore';
-import { automationStore } from '#/modules/Automation/stores';
+import { automationStore, type AutomationLane } from '#/modules/Automation/stores';
 
 import { getInlineAutomationRows } from '../models/InlineAutomationRows';
 import { getTimelineHorizontalContentWidth } from '../models/TimelineHorizontalExtent';
 import { type TimelineTrackHeightPreview } from '../models/TimelineTrackExtent';
+import { type Track } from '../models/Track';
 import { getTimelineContentHeight } from '../transformers/getTimelineContentHeight';
 
-import { timelineEditingStore } from './timelineEditingStore';
+import { timelineEditingStore, type TimelineEditingState } from './timelineEditingStore';
 import { getTimelineTrackHeightScale } from './timelineTrackHeightPreference';
 import { trackStore } from './trackStore';
 
@@ -61,22 +62,45 @@ function clampScrollX(scrollX: number, pixelsPerBeat: number, viewportWidth: num
     return Math.min(Math.max(0, contentWidth - viewportWidth), nonNegative);
 }
 
+type TimelineScrollRangeInput = {
+    tracks: readonly Track[];
+    automationLanes: readonly AutomationLane[];
+    editing: TimelineEditingState | null;
+    trackHeightScale: number;
+    trackHeightPreview: TimelineTrackHeightPreview | null | undefined;
+    viewportHeight: number;
+};
+
+/** The largest vertical offset: what everything it scrolls over has beyond the viewport. */
+export function getTimelineMaxScrollY({
+    tracks,
+    automationLanes,
+    editing,
+    trackHeightScale,
+    trackHeightPreview,
+    viewportHeight,
+}: TimelineScrollRangeInput): number {
+    const automationRows = getInlineAutomationRows(tracks, automationLanes, editing);
+    const contentHeight = getTimelineContentHeight(tracks, automationRows, trackHeightScale, {
+        trackHeightPreview,
+        showHiddenTracks: editing?.showHiddenTracks ?? false,
+    });
+    return Math.max(0, contentHeight - viewportHeight);
+}
+
 function clampScrollY(
     scrollY: number,
     viewportHeight: number,
     trackHeightPreview = timelineViewStore.value?.trackHeightPreview
 ): number {
-    const tracks = trackStore.value?.tracks ?? [];
-    const automationRows = getInlineAutomationRows(
-        tracks,
-        automationStore.value?.lanes ?? [],
-        timelineEditingStore.value
-    );
-    const totalHeight = getTimelineContentHeight(tracks, automationRows, getTimelineTrackHeightScale(), {
+    const maxY = getTimelineMaxScrollY({
+        tracks: trackStore.value?.tracks ?? [],
+        automationLanes: automationStore.value?.lanes ?? [],
+        editing: timelineEditingStore.value,
+        trackHeightScale: getTimelineTrackHeightScale(),
         trackHeightPreview,
-        showHiddenTracks: timelineEditingStore.value?.showHiddenTracks ?? false,
+        viewportHeight,
     });
-    const maxY = Math.max(0, totalHeight - viewportHeight);
     return Math.max(0, Math.min(maxY, scrollY));
 }
 

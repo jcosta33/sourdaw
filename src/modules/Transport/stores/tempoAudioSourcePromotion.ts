@@ -100,11 +100,12 @@ function projectAudioSourceSnapshot(value: AudioSourceSnapshot): AudioSourceSnap
 
 function projectSourceOwnerFields(
     row: Readonly<Record<string, unknown>>,
-    fields: readonly string[]
+    fields: readonly string[],
+    readField: (row: Readonly<Record<string, unknown>>, field: string) => unknown
 ): Readonly<Record<string, unknown>> | null {
     const selected: Record<string, unknown> = {};
     for (const field of fields) {
-        const value = row[field];
+        const value = readField(row, field);
         if (value === undefined) {
             continue;
         }
@@ -128,7 +129,8 @@ function projectSourceOwnerFields(
 
 function captureOwnerRow(
     row: Readonly<Record<string, unknown>> | null | undefined,
-    fields: readonly string[]
+    fields: readonly string[],
+    readField: (row: Readonly<Record<string, unknown>>, field: string) => unknown = (source, field) => source[field]
 ): SourceOwnerValue | null {
     if (row === undefined) {
         return null;
@@ -136,7 +138,7 @@ function captureOwnerRow(
     if (row === null) {
         return { present: false };
     }
-    const value = projectSourceOwnerFields(row, fields);
+    const value = projectSourceOwnerFields(row, fields, readField);
     return value ? { present: true, value } : null;
 }
 
@@ -165,21 +167,46 @@ export function tempoSourceOwnerWitnessMatches(
     return witness.rows.every((row, index) => valuesEqual(values[index], row[side]));
 }
 
-/** Value-only source-input projection. Raw FROM is checked separately before
- * any slot write; only the exact captured programme states can normalize. */
+/** Value-only source-input projection. A track guard requires its raw clip FROM;
+ * other owners may match any captured programme state before a slot write. */
 export function normalizeTempoSourceOwnerContext<Context extends RawSources>(
     context: Context,
-    witness?: TempoSourceOwnerWitness
+    witness?: TempoSourceOwnerWitness,
+    requireBeforeFor?: 'clip'
 ): Context | null {
     if (!witness || witness.rows.length === 0) {
         return context;
     }
     const original = createTempoSourceOwnerContext(context);
-    const projected = createTempoSourceOwnerContext(context);
+    const values = new WeakMap<Readonly<Record<string, unknown>>, Map<string, unknown>>();
+    function readField(row: Readonly<Record<string, unknown>>, field: string): unknown {
+        let fields = values.get(row);
+        if (!fields) {
+            fields = new Map();
+            values.set(row, fields);
+        }
+        if (!fields.has(field)) {
+            fields.set(field, row[field]);
+        }
+        return fields.get(field);
+    }
+    const projected = original.fork(readField);
+    if (requireBeforeFor) {
+        for (const row of witness.rows) {
+            if (row.owner.kind === requireBeforeFor) {
+                const actual = captureOwnerRow(original.read(row.owner), row.fields, readField);
+                if (!valuesEqual(actual, row.before)) {
+                    return null;
+                }
+            }
+        }
+    }
     for (const row of witness.rows) {
-        const actual = captureOwnerRow(original.read(row.owner), row.fields);
-        if (![row.before, row.read, row.after].some((value) => valuesEqual(actual, value))) {
-            return null;
+        if (requireBeforeFor !== row.owner.kind) {
+            const actual = captureOwnerRow(original.read(row.owner), row.fields, readField);
+            if (![row.before, row.read, row.after].some((value) => valuesEqual(actual, value))) {
+                return null;
+            }
         }
         if (!projected.replace(row.owner, row.fields, row.read)) {
             return null;

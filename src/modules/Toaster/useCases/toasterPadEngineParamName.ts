@@ -1,7 +1,7 @@
 /**
  * The engine's own name for a pad field a panel writes.
  *
- * `setToasterPadParam` and `setPadParamImmediate` address a pad by its
+ * `setToasterPadParam` addresses a pad by its
  * `PadState` key, and the worklet translates at its own message door
  * (`PAD_PARAM_MAP`, `AudioEngine/worklets/toasterProcessor.ts`). The native
  * body has no such door, so a write leaving for the engine has to arrive

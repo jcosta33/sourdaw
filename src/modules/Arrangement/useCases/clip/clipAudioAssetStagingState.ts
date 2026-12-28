@@ -1,4 +1,11 @@
-export type ClipAudioAssetStaging = { hash: string; leaseId: string };
+export type ClipAudioAssetStaging = {
+    hash: string;
+    leaseId: string;
+    getRefusal: () => string | null;
+    release: () => void;
+    promote: () => boolean;
+    warning?: string;
+};
 
 export type ClipAudioAssetStager = (buffer: AudioBuffer, name: string) => Promise<ClipAudioAssetStaging | null>;
 

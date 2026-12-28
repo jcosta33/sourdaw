@@ -123,6 +123,7 @@ async function scheduleExport({
         trackPanNode: {} as StereoPannerNode,
         destination: {} as AudioNode,
         durationSeconds,
+        regionEndSeconds: durationSeconds,
         defaultTempo: 120,
         changes: [],
         includeAutomation: false,

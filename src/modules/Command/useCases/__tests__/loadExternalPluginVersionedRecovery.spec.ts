@@ -11,7 +11,6 @@ import {
     hostedPluginProjectIdentity,
     setTrackState,
 } from '#/modules/Arrangement/useCases';
-import { clearHandlerRegistry, registerHandlerMap } from '#/modules/Command/stores';
 import {
     activateExternalPlugin,
     clearLoadedExternalPlugins,
@@ -19,6 +18,7 @@ import {
 } from '#/modules/PluginHost/useCases';
 
 import { type VersionedCommandBatchEnvelope } from '../../models/VersionedCommandBatchEnvelope';
+import { clearHandlerRegistry, registerHandlerMap } from '../../stores/handlerRegistry';
 import { commandBatchPreviewPort } from '../commandBatchPreviewPort';
 import { commandRuntimeRepairPort } from '../commandRuntimeRepairPort';
 import { createVerifiedBatchReceipt } from '../createVerifiedBatchReceipt';

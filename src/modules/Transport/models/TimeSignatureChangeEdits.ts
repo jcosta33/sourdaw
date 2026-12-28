@@ -8,12 +8,22 @@ export const MIN_TIME_SIGNATURE_NUMERATOR = 1;
 export const MAX_TIME_SIGNATURE_NUMERATOR = 32;
 
 /**
- * The id a change at `beat` carries. It is derived from the beat, not drawn, because a change is
- * identified by where it sits (one per beat), and a describe that records the list a write will
- * leave must name the very ids the write stores for its undo to find them.
+ * The id a change added at `beat` carries. It is deterministically derived from `beat` and avoids
+ * any id already present in `existing` (for example after Insert/Delete/Duplicate Time shifts an
+ * earlier change off `beat`), so `describe()`, `execute()`, and session-entry validation all derive
+ * the exact same unique id.
  */
-export function timeSignatureChangeIdAt(beat: number): string {
-    return `ts-${String(beat)}`;
+export function timeSignatureChangeIdAt(beat: number, existing: readonly TimeSignatureChange[] = []): string {
+    const base = `ts-${String(beat)}`;
+    if (!existing.some((change) => change.id === base)) {
+        return base;
+    }
+    const usedIds = new Set(existing.map((change) => change.id));
+    let suffix = 2;
+    while (usedIds.has(`${base}-${String(suffix)}`)) {
+        suffix += 1;
+    }
+    return `${base}-${String(suffix)}`;
 }
 
 export function findTimeSignatureChangeAt(
@@ -35,7 +45,7 @@ export function addTimeSignatureChangeTo(
             Math.abs(change.beat - beat) <= BEAT_EPSILON ? { ...change, numerator, denominator } : change
         );
     }
-    const added: TimeSignatureChange = { id: timeSignatureChangeIdAt(beat), beat, numerator, denominator };
+    const added: TimeSignatureChange = { id: timeSignatureChangeIdAt(beat, changes), beat, numerator, denominator };
     return [...changes, added].toSorted((left, right) => left.beat - right.beat);
 }
 

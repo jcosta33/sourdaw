@@ -642,6 +642,47 @@ describe('Proof cumulative disclosure in project truth', () => {
         }
     });
 
+    it('groups macro controls and taps in the saved signal order', () => {
+        seedProofParameters({
+            chain_order_0: 3,
+            chain_order_1: 1,
+            chain_order_2: 2,
+            chain_order_3: 0,
+            chain_order_4: 4,
+        });
+        render(<ProofPanel deviceId="a" />);
+        const macros = screen.getByRole('region', { name: 'Macros controls' });
+        const groups = within(macros)
+            .getAllByRole('group')
+            .filter((group) => group.getAttribute('aria-label')?.endsWith(' stage'));
+        expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual([
+            'Exciter stage',
+            'Dynamics stage',
+            'Imager stage',
+            'EQ stage',
+            'Limiter stage',
+        ]);
+        for (const stage of ['Exciter', 'Dynamics', 'Imager', 'EQ', 'Limiter']) {
+            const group = within(macros).getByRole('group', { name: `${stage} stage` });
+            expect(within(group).getByLabelText(`After ${stage} peak left`)).toBeVisible();
+            expect(within(group).getByLabelText(`After ${stage} peak right`)).toBeVisible();
+        }
+        for (const [stage, slider] of [
+            ['Exciter', 'Exciter Drive'],
+            ['Dynamics', 'Dynamics Threshold'],
+            ['Imager', 'Imager Width'],
+        ] as const) {
+            const group = within(macros).getByRole('group', { name: `${stage} stage` });
+            expect(within(group).getByRole('button', { name: `${stage} module` })).toHaveAttribute(
+                'aria-pressed',
+                String(stage !== 'Exciter')
+            );
+            expect(within(group).getByRole('slider', { name: slider })).toBeVisible();
+        }
+        expect(screen.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(screen.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
+    });
+
     it('offers named sections without writing history and replays legacy depth independently', async () => {
         seedProofParameters({});
         render(<ProofPanel deviceId="a" />);
@@ -762,6 +803,74 @@ describe('Proof cumulative disclosure in project truth', () => {
             selectSection(section);
             expect(screen.getByRole('alert')).toHaveTextContent(/LUFS/);
         }
+    });
+
+    it('groups comparison controls with timed readings and routes both resets to the shared meter reset', () => {
+        const resetIntegrated = vi.fn();
+        registerProofDevice({ deviceId: 'a', bridge: { reorderModules: vi.fn(), resetIntegrated } });
+        updateProofMeters('a', {
+            ...getProofState('a'),
+            inputLufs: -18,
+            outputLufs: -14,
+            integratedLufs: -15,
+            truePeakDb: -2,
+            lra: 4,
+        });
+        const history = captureUndoHistory();
+        render(<ProofPanel deviceId="a" />);
+        const desk = within(screen.getByRole('region', { name: 'Listening comparison' }));
+        expect(desk.getByRole('button', { name: 'A/B compare' })).toBeVisible();
+        expect(desk.getByRole('slider', { name: 'Master limiter ceiling' })).toBeVisible();
+        expect(desk.getByText('Ceiling -1.0 dBTP')).toBeVisible();
+        expect(
+            desk.getByText('With Proof enabled: A dry at chain input, input and output gain bypassed · B wet')
+        ).toBeVisible();
+        expect(desk.getByText('400 ms · before input gain')).toBeVisible();
+        expect(desk.getByText('400 ms output')).toBeVisible();
+        expect(desk.getByText('Since reset · held in A')).toBeVisible();
+        expect(desk.getByText('Maximum true peak since reset')).toBeVisible();
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-18.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-14.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-15.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-2.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('4.0 LU');
+        act(() =>
+            updateProofMeters('a', {
+                ...getProofState('a'),
+                inputLufs: -20,
+                outputLufs: -16,
+                integratedLufs: -17,
+                truePeakDb: -3,
+                lra: 5,
+            })
+        );
+        expect(desk.getByText('In', { exact: true }).parentElement).toHaveTextContent('-20.0 LUFS');
+        expect(desk.getByText('Out', { exact: true }).parentElement).toHaveTextContent('-16.0 LUFS');
+        expect(desk.getByText('Integrated', { exact: true }).parentElement).toHaveTextContent('-17.0 LUFS');
+        expect(desk.getByText('Peak', { exact: true }).parentElement).toHaveTextContent('-3.0 dBTP');
+        expect(desk.getByText('LRA · since reset', { exact: true }).parentElement).toHaveTextContent('5.0 LU');
+        const compare = desk.getByRole('button', { name: 'A/B compare' });
+        fireEvent.click(compare);
+        expect(compare).toHaveAttribute('aria-pressed', 'true');
+        expect(compare).toHaveTextContent('A / dry');
+        expect(audioEngine.updateDeviceParam.mock.calls.map((args) => args.slice(0, 4))).toContainEqual([
+            'track',
+            'a',
+            'ab_bypass',
+            1,
+        ]);
+        fireEvent.click(desk.getByRole('button', { name: 'Reset meters (Integrated, Peak and LRA)' }));
+        expect(resetIntegrated).toHaveBeenCalledOnce();
+        selectSection('Metering');
+        fireEvent.click(
+            within(screen.getByRole('region', { name: 'Metering controls' })).getByRole('button', {
+                name: 'Reset Integrated, Peak & LRA',
+            })
+        );
+        expect(resetIntegrated).toHaveBeenCalledTimes(2);
+        expect(captureUndoHistory()).toEqual(history);
+        expect(projectParameter('a', 'ab_bypass')).toBeUndefined();
+        expect(documentParameter('a', 'ab_bypass')).toBeUndefined();
     });
 
     it('keeps A/B compare runtime-only through the rendered wet/dry round-trip', async () => {

@@ -7,6 +7,7 @@ import {
     getCompensationDelay,
     getDeviceChainTailSeconds,
 } from '#/modules/AudioEngine/useCases';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -37,6 +38,7 @@ import { freezeHeadsDiscarded } from './freezeHeadsDiscarded';
 import { captureFreezeStateSnapshot } from './freezeStateSnapshot';
 import { freezeStateSnapshotMatches } from './freezeStateSnapshotMatches';
 import { getFreezeRenderSpan } from './getFreezeRenderSpan';
+import { DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, isDrumPadTrack } from './isDrumPadTrack';
 import { readDocumentFreezeStatus } from './readDocumentFreezeStatus';
 import { refuseFreezeCommit } from './refuseFreezeCommit';
 import { rememberSettledFreezeState } from './rememberSettledFreezeState';
@@ -83,7 +85,8 @@ function isEligibleActiveProjectTrack({
     return (
         activeTrack !== undefined &&
         activeTrack.freezeState.status !== 'frozen' &&
-        getTrackEligibility(activeTrack.kind).acceptsFreeze
+        getTrackEligibility(activeTrack.kind).acceptsFreeze &&
+        !isDrumPadTrack(activeState.tracks, trackId)
     );
 }
 
@@ -167,6 +170,7 @@ async function readFreezeTailSeconds(freezeRender: FreezeRender, task: FreezeTas
     return getDeviceChainTailSeconds({
         devices: target.devices,
         automationLanes: source.project.automationLanes.filter((lane) => lane.trackId === target.id),
+        modulatorPlans: buildOfflineModulatorPlans({ tracks: [target], modulators: source.session.modulators }),
         tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,
@@ -177,6 +181,21 @@ async function readFreezeTailSeconds(freezeRender: FreezeRender, task: FreezeTas
 function captureLiveFreezeState(trackId: string): ReturnType<typeof captureFreezeStateSnapshot> | null {
     const liveTrack = trackStore.value?.tracks.find((candidate) => candidate.id === trackId);
     return liveTrack ? captureFreezeStateSnapshot(liveTrack) : null;
+}
+
+function resolveFreezeStartTarget(tracks: readonly Track[], trackId: string): Track | null {
+    const track = tracks.find((time) => time.id === trackId);
+    if (!track || track.freezeState.status === 'frozen') {
+        return null;
+    }
+    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+        return null;
+    }
+    if (isDrumPadTrack(tracks, trackId)) {
+        notifyUser(DRUM_PAD_TRACK_RENDER_REFUSAL_MESSAGE, 'warning');
+        return null;
+    }
+    return track;
 }
 
 export async function freezeTrack(trackId: string, freezeIdOverride?: string): Promise<boolean> {
@@ -193,11 +212,8 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
     // here, while the transaction is still ambient; `await` outside, write inside.
     const scope = captureAutomergeStorageTransactionScope();
 
-    const track = state.tracks.find((time) => time.id === trackId);
-    if (!track || track.freezeState.status === 'frozen') {
-        return false;
-    }
-    if (!getTrackEligibility(track.kind).acceptsFreeze) {
+    const track = resolveFreezeStartTarget(state.tracks, trackId);
+    if (!track) {
         return false;
     }
     const previousFreeze = rememberSettledFreezeState(track);
@@ -250,11 +266,12 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
             onScheduled: (tally) => {
                 scheduleTally = tally;
             },
-            // The buffer is replayed through this track's own fader and panner —
-            // live attaches it to `preFaderTap`, the mixdown to the fader node —
-            // so those two values must stay out of the print or they are applied
-            // twice.
+            // The buffer is replayed through this track's own fader, panner and
+            // sends — live attaches it to `preFaderTap`, the mixdown to
+            // `preFaderTap` too — so fader, pan and outgoing sends must stay out
+            // of the print or they are applied twice.
             targetMixer: 'keepLive',
+            includeSends: false,
             abortSignal: abortController.signal,
             onProgress: (param) => {
                 if (!isCurrentFreezeTask(taskIdentity)) {
@@ -354,6 +371,7 @@ export async function freezeTrack(trackId: string, freezeIdOverride?: string): P
                         // the recorded number describe a different length than the
                         // one on disk.
                         tailLengthSeconds: tailSeconds + (scheduleTally.printedLatencySeconds ?? 0),
+                        printedLatencySeconds: scheduleTally.printedLatencySeconds ?? 0,
                         bakeVersion: FREEZE_BAKE_VERSION,
                     },
                     renderedAt,

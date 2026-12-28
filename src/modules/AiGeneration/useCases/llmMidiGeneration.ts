@@ -138,11 +138,21 @@ function noteToKey(note: string, accidental: string | undefined): KeyName | null
 
 // ── Types ──
 
+type FallbackPatternIdentity = {
+    id: string;
+    name: string;
+};
+
+type MidiGenerationResult = {
+    notes: MidiGenerationNote[];
+    fallbackPattern: FallbackPatternIdentity | null;
+};
+
 export async function generateMidiViaLlm(
     prompt: string,
     numNotes: number = 32,
     creativity: number = 0.65
-): Promise<MidiGenerationNote[]> {
+): Promise<MidiGenerationResult> {
     const requestedNoteLimit = normalizeRequestedNoteLimit(numNotes);
     const userMessage = buildUserMessage(prompt, requestedNoteLimit, creativity);
 
@@ -154,7 +164,7 @@ export async function generateMidiViaLlm(
             'No AI backend is configured — using a built-in pattern instead. Configure a hosted provider in the desktop app or use Chrome with WebGPU.',
             'warning'
         );
-        return fallbackToPatternMatch(prompt).slice(0, requestedNoteLimit);
+        return fallbackToPatternMatch(prompt, requestedNoteLimit);
     }
 
     if (backend === 'cloud') {
@@ -186,13 +196,13 @@ export async function generateMidiViaLlm(
             'AI returned an unreadable response — falling back to a built-in pattern. Try rephrasing your prompt.',
             'warning'
         );
-        return fallbackToPatternMatch(prompt).slice(0, requestedNoteLimit);
+        return fallbackToPatternMatch(prompt, requestedNoteLimit);
     }
 
-    return notes;
+    return { notes, fallbackPattern: null };
 }
 
-function fallbackToPatternMatch(promptText: string): MidiGenerationNote[] {
+function fallbackToPatternMatch(promptText: string, limit: number): MidiGenerationResult {
     const query = promptText.toLowerCase();
 
     const matched =
@@ -206,15 +216,20 @@ function fallbackToPatternMatch(promptText: string): MidiGenerationNote[] {
         // neither for this path, and nothing else in the prompt bounds them.
         const { key, scale } = parseRequestedKeyAndScale(query);
         const notes = matched.generate({ key, scale, density: 5, complexity: 5 });
-        return notes.map((note) => ({
-            pitch: note.pitch,
-            velocity: note.velocity,
-            start_beat: note.startBeat,
-            duration_beats: note.durationBeats,
-        }));
+        return {
+            notes: notes
+                .map((note) => ({
+                    pitch: note.pitch,
+                    velocity: note.velocity,
+                    start_beat: note.startBeat,
+                    duration_beats: note.durationBeats,
+                }))
+                .slice(0, limit),
+            fallbackPattern: { id: matched.id, name: matched.name },
+        };
     }
 
-    return [
+    const defaultNotes: MidiGenerationNote[] = [
         { pitch: 60, velocity: 80, start_beat: 0, duration_beats: 0.5 },
         { pitch: 64, velocity: 75, start_beat: 0.5, duration_beats: 0.5 },
         { pitch: 67, velocity: 70, start_beat: 1, duration_beats: 0.5 },
@@ -224,6 +239,10 @@ function fallbackToPatternMatch(promptText: string): MidiGenerationNote[] {
         { pitch: 60, velocity: 80, start_beat: 3, duration_beats: 0.5 },
         { pitch: 64, velocity: 75, start_beat: 3.5, duration_beats: 0.5 },
     ];
+    return {
+        notes: defaultNotes.slice(0, limit),
+        fallbackPattern: { id: 'default-melody-pattern', name: 'Default melody pattern' },
+    };
 }
 
 // ── Helpers ──

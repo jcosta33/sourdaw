@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
     formatBarBeatSixteenth,
-    formatBarBeatSixteenthLength,
-    measureBarBeatSixteenthLength,
+    formatMeasuredMusicalLength,
+    measureMusicalLengthParts,
 } from '../MusicalPositionFormat';
 import { type TimeSignatureChange } from '../TimeSignatureMap';
 
@@ -55,13 +55,13 @@ describe('formatBarBeatSixteenth', () => {
     });
 });
 
-describe('formatBarBeatSixteenthLength', () => {
+describe('formatMeasuredMusicalLength', () => {
     const length = (
         changes: TimeSignatureChange[],
         start: number,
         span: number,
         meter: { defaultNumerator: number; defaultDenominator: number }
-    ) => formatBarBeatSixteenthLength(measureBarBeatSixteenthLength(changes, start, span, meter));
+    ) => formatMeasuredMusicalLength(measureMusicalLengthParts(changes, start, span, meter));
 
     it('reads a full 4/4 bar as 1.0.0', () => {
         expect(length([], 0, 4, FOUR_FOUR)).toBe('1.0.0');
@@ -103,10 +103,10 @@ describe('formatBarBeatSixteenthLength', () => {
     });
 });
 
-describe('measureBarBeatSixteenthLength', () => {
+describe('measureMusicalLengthParts', () => {
     it('returns the parts the string is made of', () => {
-        expect(measureBarBeatSixteenthLength([], 0, 4, FOUR_FOUR)).toEqual({ bars: 1, beats: 0, sixteenths: 0 });
-        expect(measureBarBeatSixteenthLength([], 0, 3.874666666666304, FOUR_FOUR)).toEqual({
+        expect(measureMusicalLengthParts([], 0, 4, FOUR_FOUR)).toEqual({ bars: 1, beats: 0, sixteenths: 0 });
+        expect(measureMusicalLengthParts([], 0, 3.874666666666304, FOUR_FOUR)).toEqual({
             bars: 0,
             beats: 3,
             sixteenths: 3,
