@@ -81,11 +81,11 @@ import {
     validateReleaseInventory,
     wasmReleaseInventoryContract,
 } from '../checkReleaseInventory';
-import { assessWholeEngineQuantumCapability } from '../wholeEngineQuantumCapability';
 import { licenceInputDigest, licenceInputProjectionKind } from '../dependencyLicenseInputProjection';
 import { DEPENDENCY_LICENSE_PROOFS_PATH, DEPENDENCY_LICENSE_REPORT_PATH } from '../dependencyLicenseReport';
 import { LICENCE_PROJECTED_SNAPSHOT_PATHS } from '../releaseInventoryLicenceSnapshots';
 import { wasmArtifacts, type WasmManifest } from '../wasm-artifacts';
+import { assessWholeEngineQuantumCapability } from '../wholeEngineQuantumCapability';
 
 const fixtureDigest = 'a'.repeat(64);
 const repositoryRoot = join(import.meta.dirname, '..', '..');
@@ -879,12 +879,11 @@ function grandBouleTextConstructorFixture(path: string): string {
 function writeDistributedWasmFixture(root: string, binaryExport = 'allowed_instance_new'): void {
     for (const path of repositoryDistributedArtifacts.textArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
-        writeFileSync(
-            join(root, path),
-            repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')
-                ? grandBouleTextConstructorFixture(path)
-                : 'export class AllowedInstance {}'
-        );
+        let contents = 'export class AllowedInstance {}';
+        if (repositoryDawDspArtifacts.has(path) && !path.endsWith('/package.json')) {
+            contents = grandBouleTextConstructorFixture(path);
+        }
+        writeFileSync(join(root, path), contents);
     }
     for (const path of repositoryDistributedArtifacts.wasmArtifacts) {
         mkdirSync(dirname(join(root, path)), { recursive: true });
@@ -1127,11 +1126,12 @@ const CONTENT_PINNED_GRAND_BOULE_LABELS = ['grand-boule-native-rust', 'grand-bou
 
 /** The entry a boundary must record: independent content hash when it pins admitted bytes, else its label. */
 function independentGrandBouleEntries(root: string): string[] {
-    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) =>
-        pinsAdmittedBytes === true
-            ? independentTrackedSetSha256(root, gitPathspecs, digestLabel)
-            : `tracked-set:${digestLabel}`
-    );
+    return GRAND_BOULE_RELEASE_REGISTRY.boundaries.map(({ digestLabel, gitPathspecs, pinsAdmittedBytes }) => {
+        if (pinsAdmittedBytes === true) {
+            return independentTrackedSetSha256(root, gitPathspecs, digestLabel);
+        }
+        return `tracked-set:${digestLabel}`;
+    });
 }
 
 function registryTrackedFilesByLabel(root: string, digestLabel: string): string[] {
@@ -1359,11 +1359,12 @@ function inventory(): ReleaseInventory {
                 obligations: ['Preserve attribution.'],
             },
         ],
-        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) =>
-            LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)
-                ? { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest }
-                : { path, sha256: fixtureDigest }
-        ),
+        snapshots: REQUIRED_SNAPSHOT_PATHS.map((path) => {
+            if (LICENCE_PROJECTED_SNAPSHOT_PATHS.includes(path)) {
+                return { path, projection: licenceInputProjectionKind(path), sha256: fixtureDigest };
+            }
+            return { path, sha256: fixtureDigest };
+        }),
         externalReferences: [{ surface: 'runtime', file: 'src/provider.ts', value: 'https://provider.example/v1' }],
         marks: [],
     };
@@ -3519,7 +3520,7 @@ describe('release inventory', () => {
             ] as const) {
                 const declaration = runner.match(new RegExp(`const ${name} = \\[([\\s\\S]*?)\\];`));
                 expect(declaration).not.toBeNull();
-                const recipe = [...declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu)].map((match) => [
+                const recipe = Array.from(declaration![1]!.matchAll(/\['([^']+)', (\d+)\]/gu), (match) => [
                     match[1],
                     Number(match[2]),
                 ]);
@@ -3606,18 +3607,18 @@ describe('release inventory', () => {
             }
             const zero = valid();
             for (const row of zero.rows) {
-                const dutyCycle =
-                    row.id === 'knead'
-                        ? {
-                              periodQuanta: 16,
-                              amortisedFloorMs: 0,
-                              tickFloorMs: 0,
-                              idleFloorMs: 0,
-                              amortisedMeanMs: 0,
-                              tickCostMs: 0,
-                              idleCostMs: 0,
-                          }
-                        : null;
+                let dutyCycle = null;
+                if (row.id === 'knead') {
+                    dutyCycle = {
+                        periodQuanta: 16,
+                        amortisedFloorMs: 0,
+                        tickFloorMs: 0,
+                        idleFloorMs: 0,
+                        amortisedMeanMs: 0,
+                        tickCostMs: 0,
+                        idleCostMs: 0,
+                    };
+                }
                 Object.assign(row, {
                     stats: { median: 0, floor: 0 },
                     dutyCycle,
@@ -4918,9 +4919,10 @@ describe('release inventory', () => {
                 const value = inventory();
                 value.snapshots = projectedFixturePaths.map((path) => {
                     const { projection, sha256: digest } = licenceInputDigest(path, readFileSync(join(root, path)));
-                    return projection === 'whole-file'
-                        ? { path, sha256: digest }
-                        : { path, projection, sha256: digest };
+                    if (projection === 'whole-file') {
+                        return { path, sha256: digest };
+                    }
+                    return { path, projection, sha256: digest };
                 });
                 edit(root);
                 return validateReleaseInventory(

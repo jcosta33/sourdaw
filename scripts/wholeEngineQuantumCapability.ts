@@ -36,7 +36,7 @@ function record(value: unknown, label: string): RecordValue {
 
 function finite(value: unknown, label: string): number {
     if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`Whole-engine ${label} must be finite`);
+        throw new TypeError(`Whole-engine ${label} must be finite`);
     }
     return value;
 }
