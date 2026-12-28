@@ -177,49 +177,38 @@ export function hydrateGlutenPatchFromProject(
         }
     }
 
-    const changed =
-        previousValues === undefined || committedName !== undefined
-            ? encoded
-            : Object.fromEntries(
-                  Object.entries(encoded).filter(([key, value]) => !Object.is(previousValues[key], value))
-              );
-
     for (const field of NUMERIC_FIELDS) {
-        patch = hydrateEncodedField(patch, changed, field, NUMERIC_NORMALIZERS[field]);
+        patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
     }
 
     // Amount and the values it sets show what plays even when unsaved, so an undo moves them back.
-    const amountChanged =
-        previousValues === undefined ||
-        committedName !== undefined ||
-        AMOUNT_FIELDS.some((field) => !Object.is(previousValues[field], encoded[field]));
     for (const field of AMOUNT_FIELDS) {
-        if (amountChanged && !Object.hasOwn(encoded, field)) {
+        if (!Object.hasOwn(encoded, field)) {
             const played = derivedDeviceParameterValue(device.type, field, encoded) ?? DEFAULT_PATCH[field];
             patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
         }
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        patch = hydrateEncodedField(patch, changed, field, (value) => value > 0.5);
+        patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);
     }
 
-    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.topology, (value) =>
+    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.topology, (value) =>
         topologyFromWire(value, DEFAULT_PATCH.topology)
     );
-    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.blendTopology, (value) =>
+    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.blendTopology, (value) =>
         topologyFromWire(value, DEFAULT_PATCH.blendTopology)
     );
     patch = hydrateEncodedField(
         patch,
-        changed,
+        encoded,
         GLUTEN_PARAM_IDS.style,
         (value) => STYLES[rustU8(value)] ?? DEFAULT_PATCH.style
     );
-    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.detection, (value) => (value > 0.5 ? 'peak' : 'rms'));
+    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.detection, (value) => (value > 0.5 ? 'peak' : 'rms'));
     patch = hydrateEncodedField(
         patch,
-        changed,
+        encoded,
         GLUTEN_PARAM_IDS.stereoMode,
         (value) => STEREO_MODES[rustU8(value)] ?? DEFAULT_PATCH.stereoMode
     );

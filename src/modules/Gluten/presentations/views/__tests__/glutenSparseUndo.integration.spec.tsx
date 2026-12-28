@@ -42,10 +42,12 @@ import {
 } from '#/utils/Notification/notificationEventBus';
 
 import { glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { setGlutenParamWithAudio } from '../../../useCases/glutenParamBridge/setGlutenParamWithAudio';
 import { GlutenPanel } from '../GlutenPanel';
 
 const TRACK = 'gluten-track';
 const DEVICE = 'gluten-device';
+const notifications: NotifyPayload[] = [];
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -75,6 +77,10 @@ beforeEach(async () => {
         'ui.prompt': PromptPayload;
     }>();
     setNotificationEventBus(bus);
+    notifications.length = 0;
+    bus.on('ui.notify', (payload) => {
+        notifications.push(payload);
+    });
     setProjectIdentityTransitionDependencies({ leaveCollaborationSession: leaveSession });
     const transition = runProjectLoadTransaction();
     expect(await transition.prepare()).toBe(true);
@@ -125,6 +131,36 @@ afterEach(() => {
 });
 
 describe('Gluten sparse parameter undo', () => {
+    it('rehydrates a refused saved value on the next successful edit', async () => {
+        act(() => setGlutenParamWithAudio(DEVICE, 'attack', 20));
+        await waitFor(() => expect(rawParameters().attack).toBe(20));
+        render(<GlutenPanel deviceId={DEVICE} />);
+        const attack = screen.getByRole('slider', { name: 'Attack' });
+        expect(attack).toHaveAttribute('aria-valuenow', '20');
+        act(() => {
+            agentProjectRepairStateStore.set({
+                status: 'repair-required',
+                detectedRevision: 'diagnostic',
+                audioGraphValid: true,
+                projectInvariantsValid: false,
+                inspectionAvailable: true,
+                rawProjectRetained: true,
+                repairCandidates: [],
+            });
+            setGlutenParamWithAudio(DEVICE, 'attack', 30);
+        });
+        await waitFor(() => expect(notifications.some((notice) => notice.level === 'warning')).toBe(true));
+        expect(rawParameters().attack).toBe(20);
+        expect(attack).toHaveAttribute('aria-valuenow', '30');
+        act(() => {
+            agentProjectRepairStateStore.set(null);
+            setGlutenParamWithAudio(DEVICE, 'mix', 0.2);
+        });
+        await waitFor(() => expect(rawParameters().mix).toBe(0.2));
+        expect(projectedParameters()).toEqual(rawParameters());
+        await waitFor(() => expect(attack).toHaveAttribute('aria-valuenow', '20'));
+    });
+
     it('restores Stage 2 on the mounted panel when Undo removes its first stored value', async () => {
         render(<GlutenPanel deviceId={DEVICE} />);
         const stage = screen.getByRole('slider', { name: 'Stage 2' });
