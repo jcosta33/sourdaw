@@ -6,7 +6,7 @@ import { decodePcm16Wav } from '../decodePcm16Wav';
 
 const context = {
     createBuffer: (channels: number, length: number, rate: number) => MockAudioBuffer.create(channels, length, rate),
-} as BaseAudioContext;
+};
 
 function wave(options: { rate?: number; frames?: number; extensible?: boolean } = {}): ArrayBuffer {
     const { rate = 48_000, frames = 3, extensible = false } = options;
@@ -14,7 +14,8 @@ function wave(options: { rate?: number; frames?: number; extensible?: boolean } 
     const dataOffset = 12 + 10 + 8 + fmtSize + 8;
     const bytes = new ArrayBuffer(dataOffset + frames * 4);
     const view = new DataView(bytes);
-    const text = (at: number, value: string) => [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
+    const text = (at: number, value: string) =>
+        [...value].forEach((char, i) => view.setUint8(at + i, char.charCodeAt(0)));
     text(0, 'RIFF');
     view.setUint32(4, bytes.byteLength - 8, true);
     text(8, 'WAVE');
@@ -53,10 +54,17 @@ describe('decodePcm16Wav', () => {
 
     it('declines differing peer rates and malformed, non-PCM and RF64 containers', async () => {
         expect(await decodePcm16Wav(wave({ rate: 44_100 }), context, { requireSampleRate: 48_000 })).toBeNull();
+        expect(await decodePcm16Wav(wave({ rate: 3_000 }), context)).toBeNull();
+        expect(await decodePcm16Wav(wave({ rate: 192_000 }), context)).toBeNull();
         for (const change of [
             (view: DataView) => view.setUint16(30, 3, true),
             (view: DataView) => view.setUint32(4, 10, true),
-            (view: DataView) => { view.setUint8(1, 'F'.charCodeAt(0)); },
+            (view: DataView) => {
+                new Uint8Array(view.buffer, 22, 4).set([100, 97, 116, 97]);
+            },
+            (view: DataView) => {
+                new Uint8Array(view.buffer).set([82, 70, 54, 52]);
+            },
         ]) {
             const bytes = wave();
             change(new DataView(bytes));
@@ -65,9 +73,17 @@ describe('decodePcm16Wav', () => {
     });
 
     it('cancels after yielding during a large conversion', async () => {
-        const shouldContinue = vi.fn().mockReturnValueOnce(true).mockReturnValueOnce(true).mockReturnValue(false);
-        await expect(decodePcm16Wav(wave({ frames: 32_769 }), context, { shouldContinue })).rejects.toMatchObject({
-            name: 'AbortError',
-        });
+        const clock = vi.spyOn(performance, 'now').mockReturnValueOnce(0).mockReturnValue(20);
+        const controller = new AbortController();
+        setTimeout(() => controller.abort(), 0);
+        try {
+            await expect(
+                decodePcm16Wav(wave({ frames: 32_769 }), context, { signal: controller.signal })
+            ).rejects.toMatchObject({
+                name: 'AbortError',
+            });
+        } finally {
+            clock.mockRestore();
+        }
     });
 });

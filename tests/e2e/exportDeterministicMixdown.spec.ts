@@ -172,7 +172,10 @@ async function openExportDialog(page: Page): Promise<Locator> {
     return dialog;
 }
 
-async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }): Promise<void> {
+async function configureExport(
+    dialog: Locator,
+    options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
+): Promise<void> {
     await expect(dialog.getByTestId('export-format-wav')).toHaveAttribute('aria-checked', 'true');
     await expect(dialog.getByRole('checkbox', { name: 'MP3 Lossy crust', exact: true })).toHaveAttribute(
         'aria-checked',
@@ -191,7 +194,11 @@ async function configureExport(dialog: Locator, options: { bitDepth: BitDepth; d
     await expect(dialog.getByLabel('Tail seconds')).toHaveValue('0');
 }
 
-async function exportMixdown(page: Page, path: string, options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }): Promise<void> {
+async function exportMixdown(
+    page: Page,
+    path: string,
+    options: { bitDepth: BitDepth; dither: Dither; sampleRate?: 44_100 | 48_000 }
+): Promise<void> {
     const capture = await installFilePickerCapture(page, path);
     try {
         const dialog = await openExportDialog(page);
@@ -276,9 +283,11 @@ test.describe('repeatable offline mixdown PCM', () => {
         source.writeUInt16LE(16, 34);
         source.write('data', 36);
         source.writeUInt32LE(dataLength, 40);
-        for (let frame = 0; frame < frames; frame += 1) {
-            source.writeInt16LE((frame % 65_536) - 32_768, 44 + frame * 4);
-            source.writeInt16LE(32_767 - (frame % 65_536), 46 + frame * 4);
+        // Silence keeps the clip's normal anti-click fades outside the coded ramp.
+        for (let code = 0; code < 65_536; code += 1) {
+            const frame = code + 1_024;
+            source.writeInt16LE(code - 32_768, 44 + frame * 4);
+            source.writeInt16LE(32_767 - code, 46 + frame * 4);
         }
 
         await importToneOnNewTrack(page, 1, 'all-codes', 0, 0, source);
@@ -294,7 +303,7 @@ test.describe('repeatable offline mixdown PCM', () => {
                 channels: buffer.numberOfChannels,
                 rate: buffer.sampleRate,
                 length: buffer.length,
-                samples: [0, 52_768, 65_535, 95_999].map((frame) => [
+                samples: [0, 1_024, 53_792, 66_559, 95_999].map((frame) => [
                     buffer.getChannelData(0)[frame],
                     buffer.getChannelData(1)[frame],
                 ]),
@@ -304,22 +313,29 @@ test.describe('repeatable offline mixdown PCM', () => {
             channels: 2,
             rate: 48_000,
             length: frames,
-            samples: [0, 52_768, 65_535, 95_999].map((frame) => [
-                ((frame % 65_536) - 32_768) / 32_768,
-                (32_767 - (frame % 65_536)) / 32_768,
+            samples: [0, 1_024, 53_792, 66_559, 95_999].map((frame) => [
+                source.readInt16LE(44 + frame * 4) / 32_768,
+                source.readInt16LE(46 + frame * 4) / 32_768,
             ]),
         });
         const dock = page.getByRole('button', { name: 'Toggle bottom dock' });
         if ((await dock.getAttribute('aria-pressed')) !== 'true') {
             await dock.click();
         }
-        const mixerTab = page.getByRole('tablist', { name: 'Bottom dock' }).getByRole('tab', { name: 'Mixer', exact: true });
+        const mixerTab = page
+            .getByRole('tablist', { name: 'Bottom dock' })
+            .getByRole('tab', { name: 'Mixer', exact: true });
         await mixerTab.click({ timeout: 15_000 });
         const mixer = page.getByRole('region', { name: 'Mixer panel' });
         await expect(mixer).toBeVisible({ timeout: 15_000 });
-        const trackGain = mixer.getByRole('row', { name: 'Audio 1 channel' }).getByRole('slider', { name: 'Audio 1 gain' });
+        const trackGain = mixer
+            .getByRole('row', { name: 'Audio 1 channel' })
+            .getByRole('slider', { name: 'Audio 1 gain' });
         const masterGain = page.getByTestId('master-gain').getByRole('slider', { name: 'Master gain' });
-        for (const [slider, title] of [[trackGain, 'Track'], [masterGain, 'Master']] as const) {
+        for (const [slider, title] of [
+            [trackGain, 'Track'],
+            [masterGain, 'Master'],
+        ] as const) {
             await slider.locator('[data-role="fader-cap"]').click({ button: 'right', timeout: 15_000 });
             await page.getByRole('menuitem', { name: 'Enter Value' }).click();
             const prompt = page.getByRole('dialog', { name: `Enter ${title} Gain` });
@@ -342,7 +358,10 @@ test.describe('repeatable offline mixdown PCM', () => {
         const actual = pcmData(output, wav);
         const expected = source.subarray(44);
         const firstMismatch = expected.findIndex((value, index) => actual[index] !== value);
-        expect(firstMismatch, `first mismatched byte ${firstMismatch}; expected ${expected[firstMismatch]}, actual ${actual[firstMismatch]}`).toBe(-1);
+        expect(
+            firstMismatch,
+            `first mismatched byte ${firstMismatch}; expected ${expected[firstMismatch]}, actual ${actual[firstMismatch]}`
+        ).toBe(-1);
     });
 
     test('a single-track mixdown stays repeatable and carries audible signal', async ({ page }, testInfo) => {

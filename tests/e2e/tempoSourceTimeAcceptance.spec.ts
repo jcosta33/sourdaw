@@ -1728,10 +1728,7 @@ test('retains stereo-only Strip Silence islands through menu export and saved Un
             return planes;
         }, source.audioBufferId!);
         for (const plane of decoded) {
-            expect(
-                plane.maxError,
-                'every decoded frame follows the literal independent stereo oracle'
-            ).toBe(0);
+            expect(plane.maxError, 'every decoded frame follows the literal independent stereo oracle').toBe(0);
         }
         return decoded;
     };
@@ -2071,7 +2068,10 @@ async function expectedRenderHash(page: Page, reversed: boolean, frames = SAMPLE
         async ({ reversed, frames, wav }) => {
             const bytes = Uint8Array.from(atob(wav), (character) => character.charCodeAt(0));
             const view = new DataView(bytes.buffer);
-            const samples = Float32Array.from({ length: frames }, (_, frame) => view.getInt16(44 + frame * 2, true) / 32_768);
+            const samples = Float32Array.from(
+                { length: frames },
+                (_, frame) => view.getInt16(44 + frame * 2, true) / 32_768
+            );
             if (reversed) {
                 samples.reverse();
             }
