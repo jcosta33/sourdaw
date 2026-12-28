@@ -382,6 +382,7 @@ describe('automatic lane cleanup', () => {
         }
     );
 
+    // Real-Git fixture cases exceeded the 5 s default on a loaded host.
     it.each(
         ['author', 'review', 'replacement'].flatMap((route) =>
             [
@@ -395,7 +396,7 @@ describe('automatic lane cleanup', () => {
                 { name: 'nonexistent calendar date', invalid: { mergedAt: '2026-02-30T00:00:00Z' } },
             ].map((proof) => ({ route, ...proof }))
         )
-    )('retains $name for the $route route with a durable reason', ({ route, invalid }) => {
+    )('retains $name for the $route route with a durable reason', { timeout: 30_000 }, ({ route, invalid }) => {
         const f = fixture();
         try {
             const target = route === 'review' ? join(f.root, '.agents/review-worktrees/review-42') : f.lane;
@@ -3388,8 +3389,10 @@ describe('detached review-probe failed-removal retry in cleanupLanes (#5186)', (
         }
     });
 
+    // Real-Git fixture cases exceeded the 5 s default on a loaded host.
     it.each(['dirtied', 'recreated'])(
         'protects a %s detached review-probe remainder without checkpointing removal authority or tripping backoff',
+        { timeout: 30_000 },
         (kind) => {
             const f = fixture();
             try {
