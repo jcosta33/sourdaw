@@ -25,13 +25,16 @@ function captureGestureBaseline(session: RecordingSession, mode: string): void {
     const lane = automationStore.value?.lanes.find(
         (candidate) => candidate.trackId === session.trackId && candidate.parameterId === session.parameterId
     );
-    session.gestureBaseline = lane ? structuredClone(lane.points) : undefined;
-    session.gestureLaneSnapshot = lane
-        ? {
-              points: structuredClone(lane.points),
-              origins: lane.points.map((_, index) => ({ kind: 'baseline' as const, baselineSlot: index })),
-          }
-        : undefined;
+    if (lane) {
+        session.gestureBaseline = structuredClone(lane.points);
+        session.gestureLaneSnapshot = {
+            points: structuredClone(lane.points),
+            origins: lane.points.map((_, index) => ({ kind: 'baseline' as const, baselineSlot: index })),
+        };
+    } else {
+        session.gestureBaseline = undefined;
+        session.gestureLaneSnapshot = undefined;
+    }
     session.touchGesture = true;
 }
 

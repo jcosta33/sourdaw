@@ -72,6 +72,36 @@ function findClaimedMatchIndex(
     return best;
 }
 
+function selectTargetIndex(claimedIndex: number, unclaimedIndex: number): number {
+    if (claimedIndex !== -1 && unclaimedIndex !== -1) {
+        return Math.min(claimedIndex, unclaimedIndex);
+    }
+    if (claimedIndex !== -1) {
+        return claimedIndex;
+    }
+    return unclaimedIndex;
+}
+
+function orderMergedEntries<Origin>(
+    existing: readonly AutomationPoint[],
+    existingOrigins: readonly Origin[],
+    claims: ReadonlyMap<number, AutomationPoint>,
+    claimOrigins: ReadonlyMap<number, Origin>,
+    pending: ReadonlyArray<{ point: AutomationPoint; origin: Origin }>
+): Array<{ point: AutomationPoint; origin: Origin }> {
+    const entries: Array<{ point: AutomationPoint; origin: Origin }> = [];
+    for (const [index, point] of existing.entries()) {
+        const origin = claimOrigins.get(index) ?? existingOrigins[index];
+        if (origin === undefined) {
+            throw new Error('merge origin missing for existing point');
+        }
+        entries.push({ point: claims.get(index) ?? point, origin });
+    }
+    entries.push(...pending);
+    entries.sort((left, right) => left.point.beat - right.point.beat);
+    return entries;
+}
+
 /**
  * Merge incoming points into an existing lane while carrying each point's
  * provenance. This is the same claim/pending order as
@@ -122,15 +152,7 @@ export function mergeAutomationPointBatchWithOrigins<Origin>(
     for (const [incomingIndex, point] of incoming.entries()) {
         const claimedIndex = findClaimedMatchIndex(claims, point.beat, mergeEpsilon);
         const unclaimedIndex = findLeftmostUnclaimedIndex(existing, claims, point.beat, options);
-
-        let targetIndex: number;
-        if (claimedIndex !== -1 && unclaimedIndex !== -1) {
-            targetIndex = Math.min(claimedIndex, unclaimedIndex);
-        } else if (claimedIndex !== -1) {
-            targetIndex = claimedIndex;
-        } else {
-            targetIndex = unclaimedIndex;
-        }
+        const targetIndex = selectTargetIndex(claimedIndex, unclaimedIndex);
 
         if (targetIndex !== -1) {
             const claimedOrigin = claimOrigins.get(targetIndex) ?? existingOrigins[targetIndex];
@@ -155,16 +177,7 @@ export function mergeAutomationPointBatchWithOrigins<Origin>(
         return null;
     }
 
-    const entries: Array<{ point: AutomationPoint; origin: Origin }> = [];
-    for (const [index, point] of existing.entries()) {
-        const origin = claimOrigins.get(index) ?? existingOrigins[index];
-        if (origin === undefined) {
-            throw new Error('merge origin missing for existing point');
-        }
-        entries.push({ point: claims.get(index) ?? point, origin });
-    }
-    entries.push(...pending);
-    entries.sort((left, right) => left.point.beat - right.point.beat);
+    const entries = orderMergedEntries(existing, existingOrigins, claims, claimOrigins, pending);
     return {
         points: entries.map((entry) => entry.point),
         origins: entries.map((entry) => entry.origin),

@@ -1348,16 +1348,15 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
         const peerState = automationStore.value!;
         automationStore.set({
-            lanes: peerState.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? {
-                          ...lane,
-                          points: lane.points.map((point) =>
-                              point.id === 'base-a' ? { ...point, value: 0.55 } : point
-                          ),
-                      }
-                    : lane
-            ),
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.map((point) => (point.id === 'base-a' ? { ...point, value: 0.55 } : point)),
+                };
+            }),
         });
         recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
 
@@ -1392,16 +1391,17 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const peerState = automationStore.value!;
         const peerPoint: AutomationPoint = { beat: 8, value: 0.7, curve: 'linear', tension: 0 };
         automationStore.set({
-            lanes: peerState.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? {
-                          ...lane,
-                          points: lane.points.flatMap((point) =>
-                              point.beat === 8 && point.id === 'base-a' ? [point, peerPoint] : [point]
-                          ),
-                      }
-                    : lane
-            ),
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 8 && point.id === 'base-a' ? [point, peerPoint] : [point]
+                    ),
+                };
+            }),
         });
         recordAutomationValue(TRACK_ID, 'gain', 0.8, 8);
 
@@ -1493,16 +1493,17 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         const peerState = automationStore.value!;
         const peerPoint: AutomationPoint = { beat: 4, value: 0.7, curve: 'linear', tension: 0 };
         automationStore.set({
-            lanes: peerState.lanes.map((lane) =>
-                lane.id === LANE_ID
-                    ? {
-                          ...lane,
-                          points: lane.points.flatMap((point) =>
-                              point.beat === 4 && point.value === 0.8 ? [point, peerPoint] : [point]
-                          ),
-                      }
-                    : lane
-            ),
+            lanes: peerState.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 4 && point.value === 0.8 ? [point, peerPoint] : [point]
+                    ),
+                };
+            }),
         });
 
         releaseTouchAutomation(TRACK_ID, 'gain');

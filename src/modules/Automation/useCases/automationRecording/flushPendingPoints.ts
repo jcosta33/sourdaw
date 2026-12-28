@@ -526,6 +526,38 @@ function addTouchReturnPoint(
     }
 }
 
+function applyGestureFlush(
+    laneId: string,
+    session: RecordingSession,
+    thinned: readonly AutomationPoint[],
+    returnToCurve: boolean
+): AppliedReleasedGesture | undefined {
+    const lastThinned = thinned[thinned.length - 1];
+    if (returnToCurve && session.touchGesture === true && lastThinned !== undefined) {
+        return applyReleasedGesture(laneId, session, thinned, lastThinned.beat);
+    }
+    if (session.touchGesture === true) {
+        flushHeldGesture(laneId, session, thinned);
+    } else {
+        batchAddAutomationPoints(laneId, thinned);
+    }
+    return undefined;
+}
+
+function finalizeGestureRelease(
+    laneId: string,
+    session: RecordingSession,
+    thinned: readonly AutomationPoint[],
+    released: AppliedReleasedGesture | undefined
+): void {
+    if (released?.restoredBoundary !== true) {
+        addTouchReturnPoint(laneId, session, thinned, released?.oldLane);
+    }
+    session.gestureBaseline = undefined;
+    session.gestureLaneSnapshot = undefined;
+    session.touchGesture = undefined;
+}
+
 export function flushPendingPoints(key: string, returnToCurve = false): void {
     const points = pendingPoints.get(key);
     const session = activeRecording.get(key);
@@ -552,22 +584,9 @@ export function flushPendingPoints(key: string, returnToCurve = false): void {
     // transport stops while it is still held) the lane must draw the old
     // curve again rather than let the last captured point's linear shape
     // redraw the untouched segment to the next old point.
-    const lastThinned = thinned[thinned.length - 1];
-    let released: AppliedReleasedGesture | undefined;
-    if (returnToCurve && session.touchGesture === true && lastThinned !== undefined) {
-        released = applyReleasedGesture(laneId, session, thinned, lastThinned.beat);
-    } else if (session.touchGesture === true) {
-        flushHeldGesture(laneId, session, thinned);
-    } else {
-        batchAddAutomationPoints(laneId, thinned);
-    }
+    const released = applyGestureFlush(laneId, session, thinned, returnToCurve);
     if (returnToCurve) {
-        if (released?.restoredBoundary !== true) {
-            addTouchReturnPoint(laneId, session, thinned, released?.oldLane);
-        }
-        session.gestureBaseline = undefined;
-        session.gestureLaneSnapshot = undefined;
-        session.touchGesture = undefined;
+        finalizeGestureRelease(laneId, session, thinned, released);
     }
     pendingPoints.set(key, []);
     pendingOwners.set(key, []);
