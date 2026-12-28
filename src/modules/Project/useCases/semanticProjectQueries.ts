@@ -14,7 +14,7 @@ import {
 } from '../models/SemanticProjectQuery';
 
 import { parseSemanticProjectQueryInput } from './parseSemanticProjectQueryInput';
-import { readYeastProcessorQueryItems } from './readYeastProcessorQueryItems';
+import { readYeastProcessorQueryItemById, readYeastProcessorQueryItems } from './readYeastProcessorQueryItems';
 import { semanticProjectIndex } from './semanticProjectIndex';
 import { semanticProjectQueryBounding } from './semanticProjectQueryBounding';
 import { semanticProjectQueryItems, type RetainedSemanticSnapshot } from './semanticProjectQueryItems';
@@ -113,10 +113,13 @@ export function querySemanticProject(input: SemanticProjectQueryInput): Semantic
         throw new Error('Musical content revision is unavailable');
     }
     const page = semanticProjectQueryPaging.getPage(input, cursorRevision);
-    const items =
+    let items =
         input.type === 'object' && input.filters?.kind === 'yeast-processor'
             ? readYeastProcessorQueryItems(input.filters, warnings)
             : selectItems(input, snapshot, warnings, retainedSnapshots);
+    if (input.type === 'object' && items.length === 0 && input.filters?.stableId) {
+        items = readYeastProcessorQueryItemById(input.filters, warnings);
+    }
     const pagedItems = items
         .slice(page.offset, page.offset + page.limit)
         .map((item) => semanticProjectQueryBounding.boundQueryItem(item, warnings));

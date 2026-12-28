@@ -1,6 +1,7 @@
 import { isYeastProcessorActionType, parseVersionedCommandBatchEnvelope } from '#/modules/Command/useCases';
 import { agentProjectRepairStateStore } from '#/modules/CrdtDocument/stores';
 import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import { canonicalJson } from '#/utils/canonicalDigest';
 import { isRecord } from '#/utils/structuralEquality';
 
 import { describeAgentRunHardLimit } from '../../models/AgentResourceLimits';
@@ -235,6 +236,13 @@ function readYeastPairingFailure(
             ) {
                 return 'The executable Yeast command does not match the approved target.';
             }
+        }
+        const normalizedPayload = JSON.parse(JSON.stringify(payload));
+        if (
+            canonicalJson(normalizedPayload) !== canonicalJson(JSON.parse(JSON.stringify(approvedPayload))) ||
+            canonicalJson(normalizedPayload) !== canonicalJson(argumentsValue)
+        ) {
+            return 'The executable Yeast command does not match the approved target.';
         }
         const owner = readYeastDeviceControls(payload.deviceId);
         if (!owner || owner.trackFrozen) {

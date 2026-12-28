@@ -953,6 +953,169 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
     });
 
+    it('refuses a risk-bound same-target arp command with different approved steps', async () => {
+        await seedRealYeastPair();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const expectedSteps = beforeB?.processors[0]?.arpSteps;
+        if (!expectedSteps) throw new Error('Expected prior arp pattern');
+        const history = structuredClone(undoHistoryStore.value);
+        const step = {
+            active: true,
+            stepType: 'note',
+            noteSelector: { type: 'next' },
+            velocity: 73,
+            velocityOverride: true,
+            gateMul: 1,
+            octaveOffset: 0,
+            semitoneOffset: 0,
+            probability: 1,
+            ratchet: 1,
+        } as const;
+        const action = {
+            type: 'setYeastArpPattern',
+            payload: { deviceId: 'device-b', processorId: 'same-id', steps: [step], expectedSteps },
+        } as const;
+        const other = { ...action, payload: { ...action.payload, steps: [{ ...step, velocity: 91 }] } };
+        setupCompiledProposal({
+            id: 'confirm-effect-mismatch',
+            declaredActions: [action],
+            batchActions: [other],
+            compileWithOwner: true,
+        });
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        try {
+            expect(await confirmPendingChatActions({ confirmationId: 'confirm-effect-mismatch' })).toEqual({
+                status: 'failed',
+                reason: 'The executable Yeast command does not match the approved target.',
+            });
+            expect(reserve).not.toHaveBeenCalled();
+            expect(claim).not.toHaveBeenCalled();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
+        }
+    });
+
+    it.each(['bypass', 'reorder', 'add', 'remove'] as const)(
+        'refuses a different same-target %s payload before any claim or write',
+        async (kind) => {
+            await seedRealYeastPair();
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId: 'device-b', processorId: 'second-id', type: 'scale', name: 'Scale' },
+            });
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const snapshot = beforeB?.processors[0]?.snapshot;
+            if (!snapshot) throw new Error('Expected processor snapshot');
+            const history = structuredClone(undoHistoryStore.value);
+            const id = `yeast-processor-${crypto.randomUUID()}`;
+            const cases: Record<typeof kind, readonly [AppAction, AppAction]> = {
+                bypass: [
+                    {
+                        type: 'setYeastProcessorBypass',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            bypassed: true,
+                            expectedBypassed: false,
+                        },
+                    },
+                    {
+                        type: 'setYeastProcessorBypass',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            bypassed: false,
+                            expectedBypassed: false,
+                        },
+                    },
+                ],
+                reorder: [
+                    {
+                        type: 'reorderYeastProcessor',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            toIndex: 1,
+                            expectedOrder: ['same-id', 'second-id'],
+                        },
+                    },
+                    {
+                        type: 'reorderYeastProcessor',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            toIndex: 0,
+                            expectedOrder: ['same-id', 'second-id'],
+                        },
+                    },
+                ],
+                add: [
+                    {
+                        type: 'addYeastProcessor',
+                        payload: { deviceId: 'device-b', processorId: id, type: 'chord', name: 'Chord' },
+                    },
+                    {
+                        type: 'addYeastProcessor',
+                        payload: { deviceId: 'device-b', processorId: id, type: 'scale', name: 'Scale' },
+                    },
+                ],
+                remove: [
+                    {
+                        type: 'removeYeastProcessor',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            expectedProcessor: snapshot,
+                            expectedIndex: 0,
+                        },
+                    },
+                    {
+                        type: 'removeYeastProcessor',
+                        payload: {
+                            deviceId: 'device-b',
+                            processorId: 'same-id',
+                            expectedProcessor: snapshot,
+                            expectedIndex: 1,
+                        },
+                    },
+                ],
+            };
+            const [action, other] = cases[kind];
+            const confirmationId = `effect-${kind}`;
+            setupCompiledProposal({
+                id: confirmationId,
+                declaredActions: [action],
+                batchActions: [other],
+                compileWithOwner: true,
+            });
+            const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+            const claim = vi.spyOn(agentRunWorkLease, 'claim');
+            try {
+                expect(await confirmPendingChatActions({ confirmationId })).toEqual({
+                    status: 'failed',
+                    reason: 'The executable Yeast command does not match the approved target.',
+                });
+                expect(reserve).not.toHaveBeenCalled();
+                expect(claim).not.toHaveBeenCalled();
+                expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+                expect(undoHistoryStore.value).toEqual(history);
+            } finally {
+                reserve.mockRestore();
+                claim.mockRestore();
+            }
+        }
+    );
+
     it('refuses a risk-bound serialized Yeast command addressing a different live rack', async () => {
         await seedRealYeastPair();
         const beforeA = structuredClone(readYeastDeviceControls('device-a'));

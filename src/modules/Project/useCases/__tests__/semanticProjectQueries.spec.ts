@@ -338,6 +338,20 @@ describe('semantic project queries', () => {
             processorType: 'chord',
             rackIndex: 0,
         });
+        const opaqueId = first.items[0]?.id;
+        if (!opaqueId) throw new Error('Expected scoped processor row ID');
+        expect(querySemanticProject({ type: 'object', filters: { stableId: opaqueId } }).items).toEqual(first.items);
+        expect(querySemanticProject({ type: 'object', filters: { stableId: 'duplicate' } }).items).toEqual([]);
+        expect(
+            querySemanticProject({ type: 'object', filters: { stableId: opaqueId, parentId: 'device-a' } }).items
+        ).toEqual([]);
+        expect(querySemanticProject({ type: 'object', filters: { stableId: opaqueId, kind: 'track' } }).items).toEqual(
+            []
+        );
+        expect(
+            querySemanticProject({ type: 'object', filters: { stableId: '[\"device-b\", \"duplicate\"]' } }).items
+        ).toEqual([]);
+        expect(querySemanticProject({ type: 'object', filters: { stableId: '[malformed' } }).items).toEqual([]);
         expect(first.nextCursor).toBeTruthy();
         const second = querySemanticProject({ ...parsed.input, page: { limit: 1, cursor: first.nextCursor! } });
         expect(second.items[0]).toMatchObject({ processorId: 'second', rackIndex: 1, name: 'X'.repeat(2048) });
