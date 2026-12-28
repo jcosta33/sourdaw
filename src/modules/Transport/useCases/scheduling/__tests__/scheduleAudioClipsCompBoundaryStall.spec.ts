@@ -493,7 +493,7 @@ describe('scheduleAudioClips — comp parts', () => {
         });
     });
 
-    describe('live loop and stretch edits cut stale passes and rejoin at the playhead', () => {
+    describe('live loop and stretch edits cut stale passes and re-emit changed parts', () => {
         it('cuts the unlooped source and rejoins loop passes when loop is toggled ON during playback', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0)];
@@ -678,7 +678,7 @@ describe('scheduleAudioClips — comp parts', () => {
     });
 
     describe('a retired source re-emits when its emission programme changed', () => {
-        it('re-emits a loop-enabled part at the playhead when only loopEnabled changes while loopLength is stored', () => {
+        it('re-emits a loop-enabled part in the next steady window when only loopEnabled changes while loopLength is stored', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { loopLength: 2 })];
             runWindow(playback, 8, 8.2, 8);
@@ -692,7 +692,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
         });
 
-        it('re-emits the full-length loop at the playhead when loop is enabled after the unlooped source ended', () => {
+        it('re-emits the full-length loop in the next steady window when loop is enabled after the unlooped source ended', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0)];
             runWindow(playback, 8, 8.2, 8);
@@ -725,7 +725,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 5.95, offset: 1.95, duration: 0.05 });
         });
 
-        it('re-emits a timestretched part at the playhead when stretchMode turns on at the stored ratio', () => {
+        it('re-emits a timestretched part in the next steady window when stretchMode turns on at the stored ratio', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { stretchMode: 'off', stretchRatio: 2 })];
             runWindow(playback, 8, 8.2, 8);
@@ -741,7 +741,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(restarted[0]!.playbackRate.value).toBe(2);
         });
 
-        it('re-emits a looped part at the playhead when only loopLength changes', () => {
+        it('re-emits a looped part in the next steady window when only loopLength changes', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 1 })];
             runWindow(playback, 8, 8.2, 8);
@@ -755,7 +755,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
         });
 
-        it('re-emits a looped part at the playhead when only loopOriginBeat moves its phase', () => {
+        it('re-emits a looped part in the next steady window when only loopOriginBeat moves its phase', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { loopEnabled: true, loopLength: 2, loopOriginBeat: 8 })];
             runWindow(playback, 8, 8.2, 8);
@@ -770,7 +770,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[1], { when: 4.5, offset: 0.5, duration: 0.5 });
         });
 
-        it('re-emits a looped part at the playhead when only audioLoopStartSeconds changes', () => {
+        it('re-emits a looped part in the next steady window when only audioLoopStartSeconds changes', () => {
             const playback = newPlayback();
             resolvedParts.value = [
                 compPart(8, 12, 0, {
@@ -798,7 +798,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
         });
 
-        it('re-emits a looped part at the playhead when only audioLoopPassEntrySeconds changes', () => {
+        it('re-emits a looped part in the next steady window when only audioLoopPassEntrySeconds changes', () => {
             const playback = newPlayback();
             resolvedParts.value = [
                 compPart(8, 12, 0, {
@@ -826,7 +826,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 0.2, duration: 0.8 });
         });
 
-        it('re-emits a looped part at the playhead when only audioLoopPassOriginBeat changes', () => {
+        it('re-emits a looped part in the next steady window when only audioLoopPassOriginBeat changes', () => {
             const playback = newPlayback();
             resolvedParts.value = [
                 compPart(8, 12, 0, {
@@ -855,7 +855,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[1], { when: 4.5, offset: 0, duration: 0.5 });
         });
 
-        it('re-emits at the playhead when only audioOffsetBeats changes the source offset', () => {
+        it('re-emits in the next steady window when only audioOffsetBeats changes the source offset', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0)];
             runWindow(playback, 8, 8.2, 8);
@@ -869,7 +869,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 1.2, duration: 1.8 });
         });
 
-        it('re-emits at the playhead when only audioOffsetSeconds changes the source offset', () => {
+        it('re-emits in the next steady window when only audioOffsetSeconds changes the source offset', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 0 })];
             runWindow(playback, 8, 8.2, 8);
@@ -883,7 +883,7 @@ describe('scheduleAudioClips — comp parts', () => {
             expectStart(restarted[0], { when: 4.2, offset: 1.2, duration: 1.8 });
         });
 
-        it('re-emits at the playhead when only audioUnwrappedOffsetSeconds changes', () => {
+        it('re-emits in the next steady window when only audioUnwrappedOffsetSeconds changes', () => {
             const playback = newPlayback();
             resolvedParts.value = [compPart(8, 12, 0, { audioOffsetSeconds: 0, audioUnwrappedOffsetSeconds: 0 })];
             runWindow(playback, 8, 8.2, 8);
@@ -1347,19 +1347,23 @@ describe('scheduleAudioClips — comp parts', () => {
             expect(gainEnvelopeReads.count).toBe(0);
         });
 
-        it('drops a record whose only dedup key was cleared while its part still matches the programme', () => {
+        it('drops only the record whose dedup key was cleared while its part still matches the programme', () => {
             const playback = newPlayback();
-            resolvedParts.value = [compPart(8, 12, 0)];
+            resolvedParts.value = [compPart(8, 12, 0), compPart(8, 12, 6, { id: 'clip-2' })];
             runWindow(playback, 8, 8.2, 8);
-            const source = sources[0] as unknown as ScheduledPartSource;
-            const tag = source.scheduledPart!;
-            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
+            const stale = sources[0] as unknown as ScheduledPartSource;
+            const retained = sources[1] as unknown as ScheduledPartSource;
+            const staleTag = stale.scheduledPart!;
+            const retainedTag = retained.scheduledPart!;
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(2);
 
-            source.onended?.();
-            playback.scheduled.delete(tag.scheduledKey);
+            stale.onended?.();
+            playback.scheduled.delete(staleTag.scheduledKey);
 
             expect(steadyWindow(playback, 20)).toEqual([]);
-            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(0);
+            expect(playback.scheduled.has(retainedTag.scheduledKey)).toBe(true);
+            expect(playback.active).toContain(retained);
+            expect(scheduledAudioPartKeys.scheduledPartMetadataCount(playback.scheduled)).toBe(1);
         });
 
         it('releases scheduled-part metadata with the scheduler session set', () => {
@@ -1456,7 +1460,7 @@ describe('scheduleAudioClips — comp parts', () => {
         });
     });
 
-    describe('an ended clip moved off an unavailable old track rejoins on its new track', () => {
+    describe('an ended clip moved off an unavailable old track re-emits on its new track', () => {
         const trackOf = (id: string, overrides: Record<string, unknown> = {}) => ({
             id,
             kind: 'audio',
@@ -1468,7 +1472,7 @@ describe('scheduleAudioClips — comp parts', () => {
         });
 
         it.each(['muted', 'frozen', 'deleted'] as const)(
-            'rejoins the identical clip after its old track is %s',
+            're-emits the identical clip in the next steady window after its old track is %s',
             (unavailable) => {
                 const playback = newPlayback();
                 trackStoreState.value = { tracks: [trackOf('track-a'), trackOf('track-b')] };

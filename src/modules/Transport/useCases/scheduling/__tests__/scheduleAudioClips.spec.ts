@@ -2211,7 +2211,7 @@ describe('scheduleAudioClips', () => {
             source.onended?.();
         }
 
-        it('re-emits at the playhead with the new gain after only clip gain changed', () => {
+        it('re-emits in the next steady window with the new gain after only clip gain changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2243,7 +2243,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only fadeInBeats changed', () => {
+        it('re-emits in the next steady window when only fadeInBeats changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2276,7 +2276,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only fadeOutBeats changed', () => {
+        it('re-emits in the next steady window when only fadeOutBeats changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2370,7 +2370,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only an envelope was added after the source ended', () => {
+        it('re-emits in the next steady window when only an envelope was added after the source ended', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2426,7 +2426,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only the envelope enabled flag changed', () => {
+        it('re-emits in the next steady window when only the envelope enabled flag changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2479,7 +2479,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only an envelope point changed', () => {
+        it('re-emits in the next steady window when only an envelope point changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
@@ -2539,7 +2539,7 @@ describe('scheduleAudioClips', () => {
             });
         });
 
-        it('re-emits at the playhead when only an envelope point beatOffset changed', () => {
+        it('re-emits in the next steady window when only an envelope point beatOffset changed', () => {
             withGainLedger((ledger) => {
                 const first = makeFakeSource();
                 const second = makeFakeSource();
