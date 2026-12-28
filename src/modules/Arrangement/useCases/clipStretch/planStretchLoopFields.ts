@@ -1,7 +1,7 @@
-import { boundStretchRatio } from '#/utils/stretchRatioBound';
-
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { type Clip } from '../../models/Track';
+
+import { effectiveStretchRate } from './effectiveStretchRate';
 
 /** The loop fields a stretch rewrites. A field it leaves alone is absent. */
 export type StretchLoopFields = Pick<
@@ -17,11 +17,6 @@ type StretchResult = Readonly<{
 export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPassOriginBeat'] as const;
 
 type LoopAnchorKey = 'loopOriginBeat' | 'audioLoopPassOriginBeat';
-
-/** The rate at which the scheduler and offline projector play the clip's source. */
-export function effectiveStretchRate(stretchMode: Clip['stretchMode'], stretchRatio: number | undefined): number {
-    return stretchMode !== undefined && stretchMode !== 'off' ? boundStretchRatio(stretchRatio ?? 1) : 1;
-}
 
 /**
  * The loop fields of a clip whose source rate changes, so the whole loop keeps

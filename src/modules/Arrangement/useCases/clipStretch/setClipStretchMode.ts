@@ -1,8 +1,8 @@
 import { updateClip } from '../../repositories/track/updateClip';
 
-import type { StretchMode } from '../../models/Track';
-
 import { planStretchLoopFields } from './planStretchLoopFields';
+
+import type { StretchMode } from '../../models/Track';
 
 export function setClipStretchMode(clipId: string, mode: StretchMode): boolean {
     const isSupportedMode = mode === 'off' || mode === 'repitch' || mode === 'timestretch';

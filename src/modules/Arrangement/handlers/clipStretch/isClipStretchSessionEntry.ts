@@ -3,8 +3,9 @@ import { type HandlerSessionActionEntry } from '#/utils/handlerContract';
 import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
+import { effectiveStretchRate } from '../../useCases/clipStretch/effectiveStretchRate';
 import { clampRatio } from '../../useCases/clipStretch/helpers';
-import { effectiveStretchRate, STRETCH_LOOP_KEYS } from '../../useCases/clipStretch/planStretchLoopFields';
+import { STRETCH_LOOP_KEYS } from '../../useCases/clipStretch/planStretchLoopFields';
 
 const RESTORE_KEYS = ['clipId', 'expected', 'replacement'] as const;
 const SNAPSHOT_KEYS = ['startBeat', 'endBeat', 'mode', 'ratio'] as const;
