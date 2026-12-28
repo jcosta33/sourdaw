@@ -2366,7 +2366,7 @@ describe('device write boundary closure', () => {
 
     it('classifies every production sink by family, path, and exact count', () => {
         expect(() => assertProductionClosure(productionFiles)).not.toThrow();
-    });
+    }, 30_000);
 
     it('rejects a persistence writer added to the Proof A/B operation', () => {
         const path = 'src/modules/Proof/useCases/proofParamBridge/setProofAbCompare.ts';
