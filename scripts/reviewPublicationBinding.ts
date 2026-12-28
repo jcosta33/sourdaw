@@ -296,7 +296,7 @@ export function readReviewDossierBuildInput(
         ...exhaustionFallbackInput(
             input.document,
             input.authorLabels,
-            input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
+            () => input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
         ),
     };
 }

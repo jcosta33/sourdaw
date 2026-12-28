@@ -74,19 +74,20 @@ export function persistedReviewDossier(raw: unknown): ReviewDossier | undefined 
 
 /**
  * The exhaustion fields a dossier build input carries for the live authorship fences. An opted-in
- * blind-session base records no exhaustion, so it gets none even when review.json carries a reason.
+ * blind-session base records no exhaustion, so it gets none even when review.json carries a reason;
+ * the policy is read only for an author-matched model that needs the older fallback.
  */
 export function exhaustionFallbackInput(
     document: Pick<ReviewDocument, 'reviewerModel' | 'draws' | 'modelExhaustion'>,
     authorLabels: readonly AuthorshipLabel[] | undefined,
-    blindSessions: boolean
+    blindSessions: () => boolean
 ): Pick<ReviewDossierBuildInput, 'modelExhaustion' | 'authorMatchedModels'> {
     const modelExhaustion = document.modelExhaustion;
-    if (modelExhaustion === undefined || authorLabels === undefined || blindSessions) {
+    if (modelExhaustion === undefined || authorLabels === undefined) {
         return { modelExhaustion };
     }
     const matched = authorMatchedReviewerModels(document, authorLabels);
-    if (matched.size === 0) {
+    if (matched.size === 0 || blindSessions()) {
         return { modelExhaustion };
     }
     return { modelExhaustion, authorMatchedModels: [...matched] };
