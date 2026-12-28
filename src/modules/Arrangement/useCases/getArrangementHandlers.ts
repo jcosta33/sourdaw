@@ -53,6 +53,8 @@ import { handleResizeSection } from '../handlers/marker/handleResizeSection';
 import { handleRestoreSectionBeats } from '../handlers/marker/handleRestoreSectionBeats';
 import { handleSetMarkerColor } from '../handlers/marker/handleSetMarkerColor';
 import { handleSetSectionColor } from '../handlers/marker/handleSetSectionColor';
+import { handleApplyMixerSnapshot } from '../handlers/mixerSnapshot/handleApplyMixerSnapshot';
+import { handleEditMixerSnapshot } from '../handlers/mixerSnapshot/handleEditMixerSnapshot';
 import { handleCreatePatternInstance } from '../handlers/patternInstance/handleCreatePatternInstance';
 import { handleDetachPatternInstance } from '../handlers/patternInstance/handleDetachPatternInstance';
 import { handleRestorePatternInstanceLink } from '../handlers/patternInstance/handleRestorePatternInstanceLink';
@@ -181,6 +183,8 @@ export function getArrangementHandlers() {
         clearSolos: handleClearSolos,
         restoreSoloSafe: handleRestoreSoloSafe,
         restoreTrackSoloStates: handleRestoreTrackSoloStates,
+        editMixerSnapshot: handleEditMixerSnapshot,
+        applyMixerSnapshot: handleApplyMixerSnapshot,
         restoreTrackDisabled: handleRestoreTrackDisabled,
         restoreMidiOutput: handleRestoreMidiOutput,
         restoreTrackInput: handleRestoreTrackInput,

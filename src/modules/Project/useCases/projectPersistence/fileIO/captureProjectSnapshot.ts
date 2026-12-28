@@ -3,6 +3,7 @@ import {
     adjustmentLayerStore,
     gainEnvelopeStore,
     markerStore,
+    mixerSnapshotStore,
     takeLaneStore,
     trackStore,
     warpStateStore,
@@ -325,6 +326,10 @@ function readGrooves(): ProjectData['grooves'] {
     return serializeProjectGrooves(grooveTemplateStore.value ?? defaultGrooveTemplateState);
 }
 
+function readMixerSnapshots(): NonNullable<ProjectData['mixerSnapshots']> {
+    return mixerSnapshotStore.value ?? { snapshots: [] };
+}
+
 function readTempoMap(): ProjectData['tempoMap'] {
     return tempoMapStore.value ?? undefined;
 }
@@ -437,6 +442,7 @@ function serializeProjectData(
         midi: serializeProjectMidi(midi),
         chordTrack: readChordTrack(),
         grooves: readGrooves(),
+        mixerSnapshots: readMixerSnapshots(),
         yeast: readYeastRacks(tracks, arrangements),
         tempoMap: readTempoMap(),
         timeSignatureMap: readTimeSignatureMap(),

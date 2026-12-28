@@ -107,4 +107,5 @@ export { formatMusicalLength } from './transportQueries/formatMusicalLength';
 export { formatMusicalLengthParts } from './transportQueries/formatMusicalLengthParts';
 export { measureMusicalLength } from './transportQueries/measureMusicalLength';
 
+export { prepareMonitoredSynthVoice } from './scheduling/startMonitoredSynthVoice';
 export { readOwnedAppliedAutomationValue } from './scheduling/applyAutomation/readOwnedAppliedAutomationValue';
