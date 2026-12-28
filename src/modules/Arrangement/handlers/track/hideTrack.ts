@@ -9,6 +9,14 @@ import { describeMissingTrack, readPlannedDisplayTrack } from './readPlannedDisp
 
 type HideTrackAction = Extract<AppAction, { type: 'hideTrack' }>;
 
+/**
+ * The master has no arrangement row and never hides. A VCA has no row either, and the hidden-track
+ * count only counts rows, so a new VCA hide would strand its strip out of the mixer.
+ */
+function refusesHiddenStart(track: { kind: string }): boolean {
+    return track.kind === 'master' || track.kind === 'vca';
+}
+
 function findRefusal(action: HideTrackAction, context: HandlerValidationContext): string | null {
     const { trackId, hidden, expectedHidden } = action.payload;
     const track = readPlannedDisplayTrack(trackId, context);
@@ -16,9 +24,9 @@ function findRefusal(action: HideTrackAction, context: HandlerValidationContext)
         return describeMissingTrack(trackId);
     }
     // Only a history replay is exempt: an undo puts back state a saved project held,
-    // so a master saved hidden can still be shown, and that show can be undone and redone.
-    if (track.kind === 'master' && hidden && context.replaysRecordedHistory !== true) {
-        return 'The master track cannot be hidden';
+    // so a master or VCA saved hidden can still be shown, and that show can be undone and redone.
+    if (refusesHiddenStart(track) && hidden && context.replaysRecordedHistory !== true) {
+        return track.kind === 'master' ? 'The master track cannot be hidden' : 'A VCA cannot be hidden';
     }
     return expectedHidden === undefined || track.hidden === expectedHidden
         ? null
@@ -36,7 +44,7 @@ const isHideTrackSessionEntry = createGuardedTrackPropertySessionEntryValidator(
     forbidForwardGuard: true,
     isForwardAllowed: (payload) => {
         const track = readPlannedDisplayTrack(payload.trackId);
-        return !(track?.kind === 'master' && payload.hidden);
+        return !(track !== null && refusesHiddenStart(track) && payload.hidden);
     },
 });
 

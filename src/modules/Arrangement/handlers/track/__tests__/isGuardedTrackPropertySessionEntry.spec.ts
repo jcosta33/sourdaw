@@ -55,6 +55,7 @@ function makeDefaultTracks(): MockTrack[] {
         makeTrack({ id: 't2', kind: 'audio', name: 'Bass', color: '#222222' }),
         makeTrack({ id: 'folder-1', kind: 'folder', name: 'Drums', collapsed: false }),
         makeTrack({ id: 'master', kind: 'master', name: 'Master', hidden: false }),
+        makeTrack({ id: 'vca-1', kind: 'vca', name: 'VCA 1', hidden: false }),
     ];
 }
 
@@ -112,6 +113,16 @@ describe('guarded track property session entry validators', () => {
             expect(handleHideTrack.validateSessionEntry?.(entry)).toBe(true);
         });
 
+        it('accepts showing a VCA track that was saved hidden', () => {
+            mocks.getTrackStoreState.mockReturnValue({
+                tracks: [makeTrack({ id: 'vca-1', kind: 'vca', hidden: true })],
+            });
+            const entry = describeWithContext(handleHideTrack, hide('vca-1', false));
+            expect(entry.inverseAction).toEqual(hide('vca-1', true, false));
+            expect(entry.redoAction).toEqual(hide('vca-1', false, true));
+            expect(handleHideTrack.validateSessionEntry?.(entry)).toBe(true);
+        });
+
         it('accepts a null inverse without redo and accepts an entry when the track is no longer present', () => {
             expect(handleHideTrack.validateSessionEntry?.({ action: forward, inverseAction: null })).toBe(true);
             mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
@@ -126,6 +137,7 @@ describe('guarded track property session entry validators', () => {
 
         it.each<[string, AppAction, AppAction | null, AppAction | undefined]>([
             ['hiding the master track', hide('master', true), hide('master', false, true), hide('master', true, false)],
+            ['hiding a VCA track', hide('vca-1', true), hide('vca-1', false, true), hide('vca-1', true, false)],
             ['a guarded forward', hide('t1', true, false), inverse, redo],
             ['a null inverse with a redo', forward, null, redo],
             ['an unguarded inverse', forward, hide('t1', false), redo],
