@@ -2,10 +2,10 @@
 
 ## Desktop runtime
 
-Desktop builds bundle [Electron 45.6.1](https://github.com/electron/electron/tree/5be310e6f2e0fe786f6496fb7cfbf113f99c8139)
+Desktop builds bundle [Electron 45.8.2](https://github.com/electron/electron/tree/829b69e8cb3579771a0412e5ba35f46aabc55de8)
 under the MIT license. That release embeds
-[Chromium 156.0.8078.129](https://chromium.googlesource.com/chromium/src/+/1a2e4e6fe632976b81792a677a258fff32de7c05)
-and [Node v24.23.0](https://github.com/nodejs/node/tree/77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5).
+[Chromium 156.0.8078.159](https://chromium.googlesource.com/chromium/src/+/cabfd9f86d24cac5d80b14fe5922086df8517f4d)
+and [Node v24.24.0](https://github.com/nodejs/node/tree/5ce7963b998f5e944b6f18def1dbe23e7e2e164d).
 Its media runtime includes
 [FFmpeg](https://chromium.googlesource.com/chromium/third_party/ffmpeg/+/9db86ce5b5b454dfc96c435f9f0723012980c37f)
 under LGPL-2.1-or-later.

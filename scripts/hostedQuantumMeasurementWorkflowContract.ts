@@ -255,7 +255,7 @@ function assertSetup(named: (name: string) => UnknownRecord): void {
     const node = named('Set up Node');
     requireWorkingDirectory(node, undefined);
     requireEqual(node.uses, 'actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1', 'the pinned Node action');
-    requireEqual(record(node.with, 'Node setup')['node-version'], '26.13.1', 'Node 26.13.1');
+    requireEqual(record(node.with, 'Node setup')['node-version'], '26.15.1', 'Node 26.15.1');
     const install = named('Install dependencies');
     requireWorkingDirectory(install, 'source');
     requireEqual(

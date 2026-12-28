@@ -210,15 +210,15 @@
                 "release/desktop-runtime-material.json"
             ],
             "revisions": [
-                "electron 45.6.1 5be310e6f2e0fe786f6496fb7cfbf113f99c8139",
-                "Chromium 156.0.8078.129 1a2e4e6fe632976b81792a677a258fff32de7c05",
-                "Node v24.23.0 77ab945455a12bfcef0b1dc6c4a0b1dc6c76cee5",
+                "electron 45.8.2 829b69e8cb3579771a0412e5ba35f46aabc55de8",
+                "Chromium 156.0.8078.159 cabfd9f86d24cac5d80b14fe5922086df8517f4d",
+                "Node v24.24.0 5ce7963b998f5e944b6f18def1dbe23e7e2e164d",
                 "FFmpeg 9db86ce5b5b454dfc96c435f9f0723012980c37f",
                 "pnpm-lock.yaml",
                 "release-proof:exact-candidate-revision"
             ],
             "digests": [
-                "npm-integrity:sha512-HgOQLBBGC7adDbgrU/d75XczdR/MFledQootE+nLeXieizOCKaY32LmSb5yzz8MD7R4ILv8FF4ygkl8YmXk8Lw==",
+                "npm-integrity:sha512-m8Nk0X0bvjDBzMiFaOAW55ZuL/Bd8E76RpWfKCLDnQSNck+pVjAVybLfSAd5ju6boPpZsetOKpTs/7/RND9mTQ==",
                 "sha256:5154e165bd6c2cc0cfbcd8916498c7abab0497923bafcd5cb07673fe8480087d",
                 "public/legal/ELECTRON-SOURCES.json",
                 "release-proof:desktop-mac-arm64-artifact"
@@ -630,7 +630,7 @@
                 "The binary-mlc-llm-libs merge contains the admitted WASM bytes; merged PR168 names exact MLC-LLM and TVM sources. TVM pins TIRx198a04573ea44e060c1087c8223cf082c64a6c03, which pins FFI6628c464e3b824d09c9cf65ac0c6c24f973f6d56. Their exact notices, root licenses and referenced legal files are shipped byte-for-byte; the public FFI attribution namespace does not mirror the nested upstream gitlink.",
                 "Each MLC conversion card attributes its conversion to a Qwen model family; immutable Qwen3 1.7B, 4B, and 8B candidates publish byte-identical Apache-2.0 licenses and support the accepted admission decision.",
                 "The exact conversion cards do not map to base-checkpoint revisions, and PR168 does not record exact emsdk, resolved configuration, or build-log inputs. MLC supports a TVM_SOURCE_DIR override; its default TVM gitlink is not the publisher-named checkout. Binary byte identity, named MLC-LLM/TVM sources and nested TIRx/FFI source pins are proven; exact Qwen source/license chain, hermetic reproduction, and complete build-input provenance are not.",
-                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.88 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
+                "The retained @mlc-ai/web-llm0.2.84 source, npm integrity and LICENSE digest are solely an immutable Apache-2.0 grant reference for this admitted legal text, not the current SDK executable or its source identity. Current SDK0.2.89 dependency identity and license disclosure belong to the javascript-dependencies surface and dependency report.",
                 "The Llama 3.1 70B Instruct conversion card attributes it to meta-llama/Meta-Llama-3.1-70B-Instruct without mapping an exact checkpoint revision; the agreement and Acceptable Use Policy shipped are byte-identical to meta-llama/llama-models 1f0feb795a4130697ced243fb53051670d591653 models/llama3_1, whose clauses match Meta's published licence page. Admission is recorded in ADR 0060."
             ],
             "obligations": [

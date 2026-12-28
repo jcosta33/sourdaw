@@ -793,7 +793,7 @@ describe('production Oxlint public-plugin migration', () => {
         expect(candidate.messages.map((message) => message.ruleId)).toContain('eslint/id-length');
     }, 120_000);
 
-    it('retains consistent-return because the typed candidate exempts void-valued returns', () => {
+    it('retains consistent-return in ESLint while native also flags void-valued returns', () => {
         const rejected = lintNativeCoreRule(
             'export function example(ready: boolean) { if (ready) { return 1; } }',
             'typescript/consistent-return',
@@ -809,8 +809,11 @@ describe('production Oxlint public-plugin migration', () => {
             'function stop(): void {} export function example(ready: boolean) { if (ready) { return stop(); } }';
         expect(lintLegacyCoreRule(code, 'consistent-return', 'error')).not.toEqual([]);
         const candidate = lintNativeCoreRule(code, 'typescript/consistent-return', 'error', true);
-        expect(candidate.status, candidate.output).toBe(0);
-        expect(candidate.messages, candidate.output).toEqual([]);
+        expect(candidate.status, candidate.output).toBe(1);
+        expect(
+            candidate.messages.some((message) => message.ruleId.endsWith('/consistent-return')),
+            candidate.output
+        ).toBe(true);
     }, 120_000);
 
     it('retains ESLint budgets because native fixes prune stale counts and allow a missing file', () => {
