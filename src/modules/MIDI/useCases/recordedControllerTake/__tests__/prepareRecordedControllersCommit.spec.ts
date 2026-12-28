@@ -275,11 +275,8 @@ describe('prepared recorded controller ownership', () => {
             await stale.finish();
 
             expect(state.buffers.get(clip.id)).toBe(buffer);
-            if (lane === 'cc') {
-                expect(buffer.cc.map((row) => row.value)).toEqual([20]);
-            } else {
-                expect(buffer.pitchBend.map((row) => row.value)).toEqual([20]);
-            }
+            const laneRows = lane === 'cc' ? buffer.cc : buffer.pitchBend;
+            expect(laneRows.map((row) => row.value)).toEqual([20]);
             expect(state.openedClipIds.has(clip.id)).toBe(true);
             expect(state.committedClipIds.has(clip.id)).toBe(false);
             expect(state.preparedCommitClipIds.get(clip.id)).toBe(newerToken);
