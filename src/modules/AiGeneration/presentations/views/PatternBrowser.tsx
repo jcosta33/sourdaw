@@ -408,6 +408,7 @@ export const PatternBrowser = (): ReactElement => {
                     variant="bare"
                     size="bare"
                     type="button"
+                    aria-pressed={!activeCategory}
                     className={cn(
                         'px-2 py-1 text-[10px] rounded-md font-medium transition-colors',
                         !activeCategory
@@ -424,6 +425,7 @@ export const PatternBrowser = (): ReactElement => {
                         size="bare"
                         key={cat.id}
                         type="button"
+                        aria-pressed={activeCategory === cat.id}
                         className={cn(
                             'px-2 py-1 text-[10px] rounded-md font-medium transition-colors',
                             activeCategory === cat.id
