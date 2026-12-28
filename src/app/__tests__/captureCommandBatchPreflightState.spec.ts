@@ -1024,14 +1024,14 @@ describe('captureCommandBatchPreflightState', () => {
                 yeast: {
                     schemaVersion: 2,
                     racks: {
-                        'yeast-device-a': { schemaVersion: 1, processors: { shared: processor('shared-arp') } },
+                        'yeast-device-a': { schemaVersion: 1, processors: { 'shared-arp': processor('shared-arp') } },
                         'yeast-device-b': { schemaVersion: 1, processors: secondProcessors },
                     },
                 },
             });
 
         it('admits the same processor identity in two separate racks', () => {
-            const state = inspectInsideDocumentChange(project({ shared: processor('shared-arp') }));
+            const state = inspectInsideDocumentChange(project({ 'shared-arp': processor('shared-arp') }));
             expect(state.projectInvariantsValid).toBe(true);
         });
 
@@ -1043,7 +1043,7 @@ describe('captureCommandBatchPreflightState', () => {
         });
 
         it('still rejects a duplicate between the track and a neighboring device', () => {
-            const state = inspectInsideDocumentChange(project({ shared: processor('shared-arp') }, true));
+            const state = inspectInsideDocumentChange(project({ 'shared-arp': processor('shared-arp') }, true));
             expect(state.audioGraphValid).toBe(true);
             expect(state.projectInvariantsValid).toBe(false);
         });
