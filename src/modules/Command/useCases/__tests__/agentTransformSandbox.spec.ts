@@ -28,13 +28,13 @@ import { materializeCommandApplicationIds } from '../materializeCommandApplicati
 import { parseVersionedCommandBatchEnvelope } from '../parseVersionedCommandBatchEnvelope';
 import { serializeVersionedCommandEnvelope } from '../serializeVersionedCommandEnvelope';
 
-const stagedYeast = vi.hoisted(() => ({ enabled: false }));
+const stagedYeast = vi.hoisted(() => ({ forceWithheld: false }));
 vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
     const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
     return {
         isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && stagedYeast.enabled
-                ? false
+            type === 'setYeastProcessorBypass' && stagedYeast.forceWithheld
+                ? true
                 : actual.isProviderWithheldAppActionType(type),
     };
 });
@@ -282,6 +282,7 @@ function velocities(commands: readonly CompiledTransformCommand[]): unknown[] {
 
 describe('declarative transform sandbox', () => {
     beforeEach(() => {
+        stagedYeast.forceWithheld = false;
         fillCommandRegisteredPorts();
         commandTrackDefaultsPort.setTrackColorProvider(() => 'oklch(0.40 0.08 250)');
     });
@@ -488,7 +489,6 @@ describe('declarative transform sandbox', () => {
     });
 
     it('refuses one Yeast emit expanded to more than one rack', () => {
-        stagedYeast.enabled = true;
         try {
             const document = createDocument({
                 selectors: { tracks: { target: 'track', limit: 2 } },
@@ -530,11 +530,12 @@ describe('declarative transform sandbox', () => {
             });
             expect(compileOrThrow(separate, createSnapshot())).toHaveLength(2);
         } finally {
-            stagedYeast.enabled = false;
+            stagedYeast.forceWithheld = false;
         }
     });
 
-    it('refuses an emit step naming an operation withheld from provider-authored commands', () => {
+    it('refuses an emit step naming an operation withheld in the fixture', () => {
+        stagedYeast.forceWithheld = true;
         expect(
             rejectionReason(
                 createDocument({

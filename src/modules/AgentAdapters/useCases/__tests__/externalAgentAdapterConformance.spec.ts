@@ -332,7 +332,7 @@ describe('external agent adapter conformance', () => {
         expect(executeVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
     });
 
-    it('refuses a valid withheld batch before preview while allowing an ordinary batch', async () => {
+    it('previews addressed Yeast commands and refuses missing device addresses', async () => {
         const command =
             await vi.importActual<typeof import('#/modules/Command/useCases')>('#/modules/Command/useCases');
         parseProviderVersionedCommandBatchEnvelopeMock.mockImplementation(
@@ -364,7 +364,7 @@ describe('external agent adapter conformance', () => {
                 commands: [JSON.stringify(entry)],
             }).serialized;
         };
-        const withheld = makeBatch(
+        const addressed = makeBatch(
             {
                 type: 'setYeastProcessorBypass',
                 payload: { deviceId: 'device-1', processorId: 'processor-1', bypassed: true, expectedBypassed: false },
@@ -375,12 +375,12 @@ describe('external agent adapter conformance', () => {
             ],
             []
         );
-        expect(command.parseVersionedCommandBatchEnvelope(withheld).status).toBe('valid');
-        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: withheld }))).toEqual({
-            status: 'refused',
-            reason: 'payload-invalid',
-        });
-        expect(previewVersionedCommandBatchEnvelopeMock).not.toHaveBeenCalled();
+        expect(command.parseVersionedCommandBatchEnvelope(addressed).status).toBe('valid');
+        expect(runCliClientRequest(externalRequest({ operation: 'command.preview', payload: addressed })).status).toBe(
+            'completed'
+        );
+        expect(previewVersionedCommandBatchEnvelopeMock).toHaveBeenCalledOnce();
+        previewVersionedCommandBatchEnvelopeMock.mockClear();
         const unaddressed = makeBatch(
             {
                 type: 'setYeastProcessorBypass',

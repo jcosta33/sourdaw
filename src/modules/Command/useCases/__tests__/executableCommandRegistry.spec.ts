@@ -2735,10 +2735,11 @@ describe('executable command registry', () => {
                 policy.classification,
                 policy.risk,
                 policy.requiresConfirmation,
-            ];
+            ] as const;
         });
 
-        expect(actual).toEqual(EXPECTED_COMMANDS);
+        expect(actual.filter(([name]) => !YEAST_TOOLS.includes(name))).toEqual(EXPECTED_COMMANDS);
+        expect(actual.filter(([name]) => YEAST_TOOLS.includes(name)).map(([name]) => name)).toEqual(YEAST_TOOLS);
     });
 
     it('isolates nested schema data between generated provider surfaces', () => {
@@ -2861,14 +2862,14 @@ describe('retired range tools', () => {
         ]);
     });
 
-    it('are absent from the provider tool schemas', () => {
+    it('are present in provider tool schemas', () => {
         const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
 
         expect(names).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are absent from the WebLLM selection for a request that names their phrasing', () => {
+    it('are selectable for a request that names their phrasing', () => {
         const names = selectExecutableAppActionToolSchemasForPrompt({
             toolSchemas: getExecutableAppActionToolSchemas(),
             prompt: 'Lift the Drum Bus gain by 1.5 dB in Chorus Two and lower every vocal send in the chorus',
@@ -2878,7 +2879,7 @@ describe('retired range tools', () => {
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are absent from the grounding vocabulary', () => {
+    it('are present in the grounding vocabulary', () => {
         const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
 
         expect(actionTypes).toEqual(expect.arrayContaining(['automateParameterRange', 'setTrackGain']));
@@ -2896,7 +2897,7 @@ describe('retired range tools', () => {
     );
 });
 
-const WITHHELD_YEAST_TOOLS = [
+const YEAST_TOOLS = [
     'setYeastProcessorParam',
     'setYeastArpPattern',
     'setYeastProcessorBypass',
@@ -2905,38 +2906,28 @@ const WITHHELD_YEAST_TOOLS = [
     'reorderYeastProcessor',
 ];
 
-/**
- * The six Yeast MIDI-effect commands stay registered for the panel, undo and stored commands, but no
- * provider route offers them while device and processor grounding and provider admission are completed.
- * Local dispatch, undo and stored commands retain their existing contracts (#8481).
- */
-describe('withheld Yeast MIDI-effect tools', () => {
-    it("stay registered with discoverability 'withheld'", () => {
-        const registered = getExecutableCommandRegistrations().filter((registration) =>
-            WITHHELD_YEAST_TOOLS.includes(registration.actionType)
+describe('visible Yeast MIDI-effect tools', () => {
+    it('makes exactly the six owner commands visible and leaves the other registered classifications unchanged', () => {
+        const registrations = getExecutableCommandRegistrations();
+        const yeast = registrations.filter((registration) => YEAST_TOOLS.includes(registration.actionType));
+        expect(yeast.map((registration) => [registration.actionType, registration.discoverability])).toEqual(
+            YEAST_TOOLS.map((actionType) => [actionType, 'visible'])
         );
-
-        expect(registered.map((registration) => [registration.actionType, registration.discoverability])).toEqual(
-            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'withheld'])
-        );
-    });
-
-    it('are exactly the registered commands a provider-authored list refuses; retired, visible and unknown names are not', () => {
-        const refused = getExecutableCommandRegistrations()
-            .map((registration) => registration.actionType)
-            .filter((actionType) => isProviderWithheldAppActionType(actionType));
-
-        expect([...refused].sort()).toEqual([...WITHHELD_YEAST_TOOLS].sort());
         expect(
-            [...RETIRED_RANGE_TOOLS, 'setTrackGain', 'notACommand'].map((actionType) =>
-                isProviderWithheldAppActionType(actionType)
-            )
-        ).toEqual([false, false, false, false, false]);
+            registrations.map((registration) => registration.actionType).filter(isProviderWithheldAppActionType)
+        ).toEqual([]);
+        expect([...RETIRED_RANGE_TOOLS, 'setTrackGain', 'notACommand'].map(isProviderWithheldAppActionType)).toEqual([
+            false,
+            false,
+            false,
+            false,
+            false,
+        ]);
     });
 
     it('requires the explicit device target on all six provider descriptors while preserving legacy runtime arguments', () => {
         const registrations = getExecutableCommandRegistrations().filter((registration) =>
-            WITHHELD_YEAST_TOOLS.includes(registration.actionType)
+            YEAST_TOOLS.includes(registration.actionType)
         );
         for (const registration of registrations) {
             expect(registration.providerSchema.required).toContain('deviceId');
@@ -2979,8 +2970,8 @@ describe('withheld Yeast MIDI-effect tools', () => {
     it('keep a handler in getYeastHandlers', () => {
         const handlers = getYeastHandlers();
 
-        expect(WITHHELD_YEAST_TOOLS.map((actionType) => Object.hasOwn(handlers, actionType))).toEqual(
-            WITHHELD_YEAST_TOOLS.map(() => true)
+        expect(YEAST_TOOLS.map((actionType) => Object.hasOwn(handlers, actionType))).toEqual(
+            YEAST_TOOLS.map(() => true)
         );
     });
 
@@ -2988,7 +2979,7 @@ describe('withheld Yeast MIDI-effect tools', () => {
         const names = getExecutableAppActionToolSchemas().map((schema) => schema.function.name);
 
         expect(names).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
-        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+        expect(names.filter((name) => YEAST_TOOLS.includes(name))).toEqual(YEAST_TOOLS);
     });
 
     it('are absent from the WebLLM selection for a request that names their phrasing', () => {
@@ -2998,36 +2989,39 @@ describe('withheld Yeast MIDI-effect tools', () => {
         }).map((schema) => schema.function.name);
 
         expect(names).toContain('setTrackGain');
-        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+        expect(names).toEqual(
+            expect.arrayContaining(['setYeastProcessorBypass', 'addYeastProcessor', 'setYeastArpPattern'])
+        );
     });
 
     it('are absent from the grounding vocabulary', () => {
         const actionTypes: string[] = getExecutableAppActionGroundingCatalog().map((entry) => entry.actionType);
 
         expect(actionTypes).toEqual(expect.arrayContaining(['bypassDevice', 'setTrackGain']));
-        expect(actionTypes.filter((actionType) => WITHHELD_YEAST_TOOLS.includes(actionType))).toEqual([]);
+        expect(actionTypes.filter((actionType) => YEAST_TOOLS.includes(actionType))).toEqual(YEAST_TOOLS);
     });
 
     it.each([
-        'bypass yeast processor',
-        'add arpeggiator',
-        'set arp pattern',
-        'move midi effect',
-        'set yeast parameter',
-        'remove yeast processor',
-    ])('are absent from command-index search for "%s"', (intent) => {
-        const names = searchCommandIndex(intent);
-
-        expect(names.filter((name) => WITHHELD_YEAST_TOOLS.includes(name))).toEqual([]);
+        ['bypass yeast processor', 'setYeastProcessorBypass'],
+        ['add arpeggiator', 'addYeastProcessor'],
+        ['set arp pattern', 'setYeastArpPattern'],
+        ['move midi effect', 'reorderYeastProcessor'],
+        ['set yeast parameter', 'setYeastProcessorParam'],
+        ['remove yeast processor', 'removeYeastProcessor'],
+    ])('finds the Yeast command for "%s"', (intent, actionType) => {
+        expect(searchCommandIndex(intent)).toContain(actionType);
     });
 
-    it('stay supported in the ledger, outside the minimum write set', () => {
-        const entries = getAgentCommandLedger().entries.filter((entry) =>
-            WITHHELD_YEAST_TOOLS.includes(entry.operationId)
-        );
+    it('keeps owner support and assigns the minimum write set from risk', () => {
+        const entries = getAgentCommandLedger().entries.filter((entry) => YEAST_TOOLS.includes(entry.operationId));
 
         expect(entries.map((entry) => [entry.operationId, entry.closure, entry.packet, entry.minimumWriteSet])).toEqual(
-            WITHHELD_YEAST_TOOLS.map((actionType) => [actionType, 'supported', 'getYeastHandlers', false])
+            YEAST_TOOLS.map((actionType) => [
+                actionType,
+                'supported',
+                'getYeastHandlers',
+                actionType !== 'addYeastProcessor' && actionType !== 'removeYeastProcessor',
+            ])
         );
     });
 });

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getMidiNoteTransformHandlers } from '#/modules/MIDI/useCases';
 import { type AppAction } from '#/utils/handlerContract';
@@ -31,6 +31,17 @@ import { executeApprovedVersionedCommandBatchEnvelope as executeVersionedCommand
  * state an amplitude, and a missing one is a broken fixture rather than a
  * silent zero.
  */
+const withheldFixture = vi.hoisted(() => ({ enabled: false }));
+vi.mock('../isProviderWithheldAppActionType', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('../isProviderWithheldAppActionType')>();
+    return {
+        isProviderWithheldAppActionType: (type: string) =>
+            type === 'setYeastProcessorBypass' && withheldFixture.enabled
+                ? true
+                : actual.isProviderWithheldAppActionType(type),
+    };
+});
+
 function statedLinearGain(payload: { gain?: number }): number {
     if (payload.gain === undefined) {
         throw new Error('Expected the action to state a linear amplitude');
@@ -157,6 +168,7 @@ function splitBatchReceipt(result: Awaited<ReturnType<typeof executeVersionedCom
 
 describe('command batch contract', () => {
     beforeEach(() => {
+        withheldFixture.enabled = false;
         resetUnwiredProjectCommandBatchLedger();
         registerInMemoryCommandBatchIdempotency();
         fillCommandRegisteredPorts();
@@ -202,10 +214,13 @@ describe('command batch contract', () => {
             intent: 'Addressed',
             commands: [JSON.stringify(addressed)],
         });
+        expect(parseProviderVersionedCommandBatchEnvelope(addressedBatch.serialized).status).toBe('valid');
+        withheldFixture.enabled = true;
         expect(parseProviderVersionedCommandBatchEnvelope(addressedBatch.serialized)).toEqual({
             status: 'invalid',
             reason: 'Command operation is withheld from provider input: setYeastProcessorBypass',
         });
+        withheldFixture.enabled = false;
         expect(parseProviderVersionedCommandBatchEnvelope(JSON.stringify(batch())).status).toBe('valid');
     });
 

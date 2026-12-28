@@ -68,15 +68,14 @@ import {
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { createTrack } from './trackFixture';
 
-const visibility = vi.hoisted(() => ({ allowYeastBypass: false, stagedActions: [] as string[] }));
+const visibility = vi.hoisted(() => ({ forceWithheld: false }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
         isProviderWithheldAppActionType: (type: string) =>
-            (type === 'setYeastProcessorBypass' && visibility.allowYeastBypass) ||
-            visibility.stagedActions.includes(type)
-                ? false
+            type === 'setYeastProcessorBypass' && visibility.forceWithheld
+                ? true
                 : actual.isProviderWithheldAppActionType(type),
     };
 });
@@ -518,8 +517,7 @@ function setupRawPreRetirementProposal(input: {
 describe('confirming stored proposals with retired runtime actions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        visibility.allowYeastBypass = false;
-        visibility.stagedActions = [];
+        visibility.forceWithheld = false;
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
         configureAiWorkflowCommandPreflightFixture();
@@ -828,6 +826,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses withheld actions in each pending approval source', () => {
+        visibility.forceWithheld = true;
         const action = { type: 'setYeastProcessorBypass' };
         const reason = 'This proposal contains actions currently withheld from AI proposals: setYeastProcessorBypass.';
         expect(readRetiredRuntimeActionRefusal({ actions: [action] })).toBe(reason);
@@ -838,6 +837,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses an old pending card containing a withheld action before handler or undo history', async () => {
+        visibility.forceWithheld = true;
         const action = {
             type: 'setYeastProcessorBypass',
             payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
@@ -862,6 +862,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a withheld operation in the batch even when declared actions are allowed', async () => {
+        visibility.forceWithheld = true;
         const action = {
             type: 'setYeastProcessorBypass',
             payload: { processorId: 'yeast-1', bypassed: true, expectedBypassed: false },
@@ -884,7 +885,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each(['current', 'approved', 'serialized'] as const)(
         'refuses a fresh stored Yeast action missing its device in %s',
         async (location) => {
-            visibility.allowYeastBypass = true;
             const missing = {
                 type: 'setYeastProcessorBypass',
                 payload: { processorId: 'processor', bypassed: true, expectedBypassed: false },
@@ -934,7 +934,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     );
 
     it('confirms and undoes a matching real Yeast bypass on the nonselected rack', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         const beforeA = structuredClone(readYeastDeviceControls('device-a'));
         const beforeB = structuredClone(readYeastDeviceControls('device-b'));
@@ -955,7 +954,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a risk-bound serialized Yeast command addressing a different live rack', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         const beforeA = structuredClone(readYeastDeviceControls('device-a'));
         const beforeB = structuredClone(readYeastDeviceControls('device-b'));
@@ -1027,7 +1025,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a risk-bound serialized command naming a different processor on the same rack', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         await executeAppAction({
             type: 'addYeastProcessor',
@@ -1057,7 +1054,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a matched Yeast action on a protected owner track', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         const beforeA = structuredClone(readYeastDeviceControls('device-a'));
         const beforeB = structuredClone(readYeastDeviceControls('device-b'));
@@ -1094,7 +1090,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each(['missing', 'wrong-kind', 'frozen', 'duplicate-owner'] as const)(
         'refuses a matching Yeast action whose owner is %s',
         async (kind) => {
-            visibility.allowYeastBypass = true;
             await seedRealYeastPair();
             const state = trackStore.value;
             if (!state) throw new Error('Expected tracks');
@@ -1145,7 +1140,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     );
 
     it('refuses a serialized Yeast command paired with a different approved operation', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         const before = structuredClone(readYeastDeviceControls('device-b'));
         const history = structuredClone(undoHistoryStore.value);
@@ -1167,7 +1161,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('settles a previously verified Yeast receipt without replaying a now-mismatched action', async () => {
-        visibility.allowYeastBypass = true;
         await seedRealYeastPair();
         const actionB = {
             type: 'setYeastProcessorBypass',
@@ -1214,7 +1207,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses one structured Yeast item resolving the same processor ID in two racks', async () => {
-        visibility.stagedActions = ['setYeastProcessorBypass'];
         projectStore.set(structuredClone(defaultProjectStoreState));
         await seedRealYeastPair();
         const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
@@ -1381,7 +1373,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     ] as const)(
         'compiles, grounds and confirms structured $name on its queried rack',
         async ({ name, args, processorType }) => {
-            visibility.stagedActions = [name];
             projectStore.set(structuredClone(defaultProjectStoreState));
             await seedRealYeastPair(processorType);
             await executeAppAction({
@@ -1531,7 +1522,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     ] as const)(
         'grounds and confirms $name on the nonselected real rack with Undo/Redo (explicit pattern: $explicitPattern)',
         async ({ name, explicitPattern }) => {
-            visibility.stagedActions = [name];
             await seedRealYeastPair();
             const step = {
                 active: true,
@@ -1605,7 +1595,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
         'refuses stale grounded %s before a rack or history write',
         async (name) => {
-            visibility.stagedActions = [name];
             await seedRealYeastPair();
             const step = {
                 active: true,
@@ -1659,7 +1648,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
         'refuses a freshly frozen grounded %s before writing',
         async (name) => {
-            visibility.stagedActions = [name];
             await seedRealYeastPair();
             const step = {
                 active: true,
@@ -1708,7 +1696,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
         'refuses a freshly protected grounded %s before writing',
         async (name) => {
-            visibility.stagedActions = [name];
             await seedRealYeastPair();
             const step = {
                 active: true,
@@ -1762,7 +1749,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     );
 
     it.each([false, true])('grounds removal of a Groove processor with shared identity %s safely', async (shared) => {
-        visibility.stagedActions = ['removeYeastProcessor'];
         await seedRealYeastPair();
         const previousGroove = grooveTemplateStore.value ? structuredClone(grooveTemplateStore.value) : null;
         try {
@@ -1824,7 +1810,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each([false, true])(
         'grounds and confirms a scalar edit with prior explicit default %s on nonselected rack B',
         async (explicit) => {
-            visibility.stagedActions = ['setYeastProcessorParam'];
             await seedRealYeastPair('chord');
             await executeAppAction({
                 type: 'setYeastProcessorParam',
@@ -1872,7 +1857,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     );
 
     it('rejects invalid and forged provider-looking scalar calls against exact owner controls', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
         const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
@@ -1919,7 +1903,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('rejects provider-looking special controls on their actual owner processor kinds', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair();
         for (const [processorId, type] of [
             ['groove', 'groove'],
@@ -1963,7 +1946,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     it.each([false, true])(
         'refuses a stale scalar presence/value guard after grounding (initially present: %s)',
         async (present) => {
-            visibility.stagedActions = ['setYeastProcessorParam'];
             await seedRealYeastPair('chord');
             if (present)
                 await executeAppAction({
@@ -2003,7 +1985,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     );
 
     it('refuses scalar targets and internal guards changed only in a risk-bound serialized operation', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         await executeAppAction({
             type: 'setYeastProcessorParam',
@@ -2049,7 +2030,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it.each(['frozen', 'wrong-kind'] as const)('rejects scalar grounding for an owner that is %s', async (kind) => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         const state = trackStore.value;
         if (!state) throw new Error('Expected tracks');
@@ -2088,7 +2068,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a newly protected scalar owner before any write', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         const bridged = bridgeLlmCommandBatch({
             context: getProjectContext(),
@@ -2132,7 +2111,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('confirms a scalar negative zero without rejecting JSON numeric normalization', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         const before = structuredClone(readYeastCommandGrounding('device-b'));
         const bridged = bridgeLlmCommandBatch({
@@ -2156,7 +2134,6 @@ describe('confirming stored proposals with retired runtime actions', () => {
     });
 
     it('refuses a fresh legacy-shaped or delete-bearing scalar even if its serialized action matches', async () => {
-        visibility.stagedActions = ['setYeastProcessorParam'];
         await seedRealYeastPair('chord');
         await executeAppAction({
             type: 'setYeastProcessorParam',

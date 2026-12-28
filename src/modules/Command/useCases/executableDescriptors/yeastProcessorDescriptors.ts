@@ -11,8 +11,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'setYeastProcessorParam',
         risk: 'bounded-reversible',
         description: 'Set one parameter of one Yeast MIDI effect processor.',
-        // Withheld until all rack targets, value guards, and provider admission are grounded.
-        discoverability: 'withheld',
         intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
@@ -29,8 +27,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'setYeastArpPattern',
         risk: 'bounded-reversible',
         description: "Replace one Yeast arpeggiator's custom step pattern.",
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
@@ -87,8 +83,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'setYeastProcessorBypass',
         risk: 'bounded-reversible',
         description: 'Bypass or re-enable one Yeast MIDI effect processor.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
@@ -104,8 +98,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'addYeastProcessor',
         risk: 'broad-reversible',
         description: 'Add one Yeast MIDI effect processor to the rack.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
@@ -141,8 +133,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'removeYeastProcessor',
         risk: 'destructive-reversible',
         description: 'Remove one Yeast MIDI effect processor from the rack.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
@@ -157,8 +147,6 @@ export const yeastProcessorDescriptors = [
         actionType: 'reorderYeastProcessor',
         risk: 'bounded-reversible',
         description: 'Move one Yeast MIDI effect processor to a new chain position.',
-        // Withheld until #8481; see setYeastProcessorParam.
-        discoverability: 'withheld',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
         targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
