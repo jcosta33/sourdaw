@@ -24,6 +24,21 @@ function parameterKey(deviceId: string, paramId: keyof GlutenPatch): string {
     return `${deviceId}:${paramId}`;
 }
 
+function isGlutenParamId(paramId: string): paramId is keyof typeof GLUTEN_PARAM_IDS {
+    return Object.hasOwn(GLUTEN_PARAM_IDS, paramId);
+}
+
+type LinkedWrites = ReturnType<typeof planStoredLinkedParameterWrites>['writes'];
+
+function glutenLinkedWrites(writes: LinkedWrites): { paramId: keyof typeof GLUTEN_PARAM_IDS; engine: number }[] {
+    return writes.flatMap(({ paramId, engine }) => {
+        if (!isGlutenParamId(paramId)) {
+            return [];
+        }
+        return [{ paramId, engine }];
+    });
+}
+
 function noteParameterMove(deviceId: string, paramId: keyof GlutenPatch): void {
     const key = parameterKey(deviceId, paramId);
     latestParameterMove.set(key, (latestParameterMove.get(key) ?? 0) + 1);
@@ -157,8 +172,9 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
     // Amount sets Threshold and Ratio along with it, so the panel moves them too.
     // Back at the saved Amount they show, and play, the saved ones.
     const linked = planStoredLinkedParameterWrites(deviceId, key, encodedValue);
-    for (const { paramId, engine } of linked.writes) {
-        noteParameterMove(deviceId, paramId as keyof GlutenPatch);
+    const linkedWrites = glutenLinkedWrites(linked.writes);
+    for (const { paramId, engine } of linkedWrites) {
+        noteParameterMove(deviceId, paramId);
         if (paramId === GLUTEN_PARAM_IDS.threshold || paramId === GLUTEN_PARAM_IDS.ratio) {
             setGlutenParam(deviceId, paramId, engine);
         }
@@ -190,10 +206,11 @@ export function setGlutenParamWithAudio<Key extends keyof GlutenPatch>(
 
     const moves: SettledParameterMove[] = [
         { paramId: key, value: encodedValue, sequence: latestMoveOf(deviceId, key) },
-        ...linked.writes.map(({ paramId, engine }) => {
-            const movedParamId = paramId as keyof GlutenPatch;
-            return { paramId: movedParamId, value: engine, sequence: latestMoveOf(deviceId, movedParamId) };
-        }),
+        ...linkedWrites.map(({ paramId, engine }) => ({
+            paramId,
+            value: engine,
+            sequence: latestMoveOf(deviceId, paramId),
+        })),
     ];
     const receipt = { committed: false };
     const commit = bridgeDeps.executeUserAppAction(

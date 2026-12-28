@@ -14,20 +14,16 @@ function nameAtEncodedIndex(map: Readonly<Record<string, number>>, encoded: numb
     return Object.entries(map).find(([, index]) => index === encoded)?.[0];
 }
 
+const INDEX_MAPS: Partial<Record<keyof GlutenPatch, Readonly<Record<string, number>>>> = {
+    topology: TOPOLOGY_INDEX,
+    blendTopology: TOPOLOGY_INDEX,
+    style: STYLE_INDEX,
+    detection: DETECTION_INDEX,
+    stereoMode: STEREO_MODE_INDEX,
+};
+
 function indexMapFor(key: keyof GlutenPatch): Readonly<Record<string, number>> | undefined {
-    switch (key) {
-        case 'topology':
-        case 'blendTopology':
-            return TOPOLOGY_INDEX;
-        case 'style':
-            return STYLE_INDEX;
-        case 'detection':
-            return DETECTION_INDEX;
-        case 'stereoMode':
-            return STEREO_MODE_INDEX;
-        default:
-            return undefined;
-    }
+    return INDEX_MAPS[key];
 }
 
 function panelValueAt(key: keyof GlutenPatch, encoded: number): GlutenPatch[keyof GlutenPatch] {
