@@ -7,39 +7,48 @@ const VITE_CLIENT_ENTRY = path
     .resolve(path.dirname(fileURLToPath(import.meta.resolve('vite/package.json'))), 'dist/client/client.mjs')
     .replaceAll('\\', '/');
 
-function buildImmutableClientSource(config: ResolvedConfig): string {
-    const wsConfig = typeof config.server.ws === 'object' && config.server.ws !== null ? config.server.ws : undefined;
-    const protocol = wsConfig?.protocol || '';
-    const hostname = wsConfig?.host || '';
-    let port: string | number = wsConfig?.clientPort || wsConfig?.port || '';
-    if (config.server.middlewareMode && !wsConfig?.server && !port) {
-        port = 24678;
-    }
-    const timeout = wsConfig?.timeout || 30_000;
-    let hmrBase = config.base || '/';
-    if (wsConfig?.path) {
-        hmrBase = path.posix.join(hmrBase, wsConfig.path);
-    }
-    const token = config.webSocketToken;
-    const overlay =
-        typeof config.server.hmr === 'object' && config.server.hmr !== null
-            ? config.server.hmr.overlay !== false
-            : true;
-    const cspNonce = config.html?.cspNonce || '';
+type ClientWsConfig = Exclude<ResolvedConfig['server']['ws'], false>;
 
-    return `
-const wsToken = ${JSON.stringify(token)};
-const wsProtocol = ${JSON.stringify(protocol)};
-const wsHostname = ${JSON.stringify(hostname)};
-const wsPort = ${JSON.stringify(port)};
-const wsBase = ${JSON.stringify(hmrBase)};
-const pingIntervalMs = ${JSON.stringify(timeout)};
-const enableOverlay = ${JSON.stringify(overlay)};
-const cspNonce = ${JSON.stringify(cspNonce)};
+function wsConfigOf(config: ResolvedConfig): ClientWsConfig | undefined {
+    return typeof config.server.ws === 'object' ? config.server.ws : undefined;
+}
+
+function wsBasePort(config: ResolvedConfig, port: string | number): string | number {
+    if (port || !config.server.middlewareMode || wsConfigOf(config)?.server) {
+        return port;
+    }
+    return 24678;
+}
+
+function hmrBase(config: ResolvedConfig): string {
+    const wsPath = wsConfigOf(config)?.path;
+    return wsPath ? path.posix.join(config.base, wsPath) : config.base;
+}
+
+function overlayEnabled(config: ResolvedConfig): boolean {
+    return typeof config.server.hmr === 'object' ? config.server.hmr.overlay !== false : true;
+}
+
+function clientConstantsSource(config: ResolvedConfig): string {
+    const wsConfig = wsConfigOf(config);
+    const port = wsConfig?.clientPort || wsConfig?.port || '';
+    return `const wsToken = ${JSON.stringify(config.webSocketToken)};
+const wsProtocol = ${JSON.stringify(wsConfig?.protocol || '')};
+const wsHostname = ${JSON.stringify(wsConfig?.host || '')};
+const wsPort = ${JSON.stringify(wsBasePort(config, port))};
+const wsBase = ${JSON.stringify(hmrBase(config))};
+const pingIntervalMs = ${JSON.stringify(wsConfig?.timeout || 30_000)};
+const enableOverlay = ${JSON.stringify(overlayEnabled(config))};
+const cspNonce = ${JSON.stringify(config.html?.cspNonce || '')};
 const hasDocument = typeof document !== "undefined";
 const { customElements } = globalThis;
 const HTMLElementBase = typeof HTMLElement === "undefined" ? class {} : HTMLElement;
 
+`;
+}
+
+function clientSocketSource(): string {
+    return `
 const customListeners = new Map();
 const dataMap = new Map();
 const disposeMap = new Map();
@@ -103,6 +112,11 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     window.addEventListener("pagehide", () => clearInterval(pingTimer));
 }
 
+`;
+}
+
+function clientOverlaySource(): string {
+    return `
 const overlayTag = "vite-error-overlay";
 class ErrorOverlay extends HTMLElementBase {
     constructor(error) {
@@ -160,6 +174,11 @@ async function handleMessage(payload) {
     }
 }
 
+`;
+}
+
+function clientStyleSource(): string {
+    return `
 const sheetsMap = new Map();
 const linkSheetsMap = new Map();
 if (hasDocument) {
@@ -201,6 +220,11 @@ function removeStyle(id) {
     }
 }
 
+`;
+}
+
+function clientHotSource(): string {
+    return `
 class HotContext {
     constructor(ownerPath) {
         this.ownerPath = ownerPath;
@@ -243,11 +267,21 @@ function createHotContext(ownerPath) { return new HotContext(ownerPath); }
 function injectQuery(url, queryToInject) {
     if (url[0] !== "." && url[0] !== "/") return url;
     const pathname = url.replace(/[?#].*$/, "");
-    const { search, hash } = new URL(url, "http://vite.dev");
+    const { search, hash } = new URL(url, importMetaUrl);
     return pathname + "?" + queryToInject + (search ? "&" + search.slice(1) : "") + (hash || "");
 }
 export { ErrorOverlay, createHotContext, injectQuery, removeStyle, updateStyle };
 `;
+}
+
+function buildImmutableClientSource(config: ResolvedConfig): string {
+    return (
+        clientConstantsSource(config) +
+        clientSocketSource() +
+        clientOverlaySource() +
+        clientStyleSource() +
+        clientHotSource()
+    );
 }
 
 /**

@@ -1,11 +1,12 @@
 // @vitest-environment node
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
-import type { ResolvedConfig, ServerOptions } from 'vite';
-
 import { sourdawImmutableHmrClientPlugin } from '../sourdawImmutableHmrClientPlugin.ts';
+
+import type { ResolvedConfig, ServerOptions } from 'vite';
 
 const vitePkgDir = dirname(fileURLToPath(import.meta.resolve('vite/package.json')));
 const CLIENT_ENTRY = resolve(vitePkgDir, 'dist/client/client.mjs').replaceAll('\\', '/');
@@ -17,7 +18,7 @@ function runConfigResolved(
     const plugin = sourdawImmutableHmrClientPlugin();
     const configResolved = plugin.configResolved;
     if (typeof configResolved !== 'function') {
-        throw new Error('Expected a function configResolved hook');
+        throw new TypeError('Expected a function configResolved hook');
     }
     const config = {
         command: overrides?.command ?? 'serve',
@@ -28,14 +29,14 @@ function runConfigResolved(
         webSocketToken: 'token',
     } as unknown as ResolvedConfig;
     const context = {} as unknown as ThisParameterType<typeof configResolved>;
-    configResolved.call(context, config);
+    void configResolved.call(context, config);
     return plugin;
 }
 
 function runLoad(plugin: ReturnType<typeof sourdawImmutableHmrClientPlugin>, id: string): string | null {
     const load = plugin.load;
     if (typeof load !== 'function') {
-        throw new Error('Expected a function load hook');
+        throw new TypeError('Expected a function load hook');
     }
     const context = {} as unknown as ThisParameterType<typeof load>;
     const options = { ssr: false } as unknown as Parameters<typeof load>[1];
@@ -65,16 +66,15 @@ describe('sourdawImmutableHmrClientPlugin', () => {
         expect(runLoad(plugin, '/other/client.mjs')).toBeNull();
         expect(runLoad(plugin, `${CLIENT_ENTRY.replace('client.mjs', 'other.mjs')}?x=1`)).toBeNull();
         const fakeOtherDir = resolve(dirname(CLIENT_ENTRY), '..', 'client.mjs');
-        if (fakeOtherDir !== CLIENT_ENTRY) {
-            expect(runLoad(plugin, fakeOtherDir)).toBeNull();
-        }
+        expect(fakeOtherDir).not.toBe(CLIENT_ENTRY);
+        expect(runLoad(plugin, fakeOtherDir)).toBeNull();
     });
 
     it('emits a client module with the expected exports and no reload or polling path', () => {
         const source = runLoad(runConfigResolved(false), CLIENT_ENTRY);
         expect(source).toBeTypeOf('string');
         if (typeof source !== 'string') {
-            throw new Error('Expected client source');
+            throw new TypeError('Expected client source');
         }
         expect(source).not.toContain('location.reload');
         expect(source).not.toContain('waitForSuccessfulPing');
