@@ -1406,7 +1406,7 @@
                 "wasm-opt bundled-by-wasm-pack@0.15.1"
             ],
             "digests": [
-                "sha256:64356e43a04a605d14bf5aee05f649d6fdea0d471868725ecd966b7baeaa7390:public/wasm/manifest.json"
+                "sha256:ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265:public/wasm/manifest.json"
             ],
             "licenses": [
                 "Apache-2.0",
@@ -1963,7 +1963,7 @@
         },
         {
             "path": "public/wasm/manifest.json",
-            "sha256": "64356e43a04a605d14bf5aee05f649d6fdea0d471868725ecd966b7baeaa7390"
+            "sha256": "ff1f2f2d4de557c02267d5e75ae70ba16c79dc9156ff7881593257f994332265"
         }
     ],
     "externalReferences": [
