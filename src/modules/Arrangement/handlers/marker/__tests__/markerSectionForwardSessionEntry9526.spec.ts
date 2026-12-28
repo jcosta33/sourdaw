@@ -167,6 +167,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
                 type: 'addMarker',
                 payload: { beat: Number.NaN, name: 'Bridge', markerId: 'm-new' },
             };
+            expect(handleAddMarker.validateSessionEntry).toBeDefined();
             expectAllRejected(handleAddMarker.validateSessionEntry, [
                 { ...base, action: { type: 'moveMarker', payload: { markerId: 'm-new', beat: 8 } } },
                 { ...base, inverseAction: { type: 'addMarker', payload: forward.payload } },
@@ -223,6 +224,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
             };
             const noExpectedAbsent = { ...baseInvPayload, expectedAbsent: undefined };
             const noIndex = { ...baseInvPayload, index: undefined };
+            expect(handleRemoveMarker.validateSessionEntry).toBeDefined();
             expectAllRejected(handleRemoveMarker.validateSessionEntry, [
                 { ...base, inverseAction: null },
                 { ...base, inverseAction: { type: 'addMarker', payload: noExpectedAbsent } },
@@ -416,6 +418,7 @@ describe('marker and section forward session-entry validators (#9526)', () => {
                 type: 'addSection',
                 payload: { startBeat: 32, endBeat: 48, name: 'Outro', sectionId: 'sec-new', color: SECTION_COLORS[0] },
             };
+            expect(handleAddSection.validateSessionEntry).toBeDefined();
             expectAllRejected(handleAddSection.validateSessionEntry, [
                 { ...base, inverseAction: { type: 'removeSection', payload: { ...inv, expectedEndBeat: 49 } } },
                 { ...base, inverseAction: { type: 'removeSection', payload: { ...inv, expectedColor: '#999999' } } },

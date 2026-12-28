@@ -135,6 +135,7 @@ describe('clip createExpectedValueHandler validateSessionEntry (#9526)', () => {
             makeEntry(action, inverse, undefined),
             makeEntry({ type: 'lockClip', payload: { clipId: 'c1', locked: true } }, inverse, redo),
         ];
+        expect(handleMuteClip.validateSessionEntry).toBeDefined();
         expectAllRejected(handleMuteClip.validateSessionEntry, forgeries);
     });
 

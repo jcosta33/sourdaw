@@ -146,18 +146,18 @@ function readSavedMirror(): Record<string, unknown> {
     }
     const parsed: unknown = JSON.parse(raw);
     if (!isRecord(parsed) || !Array.isArray(parsed.past) || parsed.past.length === 0) {
-        throw new Error('Expected non-empty mirror past');
+        throw new TypeError('Expected non-empty mirror past');
     }
     return parsed;
 }
 
 function readFirstSavedEntry(mirror: Record<string, unknown>): Record<string, unknown> {
     if (!Array.isArray(mirror.past)) {
-        throw new Error('Expected mirror past array');
+        throw new TypeError('Expected mirror past array');
     }
     const first: unknown = mirror.past[0];
     if (!isRecord(first)) {
-        throw new Error('Expected saved entry record');
+        throw new TypeError('Expected saved entry record');
     }
     return first;
 }
@@ -192,7 +192,7 @@ function stripInverseExpectedGuards(): void {
     const entry = structuredClone(readFirstSavedEntry(mirror));
     const inverse: unknown = entry.inverseAction;
     if (!isRecord(inverse) || !isRecord(inverse.payload)) {
-        throw new Error('Expected inverse action payload record');
+        throw new TypeError('Expected inverse action payload record');
     }
     let stripped = 0;
     for (const key of Object.keys(inverse.payload)) {
@@ -210,7 +210,7 @@ function retargetInverseLeg(targetField: string): void {
     const entry = structuredClone(readFirstSavedEntry(mirror));
     const inverse: unknown = entry.inverseAction;
     if (!isRecord(inverse) || !isRecord(inverse.payload)) {
-        throw new Error('Expected inverse action payload record');
+        throw new TypeError('Expected inverse action payload record');
     }
     expect(typeof inverse.payload[targetField]).toBe('string');
     inverse.payload[targetField] = 'foreign-target-id';

@@ -56,26 +56,28 @@ function makeLaneSnapshot(id: string, beat: number): ClipAutomationLaneActionSna
 }
 
 function seedClipState(clips?: readonly FixtureClip[]): void {
+    let trackClips: FixtureClip[] = [
+        { id: 'c1', trackId: 't1', startBeat: 4, endBeat: 12, gain: 0.8, locked: false },
+        { id: 'c-locked', trackId: 't1', startBeat: 2, endBeat: 6, gain: 1, locked: true },
+        {
+            id: 'c-loop',
+            trackId: 't1',
+            startBeat: 4,
+            endBeat: 8,
+            gain: 1,
+            locked: false,
+            loopOriginBeat: 4,
+            audioLoopPassOriginBeat: 1,
+        },
+    ];
+    if (clips !== undefined) {
+        trackClips = [...clips];
+    }
     mocks.getTrackStoreState.mockReturnValue({
         tracks: [
             {
                 id: 't1',
-                clips: [
-                    ...(clips ?? [
-                        { id: 'c1', trackId: 't1', startBeat: 4, endBeat: 12, gain: 0.8, locked: false },
-                        { id: 'c-locked', trackId: 't1', startBeat: 2, endBeat: 6, gain: 1, locked: true },
-                        {
-                            id: 'c-loop',
-                            trackId: 't1',
-                            startBeat: 4,
-                            endBeat: 8,
-                            gain: 1,
-                            locked: false,
-                            loopOriginBeat: 4,
-                            audioLoopPassOriginBeat: 1,
-                        },
-                    ]),
-                ],
+                clips: trackClips,
             },
         ],
     });
@@ -184,6 +186,7 @@ describe('clip value session-entry validators (#9526)', () => {
                 points: [{ id: 'pt-late', beat: 2, value: 1, curve: 'linear', tension: 0 }, ...laneA.points],
             };
 
+            expect(handleNudgeClip.validateSessionEntry).toBeDefined();
             expectAllRejected(handleNudgeClip.validateSessionEntry, [
                 { ...base, inverseAction: { type: 'nudgeClip', payload: { ...inv, clipId: 'c2' } } },
                 { ...base, redoAction: { type: 'nudgeClip', payload: { ...red, clipId: 'c2' } } },
@@ -302,6 +305,7 @@ describe('clip value session-entry validators (#9526)', () => {
                 type: 'setClipGain',
                 payload: { clipId: 'c1', deltaDb: -3, expectedGain: 0.5 },
             };
+            expect(handleSetClipGain.validateSessionEntry).toBeDefined();
             expectAllRejected(handleSetClipGain.validateSessionEntry, [
                 { ...base, inverseAction: decibelLeg },
                 { ...base, redoAction: deltaLeg },
@@ -359,6 +363,7 @@ describe('clip value session-entry validators (#9526)', () => {
                 payload: { clipId: 'c1', newEndBeat: 16, expectedEndBeat: 12 },
             };
             const base = fromDescribe(forward, handleTrimClipEnd.describe(forward));
+            expect(handleTrimClipEnd.validateSessionEntry).toBeDefined();
             expectAllRejected(handleTrimClipEnd.validateSessionEntry, [
                 { ...base, inverseAction: null },
                 { ...base, inverseAction: null, redoAction: base.redoAction },
