@@ -13903,9 +13903,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
         }
     },
     "src/modules/Synth/useCases/drumKitSynth.ts": {
