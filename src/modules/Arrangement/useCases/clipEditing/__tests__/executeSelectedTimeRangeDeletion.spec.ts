@@ -143,6 +143,16 @@ function setArrangement(tracks: ReturnType<typeof createTrack>[]) {
     return state;
 }
 
+function changedTrackState(state: ReturnType<typeof setArrangement>) {
+    return {
+        ...state,
+        tracks: state.tracks.map((track) => ({
+            ...track,
+            clips: track.clips.map((clip) => ({ ...clip, endBeat: clip.endBeat + 1 })),
+        })),
+    };
+}
+
 function requireApplied(result: ReturnType<typeof executeSelectedTimeRangeDeletion>) {
     expect(result.status).toBe('applied');
     if (result.status !== 'applied') {
@@ -1016,7 +1026,7 @@ describe('executeSelectedTimeRangeDeletion', () => {
             hasChanges: true,
             replayPlan: { version: 1, notes: [] },
             apply: () => {
-                trackStore.set({ ...originalState });
+                trackStore.set(changedTrackState(originalState));
                 return true;
             },
             revert: midiRevert,
@@ -1033,10 +1043,10 @@ describe('executeSelectedTimeRangeDeletion', () => {
         expect(trackStore.value).toBe(originalState);
     });
 
-    it('surfaces an unexpected Arrangement publication reference as unrecovered partial state', () => {
+    it('surfaces an unexpected Arrangement publication value as unrecovered partial state', () => {
         const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
         const originalState = setArrangement([createTrack('target', [clip])]);
-        const unexpectedState = { ...originalState };
+        const unexpectedState = changedTrackState(originalState);
         const originalSet = trackStore.set.bind(trackStore);
         const midiRevert = vi.fn(() => true);
         installMidiPreparation(() => ({
@@ -1063,6 +1073,38 @@ describe('executeSelectedTimeRangeDeletion', () => {
         );
         expect(midiRevert).toHaveBeenCalledOnce();
         expect(trackStore.value).toBe(unexpectedState);
+    });
+
+    it('accepts a reconciled Arrangement publication whose project values match the prepared state', () => {
+        const clip = createClip({ id: 'drop', trackId: 'target', startBeat: 2, endBeat: 4 });
+        const originalState = setArrangement([createTrack('target', [clip])]);
+        const originalSet = trackStore.set.bind(trackStore);
+        installMidiPreparation(() => ({
+            status: 'ready',
+            hasChanges: true,
+            replayPlan: { version: 1, notes: [] },
+            apply: () => true,
+            revert: () => true,
+        }));
+        let preparedState: unknown;
+        vi.spyOn(trackStore, 'set').mockImplementationOnce((nextState) => {
+            preparedState = nextState;
+            originalSet(structuredClone(nextState));
+        });
+
+        const result = requireApplied(
+            executeSelectedTimeRangeDeletion({
+                startBeat: 1,
+                endBeat: 5,
+                trackIds: ['target'],
+            })
+        );
+
+        expect(preparedState).not.toBeNull();
+        expect(trackStore.value).not.toBe(preparedState);
+        expect(trackStore.value).toEqual(preparedState);
+        expect(result.undo()).toBe(true);
+        expect(trackStore.value).toBe(originalState);
     });
 
     it('continues compensation and exposes original plus compensation failures', () => {
