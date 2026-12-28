@@ -11,6 +11,7 @@ import { runAllAsyncEffects, runAllEffects } from '#/utils/runEffects';
 import {
     bitcrusherRateProcessorUrl,
     meteringProcessorUrl,
+    nativeMasterFeedProcessorUrl,
     recordingProcessorUrl,
 } from '../../engine/workletProcessorUrls';
 
@@ -111,6 +112,7 @@ async function loadWorklets(state: LifecycleState, generation: number): Promise<
         audioWorklet.addModule('/audio/worklets/sidechain-compressor-processor.js'),
         audioWorklet.addModule(recordingProcessorUrl),
         audioWorklet.addModule(meteringProcessorUrl),
+        audioWorklet.addModule(nativeMasterFeedProcessorUrl),
         audioWorklet.addModule(bitcrusherRateProcessorUrl),
     ]);
     if (generation !== state.initializationGeneration) {
