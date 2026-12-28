@@ -473,6 +473,17 @@ function beginGestureToken(
     return token;
 }
 
+function finishGesture(gesture: CurveGesture | null, commit: boolean): void {
+    if (!gesture) {
+        return;
+    }
+    if (commit) {
+        gesture.commit?.();
+    } else {
+        gesture.cancel?.();
+    }
+}
+
 export const EQCurve = ({
     lowGain,
     lowFreq,
@@ -553,13 +564,7 @@ export const EQCurve = ({
         }
         onActiveBandChangeRef.current?.(null);
         drawRef.current();
-        if (gesture) {
-            if (commit) {
-                gesture.commit?.();
-            } else {
-                gesture.cancel?.();
-            }
-        }
+        finishGesture(gesture, commit);
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
