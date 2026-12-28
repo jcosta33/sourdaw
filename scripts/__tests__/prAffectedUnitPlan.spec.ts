@@ -560,8 +560,8 @@ describe('validation scope manifest validation and error outcomes', () => {
         expect(typeof plan.digest).toBe('string');
         expect(readFileSync(output, 'utf8')).toMatch(/^outcome=error\n/u);
         expect(readFileSync(output, 'utf8')).toContain('totalUnitSpecs=\n');
-        expect(readFileSync(summary, 'utf8')).toContain('shadow planning only');
-        expect(result.stdout).toContain('::error title=Affected unit selection (shadow)::');
+        expect(readFileSync(summary, 'utf8')).toContain('The plan reported an error. The execution step fails closed');
+        expect(result.stdout).toContain('::error title=Affected unit tests (non-gating)::');
     });
 
     it('writes a sealed not-applicable plan, outputs and summary and exits zero', () => {
@@ -619,10 +619,12 @@ describe('validation scope manifest validation and error outcomes', () => {
             'outcome=not-applicable\nselectedCount=0\ntotalUnitSpecs=0\nskippedCount=0\n'
         );
         const summaryText = readFileSync(summary, 'utf8');
-        expect(summaryText).toContain('shadow planning only');
+        expect(summaryText).toContain(
+            'No v1 `src/**` unit input changed. The execution step runs no unit tests and exits 0'
+        );
         expect(summaryText).toContain('not-applicable');
         expect(result.stdout).toContain(
-            '::notice title=Affected unit selection (shadow)::No v1 src unit input changed; not-applicable.'
+            '::notice title=Affected unit tests (non-gating)::No v1 src unit input changed; not-applicable. No unit tests will run.'
         );
     });
 });

@@ -1080,7 +1080,10 @@ review tooling take the narrow profiles: a documentation-only pull request runs 
 and security jobs; explicitly known review tooling also runs script types, lint, the script unit
 suite and review contracts. Application builds and native checks require a product or unclassified
 change; Nightly owns the complete application unit suite. Unknown scripts, build configuration and mixed product changes keep
-broad coverage. A change that touches only `tests/e2e/**` or `playwright.config.ts` still runs lint
+broad coverage. A non-gating `affected-unit` PR job validates the sealed affected-unit plan and
+runs only the specs it selects when the outcome is `affected`; `not-applicable` runs none, and
+`full` or `error` fails closed without launching a full suite. A change that touches only
+`tests/e2e/**` or `playwright.config.ts` still runs lint
 and boundaries. A forced full validation run and the nightly retain their full scope. An AI judgment
 cannot waive deterministic coverage. Missing selected files and malformed plans fail.
 Pull requests run no CodeQL analysis and get no per-pull-request introduced-alert comparison: the
@@ -1110,7 +1113,9 @@ for the current run attempt and tested revision, merges them into one production
 web deployment and the nightly failure report on its result. The unit coverage artifact contains
 the HTML report, exact covered/total counts, the uncovered changed file and line list in `gate.json`,
 and shard wall-clock durations. Pull requests run no application unit matrix and no unit coverage
-job; `tooling-unit` remains.
+job; `tooling-unit` remains, and the non-gating `affected-unit` job is not in Gate. A passing
+selected run makes no full-suite or coverage claim; Nightly remains the complete suite and
+coverage authority.
 
 Shard sequencing, measured durations and the coverage-shard delta proof are in the
 [reference](guard-reference.md#nightly-unit-coverage-shard-sequencing).

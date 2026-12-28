@@ -983,14 +983,16 @@ jobs:
       - name: Run script suite
         run: pnpm test:run scripts --exclude='**/releaseProof.spec.ts' --exclude='**/agentDeliveryScripts.spec.ts' --exclude='**/resourceGuardStorage.spec.ts' --exclude='**/resourceGuard.spec.ts' --exclude='**/resourceGuardShowOutput.spec.ts'
 
-  # Shadow planning only: this job records an affected-unit plan and runs no unit tests.
-  # It stays out of validation-gate.needs and the gate assertion while in shadow.
-  # Job-level continue-on-error is required because this is a reusable workflow: without it a
-  # failed shadow job fails the called workflow, then health-gates.yml's validation job and Gate.
-  # The failed shadow check stays visible while the shadow cannot block a merge. Nightly remains
-  # the complete unit-suite and coverage authority.
+  # Non-gating affected-unit execution: this job validates the sealed affected-unit plan and,
+  # for outcome=affected, runs only the selected v1 unit specs. not-applicable runs no tests and
+  # exits 0; full and error fail closed and launch no full suite. It stays out of
+  # validation-gate.needs and the gate assertion. Job-level continue-on-error is required because
+  # this is a reusable workflow: without it a failed non-gating job fails the called workflow,
+  # then health-gates.yml's validation job and Gate. The failed check stays visible without
+  # blocking a merge. A passing selected run makes no full-suite or coverage claim; Nightly
+  # remains the complete unit-suite and coverage authority.
   affected-unit:
-    name: Affected unit selection (shadow)
+    name: Affected unit tests (non-gating)
     needs: decide
     if: needs.decide.outputs.web == 'true'
     runs-on: ubuntu-latest
@@ -1024,7 +1026,7 @@ jobs:
           name: pr-validation-scope
           path: .
 
-      - name: Plan affected unit selection (shadow)
+      - name: Plan affected unit selection
         id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -1039,6 +1041,14 @@ jobs:
           path: pr-affected-unit-scope.json
           if-no-files-found: error
           retention-days: 7
+
+      - name: Run selected affected unit specs
+        if: ${{ !cancelled() }}
+        timeout-minutes: 16
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/prAffectedUnitExecute.ts
 
   build:
     name: Production build

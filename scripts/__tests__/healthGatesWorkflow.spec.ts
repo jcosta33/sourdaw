@@ -230,19 +230,19 @@ function assertExplicitLeastPrivilegePermissions(workflows: WorkflowSnapshot): v
     }
 }
 
-type ValidationShadowJob = { id: string; name: string };
+type ValidationNonGatingJob = { id: string; name: string };
 
 /**
- * Shadow-only validation jobs that plan or measure without gating. Each named job must exist,
+ * Non-gating validation jobs that execute or measure without gating. Each named job must exist,
  * keep its exact check name, and stay OUT of validation-gate.needs until it is promoted; the
  * gate's jq key list never mentions it. Every other validation job must stay in needs.
  */
-const VALIDATION_SHADOW_JOBS: readonly ValidationShadowJob[] = [
-    { id: 'affected-unit', name: 'Affected unit selection (shadow)' },
+const VALIDATION_NON_GATING_JOBS: readonly ValidationNonGatingJob[] = [
+    { id: 'affected-unit', name: 'Affected unit tests (non-gating)' },
 ];
 
 function isAllowedContinueOnErrorJob(file: string, jobId: string): boolean {
-    return file === 'validation.yml' && VALIDATION_SHADOW_JOBS.some((shadow) => shadow.id === jobId);
+    return file === 'validation.yml' && VALIDATION_NON_GATING_JOBS.some((nonGating) => nonGating.id === jobId);
 }
 
 function isAllowedContinueOnErrorStep(file: string, jobId: string, step: JsonObject): boolean {
@@ -292,7 +292,7 @@ function assertNoContinueOnError(workflows: WorkflowSnapshot, actions: readonly 
 
 function assertValidationGateSummary(
     validationWorkflow: unknown,
-    shadowJobs: readonly ValidationShadowJob[] = VALIDATION_SHADOW_JOBS
+    nonGatingJobs: readonly ValidationNonGatingJob[] = VALIDATION_NON_GATING_JOBS
 ): string {
     const workflow = toObject(validationWorkflow, 'validation.yml');
     const jobs = toObject(workflow.jobs, 'validation.yml jobs');
@@ -301,32 +301,32 @@ function assertValidationGateSummary(
         throw new Error('validation.yml validation-gate must run with if: ${{ !cancelled() }}');
     }
     const needs = toArray(gate.needs, 'validation.yml validation-gate needs');
-    const shadowById = new Map(shadowJobs.map((shadow) => [shadow.id, shadow]));
-    for (const shadow of shadowJobs) {
-        if (jobs[shadow.id] === undefined) {
-            throw new Error(`validation.yml shadow job ${shadow.id} is missing from the workflow`);
+    const nonGatingById = new Map(nonGatingJobs.map((nonGating) => [nonGating.id, nonGating]));
+    for (const nonGating of nonGatingJobs) {
+        if (jobs[nonGating.id] === undefined) {
+            throw new Error(`validation.yml non-gating job ${nonGating.id} is missing from the workflow`);
         }
     }
     for (const [jobId, rawJob] of Object.entries(jobs)) {
         if (jobId === 'validation-gate') {
             continue;
         }
-        const shadow = shadowById.get(jobId);
-        if (shadow !== undefined) {
-            const job = toObject(rawJob, `validation.yml shadow job ${jobId}`);
-            if (job.name !== shadow.name) {
+        const nonGating = nonGatingById.get(jobId);
+        if (nonGating !== undefined) {
+            const job = toObject(rawJob, `validation.yml non-gating job ${jobId}`);
+            if (job.name !== nonGating.name) {
                 throw new Error(
-                    `validation.yml shadow job ${jobId} must keep its named check ${JSON.stringify(shadow.name)}`
+                    `validation.yml non-gating job ${jobId} must keep its named check ${JSON.stringify(nonGating.name)}`
                 );
             }
             if (needs.includes(jobId)) {
                 throw new Error(
-                    `validation.yml validation-gate must NOT require shadow job ${jobId} while it is shadow-only`
+                    `validation.yml validation-gate must NOT require non-gating job ${jobId} until it is promoted`
                 );
             }
             if (job['continue-on-error'] !== true) {
                 throw new Error(
-                    `validation.yml shadow job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
+                    `validation.yml non-gating job ${jobId} must declare job-level continue-on-error: true so a failure cannot fail the reusable workflow`
                 );
             }
             continue;
@@ -1107,7 +1107,7 @@ print('fixture passed')
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
 
-        it('rejects job-level continue-on-error on a non-shadow validation job', () => {
+        it('rejects job-level continue-on-error on a gating validation job', () => {
             const softValidationJob = cloneWorkflows(workflows);
             const lintJob = getJob(softValidationJob, 'validation.yml', 'lint');
             lintJob['continue-on-error'] = true;
@@ -1804,19 +1804,19 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(droppedValidationNeed['validation.yml'])).toThrow('lint');
         });
 
-        it('allows only the named shadow job outside validation-gate needs and fails when the exemption is removed', () => {
+        it('allows only the named non-gating job outside validation-gate needs and fails when the exemption is removed', () => {
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
             expect(validationGateRun).not.toContain('affected-unit');
             const gate = getJob(workflows, 'validation.yml', 'validation-gate');
             expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
-            const shadow = getJob(workflows, 'validation.yml', 'affected-unit');
-            expect(shadow.name).toBe('Affected unit selection (shadow)');
-            expect(shadow['continue-on-error']).toBe(true);
+            const nonGating = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(nonGating.name).toBe('Affected unit tests (non-gating)');
+            expect(nonGating['continue-on-error']).toBe(true);
 
             const unsoftened = cloneWorkflows(workflows);
-            const unsoftenedShadow = getJob(unsoftened, 'validation.yml', 'affected-unit');
-            delete unsoftenedShadow['continue-on-error'];
-            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedShadow);
+            const unsoftenedJob = getJob(unsoftened, 'validation.yml', 'affected-unit');
+            delete unsoftenedJob['continue-on-error'];
+            setJob(unsoftened, 'validation.yml', 'affected-unit', unsoftenedJob);
             expect(() => assertValidationGateSummary(unsoftened['validation.yml'])).toThrow(
                 'must declare job-level continue-on-error: true'
             );
@@ -1826,13 +1826,13 @@ print('fixture passed')
             promotedGate.needs = [...toArray(promotedGate.needs, 'validation-gate needs'), 'affected-unit'];
             setJob(promoted, 'validation.yml', 'validation-gate', promotedGate);
             expect(() => assertValidationGateSummary(promoted['validation.yml'])).toThrow(
-                'must NOT require shadow job affected-unit'
+                'must NOT require non-gating job affected-unit'
             );
 
             const renamed = cloneWorkflows(workflows);
-            const renamedShadow = getJob(renamed, 'validation.yml', 'affected-unit');
-            renamedShadow.name = 'Affected unit selection';
-            setJob(renamed, 'validation.yml', 'affected-unit', renamedShadow);
+            const renamedJob = getJob(renamed, 'validation.yml', 'affected-unit');
+            renamedJob.name = 'Affected unit selection';
+            setJob(renamed, 'validation.yml', 'affected-unit', renamedJob);
             expect(() => assertValidationGateSummary(renamed['validation.yml'])).toThrow('named check');
 
             const unregistered = cloneWorkflows(workflows);
@@ -1849,6 +1849,71 @@ print('fixture passed')
             expect(() => assertValidationGateSummary(workflows['validation.yml'], [])).toThrow(
                 'must require affected-unit'
             );
+        });
+
+        it('runs the validated affected-unit plan non-gating with an always-uploaded manifest and a bounded execution step', () => {
+            const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
+            expect(validationGateRun).not.toContain('affected-unit');
+            const gate = getJob(workflows, 'validation.yml', 'validation-gate');
+            expect(toArray(gate.needs, 'validation-gate needs')).not.toContain('affected-unit');
+
+            const job = getJob(workflows, 'validation.yml', 'affected-unit');
+            expect(job.name).toBe('Affected unit tests (non-gating)');
+            expect(job['continue-on-error']).toBe(true);
+            expect(job['timeout-minutes']).toBe(20);
+
+            const steps = toArray(job.steps, 'affected-unit steps').map((step) => toObject(step, 'affected-unit step'));
+            const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
+            const uploadIndex = steps.findIndex((step) => {
+                if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
+                    return false;
+                }
+                const uploadWith = toObject(step.with, 'affected-unit upload input');
+                return uploadWith.name === 'pr-affected-unit-scope';
+            });
+            const executeIndex = steps.findIndex((step) => step.run === 'node scripts/prAffectedUnitExecute.ts');
+            expect(planIndex).toBeGreaterThanOrEqual(0);
+            expect(uploadIndex).toBeGreaterThan(planIndex);
+            expect(executeIndex).toBeGreaterThan(uploadIndex);
+
+            const planStep = steps[planIndex];
+            if (planStep === undefined) {
+                throw new Error('missing affected-unit plan step');
+            }
+            expect(planStep.id).toBe('plan');
+            expect(planStep.run).toBe('node scripts/prAffectedUnitPlan.ts plan');
+            expect(toObject(planStep.env, 'affected-unit plan env')).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+
+            const uploadStep = steps[uploadIndex];
+            if (uploadStep === undefined) {
+                throw new Error('missing affected-unit upload step');
+            }
+            expect(uploadStep.if).toBe('${{ always() }}');
+            expect(toObject(uploadStep.with, 'affected-unit upload input')).toMatchObject({
+                name: 'pr-affected-unit-scope',
+                path: 'pr-affected-unit-scope.json',
+                'if-no-files-found': 'error',
+                'retention-days': 7,
+            });
+
+            const executeStep = steps[executeIndex];
+            if (executeStep === undefined) {
+                throw new Error('missing affected-unit execute step');
+            }
+            expect(executeStep.if).toBe('${{ !cancelled() }}');
+            expect(executeStep['continue-on-error']).toBeUndefined();
+            expect(toObject(executeStep.env, 'affected-unit execute env')).toMatchObject({
+                BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+                HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+            });
+            const executeTimeout = executeStep['timeout-minutes'];
+            if (typeof executeTimeout !== 'number') {
+                throw new Error('affected-unit execute step must declare a numeric timeout-minutes');
+            }
+            expect(executeTimeout).toBeLessThanOrEqual(20);
         });
     });
 

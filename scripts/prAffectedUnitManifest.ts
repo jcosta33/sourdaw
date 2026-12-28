@@ -136,10 +136,10 @@ function reasonLine(reason: AffectedUnitReason): string {
 
 export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest): string {
     const lines: string[] = [];
-    lines.push('## Affected unit selection — shadow planning only');
+    lines.push('## Affected unit selection — non-gating');
     lines.push('');
     lines.push(
-        '**Shadow only:** this job plans a possible affected-unit selection. It runs no unit tests, is not in `validation-gate`, and makes no unit-test or coverage claim. Nightly remains the complete unit-suite and coverage authority.'
+        '**Non-gating job:** this job is not in `validation-gate`/Gate and cannot block a merge. For outcome `affected`, the execution step runs only the specs selected in this sealed plan. `not-applicable` runs no tests; `full` and `error` fail closed and launch no full suite. A passing selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.'
     );
     lines.push('');
     lines.push(`- **Outcome:** \`${manifest.outcome}\``);
@@ -153,15 +153,19 @@ export function renderAffectedUnitStepSummary(manifest: AffectedUnitPlanManifest
     lines.push(`- **Engines:** vitest ${manifest.engines.vitest}, vite ${manifest.engines.vite}`);
     if (manifest.outcome === 'not-applicable') {
         lines.push('');
-        lines.push('No v1 `src/**` unit input changed. This is not a passing test result.');
+        lines.push(
+            'No v1 `src/**` unit input changed. The execution step runs no unit tests and exits 0; this is not a passing test result.'
+        );
     } else if (manifest.outcome === 'full') {
         lines.push('');
         lines.push(
-            'A safety fallback is required. This shadow increment does not execute a full fallback, so no unit tests ran.'
+            'A full-suite safety fallback is required. The execution step fails closed: it runs no unit tests and launches no full suite.'
         );
     } else if (manifest.outcome === 'error') {
         lines.push('');
-        lines.push('The plan failed. This job fails; the condition is not converted into a fallback or a pass.');
+        lines.push(
+            'The plan reported an error. The execution step fails closed: it runs no unit tests, launches no full suite, and the condition is not converted into a fallback or a pass.'
+        );
     }
     lines.push('');
     lines.push('### Reasons');
@@ -196,25 +200,25 @@ function workflowCommandData(text: string): string {
 }
 
 export function renderAffectedUnitAnnotations(manifest: AffectedUnitPlanManifest): string[] {
-    const title = 'Affected unit selection (shadow)';
+    const title = 'Affected unit tests (non-gating)';
     const reasons = manifest.reasons
         .map((reason) => (reason.path === undefined ? reason.code : `${reason.code} ${reason.path}`))
         .join(', ');
     if (manifest.outcome === 'error') {
         const detail = manifest.reasons.map((reason) => reason.detail ?? reason.code).join('; ');
-        return [`::error title=${title}::${workflowCommandData(oneLine(detail))}`];
+        return [
+            `::error title=${title}::${workflowCommandData(oneLine(detail))} Fail closed: the execution step runs no unit tests and launches no full suite.`,
+        ];
     }
     if (manifest.outcome === 'full') {
         return [
-            `::warning title=${title}::Full fallback required (${workflowCommandData(oneLine(reasons))}). Shadow planning only: no unit tests ran.`,
+            `::warning title=${title}::Full fallback required (${workflowCommandData(oneLine(reasons))}). The execution step fails closed: no unit tests will run and no full suite will be launched.`,
         ];
     }
     if (manifest.outcome === 'not-applicable') {
-        return [
-            `::notice title=${title}::No v1 src unit input changed; not-applicable. Shadow planning only: no unit tests ran.`,
-        ];
+        return [`::notice title=${title}::No v1 src unit input changed; not-applicable. No unit tests will run.`];
     }
     return [
-        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). Shadow planning only: no unit tests ran.`,
+        `::notice title=${title}::Selected ${manifest.selectedCount} of ${outputValue(manifest.totalUnitSpecs)} v1 unit specs (${workflowCommandData(oneLine(reasons))}). The execution step runs only these selected specs. Non-gating: a passing selected run makes no full-suite or coverage claim; Nightly remains the complete unit-suite and coverage authority.`,
     ];
 }
