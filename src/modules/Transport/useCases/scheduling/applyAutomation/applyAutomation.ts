@@ -1,4 +1,3 @@
-import { readLastObservationSequence } from '#/infra/ordering/observationSequence';
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
 import { quantiseDeviceParameterValue } from '#/modules/Arrangement/useCases';
 import {
@@ -35,7 +34,11 @@ import { DEFAULT_TEMPO_BPM, transportStore } from '../../../stores/transportStor
 import { beatAtSecondsFromAnchor } from '../../playheadScheduler/beatAtSecondsFromAnchor';
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
-import { appliedAutomationBases, clearAppliedAutomationBases } from './appliedAutomationBases';
+import {
+    appliedAutomationBases,
+    clearAppliedAutomationBases,
+    reassertedModulationLeaves,
+} from './appliedAutomationBases';
 import { automationState } from './automationState';
 import { clampToDeclaredParameterRange } from './clampToDeclaredParameterRange';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
@@ -261,18 +264,29 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // applyVcaGains skips these so the VCA writer defers to the composed value
     // instead of racing it (see the gain branch below).
     const gainAutomationTrackIds = new Set<string>();
-    const beforeAutomation = readLastObservationSequence();
     let linkedRestores: Array<() => void> | undefined;
     function deferLinkedRestore(restore: () => void): void {
         linkedRestores ??= [];
         linkedRestores.push(restore);
     }
-    function readLinkedValue(trackId: string, deviceId: string, paramId: string): number | undefined {
-        const automated = readAppliedAutomationValue(deviceId, paramId);
-        if (automated && automated.writeSequence > beforeAutomation) {
-            return automated.value;
+    function readLinkedValue(trackId: string, deviceId: string, paramId: string) {
+        const modulation = readActiveModulationValue(trackId, deviceId, paramId);
+        if (modulation !== undefined) {
+            return { source: 'modulation' as const, value: modulation };
         }
-        return readActiveModulationValue(trackId, deviceId, paramId) ?? automated?.value;
+        const automated = readAppliedAutomationValue(deviceId, paramId);
+        if (automated) {
+            return { source: 'automation' as const, value: automated.value };
+        }
+        return undefined;
+    }
+    function recordLinkedModulation(deviceId: string, paramId: string): void {
+        let leaves = reassertedModulationLeaves.get(deviceId);
+        if (!leaves) {
+            leaves = new Set();
+            reassertedModulationLeaves.set(deviceId, leaves);
+        }
+        leaves.add(paramId);
     }
 
     // This tick's device writes, handed to applyModulationToEngine so a
@@ -459,6 +473,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                 gainAutomationTrackIds,
                 linkedRelease: {
                     defer: deferLinkedRestore,
+                    recordModulation: recordLinkedModulation,
                     readValue: (deviceId, paramId) => readLinkedValue(previousLane.trackId, deviceId, paramId),
                 },
             });
@@ -554,6 +569,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
                     gainAutomationTrackIds,
                     linkedRelease: {
                         defer: deferLinkedRestore,
+                        recordModulation: recordLinkedModulation,
                         readValue: (deviceId, paramId) => readLinkedValue(lane.trackId, deviceId, paramId),
                     },
                 });

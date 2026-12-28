@@ -22,6 +22,7 @@ import { GlutenInstance, initSync } from '../../../../../../../public/wasm/daw-d
 import { setGestureClockSource } from '../../../../stores/gestureClockSource';
 import { tempoMapStore } from '../../../../stores/tempoMapStore';
 import { defaultTransportState, transportStore } from '../../../../stores/transportStore';
+import { applyTickAutomationAndModulation } from '../../../playheadScheduler/applyTickAutomationAndModulation';
 import { schedulerSession } from '../../../playheadScheduler/schedulerSession';
 import { stopPlayheadScheduler } from '../../../playheadScheduler/stopPlayheadScheduler';
 import { appliedAutomationBases, clearAppliedAutomationBases } from '../appliedAutomationBases';
@@ -189,6 +190,39 @@ describe('Gluten Amount automation release', () => {
         expect(writes.slice(countAfterRelease).some(([name]) => name === 'threshold')).toBe(false);
         expect(render(writes)).toBeCloseTo(render(expected), 5);
     });
+    it('retains steady threshold modulation when Amount releases as threshold automation starts', () => {
+        configureModulation();
+        modulationStore.set({
+            modulators: [
+                {
+                    id: 'lfo-threshold',
+                    name: 'Threshold',
+                    trackId: TRACK_ID,
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'sine', rate: 4, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        {
+                            targetTrackId: TRACK_ID,
+                            targetDeviceId: DEVICE_ID,
+                            targetParamId: 'threshold',
+                            amount: 8 / 60,
+                        },
+                    ],
+                    enabled: true,
+                },
+            ],
+        });
+        applyTickAutomationAndModulation(1, epoch);
+        const amountLane = lane('amount', 80, 0, 100);
+        automationStore.set({ lanes: [{ ...amountLane, enabled: false }, lane('threshold', -20, -60, 0)] });
+        applyTickAutomationAndModulation(1, epoch);
+        const expected: [string, number][] = [...baseline, ['threshold', -12]];
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+        applyTickAutomationAndModulation(1, epoch);
+        expect(render(writes)).toBeCloseTo(render(expected), 5);
+        expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
+    });
+
     it('restores saved controls after Amount modulation is disabled', () => {
         automationStore.set({ lanes: [] });
         configureModulation();

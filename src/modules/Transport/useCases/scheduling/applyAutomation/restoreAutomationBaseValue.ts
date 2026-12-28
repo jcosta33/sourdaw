@@ -48,7 +48,11 @@ export type RestoreAutomationBaseValueInput = {
     gainAutomationTrackIds?: Set<string>;
     linkedRelease?: {
         defer: (restore: () => void) => void;
-        readValue: (deviceId: string, paramId: string) => number | undefined;
+        readValue: (
+            deviceId: string,
+            paramId: string
+        ) => { source: 'automation' | 'modulation'; value: number } | undefined;
+        recordModulation: (deviceId: string, paramId: string) => void;
     };
 };
 
@@ -197,13 +201,21 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
                     return;
                 }
                 const values: [string, number][] = [[sourceParamId, delivered]];
+                const modulationLeaves: string[] = [];
                 for (const [linkedId, entry] of Object.entries(linkedValues)) {
-                    const value = input.linkedRelease?.readValue(sourceDeviceId, linkedId) ?? entry.value;
+                    const read = input.linkedRelease?.readValue(sourceDeviceId, linkedId);
+                    const value = read?.value ?? entry.value;
+                    if (read?.source === 'modulation') {
+                        modulationLeaves.push(linkedId);
+                    }
                     if (value !== null) {
                         values.push([linkedId, value]);
                     }
                 }
                 updateDeviceParameters(trackId, deviceId, values);
+                for (const linkedId of modulationLeaves) {
+                    input.linkedRelease?.recordModulation(sourceDeviceId, linkedId);
+                }
             }
             if (input.linkedRelease) {
                 input.linkedRelease.defer(restore);
