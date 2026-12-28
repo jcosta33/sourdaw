@@ -47,7 +47,7 @@ async function scheduleRollingMarkers(page: Page) {
             if (performance.now() >= deadline) {
                 throw new Error('The transport did not begin rolling for the marker schedule');
             }
-            await new Promise((resolve) => setTimeout(resolve, 5));
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
         }
         if (playheadClockRef.beat >= 1.5) {
             throw new Error(`The first-bar Record window was missed at beat ${playheadClockRef.beat}`);
