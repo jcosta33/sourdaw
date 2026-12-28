@@ -38,6 +38,7 @@ type CreateBuiltinSynthVoiceFollowerInput = {
 type BuiltinSynthVoiceFollower = {
     advance: BuiltinSynthAdvance;
     end: () => void;
+    retireAutomation: (audioTime: number) => void;
 };
 
 /** The voice's stage positions, the values built on them, and the writer of those values. */
@@ -82,6 +83,7 @@ export function createBuiltinSynthVoiceFollower(
     let previousPoint: number | null = null;
     let gridIndex = 1;
     let ended = false;
+    let retired = false;
 
     function nextPoint(): number {
         if (previousPoint === null) {
@@ -134,8 +136,17 @@ export function createBuiltinSynthVoiceFollower(
 
     return {
         advance,
+        retireAutomation: (audioTime) => {
+            if (retired) {
+                return;
+            }
+            retired = true;
+            ended = true;
+            writer.retireAutomation(audioTime);
+        },
         end: () => {
             ended = true;
+            retired = true;
         },
     };
 }

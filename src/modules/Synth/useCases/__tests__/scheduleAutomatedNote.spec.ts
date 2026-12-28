@@ -9,6 +9,7 @@ type ParamEvent = { method: string; value: number; time: number };
 function makeParam() {
     const events: ParamEvent[] = [];
     const cancels: number[] = [];
+    let currentValue = 0;
     return {
         events,
         cancels,
@@ -18,7 +19,11 @@ function makeParam() {
             const kept = events.filter((event) => event.time < time);
             events.splice(0, events.length, ...kept);
         },
+        get value() {
+            return currentValue;
+        },
         set value(value: number) {
+            currentValue = value;
             events.push({ method: 'value', value, time: -1 });
         },
         setValueAtTime: (value: number, time: number) => events.push({ method: 'setValueAtTime', value, time }),
@@ -365,6 +370,77 @@ const continuousCases: ContinuousCase[] = [
         ],
     },
 ];
+
+describe('scheduleAutomatedNote retirement', () => {
+    it('cancels the provisional ending even after advancement has naturally ended', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['gain'] });
+        advance({ valueAt: () => 0.4, untilTime: 0.1 });
+        graph.clock.now = 0.45;
+        expect(advance({ valueAt: () => 0.4, untilTime: 0.5 })).toBe(true);
+        const envelope = envelopeOf(graph);
+        retireAutomation(0.45);
+        expect(envelope.cancels.at(-1)).toBe(0.45);
+    });
+
+    it.each(['hold', 'fallback'] as const)('retires one voice with %s without affecting its sibling', (mode) => {
+        const graph = makeFakeContext();
+        const makeVoice = () =>
+            scheduleAutomatedNote({
+                ctx: graph.ctx,
+                destination,
+                pitch: 69,
+                startTime: 0,
+                duration: 0.4,
+                velocity: 127,
+                params: baseParams,
+                followedParams: new Set(['filterCutoff', 'gain']),
+            });
+        const first = makeVoice();
+        const sibling = makeVoice();
+        const valueAt: ValueAt = (param, time) => (param === 'gain' ? 0.4 + time : 1000 + 1000 * time);
+        first.advance({ valueAt, untilTime: 0.2 });
+        sibling.advance({ valueAt, untilTime: 0.2 });
+        const filter = graph.filters[0]!.frequency;
+        const envelope = (graph.filters[0]!.outputs[0] as { gain: FakeParam }).gain;
+        const siblingFilter = graph.filters[1]!.frequency;
+        const stops = [...graph.oscillators[0]!.stops];
+        const held = [filter, envelope].map((param) => levelAt(param, 0.1));
+        const holds: number[] = [];
+        if (mode === 'hold') {
+            for (const param of [filter, envelope]) {
+                Object.assign(param, {
+                    cancelAndHoldAtTime: (time: number) => {
+                        const value = levelAt(param, time);
+                        param.cancelScheduledValues(time);
+                        param.setValueAtTime(value, time);
+                        holds.push(time);
+                    },
+                });
+            }
+        } else {
+            filter.value = 1111;
+            envelope.value = 0.33;
+        }
+        graph.clock.now = 0.1;
+        first.retireAutomation(0.05);
+        expect(graph.oscillators[0]!.stops).toEqual(stops);
+        expect(filter.cancels.at(-1)).toBe(0.1);
+        expect(envelope.cancels.at(-1)).toBe(0.1);
+        expect(filter.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[0]! : 1111);
+        expect(envelope.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[1]! : 0.33);
+        if (mode === 'hold') expect(holds).toEqual([0.1, 0.1]);
+        const firstEvents = [...filter.events];
+        const envelopeEvents = [...envelope.events];
+        first.retireAutomation(0.2);
+        expect(first.advance({ valueAt, untilTime: 0.3 })).toBe(true);
+        expect(filter.events).toEqual(firstEvents);
+        expect(envelope.events).toEqual(envelopeEvents);
+        const siblingCount = siblingFilter.events.length;
+        sibling.advance({ valueAt, untilTime: 0.3 });
+        expect(siblingFilter.events.length).toBeGreaterThan(siblingCount);
+        expect(siblingFilter.cancels).toEqual([]);
+    });
+});
 
 describe('scheduleAutomatedNote continuous parameters', () => {
     it.each(continuousCases)(

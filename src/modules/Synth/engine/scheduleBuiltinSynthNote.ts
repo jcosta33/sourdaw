@@ -65,6 +65,7 @@ type BuiltinSynthSource = OscillatorNode & { _env: GainNode };
 type AutomatedBuiltinSynthNote = {
     source: BuiltinSynthSource;
     advance: BuiltinSynthAdvance;
+    retireAutomation: (audioTime: number) => void;
 };
 
 // Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread
@@ -389,5 +390,7 @@ export function scheduleBuiltinSynthNote({
     // exponential smooth release instead of hard-stopping the oscillator.
     const result = osc1 as BuiltinSynthSource;
     result._env = env;
-    return follower ? { source: result, advance: follower.advance } : result;
+    return follower
+        ? { source: result, advance: follower.advance, retireAutomation: follower.retireAutomation }
+        : result;
 }
