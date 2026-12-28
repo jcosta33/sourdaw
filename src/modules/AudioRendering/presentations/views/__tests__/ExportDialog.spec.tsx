@@ -98,6 +98,7 @@ type Mp3Encoder = (typeof import('../../../useCases/audioBufferToMp3'))['audioBu
 type FlacEncoder = (typeof import('../../../repositories/audioEncoders/flacEncoder'))['audioBufferToFlac'];
 type RenderOffline = (typeof import('#/modules/AudioEngine/useCases'))['renderOffline'];
 type ExportStems = (typeof import('#/modules/AudioEngine/useCases'))['exportStems'];
+type DetectRenderTail = (typeof import('#/modules/AudioEngine/useCases'))['getAutoDetectedTailSeconds'];
 type RestoreAudioBuffers = (typeof import('#/modules/AudioEngine/useCases'))['restoreCachedAudioBuffersFromIdb'];
 type EncodeWav = (...args: Parameters<WavEncoder>) => Promise<Uint8Array>;
 type EncodeMp3 = (...args: Parameters<Mp3Encoder>) => Promise<Uint8Array>;
@@ -1541,7 +1542,7 @@ describe('ExportDialog', () => {
                 getPluginParamRange: () => ({ min: 0.001, max: 5, defaultValue: 0.3, automatable: true }),
                 quantiseValue: ({ value }) => value,
             });
-            mocks.getAutoDetectedTailSeconds.mockImplementation((input) => {
+            mocks.getAutoDetectedTailSeconds.mockImplementation((input: Parameters<DetectRenderTail>[0]) => {
                 const seconds = input.modulatorPlans?.some((plan) => plan.parameterId === 'release' && plan.canIncrease)
                     ? 5
                     : 0;
