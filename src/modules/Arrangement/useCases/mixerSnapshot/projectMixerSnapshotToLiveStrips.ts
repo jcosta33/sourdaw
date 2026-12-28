@@ -1,5 +1,7 @@
 import {
     hostsPadOutputs,
+    projectTrackGainWithAdjustmentLayers,
+    projectTrackPanWithAdjustmentLayers,
     setTrackGain,
     setTrackMute,
     setTrackPan,
@@ -22,8 +24,8 @@ export function projectMixerSnapshotToLiveStrips(trackIds: ReadonlySet<string>):
             continue;
         }
         if (trackIds.has(track.id)) {
-            setTrackGain(track.id, track.gain);
-            setTrackPan(track.id, track.pan);
+            setTrackGain(track.id, projectTrackGainWithAdjustmentLayers(track.id, track.gain));
+            setTrackPan(track.id, projectTrackPanWithAdjustmentLayers(track.id, track.pan));
             if (track.kind === 'master') {
                 setTrackMute(track.id, track.muted);
             }

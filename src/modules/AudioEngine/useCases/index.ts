@@ -251,7 +251,11 @@ export { resolveTrackClipsWithComping } from './offlineRender/resolveTrackClipsW
 // Audio encoders (audioBufferToWav/Mp3/Flac) moved to AudioRendering (ADR 0011 W4).
 
 export { scheduleAdjustmentLayers } from './adjustmentLayer/scheduleAdjustmentLayers';
-export { getSharedAdjustmentLayerApplier } from './adjustmentLayer/sharedAdjustmentLayerApplier';
+export {
+    getSharedAdjustmentLayerApplier,
+    projectTrackGainWithAdjustmentLayers,
+    projectTrackPanWithAdjustmentLayers,
+} from './adjustmentLayer/sharedAdjustmentLayerApplier';
 
 export { builtinSynthVoice } from './scheduling/builtinSynthVoice';
 export { scheduleClick } from './scheduling/scheduleClick';

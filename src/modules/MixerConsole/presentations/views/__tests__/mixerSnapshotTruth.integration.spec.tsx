@@ -12,7 +12,11 @@ import {
 } from '#/infra/store/storage/createAutomergeStorage';
 import * as stores from '#/modules/Arrangement/stores';
 import * as arrangement from '#/modules/Arrangement/useCases';
-import { readAudioEngine } from '#/modules/AudioEngine/useCases';
+import {
+    getSharedAdjustmentLayerApplier,
+    readAudioEngine,
+    scheduleAdjustmentLayers,
+} from '#/modules/AudioEngine/useCases';
 import * as history from '#/modules/Command/stores';
 import * as command from '#/modules/Command/useCases';
 import * as crdt from '#/modules/CrdtDocument/useCases';
@@ -210,4 +214,125 @@ describe('mounted mixer snapshot project truth and history', () => {
             within(screen.getByRole('row', { name: 'First channel' })).getByRole('slider', { name: 'First gain' })
         ).toHaveAttribute('aria-valuenow', '0.25');
     });
+
+    it.each([
+        { soloMode: 'sip', beforeRecallSoloed: true, recalledGain: 0.125 },
+        { soloMode: 'pfl', beforeRecallSoloed: false, recalledGain: 1 },
+    ] as const)(
+        'projects active layers and solo gain after recall, undo, and redo ($soloMode)',
+        async ({ soloMode, beforeRecallSoloed, recalledGain }) => {
+            render(
+                <TooltipProvider>
+                    <MixerPanel />
+                </TooltipProvider>
+            );
+            const rootIdentity = runtime.crdt.captureProjectRootIdentity();
+            expect(runtime.stores.soloModeStore.value?.soloMode).toBe('sip');
+
+            const savedMix = mix();
+            await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Save mixer snapshot' })));
+            const [snapshot] = runtime.arrangement.getMixerSnapshots();
+            if (!snapshot) {
+                throw new Error('Expected the mounted Mixer to save a snapshot');
+            }
+            expect(snapshot.channels).toEqual(savedMix.map(({ id, ...fields }) => ({ trackId: id, ...fields })));
+
+            await act(async () => {
+                runtime.arrangement.restoreTrackSnapshot({
+                    tracks: tracks().map((track) =>
+                        track.id === 'snapshot-a'
+                            ? { ...track, gain: 0.75, pan: 10, soloed: beforeRecallSoloed }
+                            : track
+                    ),
+                    selectedTrackId: 'snapshot-a',
+                });
+                runtime.arrangement.restoreAdjustmentLayerSnapshot({
+                    layers: [
+                        {
+                            id: 'snapshot-volume',
+                            name: 'Half gain',
+                            effectType: 'volume',
+                            parameters: [{ name: 'Gain', value: 20 * Math.log10(0.5), min: -24, max: 24, unit: 'dB' }],
+                            affectedTrackIds: ['snapshot-a'],
+                            insertionIndex: 0,
+                            regions: [],
+                            enabled: true,
+                            mix: 1,
+                            color: '#8844cc',
+                        },
+                        {
+                            id: 'snapshot-pan',
+                            name: 'Pan right',
+                            effectType: 'pan',
+                            parameters: [{ name: 'Pan', value: 20, min: -100, max: 100, unit: '%' }],
+                            affectedTrackIds: ['snapshot-a'],
+                            insertionIndex: 1,
+                            regions: [],
+                            enabled: true,
+                            mix: 1,
+                            color: '#4488cc',
+                        },
+                    ],
+                });
+                flushAutomergeStorageWrites();
+            });
+            const beforeRecall = mix();
+
+            const engine = readAudioEngine();
+            const liveGain = vi.spyOn(engine, 'setTrackGain');
+            const livePan = vi.spyOn(engine, 'setTrackPan');
+            const applier = getSharedAdjustmentLayerApplier();
+
+            function observeLiveControls() {
+                const gain = liveGain.mock.calls.findLast(([trackId]) => trackId === 'snapshot-a')?.[1];
+                const pan = livePan.mock.calls.findLast(([trackId]) => trackId === 'snapshot-a')?.[1];
+                liveGain.mockClear();
+                livePan.mockClear();
+                return { gain, pan };
+            }
+
+            try {
+                const layers = scheduleAdjustmentLayers(1);
+                expect(layers.map(({ layerId }) => layerId)).toEqual(['snapshot-volume', 'snapshot-pan']);
+                expect(observeLiveControls()).toEqual({ gain: 0.375, pan: 20 });
+                runtime.arrangement.setSoloMode(soloMode);
+
+                fireEvent.click(screen.getByRole('button', { name: 'Recall mixer snapshot' }));
+                await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Snapshot 1' })));
+                const recall = observeLiveControls();
+                expect(mix()).toEqual(savedMix);
+                expectAuthority();
+
+                await act(async () => {
+                    expect((await runtime.command.undo()).headConsumed).toBe(true);
+                });
+                const undo = observeLiveControls();
+                expect(mix()).toEqual(beforeRecall);
+                expectAuthority();
+
+                await act(async () => {
+                    await runtime.command.redo();
+                });
+                const redo = observeLiveControls();
+                expect(mix()).toEqual(savedMix);
+                expectAuthority();
+                expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootIdentity);
+                expect(runtime.arrangement.getMixerSnapshots()).toEqual([snapshot]);
+                expect(runtime.crdt.getCrdtDoc('root')?.mixerSnapshots).toMatchObject({
+                    snapshots: { [JSON.stringify(snapshot.id)]: { value: snapshot } },
+                });
+
+                expect({ recall, undo, redo }).toEqual({
+                    recall: { gain: recalledGain, pan: -20 },
+                    undo: { gain: 0.375, pan: 20 },
+                    redo: { gain: recalledGain, pan: -20 },
+                });
+            } finally {
+                applier.reset();
+                runtime.arrangement.restoreAdjustmentLayerSnapshot(undefined);
+                runtime.arrangement.setSoloMode('sip');
+                runtime.arrangement.applySoloLogic({ applyActions: false, resetSavedGains: true });
+            }
+        }
+    );
 });

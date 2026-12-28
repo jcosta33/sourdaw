@@ -31,6 +31,36 @@ import type { AdjustmentLayerTickInput } from '../../models/AudioEngineState';
 
 type ApplierSingleton = NonNullable<typeof sharedAdjustmentLayerApplierState.singleton>;
 
+function composeGain(gain: number, overrides: ReadonlyMap<string, number> | undefined): number {
+    let combined = gain;
+    if (overrides) {
+        for (const multiplier of overrides.values()) {
+            combined *= multiplier;
+        }
+    }
+    return combined;
+}
+
+function composePan(pan: number, overrides: ReadonlyMap<string, number> | undefined): number {
+    if (!overrides) {
+        return pan;
+    }
+
+    let sum = 0;
+    for (const offset of overrides.values()) {
+        sum += offset;
+    }
+    return Math.max(-PAN_SCALE_MAX, Math.min(PAN_SCALE_MAX, pan + sum * PAN_SCALE_MAX));
+}
+
+export function projectTrackGainWithAdjustmentLayers(trackId: string, gain: number): number {
+    return composeGain(gain, sharedAdjustmentLayerApplierState.singleton?.gainOverridesByTrack.get(trackId));
+}
+
+export function projectTrackPanWithAdjustmentLayers(trackId: string, pan: number): number {
+    return composePan(pan, sharedAdjustmentLayerApplierState.singleton?.panOverridesByTrack.get(trackId));
+}
+
 function buildSingleton(): ApplierSingleton {
     const userGainByTrack = new Map<string, number>();
     const userPanByTrack = new Map<string, number>();
@@ -88,27 +118,11 @@ function buildSingleton(): ApplierSingleton {
         return pan;
     };
 
-    const composedGain = (trackId: string): number => {
-        const overrides = gainOverridesByTrack.get(trackId);
-        let combined = rememberUserGain(trackId);
-        if (overrides) {
-            for (const g of overrides.values()) {
-                combined *= g;
-            }
-        }
-        return combined;
-    };
+    const composedGain = (trackId: string): number =>
+        composeGain(rememberUserGain(trackId), gainOverridesByTrack.get(trackId));
 
-    const composedPan = (trackId: string): number => {
-        const overrides = panOverridesByTrack.get(trackId);
-        let sum = 0;
-        if (overrides) {
-            for (const p of overrides.values()) {
-                sum += p;
-            }
-        }
-        return Math.max(-PAN_SCALE_MAX, Math.min(PAN_SCALE_MAX, rememberUserPan(trackId) + sum * PAN_SCALE_MAX));
-    };
+    const composedPan = (trackId: string): number =>
+        composePan(rememberUserPan(trackId), panOverridesByTrack.get(trackId));
 
     const gainPanApplier: TrackGainPanApplier = {
         setGainOverride: (trackId, layerId, gainLinear) => {
