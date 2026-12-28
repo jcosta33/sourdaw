@@ -765,11 +765,14 @@ describe('factory kit pad track names', () => {
         if (!original) {
             throw new Error('Missing kit handler');
         }
+        if (original.previewExecution !== 'isolated-project') {
+            throw new Error('Missing preview-certified kit handler');
+        }
         let called = false;
         handlers.setToasterFactoryKit = {
             ...original,
-            execute: async (action, context) => {
-                const result = await original.execute(action, context);
+            execute: (action, context) => {
+                const result = original.execute(action, context);
                 runOutsideAutomergeStoragePublisherScope(() =>
                     mutateCrdtDoc<{ tracks: TrackStoreState }>({
                         id: 'root',
