@@ -2,6 +2,7 @@ use super::super::*;
 use super::support::calls::*;
 use super::support::scan::*;
 use crate::host::hosted_reload::state_digest;
+use crate::host::hosted_reload::HostedReloadIdentity;
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::plugin_window::NoWindowHost;
 use crate::state::locked_or_poisoned;
@@ -283,10 +284,14 @@ fn hosted_reload_metadata_read_allows_global_teardown_before_vendor_returns() {
         Arc::get_mut(&mut held.plugin).unwrap().reload_receipt =
             Some(Arc::new(Mutex::new(HostedReloadReceipt {
                 owner: outgoing,
-                project_id: request.project_id().unwrap(),
-                device_id: request.device_id.clone(),
-                plugin_id: "aaaa1111".into(),
-                accepted_state_sha256: request.saved_state_sha256.clone(),
+                vst3_stream: None,
+                is_vst3: false,
+                adoption: Some(HostedReloadIdentity {
+                    project_id: request.project_id().unwrap(),
+                    device_id: request.device_id.clone(),
+                    plugin_id: "aaaa1111".into(),
+                    accepted_state_sha256: request.saved_state_sha256.clone(),
+                }),
             })));
     }
     state

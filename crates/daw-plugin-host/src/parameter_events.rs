@@ -150,6 +150,8 @@ struct Vst3EventClock {
     settled: AtomicUsize,
     losses: AtomicUsize,
     pending_losses: AtomicUsize,
+    pending_refused_ordinal: AtomicUsize,
+    pending_unknown_refusal: AtomicBool,
     exhausted: AtomicBool,
 }
 
@@ -157,13 +159,21 @@ impl Vst3EventClock {
     fn issue(&self, event: PluginParameterEvent, origin: Vst3EventOrigin) -> QueuedParameterEvent {
         if self.issued.load(Ordering::SeqCst) >= VST3_ORDINAL_LIMIT {
             self.exhausted.store(true, Ordering::SeqCst);
-            return QueuedParameterEvent::raw(event);
+            return QueuedParameterEvent {
+                event,
+                origin: Some(origin),
+                ordinal: 0,
+            };
         }
         let previous = self.issued.fetch_add(1, Ordering::SeqCst);
         let ordinal = previous + 1;
         if ordinal >= VST3_ORDINAL_LIMIT {
             self.exhausted.store(true, Ordering::SeqCst);
-            return QueuedParameterEvent::raw(event);
+            return QueuedParameterEvent {
+                event,
+                origin: Some(origin),
+                ordinal: 0,
+            };
         }
         QueuedParameterEvent {
             event,
@@ -172,12 +182,18 @@ impl Vst3EventClock {
         }
     }
 
-    fn settle(&self, accepted: bool) {
-        self.settle_with(accepted, signal_pending_parameter_events);
+    fn settle(&self, accepted: bool, ordinal: usize) {
+        self.settle_with(accepted, ordinal, signal_pending_parameter_events);
     }
 
-    fn settle_with(&self, accepted: bool, wake: impl FnOnce()) {
+    fn settle_with(&self, accepted: bool, ordinal: usize, wake: impl FnOnce()) {
         if !accepted {
+            if ordinal == 0 {
+                self.pending_unknown_refusal.store(true, Ordering::SeqCst);
+            } else {
+                self.pending_refused_ordinal
+                    .fetch_max(ordinal, Ordering::SeqCst);
+            }
             if self.losses.fetch_add(1, Ordering::SeqCst) == usize::MAX {
                 self.exhausted.store(true, Ordering::SeqCst);
             }
@@ -204,6 +220,8 @@ pub struct Vst3CapturedEvent {
 pub struct Vst3CapturedBatch {
     pub events: Vec<Vst3CapturedEvent>,
     pub dropped: u32,
+    pub refused_ordinal: Option<usize>,
+    pub unknown_refusal: bool,
     pub history_eligible: bool,
 }
 
@@ -350,13 +368,13 @@ impl PluginParameterEventQueue {
                 if !accepted {
                     (hook.after_refusal)();
                 }
-                clock.settle_with(accepted, hook.wake);
+                clock.settle_with(accepted, queued.ordinal, hook.wake);
                 return;
             }
         }
         deliver();
         let accepted = self.edits.push(queued);
-        clock.settle(accepted);
+        clock.settle(accepted, queued.ordinal);
     }
 
     #[cfg(test)]
@@ -375,6 +393,13 @@ impl PluginParameterEventQueue {
         }
     }
 
+    /// Drive the native command fixture to the VST3 terminal boundary.
+    #[cfg(any(test, feature = "engine-owned-command-fixture"))]
+    pub fn exhaust_vst3_clock_for_fixture(&self) {
+        let clock = self.vst3_clock.as_ref().expect("VST3 fixture clock");
+        clock.issued.store(VST3_ORDINAL_LIMIT, Ordering::SeqCst);
+    }
+
     /// Drain the same event lanes with VST3 provenance and a loss-sensitive cut.
     pub fn drain_vst3(&self) -> Option<Vst3CapturedBatch> {
         self.drain_vst3_during(|| {})
@@ -389,19 +414,21 @@ impl PluginParameterEventQueue {
         let mut events = Vec::new();
         let mut classified = true;
         let mut collect = |queued: QueuedParameterEvent| {
-            if queued.origin.is_none() {
+            if queued.origin.is_none() || queued.ordinal == 0 {
                 classified = false;
             }
             events.push(Vst3CapturedEvent {
                 event: queued.event,
                 origin: queued.origin,
-                ordinal: queued.origin.map(|_| queued.ordinal),
+                ordinal: (queued.ordinal != 0).then_some(queued.ordinal),
             });
         };
         self.edits.drain(&mut collect);
         self.processor_reports.drain(&mut collect);
         let legacy_dropped = self.take_dropped();
         let captured_dropped = clock.pending_losses.swap(0, Ordering::SeqCst);
+        let refused_ordinal = clock.pending_refused_ordinal.swap(0, Ordering::SeqCst);
+        let unknown_refusal = clock.pending_unknown_refusal.swap(false, Ordering::SeqCst);
         let dropped = legacy_dropped;
         let settled_after = clock.settled.load(Ordering::SeqCst);
         let issued_after = clock.issued.load(Ordering::SeqCst);
@@ -409,10 +436,14 @@ impl PluginParameterEventQueue {
         Some(Vst3CapturedBatch {
             events,
             dropped,
+            refused_ordinal: (refused_ordinal != 0).then_some(refused_ordinal),
+            unknown_refusal,
             history_eligible: classified
                 && issued_before < VST3_ORDINAL_LIMIT
                 && issued_after < VST3_ORDINAL_LIMIT
                 && captured_dropped == 0
+                && refused_ordinal == 0
+                && !unknown_refusal
                 && settled_before == issued_before
                 && settled_after == issued_after
                 && losses_before == losses_after
@@ -471,7 +502,7 @@ impl ProcessorReportProducer {
         let queued = clock.issue(event, Vst3EventOrigin::Processor);
         deliver();
         let accepted = self.producer.push(queued);
-        clock.settle(accepted);
+        clock.settle(accepted, queued.ordinal);
         accepted
     }
 }
@@ -846,24 +877,9 @@ pub fn pair_gestures(
     let mut events = Vec::with_capacity(drained.len());
 
     for event in drained {
-        match event.kind {
-            PluginParameterEventKind::GestureBegin => {
-                if !open.insert(event.param_id) {
-                    continue;
-                }
-            }
-            PluginParameterEventKind::GestureEnd => {
-                if !open.remove(&event.param_id) {
-                    continue;
-                }
-            }
-            PluginParameterEventKind::Value => {
-                if !event.value.is_finite() {
-                    continue;
-                }
-            }
+        if accept_paired_event(open, event) {
+            events.push(event);
         }
-        events.push(event);
     }
 
     if dropped > 0 {
@@ -875,6 +891,63 @@ pub fn pair_gestures(
     }
 
     PairedParameterEvents { events, dropped }
+}
+
+fn accept_paired_event(open: &mut HashSet<u32>, event: PluginParameterEvent) -> bool {
+    match event.kind {
+        PluginParameterEventKind::GestureBegin => open.insert(event.param_id),
+        PluginParameterEventKind::GestureEnd => open.remove(&event.param_id),
+        PluginParameterEventKind::Value => event.value.is_finite(),
+    }
+}
+
+/// A paired VST3 event retaining its source; synthetic releases have none.
+pub struct Vst3PairedEvent {
+    pub event: PluginParameterEvent,
+    pub origin: Option<Vst3EventOrigin>,
+    pub ordinal: Option<usize>,
+    pub synthetic: bool,
+}
+
+pub struct Vst3PairedEvents {
+    pub events: Vec<Vst3PairedEvent>,
+    pub malformed_controller: bool,
+}
+
+/// Apply the shared pairing rule while preserving VST3 source and omissions.
+pub fn pair_vst3_gestures(
+    open: &mut HashSet<u32>,
+    drained: Vec<Vst3CapturedEvent>,
+    dropped: u32,
+) -> Vst3PairedEvents {
+    let mut events = Vec::with_capacity(drained.len());
+    let mut malformed_controller = false;
+    for captured in drained {
+        if accept_paired_event(open, captured.event) {
+            events.push(Vst3PairedEvent {
+                event: captured.event,
+                origin: captured.origin,
+                ordinal: captured.ordinal,
+                synthetic: false,
+            });
+        } else if captured.origin == Some(Vst3EventOrigin::Controller) {
+            malformed_controller = true;
+        }
+    }
+    if dropped > 0 {
+        let mut abandoned = open.drain().collect::<Vec<_>>();
+        abandoned.sort_unstable();
+        events.extend(abandoned.into_iter().map(|param_id| Vst3PairedEvent {
+            event: PluginParameterEvent::gesture_end(param_id),
+            origin: None,
+            ordinal: None,
+            synthetic: true,
+        }));
+    }
+    Vst3PairedEvents {
+        events,
+        malformed_controller,
+    }
 }
 
 /// Whether a drained batch carries anything worth publishing.
@@ -924,6 +997,27 @@ mod tests {
         assert_eq!(queue.vst3_owner_floor(), None);
         assert!(!queue.drain_vst3().unwrap().history_eligible);
         assert!(!clock.exhausted.load(Ordering::SeqCst));
+    }
+
+    #[test]
+    fn vst3_cut_unknown_refusal_is_reported_once_after_exhaustion() {
+        let (queue, _) = PluginParameterEventQueue::vst3_with_processor_producer();
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            queue.push_vst3_controller(PluginParameterEvent::value(1, 0.5), || {});
+        }
+        queue
+            .vst3_clock
+            .as_ref()
+            .unwrap()
+            .issued
+            .store(VST3_ORDINAL_LIMIT, Ordering::SeqCst);
+        queue.push_vst3_controller(PluginParameterEvent::gesture_end(1), || {});
+        let lost = queue.drain_vst3().unwrap();
+        assert!(lost.unknown_refusal);
+        assert!(!lost.history_eligible);
+        let later = queue.drain_vst3().unwrap();
+        assert!(!later.unknown_refusal);
+        assert!(!later.history_eligible);
     }
 
     #[test]

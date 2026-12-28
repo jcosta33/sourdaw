@@ -39,6 +39,8 @@ pub struct PluginInstance {
     /// from an earlier instance that held the same id.
     pub tail_sequence: u64,
     pub engine_plugin_id: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vst3_stream_id: Option<String>,
 }
 
 #[derive(Debug, Serialize)]

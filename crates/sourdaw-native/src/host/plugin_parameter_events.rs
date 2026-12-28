@@ -56,6 +56,7 @@
 //! rather than parking the feed.
 
 use crate::events::{EventSink, EventSinkExt};
+use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::native_bridge::SharedHostedPlugin;
 use crate::host::plugin_editor_asks::answer_pending_editor_window_asks;
 use crate::host::plugin_host_requests::{
@@ -66,6 +67,7 @@ use crate::host::service_watcher::publish_pending_service_changes;
 use crate::host::tail_watcher::publish_pending_tail_changes;
 use crate::host::{all_engine_runtimes, CommandPlugins};
 use crate::state::EnginePluginInstanceData;
+use daw_plugin_host::parameter_events::{pair_vst3_gestures, Vst3EventOrigin};
 use daw_plugin_host::{
     is_empty_batch, pair_gestures, signal_pending_parameter_flush,
     take_pending_editor_resize_signal, take_pending_parameter_events_signal,
@@ -150,7 +152,40 @@ static DRAIN_STARTED: AtomicBool = AtomicBool::new(false);
 /// A gesture opens in one block and closes in another, so the pairing rule needs
 /// memory across drains: without it every tick would see an unbalanced fragment
 /// and either drop the close or invent an open.
-type OpenGestures = HashMap<String, HashSet<u32>>;
+#[derive(Default)]
+struct OpenGestureState {
+    stream_id: Option<String>,
+    open: HashSet<u32>,
+}
+type OpenGestures = HashMap<String, OpenGestureState>;
+
+#[derive(Serialize)]
+struct Vst3EventEvidence {
+    source: Option<&'static str>,
+    ordinal: Option<String>,
+    synthetic: bool,
+}
+
+#[derive(Serialize)]
+struct Vst3CaptureEvidence {
+    stream_id: String,
+    capture_complete: bool,
+    history_eligible: bool,
+    events: Vec<Vst3EventEvidence>,
+}
+
+#[derive(Serialize)]
+struct Vst3ParameterEvents {
+    #[serde(flatten)]
+    legacy: PluginParameterEvents,
+    vst3_capture: Vst3CaptureEvidence,
+}
+
+struct DrainTarget {
+    instance_id: String,
+    queue: Arc<PluginParameterEventQueue>,
+    receipt: Option<Arc<Mutex<HostedReloadReceipt>>>,
+}
 
 fn to_dto(event: PluginParameterEvent) -> PluginParameterEventDto {
     match event.kind {
@@ -211,9 +246,7 @@ fn drain_instance(
 /// Cloned out under the map lock and answered as owned handles, so the drain
 /// itself — and the emit after it — runs with no lock held. A drain that kept
 /// the map locked would block every plugin command for as long as it ran.
-fn queues_to_drain(
-    engine_plugins: &EnginePlugins,
-) -> Vec<(String, Arc<PluginParameterEventQueue>)> {
+fn queues_to_drain(engine_plugins: &EnginePlugins) -> Vec<DrainTarget> {
     let Ok(guard) = engine_plugins.lock() else {
         eprintln!("[Plugin] parameter-event drain failed to lock engine_plugins");
         return Vec::new();
@@ -222,37 +255,120 @@ fn queues_to_drain(
     guard
         .iter()
         .filter_map(|(instance_id, instance)| {
-            instance
-                .parameter_events
-                .as_ref()
-                .map(|queue| (instance_id.clone(), Arc::clone(queue)))
+            let queue = Arc::clone(instance.parameter_events.as_ref()?);
+            let receipt = instance.runtime.reload_receipt.clone();
+            Some(DrainTarget {
+                instance_id: instance_id.clone(),
+                queue,
+                receipt,
+            })
         })
         .collect()
 }
 
-/// One drain pass over every instance. Returns nothing; emits what it found.
+/// One drain pass over every instance.
 fn drain_once(
     engine_plugins: &EnginePlugins,
     open_gestures: &mut OpenGestures,
     events: &dyn EventSink,
 ) {
     let queues = queues_to_drain(engine_plugins);
-    open_gestures.retain(|instance_id, _| queues.iter().any(|(id, _)| id == instance_id));
+    drain_targets(queues, open_gestures, events);
+}
 
-    for (instance_id, queue) in queues {
-        let open = open_gestures.entry(instance_id.clone()).or_default();
-        let batch = drain_instance(&queue, open);
-
+fn drain_targets(
+    queues: Vec<DrainTarget>,
+    open_gestures: &mut OpenGestures,
+    events: &dyn EventSink,
+) {
+    open_gestures.retain(|id, _| queues.iter().any(|target| &target.instance_id == id));
+    for target in queues {
+        // The receipt is the owner handoff lock. Select its stream and drain
+        // the queue while holding it, without the engine map or any vendor seam.
+        let owned_batch = if let Some(receipt) = &target.receipt {
+            let Ok(receipt) = receipt.lock() else {
+                continue;
+            };
+            if receipt.is_vst3 {
+                let Some(stream) = receipt.vst3_stream.clone() else {
+                    continue;
+                };
+                if !Arc::ptr_eq(&stream.queue, &target.queue) {
+                    continue;
+                }
+                let Some(batch) = target.queue.drain_vst3() else {
+                    continue;
+                };
+                Some((stream, batch))
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let state = open_gestures.entry(target.instance_id.clone()).or_default();
+        let stream_id = owned_batch.as_ref().map(|(stream, _)| stream.id.clone());
+        if state.stream_id != stream_id {
+            state.open.clear();
+            state.stream_id = stream_id;
+        }
+        let Some((stream, batch)) = owned_batch else {
+            let batch = drain_instance(&target.queue, &mut state.open);
+            if batch.dropped > 0 {
+                eprintln!("[Plugin] dropped {} parameter events from instance {}: the drain fell behind the plugin", batch.dropped, target.instance_id);
+            }
+            if let Some(payload) = parameter_events_payload(&target.instance_id, batch) {
+                events.emit(PLUGIN_PARAMETER_EVENTS_EVENT, payload);
+            }
+            continue;
+        };
         if batch.dropped > 0 {
-            eprintln!(
-                "[Plugin] dropped {} parameter events from instance {}: the drain fell behind the plugin",
-                batch.dropped, instance_id
-            );
+            eprintln!("[Plugin] dropped {} parameter events from instance {}: the drain fell behind the plugin", batch.dropped, target.instance_id);
         }
-
-        if let Some(payload) = parameter_events_payload(&instance_id, batch) {
-            events.emit(PLUGIN_PARAMETER_EVENTS_EVENT, payload);
+        let floor = stream.floor;
+        let current = batch
+            .events
+            .into_iter()
+            .filter(|event| match event.ordinal {
+                Some(ordinal) => ordinal > floor,
+                None => event.origin.is_some(),
+            })
+            .collect();
+        let release =
+            batch.unknown_refusal || batch.refused_ordinal.is_some_and(|ordinal| ordinal > floor);
+        let paired = pair_vst3_gestures(&mut state.open, current, u32::from(release));
+        let capture_complete = batch.history_eligible && !paired.malformed_controller;
+        if paired.events.is_empty() && capture_complete {
+            continue;
         }
+        let mut raw = Vec::with_capacity(paired.events.len());
+        let mut evidence = Vec::with_capacity(paired.events.len());
+        for event in paired.events {
+            raw.push(to_dto(event.event));
+            evidence.push(Vst3EventEvidence {
+                source: event.origin.map(|source| match source {
+                    Vst3EventOrigin::Controller => "controller",
+                    Vst3EventOrigin::Processor => "processor",
+                }),
+                ordinal: event.ordinal.map(|ordinal| ordinal.to_string()),
+                synthetic: event.synthetic,
+            });
+        }
+        events.emit(
+            PLUGIN_PARAMETER_EVENTS_EVENT,
+            Vst3ParameterEvents {
+                legacy: PluginParameterEvents {
+                    instance_id: target.instance_id,
+                    events: raw,
+                },
+                vst3_capture: Vst3CaptureEvidence {
+                    stream_id: stream.id,
+                    capture_complete,
+                    history_eligible: false,
+                    events: evidence,
+                },
+            },
+        );
     }
 }
 
@@ -617,6 +733,120 @@ mod tests {
         );
 
         (Arc::new(Mutex::new(map)), queue, runtime)
+    }
+
+    #[test]
+    fn vst3_drain_selects_adopted_owner_before_consuming_the_queue() {
+        use crate::host::hosted_reload::{
+            HostedPluginDocument, HostedReloadReceipt, HostedVst3Stream,
+        };
+        use daw_plugin_host::vst3_host::Vst3HostState;
+
+        let host = Vst3HostState::default();
+        let queue = host.parameter_event_queue();
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: HostedPluginDocument {
+                window_id: "window".into(),
+                document_id: "old".into(),
+            },
+            adoption: None,
+            is_vst3: true,
+            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+        }));
+        let (instances, _, _) = instance_map(fixture_wrapper());
+        let mut runtime = SharedHostedPlugin::new(fixture_wrapper().into());
+        runtime.reload_receipt = Some(Arc::clone(&receipt));
+        {
+            let mut map = instances.lock().unwrap();
+            let instance = map.get_mut("inst-1").unwrap();
+            instance.runtime = Arc::new(runtime);
+            instance.parameter_events = Some(Arc::clone(&queue));
+        }
+        host.record_parameter_edit(4, 0.2);
+        let targets = queues_to_drain(&instances);
+        assert_eq!(targets.len(), 1);
+        let mut owner = receipt.lock().unwrap();
+        let sink = Arc::new(RecordingEventSink::default());
+        owner.owner.document_id = "new".into();
+        owner.vst3_stream = HostedVst3Stream::new(Arc::clone(&queue));
+        let expected_stream = owner.vst3_stream.as_ref().unwrap().id.clone();
+        host.record_parameter_edit(4, 0.9);
+        drop(owner);
+        drain_targets(targets, &mut OpenGestures::new(), &*sink);
+        let observed = sink.events();
+        assert_eq!(observed.len(), 1);
+        let payload = &observed[0].1;
+        assert_eq!(payload["vst3_capture"]["stream_id"], expected_stream);
+        assert_eq!(payload["vst3_capture"]["history_eligible"], false);
+        assert_eq!(payload["events"].as_array().unwrap().len(), 1);
+        assert_eq!(payload["events"][0]["value"], 0.9);
+
+        let mut open = OpenGestures::new();
+        host.record_gesture_begin(4);
+        host.record_gesture_begin(4);
+        host.record_gesture_end(4);
+        drain_once(&instances, &mut open, &*sink);
+        let observed = sink.events();
+        let malformed = &observed[1].1;
+        assert_eq!(malformed["vst3_capture"]["capture_complete"], false);
+        assert_eq!(malformed["events"].as_array().unwrap().len(), 2);
+        host.record_gesture_end(4);
+        drain_once(&instances, &mut open, &*sink);
+        let observed = sink.events();
+        let omitted = &observed[2].1;
+        assert_eq!(omitted["vst3_capture"]["capture_complete"], false);
+        assert!(omitted["events"].as_array().unwrap().is_empty());
+
+        host.record_gesture_begin(6);
+        drain_once(&instances, &mut open, &*sink);
+        for _ in 0..daw_plugin_host::PARAMETER_EVENT_CAPACITY {
+            host.record_parameter_edit(10, 0.4);
+        }
+        host.record_gesture_end(6);
+        drain_once(&instances, &mut open, &*sink);
+        let observed = sink.events();
+        let loss = &observed[4].1;
+        assert_eq!(loss["vst3_capture"]["capture_complete"], false);
+        assert_eq!(
+            loss["events"].as_array().unwrap().last().unwrap()["kind"],
+            "gesture_end"
+        );
+        assert_eq!(
+            loss["vst3_capture"]["events"]
+                .as_array()
+                .unwrap()
+                .last()
+                .unwrap()["synthetic"],
+            true
+        );
+        drain_once(&instances, &mut open, &*sink);
+        assert_eq!(sink.events().len(), 5);
+
+        queue.exhaust_vst3_clock_for_fixture();
+        host.record_parameter_edit(4, 0.99);
+        host.record_gesture_begin(5);
+        host.record_gesture_end(5);
+        drain_once(&instances, &mut open, &*sink);
+        let observed = sink.events();
+        let terminal = &observed[5].1;
+        assert_eq!(terminal["vst3_capture"]["stream_id"], expected_stream);
+        assert_eq!(terminal["vst3_capture"]["history_eligible"], false);
+        assert_eq!(terminal["events"][0]["value"], 0.99);
+        assert_eq!(terminal["events"].as_array().unwrap().len(), 3);
+        assert!(terminal["vst3_capture"]["events"][0]["ordinal"].is_null());
+
+        let replacement = Vst3HostState::default();
+        let other_queue = replacement.parameter_event_queue();
+        replacement.record_parameter_edit(4, 0.6);
+        instances
+            .lock()
+            .unwrap()
+            .get_mut("inst-1")
+            .unwrap()
+            .parameter_events = Some(Arc::clone(&other_queue));
+        drain_once(&instances, &mut open, &*sink);
+        assert_eq!(sink.events().len(), 6);
+        assert!(other_queue.has_pending());
     }
 
     fn tick(engine_plugins: &EnginePlugins, sink: &RecordingEventSink) {

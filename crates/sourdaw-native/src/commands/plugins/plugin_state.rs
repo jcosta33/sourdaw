@@ -119,7 +119,9 @@ impl PluginStateRestore {
             if receipt.owner != *document {
                 return Err(PluginCommandError::HostedDocumentChanged);
             }
-            receipt.accepted_state_sha256 = None;
+            if let Some(adoption) = &mut receipt.adoption {
+                adoption.accepted_state_sha256 = None;
+            }
         }
         let ticket = runtime.begin_state_restore();
         Ok(Self {
@@ -241,10 +243,12 @@ impl PluginStateRestore {
         digest: Option<String>,
     ) -> Result<(), PluginCommandError> {
         if let Some(receipt) = &self.runtime.reload_receipt {
-            receipt
+            let mut receipt = receipt
                 .lock()
-                .map_err(PluginCommandError::lock("hosted reload receipt"))?
-                .accepted_state_sha256 = digest;
+                .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+            if let Some(adoption) = &mut receipt.adoption {
+                adoption.accepted_state_sha256 = digest;
+            }
         }
         Ok(())
     }
@@ -316,11 +320,15 @@ pub(crate) async fn set_plugin_state_for_document(
         PluginStateRestore::begin(state, instance_id, document)?
     };
     let parameters = restore.apply(state, plugin_state, document)?;
-    let digest = restore
-        .runtime
-        .reload_receipt
-        .as_ref()
-        .map(|_| state_digest(plugin_state));
+    let has_adoption = match &restore.runtime.reload_receipt {
+        Some(receipt) => receipt
+            .lock()
+            .map_err(PluginCommandError::lock("hosted reload receipt"))?
+            .adoption
+            .is_some(),
+        None => false,
+    };
+    let digest = has_adoption.then(|| state_digest(plugin_state));
     {
         let _runtime_guard = hold_plugin_runtime_gate().await;
         let _lifecycle_guard = lock_plugin_lifecycle(instance_id).await;

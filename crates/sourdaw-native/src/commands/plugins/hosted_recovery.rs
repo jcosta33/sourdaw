@@ -7,6 +7,7 @@ use crate::host::dormant_attach_wake::RuntimeClone;
 use crate::host::hosted_reload::HostedPluginDocument;
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::hosted_reload::HostedReloadRequest;
+use crate::host::hosted_reload::HostedVst3Stream;
 use crate::host::native_bridge::merge_parameter_text;
 use crate::host::native_bridge::with_unchanged_text_carried;
 use crate::host::native_bridge::ControlVisit;
@@ -118,12 +119,15 @@ pub(crate) fn prepare_hosted_recovery(
         let receipt = receipt
             .lock()
             .map_err(PluginCommandError::lock("hosted reload receipt"))?;
+        let Some(adoption) = receipt.adoption.as_ref() else {
+            return Ok(None);
+        };
         if receipt.owner.window_id != document.window_id
             || receipt.owner.document_id == document.document_id
-            || receipt.project_id != project_id
-            || receipt.device_id != request.device_id
-            || receipt.plugin_id != plugin_id.0
-            || receipt.accepted_state_sha256.as_ref() != Some(saved_state_sha256)
+            || adoption.project_id != project_id
+            || adoption.device_id != request.device_id
+            || adoption.plugin_id != plugin_id.0
+            || adoption.accepted_state_sha256.as_ref() != Some(saved_state_sha256)
         {
             return Ok(None);
         }
@@ -253,14 +257,15 @@ impl HostedRecovery {
         } else {
             runtime.fill_parameter_text(&mut instance.parameters, PARAMETER_TEXT_BUDGET);
         }
-        self.claim(
-            state,
-            document,
-            instance_id,
-            &mut instance.parameters,
-            read_live_parameters.then_some(cached_values_before_read.as_slice()),
-        )
-        .await?;
+        instance.vst3_stream_id = self
+            .claim(
+                state,
+                document,
+                instance_id,
+                &mut instance.parameters,
+                read_live_parameters.then_some(cached_values_before_read.as_slice()),
+            )
+            .await?;
         Ok(instance)
     }
 
@@ -271,7 +276,7 @@ impl HostedRecovery {
         instance_id: &PluginInstanceId,
         parameters: &mut Vec<PluginParameter>,
         cached_values_before_read: Option<&[(u32, u64)]>,
-    ) -> Result<(), PluginCommandError> {
+    ) -> Result<Option<String>, PluginCommandError> {
         let Self {
             runtime,
             engine_plugin_id,
@@ -324,12 +329,29 @@ impl HostedRecovery {
         // The owner can have transferred to another request while this one
         // read metadata. Only the admitted predecessor may transfer it.
         if receipt.owner != original_owner
-            || receipt.accepted_state_sha256.as_ref() != Some(&accepted_state_sha256)
+            || receipt
+                .adoption
+                .as_ref()
+                .and_then(|identity| identity.accepted_state_sha256.as_ref())
+                != Some(&accepted_state_sha256)
         {
             return Err(PluginCommandError::InstanceAlreadyExists {
                 instance_id: instance_id.0.clone(),
             });
         }
+        let successor_stream = if receipt.is_vst3 {
+            let queue = receipt
+                .vst3_stream
+                .as_ref()
+                .map(|stream| Arc::clone(&stream.queue));
+            Some(queue.and_then(HostedVst3Stream::new).ok_or_else(|| {
+                PluginCommandError::Recorded(
+                    "VST3 parameter stream owner could not be transferred".into(),
+                )
+            })?)
+        } else {
+            None
+        };
         if let Some(resident) = engine_resident {
             // A host write can arrive and drain during the bounded text pass.
             // Keep the resident values if the poll lost authority.
@@ -346,8 +368,9 @@ impl HostedRecovery {
             merge_parameter_text(&mut resident.parameters, parameters);
             parameters.clone_from(&resident.parameters);
         }
+        receipt.vst3_stream = successor_stream;
         receipt.owner = document.clone();
-        Ok(())
+        Ok(receipt.vst3_stream.as_ref().map(|stream| stream.id.clone()))
     }
 }
 
@@ -403,6 +426,155 @@ fn inspect_retained_runtime(
         tail_samples,
         tail_sequence,
         engine_plugin_id,
+        vst3_stream_id: None,
     };
     Ok((instance, read_live_parameters))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::host::hosted_reload::HostedReloadIdentity;
+    use crate::state::EnginePluginInstanceData;
+    use daw_engine::timeline::DeviceKind;
+    use daw_plugin_host::vst3_host::Vst3HostState;
+    use daw_plugin_host::ClapWrapper;
+    use uuid::Uuid;
+
+    fn parameter(value: f64) -> PluginParameter {
+        PluginParameter {
+            id: 4,
+            name: "Parameter".into(),
+            value,
+            default_value: 0.0,
+            min_value: 0.0,
+            max_value: 1.0,
+            unit: None,
+            is_automatable: true,
+            display_text: None,
+            step_count: 0,
+            is_list: false,
+            is_read_only: false,
+        }
+    }
+
+    #[test]
+    fn terminal_stream_refuses_claim_before_owner_or_cache_changes() {
+        let state = AppState::default();
+        let host = Vst3HostState::default();
+        let queue = host.parameter_event_queue();
+        let old = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "old".into(),
+        };
+        let current = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "current".into(),
+        };
+        let next = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "next".into(),
+        };
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: old.clone(),
+            adoption: Some(HostedReloadIdentity {
+                project_id: Uuid::parse_str("aaaa4050-9999-4368-851f-c754297c6180").unwrap(),
+                device_id: "device".into(),
+                plugin_id: "plugin".into(),
+                accepted_state_sha256: Some("accepted".into()),
+            }),
+            is_vst3: true,
+            vst3_stream: HostedVst3Stream::new(Arc::clone(&queue)),
+        }));
+        let wrapper = ClapWrapper::new_engine_owned_command_fixture("inert", Vec::new(), false);
+        let mut runtime = SharedHostedPlugin::new(wrapper.into());
+        runtime.reload_receipt = Some(Arc::clone(&receipt));
+        let runtime = Arc::new(runtime);
+        let vetted = VettedRegistryEntry::fixture();
+        state.engine_plugins.lock().unwrap().insert(
+            "instance".into(),
+            EnginePluginInstanceData {
+                engine_plugin_id: 11,
+                runtime: Arc::clone(&runtime),
+                name: "inert".into(),
+                parameters: vec![parameter(0.35)],
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                parameter_events: Some(Arc::clone(&queue)),
+                load_resolution: vetted.clone(),
+            },
+        );
+        let identity = receipt.lock().unwrap().adoption.take();
+        let request = HostedReloadRequest {
+            project_id: "aaaa4050-9999-4368-851f-c754297c6180".into(),
+            device_id: "device".into(),
+            saved_state_sha256: Some("accepted".into()),
+        };
+        assert!(prepare_hosted_recovery(
+            &state,
+            &current,
+            &request,
+            &PluginId("plugin".into()),
+            &PluginInstanceId("instance".into()),
+            &vetted,
+        )
+        .unwrap()
+        .is_none());
+        receipt.lock().unwrap().adoption = identity;
+        state
+            .set_hosted_plugin_document(Some(current.clone()))
+            .unwrap();
+        let mut values = vec![parameter(0.75)];
+        let positive = HostedRecovery {
+            runtime: RuntimeClone::engine_owned(&runtime),
+            engine_plugin_id: Some(11),
+            original_owner: old,
+            accepted_state_sha256: "accepted".into(),
+            controller_reads_on_ui_thread: false,
+        };
+        let id = PluginInstanceId("instance".into());
+        let stream_id = crate::block_on_test(positive.claim(
+            &state,
+            &current,
+            &id,
+            &mut values,
+            Some(&[(4, 0.35_f64.to_bits())]),
+        ))
+        .unwrap()
+        .unwrap();
+        assert_eq!(receipt.lock().unwrap().owner, current);
+        assert_eq!(
+            state.engine_plugins.lock().unwrap()["instance"].parameters[0].value,
+            0.75
+        );
+        queue.exhaust_vst3_clock_for_fixture();
+        state
+            .set_hosted_plugin_document(Some(next.clone()))
+            .unwrap();
+        let mut attempted = vec![parameter(0.99)];
+        let refused = HostedRecovery {
+            runtime: RuntimeClone::engine_owned(&runtime),
+            engine_plugin_id: Some(11),
+            original_owner: current.clone(),
+            accepted_state_sha256: "accepted".into(),
+            controller_reads_on_ui_thread: false,
+        };
+        assert!(crate::block_on_test(refused.claim(
+            &state,
+            &next,
+            &id,
+            &mut attempted,
+            Some(&[(4, 0.75_f64.to_bits())])
+        ))
+        .is_err());
+        let receipt = receipt.lock().unwrap();
+        assert_eq!(receipt.owner, current);
+        assert_eq!(receipt.vst3_stream.as_ref().unwrap().id, stream_id);
+        drop(receipt);
+        assert_eq!(
+            state.engine_plugins.lock().unwrap()["instance"].parameters[0].value,
+            0.75
+        );
+        assert_eq!(attempted[0].value, 0.99);
+    }
 }

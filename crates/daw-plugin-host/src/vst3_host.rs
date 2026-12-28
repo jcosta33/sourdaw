@@ -1754,6 +1754,148 @@ mod tests {
         assert!(open.contains(&11));
     }
 
+    #[test]
+    fn vst3_cut_refusal_witness_distinguishes_old_and_current_owners() {
+        use crate::parameter_events::{pair_vst3_gestures, Vst3TestInterposition};
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            state.record_parameter_edit(10, 0.3);
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(|| {}),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            wake: Box::new(|| {}),
+        });
+        let old = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(old);
+            // SAFETY: the handler is live and the parameter id is plain data.
+            unsafe { handler.endEdit(4) }
+        });
+        entered_rx.recv().unwrap();
+        let floor = queue.vst3_owner_floor().unwrap();
+        let raw = queue.drain_vst3().unwrap();
+        assert_eq!(raw.dropped, 1);
+        assert!(raw.refused_ordinal.is_none());
+        state.record_gesture_begin(11);
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        let next = queue.drain_vst3().unwrap();
+        assert!(next.refused_ordinal.unwrap() <= floor);
+        let mut open = HashSet::new();
+        let current = next
+            .events
+            .into_iter()
+            .filter(|event| event.ordinal.unwrap() > floor)
+            .collect();
+        let paired = pair_vst3_gestures(&mut open, current, 0);
+        assert_eq!(paired.events.len(), 1);
+        assert!(open.contains(&11));
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            state.record_parameter_edit(10, 0.4);
+        }
+        state.record_gesture_end(11);
+        let loss = queue.drain_vst3().unwrap();
+        assert!(loss.refused_ordinal.unwrap() > floor);
+        let paired = pair_vst3_gestures(&mut open, loss.events, 1);
+        assert!(paired.events.last().unwrap().synthetic);
+        assert!(!open.contains(&11));
+        let clean = queue.drain_vst3().unwrap();
+        assert!(clean.refused_ordinal.is_none());
+        assert!(clean.history_eligible);
+    }
+
+    #[test]
+    fn vst3_cut_mixed_refusals_keep_the_newer_owner_witness() {
+        use crate::parameter_events::Vst3TestInterposition;
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            state.record_parameter_edit(10, 0.3);
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(|| {}),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            wake: Box::new(|| {}),
+        });
+        let old = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(old);
+            // SAFETY: the handler is live and receives a plain parameter id.
+            unsafe { handler.endEdit(4) }
+        });
+        entered_rx.recv().unwrap();
+        let floor = queue.vst3_owner_floor().unwrap();
+        assert_eq!(queue.drain_vst3().unwrap().dropped, 1);
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            state.record_parameter_edit(10, 0.4);
+        }
+        state.record_gesture_end(11);
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        let batch = queue.drain_vst3().unwrap();
+        assert_eq!(batch.dropped, 1);
+        assert!(batch.refused_ordinal.unwrap() > floor);
+        assert!(!batch.history_eligible);
+        assert!(queue.drain_vst3().unwrap().refused_ordinal.is_none());
+    }
+
+    #[test]
+    fn vst3_cut_terminal_current_event_stays_distinct_from_delayed_old_event() {
+        use crate::parameter_events::{Vst3EventOrigin, Vst3TestInterposition};
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(|| {}),
+            wake: Box::new(|| {}),
+        });
+        let old = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(old);
+            // SAFETY: the live handler receives a finite value and plain parameter id.
+            unsafe { handler.performEdit(4, 0.2) }
+        });
+        entered_rx.recv().unwrap();
+        let floor = queue.vst3_owner_floor().unwrap();
+        state.record_parameter_edit(4, 0.9);
+        queue.exhaust_vst3_clock_for_fixture();
+        state.record_parameter_edit(4, 0.99);
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        let batch = queue.drain_vst3().unwrap();
+        assert!(!batch.history_eligible);
+        assert_eq!(batch.events.len(), 3);
+        assert!(batch.events[0].ordinal.unwrap() > floor);
+        assert_eq!(batch.events[1].origin, Some(Vst3EventOrigin::Controller));
+        assert_eq!(batch.events[1].ordinal, None);
+        assert!(batch.events[2].ordinal.unwrap() <= floor);
+        assert_eq!(batch.events[1].event.value, 0.99);
+        assert_eq!(batch.events[2].event.value, 0.2);
+    }
+
     fn waiting(queue: &ParameterGestureQueue) -> Vec<(ParamID, ParamValue)> {
         let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
         let count = queue.peek(&mut out);

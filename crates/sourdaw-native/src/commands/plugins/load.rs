@@ -30,8 +30,10 @@ use super::registry::resolve_plugin_registry_entry;
 use super::registry::PluginRescan;
 use crate::commands::instance_id::check_instance_id;
 use crate::host::hosted_reload::HostedPluginDocument;
+use crate::host::hosted_reload::HostedReloadIdentity;
 use crate::host::hosted_reload::HostedReloadReceipt;
 use crate::host::hosted_reload::HostedReloadRequest;
+use crate::host::hosted_reload::HostedVst3Stream;
 use crate::host::native_bridge::PARAMETER_TEXT_BUDGET;
 use crate::host::plugin_scan_policy::PluginScanPolicy;
 use crate::host::plugin_window::PluginWindowHost;
@@ -288,21 +290,54 @@ pub(crate) async fn load_plugin_under_runtime_gate(
             ));
         }
     }
+    let mut vst3_stream_id = None;
     let reload_receipt = scope.and_then(|(owner, request)| {
-        let request = request?;
-        if !wrapper.supports_hosted_reload_state_restore()
-            || check_instance_id(&request.device_id).is_err()
-        {
+        let adoption = request.and_then(|request| {
+            if !wrapper.supports_hosted_reload_state_restore()
+                || check_instance_id(&request.device_id).is_err()
+            {
+                return None;
+            }
+            Some(HostedReloadIdentity {
+                project_id: request.project_id()?,
+                device_id: request.device_id.clone(),
+                plugin_id: plugin_id.0.clone(),
+                accepted_state_sha256: None,
+            })
+        });
+        if adoption.is_none() && !matches!(backend, super::plugin_types::HostBackend::Vst3) {
             return None;
         }
+        let vst3_stream = if matches!(backend, super::plugin_types::HostBackend::Vst3) {
+            wrapper
+                .parameter_event_queue()
+                .and_then(HostedVst3Stream::new)
+        } else {
+            None
+        };
+        vst3_stream_id = vst3_stream.as_ref().map(|stream| stream.id.clone());
         Some(Arc::new(Mutex::new(HostedReloadReceipt {
             owner: owner.clone(),
-            project_id: request.project_id()?,
-            device_id: request.device_id.clone(),
-            plugin_id: plugin_id.0.clone(),
-            accepted_state_sha256: None,
+            adoption,
+            is_vst3: matches!(backend, super::plugin_types::HostBackend::Vst3),
+            vst3_stream,
         })))
     });
+
+    if scope.is_some()
+        && matches!(backend, super::plugin_types::HostBackend::Vst3)
+        && vst3_stream_id.is_none()
+    {
+        return Err(refuse_load(
+            wrapper,
+            PluginCommandError::Recorded(
+                "VST3 parameter stream owner could not be established".into(),
+            ),
+            _runtime_guard,
+            windows_host,
+            state,
+        ));
+    }
 
     let name = wrapper.get_name().to_string();
     // A wrapper is built even when the plugin's own `activate` says no, so this
@@ -551,6 +586,7 @@ pub(crate) async fn load_plugin_under_runtime_gate(
         tail_samples,
         tail_sequence,
         engine_plugin_id,
+        vst3_stream_id,
     };
 
     Ok(PluginActivationReply {

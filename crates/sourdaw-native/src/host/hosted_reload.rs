@@ -1,6 +1,8 @@
 use crate::state::AppState;
+use daw_plugin_host::PluginParameterEventQueue;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
+use std::sync::Arc;
 use std::sync::RwLockReadGuard;
 use uuid::{Uuid, Variant};
 
@@ -46,12 +48,36 @@ impl HostedReloadRequest {
     }
 }
 
-pub(crate) struct HostedReloadReceipt {
-    pub owner: HostedPluginDocument,
+pub(crate) struct HostedReloadIdentity {
     pub project_id: Uuid,
     pub device_id: String,
     pub plugin_id: String,
     pub accepted_state_sha256: Option<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct HostedVst3Stream {
+    pub id: String,
+    pub floor: usize,
+    pub queue: Arc<PluginParameterEventQueue>,
+}
+
+impl HostedVst3Stream {
+    pub fn new(queue: Arc<PluginParameterEventQueue>) -> Option<Self> {
+        let floor = queue.vst3_owner_floor()?;
+        Some(Self {
+            id: Uuid::new_v4().to_string(),
+            floor,
+            queue,
+        })
+    }
+}
+
+pub(crate) struct HostedReloadReceipt {
+    pub owner: HostedPluginDocument,
+    pub adoption: Option<HostedReloadIdentity>,
+    pub is_vst3: bool,
+    pub vst3_stream: Option<HostedVst3Stream>,
 }
 
 pub(crate) fn state_digest(bytes: &[u8]) -> String {
