@@ -2683,7 +2683,6 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
                 await sessionRuntimePrimitives.initialize('project-owner-1');
                 await vi.waitFor(() => expect(cache.has('buf-1')).toBe(true));
                 expect(audioEngineMock.decodePcm16Wav).toHaveBeenCalledWith(expect.any(ArrayBuffer), context, {
-                    requireSampleRate: 48_000,
                     shouldContinue: expect.any(Function),
                 });
                 expect(cache.get('buf-1')).toBe(exact ? pcm : browserBuffer);

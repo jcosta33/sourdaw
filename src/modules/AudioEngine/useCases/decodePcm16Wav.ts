@@ -1,7 +1,6 @@
 type DecodePcm16Options = {
     signal?: AbortSignal;
     shouldContinue?: () => boolean;
-    requireSampleRate?: number;
 };
 
 type PcmFormat = { channels: number; rate: number };
@@ -97,7 +96,7 @@ function assertActive(options?: DecodePcm16Options): void {
 async function copyPcm(
     view: DataView,
     layout: PcmLayout,
-    context: Pick<BaseAudioContext, 'createBuffer'>,
+    context: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>,
     options?: DecodePcm16Options
 ): Promise<AudioBuffer> {
     assertActive(options);
@@ -124,11 +123,11 @@ async function copyPcm(
 /** Decode unambiguous mono or stereo PCM16 RIFF/WAVE without Web Audio's integer scaling. */
 export function decodePcm16Wav(
     bytes: ArrayBuffer,
-    context: Pick<BaseAudioContext, 'createBuffer'>,
+    context: Pick<BaseAudioContext, 'sampleRate' | 'createBuffer'>,
     options?: DecodePcm16Options
 ): Promise<AudioBuffer> | null {
     const view = new DataView(bytes);
     const layout = findPcmLayout(view);
-    if (!layout || (options?.requireSampleRate !== undefined && layout.rate !== options.requireSampleRate)) return null;
+    if (!layout || layout.rate !== context.sampleRate) return null;
     return copyPcm(view, layout, context, options);
 }

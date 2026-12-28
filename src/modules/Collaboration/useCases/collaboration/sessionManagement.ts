@@ -1101,7 +1101,6 @@ function decodePeerAsset(
 ): Promise<AudioBuffer> {
     return (
         decodePcm16Wav(bytes, context, {
-            requireSampleRate: context.sampleRate,
             shouldContinue: () => canSessionOwnerWrite(owner),
         }) ?? context.decodeAudioData(bytes)
     );

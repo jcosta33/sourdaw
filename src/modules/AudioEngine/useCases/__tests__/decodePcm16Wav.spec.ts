@@ -5,6 +5,7 @@ import { MockAudioBuffer } from '#/helpers/__tests__/audioContext.mock';
 import { decodePcm16Wav } from '../decodePcm16Wav';
 
 const context = {
+    sampleRate: 48_000,
     createBuffer: (channels: number, length: number, rate: number) => MockAudioBuffer.create(channels, length, rate),
 };
 
@@ -53,9 +54,9 @@ describe('decodePcm16Wav', () => {
     });
 
     it('declines differing peer rates and malformed, non-PCM and RF64 containers', async () => {
-        expect(await decodePcm16Wav(wave({ rate: 44_100 }), context, { requireSampleRate: 48_000 })).toBeNull();
-        expect(await decodePcm16Wav(wave({ rate: 3_000 }), context)).toBeNull();
-        expect(await decodePcm16Wav(wave({ rate: 192_000 }), context)).toBeNull();
+        expect(await decodePcm16Wav(wave({ rate: 44_100 }), context)).toBeNull();
+        expect(await decodePcm16Wav(wave({ rate: 3_000 }), { ...context, sampleRate: 3_000 })).toBeNull();
+        expect(await decodePcm16Wav(wave({ rate: 192_000 }), { ...context, sampleRate: 192_000 })).toBeNull();
         for (const change of [
             (view: DataView) => view.setUint16(30, 3, true),
             (view: DataView) => view.setUint32(4, 10, true),

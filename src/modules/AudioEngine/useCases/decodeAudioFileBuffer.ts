@@ -96,7 +96,9 @@ export const decodeAudioFileBuffer = inject({ audioEngine: AudioEngineToken })(
 
             const pcm = decodePcm16Wav(fileBytes, ctx, options);
             if (pcm !== null) {
-                return resampleIfNeeded({ buffer: await pcm, ctx, targetSampleRate, options });
+                const buffer = await pcm;
+                assertNotAborted(options);
+                return buffer;
             }
 
             const decodeCtx = selectDecodeContext(ctx, fileBytes, targetSampleRate);
