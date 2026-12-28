@@ -3,6 +3,7 @@ import { findActiveVcaTrack, type Track } from '#/modules/Arrangement/stores';
 import {
     type AudioGraphAddSendCommand,
     type AudioGraphCommand,
+    type AudioGraphCreateVcaTrackCommand,
     type AudioGraphDevice,
     type AudioGraphRouteTarget,
 } from '../../models/AudioGraphBackend';
@@ -107,6 +108,17 @@ function buildSubgraphStripState(track: Track, input: ResolvedSubgraphCommandsIn
     return state;
 }
 
+/**
+ * Subgraph contributors ignore VCA mute and nothing solo-gates, whereas native
+ * VCA mute and solo apply regardless of strip mute/solo state. Only the VCA's
+ * `gain` and `vcaId` bindings travel on subgraph VCA commands.
+ */
+function neutralizeSubgraphVcaSoloAndMute(
+    commands: AudioGraphCreateVcaTrackCommand[]
+): AudioGraphCreateVcaTrackCommand[] {
+    return commands.map((command) => ({ ...command, muted: false, soloed: false }));
+}
+
 function buildSubgraphStripCommands(input: ResolvedSubgraphCommandsInput): AudioGraphCommand[] {
     const stripCommands = input.renderableTracks.map((track): AudioGraphCommand => {
         const shared = {
@@ -130,7 +142,9 @@ function buildSubgraphStripCommands(input: ResolvedSubgraphCommandsInput): Audio
         honorMuted: true,
         contributesAudio: false,
     };
-    const vcaCommands = buildActiveVcaTrackCommands(input.projectTracks, input.renderableTracks);
+    const vcaCommands = neutralizeSubgraphVcaSoloAndMute(
+        buildActiveVcaTrackCommands(input.projectTracks, input.renderableTracks)
+    );
     return [...vcaCommands, ...stripCommands, sinkStrip];
 }
 

@@ -3360,6 +3360,47 @@ describe('renderTrackSubgraphOffline', () => {
             expect(staticVca.vcaMultiplier ?? 0).toBeCloseTo(0.5, 5);
         });
 
+        it('neutralizes VCA mute and solo on emitted VCA tracks while keeping VCA gain', async () => {
+            const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+            mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+            const vcaTrack = TrackDummy.create({
+                id: 'vca-1',
+                kind: 'vca',
+                gain: 0.5,
+                muted: true,
+                soloed: true,
+                vcaGroupId: null,
+            });
+            const target = TrackDummy.create({
+                id: 'track-1',
+                kind: 'audio',
+                outputId: 'master',
+                automationMode: 'read',
+                vcaGroupId: 'vca-1',
+                devices: [hostedTone],
+                clips: [audioClip()],
+            });
+            trackStore.set({ tracks: [vcaTrack, target], selectedTrackId: null });
+
+            const buffer = await renderTrackSubgraphOffline({
+                targetTrackId: target.id,
+                renderTracks: [target],
+                startBeat: 0,
+                endBeat: 4,
+                includeTargetVca: true,
+            });
+
+            expect(buffer).not.toBeNull();
+            expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+            const vcaCommands = commands.filter(
+                (command): command is Extract<NativeGraphWireCommand, { kind: 'create-vca-track' }> =>
+                    command.kind === 'create-vca-track' && command.vcaId === 'vca-1'
+            );
+            expect(
+                vcaCommands.map((command) => ({ gain: command.gain, muted: command.muted, soloed: command.soloed }))
+            ).toEqual([{ gain: 0.5, muted: false, soloed: false }]);
+        });
+
         it('omits target mixer writes on keepLive while linked followers still resolve target leaders', async () => {
             const targetGainLane = {
                 id: 'lane-gain-target',
