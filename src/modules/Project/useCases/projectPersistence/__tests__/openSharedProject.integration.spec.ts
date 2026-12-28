@@ -14,7 +14,6 @@ import {
     settleNativePreparationWorkers,
 } from '#/helpers/__tests__/nativePreparationWorker';
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
-import { branchStore } from '#/modules/CrdtDocument/stores';
 
 import { branchListFixture } from '../../../__tests__/branchListFixture';
 import { RECENT_PROJECTS_KEY } from '../../../models/ProjectData';
@@ -206,6 +205,7 @@ async function boot() {
     return {
         project,
         projectStores,
+        branchStore: crdtStores.branchStore,
         crdt,
         command,
         arrangement,
@@ -745,7 +745,9 @@ describe('openSharedProject', () => {
             'Your own version of "Own" was kept as "Own (before joining)". Find it in Recent.',
             'info'
         );
+        expect(recentNames()).toEqual(['Own (before joining)']);
         expect(await runtime.project.saveProject()).toBe(true);
+        expect(recentNames()).toContain('Host');
         expect((await savedProject(hostKey))?.trackNames).toContain('Host track');
         const copyKey = recentKey('Own (before joining)');
         expect(copyKey).not.toBe(hostKey);
@@ -968,12 +970,12 @@ describe('openSharedProject', () => {
 
     it('asks again for a branch added after approval, and keeps every branch on Cancel', async () => {
         const { document } = await createHostThenOwn();
-        branchStore.set(branchListFixture('Idea'));
+        runtime.branchStore.set(branchListFixture('Idea'));
         mocks.confirmUser.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
         const rootBefore = runtime.crdt.captureProjectRootIdentity();
         mocks.beforeFolderClear = async () => {
-            const state = branchStore.value!;
-            branchStore.set({
+            const state = runtime.branchStore.value!;
+            runtime.branchStore.set({
                 ...state,
                 branches: [
                     ...state.branches,
@@ -992,7 +994,7 @@ describe('openSharedProject', () => {
         });
         expect(mocks.confirmUser.mock.calls[1]?.[0].message).toContain('"Idea" and "Late" will be deleted.');
         expect(openName()).toBe('Own');
-        expect(branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
+        expect(runtime.branchStore.value?.branches.map(({ name }) => name)).toEqual(['Main', 'Idea', 'Late']);
         expect(runtime.crdt.captureProjectRootIdentity()).toBe(rootBefore);
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });
@@ -1050,6 +1052,8 @@ describe('openSharedProject', () => {
         const copyKeys = writtenKeys.filter((key) => key !== ownKey && key !== hostKey);
         expect(copyKeys).toHaveLength(1);
         expect(await runtime.readNamedProjectJson(copyKeys[0]!)).toBeNull();
+        expect(await runtime.readNamedProjectJson(hostKey)).not.toBeNull();
+        expect(recentNames()).toContain('Host');
         expect(recentNames()).not.toContain('Host (before joining)');
         expect(mocks.notifyUser).not.toHaveBeenCalled();
     });

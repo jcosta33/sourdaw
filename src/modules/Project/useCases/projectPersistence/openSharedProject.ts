@@ -4,9 +4,11 @@ import { countSettledTakes, stopPlayback } from '#/modules/Transport/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { isCanonicalProjectId } from '../../models/ProjectData';
+import { removeNamedProjectJsonByKey } from '../../repositories/project/removeNamedProjectJsonByKey';
 import { projectLoadFailureStore, type ProjectLoadFailureState } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getRecentProjects } from '../recentProjects/helpers';
+import { removeFromRecentProjects } from '../recentProjects/removeFromRecentProjects';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
@@ -264,6 +266,33 @@ async function switchToSharedProject({
         }
         const stopNotice = replacement.switched ? null : watch.stopNotice();
         return explainUnloaded({ stopNotice, transaction, isStillWanted, failureBefore });
+    }
+    const sharedKey = getProjectSnapshotKey(shared.createdAt);
+    const openedProjectId = projectStore.value?.projectId;
+    if (
+        kept.status === 'kept' &&
+        kept.original.meta.projectId !== undefined &&
+        kept.original.meta.projectId !== openedProjectId
+    ) {
+        try {
+            // The own version is kept under its copy key. The stale original
+            // would otherwise refuse the shared project's first save of this key.
+            await removeNamedProjectJsonByKey(sharedKey);
+        } catch (error) {
+            logger.error(
+                new Error('The own saved version under the shared key could not be removed', { cause: error })
+            );
+        }
+    }
+    if (
+        getRecentProjects().some(
+            (entry) => entry.key === sharedKey && entry.projectId !== undefined && entry.projectId !== openedProjectId
+        )
+    ) {
+        // The project that saved under this key is now open as a kept copy.
+        // Clearing its stale identity lets the shared project's first save
+        // claim the key instead of being refused as another project's.
+        removeFromRecentProjects(sharedKey);
     }
     await settleKeptVersion(kept, folder.folderCopyName);
     return outgoingProject === 'discard' ? 'opened-without-saving' : 'opened';

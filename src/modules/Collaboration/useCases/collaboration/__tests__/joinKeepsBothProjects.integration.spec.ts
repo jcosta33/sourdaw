@@ -528,7 +528,10 @@ describe('joining with a project already open', () => {
         await join();
         expect(opener.shouldContinueAfterSwitch?.()).toBe(false);
         const receiver = sessionRuntimePrimitives.captureOwner()!.receiver!;
-        wire.deliverToHost = null;
+        // Sends capture this hook and call it from a queued microtask. Keep it
+        // callable while isolating the receiver from the network; the receiver
+        // is still holding the host root and has sent no joiner project content.
+        wire.deliverToHost = () => undefined;
         receiver.hostConnected('host-peer');
         for (const data of createPeerSyncMessages({ remote: hostProject, local: init<Root>() })) {
             receiver.receive({ peerId: 'host-peer', message: { type: 'crdt-sync', docId: 'root', data } });
