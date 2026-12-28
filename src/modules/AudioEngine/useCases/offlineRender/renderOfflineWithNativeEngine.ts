@@ -253,7 +253,6 @@ export async function renderOfflineWithNativeEngine(
         renderableTracks,
         scheduledTracks,
         contributingTrackIds,
-        soloGatedByTrackId,
         vcaMultiplierByTrackId,
         onWarning,
         onProgress,
