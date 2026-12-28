@@ -1535,6 +1535,9 @@ mod tests {
 
     #[test]
     fn a_rescan_wake_without_a_request_does_not_call_the_vendor() {
+        use crate::host::plugin_window::testing::DedicatedUiWindowHost;
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(ui as Arc<dyn UiThread>));
         let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let observed = Arc::clone(&calls);
         let (plugins, _) = rescan_fixture_observing(
