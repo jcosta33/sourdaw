@@ -70,7 +70,7 @@ function isClipStretchStateSnapshot(value: unknown): value is ClipStretchStateSn
     if (!isRecord(value)) {
         return false;
     }
-    const allowedKeys = [...SNAPSHOT_KEYS, ...SNAPSHOT_LOOP_KEYS];
+    const allowedKeys: readonly string[] = [...SNAPSHOT_KEYS, ...SNAPSHOT_LOOP_KEYS];
     if (
         !SNAPSHOT_KEYS.every((key) => Object.hasOwn(value, key)) ||
         !Object.keys(value).every((key) => allowedKeys.includes(key))
