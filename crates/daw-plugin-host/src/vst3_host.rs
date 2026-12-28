@@ -566,7 +566,7 @@ impl Default for Vst3HostState {
 impl Vst3HostState {
     pub fn with_processor_producer() -> (Self, ProcessorReportProducer) {
         let (parameter_events, processor_reports) =
-            PluginParameterEventQueue::default_with_processor_producer();
+            PluginParameterEventQueue::vst3_with_processor_producer();
         let state = Self {
             latency_dirty: AtomicBool::new(false),
             parameter_values_dirty: AtomicBool::new(false),
@@ -724,9 +724,12 @@ impl Vst3HostState {
     /// The value is normalized, which is the only scale VST3 states it in and the
     /// scale `get_parameters` reports, so the two agree without a conversion.
     pub fn record_parameter_edit(&self, param_id: ParamID, value: ParamValue) {
-        self.gestures.record(param_id, value);
-        self.parameter_events
-            .push(PluginParameterEvent::value(param_id, value));
+        self.parameter_events.push_vst3_controller(
+            PluginParameterEvent::value(param_id, value),
+            || {
+                self.gestures.record(param_id, value);
+            },
+        );
     }
 
     /// Queue a write the *host* made for the processor. Control path.
@@ -764,13 +767,13 @@ impl Vst3HostState {
     /// Record that the plugin opened an edit on one parameter.
     pub fn record_gesture_begin(&self, param_id: ParamID) {
         self.parameter_events
-            .push(PluginParameterEvent::gesture_begin(param_id));
+            .push_vst3_controller(PluginParameterEvent::gesture_begin(param_id), || {});
     }
 
     /// Record that the plugin closed the edit it opened.
     pub fn record_gesture_end(&self, param_id: ParamID) {
         self.parameter_events
-            .push(PluginParameterEvent::gesture_end(param_id));
+            .push_vst3_controller(PluginParameterEvent::gesture_end(param_id), || {});
     }
 
     /// Record a value the processor reported for one of its parameters.
@@ -793,10 +796,14 @@ impl Vst3HostState {
         let Some(value) = accepted_processor_report(value) else {
             return;
         };
-        self.controller_updates.record(param_id, value);
-        signal_pending_parameter_flush();
         if observed {
-            processor_reports.push(PluginParameterEvent::value(param_id, value));
+            processor_reports.push_with(PluginParameterEvent::value(param_id, value), || {
+                self.controller_updates.record(param_id, value);
+                signal_pending_parameter_flush();
+            });
+        } else {
+            self.controller_updates.record(param_id, value);
+            signal_pending_parameter_flush();
         }
     }
 
@@ -1524,6 +1531,230 @@ mod tests {
 
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
+
+    #[test]
+    fn full_vst3_event_queue_wakes_consumer_when_handler_close_is_refused() {
+        use crate::parameter_events::take_pending_parameter_events_signal;
+
+        let state = Arc::new(Vst3HostState::default());
+        let handler = Vst3ComponentHandler::new(Arc::clone(&state));
+        for id in 0..PARAMETER_EVENT_CAPACITY as u32 {
+            // SAFETY: handler is live and the parameter identifier is a plain value.
+            assert_eq!(unsafe { handler.beginEdit(id) }, kResultOk);
+        }
+        assert!(take_pending_parameter_events_signal());
+        // SAFETY: handler is live and the parameter identifier is a plain value.
+        assert_eq!(unsafe { handler.endEdit(0) }, kResultOk);
+        assert_eq!(state.parameter_event_queue().take_dropped(), 1);
+        assert!(
+            take_pending_parameter_events_signal(),
+            "a lost close must wake the drain"
+        );
+    }
+
+    #[test]
+    fn vst3_cut_distinguishes_controller_ride_from_processor_report() {
+        use crate::parameter_events::Vst3EventOrigin;
+        let (state, mut processor) = Vst3HostState::with_processor_producer();
+        let state = Arc::new(state);
+        let handler = Vst3ComponentHandler::new(Arc::clone(&state));
+        // SAFETY: the live handler receives plain parameter ids and finite values.
+        unsafe {
+            assert_eq!(handler.beginEdit(4), kResultOk);
+            assert_eq!(handler.performEdit(4, 0.45), kResultOk);
+            state.record_processor_output(4, 0.41, true, &mut processor);
+            assert_eq!(handler.performEdit(4, 0.75), kResultOk);
+            assert_eq!(handler.endEdit(4), kResultOk);
+        }
+        let batch = state.parameter_event_queue().drain_vst3().unwrap();
+        assert!(batch.history_eligible);
+        let controllers: Vec<_> = batch
+            .events
+            .iter()
+            .filter(|e| e.origin == Some(Vst3EventOrigin::Controller))
+            .map(|e| e.event)
+            .collect();
+        let reports: Vec<_> = batch
+            .events
+            .iter()
+            .filter(|e| e.origin == Some(Vst3EventOrigin::Processor))
+            .map(|e| e.event)
+            .collect();
+        assert_eq!(
+            controllers,
+            vec![
+                PluginParameterEvent::gesture_begin(4),
+                PluginParameterEvent::value(4, 0.45),
+                PluginParameterEvent::value(4, 0.75),
+                PluginParameterEvent::gesture_end(4)
+            ]
+        );
+        assert_eq!(reports, vec![PluginParameterEvent::value(4, 0.41)]);
+    }
+
+    #[test]
+    fn vst3_cut_owner_floor_excludes_a_delayed_old_handler_edit() {
+        use crate::parameter_events::Vst3TestInterposition;
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(|| {}),
+            wake: Box::new(|| {}),
+        });
+        let old = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(old);
+            // SAFETY: the live handler receives a finite value and plain parameter id.
+            unsafe { handler.performEdit(4, 0.2) }
+        });
+        entered_rx.recv().unwrap();
+        assert!(waiting(&state.gestures).is_empty());
+        let floor = queue.vst3_owner_floor().unwrap();
+        state.record_parameter_edit(4, 0.9);
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        let batch = queue.drain_vst3().unwrap();
+        assert!(batch.history_eligible);
+        assert_eq!(
+            batch
+                .events
+                .iter()
+                .map(|e| e.ordinal.unwrap())
+                .collect::<Vec<_>>(),
+            vec![2, 1]
+        );
+        let current: Vec<_> = batch
+            .events
+            .into_iter()
+            .filter(|e| e.ordinal.unwrap() > floor)
+            .map(|e| e.event.value)
+            .collect();
+        assert_eq!(current, vec![0.9]);
+    }
+
+    #[test]
+    fn vst3_cut_rejects_a_pending_handler_refusal_then_closes_and_recovers() {
+        use crate::parameter_events::{pair_gestures, Vst3TestInterposition};
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        state.record_gesture_begin(4);
+        let first = queue.drain_vst3().unwrap();
+        let mut open = HashSet::new();
+        pair_gestures(
+            &mut open,
+            first.events.into_iter().map(|e| e.event).collect(),
+            first.dropped,
+        );
+        state.record_gesture_end(4);
+        state.record_gesture_begin(9);
+        for _ in 0..(PARAMETER_EVENT_CAPACITY - 2) {
+            state.record_parameter_edit(10, 0.3);
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        let woke = Arc::new(AtomicBool::new(false));
+        let wake = Arc::clone(&woke);
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(|| {}),
+            before_refusal: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            after_refusal: Box::new(|| {}),
+            wake: Box::new(move || wake.store(true, Ordering::SeqCst)),
+        });
+        let old = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(old);
+            // SAFETY: the handler is live and the parameter id is plain data.
+            unsafe { handler.endEdit(9) }
+        });
+        entered_rx.recv().unwrap();
+        let interrupted = queue.drain_vst3().unwrap();
+        assert!(!interrupted.history_eligible);
+        assert_eq!(
+            interrupted.events[0].event,
+            PluginParameterEvent::gesture_end(4)
+        );
+        pair_gestures(
+            &mut open,
+            interrupted.events.into_iter().map(|e| e.event).collect(),
+            interrupted.dropped,
+        );
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        assert!(woke.load(Ordering::SeqCst));
+        let loss = queue.drain_vst3().unwrap();
+        assert_eq!(loss.dropped, 1);
+        assert!(!loss.history_eligible);
+        let closed = pair_gestures(&mut open, Vec::new(), loss.dropped);
+        assert_eq!(closed.events, vec![PluginParameterEvent::gesture_end(9)]);
+        state.record_gesture_begin(11);
+        assert!(queue.drain_vst3().unwrap().history_eligible);
+    }
+
+    #[test]
+    fn vst3_cut_reports_a_refusal_to_legacy_only_once_across_cuts() {
+        use crate::parameter_events::{pair_gestures, Vst3TestInterposition};
+        use std::sync::mpsc;
+        let state = Arc::new(Vst3HostState::default());
+        let queue = state.parameter_event_queue();
+        for _ in 0..PARAMETER_EVENT_CAPACITY {
+            state.record_parameter_edit(10, 0.3);
+        }
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(|| {}),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            wake: Box::new(|| {}),
+        });
+        let producer = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            let handler = Vst3ComponentHandler::new(producer);
+            // SAFETY: the live handler receives a plain parameter id.
+            unsafe { handler.endEdit(9) }
+        });
+        entered_rx.recv().unwrap();
+        let first = queue.drain_vst3().unwrap();
+        assert_eq!(first.dropped, 1);
+        assert!(!first.history_eligible);
+        let mut open = HashSet::new();
+        pair_gestures(
+            &mut open,
+            first.events.into_iter().map(|e| e.event).collect(),
+            first.dropped,
+        );
+        state.record_gesture_begin(11);
+        resume_tx.send(()).unwrap();
+        assert_eq!(worker.join().unwrap(), kResultOk);
+        let next = queue.drain_vst3().unwrap();
+        assert!(!next.history_eligible);
+        assert_eq!(
+            next.dropped, 0,
+            "the same refusal must not close a fresh gesture"
+        );
+        pair_gestures(
+            &mut open,
+            next.events.into_iter().map(|e| e.event).collect(),
+            next.dropped,
+        );
+        assert!(open.contains(&11));
+    }
 
     fn waiting(queue: &ParameterGestureQueue) -> Vec<(ParamID, ParamValue)> {
         let mut out = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];

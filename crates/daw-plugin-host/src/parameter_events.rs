@@ -115,6 +115,106 @@ impl PluginParameterEvent {
     }
 }
 
+/// VST3 origin attached to a queued event for the history consumer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Vst3EventOrigin {
+    Controller,
+    Processor,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct QueuedParameterEvent {
+    event: PluginParameterEvent,
+    origin: Option<Vst3EventOrigin>,
+    ordinal: usize,
+}
+
+impl QueuedParameterEvent {
+    fn raw(event: PluginParameterEvent) -> Self {
+        Self {
+            event,
+            origin: None,
+            ordinal: 0,
+        }
+    }
+}
+
+// Half the ordinal space is a guard band for simultaneous producer threads
+// preempted between the load and reservation. Each such producer needs its own
+// address-space stack, so the supported thread count fits in that band.
+const VST3_ORDINAL_LIMIT: usize = usize::MAX / 2;
+
+#[derive(Default)]
+struct Vst3EventClock {
+    issued: AtomicUsize,
+    settled: AtomicUsize,
+    losses: AtomicUsize,
+    pending_losses: AtomicUsize,
+    exhausted: AtomicBool,
+}
+
+impl Vst3EventClock {
+    fn issue(&self, event: PluginParameterEvent, origin: Vst3EventOrigin) -> QueuedParameterEvent {
+        if self.issued.load(Ordering::SeqCst) >= VST3_ORDINAL_LIMIT {
+            self.exhausted.store(true, Ordering::SeqCst);
+            return QueuedParameterEvent::raw(event);
+        }
+        let previous = self.issued.fetch_add(1, Ordering::SeqCst);
+        let ordinal = previous + 1;
+        if ordinal >= VST3_ORDINAL_LIMIT {
+            self.exhausted.store(true, Ordering::SeqCst);
+            return QueuedParameterEvent::raw(event);
+        }
+        QueuedParameterEvent {
+            event,
+            origin: Some(origin),
+            ordinal,
+        }
+    }
+
+    fn settle(&self, accepted: bool) {
+        self.settle_with(accepted, signal_pending_parameter_events);
+    }
+
+    fn settle_with(&self, accepted: bool, wake: impl FnOnce()) {
+        if !accepted {
+            if self.losses.fetch_add(1, Ordering::SeqCst) == usize::MAX {
+                self.exhausted.store(true, Ordering::SeqCst);
+            }
+            if self.pending_losses.fetch_add(1, Ordering::SeqCst) == usize::MAX {
+                self.exhausted.store(true, Ordering::SeqCst);
+            }
+            wake();
+        }
+        if self.settled.fetch_add(1, Ordering::SeqCst) == usize::MAX {
+            self.exhausted.store(true, Ordering::SeqCst);
+        }
+    }
+}
+
+/// A VST3 event with its producer and issue order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Vst3CapturedEvent {
+    pub event: PluginParameterEvent,
+    pub origin: Option<Vst3EventOrigin>,
+    pub ordinal: Option<usize>,
+}
+
+/// Events drained from VST3, and whether the sampled cut can support history.
+pub struct Vst3CapturedBatch {
+    pub events: Vec<Vst3CapturedEvent>,
+    pub dropped: u32,
+    pub history_eligible: bool,
+}
+
+#[cfg(test)]
+pub(crate) struct Vst3TestInterposition {
+    pub after_issue: Box<dyn FnOnce() + Send>,
+    pub before_refusal: Box<dyn FnOnce() + Send>,
+    pub after_refusal: Box<dyn FnOnce() + Send>,
+    pub wake: Box<dyn FnOnce() + Send>,
+}
+
 /// A fixed-capacity lock-free ring for plugin-generated parameter events.
 ///
 /// # Real-time contract
@@ -160,6 +260,9 @@ pub struct PluginParameterEventQueue {
     edits: MpscEventRing,
     /// What a VST3 processor reported through its output parameter changes.
     processor_reports: Arc<EventRing>,
+    vst3_clock: Option<Arc<Vst3EventClock>>,
+    #[cfg(test)]
+    vst3_interposition: std::sync::Mutex<Option<Vst3TestInterposition>>,
 }
 
 impl Default for PluginParameterEventQueue {
@@ -181,6 +284,9 @@ impl PluginParameterEventQueue {
         Self {
             edits: MpscEventRing::with_capacity(capacity),
             processor_reports,
+            vst3_clock: None,
+            #[cfg(test)]
+            vst3_interposition: std::sync::Mutex::new(None),
         }
     }
 
@@ -195,9 +301,23 @@ impl PluginParameterEventQueue {
             Self {
                 edits: MpscEventRing::with_capacity(capacity),
                 processor_reports,
+                vst3_clock: None,
+                #[cfg(test)]
+                vst3_interposition: std::sync::Mutex::new(None),
             },
-            ProcessorReportProducer(producer),
+            ProcessorReportProducer {
+                producer,
+                vst3_clock: None,
+            },
         )
+    }
+
+    pub(crate) fn vst3_with_processor_producer() -> (Self, ProcessorReportProducer) {
+        let (mut queue, mut producer) = Self::with_processor_producer(PARAMETER_EVENT_CAPACITY);
+        let clock = Arc::new(Vst3EventClock::default());
+        queue.vst3_clock = Some(Arc::clone(&clock));
+        producer.vst3_clock = Some(clock);
+        (queue, producer)
     }
 
     /// Build a queue with [`PARAMETER_EVENT_CAPACITY`] events per lane, paired
@@ -214,7 +334,91 @@ impl PluginParameterEventQueue {
     /// plugin — an honest refusal the plugin may retry on its next block beats
     /// an acceptance that silently discards.
     pub fn push(&self, event: PluginParameterEvent) -> bool {
-        self.edits.push(event)
+        self.edits.push(QueuedParameterEvent::raw(event))
+    }
+
+    pub(crate) fn push_vst3_controller(&self, event: PluginParameterEvent, deliver: impl FnOnce()) {
+        let clock = self.vst3_clock.as_ref().expect("VST3 event clock");
+        let queued = clock.issue(event, Vst3EventOrigin::Controller);
+        #[cfg(test)]
+        {
+            let hook = self.vst3_interposition.lock().unwrap().take();
+            if let Some(hook) = hook {
+                (hook.after_issue)();
+                deliver();
+                let accepted = self.edits.push_before_refusal(queued, hook.before_refusal);
+                if !accepted {
+                    (hook.after_refusal)();
+                }
+                clock.settle_with(accepted, hook.wake);
+                return;
+            }
+        }
+        deliver();
+        let accepted = self.edits.push(queued);
+        clock.settle(accepted);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn interpose_vst3(&self, hook: Vst3TestInterposition) {
+        *self.vst3_interposition.lock().unwrap() = Some(hook);
+    }
+
+    /// The last event issued before a new owner took the instance.
+    pub fn vst3_owner_floor(&self) -> Option<usize> {
+        let clock = self.vst3_clock.as_ref()?;
+        let issued = clock.issued.load(Ordering::SeqCst);
+        if issued >= VST3_ORDINAL_LIMIT || clock.exhausted.load(Ordering::SeqCst) {
+            None
+        } else {
+            Some(issued)
+        }
+    }
+
+    /// Drain the same event lanes with VST3 provenance and a loss-sensitive cut.
+    pub fn drain_vst3(&self) -> Option<Vst3CapturedBatch> {
+        self.drain_vst3_during(|| {})
+    }
+
+    fn drain_vst3_during(&self, during: impl FnOnce()) -> Option<Vst3CapturedBatch> {
+        let clock = self.vst3_clock.as_ref()?;
+        let losses_before = clock.losses.load(Ordering::SeqCst);
+        let settled_before = clock.settled.load(Ordering::SeqCst);
+        let issued_before = clock.issued.load(Ordering::SeqCst);
+        during();
+        let mut events = Vec::new();
+        let mut classified = true;
+        let mut collect = |queued: QueuedParameterEvent| {
+            if queued.origin.is_none() {
+                classified = false;
+            }
+            events.push(Vst3CapturedEvent {
+                event: queued.event,
+                origin: queued.origin,
+                ordinal: queued.origin.map(|_| queued.ordinal),
+            });
+        };
+        self.edits.drain(&mut collect);
+        self.processor_reports.drain(&mut collect);
+        let legacy_dropped = self.take_dropped();
+        let captured_dropped = clock.pending_losses.swap(0, Ordering::SeqCst);
+        let dropped = legacy_dropped;
+        let settled_after = clock.settled.load(Ordering::SeqCst);
+        let issued_after = clock.issued.load(Ordering::SeqCst);
+        let losses_after = clock.losses.load(Ordering::SeqCst);
+        Some(Vst3CapturedBatch {
+            events,
+            dropped,
+            history_eligible: classified
+                && issued_before < VST3_ORDINAL_LIMIT
+                && issued_after < VST3_ORDINAL_LIMIT
+                && captured_dropped == 0
+                && settled_before == issued_before
+                && settled_after == issued_after
+                && losses_before == losses_after
+                && dropped == 0
+                && !clock.exhausted.load(Ordering::SeqCst),
+        })
     }
 
     /// Move every waiting event into `out`: the edit lane in the order the
@@ -223,8 +427,9 @@ impl PluginParameterEventQueue {
     /// the processor's report lands last because the processor is the one
     /// rendering the value. **Consumer thread only.**
     pub fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
-        self.edits.drain(out);
-        self.processor_reports.drain(out);
+        self.edits.drain(&mut |queued| out.push(queued.event));
+        self.processor_reports
+            .drain(&mut |queued| out.push(queued.event));
     }
 
     /// Read and clear how many events either lane had no room for.
@@ -242,19 +447,38 @@ impl PluginParameterEventQueue {
 
 /// Exclusive producer handle for a [`PluginParameterEventQueue`]'s
 /// processor-report lane.
-pub struct ProcessorReportProducer(EventRingProducer);
+pub struct ProcessorReportProducer {
+    producer: EventRingProducer,
+    vst3_clock: Option<Arc<Vst3EventClock>>,
+}
 
 impl ProcessorReportProducer {
     /// Record one event on the processor-report lane. **Wait-free; safe on the
     /// audio thread.**
     pub fn push(&mut self, event: PluginParameterEvent) -> bool {
-        self.0.push(event)
+        self.push_with(event, || {})
+    }
+
+    pub(crate) fn push_with(
+        &mut self,
+        event: PluginParameterEvent,
+        deliver: impl FnOnce(),
+    ) -> bool {
+        let Some(clock) = &self.vst3_clock else {
+            deliver();
+            return self.producer.push(QueuedParameterEvent::raw(event));
+        };
+        let queued = clock.issue(event, Vst3EventOrigin::Processor);
+        deliver();
+        let accepted = self.producer.push(queued);
+        clock.settle(accepted);
+        accepted
     }
 }
 
 struct MpscSlot {
     sequence: AtomicUsize,
-    event: UnsafeCell<PluginParameterEvent>,
+    event: UnsafeCell<QueuedParameterEvent>,
 }
 
 struct MpscEventRing {
@@ -287,7 +511,9 @@ impl MpscEventRing {
         let slots = (0..capacity)
             .map(|i| MpscSlot {
                 sequence: AtomicUsize::new(i * 2),
-                event: UnsafeCell::new(PluginParameterEvent::value(0, 0.0)),
+                event: UnsafeCell::new(QueuedParameterEvent::raw(PluginParameterEvent::value(
+                    0, 0.0,
+                ))),
             })
             .collect::<Vec<_>>()
             .into_boxed_slice();
@@ -301,7 +527,15 @@ impl MpscEventRing {
         }
     }
 
-    fn push(&self, event: PluginParameterEvent) -> bool {
+    fn push(&self, event: QueuedParameterEvent) -> bool {
+        self.push_before_refusal(event, || {})
+    }
+
+    fn push_before_refusal(
+        &self,
+        event: QueuedParameterEvent,
+        before_refusal: impl FnOnce(),
+    ) -> bool {
         loop {
             let pos = self.write.load(Ordering::Relaxed);
             let slot = &self.slots[pos & self.mask];
@@ -330,6 +564,7 @@ impl MpscEventRing {
                     return true;
                 }
             } else if dif < 0 {
+                before_refusal();
                 self.dropped.fetch_add(1, Ordering::Relaxed);
                 return false;
             } else {
@@ -338,7 +573,7 @@ impl MpscEventRing {
         }
     }
 
-    fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+    fn drain(&self, visit: &mut impl FnMut(QueuedParameterEvent)) {
         let _guard = match DrainGuard::try_acquire(&self.draining) {
             Some(g) => g,
             None => return,
@@ -357,7 +592,7 @@ impl MpscEventRing {
             // observing `seq == pos * 2 + 1` with `Acquire` establishes
             // happens-before with the winning producer's write while excluding
             // producers until the sequence is reset with `Release` below.
-            out.push(unsafe { *slot.event.get() });
+            visit(unsafe { *slot.event.get() });
             slot.sequence
                 .store(pos.wrapping_add(len).wrapping_mul(2), Ordering::Release);
             pos = pos.wrapping_add(1);
@@ -379,7 +614,7 @@ struct EventRing {
     /// Preallocated slots. `UnsafeCell` because the producer writes a slot the
     /// consumer is not looking at, which the index discipline below guarantees
     /// and the borrow checker cannot see.
-    slots: Box<[UnsafeCell<PluginParameterEvent>]>,
+    slots: Box<[UnsafeCell<QueuedParameterEvent>]>,
     /// Index mask. `slots.len()` is a power of two, so `index & mask` is the
     /// slot — no division on the audio thread.
     mask: usize,
@@ -415,7 +650,11 @@ impl EventRing {
             "parameter event queue capacity must be a power of two"
         );
         let slots = (0..capacity)
-            .map(|_| UnsafeCell::new(PluginParameterEvent::value(0, 0.0)))
+            .map(|_| {
+                UnsafeCell::new(QueuedParameterEvent::raw(PluginParameterEvent::value(
+                    0, 0.0,
+                )))
+            })
             .collect::<Vec<_>>()
             .into_boxed_slice();
         Self {
@@ -442,7 +681,7 @@ impl EventRing {
     ///
     /// # Safety
     /// No other call to `push_exclusive` may run concurrently on `self`.
-    unsafe fn push_exclusive(&self, event: PluginParameterEvent) -> bool {
+    unsafe fn push_exclusive(&self, event: QueuedParameterEvent) -> bool {
         let write = self.write.load(Ordering::Relaxed);
         let read = self.read.load(Ordering::Acquire);
 
@@ -463,7 +702,7 @@ impl EventRing {
         true
     }
 
-    fn drain(&self, out: &mut Vec<PluginParameterEvent>) {
+    fn drain(&self, visit: &mut impl FnMut(QueuedParameterEvent)) {
         let _guard = match DrainGuard::try_acquire(&self.draining) {
             Some(g) => g,
             None => return,
@@ -476,7 +715,7 @@ impl EventRing {
         while cursor != write {
             // SAFETY: every index below `write` has been published by the
             // producer and is not written again until the read cursor passes it.
-            out.push(unsafe { *self.slots[cursor & self.mask].get() });
+            visit(unsafe { *self.slots[cursor & self.mask].get() });
             cursor = cursor.wrapping_add(1);
         }
 
@@ -493,7 +732,7 @@ impl EventRing {
 }
 
 impl EventRingProducer {
-    fn push(&mut self, event: PluginParameterEvent) -> bool {
+    fn push(&mut self, event: QueuedParameterEvent) -> bool {
         // SAFETY: `EventRing::channel` returns a single `EventRingProducer`,
         // and `&mut self` forbids concurrent calls on it, so this is the sole
         // active producer on `self.ring`.
@@ -618,6 +857,69 @@ pub fn is_empty_batch(batch: &PairedParameterEvents) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn vst3_cut_allows_a_successful_processor_report_inside_the_sample() {
+        let (queue, mut producer) = PluginParameterEventQueue::vst3_with_processor_producer();
+        queue.push_vst3_controller(PluginParameterEvent::gesture_begin(7), || {});
+        let batch = queue
+            .drain_vst3_during(|| {
+                assert!(producer.push(PluginParameterEvent::value(7, 0.41)));
+            })
+            .unwrap();
+        assert!(batch.history_eligible);
+        assert_eq!(batch.events.len(), 2);
+        assert_eq!(batch.events[1].origin, Some(Vst3EventOrigin::Processor));
+        assert_eq!(batch.events[1].event, PluginParameterEvent::value(7, 0.41));
+    }
+
+    #[test]
+    fn vst3_cut_permanently_refuses_after_counter_exhaustion() {
+        let (queue, _) = PluginParameterEventQueue::vst3_with_processor_producer();
+        queue
+            .vst3_clock
+            .as_ref()
+            .unwrap()
+            .issued
+            .store(usize::MAX, Ordering::SeqCst);
+        queue.push_vst3_controller(PluginParameterEvent::gesture_begin(1), || {});
+        assert_eq!(queue.vst3_owner_floor(), None);
+        assert!(!queue.drain_vst3().unwrap().history_eligible);
+    }
+
+    #[test]
+    fn vst3_cut_floor_refuses_while_terminal_reservation_is_paused() {
+        use std::sync::mpsc;
+        let (queue, _) = PluginParameterEventQueue::vst3_with_processor_producer();
+        let queue = Arc::new(queue);
+        let boundary = usize::MAX / 2;
+        queue
+            .vst3_clock
+            .as_ref()
+            .unwrap()
+            .issued
+            .store(boundary - 1, Ordering::SeqCst);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (resume_tx, resume_rx) = mpsc::channel();
+        queue.interpose_vst3(Vst3TestInterposition {
+            after_issue: Box::new(move || {
+                entered_tx.send(()).unwrap();
+                resume_rx.recv().unwrap();
+            }),
+            before_refusal: Box::new(|| {}),
+            after_refusal: Box::new(|| {}),
+            wake: Box::new(|| {}),
+        });
+        let producer = Arc::clone(&queue);
+        let worker = std::thread::spawn(move || {
+            producer.push_vst3_controller(PluginParameterEvent::gesture_begin(1), || {});
+        });
+        entered_rx.recv().unwrap();
+        assert_eq!(queue.vst3_owner_floor(), None);
+        resume_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(queue.vst3_owner_floor(), None);
+    }
 
     fn drained(queue: &PluginParameterEventQueue) -> Vec<PluginParameterEvent> {
         let mut out = Vec::new();
