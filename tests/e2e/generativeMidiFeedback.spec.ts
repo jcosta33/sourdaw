@@ -265,6 +265,24 @@ test('button contrast measures ink and background after a transition', async ({ 
     await button.evaluate((element) => {
         getComputedStyle(element).color;
         element.classList.add('ready');
+        const animations = element.getAnimations();
+        if (animations.length === 0) {
+            throw new Error('Expected button transitions');
+        }
+        for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = 0;
+        }
+        const getAnimations = element.getAnimations.bind(element);
+        element.getAnimations = (options) => {
+            const pending = getAnimations(options);
+            queueMicrotask(() => {
+                for (const animation of pending) {
+                    animation.finish();
+                }
+            });
+            return pending;
+        };
     });
     expect(await minimumButtonLabelContrast(button)).toBeGreaterThanOrEqual(4.5);
     await button.evaluate((element) => {
