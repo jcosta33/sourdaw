@@ -31,6 +31,7 @@ import { getBriefMixIntentCatalog } from '../getBriefMixIntentCatalog';
 import { metricGoalStateCodec } from '../metricGoalStateCodec';
 import { findExcludedDimensionEdit } from '../perceptualConstraints/findExcludedDimensionEdit';
 import { readPerceptualConstraintGoals } from '../perceptualConstraints/readPerceptualConstraintGoals';
+import { expandCatalogProposals } from '../promptPlanning/expandPromptCatalogProposals';
 import { validateCommandBatchProposal } from '../validateCommandBatchProposal';
 
 function makeContext(): ProjectContext {
@@ -402,11 +403,40 @@ describe('tool catalog schemas and proposal validation with structured constrain
                     constraints: { constraints: [{ bad: true }], unsupported: [] },
                 },
             },
-            new Map(),
             new Map()
         );
 
         expect(refusal).toBe('Provider command proposal does not match the strict catalog contract.');
+    });
+
+    it('accepts structured constraints with a direct command proposal during catalog expansion', () => {
+        const reading: PerceptualConstraintReading = {
+            constraints: [
+                {
+                    constraintId: 'loudness-not-raised-v1',
+                    clause: "don't make the mix louder",
+                    scope: { kind: 'mix' },
+                    protection: { kind: 'measured' },
+                },
+            ],
+            unsupported: [],
+        };
+
+        expect(
+            expandCatalogProposals([
+                {
+                    id: 'proposal',
+                    name: COMMAND_BATCH_PROPOSAL_TOOL_NAME,
+                    arguments: {
+                        commands: [{ name: 'setTempo', arguments: { bpm: 124 } }],
+                        constraints: reading,
+                    },
+                },
+            ])
+        ).toEqual({
+            status: 'valid',
+            calls: [{ name: 'setTempo', arguments: { bpm: 124 } }],
+        });
     });
 });
 
@@ -554,7 +584,6 @@ describe('structured perceptual constraint enforcement and confirmation renderin
             context,
             sourceRunId: null,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
         expect(valid.receipt.status).toBe('success');
         expect(valid.constraintReading).toEqual(validConstraints);
@@ -582,7 +611,6 @@ describe('structured perceptual constraint enforcement and confirmation renderin
             context,
             sourceRunId: null,
             isBriefOffered: true,
-            isBriefRequested: () => true,
         });
         expect(invalid.receipt.status).toBe('failure');
         expect(invalid.receipt.error?.code).toBe('invalid-tool-arguments');

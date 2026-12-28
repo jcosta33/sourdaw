@@ -92,9 +92,11 @@ function applyBiquad(samples: Float64Array, bq: Biquad): Float64Array {
 }
 
 /**
- * Models the zero-latency `tanh` waveshaper (`oversample: 'none'` equivalent).
- * Chromium Blink's `WaveShaperNode` with `oversample: '4x'` adds 192 samples (4.0 ms at 48 kHz)
- * of uncompensated wet-path latency, tracked separately as a `createDistortion` DSP defect (#9468).
+ * Models the zero-latency `tanh` waveshaper. Chromium Blink's `WaveShaperNode`
+ * with `oversample: '4x'` carries internal latency (192 samples at 48 kHz), and
+ * `createDistortion` now sends both its dry and wet branches through the same
+ * oversampling path, so their blend is latency-matched (#9468). The model keeps
+ * both branches at zero latency; this comparison reads only RMS level.
  */
 function applyDistortion(signal: Stereo, params: Record<string, number>): Stereo {
     const drive = Math.max(0.1, params['dist-drive'] ?? 20);

@@ -117,6 +117,7 @@ type DivergedFixture = {
     readonly divergedAction?: AppAction;
     readonly createDivergedAction?: () => AppAction | Promise<AppAction>;
     readonly reason?: string;
+    readonly reported?: true;
     readonly verifyRefusalNonEffects?: () => void;
     readonly cleanup?: () => void;
 };
@@ -1682,6 +1683,21 @@ const CONFLICT_CAPABLE_FIXTURES: readonly DivergedFixture[] = [
         },
     },
     {
+        // Live clip carries no matching expected audioBufferId; the guard expects 'stale-buf'.
+        title: 'setClipDenoiseAudio refuses to write against a diverged audio buffer',
+        actionType: 'setClipDenoiseAudio',
+        divergedAction: {
+            type: 'setClipDenoiseAudio',
+            payload: {
+                clipId: 'clip-live',
+                audioBufferId: 'denoised-buf',
+                originalAudioBufferId: 'stale-buf',
+                denoisedAudioBufferId: 'denoised-buf',
+                expectedAudioBufferId: 'stale-buf',
+            },
+        },
+    },
+    {
         // The write was planned over a linear pan lane; live, the segment its range starts in has
         // since been reshaped to exponential, which the write cannot cut without redrawing the
         // curve outside the range, so it writes nothing.
@@ -2163,7 +2179,15 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
 
     it.each(CONFLICT_CAPABLE_FIXTURES)(
         '$title',
-        async ({ actionType, divergedAction, createDivergedAction, reason, verifyRefusalNonEffects, cleanup }) => {
+        async ({
+            actionType,
+            divergedAction,
+            createDivergedAction,
+            reason,
+            reported,
+            verifyRefusalNonEffects,
+            cleanup,
+        }) => {
             try {
                 const action = createDivergedAction ? await createDivergedAction() : divergedAction;
                 if (!action) {
@@ -2173,8 +2197,9 @@ describe('canReportConflict handler registry honesty (#2881)', () => {
 
                 expect(action.type).toBe(actionType);
                 expect(handler?.canReportConflict).toBe(true);
+                const expected = reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason };
                 expect(await handler?.execute(action)).toEqual(
-                    reason === undefined ? { status: 'conflict' } : { status: 'conflict', reason }
+                    reported === true ? { ...expected, reported: true } : expected
                 );
                 verifyRefusalNonEffects?.();
             } finally {

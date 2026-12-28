@@ -2,6 +2,7 @@
 // Re-exports only from files within this folder. See docs/architecture/03-typescript-module.md §3.3.
 
 export { ensureTrackStrips } from './ensureTrackStrips';
+export { reconcileRuntimeStripsFromProject } from './reconcileRuntimeStripsFromProject';
 export { repairRuntimeGraphFromProject } from './repairRuntimeGraphFromProject';
 export { getSchedulerTimingDiagnostics } from './getSchedulerTimingDiagnostics';
 export { getSchedulerSessionDiagnostics } from './getSchedulerSessionDiagnostics';
@@ -15,6 +16,7 @@ export { deviceRuntimeParameterWriters } from './scheduling/applyAutomation/devi
 // swing and note panic participants device modules own.
 export { liveMidiProcessor } from './scheduling/liveMidiProcessor';
 export { kitSwing } from './scheduling/kitSwing';
+export { forgetHeldSynthVoices } from './scheduling/forgetHeldSynthVoices';
 export { notePanicParticipants } from './transportControls/notePanicParticipants';
 export { resolvePlaybackNoteReceiver } from './scheduling/resolvePlaybackNoteReceiver';
 export { selectMidiNotesForLoopWindow } from './scheduling/selectMidiNotesForLoopWindow';
@@ -90,6 +92,7 @@ export { defaultTransportState } from './transportQueries/helpers';
 export { getTransportState } from './transportQueries/getTransportState';
 export { getTempoMapState } from './transportQueries/getTempoMapState';
 export { resolveTempoFieldState } from './transportQueries/resolveTempoFieldState';
+export { resolveTimeSignatureFieldState } from './transportQueries/resolveTimeSignatureFieldState';
 export { getTimeSignatureAtBeat } from './transportQueries/getTimeSignatureAtBeat';
 export { getBarStartBeat } from './transportQueries/getBarStartBeat';
 export { getBarAtBeat } from './transportQueries/getBarAtBeat';

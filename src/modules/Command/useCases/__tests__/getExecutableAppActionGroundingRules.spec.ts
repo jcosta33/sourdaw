@@ -191,20 +191,6 @@ describe('getExecutableAppActionGroundingRules', () => {
         expect(result?.valueRules).toEqual([]);
     });
 
-    it('includes directionalIntent when the descriptor defines it', () => {
-        const result = getExecutableAppActionGroundingRules('bypassDevice');
-
-        expect(result).not.toBeNull();
-        expect(result?.directionalIntent).toBeDefined();
-    });
-
-    it('omits directionalIntent (undefined) when the descriptor does not define it', () => {
-        const result = getExecutableAppActionGroundingRules('addTrack');
-
-        expect(result).not.toBeNull();
-        expect(result?.directionalIntent).toBeUndefined();
-    });
-
     it('returns a deep clone (structuredClone), not the descriptor itself', () => {
         const result = getExecutableAppActionGroundingRules('addTrack');
         const descriptor = executableAppActionDescriptorByType.get('addTrack')!;

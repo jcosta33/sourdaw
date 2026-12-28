@@ -1,5 +1,4 @@
 import { resolveEligibleDeviceWriteTarget, trackStore } from '#/modules/Arrangement/stores';
-import { acceptsExternalPluginAutomationParameter } from '#/modules/Arrangement/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { isRecordingAutomation } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
@@ -7,21 +6,11 @@ import { getDeviceAutomationParameterId, resolveDeviceAutomationTargetIndex } fr
 
 import { schedulerSession } from '../../playheadScheduler/schedulerSession';
 
-import { acceptsBuiltinAutomationParameter } from './acceptsBuiltinAutomationParameter';
 import { automationState } from './automationState';
 import { clipContainsAutomationBeat } from './clipContainsAutomationBeat';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceReadBeatByTrack } from './deviceReadBeatByTrack';
 import { readAppliedAutomationValue } from './readAppliedAutomationValue';
-
-function accepts(
-    device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
-    paramId: string
-): boolean {
-    if (device.externalInstanceId !== undefined) {
-        return acceptsExternalPluginAutomationParameter(device.externalInstanceId, paramId);
-    }
-    return acceptsBuiltinAutomationParameter(device, paramId);
-}
 
 export function readOwnedAppliedAutomationValue(
     trackId: string,
@@ -55,7 +44,11 @@ function hasCurrentTarget(
         if (!isCurrentDriver(lane, track, track.id)) {
             continue;
         }
-        const index = resolveDeviceAutomationTargetIndex(lane.parameterId, track.devices, accepts);
+        const index = resolveDeviceAutomationTargetIndex(
+            lane.parameterId,
+            track.devices,
+            deviceAcceptsAutomationParameter
+        );
         const device = track.devices[index];
         if (!device || device.id !== deviceId || getDeviceAutomationParameterId(lane.parameterId) !== paramId) {
             continue;

@@ -24,10 +24,13 @@ import {
     assertHostedQuantumMeasurementWorkflow,
     HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS,
 } from '../hostedQuantumMeasurementWorkflowContract';
+import { wasmFreshnessTriggerPaths } from '../hostedWasmWorkflowContract';
 
 type UnknownRecord = Record<string, unknown>;
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
+// The trusted delivery guard's restricted PATH omits standard system tool directories.
+const runnerPath = [process.env.PATH, '/usr/local/bin', '/usr/bin', '/bin'].filter(Boolean).join(':');
 const document = parseDocument(
     readFileSync(resolve(repositoryRoot, '.github/workflows/quantum-measurements.yml'), 'utf8')
 );
@@ -87,12 +90,20 @@ function runStep(
     return spawnSync('bash', ['-c', String(namedStep(candidate, name).run)], {
         cwd,
         encoding: 'utf8',
-        env: { ...process.env, ...environment },
+        env: {
+            ...process.env,
+            ...environment,
+            PATH: runnerPath,
+        },
     });
 }
 
 function runGit(directory: string, ...arguments_: string[]): string {
-    const result = spawnSync('git', arguments_, { cwd: directory, encoding: 'utf8' });
+    const result = spawnSync('git', arguments_, {
+        cwd: directory,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: runnerPath },
+    });
     if (result.status !== 0) {
         throw new Error(result.stderr);
     }
@@ -200,6 +211,11 @@ const SOURCE_WORKING_DIRECTORY_STEPS = [
     'Install Google Chrome',
     'Verify committed WASM artifacts',
     'Verify exact clean source',
+    'Resolve pinned WASM toolchain',
+    'Install the pinned Rust toolchain',
+    'Add the WASM compilation target',
+    'Install pinned wasm-pack',
+    'Verify WASM artifact freshness',
     'Run full browser measurement',
     'Render measurement table',
     'Verify generated table',
@@ -212,6 +228,7 @@ const ROOT_WORKING_DIRECTORY_STEPS = [
     'Checkout source head',
     'Set up pnpm',
     'Set up Node',
+    'Restore pinned Rust toolchain',
     'Upload qualified artifact',
 ] as const;
 
@@ -275,6 +292,33 @@ describe('hosted quantum measurement workflow contract', () => {
             measurement.run = String(measurement.run).replace(' 2>&1 |', `${override} 2>&1 |`);
             expect(() => assertHostedQuantumMeasurementWorkflow(mutant)).toThrow('full default measurement');
         }
+    });
+
+    it('rebuilds and compares committed WASM with the source before measuring it', () => {
+        const stepNames = (measurementJob(workflow).steps as unknown[]).map((step) => String(record(step).name));
+        const admission = stepNames.indexOf('Verify WASM artifact freshness');
+        expect(admission).toBeGreaterThan(stepNames.indexOf('Verify exact clean source'));
+        expect(admission).toBeLessThan(stepNames.indexOf('Run full browser measurement'));
+
+        const withoutFreshness = structuredClone(workflow);
+        removeStep(withoutFreshness, 'Verify WASM artifact freshness');
+        expect(() => assertHostedQuantumMeasurementWorkflow(withoutFreshness)).toThrow('complete ordered measurement');
+
+        const integrityOnly = structuredClone(workflow);
+        namedStep(integrityOnly, 'Verify WASM artifact freshness').run = 'pnpm wasm:verify';
+        expect(() => assertHostedQuantumMeasurementWorkflow(integrityOnly)).toThrow(
+            'pinned git-derived WASM rebuild-and-compare freshness admission'
+        );
+
+        const wrongBase = structuredClone(workflow);
+        record(namedStep(wrongBase, 'Verify WASM artifact freshness').env).BASE_SHA = '${{ github.sha }}';
+        expect(() => assertHostedQuantumMeasurementWorkflow(wrongBase)).toThrow(
+            'exact PR base and head for the WASM freshness admission'
+        );
+
+        const unpinnedToolchain = structuredClone(workflow);
+        record(namedStep(unpinnedToolchain, 'Install pinned wasm-pack').env).WASM_PACK_VERSION = 'latest';
+        expect(() => assertHostedQuantumMeasurementWorkflow(unpinnedToolchain)).toThrow('pinned wasm-pack version');
     });
 
     it('executes the Grand Boule measurement admission gate and propagates its refusal', () => {
@@ -729,6 +773,10 @@ process.stdout.write(JSON.stringify(result));
                 'scripts/hostedQuantumMeasurementWorkflowContract.ts',
                 'scripts/quantumMeasurementCalibration.ts',
             ])
+        );
+        expect(HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS).toEqual(expect.arrayContaining(wasmFreshnessTriggerPaths()));
+        expect(new Set(HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS).size).toBe(
+            HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS.length
         );
     });
 });

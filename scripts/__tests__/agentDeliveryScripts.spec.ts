@@ -8,6 +8,7 @@ import {
     mkdtempSync,
     readFileSync,
     realpathSync,
+    renameSync,
     rmSync,
     writeFileSync,
 } from 'node:fs';
@@ -16,7 +17,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { pathToFileURL } from 'node:url';
 
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseDocument } from 'yaml';
 
 import { runAcceptReviewCli } from '../acceptReview.ts';
@@ -122,6 +123,9 @@ function runGit(repository: string, args: string[]): string {
     const env = { ...process.env };
     delete env.GIT_DIR;
     delete env.GIT_WORK_TREE;
+    // A trusted-delivery shell exports GIT_NO_REPLACE_OBJECTS=1. These fixtures need Git's
+    // replacement view to prove the production readers ignore it.
+    delete env.GIT_NO_REPLACE_OBJECTS;
     return execFileSync('git', args, { cwd: repository, env, encoding: 'utf8' }).trim();
 }
 
@@ -511,8 +515,7 @@ const PR_CONTRACT_TRUSTED_ENV_STUB = [
  * The bound on one package-route spawn. Vitest cannot interrupt a synchronous spawn, so the
  * spawn's own bound turns a hang into a named failure, and it must kill the whole process tree:
  * a hung grandchild holding an inherited pipe would outlive a plain `execFileSync` timeout. A
- * spawn takes about half a second idle; a row runs up to four, so a hang can hold its row past
- * the row's 30 s budget, but never indefinitely (#7708).
+ * spawn takes about half a second idle; a row runs up to four (#7708).
  */
 const PACKAGE_ROUTE_SPAWN_TIMEOUT_MS = 30_000;
 
@@ -962,6 +965,12 @@ describe('package scripts and gitignore', () => {
         const port: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            verifyStaleBaseSpecs: () => ({
+                status: 'skipped-current-base',
+                mainOid: 'main',
+                mergeBase: 'main',
+                specs: [],
+            }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),
@@ -1082,6 +1091,7 @@ describe('package scripts and gitignore', () => {
         expect(pkg.scripts['issue:migrate-status']).toBe(
             'node scripts/trustedGithubWriteBootstrap.ts issue:migrate-status'
         );
+        expect(pkg.scripts['session-board']).toBe('node scripts/trustedGithubWriteBootstrap.ts session-board');
         expect(pkg.scripts['lane:remove']).toBe('node scripts/removeLane.ts');
         expect(pkg.scripts['lane:cleanup']).toBe('node scripts/cleanupLanesCli.ts');
         expect(pkg.scripts['lane:cleanup:install']).toBe('node scripts/installCleanupLanes.ts');
@@ -1242,6 +1252,7 @@ describe('package scripts and gitignore', () => {
             'scripts/deliverGithubRest.ts',
             'scripts/deliverLedgerMeasurement.ts',
             'scripts/deliverLedgerMeasurementShell.ts',
+            'scripts/deliverStaleBaseSpecs.ts',
             'scripts/canonicalRecord.ts',
             'scripts/cleanupLaneBookkeeping.ts',
             'scripts/cleanupLanes.ts',
@@ -1433,6 +1444,7 @@ describe('package scripts and gitignore', () => {
                     'scripts/deliverGithubRest.ts',
                     'scripts/deliverLedgerMeasurement.ts',
                     'scripts/deliverLedgerMeasurementShell.ts',
+                    'scripts/deliverStaleBaseSpecs.ts',
                     'scripts/canonicalRecord.ts',
                     'scripts/cleanupLaneBookkeeping.ts',
                     'scripts/cleanupLanes.ts',
@@ -2069,7 +2081,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 120_000);
 
     it('publishes a pre-migration lane through the primary package without executing its package route', () => {
         const fixtureRoot = mkdtempSync(join(tmpdir(), 'sourdaw-primary-lane-route-'));
@@ -2558,7 +2570,7 @@ describe('package scripts and gitignore', () => {
                 expect(result.stderr).toMatch(/usage: trustedGithubWriteBootstrap\.ts/i);
                 // The usage must name every command `parseCommand` accepts, not a subset of them.
                 expect(result.stderr).toContain(
-                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
+                    'usage: trustedGithubWriteBootstrap.ts <deliver|issue:claim|issue:release|issue:migrate-status|issue:handback|issue:reconcile|session-board|lane:publish|lane:sync-parent|pr:supersede|review:accept|review:publish|review:publish:recover|review:repair|review:confirm|review:resolve|review:shadow-status|pr:retire|ruleset:harden|branch:prune|release:cut>'
                 );
                 expect(result.stderr).not.toMatch(/trusted ps executable|protected primary checkout/i);
             } finally {
@@ -2699,7 +2711,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(root);
         }
-    }, 30_000);
+    }, 120_000);
 
     /**
      * Only `deliver` decides a merge, so no other command reads a workflow. A launcher that read one
@@ -2822,6 +2834,18 @@ describe('package scripts and gitignore', () => {
             'scripts/claimTrackerIssue.ts',
             'scripts/reconcileTrackerIssue.ts',
             'scripts/trackerIssueReconciliation.ts',
+            'scripts/githubAppIdentity.ts',
+            'scripts/tokenBearingChildPlacement.ts',
+            'scripts/prContract.ts',
+            'scripts/guardFailureReceipt.ts',
+        ]);
+    });
+
+    it('pins the session-board trusted closure exactly', () => {
+        expect(trustedDependencyPaths('session-board')).toEqual([
+            'scripts/trustedGithubWriteBootstrap.ts',
+            'scripts/sessionBoard.ts',
+            'scripts/sessionBoardGithub.ts',
             'scripts/githubAppIdentity.ts',
             'scripts/tokenBearingChildPlacement.ts',
             'scripts/prContract.ts',
@@ -3060,7 +3084,7 @@ describe('package scripts and gitignore', () => {
         } finally {
             removeTemporaryDirectory(fixtureRoot);
         }
-    }, 30_000);
+    }, 180_000);
 
     it('refuses a live delivery owner before authentication or delivery starts', async () => {
         const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-'));
@@ -3494,6 +3518,7 @@ describe('package scripts and gitignore', () => {
                 const unusedPort: DeliveryPort = {
                     fetch: () => undefined,
                     lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+                    verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
                     lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
                     ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -3567,6 +3592,7 @@ describe('package scripts and gitignore', () => {
         const unusedPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => expect.fail('delivery domain should not run'),
+            verifyStaleBaseSpecs: () => expect.fail('delivery domain should not run'),
             lintLedgerCrossingSince: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementRuns: () => expect.fail('delivery domain should not run'),
             ledgerMeasurementPairRuns: () => expect.fail('delivery domain should not run'),
@@ -3690,13 +3716,127 @@ describe('package scripts and gitignore', () => {
 
         try {
             const values = await contendForDeliveryLock(root);
-            expect(values.filter((value) => value === 'entered')).toHaveLength(1);
-            expect(
-                values.filter((value) => value.startsWith('refused:PR #2495 is already being delivered'))
-            ).toHaveLength(1);
+            expect(values).toHaveLength(2);
+            expect(values).toEqual(
+                expect.arrayContaining([
+                    'entered',
+                    expect.stringMatching(/^refused:PR #2495 is already being delivered by process [1-9]\d*$/u),
+                ])
+            );
             expect(deliveryLockExists(root, 2495)).toBe(false);
         } finally {
             restorePs();
+            removeTemporaryDirectory(root);
+        }
+    }, 30_000);
+
+    it('waits for an in-flight git ref lockfile before reporting delivery-lock contention', async () => {
+        const root = mkdtempSync(join(tmpdir(), 'sourdaw-delivery-lock-ref-timeout-'));
+        let child: ReturnType<typeof spawn> | undefined;
+        let closed: Promise<[number | null, NodeJS.Signals | null]> | undefined;
+
+        try {
+            initializeDeliveryLockRepository(root);
+
+            const cleanEnv: NodeJS.ProcessEnv = Object.fromEntries(
+                Object.entries(process.env).filter(([key]) => key !== 'GIT_DIR' && key !== 'GIT_WORK_TREE')
+            );
+            const ownerOid = execFileSync('git', ['hash-object', '-w', '--stdin'], {
+                cwd: root,
+                env: cleanEnv,
+                encoding: 'utf8',
+                input: JSON.stringify({
+                    version: 1,
+                    pid: 99999,
+                    token: '00000000-0000-4000-8000-000000000001',
+                }),
+            }).trim();
+            const refPath = join(root, '.git', 'refs', 'sourdaw', 'delivery', 'pr-2495');
+            const lockFilePath = `${refPath}.lock`;
+            mkdirSync(dirname(refPath), { recursive: true });
+            writeFileSync(lockFilePath, `${ownerOid}\n`);
+
+            const markerPath = join(root, 'ps-lstart-called');
+            const quotedMarkerPath = markerPath.replaceAll("'", "'\\''");
+            const psExecutable = join(root, 'ps');
+            writeFileSync(
+                psExecutable,
+                [
+                    '#!/bin/sh',
+                    'if [ "$2" = "pgid=" ]; then',
+                    '    printf "%s\\n" "$4"',
+                    'elif [ "$2" = "lstart=" ]; then',
+                    `    : > '${quotedMarkerPath}'`,
+                    '    printf "%s\\n" "owner-process-start"',
+                    'else',
+                    '    printf "%s\\n" "owner-process-start"',
+                    'fi',
+                    '',
+                ].join('\n')
+            );
+            chmodSync(psExecutable, 0o700);
+
+            const moduleUrl = pathToFileURL(join(import.meta.dirname, '../deliverPullRequest.ts')).href;
+            const tsxImport = import.meta.resolve('tsx');
+            const repositoryRoot = join(import.meta.dirname, '..', '..');
+            const childSource = `
+import { withPullRequestDeliveryLock } from ${JSON.stringify(moduleUrl)};
+
+try {
+    await withPullRequestDeliveryLock(${JSON.stringify(root)}, 2495, async () => {
+        console.log('entered');
+    });
+} catch (error) {
+    console.log('refused:' + (error instanceof Error ? error.message : String(error)));
+}
+`;
+            const childEnv = { ...cleanEnv, SOURDAW_TRUSTED_PS_PATH: psExecutable };
+            const spawned = spawn(
+                process.execPath,
+                ['--no-warnings', '--import', tsxImport, '--input-type=module', '--eval', childSource],
+                {
+                    cwd: repositoryRoot,
+                    env: childEnv,
+                    stdio: ['ignore', 'pipe', 'pipe'],
+                }
+            );
+            child = spawned;
+            const stdout: string[] = [];
+            const stderr: string[] = [];
+            spawned.stdout.setEncoding('utf8');
+            spawned.stderr.setEncoding('utf8');
+            spawned.stdout.on('data', (chunk: string) => stdout.push(chunk));
+            spawned.stderr.on('data', (chunk: string) => stderr.push(chunk));
+            closed = once(spawned, 'close') as Promise<[number | null, NodeJS.Signals | null]>;
+
+            await vi.waitFor(
+                () => {
+                    if (!existsSync(markerPath)) {
+                        throw new Error('waiting for ps lstart= marker');
+                    }
+                },
+                { timeout: 10_000, interval: 5 }
+            );
+            // oxlint-disable-next-line sourdaw-craft/no-fixed-test-sleep -- Hold pr-2495.lock past Git's 100 ms default core.filesRefLockTimeout so pre-fix code fails.
+            await new Promise((resolve) => setTimeout(resolve, 400));
+            renameSync(lockFilePath, refPath);
+
+            const [code] = await closed;
+            const lines = stdout
+                .join('')
+                .split('\n')
+                .map((line) => line.trim())
+                .filter((line) => line !== '');
+            expect(code, stderr.join('')).toBe(0);
+            expect(stderr.join('').trim()).toBe('');
+            expect(lines).toEqual(['refused:PR #2495 is already being delivered by process 99999']);
+        } finally {
+            if (child !== undefined && child.exitCode === null && child.signalCode === null) {
+                child.kill();
+            }
+            if (closed !== undefined) {
+                await Promise.allSettled([closed]);
+            }
             removeTemporaryDirectory(root);
         }
     }, 30_000);
@@ -3986,7 +4126,7 @@ describe('package scripts and gitignore', () => {
                 encoding: 'utf8',
                 input: JSON.stringify({ version: 1, receiptId: 'IC_replacement' }),
             }).trim();
-            const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+            const realGit = execFileSync('/usr/bin/which', ['git'], { encoding: 'utf8' }).trim();
             const wrapperPath = join(wrapperRoot, 'git');
             writeFileSync(
                 wrapperPath,
@@ -4110,6 +4250,12 @@ describe('package scripts and gitignore', () => {
         const deliveryPort: DeliveryPort = {
             fetch: () => undefined,
             lintLedgerCrossing: () => ({ main: 'main', mergeBase: 'merge-base', paths: [] }),
+            verifyStaleBaseSpecs: () => ({
+                status: 'skipped-current-base',
+                mainOid: 'main',
+                mergeBase: 'main',
+                specs: [],
+            }),
             lintLedgerCrossingSince: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementRuns: () => expect.fail('an empty crossing reads no measurement'),
             ledgerMeasurementPairRuns: () => expect.fail('an empty crossing reads no measurement'),

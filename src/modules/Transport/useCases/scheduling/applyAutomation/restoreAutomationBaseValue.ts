@@ -15,7 +15,7 @@ import {
     UNRESOLVED_DEVICE_AUTOMATION_TARGET,
 } from '#/utils/automationDeviceTarget';
 
-import { acceptsBuiltinAutomationParameter } from './acceptsBuiltinAutomationParameter';
+import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
 
 type RestoreTargetDevice = {
@@ -69,11 +69,11 @@ export type RestoreAutomationBaseValueInput = {
  * base: snapshots refresh on menu-open at arbitrary times, so restoring one
  * would jump the parameter to whatever the plugin happened to report mid-ride.
  */
-function deviceAcceptsAutomationParameter(
+function acceptsRestorableAutomationParameter(
     device: { type: string; parameterValues: Record<string, number>; externalInstanceId?: string },
     id: string
 ): boolean {
-    return device.externalInstanceId === undefined && acceptsBuiltinAutomationParameter(device, id);
+    return device.externalInstanceId === undefined && deviceAcceptsAutomationParameter(device, id);
 }
 
 /**
@@ -94,7 +94,7 @@ function deviceAcceptsAutomationParameter(
  *
  * One family is deliberately left where the ride put it: a parameter on a hosted
  * external plugin, which owns its own value and has no separate manual base in
- * project truth. See `deviceAcceptsAutomationParameter` below for why that is
+ * project truth. See `acceptsRestorableAutomationParameter` above for why that is
  * the contract and not an omission.
  *
  * gain/pan/send land as a-rate ramps, so those restores are smooth. Device
@@ -156,7 +156,7 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
     const deviceIndex = resolveDeviceAutomationTargetIndex(
         lane.parameterId,
         track.devices,
-        deviceAcceptsAutomationParameter
+        acceptsRestorableAutomationParameter
     );
 
     if (deviceIndex >= 0) {

@@ -431,6 +431,36 @@ describe('ProofPanel', () => {
         );
     });
 
+    it('keeps stage navigation in signal order independently of bypass and ceiling', async () => {
+        const patch = getProofState(DEVICE_ID).patch;
+        seedState({ patch: { ...patch, chainOrder: [0, 2, 1, 3, 4], limCeiling: -3 } });
+        const { unmount } = renderProofPanel();
+
+        const stages = screen.getByRole('group', { name: 'Processing stages in signal order' });
+        expect(
+            within(stages)
+                .getAllByRole('button')
+                .map((button) => button.textContent)
+        ).toEqual(['EQ', 'Imager', 'Dynamics', 'Exciter', 'Limiter']);
+        expect(screen.getByRole('slider', { name: /^Master limiter ceiling$/ })).toHaveAttribute('aria-valuenow', '-3');
+        const bypass = screen.getByRole('button', { name: 'Dynamics module' });
+        await act(async () => {
+            fireEvent.click(bypass);
+        });
+        expect(bypass).toHaveAttribute('aria-pressed', 'false');
+        await act(async () => {
+            fireEvent.click(within(stages).getByRole('button', { name: 'Dynamics' }));
+        });
+        expect(screen.getByRole('region', { name: 'Dynamics controls' })).toBeInTheDocument();
+        expect(getProofState(DEVICE_ID).patch.dynBypassed).toBe(true);
+        expect(within(stages).getByRole('button', { name: 'Dynamics' })).toHaveAttribute('aria-pressed', 'true');
+        expect(within(stages).getAllByRole('button', { pressed: true })).toHaveLength(1);
+        const ceiling = screen.getByRole('slider', { name: /^Master limiter ceiling$/ });
+        expect(ceiling).toBeInTheDocument();
+        expect(ceiling).toHaveAttribute('aria-valuenow', '-3');
+        unmount();
+    });
+
     it('renders the panel for the given device without crashing', () => {
         renderProofPanel();
         expect(screen.getByText('Mastering desk')).toBeInTheDocument();

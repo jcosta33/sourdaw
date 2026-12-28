@@ -61,6 +61,25 @@ function collectYeastDeviceIds(
     return ids;
 }
 
+function collectClipAudioBufferIds(
+    clip: {
+        audioBufferId?: string;
+        originalAudioBufferId?: string;
+        denoisedAudioBufferId?: string;
+    },
+    ids: Set<string>
+): void {
+    if (clip.audioBufferId) {
+        ids.add(clip.audioBufferId);
+    }
+    if (clip.originalAudioBufferId) {
+        ids.add(clip.originalAudioBufferId);
+    }
+    if (clip.denoisedAudioBufferId) {
+        ids.add(clip.denoisedAudioBufferId);
+    }
+}
+
 /** Collect every audioBufferId (clips + frozen buffers + track alternatives)
  * referenced by a TrackStoreState so the export can embed the raw PCM. */
 function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<string> {
@@ -70,15 +89,11 @@ function collectBufferIds(trackState: TrackStoreState | null | undefined): Set<s
             ids.add(track.freezeState.frozenBufferId);
         }
         for (const clip of track.clips) {
-            if (clip.audioBufferId) {
-                ids.add(clip.audioBufferId);
-            }
+            collectClipAudioBufferIds(clip, ids);
         }
         for (const alt of track.alternatives) {
             for (const clip of alt.clips) {
-                if (clip.audioBufferId) {
-                    ids.add(clip.audioBufferId);
-                }
+                collectClipAudioBufferIds(clip, ids);
             }
         }
     }
@@ -99,9 +114,7 @@ function collectOrdinaryBufferIds(trackState: TrackStoreState | null | undefined
     const ids = new Set<string>();
     for (const track of trackState?.tracks ?? []) {
         for (const clip of [...track.clips, ...track.alternatives.flatMap((alternative) => alternative.clips)]) {
-            if (clip.audioBufferId) {
-                ids.add(clip.audioBufferId);
-            }
+            collectClipAudioBufferIds(clip, ids);
         }
     }
     return ids;

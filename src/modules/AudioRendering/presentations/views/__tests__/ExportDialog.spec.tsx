@@ -10,6 +10,8 @@ import { asBaseAudioContext, createMockAudioContext, MockAudioBuffer } from '#/h
 import { createControlledLockManager } from '#/infra/testing/createControlledLockManager';
 import { type Track } from '#/modules/Arrangement/stores';
 import { defaultEngineRtDiagnosticsState, engineRtDiagnosticsStore } from '#/modules/AudioEngine/stores';
+import { type ModulationStoreState } from '#/modules/Automation/stores';
+import { setModulationDependencies } from '#/modules/Automation/useCases';
 import { externalPluginTailStore } from '#/modules/PluginHost/stores';
 import { isNativeProjectRuntimeAvailable } from '#/modules/Project/useCases';
 import { measureIntegratedLoudness } from '#/utils/audioMetering/measureIntegratedLoudness';
@@ -44,8 +46,11 @@ type TestClip = {
 type TestTrack = {
     id: string;
     name: string;
-    kind: 'audio';
+    kind: Track['kind'];
     clips: TestClip[];
+    muted?: boolean;
+    disabled?: boolean;
+    sends?: Track['sends'];
     freezeState?: Track['freezeState'];
 };
 
@@ -93,6 +98,7 @@ type Mp3Encoder = (typeof import('../../../useCases/audioBufferToMp3'))['audioBu
 type FlacEncoder = (typeof import('../../../repositories/audioEncoders/flacEncoder'))['audioBufferToFlac'];
 type RenderOffline = (typeof import('#/modules/AudioEngine/useCases'))['renderOffline'];
 type ExportStems = (typeof import('#/modules/AudioEngine/useCases'))['exportStems'];
+type DetectRenderTail = (typeof import('#/modules/AudioEngine/useCases'))['getAutoDetectedTailSeconds'];
 type RestoreAudioBuffers = (typeof import('#/modules/AudioEngine/useCases'))['restoreCachedAudioBuffersFromIdb'];
 type EncodeWav = (...args: Parameters<WavEncoder>) => Promise<Uint8Array>;
 type EncodeMp3 = (...args: Parameters<Mp3Encoder>) => Promise<Uint8Array>;
@@ -143,6 +149,7 @@ type ExportDialogMocks = {
     useStore: ReturnType<typeof vi.fn<(store: TestStore<unknown>, defaultValue?: unknown) => unknown>>;
     clipSelectionStore: TestStore<TestClipSelectionState>;
     automationStore: TestStore<TestAutomationState>;
+    modulationStore: TestStore<ModulationStoreState | null>;
     soloModeStore: TestStore<TestSoloModeState>;
     writeNativeAudioMixdownFile: ReturnType<
         typeof vi.fn<(input: { bytes: Uint8Array; format: string; selectedFilePath: string }) => Promise<void>>
@@ -167,6 +174,7 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         value: { marqueeSelection: null },
     };
     const automationStore: TestStore<TestAutomationState> = { value: { lanes: [] } };
+    const modulationStore: TestStore<ModulationStoreState | null> = { value: null };
     const soloModeStore: TestStore<TestSoloModeState> = { value: { soloMode: 'sip' } };
     const midiStore: TestStore<TestMidiState> = { value: { notesByClipId: {} } };
 
@@ -208,6 +216,7 @@ const mocks = vi.hoisted((): ExportDialogMocks => {
         useStore: vi.fn((store: TestStore<unknown>, defaultValue?: unknown) => store.value ?? defaultValue),
         clipSelectionStore,
         automationStore,
+        modulationStore,
         soloModeStore,
         writeNativeAudioMixdownFile: vi.fn(),
         exportStems: vi.fn<ExportStems>(),
@@ -360,7 +369,7 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Automation/stores', () => ({
     automationStore: mocks.automationStore,
     // Not exercised by this spec — stubbed for the same reason as above.
-    modulationStore: { value: null },
+    modulationStore: mocks.modulationStore,
 }));
 
 // Export assertions spy through the `mocks.*` bindings below; every other
@@ -689,6 +698,7 @@ function setProjectClips(clips: TestClip[]): void {
                 name: 'Track 1',
                 kind: 'audio',
                 clips,
+                sends: [],
             },
         ],
         selectedTrackId: 'track-1',
@@ -698,14 +708,14 @@ function setProjectClips(clips: TestClip[]): void {
 
 function setProjectTracks(tracks: TestTrack[]): void {
     mocks.trackStore.value = {
-        tracks,
+        tracks: tracks.map((track) => ({ ...track, sends: track.sends ?? [] })),
         selectedTrackId: tracks[0]?.id ?? null,
         ghostClips: [],
     };
 }
 
 async function startRenderToClip(): Promise<number> {
-    vi.mocked(renderToClip).mockReturnValue({ trackId: 'track-1', clipId: 'clip-new', audioBufferId: 'rendered-1' });
+    vi.mocked(renderToClip).mockResolvedValue({ trackId: 'track-1', clipId: 'clip-new', audioBufferId: 'rendered-1' });
     fireEvent.click(screen.getByRole('button', { name: /render to clip/i }));
     fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
 
@@ -1506,6 +1516,66 @@ describe('ExportDialog', () => {
         }
     });
 
+    it.each([true, false])(
+        'retains the release rack through an asynchronous render with auto tail %s',
+        async (autoTail) => {
+            const store = mocks.modulationStore;
+            const rack: ModulationStoreState['modulators'] = [
+                {
+                    id: 'lfo',
+                    name: 'Release',
+                    trackId: 'track-1',
+                    kind: 'lfo',
+                    config: { kind: 'lfo', waveform: 'square', rate: 2, sync: true, phase: 0, depth: 1 },
+                    mappings: [
+                        { targetTrackId: 'track-1', targetDeviceId: 'synth-1', targetParamId: 'release', amount: 1 },
+                    ],
+                    enabled: true,
+                },
+            ];
+            Object.assign(mocks.trackStore.value.tracks[0]!, {
+                devices: [{ id: 'synth-1', type: 'builtin-synth', parameterValues: { release: 0.3 } }],
+            });
+            store.value = { modulators: rack };
+            setModulationDependencies({
+                updateDeviceParam: () => {},
+                getPluginParamRange: () => ({ min: 0.001, max: 5, defaultValue: 0.3, automatable: true }),
+                quantiseValue: ({ value }) => value,
+            });
+            mocks.getAutoDetectedTailSeconds.mockImplementation((input: Parameters<DetectRenderTail>[0]) => {
+                const seconds = input.modulatorPlans?.some((plan) => plan.parameterId === 'release' && plan.canIncrease)
+                    ? 5
+                    : 0;
+                return { seconds, uncappedSeconds: seconds, clamped: false };
+            });
+            mocks.renderOffline.mockImplementationOnce(async () => {
+                store.value = { modulators: [] };
+                await Promise.resolve();
+                return MockAudioBuffer.create(2, 128, 44100);
+            });
+            try {
+                render(<ExportDialog open={true} onClose={vi.fn()} />);
+                if (!autoTail) {
+                    fireEvent.click(screen.getByRole('checkbox', { name: /auto-detect/i }));
+                    fireEvent.change(screen.getByRole('spinbutton', { name: /tail seconds/i }), {
+                        target: { value: '1.5' },
+                    });
+                }
+                fireEvent.click(screen.getByRole('button', { name: /export mixdown/i }));
+                await waitFor(() => expect(screen.getByText('Export complete.')).toBeInTheDocument());
+                expect(mocks.renderOffline).toHaveBeenCalledTimes(1);
+                expect(mocks.renderOffline).toHaveBeenCalledWith(
+                    expect.objectContaining({ tailSeconds: autoTail ? 5 : 1.5, modulators: rack })
+                );
+                const passed = mocks.renderOffline.mock.calls[0]![0].modulators;
+                expect(passed).not.toBe(rack);
+                expect(store.value?.modulators).toEqual([]);
+            } finally {
+                store.value = null;
+            }
+        }
+    );
+
     it('uses the detected project tail for a default mixdown export', async () => {
         mocks.getAutoDetectedTailSeconds.mockReturnValue({
             seconds: 9.25,
@@ -1713,6 +1783,28 @@ describe('ExportDialog', () => {
         expect(renderToClip).toHaveBeenCalledWith(expect.objectContaining({ tailSeconds: renderedTail }));
     });
 
+    it.each([44_100, 96_000])(
+        'renders Render to clip at the project AudioContext sample rate even when Mixdown is %i Hz',
+        async (mixdownSampleRate) => {
+            vi.mocked(loadExportSettings).mockReturnValueOnce({
+                formats: ['wav'],
+                sampleRate: mixdownSampleRate,
+                bitDepth: 24,
+                mp3BitRate: 128,
+                dither: 'random',
+                normalization: 'off',
+            });
+            const ctx = createMockAudioContext();
+            ctx.sampleRate = 48_000;
+            mocks.audioContext = asBaseAudioContext(ctx);
+            render(<ExportDialog open={true} onClose={vi.fn()} />);
+
+            await startRenderToClip();
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(expect.objectContaining({ sampleRate: 48_000 }));
+        }
+    );
+
     it('draws an available unchosen render range bright and an unavailable one quiet', () => {
         const noLoop = mocks.transportStore.value;
         mocks.transportStore.value = { loopStart: 0, loopEnd: 8 };
@@ -1804,7 +1896,7 @@ describe('ExportDialog', () => {
 
         it('ends a Render to clip of a short arrangement at its last clip', async () => {
             setProjectClips(fourBarsOfThreeFour());
-            vi.mocked(renderToClip).mockReturnValue({
+            vi.mocked(renderToClip).mockResolvedValue({
                 trackId: 'track-1',
                 clipId: 'clip-new',
                 audioBufferId: 'rendered-1',
@@ -1858,6 +1950,157 @@ describe('ExportDialog', () => {
 
             expect(mocks.renderOffline).toHaveBeenCalledWith(
                 expect.objectContaining({ startBeat: 0, durationBeats: 16 })
+            );
+        });
+
+        const runInlineRenderToClipPass = async (): Promise<{
+            durationBeats: number;
+            tailSeconds: number;
+            endBeat: number;
+        }> => {
+            vi.mocked(renderToClip).mockClear();
+            mocks.renderOffline.mockClear();
+            const view = render(<ExportDialog open={true} onClose={vi.fn()} />);
+            try {
+                fireEvent.click(screen.getByRole('button', { name: /render to clip \(inline\)/i }));
+                fireEvent.click(screen.getByRole('button', { name: 'Render to clip' }));
+                await waitFor(() => {
+                    expect(renderToClip).toHaveBeenCalledTimes(1);
+                });
+            } finally {
+                view.unmount();
+            }
+            const offlineArgs = mocks.renderOffline.mock.calls[0]?.[0];
+            const clipArgs = vi.mocked(renderToClip).mock.calls[0]?.[0];
+            if (!offlineArgs || !clipArgs || typeof offlineArgs.tailSeconds !== 'number') {
+                throw new Error('expected inline render to call renderOffline and renderToClip');
+            }
+            return {
+                durationBeats: offlineArgs.durationBeats,
+                tailSeconds: offlineArgs.tailSeconds,
+                endBeat: clipArgs.endBeat,
+            };
+        };
+
+        it('does not lengthen a second whole-project inline render when the first print track is muted', async () => {
+            // 16 beats (8 s at 120 BPM) plus the 2 s minimum tail: detection finds
+            // 0.3 s, which the 2 s floor raises to 2 s on every pass.
+            mocks.getAutoDetectedTailSeconds.mockReturnValue({ seconds: 0.3, uncappedSeconds: 0.3, clamped: false });
+            vi.mocked(renderToClip).mockResolvedValue({
+                trackId: 'print-track-1',
+                clipId: 'print-clip-1',
+                audioBufferId: 'print-buffer-1',
+            });
+            const sourceTrack = {
+                id: 'source-track',
+                name: 'Source',
+                kind: 'audio' as const,
+                clips: [createClip({ id: 'source-clip', endBeat: 16 })],
+            };
+            setProjectTracks([sourceTrack]);
+
+            const first = await runInlineRenderToClipPass();
+            expect(first).toEqual({ durationBeats: 16, endBeat: 16, tailSeconds: 2 });
+
+            // The first print placed 10 s of audio (beat 20 at 120 BPM) on its own
+            // track; the user mutes that print before printing unchanged material.
+            setProjectTracks([
+                sourceTrack,
+                {
+                    id: 'print-track-1',
+                    name: 'Print 1',
+                    kind: 'audio',
+                    muted: true,
+                    clips: [createClip({ id: 'print-clip-1', endBeat: 20 })],
+                },
+            ]);
+
+            const second = await runInlineRenderToClipPass();
+            expect(second).toEqual(first);
+        });
+
+        it('ignores a muted track and muted clips for the whole-project end when mute is honored', async () => {
+            setProjectTracks([
+                {
+                    id: 'source-track',
+                    name: 'Source',
+                    kind: 'audio',
+                    clips: [
+                        createClip({ id: 'source-clip', endBeat: 16 }),
+                        { ...createClip({ id: 'muted-clip', endBeat: 40 }), muted: true },
+                    ],
+                },
+                {
+                    id: 'muted-track',
+                    name: 'Muted',
+                    kind: 'audio',
+                    muted: true,
+                    clips: [createClip({ id: 'muted-track-clip', endBeat: 32 })],
+                },
+            ]);
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 16 })
+            );
+        });
+
+        it('keeps a muted track with a pre-fader bus send in the whole-project end when mute is honored', async () => {
+            // A muted track's direct output is silenced by postFaderGain, but its
+            // pre-fader send still feeds the bus, so its clip still sounds to beat 32.
+            setProjectTracks([
+                {
+                    id: 'source-track',
+                    name: 'Source',
+                    kind: 'audio',
+                    clips: [createClip({ id: 'source-clip', endBeat: 16 })],
+                },
+                {
+                    id: 'cue-source-track',
+                    name: 'Cue source',
+                    kind: 'audio',
+                    muted: true,
+                    sends: [{ busId: 'bus-1', level: 1, preFader: true }],
+                    clips: [createClip({ id: 'cue-source-clip', endBeat: 32 })],
+                },
+                {
+                    id: 'bus-1',
+                    name: 'Bus 1',
+                    kind: 'bus',
+                    clips: [],
+                },
+            ]);
+
+            await exportWithoutTail(/mixdown \(whole loaf\)/i, 'Export mixdown');
+
+            expect(mocks.renderOffline).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 32 })
+            );
+        });
+
+        it('keeps muted tracks in the whole-project end for stems, which render muted tracks', async () => {
+            setProjectTracks([
+                {
+                    id: 'source-track',
+                    name: 'Source',
+                    kind: 'audio',
+                    clips: [createClip({ id: 'source-clip', endBeat: 16 })],
+                },
+                {
+                    id: 'muted-track',
+                    name: 'Muted',
+                    kind: 'audio',
+                    muted: true,
+                    clips: [createClip({ id: 'muted-track-clip', endBeat: 32 })],
+                },
+            ]);
+            mocks.exportStems.mockResolvedValue(new Map());
+
+            await exportWithoutTail(/stems \(slices\)/i, 'Export stems');
+
+            expect(mocks.exportStems).toHaveBeenCalledWith(
+                expect.objectContaining({ startBeat: 0, durationBeats: 32 })
             );
         });
     });
@@ -2503,7 +2746,7 @@ describe('ExportDialog', () => {
         });
 
         it('keeps the cancelled state when the clip render reports progress after the cancel', async () => {
-            vi.mocked(renderToClip).mockReturnValue({
+            vi.mocked(renderToClip).mockResolvedValue({
                 trackId: 'track-1',
                 clipId: 'clip-new',
                 audioBufferId: 'rendered-1',
@@ -3680,7 +3923,7 @@ describe('ExportDialog', () => {
             startFakeTimerSession();
             try {
                 const onClose = vi.fn();
-                vi.mocked(renderToClip).mockReturnValue({
+                vi.mocked(renderToClip).mockResolvedValue({
                     trackId: 'track-1',
                     clipId: 'clip-new',
                     audioBufferId: 'rendered-1',

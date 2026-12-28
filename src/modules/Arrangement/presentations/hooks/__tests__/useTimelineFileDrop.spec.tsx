@@ -665,7 +665,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -718,7 +719,8 @@ describe('useTimelineFileDrop', () => {
         });
         expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
             file,
-            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+            expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+            expect.objectContaining({ shouldContinue: expect.any(Function) })
         );
         expect(batchPayload('addClip')).toEqual(
             expect.objectContaining({
@@ -1480,7 +1482,8 @@ describe('useTimelineFileDrop', () => {
         await waitFor(() => {
             expect(mocks.decodeAudioFile).toHaveBeenCalledWith(
                 mockFile,
-                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) })
+                expect.objectContaining({ retain: expect.any(Function), release: expect.any(Function) }),
+                expect.objectContaining({ shouldContinue: expect.any(Function) })
             );
             expect(batchPayload('addClip')).toEqual(expect.objectContaining({ audioBufferId: 'buf-flac' }));
         });
@@ -1803,6 +1806,21 @@ describe('useTimelineFileDrop', () => {
 
     it('persists the real no-session manager raw SHA from the actual drop into reopened local IDB', async () => {
         vi.stubGlobal('indexedDB', new IDBFactory());
+        const nativeClone = structuredClone;
+        vi.stubGlobal('structuredClone', (value: unknown) => {
+            const cloned: unknown = nativeClone(value);
+            if (
+                typeof value === 'object' &&
+                value !== null &&
+                'blob' in value &&
+                value.blob instanceof Blob &&
+                typeof cloned === 'object' &&
+                cloned !== null
+            ) {
+                Reflect.set(cloned, 'blob', value.blob.slice(0, value.blob.size, value.blob.type));
+            }
+            return cloned;
+        });
         const library = await vi.importActual<typeof import('#/modules/SampleLibrary/useCases')>(
             '#/modules/SampleLibrary/useCases'
         );

@@ -123,7 +123,7 @@ many notes it touched.
 > | -------------- | ---------------------------------------------------------------------------------------------------------------------------- |
 > | **Bacteria**   | None of its panel controls.                                                                                                  |
 > | **Crumbs**     | Parameter gestures after release. Sample and operating-mode changes save and sync but are not undoable.                      |
-> | **Crust**      | None of its panel controls.                                                                                                  |
+> | **Crust**      | Numeric edits after settling and grouped factory preset loads. Other panel choices are not recorded.                          |
 > | **CvGate**     | None of its panel controls.                                                                                                  |
 > | **Fermenter**  | None of its panel controls.                                                                                                  |
 > | **Gluten**     | Individual control gestures after release. Preset loads and Quick moves are not recorded.                                    |

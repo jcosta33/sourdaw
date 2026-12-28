@@ -238,6 +238,7 @@ export const trackNameProjectionByActionType: {
     importMidiFile: keepTrackNames,
     normalizeClip: keepTrackNames,
     relinkClipAudioSources: keepTrackNames,
+    setClipDenoiseAudio: keepTrackNames,
     reverseClip: keepTrackNames,
     restoreReversedClip: keepTrackNames,
     glueClips: keepTrackNames,

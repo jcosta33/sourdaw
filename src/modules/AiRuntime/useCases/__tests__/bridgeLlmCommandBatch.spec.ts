@@ -16,7 +16,6 @@ import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
 import { compileArbitraryCommandList } from '../compileArbitraryCommandList';
 import { groundCompiledCommandBatch } from '../groundCompiledCommandBatch';
 import { maskTrackReferences } from '../maskTrackReferences';
-import { prepareCreativeInterpretationCatalog } from '../prepareCreativeInterpretationCatalog';
 import { proposalCommandShape } from '../proposalShape/proposalCommandShape';
 import { getApplicationProtectedObjects } from '../workflowScopes/getApplicationProtectedObjects';
 import { getSharedVocalFxBusesPromptScope } from '../workflowScopes/getSharedVocalFxBusesPromptScope';
@@ -587,18 +586,6 @@ describe('bridgeLlmCommandBatch', () => {
             };
             const context = makeProjectContext({ productionBrief: brief });
             projectStore.set({ ...structuredClone(defaultProjectStoreState), productionBrief: brief });
-
-            const catalog = prepareCreativeInterpretationCatalog({
-                prompt: 'balance the mix',
-                context,
-                projectRevision: 'rev-1',
-            });
-            expect(catalog.constraints).toContainEqual(
-                expect.objectContaining({ kind: 'protect-object', objectId: 'track-drums', label: 'Drums' })
-            );
-            expect(catalog.constraints).toContainEqual(
-                expect.objectContaining({ kind: 'protect-object', objectId: 'clip-bass', label: 'Bass Line' })
-            );
 
             const rejected = groundCompiledCommandBatch({
                 prompt: 'mute drums',

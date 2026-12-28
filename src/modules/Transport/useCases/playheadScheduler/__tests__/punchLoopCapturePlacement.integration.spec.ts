@@ -1096,7 +1096,9 @@ describe('punch audio capture loop placement', () => {
         const expectedSourceSeconds = firstSeamContextSeconds - hardware.zeroFrame / hardware.sampleRate + 0.1;
         expect(firstFrameBeat).toBeCloseTo(8, 6);
         expect(secondSeamContextSeconds - firstSeamContextSeconds).toBeCloseTo(2, 10);
-        expect(clip!.startBeat - (clip!.audioOffsetBeats ?? 0)).toBeCloseTo(firstFrameBeat - 0.2, 6);
+        // The seam at 51.1 s is heard after sample zero (100 ms latency), so the
+        // first recorded frame belongs to the pass that was sounding: one loop earlier.
+        expect(clip!.startBeat - (clip!.audioOffsetBeats ?? 0)).toBeCloseTo(firstFrameBeat - 0.2 + 4, 6);
         expect(capturedPass!.sourceOffsetBeats).toBe(2);
         expect(capturedPass!.passDepthSeconds).toBeCloseTo(expectedSourceSeconds, 6);
         expect(sourceSeconds).toBeCloseTo(expectedSourceSeconds, 6);
@@ -1399,7 +1401,9 @@ describe('punch audio capture loop placement', () => {
             const clip = clips[0]!;
             const origin =
                 secondsBetweenBeats(tempoMapStore.value!.changes, 0, clip.startBeat, 60) - (clip.audioOffsetBeats ?? 0);
-            expect(origin).toBeCloseTo(3.925, 10);
+            // A seam still within the input latency did not sound before sample
+            // zero, so the origin stays in the pass that was sounding then.
+            expect(origin).toBeCloseTo(5.925, 10);
             expect(undoHistoryStore.value?.past).toHaveLength(1);
             expectProjectProjection();
             await undo();
@@ -1418,8 +1422,8 @@ describe('punch audio capture loop placement', () => {
         { route: 'punch', publication: 'pending', firstFrame: 51.2, origin: 8.06 },
         { route: 'manual', publication: 'torn', firstFrame: 51.2, origin: 8.06 },
         { route: 'punch', publication: 'torn', firstFrame: 51.2, origin: 8.06 },
-        { route: 'manual', publication: 'pending', firstFrame: 51.155, origin: 3.955 },
-        { route: 'punch', publication: 'torn', firstFrame: 51.155, origin: 3.955 },
+        { route: 'manual', publication: 'pending', firstFrame: 51.155, origin: 5.955 },
+        { route: 'punch', publication: 'torn', firstFrame: 51.155, origin: 5.955 },
     ] as const)(
         '$route places $publication PCM at $firstFrame across a sounded seam and tempo adoption',
         async ({ route, publication, firstFrame, origin }) => {
@@ -1539,7 +1543,7 @@ describe('punch audio capture loop placement', () => {
     );
 
     it.each([
-        { firstFrame: 51.15, originSeconds: 3.95, owner: 'current' },
+        { firstFrame: 51.15, originSeconds: 5.95, owner: 'current' },
         { firstFrame: 51.25, originSeconds: 8.05, owner: 'current' },
         { firstFrame: 51.35, originSeconds: 16.15, owner: 'current' },
         { firstFrame: 51.35, originSeconds: 16.15, owner: 'replaced' },
@@ -1697,10 +1701,11 @@ describe('punch audio capture loop placement', () => {
         await stopPlayback();
         const [clip] = recordedClips();
         expect(clip).toBeDefined();
-        // At 120 BPM, 100 ms of latency puts the first recorded sample
-        // 0.2 beat before the physical position after the wrap.
+        // At 120 BPM, sample zero starts 0.2 beat before the published
+        // post-wrap position; the 100 ms latency puts the performed sound in
+        // the pass that was sounding: one loop (4 beats) earlier.
         const firstMediaBeat = clip!.startBeat - (clip!.audioOffsetBeats ?? 0);
-        expect(firstMediaBeat).toBeCloseTo(firstFrameBeat - 0.2, 6);
+        expect(firstMediaBeat).toBeCloseTo(firstFrameBeat - 0.2 + 4, 6);
         expectProjectProjection();
         expect(lane().takes.every((take) => take.passDepthSeconds === undefined || take.passDepthSeconds >= 0)).toBe(
             true
@@ -1766,7 +1771,7 @@ describe('punch audio capture loop placement', () => {
             const clip = recordedClips()[0]!;
             const mediaOrigin =
                 secondsBetweenBeats(tempoMapStore.value!.changes, 0, clip.startBeat, 60) - (clip.audioOffsetBeats ?? 0);
-            expect(mediaOrigin).toBeCloseTo(7.95, 10);
+            expect(mediaOrigin).toBeCloseTo(route === 'manual' ? 6.05 : 11.95, 10);
             const fullPass = lane().takes.find((take) => take.startBeat === 8 && take.endBeat === 12)!;
             expect(fullPass).toBeDefined();
             await executeAppAction(
@@ -2019,7 +2024,7 @@ describe('punch audio capture loop placement', () => {
         hardware.now = 51.375;
         await stopPlayback();
         const clip = recordedClips()[0]!;
-        expect(clip.startBeat - (clip.audioOffsetBeats ?? 0)).toBeCloseTo(7.85, 10);
+        expect(clip.startBeat - (clip.audioOffsetBeats ?? 0)).toBeCloseTo(11.85, 10);
         expectProjectProjection();
     });
 
@@ -2042,7 +2047,11 @@ describe('punch audio capture loop placement', () => {
         expect(hardware.buffer!.length).toBe(4320);
         expect(hardware.buffer!.duration).toBeCloseTo(0.09, 10);
         const clip = recordedClips()[0]!;
-        expect(clip.endBeat).toBeCloseTo(11.98, 10);
+        // The only planned wrap take never sounded, so it does not pull the
+        // clip back to the loop start; the one-beat minimum extends its clip
+        // extent past the captured tail, which the pass take keeps at 11.98.
+        expect(clip.startBeat).toBeCloseTo(11.8, 10);
+        expect(clip.endBeat).toBeCloseTo(12.8, 10);
         const takes = lane().takes.filter((take) => take.passDepthSeconds !== undefined);
         expect(takes).toHaveLength(1);
         expect(takes[0]!.id).toBe(plannedId);

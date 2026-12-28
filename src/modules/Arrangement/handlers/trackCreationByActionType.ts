@@ -176,6 +176,7 @@ export const trackCreationByActionType: { readonly [Type in AppActionType]: Trac
     importMidiFile: 'unplanned',
     normalizeClip: 'none',
     relinkClipAudioSources: 'none',
+    setClipDenoiseAudio: 'none',
     reverseClip: 'none',
     restoreReversedClip: 'none',
     glueClips: 'none',

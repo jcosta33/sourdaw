@@ -1,5 +1,7 @@
 import { takeLaneStore } from '../../stores/takeLaneStore';
 
+import { recordingPassTiming } from './recordingPassTiming';
+
 /**
  * The beat a recording clip commits on, given the beat it would otherwise open
  * on: its media origin, or the record point when a pre-roll head is trimmed.
@@ -13,7 +15,9 @@ import { takeLaneStore } from '../../stores/takeLaneStore';
  *
  * Read the staged passes before their commit-time rebase: the rebase moves the
  * first pass to the record point, but every pass staged at a wrap still spans
- * the loop.
+ * the loop. Skip a planned wrap take that never sounded before Stop or
+ * cancellation, so it neither triggers a pre-roll trim nor shifts the clip back
+ * to the loop start.
  */
 export function placeRecordingClipStart(clipId: string, openingBeat: number): number {
     return Math.max(0, Math.min(openingBeat, earliestLoopPassStartBeat(clipId)));
@@ -21,9 +25,10 @@ export function placeRecordingClipStart(clipId: string, openingBeat: number): nu
 
 /** The first beat a completed pass of this recording spans; a wrap take is the only take naming its media depth. */
 function earliestLoopPassStartBeat(clipId: string): number {
+    const unsoundedTakeId = recordingPassTiming.unsoundedTakeId(clipId);
     let earliest = Infinity;
     for (const take of takeLaneStore.value?.lanes.flatMap((lane) => lane.takes) ?? []) {
-        if (take.clipId === clipId && take.sourceOffsetBeats !== undefined) {
+        if (take.clipId === clipId && take.sourceOffsetBeats !== undefined && take.id !== unsoundedTakeId) {
             earliest = Math.min(earliest, take.startBeat);
         }
     }
