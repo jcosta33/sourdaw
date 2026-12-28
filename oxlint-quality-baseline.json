@@ -8141,9 +8141,6 @@
         },
         "eslint/max-lines-per-function": {
             "count": 1
-        },
-        "typescript/no-non-null-assertion": {
-            "count": 2
         }
     },
     "src/modules/AudioEngine/worklets/recordingProcessor.ts": {
@@ -14993,19 +14990,16 @@
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": {
         "eslint/complexity": {
-            "count": 3
+            "count": 2
         },
         "eslint/max-lines-per-function": {
             "count": 1
         },
         "typescript/no-non-null-assertion": {
-            "count": 3
+            "count": 2
         }
     },
     "src/modules/Transport/useCases/scheduling/applyAutomation/restoreAutomationBaseValue.ts": {
-        "eslint/complexity": {
-            "count": 1
-        },
         "typescript/no-non-null-assertion": {
             "count": 1
         }

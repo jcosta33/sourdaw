@@ -3022,6 +3022,206 @@ describe('check-dependency-boundaries', () => {
         );
     });
 
+    it('should fail import.meta.glob worker queries whose pattern is outside a workers/ folder', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/globInline.ts':
+                    "export const i = import.meta.glob('./**/*Worker.ts', { query: '?worker&inline' });\n",
+                'src/modules/Foo/repositories/globWorker.ts':
+                    "export const w = import.meta.glob('./**/*Worker.ts', { query: '?worker' });\n",
+                'src/modules/Foo/repositories/unreadable.ts':
+                    "export const u = (pattern: string) => import.meta.glob(pattern, { query: '?worker' });\n",
+                'src/modules/Foo/useCases/globList.ts':
+                    "export const l = import.meta.glob(['../workers/*.ts', '../**/*Worker.ts'], { query: '?worker' });\n",
+                'src/modules/Foo/useCases/globObject.ts':
+                    "export const o = import.meta.glob('../**/*Worker.ts', { query: { sharedworker: '' } });\n",
+                'src/modules/Foo/useCases/globShared.ts':
+                    "export const s = import.meta.glob('../**/*Worker.ts', { query: '?sharedworker' });\n",
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot).map(({ from, to }) => ({ from, to }))).toEqual([
+                    {
+                        from: 'src/modules/Foo/repositories/globInline.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        from: 'src/modules/Foo/repositories/globWorker.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        from: 'src/modules/Foo/repositories/unreadable.ts',
+                        to: nonLiteralWorkerTarget,
+                    },
+                    {
+                        from: 'src/modules/Foo/useCases/globList.ts',
+                        to: 'src/modules/Foo/**/*Worker.ts',
+                    },
+                    {
+                        from: 'src/modules/Foo/useCases/globObject.ts',
+                        to: 'src/modules/Foo/**/*Worker.ts',
+                    },
+                    {
+                        from: 'src/modules/Foo/useCases/globShared.ts',
+                        to: 'src/modules/Foo/**/*Worker.ts',
+                    },
+                ]);
+            }
+        );
+    });
+
+    it('should admit import.meta.glob worker queries whose pattern is under a workers/ folder', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/admitted.ts':
+                    "export const a = import.meta.glob('../workers/*.ts', { query: '?worker&inline' });\n" +
+                    "export const b = import.meta.glob(['../workers/*.ts', '!../workers/skip.ts'], { query: { sharedworker: '' } });\n" +
+                    "export const c = import.meta.glob('/src/modules/Foo/workers/*.ts', { query: '?worker' });\n",
+                'src/infra/archive/startGlob.ts':
+                    "export const g = import.meta.glob('./workers/*.ts', { query: '?worker' });\n",
+                // The one counted spawn proves the scan itself runs.
+                'src/modules/Foo/repositories/counted.ts':
+                    "export const c = import.meta.glob('./counted/*.ts', { query: '?worker' });\n",
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot).map(({ from }) => from)).toEqual([
+                    'src/modules/Foo/repositories/counted.ts',
+                ]);
+            }
+        );
+    });
+
+    it('should not count import.meta.glob queries that ask for a worker URL or only resemble a worker query', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/url.ts':
+                    "export const u = import.meta.glob('./**/*Worker.ts', { query: '?worker&url' });\n" +
+                    "export const v = import.meta.glob('./**/*Worker.ts', { query: '?url&worker' });\n",
+                'src/modules/Foo/repositories/lookalike.ts':
+                    "export const l = import.meta.glob('./**/*Worker.ts', { query: '?workers' });\n" +
+                    "export const m = import.meta.glob('./**/*Worker.ts', { query: '?myworker&inline' });\n" +
+                    "export const n = import.meta.glob('./**/*Worker.ts', { query: '?worker=true' });\n" +
+                    "export const o = import.meta.glob('./**/*Worker.ts', { query: { worker: true } });\n" +
+                    "export const p = import.meta.glob('./**/*Worker.ts', { eager: true });\n",
+                // The one counted spawn proves the scan itself runs.
+                'src/modules/Foo/repositories/counted.ts':
+                    "export const c = import.meta.glob('./**/*Worker.ts', { query: '?worker' });\n",
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/counted.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                ]);
+            }
+        );
+    });
+
+    it('should read import.meta.glob worker queries through parenthesized and TypeScript-asserted expressions', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/aAsConst.ts':
+                    "export const a = import.meta.glob('./**/*Worker.ts', { query: '?worker' } as const);\n",
+                'src/modules/Foo/repositories/bAssertedQuery.ts':
+                    "export const q = import.meta.glob('./**/*Worker.ts', { query: ('?worker' as const) });\n" +
+                    "export const r = import.meta.glob('./**/*Worker.ts', { query: ('?worker' satisfies string) });\n",
+                'src/modules/Foo/repositories/cParenthesized.ts':
+                    "export const p = import.meta.glob('./**/*Worker.ts', ({ query: '?worker' }));\n",
+                'src/modules/Foo/repositories/dParenthesizedTemplate.ts':
+                    'export const t = (name: string) => import((`./${name}?worker&inline`));\n',
+                'src/modules/Foo/repositories/eSatisfiesOptions.ts':
+                    "export const s = import.meta.glob('./**/*Worker.ts', { query: '?worker' } satisfies Record<string, unknown>);\n",
+                'src/modules/Foo/repositories/fTypeAssertion.ts':
+                    "export const t = import.meta.glob('./**/*Worker.ts', <{ query: string }>{ query: '?worker' });\n",
+                'src/modules/Foo/useCases/parenthesizedPattern.ts':
+                    "export const a = import.meta.glob(('../workers/*.ts'), { query: '?worker' });\n",
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/aAsConst.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/bAssertedQuery.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/cParenthesized.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/dParenthesizedTemplate.ts',
+                        to: nonLiteralWorkerTarget,
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/eSatisfiesOptions.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/fTypeAssertion.ts',
+                        to: 'src/modules/Foo/repositories/**/*Worker.ts',
+                    },
+                ]);
+            }
+        );
+    });
+
+    it('should fail a template-literal dynamic import whose literal text carries a worker query', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/templateInline.ts':
+                    'export const load = (name: string) => import(`./${name}?worker&inline`);\n',
+                'src/modules/Foo/repositories/templateShared.ts':
+                    'export const share = (name: string) => import(`../workers/${name}?sharedworker`);\n',
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot)).toEqual([
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/templateInline.ts',
+                        to: nonLiteralWorkerTarget,
+                    },
+                    {
+                        type: 'worker-spawn',
+                        from: 'src/modules/Foo/repositories/templateShared.ts',
+                        to: nonLiteralWorkerTarget,
+                    },
+                ]);
+            }
+        );
+    });
+
+    it('should not count template-literal dynamic imports without a literal worker query', () => {
+        withWorkerSpawnFixture(
+            {
+                'src/modules/Foo/repositories/url.ts':
+                    'export const u = (name: string) => import(`./${name}?worker&url`);\n' +
+                    'export const v = (name: string) => import(`./${name}?url&worker`);\n',
+                'src/modules/Foo/repositories/lookalike.ts':
+                    'export const l = (name: string) => import(`./${name}?workers`);\n' +
+                    'export const m = (name: string) => import(`./${name}?myworker&inline`);\n' +
+                    'export const n = (name: string) => import(`./${name}?work${name}er`);\n',
+                'src/modules/Foo/repositories/plain.ts': 'export const p = (name: string) => import(`./${name}.ts`);\n',
+                // The one counted spawn proves the scan itself runs.
+                'src/modules/Foo/repositories/counted.ts':
+                    'export const c = (name: string) => import(`./${name}?worker`);\n',
+            },
+            (repositoryRoot) => {
+                expect(workerSpawnRowsOf(repositoryRoot).map(({ from }) => from)).toEqual([
+                    'src/modules/Foo/repositories/counted.ts',
+                ]);
+            }
+        );
+    });
+
     it('should fail a Worker whose target is not a string literal', () => {
         withWorkerSpawnFixture(
             {
