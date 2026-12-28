@@ -20,13 +20,17 @@ import { kneadClipOperations } from '#/modules/Knead/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { midiLearnRouting } from '#/modules/MIDI/useCases';
 import { startOnboardingTour } from '#/modules/Onboarding/useCases';
-import { yeastScalarReadPort } from '#/modules/Project/ports';
+import { yeastGroundingPort, yeastScalarReadPort } from '#/modules/Project/ports';
 import { cvGateProjection, midiLearnProjection, sampleDiscoverySource } from '#/modules/Project/useCases';
 import { libraryStore } from '#/modules/SampleLibrary/stores';
 import { searchAgentCatalog } from '#/modules/SampleLibrary/useCases';
 import { readLoopStationRecordingEngaged } from '#/modules/SessionLauncher/stores';
 import { loopStationCapturePort } from '#/modules/Transport/ports';
-import { readYeastDeviceScalarControls } from '#/modules/Yeast/useCases';
+import {
+    parseYeastArpPattern,
+    readYeastDeviceGrounding,
+    readYeastDeviceScalarControls,
+} from '#/modules/Yeast/useCases';
 
 type SupportingServicePorts = {
     collaborationAssetTransfer: Parameters<typeof collaborationAssetTransfer.configure>[0];
@@ -93,6 +97,7 @@ export function registerSupportingServicePorts(): void {
     sampleDiscoverySource.configure(productionPorts.sampleDiscoverySource);
     loopStationCapturePort.configure(productionPorts.loopStationCapture);
     yeastScalarReadPort.configure(readYeastDeviceScalarControls);
+    yeastGroundingPort.configure({ read: readYeastDeviceGrounding, parsePattern: parseYeastArpPattern });
     setElasticRootIdentityProvider(captureProjectRootIdentity);
     setElasticSensitivityRootIdentityCapture(captureProjectRootIdentity);
 }

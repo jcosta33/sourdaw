@@ -50,6 +50,7 @@ type BridgeLlmToolCallsInput = {
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
     yeastRacks?: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    parseYeastArpPattern?: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
     mintYeastProcessorId?: () => string;
     timelineEditPorts?: TimelineEditPorts;
 };
@@ -72,6 +73,7 @@ function bridgeToolCall({
     sidechainRouteDeviceAdmissions,
     timelineEditPorts,
     yeastRacks,
+    parseYeastArpPattern,
     mintYeastProcessorId,
 }: {
     acceptsSidechainInput: (deviceType: string) => boolean;
@@ -84,6 +86,7 @@ function bridgeToolCall({
     sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
     timelineEditPorts: TimelineEditPorts | undefined;
     yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    parseYeastArpPattern: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
     mintYeastProcessorId: (() => string) | undefined;
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
@@ -128,6 +131,7 @@ function bridgeToolCall({
         index,
         sectionSignatures,
         yeastRacks,
+        parseYeastArpPattern,
         mintYeastProcessorId,
     });
     if (deviceResult !== null) {
@@ -201,6 +205,7 @@ export function bridgeLlmToolCalls({
     sidechainRouteDeviceAdmissions = [],
     timelineEditPorts,
     yeastRacks,
+    parseYeastArpPattern,
     mintYeastProcessorId,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
@@ -322,6 +327,7 @@ export function bridgeLlmToolCalls({
             sidechainRouteDeviceAdmissions,
             timelineEditPorts,
             yeastRacks,
+            parseYeastArpPattern,
             mintYeastProcessorId,
         });
         if ('type' in result) {

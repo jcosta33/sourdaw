@@ -133,6 +133,12 @@ describe('registerSupportingServicePorts before registration', () => {
         expect(() => modules.projectPorts.yeastScalarReadPort.read('device')).toThrow(
             'registerSupportingServicePorts()'
         );
+        expect(() => modules.projectPorts.yeastGroundingPort.read('device')).toThrow(
+            'registerSupportingServicePorts()'
+        );
+        expect(() => modules.projectPorts.yeastGroundingPort.parsePattern([])).toThrow(
+            'registerSupportingServicePorts()'
+        );
 
         for (const [caller, read] of reads) {
             expect(read).toThrow(
@@ -151,6 +157,8 @@ describe('registerSupportingServicePorts after registration', () => {
 
     it('registers the Yeast scalar reader', () => {
         expect(modules.projectPorts.yeastScalarReadPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.read('missing')).toBeNull();
+        expect(modules.projectPorts.yeastGroundingPort.parsePattern([])).toBeNull();
     });
 
     it('registers Arrangement operations and the active root witness for Knead', () => {

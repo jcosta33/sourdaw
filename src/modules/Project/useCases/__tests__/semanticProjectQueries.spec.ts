@@ -52,6 +52,7 @@ import {
 } from '#/modules/Transport/stores';
 
 import { yeastScalarReadPort } from '../../ports/yeastScalarReadPort';
+import { yeastGroundingPort } from '../../ports/yeastGroundingPort';
 import { createDefaultProductionBrief } from '../../models/ProductionBrief';
 import { CURRENT_PROJECT_VERSION } from '../../models/ProjectData';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
@@ -60,6 +61,7 @@ import { captureMusicalContentBinding } from '../captureMusicalContentBinding';
 import { getSemanticProjectIndexDiagnostics } from '../getSemanticProjectIndexDiagnostics';
 import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInput';
 import { readYeastDeviceControls } from '../readYeastDeviceControls';
+import { readYeastCommandGrounding } from '../readYeastCommandGrounding';
 import { resolveMusicalContentReadScope } from '../resolveMusicalContentReadScope';
 import { semanticProjectIndex } from '../semanticProjectIndex';
 import { querySemanticProject } from '../semanticProjectQueries';
@@ -317,7 +319,17 @@ describe('semantic project queries', () => {
             trackId: 'track-b',
             trackFrozen: false,
         });
+        const grounding = readYeastCommandGrounding('device-b');
+        expect(grounding).toMatchObject({ deviceId: 'device-b', trackId: 'track-b' });
+        expect(grounding?.processors).toHaveLength(2);
+        expect(grounding?.processors[0]).toMatchObject({
+            snapshot: { id: 'duplicate', type: 'chord' },
+            arpSteps: null,
+        });
+        expect(grounding?.processors[1]).toMatchObject({ snapshot: { id: 'second', type: 'filter' }, arpSteps: null });
         const first = querySemanticProject(parsed.input);
+        expect(JSON.stringify(first)).not.toContain('snapshot');
+        expect(JSON.stringify(first)).not.toContain('arpSteps');
         expect(first.items).toHaveLength(1);
         expect(first.items[0]).toMatchObject({
             parentId: 'device-b',
@@ -330,6 +342,12 @@ describe('semantic project queries', () => {
         const second = querySemanticProject({ ...parsed.input, page: { limit: 1, cursor: first.nextCursor! } });
         expect(second.items[0]).toMatchObject({ processorId: 'second', rackIndex: 1, name: 'X'.repeat(2048) });
         expect(second.warnings).toContain('item.name text was truncated.');
+        yeastGroundingPort.configure({
+            read: () => ({ deviceId: 'other-device', processors: [] }),
+            parsePattern: () => null,
+        });
+        expect(readYeastCommandGrounding('device-b')).toBeNull();
+        registerSupportingServicePorts();
         const active = querySemanticProject({
             type: 'object',
             filters: { kind: 'yeast-processor', parentId: 'device-a' },

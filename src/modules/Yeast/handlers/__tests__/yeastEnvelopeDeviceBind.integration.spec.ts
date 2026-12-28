@@ -21,6 +21,8 @@ import { type AppAction } from '#/utils/handlerContract';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 import { readYeastDeviceScalarControls } from '../../useCases/readYeastDeviceScalarControls';
+import { readYeastDeviceGrounding } from '../../useCases/readYeastDeviceGrounding';
+import { decodeArpPatternParams } from '../../models/ArpPattern';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 vi.mock('../../engine/yeastRuntime', async (importOriginal) => ({
@@ -272,6 +274,31 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             groupId,
         });
     }
+
+    it('captures exact saved owner preimages on the named nonselected rack', async () => {
+        seedTwoYeastTracksSelectedA();
+        setActiveYeastDevice(DEVICE_A);
+        for (const deviceId of [DEVICE_A, DEVICE_B]) {
+            await executeAppAction({
+                type: 'addYeastProcessor',
+                payload: { deviceId, processorId: 'same-arp', type: 'arpeggiator', name: deviceId },
+            });
+        }
+        await executeAppAction({
+            type: 'setYeastProcessorParam',
+            payload: { deviceId: DEVICE_B, processorId: 'same-arp', paramId: 'gate', value: 0.42 },
+        });
+        flushAutomergeStorageWrites();
+        const saved = structuredClone(readYeastRack(DEVICE_B).processors[0]);
+        const other = readYeastDeviceGrounding(DEVICE_B);
+        expect(other?.processors).toEqual([{ snapshot: saved, arpSteps: decodeArpPatternParams(saved?.params) }]);
+        expect(other?.processors[0]?.snapshot.params?.gate).toBe(0.42);
+        expect(readYeastDeviceGrounding(DEVICE_A)?.processors[0]?.snapshot.name).toBe(DEVICE_A);
+        expect(readYeastDeviceGrounding('missing')).toBeNull();
+        expect(trackStore.value?.selectedTrackId).toBe(TRACK_A);
+        trackStore.set({ tracks: [midiTrack(TRACK_A, DEVICE_A)], selectedTrackId: TRACK_A, ghostClips: [] });
+        expect(readYeastDeviceGrounding(DEVICE_B)).toBeNull();
+    });
 
     it('reads fresh saved scalar controls for the addressed rack even with duplicate processor ids', async () => {
         seedTwoYeastTracksSelectedA();

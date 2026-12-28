@@ -1098,6 +1098,48 @@ const guardedPayloadContractCases = [
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
+    it('accepts exact application-bound remove and arp guards while retaining legacy shapes', () => {
+        const remove = PAYLOAD_VALIDATORS.removeYeastProcessor;
+        const arp = PAYLOAD_VALIDATORS.setYeastArpPattern;
+        if (remove === 'unchecked' || arp === 'unchecked') throw new Error('Expected validators');
+        const step = {
+            active: true,
+            stepType: 'note',
+            noteSelector: { type: 'next' },
+            velocity: 100,
+            velocityOverride: false,
+            gateMul: 1,
+            octaveOffset: 0,
+            semitoneOffset: 0,
+            probability: 1,
+            ratchet: 1,
+        };
+        const saved = {
+            id: 'processor',
+            type: 'arpeggiator',
+            name: 'Arp',
+            bypassed: false,
+            params: { pattern_len: 1 },
+        };
+        expect(remove({ processorId: 'processor' })).toBe(true);
+        expect(
+            remove({ deviceId: 'device-b', processorId: 'processor', expectedProcessor: saved, expectedIndex: 0 })
+        ).toBe(true);
+        expect(
+            remove({
+                deviceId: 'device-b',
+                processorId: 'processor',
+                expectedProcessor: { ...saved, id: 'other' },
+                expectedIndex: 0,
+            })
+        ).toBe(false);
+        expect(arp({ processorId: 'processor', steps: [step] })).toBe(true);
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step], expectedSteps: [step] })).toBe(
+            true
+        );
+        expect(arp({ deviceId: 'device-b', processorId: 'processor', steps: [step] })).toBe(false);
+    });
+
     it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
         const add = PAYLOAD_VALIDATORS.addYeastProcessor;
         const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;

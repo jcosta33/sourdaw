@@ -271,6 +271,23 @@ function isYeastArpStep(value: unknown): boolean {
     );
 }
 
+function isYeastSavedParameters(value: unknown): boolean {
+    return isObj(value) && Reflect.ownKeys(value).every((key) => typeof key === 'string' && isNumber(value[key]));
+}
+
+function isYeastSavedProcessor(value: unknown): boolean {
+    return (
+        isObj(value) &&
+        hasOnlyKeys(value, ['id', 'type', 'name', 'bypassed', 'params']) &&
+        isNonEmptyString(value.id) &&
+        isString(value.type) &&
+        YEAST_PROCESSOR_TYPES.has(value.type) &&
+        isString(value.name) &&
+        typeof value.bypassed === 'boolean' &&
+        (value.params === undefined || isYeastSavedParameters(value.params))
+    );
+}
+
 function hasValidPunchInBeat(param: unknown): param is PayloadOf<'setPunchIn'> {
     return (
         isObj(param) &&
@@ -897,7 +914,13 @@ const validators = {
         isNumber(param.value),
     setYeastArpPattern: (param): param is PayloadOf<'setYeastArpPattern'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'steps']) &&
+        (hasExactKeys(param, ['processorId', 'steps']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'steps', 'expectedSteps']) &&
+                isNonEmptyString(param.deviceId) &&
+                Array.isArray(param.expectedSteps) &&
+                param.expectedSteps.length > 0 &&
+                param.expectedSteps.length <= 32 &&
+                param.expectedSteps.every(isYeastArpStep))) &&
         isNonEmptyString(param.processorId) &&
         Array.isArray(param.steps) &&
         param.steps.length > 0 &&
@@ -920,7 +943,16 @@ const validators = {
         YEAST_PROCESSOR_TYPES.has(param.type) &&
         isNonEmptyString(param.name),
     removeYeastProcessor: (param): param is PayloadOf<'removeYeastProcessor'> =>
-        isObj(param) && hasExactKeys(param, ['processorId']) && isNonEmptyString(param.processorId),
+        isObj(param) &&
+        isNonEmptyString(param.processorId) &&
+        (hasExactKeys(param, ['processorId']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'expectedProcessor', 'expectedIndex']) &&
+                isNonEmptyString(param.deviceId) &&
+                isYeastSavedProcessor(param.expectedProcessor) &&
+                isObj(param.expectedProcessor) &&
+                param.expectedProcessor.id === param.processorId &&
+                isNonNegativeNumber(param.expectedIndex) &&
+                Number.isInteger(param.expectedIndex))),
     reorderYeastProcessor: (param): param is PayloadOf<'reorderYeastProcessor'> =>
         isObj(param) &&
         (hasExactKeys(param, ['processorId', 'toIndex']) ||

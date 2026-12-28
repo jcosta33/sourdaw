@@ -1,9 +1,139 @@
 import { describe, expect, it } from 'vitest';
 
+import { registerSupportingServicePorts } from '#/app/registerSupportingServicePorts';
+import { parseYeastCommandArpPattern } from '#/modules/Project/useCases';
+
 import { foreignCall, projectContext } from '../../../__tests__/trackRoutingDeviceFixture';
 import { bridgeDeviceToolCall, deviceActionNames, deviceStrategyRegistry } from '../deviceStrategy';
 
 describe('deviceStrategy', () => {
+    it('grounds remove and arp against exact private owner facts on the requested rack', () => {
+        registerSupportingServicePorts();
+        const base = projectContext.tracks[0]!;
+        const context = {
+            ...projectContext,
+            selectedTrackId: 'track-a',
+            tracks: [
+                { ...base, id: 'track-a', devices: [{ id: 'device-a', type: 'yeast', bypassed: false }] },
+                { ...base, id: 'track-b', devices: [{ id: 'device-b', type: 'yeast', bypassed: false }] },
+            ],
+        };
+        const previous = {
+            active: true,
+            stepType: 'note',
+            noteSelector: { type: 'next' },
+            velocity: 100,
+            velocityOverride: false,
+            gateMul: 1,
+            octaveOffset: 0,
+            semitoneOffset: 0,
+            probability: 1,
+            ratchet: 1,
+        } as const;
+        const requested = { ...previous, velocity: 73, velocityOverride: true };
+        const snapshot = {
+            id: 'duplicate',
+            type: 'arpeggiator',
+            name: 'Rack B arp',
+            bypassed: false,
+            params: { gate: 0.42, pattern_len: 1, pattern_0_velocity: 88 },
+        } as const;
+        const yeastRacks = [
+            {
+                deviceId: 'device-a',
+                trackId: 'track-a',
+                trackFrozen: false,
+                processors: [{ id: 'duplicate', bypassed: false }],
+                grounding: {
+                    deviceId: 'device-a',
+                    trackId: 'track-a',
+                    trackFrozen: false,
+                    processors: [
+                        {
+                            snapshot: { id: 'duplicate', type: 'chord', name: 'Rack A chord', bypassed: false },
+                            arpSteps: null,
+                        },
+                    ],
+                },
+            },
+            {
+                deviceId: 'device-b',
+                trackId: 'track-b',
+                trackFrozen: false,
+                processors: [
+                    { id: 'first', bypassed: false },
+                    { id: 'duplicate', bypassed: false },
+                ],
+                grounding: {
+                    deviceId: 'device-b',
+                    trackId: 'track-b',
+                    trackFrozen: false,
+                    processors: [
+                        { snapshot: { id: 'first', type: 'filter', name: 'First', bypassed: false }, arpSteps: null },
+                        { snapshot, arpSteps: [previous] },
+                    ],
+                },
+            },
+        ] satisfies NonNullable<Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks']>;
+        const run = (name: string, args: Record<string, unknown>, racks = yeastRacks) =>
+            bridgeDeviceToolCall({
+                call: { name, arguments: args },
+                context,
+                index: 0,
+                sectionSignatures: [],
+                yeastRacks: racks,
+                parseYeastArpPattern: parseYeastCommandArpPattern,
+            });
+        expect(run('removeYeastProcessor', { deviceId: 'device-b', processorId: 'duplicate' })).toEqual({
+            type: 'removeYeastProcessor',
+            payload: { deviceId: 'device-b', processorId: 'duplicate', expectedProcessor: snapshot, expectedIndex: 1 },
+        });
+        expect(
+            run('setYeastArpPattern', { deviceId: 'device-b', processorId: 'duplicate', steps: [requested] })
+        ).toEqual({
+            type: 'setYeastArpPattern',
+            payload: { deviceId: 'device-b', processorId: 'duplicate', steps: [requested], expectedSteps: [previous] },
+        });
+        for (const [name, args] of [
+            ['removeYeastProcessor', { deviceId: 'device-b', processorId: 'duplicate', expectedIndex: 0 }],
+            ['removeYeastProcessor', { deviceId: '$rack', processorId: 'duplicate' }],
+            ['removeYeastProcessor', { deviceId: 'device-b', processorId: '$processor' }],
+            ['removeYeastProcessor', { deviceId: 'device-b', processorId: 'missing' }],
+            ['setYeastArpPattern', { deviceId: 'device-a', processorId: 'duplicate', steps: [requested] }],
+            [
+                'setYeastArpPattern',
+                { deviceId: 'device-b', processorId: 'duplicate', steps: [requested], expectedSteps: [] },
+            ],
+            [
+                'setYeastArpPattern',
+                { deviceId: 'device-b', processorId: 'duplicate', steps: [{ ...requested, probability: 2 }] },
+            ],
+            [
+                'setYeastArpPattern',
+                {
+                    deviceId: 'device-b',
+                    processorId: 'duplicate',
+                    steps: [{ ...requested, noteSelector: { type: 'next', index: 1 } }],
+                },
+            ],
+        ] as const) {
+            expect(run(name, args)).toMatchObject({ reason: expect.any(String) });
+        }
+        const ambiguous = [
+            yeastRacks[0]!,
+            {
+                ...yeastRacks[1]!,
+                grounding: {
+                    ...yeastRacks[1]!.grounding,
+                    processors: [...yeastRacks[1]!.grounding.processors, yeastRacks[1]!.grounding.processors[1]!],
+                },
+            },
+        ];
+        expect(
+            run('removeYeastProcessor', { deviceId: 'device-b', processorId: 'duplicate' }, ambiguous)
+        ).toMatchObject({ reason: expect.any(String) });
+    });
+
     it('registers exactly the exported device action names', () => {
         expect(new Set(deviceStrategyRegistry.keys())).toEqual(new Set(deviceActionNames));
     });

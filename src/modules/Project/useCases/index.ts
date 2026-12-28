@@ -94,3 +94,5 @@ export { getProductionBriefUpdateLimits } from './getProductionBriefUpdateLimits
 export { resolveMusicalContentReadScope } from './resolveMusicalContentReadScope';
 export { musicalContentBindingIsCurrent } from './musicalContentBindingIsCurrent';
 export { readYeastDeviceControls } from './readYeastDeviceControls';
+
+export { readYeastCommandGrounding, parseYeastCommandArpPattern } from './readYeastCommandGrounding';

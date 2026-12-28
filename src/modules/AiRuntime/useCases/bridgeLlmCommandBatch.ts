@@ -4,7 +4,11 @@ import {
     isProviderWithheldAppActionType,
     isYeastProcessorActionType,
 } from '#/modules/Command/useCases';
-import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import {
+    parseYeastCommandArpPattern,
+    readYeastCommandGrounding,
+    readYeastDeviceControls,
+} from '#/modules/Project/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { isRecord } from '#/utils/structuralEquality';
 
@@ -330,6 +334,13 @@ function finalizeBridgedBatch(input: {
                       trackFrozen: rack.trackFrozen,
                       processorTypes: rack.processorTypes,
                       processors: rack.processors.map(({ id, bypassed }) => ({ id, bypassed })),
+                      grounding: groundedCalls.some(
+                          (call) =>
+                              (call.name === 'removeYeastProcessor' || call.name === 'setYeastArpPattern') &&
+                              call.arguments.deviceId === deviceId
+                      )
+                          ? (readYeastCommandGrounding(deviceId) ?? undefined)
+                          : undefined,
                   },
               ]
             : [];
@@ -344,6 +355,7 @@ function finalizeBridgedBatch(input: {
         sidechainRouteDeviceAdmissions,
         timelineEditPorts,
         yeastRacks,
+        parseYeastArpPattern: parseYeastCommandArpPattern,
         mintYeastProcessorId: createYeastProcessorApplicationId,
     });
     if (bridged.rejections.length > 0) {

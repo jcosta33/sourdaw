@@ -21,3 +21,5 @@ export { findYeastDevice } from './findYeastDevice';
 export { getYeastCommandDeviceTypes } from './getYeastCommandDeviceTypes';
 export { copyYeastRack } from './copyYeastRack';
 export { readYeastDeviceScalarControls } from './readYeastDeviceScalarControls';
+
+export { readYeastDeviceGrounding, parseYeastArpPattern } from './readYeastDeviceGrounding';

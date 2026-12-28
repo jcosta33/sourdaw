@@ -20,6 +20,7 @@ import {
     resetActionReplayAuthority,
     serializeVersionedCommandEnvelope,
     undo,
+    redo,
 } from '#/modules/Command/useCases';
 import {
     captureProjectIdentity,
@@ -29,7 +30,9 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { readYeastDeviceControls } from '#/modules/Project/useCases';
+import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
+import { assignGrooveTemplate } from '#/modules/MIDI/useCases';
+import { readYeastCommandGrounding, readYeastDeviceControls } from '#/modules/Project/useCases';
 import { setActiveYeastDevice, yeastStore } from '#/modules/Yeast/stores';
 import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type ActionHandler, type AppAction } from '#/utils/handlerContract';
@@ -46,6 +49,8 @@ import { agentRunWorkLease } from '../agentRunWorkLease';
 import { agentWorkBudget } from '../agentWorkBudget';
 import { compileAgentRiskApproval } from '../compileAgentRiskApproval';
 import { compilePendingActionCommandEnvelopes } from '../compilePendingActionCommandEnvelopes';
+import { bridgeLlmCommandBatch } from '../bridgeLlmCommandBatch';
+import { getProjectContext } from '../getProjectContext';
 import { confirmPendingChatActions } from '../confirmPendingChatActions';
 import { getAgentApprovalView } from '../getAgentApprovalView';
 import { readRetiredRuntimeActionRefusal } from '../readRetiredRuntimeActionRefusal';
@@ -59,13 +64,14 @@ import {
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { createTrack } from './trackFixture';
 
-const visibility = vi.hoisted(() => ({ allowYeastBypass: false }));
+const visibility = vi.hoisted(() => ({ allowYeastBypass: false, stagedActions: [] as string[] }));
 vi.mock('#/modules/Command/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
     return {
         ...actual,
         isProviderWithheldAppActionType: (type: string) =>
-            type === 'setYeastProcessorBypass' && visibility.allowYeastBypass
+            (type === 'setYeastProcessorBypass' && visibility.allowYeastBypass) ||
+            visibility.stagedActions.includes(type)
                 ? false
                 : actual.isProviderWithheldAppActionType(type),
     };
@@ -423,14 +429,22 @@ function setupCompiledProposal(input: {
     declaredActions: AppAction[];
     batchActions?: AppAction[];
     actionLabels?: string[];
+    compileWithOwner?: boolean;
 }) {
     const projectRevision = captureProjectRevision();
     const runId = `run-${input.id}`;
     const batchId = `batch-${input.id}`;
     const batchActions = input.batchActions ?? input.declaredActions;
-    const commandEnvelopes = batchActions.map((action) =>
-        serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
-    );
+    const commandEnvelopes = input.compileWithOwner
+        ? compilePendingActionCommandEnvelopes({
+              actions: batchActions,
+              actionLabels: batchActions.map((action) => action.type),
+              group: { groupId: batchId, groupLabel: 'Apply stored proposal' },
+              projectRevision,
+          })
+        : batchActions.map((action) =>
+              serializeVersionedCommandEnvelope(buildCommandEnvelope(action, projectRevision))
+          );
     const commandBatch = compileVersionedCommandBatchEnvelope({
         runId,
         batchId,
@@ -501,6 +515,7 @@ describe('confirming stored proposals with retired runtime actions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
         visibility.allowYeastBypass = false;
+        visibility.stagedActions = [];
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
         configureAiWorkflowCommandPreflightFixture();
@@ -1191,6 +1206,303 @@ describe('confirming stored proposals with retired runtime actions', () => {
         expect(readYeastDeviceControls('device-a')).toEqual(beforeA);
         expect(readYeastDeviceControls('device-b')).toEqual(beforeB);
         expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it.each([
+        { name: 'removeYeastProcessor', explicitPattern: false },
+        { name: 'setYeastArpPattern', explicitPattern: false },
+        { name: 'setYeastArpPattern', explicitPattern: true },
+    ] as const)(
+        'grounds and confirms $name on the nonselected real rack with Undo/Redo (explicit pattern: $explicitPattern)',
+        async ({ name, explicitPattern }) => {
+            visibility.stagedActions = [name];
+            await seedRealYeastPair();
+            const step = {
+                active: true,
+                stepType: 'note',
+                noteSelector: { type: 'next' },
+                velocity: 73,
+                velocityOverride: true,
+                gateMul: 1,
+                octaveOffset: 0,
+                semitoneOffset: 0,
+                probability: 1,
+                ratchet: 1,
+            } as const;
+            if (explicitPattern) {
+                await executeAppAction({
+                    type: 'setYeastArpPattern',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', steps: [{ ...step, velocity: 91 }] },
+                });
+                flushAutomergeStorageWrites();
+                clearUndoHistory();
+            }
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const args =
+                name === 'removeYeastProcessor'
+                    ? { deviceId: 'device-b', processorId: 'same-id' }
+                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name, arguments: args }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== name) throw new Error('Expected grounded Yeast action');
+            if (action.type === 'removeYeastProcessor')
+                expect(action.payload.expectedProcessor).toEqual(beforeB?.processors[0]?.snapshot);
+            if (action.type === 'setYeastArpPattern')
+                expect(action.payload.expectedSteps).toEqual(beforeB?.processors[0]?.arpSteps);
+            const id = `confirm-grounded-${name}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({ status: 'executed' });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            const afterB = structuredClone(readYeastCommandGrounding('device-b'));
+            expect(afterB).not.toEqual(beforeB);
+            expect(trackStore.value?.selectedTrackId).toBe('track-a');
+            await undo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            const undoneB = readYeastCommandGrounding('device-b');
+            if (name === 'removeYeastProcessor') {
+                expect(undoneB).toEqual(beforeB);
+            } else {
+                const beforeProcessor = beforeB?.processors[0];
+                const undoneProcessor = undoneB?.processors[0];
+                if (!beforeProcessor || !undoneProcessor) throw new Error('Expected arpeggiator');
+                expect(undoneProcessor.arpSteps).toEqual(beforeProcessor.arpSteps);
+                const { params: beforeParams, ...beforeIdentity } = beforeProcessor.snapshot;
+                const { params: undoneParams, ...undoneIdentity } = undoneProcessor.snapshot;
+                expect(undoneIdentity).toEqual(beforeIdentity);
+                const withoutPattern = (params: Record<string, number> | undefined) =>
+                    Object.fromEntries(Object.entries(params ?? {}).filter(([key]) => !key.startsWith('pattern_')));
+                expect(withoutPattern(undoneParams)).toEqual(withoutPattern(beforeParams));
+                if (explicitPattern) expect(undoneB).toEqual(beforeB);
+            }
+            await redo();
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(afterB);
+        }
+    );
+
+    it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
+        'refuses stale grounded %s before a rack or history write',
+        async (name) => {
+            visibility.stagedActions = [name];
+            await seedRealYeastPair();
+            const step = {
+                active: true,
+                stepType: 'note',
+                noteSelector: { type: 'next' },
+                velocity: 73,
+                velocityOverride: true,
+                gateMul: 1,
+                octaveOffset: 0,
+                semitoneOffset: 0,
+                probability: 1,
+                ratchet: 1,
+            } as const;
+            const args =
+                name === 'removeYeastProcessor'
+                    ? { deviceId: 'device-b', processorId: 'same-id' }
+                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name, arguments: args }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== name) throw new Error('Expected grounded action');
+            if (name === 'removeYeastProcessor') {
+                await executeAppAction({
+                    type: 'setYeastProcessorParam',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', paramId: 'gate', value: 0.61 },
+                });
+            } else {
+                await executeAppAction({
+                    type: 'setYeastArpPattern',
+                    payload: { deviceId: 'device-b', processorId: 'same-id', steps: [{ ...step, velocity: 99 }] },
+                });
+            }
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const history = structuredClone(undoHistoryStore.value);
+            const id = `confirm-stale-${name}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect((await confirmPendingChatActions({ confirmationId: id })).status).not.toBe('executed');
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
+        'refuses a freshly frozen grounded %s before writing',
+        async (name) => {
+            visibility.stagedActions = [name];
+            await seedRealYeastPair();
+            const step = {
+                active: true,
+                stepType: 'note',
+                noteSelector: { type: 'next' },
+                velocity: 73,
+                velocityOverride: true,
+                gateMul: 1,
+                octaveOffset: 0,
+                semitoneOffset: 0,
+                probability: 1,
+                ratchet: 1,
+            };
+            const args =
+                name === 'removeYeastProcessor'
+                    ? { deviceId: 'device-b', processorId: 'same-id' }
+                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name, arguments: args }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== name) throw new Error('Expected grounded action');
+            const tracks = trackStore.value;
+            if (!tracks) throw new Error('Expected tracks');
+            trackStore.set({
+                ...tracks,
+                tracks: tracks.tracks.map((track) => (track.id === 'track-b' ? { ...track, frozen: true } : track)),
+            });
+            flushAutomergeStorageWrites();
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const history = structuredClone(undoHistoryStore.value);
+            const id = `confirm-frozen-${name}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'The approved Yeast rack is unavailable or frozen.',
+            });
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it.each(['removeYeastProcessor', 'setYeastArpPattern'] as const)(
+        'refuses a freshly protected grounded %s before writing',
+        async (name) => {
+            visibility.stagedActions = [name];
+            await seedRealYeastPair();
+            const step = {
+                active: true,
+                stepType: 'note',
+                noteSelector: { type: 'next' },
+                velocity: 73,
+                velocityOverride: true,
+                gateMul: 1,
+                octaveOffset: 0,
+                semitoneOffset: 0,
+                probability: 1,
+                ratchet: 1,
+            };
+            const args =
+                name === 'removeYeastProcessor'
+                    ? { deviceId: 'device-b', processorId: 'same-id' }
+                    : { deviceId: 'device-b', processorId: 'same-id', steps: [step] };
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name, arguments: args }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== name) throw new Error('Expected grounded action');
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const history = structuredClone(undoHistoryStore.value);
+            const id = `confirm-protected-${name}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            const state = pendingActionConfirmationStore.value;
+            if (!state) throw new Error('Expected confirmation store');
+            const protectedUnchanged = [{ id: 'track-b', name: 'b' }];
+            pendingActionConfirmationStore.set({
+                confirmations: state.confirmations.map((entry) =>
+                    entry.id === id
+                        ? {
+                              ...entry,
+                              protectedUnchanged,
+                              approvalSnapshot: { ...entry.approvalSnapshot, protectedUnchanged },
+                          }
+                        : entry
+                ),
+            });
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'The executable action batch targets protected IDs: track-b.',
+            });
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it.each([false, true])('grounds removal of a Groove processor with shared identity %s safely', async (shared) => {
+        visibility.stagedActions = ['removeYeastProcessor'];
+        await seedRealYeastPair();
+        const previousGroove = grooveTemplateStore.value ? structuredClone(grooveTemplateStore.value) : null;
+        try {
+            grooveTemplateStore.set(structuredClone(defaultGrooveTemplateState));
+            for (const deviceId of shared ? ['device-a', 'device-b'] : ['device-b']) {
+                await executeAppAction({
+                    type: 'addYeastProcessor',
+                    payload: { deviceId, processorId: 'groove-1', type: 'groove', name: 'Groove' },
+                });
+            }
+            expect(
+                assignGrooveTemplate({
+                    consumerType: 'yeast-processor',
+                    consumerId: 'groove-1',
+                    templateId: 'swing-light',
+                    amount: 0.6,
+                }).ok
+            ).toBe(true);
+            flushAutomergeStorageWrites();
+            clearUndoHistory();
+            const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+            const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+            const assignments = structuredClone(grooveTemplateStore.value?.assignments);
+            const history = structuredClone(undoHistoryStore.value);
+            const bridged = bridgeLlmCommandBatch({
+                context: getProjectContext(),
+                calls: [{ name: 'removeYeastProcessor', arguments: { deviceId: 'device-b', processorId: 'groove-1' } }],
+                projectRevision: captureProjectRevision(),
+            });
+            expect(bridged.rejections).toEqual([]);
+            const action = bridged.actions[0];
+            if (!action || action.type !== 'removeYeastProcessor') throw new Error('Expected grounded removal');
+            expect(action.payload.expectedIndex).toBe(1);
+            expect(action.payload.expectedProcessor).toEqual(beforeB?.processors[1]?.snapshot);
+            const id = `confirm-groove-${String(shared)}`;
+            setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+            const result = await confirmPendingChatActions({ confirmationId: id });
+            if (shared) {
+                expect(result.status).not.toBe('executed');
+                expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+                expect(grooveTemplateStore.value?.assignments).toEqual(assignments);
+                expect(undoHistoryStore.value).toEqual(history);
+                return;
+            }
+            expect(result).toEqual({ status: 'executed' });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            expect(grooveTemplateStore.value?.assignments).toEqual([]);
+            await undo();
+            expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+            expect(grooveTemplateStore.value?.assignments).toEqual(assignments);
+            await redo();
+            expect(grooveTemplateStore.value?.assignments).toEqual([]);
+        } finally {
+            grooveTemplateStore.set(previousGroove);
+        }
     });
 
     it('still confirms and executes a valid runtime action', async () => {

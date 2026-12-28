@@ -1,3 +1,4 @@
+import { type parseYeastCommandArpPattern, type readYeastCommandGrounding } from '#/modules/Project/useCases';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
 
 import { type ProjectContext } from '../../models/ProjectContext';
@@ -26,6 +27,8 @@ export const deviceActionNames = [
     'setYeastProcessorBypass',
     'addYeastProcessor',
     'reorderYeastProcessor',
+    'removeYeastProcessor',
+    'setYeastArpPattern',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type DeviceCallName = (typeof deviceActionNames)[number];
@@ -44,7 +47,9 @@ type DeviceStrategyInput = {
             name: string;
         }[];
         processors: readonly { id: string; bypassed: boolean }[];
+        grounding?: NonNullable<ReturnType<typeof readYeastCommandGrounding>>;
     }[];
+    parseYeastArpPattern?: typeof parseYeastCommandArpPattern;
     mintYeastProcessorId?: () => string;
 };
 
@@ -325,6 +330,92 @@ const deviceStrategyDefinitions = [
                     processorId: args.processorId,
                     toIndex: args.toIndex,
                     expectedOrder: order,
+                },
+            };
+        },
+    },
+    {
+        name: 'removeYeastProcessor',
+        transform: ({ call, context, index, yeastRacks = [] }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'processorId']) ||
+                typeof args.deviceId !== 'string' ||
+                !args.deviceId.trim() ||
+                args.deviceId.startsWith('$') ||
+                typeof args.processorId !== 'string' ||
+                !args.processorId.trim() ||
+                args.processorId.startsWith('$')
+            ) {
+                return rejection(index, call.name, 'Expected an exact Yeast device and processor');
+            }
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const grounding = rack?.grounding;
+            if (
+                !rack ||
+                !grounding ||
+                grounding.deviceId !== rack.deviceId ||
+                grounding.trackId !== rack.trackId ||
+                grounding.trackFrozen
+            ) {
+                return rejection(index, call.name, 'Expected an unfrozen Yeast rack with saved owner state');
+            }
+            const matches = grounding.processors.flatMap((item, position) =>
+                item.snapshot.id === args.processorId ? [{ item, position }] : []
+            );
+            const match = matches[0];
+            if (matches.length !== 1 || !match)
+                return rejection(index, call.name, 'Expected one existing processor on the named Yeast rack');
+            return {
+                type: 'removeYeastProcessor',
+                payload: {
+                    deviceId: rack.deviceId,
+                    processorId: match.item.snapshot.id,
+                    expectedProcessor: structuredClone(match.item.snapshot),
+                    expectedIndex: match.position,
+                },
+            };
+        },
+    },
+    {
+        name: 'setYeastArpPattern',
+        transform: ({ call, context, index, yeastRacks = [], parseYeastArpPattern }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'processorId', 'steps']) ||
+                typeof args.deviceId !== 'string' ||
+                !args.deviceId.trim() ||
+                args.deviceId.startsWith('$') ||
+                typeof args.processorId !== 'string' ||
+                !args.processorId.trim() ||
+                args.processorId.startsWith('$') ||
+                !parseYeastArpPattern
+            ) {
+                return rejection(index, call.name, 'Expected an exact Yeast arpeggiator and a valid pattern');
+            }
+            const steps = parseYeastArpPattern(args.steps);
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const grounding = rack?.grounding;
+            if (
+                !steps ||
+                !rack ||
+                !grounding ||
+                grounding.deviceId !== rack.deviceId ||
+                grounding.trackId !== rack.trackId ||
+                grounding.trackFrozen
+            )
+                return rejection(index, call.name, 'Expected an unfrozen Yeast rack and a valid pattern');
+            const matches = grounding.processors.filter((item) => item.snapshot.id === args.processorId);
+            const match = matches[0];
+            if (matches.length !== 1 || !match || match.snapshot.type !== 'arpeggiator' || !match.arpSteps)
+                return rejection(index, call.name, 'Expected one existing arpeggiator on the named Yeast rack');
+            return {
+                type: 'setYeastArpPattern',
+                payload: {
+                    deviceId: rack.deviceId,
+                    processorId: match.snapshot.id,
+                    steps,
+                    expectedSteps: structuredClone(match.arpSteps),
                 },
             };
         },
