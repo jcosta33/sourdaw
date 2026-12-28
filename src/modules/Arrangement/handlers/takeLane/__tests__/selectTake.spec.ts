@@ -36,6 +36,10 @@ describe('handleSelectTake', () => {
         vi.clearAllMocks();
     });
 
+    function selectedTakeIds(): string[] {
+        return mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id);
+    }
+
     it('selects the requested take and deselects its lane siblings', () => {
         seedLanes([{ ...createTakeLaneFixture('track-1'), takes: [createTake('a', true), createTake('b', false)] }]);
 
@@ -328,10 +332,10 @@ describe('handleSelectTake', () => {
         expect(handleSelectTake.canReportConflict).toBe(true);
     });
 
-    it('selects all split-group fragments together and restores both on inverse replay', () => {
+    it('selects only the requested take, never its split-group fragments', () => {
+        const other = createTake('take-1', true);
         const left = createTake('take-2', false);
         const right = { ...createTake('take-2:time-delete-right:4:4', false), clipId: 'clip-2-right' };
-        const other = createTake('take-1', true);
         const lane = { ...createTakeLaneFixture('track-1'), takes: [other, left, right] };
         seedLanes([lane]);
 
@@ -339,43 +343,186 @@ describe('handleSelectTake', () => {
             type: 'selectTake' as const,
             payload: { trackId: 'track-1', takeId: left.id },
         };
-        const described = handleSelectTake.describe(selectAction);
+        expect(handleSelectTake.describe(selectAction).inverseAction).not.toBeNull();
         expect(handleSelectTake.execute(selectAction)).toEqual({ status: 'written' });
-        const afterSelect = mocks.takeLaneStoreValue.value!.lanes[0]!;
-        expect(afterSelect.takes.filter((take) => take.selected).map((take) => take.id)).toEqual([left.id, right.id]);
+        expect(selectedTakeIds()).toEqual([left.id]);
         expect(
             handleSelectTake.isNoop?.({
                 type: 'selectTake',
                 payload: { trackId: 'track-1', takeId: right.id },
             })
-        ).toBe(true);
+        ).toBe(false);
+    });
+
+    it('restores both fragments of a split promoted take on undo after switching away, and redo restores the switch', () => {
+        const other = createTake('take-1', false);
+        const left = createTake('take-2', true);
+        const right = { ...createTake('take-2:time-delete-right:4:4', true), clipId: 'clip-2-right' };
+        const lane = { ...createTakeLaneFixture('track-1'), takes: [other, left, right] };
+        seedLanes([lane]);
 
         const switchAction = {
             type: 'selectTake' as const,
             payload: { trackId: 'track-1', takeId: other.id },
         };
-        const switchDescribed = handleSelectTake.describe(switchAction);
-        expect(handleSelectTake.execute(switchAction)).toEqual({ status: 'written' });
-        expect(
-            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
-        ).toEqual([other.id]);
+        const described = handleSelectTake.describe(switchAction);
+        expect(described.inverseAction).toEqual({
+            type: 'selectTake',
+            payload: {
+                trackId: 'track-1',
+                takeId: left.id,
+                selectedTakeIds: [left.id, right.id],
+                expectedLaneId: 'lane-track-1',
+                expectedSelectedTakeId: other.id,
+            },
+        });
+        expect(described.redoAction).toEqual({
+            type: 'selectTake',
+            payload: {
+                trackId: 'track-1',
+                takeId: other.id,
+                expectedLaneId: 'lane-track-1',
+                expectedSelectedTakeId: left.id,
+            },
+        });
 
-        const switchInverse = switchDescribed.inverseAction;
+        expect(handleSelectTake.execute(switchAction)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([other.id]);
+
+        const switchInverse = described.inverseAction;
         if (switchInverse?.type !== 'selectTake') {
             throw new Error('Expected a selectTake inverse action');
         }
         expect(handleSelectTake.execute(switchInverse)).toEqual({ status: 'written' });
-        expect(
-            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
-        ).toEqual([left.id, right.id]);
+        expect(selectedTakeIds()).toEqual([left.id, right.id]);
 
-        const selectInverse = described.inverseAction;
-        if (selectInverse?.type !== 'selectTake') {
+        const switchRedo = described.redoAction;
+        if (switchRedo?.type !== 'selectTake') {
+            throw new Error('Expected a selectTake redo action');
+        }
+        expect(handleSelectTake.execute(switchRedo)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([other.id]);
+    });
+
+    it('restores a partially selected split root to exactly that partial selection on undo', () => {
+        const other = createTake('take-1', false);
+        const left = createTake('take-2', true);
+        const right = { ...createTake('take-2:time-delete-right:4:4', false), clipId: 'clip-2-right' };
+        const lane = { ...createTakeLaneFixture('track-1'), takes: [other, left, right] };
+        seedLanes([lane]);
+
+        const switchAction = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: other.id },
+        };
+        const described = handleSelectTake.describe(switchAction);
+        expect(described.inverseAction).toEqual({
+            type: 'selectTake',
+            payload: {
+                trackId: 'track-1',
+                takeId: left.id,
+                expectedLaneId: 'lane-track-1',
+                expectedSelectedTakeId: other.id,
+            },
+        });
+        expect(described.redoAction).toEqual({
+            type: 'selectTake',
+            payload: {
+                trackId: 'track-1',
+                takeId: other.id,
+                expectedLaneId: 'lane-track-1',
+                expectedSelectedTakeId: left.id,
+            },
+        });
+
+        expect(handleSelectTake.execute(switchAction)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([other.id]);
+
+        const switchInverse = described.inverseAction;
+        if (switchInverse?.type !== 'selectTake') {
             throw new Error('Expected a selectTake inverse action');
         }
-        expect(handleSelectTake.execute(selectInverse)).toEqual({ status: 'written' });
-        expect(
-            mocks.takeLaneStoreValue.value!.lanes[0]!.takes.filter((take) => take.selected).map((take) => take.id)
-        ).toEqual([other.id]);
+        expect(handleSelectTake.execute(switchInverse)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([left.id]);
+
+        const switchRedo = described.redoAction;
+        if (switchRedo?.type !== 'selectTake') {
+            throw new Error('Expected a selectTake redo action');
+        }
+        expect(handleSelectTake.execute(switchRedo)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([other.id]);
+    });
+
+    it('compares the full selection set for noop and applies an explicit replay set', () => {
+        const other = createTake('take-1', false);
+        const left = createTake('take-2', true);
+        const right = { ...createTake('take-2:time-delete-right:4:4', true), clipId: 'clip-2-right' };
+        const lane = { ...createTakeLaneFixture('track-1'), takes: [other, left, right] };
+        seedLanes([lane]);
+
+        const singleTarget = { type: 'selectTake' as const, payload: { trackId: 'track-1', takeId: left.id } };
+        expect(handleSelectTake.isNoop?.(singleTarget)).toBe(false);
+        const fullSetTarget = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: left.id, selectedTakeIds: [left.id, right.id] },
+        };
+        expect(handleSelectTake.isNoop?.(fullSetTarget)).toBe(true);
+        const partialSetTarget = {
+            type: 'selectTake' as const,
+            payload: { trackId: 'track-1', takeId: left.id, selectedTakeIds: [left.id] },
+        };
+        expect(handleSelectTake.isNoop?.(partialSetTarget)).toBe(false);
+
+        seedLanes([
+            {
+                ...lane,
+                takes: [
+                    { ...other, selected: true },
+                    { ...left, selected: false },
+                    { ...right, selected: false },
+                ],
+            },
+        ]);
+        const replay = {
+            type: 'selectTake' as const,
+            payload: {
+                trackId: 'track-1',
+                takeId: left.id,
+                selectedTakeIds: [left.id, right.id],
+                expectedLaneId: lane.id,
+                expectedSelectedTakeId: other.id,
+            },
+        };
+        expect(handleSelectTake.validate!(replay, { actions: [replay], actionIndex: 0 })).toBe(true);
+        expect(handleSelectTake.execute(replay)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([left.id, right.id]);
+
+        const unknown = {
+            type: 'selectTake' as const,
+            payload: {
+                trackId: 'track-1',
+                takeId: left.id,
+                selectedTakeIds: [left.id, 'gone'],
+                expectedLaneId: lane.id,
+                expectedSelectedTakeId: left.id,
+            },
+        };
+        expect(handleSelectTake.validate!(unknown, { actions: [unknown], actionIndex: 0 })).toBe(false);
+        expect(handleSelectTake.execute(unknown)).toEqual({ status: 'conflict' });
+        expect(selectedTakeIds()).toEqual([left.id, right.id]);
+
+        const clear = {
+            type: 'selectTake' as const,
+            payload: {
+                trackId: 'track-1',
+                takeId: null,
+                selectedTakeIds: [] as string[],
+                expectedLaneId: lane.id,
+                expectedSelectedTakeId: left.id,
+            },
+        };
+        expect(handleSelectTake.validate!(clear, { actions: [clear], actionIndex: 0 })).toBe(true);
+        expect(handleSelectTake.execute(clear)).toEqual({ status: 'written' });
+        expect(selectedTakeIds()).toEqual([]);
     });
 });

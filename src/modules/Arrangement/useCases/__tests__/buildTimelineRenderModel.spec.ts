@@ -1888,6 +1888,8 @@ describe('buildTimelineRenderModel — drag preview offsets', () => {
         expect(mappedClips.find((c) => c.id === 'clip-2')?.audioProgramme).toEqual([
             expect.objectContaining({ startBeat: 0, endBeat: 8, clipStartTempo: 120 }),
         ]);
+    });
+
     it('attaches warp state onto audio clips and invalidates cache when warpStateStore changes', () => {
         const audioClip = clip({ id: 'w1', type: 'audio', audioBufferId: 'buf-w1', startBeat: 0, endBeat: 4 });
         seedStores({

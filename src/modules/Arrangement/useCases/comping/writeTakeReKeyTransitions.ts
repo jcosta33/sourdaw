@@ -24,21 +24,14 @@ function resolveRestoredTakeSelected(input: {
     hasSelectedTake: boolean;
 }): boolean {
     const rootId = splitRootTakeId(input.target.id);
-    const reconciledSibling = input.reconciled.find(
-        (candidate) => candidate.id !== input.target.id && splitRootTakeId(candidate.id) === rootId
-    );
-    if (reconciledSibling) {
-        return reconciledSibling.selected;
-    }
-    const liveSibling = input.live.find(
-        (candidate) =>
-            candidate.id !== input.target.id &&
-            splitRootTakeId(candidate.id) === rootId &&
-            (input.toById.has(candidate.id) || input.fromIds.has(candidate.id)) &&
-            (!input.removedClipCandidates.has(candidate.clipId) || input.requireLiveClipIds().has(candidate.clipId))
-    );
-    if (liveSibling) {
-        return liveSibling.selected;
+    const isSelectedEligibleSibling = (candidate: Take): boolean =>
+        candidate.id !== input.target.id &&
+        candidate.selected &&
+        splitRootTakeId(candidate.id) === rootId &&
+        (input.toById.has(candidate.id) || input.fromIds.has(candidate.id)) &&
+        (!input.removedClipCandidates.has(candidate.clipId) || input.requireLiveClipIds().has(candidate.clipId));
+    if (input.reconciled.some(isSelectedEligibleSibling) || input.live.some(isSelectedEligibleSibling)) {
+        return true;
     }
     return input.target.selected && !input.hasSelectedTake;
 }

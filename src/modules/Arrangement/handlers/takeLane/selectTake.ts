@@ -18,15 +18,26 @@ function resolveSelection(action: SelectTakeAction, context?: HandlerValidationC
     return projected ? takeLaneSelection.resolve(projected, action) : null;
 }
 
-function isTakeSelectedInSelection(
-    selection: NonNullable<ReturnType<typeof resolveSelection>>,
-    takeId: string | null
-): boolean {
-    return takeId !== null && selection.lane.takes.some((take) => take.id === takeId && take.selected);
-}
-
 function isSelectTakeAction(action: AppAction | null | undefined): action is SelectTakeAction {
     return action?.type === 'selectTake';
+}
+
+function sameSelectedTakeIds(left: readonly string[], right: readonly string[]): boolean {
+    if (left.length !== right.length) {
+        return false;
+    }
+    const rightIds = new Set(right);
+    return left.every((takeId) => rightIds.has(takeId));
+}
+
+function selectionMatchesTarget(
+    selection: NonNullable<ReturnType<typeof resolveSelection>>,
+    action: SelectTakeAction
+): boolean {
+    return sameSelectedTakeIds(
+        takeLaneSelection.selectedTakeIds(selection.lane),
+        takeLaneSelection.targetSelectedTakeIds(action.payload)
+    );
 }
 
 function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
@@ -43,6 +54,16 @@ function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
     if (action.takeId === null || inverse.expectedLaneId === undefined || redo.expectedLaneId === undefined) {
         return false;
     }
+    if (
+        !takeLaneSelection.hasValidReplayTakeSet(action) ||
+        !takeLaneSelection.hasValidReplayTakeSet(inverse) ||
+        !takeLaneSelection.hasValidReplayTakeSet(redo)
+    ) {
+        return false;
+    }
+    const forwardIds = takeLaneSelection.targetSelectedTakeIds(action);
+    const inverseIds = takeLaneSelection.targetSelectedTakeIds(inverse);
+    const redoIds = takeLaneSelection.targetSelectedTakeIds(redo);
     return (
         inverse.trackId === action.trackId &&
         redo.trackId === action.trackId &&
@@ -50,8 +71,10 @@ function isSelectTakeSessionEntry(entry: HandlerSessionActionEntry): boolean {
         (action.expectedLaneId === undefined || action.expectedLaneId === inverse.expectedLaneId) &&
         inverse.expectedSelectedTakeId === action.takeId &&
         redo.takeId === action.takeId &&
+        sameSelectedTakeIds(redoIds, forwardIds) &&
         redo.expectedSelectedTakeId === inverse.takeId &&
-        (action.expectedSelectedTakeId === undefined || action.expectedSelectedTakeId === inverse.takeId)
+        (action.expectedSelectedTakeId === undefined || action.expectedSelectedTakeId === inverse.takeId) &&
+        !sameSelectedTakeIds(forwardIds, inverseIds)
     );
 }
 
@@ -73,21 +96,19 @@ export const handleSelectTake = createHandler<'selectTake'>({
     },
     isNoop: (action) => {
         const selection = resolveSelection(action);
-        return (
-            selection !== null &&
-            (selection.selectedTakeId === action.payload.takeId ||
-                isTakeSelectedInSelection(selection, action.payload.takeId))
-        );
+        return selection !== null && selectionMatchesTarget(selection, action);
     },
     describe: (action, context) => {
         const selection = resolveSelection(action, context);
         if (!selection) {
             return { label: 'Select take', inverseAction: null };
         }
-        const previousTakeId = selection.selectedTakeId;
-        if (previousTakeId === action.payload.takeId || isTakeSelectedInSelection(selection, action.payload.takeId)) {
+        if (selectionMatchesTarget(selection, action)) {
             return { label: 'Select take', inverseAction: null };
         }
+        const previousTakeIds = takeLaneSelection.selectedTakeIds(selection.lane);
+        const previousTakeId = previousTakeIds[0] ?? null;
+        const targetTakeIds = takeLaneSelection.targetSelectedTakeIds(action.payload);
         return {
             label: 'Select take',
             inverseAction: {
@@ -95,6 +116,7 @@ export const handleSelectTake = createHandler<'selectTake'>({
                 payload: {
                     trackId: action.payload.trackId,
                     takeId: previousTakeId,
+                    ...(previousTakeIds.length > 1 ? { selectedTakeIds: previousTakeIds } : {}),
                     expectedLaneId: selection.lane.id,
                     expectedSelectedTakeId: action.payload.takeId,
                 },
@@ -106,6 +128,7 @@ export const handleSelectTake = createHandler<'selectTake'>({
                 payload: {
                     trackId: action.payload.trackId,
                     takeId: action.payload.takeId,
+                    ...(targetTakeIds.length > 1 ? { selectedTakeIds: targetTakeIds } : {}),
                     expectedLaneId: selection.lane.id,
                     expectedSelectedTakeId: previousTakeId,
                 },

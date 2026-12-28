@@ -389,6 +389,25 @@ describe('writeTakeReKeyTransitions', () => {
         }
     );
 
+    it('keeps a selected right fragment when both split fragments are re-added', () => {
+        const fixture = splitFixture('clip-1', 'track-1');
+        fixture.leftTake.selected = false;
+        fixture.rightTake.selected = true;
+        mocks.takeLaneStoreValue.value = { lanes: [{ ...fixture.lane, takes: [] }] };
+        mocks.trackState.value = {
+            tracks: [trackHolding('track-1', ['clip-1', 'clip-1-right'])],
+        };
+
+        applyTakeReKeyTransitions([splitTransition(fixture)]);
+
+        expect(liveLane().takes).toEqual([fixture.leftTake, fixture.rightTake]);
+        expect(
+            liveLane()
+                .takes.filter((take) => take.selected)
+                .map((take) => take.id)
+        ).toEqual([fixture.rightTake.id]);
+    });
+
     it('restores the captured selection when the only live selected fragment leaves', () => {
         const fixture = splitFixture('clip-1', 'track-1');
         fixture.take.selected = true;

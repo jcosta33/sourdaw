@@ -340,5 +340,13 @@ describe('promote take playback integration (#5147)', () => {
             [0, 4, -4, 4],
             [4, 8, 0, 8],
         ]);
+
+        await redo();
+        const laneAfterSelectRedo = takeLaneStore.value!.lanes.find((l) => l.trackId === 't1')!;
+        expect(laneAfterSelectRedo.takes.filter((t) => t.selected).map((t) => [t.startBeat, t.endBeat])).toEqual([
+            [0, 8],
+        ]);
+        expect(resolveClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
+        expect(resolveTrackClipsWithComping('t1', clipsAfterRedo).map((c) => c.id)).toEqual(['clip-1']);
     });
 });

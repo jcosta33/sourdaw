@@ -3,17 +3,20 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type TakeLane } from '../../models/TakeLane';
 import { type TakeLaneStoreState } from '../../stores/takeLaneStore';
 
-import { splitRootTakeId } from './splitRootTakeId';
-
 type SelectTakeAction = Extract<AppAction, { type: 'selectTake' }>;
+type SelectTakePayload = SelectTakeAction['payload'];
 
 type ResolvedTakeLaneSelection = {
     readonly lane: TakeLane;
     readonly selectedTakeId: string | null;
 };
 
+function selectedTakeIdsOf(lane: TakeLane): readonly string[] {
+    return lane.takes.filter((take) => take.selected).map((take) => take.id);
+}
+
 function selectedTakeIdOf(lane: TakeLane): string | null {
-    return lane.takes.find((take) => take.selected)?.id ?? null;
+    return selectedTakeIdsOf(lane)[0] ?? null;
 }
 
 function expectedSelectedTakeMatches(
@@ -30,6 +33,30 @@ function expectedSelectedTakeMatches(
     return lane.takes.some((take) => take.selected && take.id === expectedSelectedTakeId);
 }
 
+function hasValidReplayTakeSet(payload: SelectTakePayload): boolean {
+    const ids = payload.selectedTakeIds;
+    if (ids === undefined) {
+        return true;
+    }
+    if (!Array.isArray(ids)) {
+        return false;
+    }
+    if (!ids.every((id) => typeof id === 'string' && id.length > 0)) {
+        return false;
+    }
+    if (new Set(ids).size !== ids.length) {
+        return false;
+    }
+    return payload.takeId === null ? ids.length === 0 : ids.includes(payload.takeId);
+}
+
+function targetSelectedTakeIds(payload: SelectTakePayload): readonly string[] {
+    if (payload.selectedTakeIds !== undefined) {
+        return payload.selectedTakeIds;
+    }
+    return payload.takeId === null ? [] : [payload.takeId];
+}
+
 function resolveTakeLaneSelection(
     state: TakeLaneStoreState,
     action: SelectTakeAction
@@ -44,13 +71,20 @@ function resolveTakeLaneSelection(
     if (!expectedSelectedTakeMatches(lane, action.payload.expectedSelectedTakeId, selectedTakeId)) {
         return null;
     }
+    if (!hasValidReplayTakeSet(action.payload)) {
+        return null;
+    }
+    const targetIds = targetSelectedTakeIds(action.payload);
+    if (!targetIds.every((takeId) => lane.takes.some((take) => take.id === takeId))) {
+        return null;
+    }
     if (action.payload.takeId === null) {
         if (action.payload.expectedLaneId !== lane.id || action.payload.expectedSelectedTakeId === undefined) {
             return null;
         }
         return { lane, selectedTakeId };
     }
-    return lane.takes.some((take) => take.id === action.payload.takeId) ? { lane, selectedTakeId } : null;
+    return { lane, selectedTakeId };
 }
 
 function applyTakeLaneSelection(state: TakeLaneStoreState, action: SelectTakeAction): TakeLaneStoreState | null {
@@ -58,7 +92,7 @@ function applyTakeLaneSelection(state: TakeLaneStoreState, action: SelectTakeAct
     if (!resolved) {
         return null;
     }
-    const targetRootId = action.payload.takeId === null ? null : splitRootTakeId(action.payload.takeId);
+    const targetIds = new Set(targetSelectedTakeIds(action.payload));
     return {
         lanes: state.lanes.map((lane) => {
             if (lane.id !== resolved.lane.id || lane.trackId !== action.payload.trackId) {
@@ -67,7 +101,7 @@ function applyTakeLaneSelection(state: TakeLaneStoreState, action: SelectTakeAct
             return {
                 ...lane,
                 takes: lane.takes.map((take) => {
-                    const selected = targetRootId !== null && splitRootTakeId(take.id) === targetRootId;
+                    const selected = targetIds.has(take.id);
                     return take.selected === selected ? take : { ...take, selected };
                 }),
             };
@@ -78,4 +112,7 @@ function applyTakeLaneSelection(state: TakeLaneStoreState, action: SelectTakeAct
 export const takeLaneSelection = {
     apply: applyTakeLaneSelection,
     resolve: resolveTakeLaneSelection,
+    selectedTakeIds: selectedTakeIdsOf,
+    targetSelectedTakeIds,
+    hasValidReplayTakeSet,
 };

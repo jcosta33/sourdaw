@@ -6615,6 +6615,7 @@ const schemaDefinitions = [
         properties: {
             expectedLaneId: 1,
             expectedSelectedTakeId: 140,
+            selectedTakeIds: 2,
             takeId: 140,
             trackId: 1,
         },
