@@ -1,5 +1,6 @@
 import { readAudioEngine } from '#/modules/AudioEngine/useCases';
 import {
+    captureBrowserClockAt,
     captureGestureClock,
     playheadWrapCountRef,
     readSecondsAtBeat,
@@ -141,10 +142,29 @@ export function captureEventPositionAt({ audioTime }: CaptureEventBeatInput): { 
     }
 
     const clock = captureGestureClock();
+    const now = clock.audioTimeSeconds ?? readAudioEngine().context.currentTime;
+    return projectEventPosition(audioTime, clock, now, transport);
+}
+
+/** Observe a browser-only instant on the same pass-aware clock as recording. */
+export function captureBrowserEventPositionAt(audioTime: number): { beat: number; passIndex: number } | null {
+    const clock = captureBrowserClockAt(audioTime);
+    const transport = transportStore.value;
+    if (!clock || !transport || clock.audioTimeSeconds === null) {
+        return null;
+    }
+    return projectEventPosition(audioTime, clock, clock.audioTimeSeconds, transport);
+}
+
+function projectEventPosition(
+    audioTime: number,
+    clock: ReturnType<typeof captureGestureClock>,
+    now: number,
+    transport: NonNullable<typeof transportStore.value>
+): { beat: number; passIndex: number } {
     const beatNow = clock.beat;
     // The registered clock source reads this same AudioContext instant for the
     // sanctioned capture, so it pairs with the beat without a second seam.
-    const now = clock.audioTimeSeconds ?? readAudioEngine().context.currentTime;
     const elapsedSeconds = now - audioTime;
     // The cursor's own pass: the wraps the scheduler has counted plus the seams
     // the capture's projection crossed since its last tick, so a main-thread
