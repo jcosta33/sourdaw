@@ -121,7 +121,11 @@ For a professional DAW backend, the sweet spot is usually **4–6 crates**.
 Not one monolith.
 Not 20 tiny crates.
 
-> **Sourdaw today:** the five below plus a small set of extra crates. Each extra crate exists to isolate one concern the core five don't own — a WASM-only build target, the collaboration stack, the shell-facing surface, or a test fixture — never as a place for business rules or project truth to leak into. See `crates/sourdaw-native/AGENTS.md` for its boundary rules.
+> **Sourdaw today:** a 12-member workspace — the five core crates below plus the shell-facing
+> `sourdaw-native` and other members that isolate the collaboration stack, WASM or dual-target
+> device packages, the browser decoder, and test harnesses. None is a place for business rules or
+> project truth to leak into. See §2's workspace table for the current dependency authority and
+> `crates/sourdaw-native/AGENTS.md` for its boundary rules.
 
 A practical default is:
 
@@ -246,11 +250,11 @@ The engine crate must not depend on the desktop shell or its IPC.
 
 ## 5.3 `daw-dsp`
 
-This crate contains the built-in device DSP engines and the pure DSP algorithms they build on.
+This crate contains the Rust-built device DSP engines and the pure DSP algorithms they build on.
 
 Examples from the current module tree:
 
-- Built-in device engines: `fermenter/` (synth), `toaster/` (drum machine), `grand_boule/`
+- Rust-built device engines: `fermenter/` (synth), `toaster/` (drum machine), `grand_boule/`
   (piano), `levain/` (sampler), `knead/` (real-time pitch manipulation), `grinder/`
   (amp/cabinet/neural capture), `crumbs/` (sample playback suite), and `bacteria/`
   (multi-effects).
@@ -879,7 +883,7 @@ sourdaw/
 │   ├── daw-core/               # ID newtypes and tuning primitives (ids + tuning)
 │   ├── daw-collab/             # Automerge document store, .sdaw bundle persistence, LAN discovery
 │   ├── daw-engine/             # RT audio thread, lock-free scheduler, timeline graph, transport map, plugin slot
-│   ├── daw-dsp/                # built-in device DSP engines and shared DSP primitives
+│   ├── daw-dsp/                # Rust-built device DSP engines and shared DSP primitives
 │   ├── daw-io/                 # audio codec decode only
 │   ├── daw-wasm-decoder/       # WASM wrapper over daw-io decoding for the browser
 │   ├── daw-plugin-host/        # CLAP/VST3 discovery, hosting, parameter access, editor lifecycle
@@ -898,23 +902,24 @@ contract, not a file inventory.
 
 ## 18. What belongs where: quick lookup table
 
-| Problem                                                                          | Put it in                                                                                    |
-| -------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| TrackId, ClipId, PluginId, PluginInstanceId, BusId, tuning primitives            | `daw-core`                                                                                   |
-| Project truth / project state shape                                              | TypeScript `CrdtDocument` (Automerge); native DTOs cross command boundaries                  |
-| Engine handle and RT command protocol                                            | `daw-engine`                                                                                 |
-| Audio-thread callback                                                            | `daw-engine`                                                                                 |
-| Built-in device DSP                                                              | `daw-dsp`; `proof-chamber` and `scoring` for those devices                                   |
-| Pure filter/dynamics math and metering                                           | `daw-dsp`                                                                                    |
-| Plugin scanning/instantiation/editor lifecycle                                   | `daw-plugin-host`                                                                            |
-| Audio codec decode                                                               | `daw-io`                                                                                     |
-| Browser audio decode wrapper                                                     | `daw-wasm-decoder`                                                                           |
-| `.sdaw` bundle persistence                                                       | `daw-collab`                                                                                 |
-| MIDI / dictation command bodies                                                  | `sourdaw-native/commands` (`midi.rs`, `speech/`)                                             |
-| native command bodies                                                            | `sourdaw-native/commands`                                                                    |
-| frontend-safe meter snapshot (transport-position payload)                        | `sourdaw-native/commands/engine_transport.rs`                                                |
-| host-agnostic event push and response streams                                    | `sourdaw-native/events`                                                                      |
-| app-wide native handles/managers                                                 | `sourdaw-native/state`                                                                       |
+| Problem                                                                          | Put it in                                                                                                                                                    |
+| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TrackId, ClipId, PluginId, PluginInstanceId, BusId, tuning primitives            | `daw-core`                                                                                                                                                   |
+| Project truth / project state shape                                              | TypeScript `CrdtDocument` (Automerge); native DTOs cross command boundaries                                                                                  |
+| Engine handle and RT command protocol                                            | `daw-engine`                                                                                                                                                 |
+| Audio-thread callback                                                            | `daw-engine`                                                                                                                                                 |
+| Rust-built device DSP                                                            | `daw-dsp`; `proof-chamber` and `scoring` for those devices                                                                                                   |
+| Faust-compiled built-in effects and instruments                                  | `registerFaustDSP` in `PluginHost/useCases/faustEngine/` and `Synth/useCases/proSynthInstruments.ts`; descriptors in `Arrangement/models/PluginDescriptors/` |
+| Pure filter/dynamics math and metering                                           | `daw-dsp`                                                                                                                                                    |
+| Plugin scanning/instantiation/editor lifecycle                                   | `daw-plugin-host`                                                                                                                                            |
+| Audio codec decode                                                               | `daw-io`                                                                                                                                                     |
+| Browser audio decode wrapper                                                     | `daw-wasm-decoder`                                                                                                                                           |
+| `.sdaw` bundle persistence                                                       | `daw-collab`                                                                                                                                                 |
+| MIDI / dictation command bodies                                                  | `sourdaw-native/commands` (`midi.rs`, `speech/`)                                                                                                             |
+| native command bodies                                                            | `sourdaw-native/commands`                                                                                                                                    |
+| frontend-safe meter snapshot (transport-position payload)                        | `sourdaw-native/commands/engine_transport.rs`                                                                                                                |
+| host-agnostic event push and response streams                                    | `sourdaw-native/events`                                                                                                                                      |
+| app-wide native handles/managers                                                 | `sourdaw-native/state`                                                                                                                                       |
 
 ---
 

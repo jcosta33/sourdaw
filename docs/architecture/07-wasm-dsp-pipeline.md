@@ -2,9 +2,12 @@
 
 Sourdaw's built-in device DSP reaches the browser through two paths: Rust DSP crates compiled to
 WebAssembly — the build, codegen, and loading path this document describes — and built-in Faust DSP
-registered through `registerFaustDSP` and compiled in the browser with `@grame/faustwasm`. The live Faust registrations
-are in `src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts`; the built-in Faust device
-descriptors (`FAUST_EFFECT_DESCRIPTORS` and `FAUST_INSTRUMENT_DESCRIPTORS`) are in
+registered through `registerFaustDSP` and compiled in the browser with `@grame/faustwasm`. The live
+Faust registration sites are
+`src/modules/PluginHost/useCases/faustEngine/builtinDSP.ts` (which calls `registerSupersawUnison.ts`),
+`src/modules/PluginHost/useCases/faustEngine/registerSupersawUnison.ts`, and
+`src/modules/Synth/useCases/proSynthInstruments.ts`. The built-in Faust device descriptors
+(`FAUST_EFFECT_DESCRIPTORS` and `FAUST_INSTRUMENT_DESCRIPTORS`) are in
 `src/modules/Arrangement/models/PluginDescriptors/` and aggregate into `BUILTIN_PLUGINS`.
 
 It complements:
