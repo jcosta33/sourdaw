@@ -86,6 +86,7 @@ function releaseOne(noteData: ActiveNoteData, input: ReleaseAllActiveNotesInput)
         return;
     }
     const now = input.getCurrentTime?.() ?? 0;
+    noteData.monitoredSynthVoice?.retire(now);
     if (noteData.osc._env) {
         noteData.osc._env.gain.setTargetAtTime(0, now, OSCILLATOR_FADE_SECONDS);
     }

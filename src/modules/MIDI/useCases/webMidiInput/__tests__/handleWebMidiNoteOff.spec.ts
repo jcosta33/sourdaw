@@ -833,6 +833,62 @@ describe('handleWebMidiNoteOff', () => {
         expect(stop).toHaveBeenCalledWith(LIVE_DISPATCH_TIME + 0.6 + 0.05);
     });
 
+    it.each([true, false])('retires the exact monitored voice before release, held=%s', async (held) => {
+        const retire = vi.fn(() => held);
+        const siblingRetire = vi.fn(() => true);
+        const cancel = vi.fn();
+        const target = vi.fn();
+        const stop = vi.fn();
+        const key = createWebMidiNoteKey(0, 64);
+        const sibling = createWebMidiNoteKey(0, 65);
+        activeNotes.set(key, {
+            channel: 0,
+            note: 64,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire, setPitchBend: vi.fn() },
+            osc: {
+                _env: { gain: { cancelScheduledValues: cancel, setTargetAtTime: target } },
+                stop,
+            } as unknown as OscillatorNode,
+        });
+        activeNotes.set(sibling, {
+            channel: 0,
+            note: 65,
+            trackId: 'track-1',
+            instrumentTrackId: 'track-1',
+            startTime: 0,
+            startBeat: 0,
+            monitoredSynthVoice: { retire: siblingRetire, setPitchBend: vi.fn() },
+        });
+        const fn = handleWebMidiNoteOff._factory(
+            make_dependencies({
+                getTrackStoreState: () => ({ tracks: [{ id: 'track-1', devices: [] }], selectedTrackId: 'track-1' }),
+                getTransportStoreValue: () => ({ isRecording: false }),
+                getSynthParamsForTrack: () => ({ release: 0.6 }),
+            })
+        );
+
+        await fn(0, 64);
+        await fn(0, 64);
+
+        expect(retire).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME);
+        expect(retire.mock.invocationCallOrder[0]).toBeLessThan(target.mock.invocationCallOrder[0]!);
+        if (held) {
+            expect(cancel).not.toHaveBeenCalled();
+        } else {
+            expect(cancel).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME);
+            expect(retire.mock.invocationCallOrder[0]).toBeLessThan(cancel.mock.invocationCallOrder[0]!);
+        }
+        expect(target).toHaveBeenCalledExactlyOnceWith(0, LIVE_DISPATCH_TIME, 0.6 / 3);
+        expect(stop).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME + 0.6 + 0.05);
+        expect(siblingRetire).not.toHaveBeenCalled();
+        expect(activeNotes.has(sibling)).toBe(true);
+        expect(activeNotes.has(key)).toBe(false);
+    });
+
     it('should pass Grand Boule release velocity to controls and event payloads', async () => {
         const grand_boule_note_off =
             vi.fn<(note: number, pad: number | undefined, releaseVelocity: number, channel?: number) => void>();
