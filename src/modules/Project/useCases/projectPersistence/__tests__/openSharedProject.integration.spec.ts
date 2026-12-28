@@ -39,16 +39,16 @@ vi.mock('../../../repositories/project/projectDirectory', async (importOriginal)
     const actual = await importOriginal<typeof import('../../../repositories/project/projectDirectory')>();
     return { projectDirectory: { ...actual.projectDirectory, write: () => Promise.resolve() } };
 });
-vi.mock('../../../repositories/project/readNamedProjectJsonOrThrow', async (importOriginal) => {
-    const actual = await importOriginal<typeof import('../../../repositories/project/readNamedProjectJsonOrThrow')>();
-    return {
-        readNamedProjectJsonOrThrow: async (key: string) => {
-            const json = await actual.readNamedProjectJsonOrThrow(key);
-            await mocks.afterNamedProjectRead?.(key);
-            return json;
-        },
-    };
-});
+vi.mock('../../../repositories/project/readNamedProjectJsonOrThrow', () => ({
+    readNamedProjectJsonOrThrow: async (key: string) => {
+        const actual = await vi.importActual<
+            typeof import('../../../repositories/project/readNamedProjectJsonOrThrow')
+        >('../../../repositories/project/readNamedProjectJsonOrThrow');
+        const json = await actual.readNamedProjectJsonOrThrow(key);
+        await mocks.afterNamedProjectRead?.(key);
+        return json;
+    },
+}));
 vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
     projectDirectoryBinding: {
         beginProjectDirectorySelection: () => Promise.reject(new DOMException('No picker', 'AbortError')),
