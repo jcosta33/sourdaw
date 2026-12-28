@@ -228,11 +228,9 @@ describe('runtime action census', () => {
         expect(packetByActionType).toEqual({
             clearChordTrack: '#8043',
             createPatternInstance: '#8043',
-            deleteTime: '#8054',
             detachPatternInstance: '#8043',
-            duplicateTimeRange: '#8054',
             humanizeNotes: '#7980',
-            insertTime: '#8054',
+            insertTime: '#8080',
             reverseClip: '#8043',
             scaleVelocities: '#7980',
             setCountInBars: '#7980',
@@ -252,9 +250,7 @@ describe('runtime action census', () => {
         expect([...interim].sort()).toEqual([
             'clearChordTrack',
             'createPatternInstance',
-            'deleteTime',
             'detachPatternInstance',
-            'duplicateTimeRange',
             'humanizeNotes',
             'insertTime',
             'reverseClip',

@@ -1074,6 +1074,10 @@ export class ProofInstance {
      * Unknown or malformed targets leave the current DSP state untouched.
      */
     set_param(name: string, value: number): void;
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     */
+    set_param_by_id(param_id: number, value: number): void;
 }
 
 /**
@@ -1417,6 +1421,7 @@ export interface InitOutput {
     readonly proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly proofinstance_reset_integrated: (a: number) => void;
     readonly proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
     readonly toasterinstance_advance_silence: (a: number, b: number) => void;
     readonly toasterinstance_get_nan_flush_count: (a: number) => number;
     readonly toasterinstance_get_right_ptr: (a: number) => number;

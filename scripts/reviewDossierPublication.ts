@@ -17,8 +17,9 @@ import {
     serializeReviewDossier,
 } from './reviewDossier.ts';
 import { acceptedFindings, discardedDispositions, publishedReviewId } from './reviewDossierViews.ts';
+import { authorMatchedReviewerModels, reviewModelToken, type AuthorshipLabel } from './reviewerModelDiversity.ts';
 
-import type { ReviewDraw } from './reviewDocumentParser.ts';
+import type { ReviewDocument, ReviewDraw } from './reviewDocumentParser.ts';
 import type { AcceptedReviewFinding, ReviewDossier, ReviewDossierEvent, ReviewFindingSource } from './reviewDossier.ts';
 import type { ReviewRiskPlan } from './reviewRiskPolicy.ts';
 
@@ -32,6 +33,10 @@ type ReviewDossierBuildInput = {
     evidence: readonly { observable: string; verification: string; observed: string }[];
     comments: readonly ReviewDossierComment[];
     recommendation: ReviewRecommendation;
+    /** The bounded same-model fallback reason supplied in review.json, when one was supplied. */
+    modelExhaustion?: string;
+    /** Author-matched model tokens admitted by the older exhaustion fallback; absent otherwise. */
+    authorMatchedModels?: readonly string[];
 };
 type ReviewDossierPublication = { dossier: ReviewDossier; canonical: string; fromPersisted: boolean };
 
@@ -39,6 +44,13 @@ const DRAW_OUTCOMES: Record<ReviewDraw['outcome'], 'blocker-found' | 'clean'> = 
     clean: 'clean',
     findings: 'blocker-found',
 };
+
+/** Marks a round-level same-model fallback limitation and separates its bounded reason. */
+const MODEL_EXHAUSTION_LIMITATION_PREFIX = 'same-model reviewer fallback: ';
+
+function modelExhaustionLimitation(reason: string): string {
+    return `${MODEL_EXHAUSTION_LIMITATION_PREFIX}${reason}`;
+}
 
 function describeValue(value: unknown): string {
     return JSON.stringify(value) ?? typeof value;
@@ -60,6 +72,27 @@ export function persistedReviewDossier(raw: unknown): ReviewDossier | undefined 
     return parseReviewDossier(raw);
 }
 
+/**
+ * The exhaustion fields a dossier build input carries for the live authorship fences. An opted-in
+ * blind-session base records no exhaustion, so it gets none even when review.json carries a reason;
+ * the policy is read only for an author-matched model that needs the older fallback.
+ */
+export function exhaustionFallbackInput(
+    document: Pick<ReviewDocument, 'reviewerModel' | 'draws' | 'modelExhaustion'>,
+    authorLabels: readonly AuthorshipLabel[] | undefined,
+    blindSessions: () => boolean
+): Pick<ReviewDossierBuildInput, 'modelExhaustion' | 'authorMatchedModels'> {
+    const modelExhaustion = document.modelExhaustion;
+    if (modelExhaustion === undefined || authorLabels === undefined) {
+        return { modelExhaustion };
+    }
+    const matched = authorMatchedReviewerModels(document, authorLabels);
+    if (matched.size === 0 || blindSessions()) {
+        return { modelExhaustion };
+    }
+    return { modelExhaustion, authorMatchedModels: [...matched] };
+}
+
 function requiredFindingSources(comment: ReviewDossierComment, index: number): ReviewFindingSource[] {
     if (comment.sources === undefined) {
         fail(
@@ -70,13 +103,30 @@ function requiredFindingSources(comment: ReviewDossierComment, index: number): R
 }
 
 function assembleFromDraws(input: ReviewDossierBuildInput, draws: readonly ReviewDraw[]): ReviewDossier {
-    const stanceEvents = draws.map((draw): ReviewDossierEvent => ({
-        kind: 'stance-completed',
-        stance: draw.stance,
-        reviewerModel: draw.reviewerModel,
-        modelTier: draw.tier,
-        outcome: DRAW_OUTCOMES[draw.outcome],
-    }));
+    const fallbackReason = input.modelExhaustion;
+    const authorMatchedModels = new Set(input.authorMatchedModels ?? []);
+    let fallbackRepresentedByDraw = false;
+    const stanceEvents = draws.map((draw): ReviewDossierEvent => {
+        const event: Extract<ReviewDossierEvent, { kind: 'stance-completed' }> = {
+            kind: 'stance-completed',
+            stance: draw.stance,
+            reviewerModel: draw.reviewerModel,
+            modelTier: draw.tier,
+            outcome: DRAW_OUTCOMES[draw.outcome],
+        };
+        if (fallbackReason !== undefined && authorMatchedModels.has(reviewModelToken(draw.reviewerModel))) {
+            event.exhaustion = fallbackReason;
+            fallbackRepresentedByDraw = true;
+        }
+        return event;
+    });
+    // A fallback reason whose only author-matched model is the summary reviewer, with no stance
+    // draw on that model, still belongs to the round: a limitation carries it without inventing a
+    // stance-completed exhaustion event for a draw that did not fall back.
+    let limitations: string[] = [];
+    if (fallbackReason !== undefined && authorMatchedModels.size > 0 && !fallbackRepresentedByDraw) {
+        limitations = [modelExhaustionLimitation(fallbackReason)];
+    }
     const findingEvents = input.comments.map((comment, index): ReviewDossierEvent => ({
         kind: 'finding-accepted',
         findingId: `comment-${index}`,
@@ -89,7 +139,7 @@ function assembleFromDraws(input: ReviewDossierBuildInput, draws: readonly Revie
         plan: input.plan,
         events: [...stanceEvents, ...findingEvents],
         evidence: input.evidence,
-        limitations: [],
+        limitations,
         recommendation: input.recommendation,
     });
 }
@@ -165,8 +215,36 @@ function assertPublicationAgreement(dossier: ReviewDossier, input: ReviewDossier
     assertSameValue('review dossier publication baseSha', dossier.baseSha, input.plan.baseSha);
     assertEqualList('review dossier publication riskClasses', dossier.riskClasses, input.plan.riskClasses);
     assertSameValue('review dossier publication recommendation', dossier.recommendation, input.recommendation);
+    assertRecordedModelExhaustion(dossier, input.modelExhaustion);
     assertNoCommentIdCollision(discardedDispositions(dossier), input.comments);
     assertFindingsMatchComments(acceptedFindings(dossier), input.comments);
+}
+
+/** A replay must not present a different same-model rationale than the durable record it replays. */
+function assertRecordedModelExhaustion(dossier: ReviewDossier, modelExhaustion: string | undefined): void {
+    if (modelExhaustion === undefined) {
+        return;
+    }
+    for (const event of dossier.events) {
+        if (event.kind !== 'stance-completed' || event.exhaustion === undefined) {
+            continue;
+        }
+        if (event.exhaustion !== modelExhaustion) {
+            fail(
+                `review dossier publication modelExhaustion mismatch for stance "${event.stance}": ` +
+                    `record has ${describeValue(event.exhaustion)}, expected ${describeValue(modelExhaustion)}`
+            );
+        }
+    }
+    const expectedLimitation = modelExhaustionLimitation(modelExhaustion);
+    for (const limitation of dossier.limitations) {
+        if (limitation.startsWith(MODEL_EXHAUSTION_LIMITATION_PREFIX) && limitation !== expectedLimitation) {
+            fail(
+                `review dossier publication modelExhaustion mismatch for round limitation: ` +
+                    `record has ${describeValue(limitation)}, expected ${describeValue(expectedLimitation)}`
+            );
+        }
+    }
 }
 
 /**

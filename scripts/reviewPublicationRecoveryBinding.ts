@@ -150,6 +150,7 @@ export function recordRecoveredPublicationBindings(
         bundle,
         document,
         port,
+        authorLabels: port.pullRequest(number).labels ?? [],
         roundBundle: publication.roundBundle,
     });
     if (buildInput === undefined) {
