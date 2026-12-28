@@ -1895,6 +1895,64 @@ describe('Inspector continuous parameter gestures through real history', () => {
         }
     );
 
+    it('previews and undoes a MIDI movement on an already-frozen owner', async () => {
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...testTrack([structuredClone(synth)]), frozen: true }] });
+        settlePendingProjectWritesAndCaptureRevision();
+        installMidiDetuneMapping();
+        try {
+            handleMidiMessage(0, 74, 32, 0.25);
+            expect(writes()).toEqual([25]);
+            expect(rawValues()?.detune).toBe(5);
+            await expectCommitted('detune', 25, 1);
+            await act(() => undo());
+            expect(rawValues()?.detune).toBe(5);
+            expect(writes().at(-1)).toBe(5);
+        } finally {
+            midiLearnStore.set(null);
+        }
+    });
+
+    it.each([false, true])('refuses a queued MIDI gesture when the frozen state changes from %s', async (frozen) => {
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...testTrack([structuredClone(synth)]), frozen }] });
+        settlePendingProjectWritesAndCaptureRevision();
+        installMidiDetuneMapping();
+        const previewKey = JSON.stringify([captureProjectRootIdentity(), 'track-1', synth.id, 'detune']);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async (transaction) => {
+            entered.resolve();
+            await release.promise;
+            const write = runWithAutomergeStorageTransaction(transaction, () => {
+                trackStore.set({
+                    ...trackStore.value!,
+                    tracks: [{ ...testTrack([structuredClone(synth)]), frozen: !frozen }],
+                });
+            });
+            write.commit();
+        });
+        vi.useFakeTimers();
+        try {
+            await entered.promise;
+            handleMidiMessage(0, 74, 32, 0.25);
+            expect(writes()).toEqual([25]);
+            expect(readDeviceParameterPreview(previewKey)?.value).toBe(25);
+            expect(rawValues()?.detune).toBe(5);
+            await vi.advanceTimersByTimeAsync(250);
+            release.resolve();
+            await snapshot;
+            await vi.advanceTimersByTimeAsync(0);
+            expect(trackStore.value?.tracks[0]?.frozen).toBe(!frozen);
+            expect(readDeviceParameterPreview(previewKey)).toBeUndefined();
+            expect(rawValues()?.detune).toBe(5);
+            expect(depth()).toBe(0);
+        } finally {
+            release.resolve();
+            await snapshot;
+            vi.useRealTimers();
+            midiLearnStore.set(null);
+        }
+    });
+
     it('preserves permission to gesture on an already-frozen owner', async () => {
         trackStore.set({ ...trackStore.value!, tracks: [{ ...testTrack([structuredClone(synth)]), frozen: true }] });
         render(<Control />);

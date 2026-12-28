@@ -303,12 +303,7 @@ function restoreOwnedDevicePreview({
 
 function captureMappedGestureContext(deviceId: string, paramId: string, runtimeOwner?: symbol) {
     const starting = readWitness(deviceId, paramId);
-    if (
-        !starting ||
-        starting.frozen ||
-        starting.playingValue === undefined ||
-        !Number.isFinite(starting.playingValue)
-    ) {
+    if (!starting || starting.playingValue === undefined || !Number.isFinite(starting.playingValue)) {
         return undefined;
     }
     const root = captureProjectRootIdentity();
