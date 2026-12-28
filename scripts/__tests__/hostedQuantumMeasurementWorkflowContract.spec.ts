@@ -273,6 +273,15 @@ describe('WASM freshness shell selection', () => {
             expect(dirtyFallback.status).not.toBe(0);
             expect(existsSync(calls)).toBe(false);
             rmSync(join(source, 'untracked'));
+            for (const [key, diagnostic] of [
+                ['BASE_SHA', 'Base control checkout does not match event base'],
+                ['HEAD_SHA', 'Source checkout does not match event head'],
+            ] as const) {
+                const wrong = runStep(workflow, step, source, { ...env, [key]: '0'.repeat(40) });
+                expect(wrong.status).not.toBe(0);
+                expect(wrong.stderr).toContain(diagnostic);
+                expect(existsSync(calls)).toBe(false);
+            }
             expect(runStep(workflow, step, source, env).status).toBe(0);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
             rmSync(join(fallback, 'wasmFreshness.ts'));
@@ -292,6 +301,15 @@ describe('WASM freshness shell selection', () => {
             runGit(source, 'add', '.');
             runGit(source, 'commit', '--quiet', '-m', 'source checker');
             head = runGit(source, 'rev-parse', 'HEAD');
+            for (const [key, diagnostic] of [
+                ['BASE_SHA', 'Base control checkout does not match event base'],
+                ['HEAD_SHA', 'Source checkout does not match event head'],
+            ] as const) {
+                const wrong = runStep(workflow, step, source, { ...env, HEAD_SHA: head, [key]: '0'.repeat(40) });
+                expect(wrong.status).not.toBe(0);
+                expect(wrong.stderr).toContain(diagnostic);
+                expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            }
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head, WORKFLOW_SHA: base }).status).not.toBe(0);
             writeFileSync(join(workspace, 'freshness-control', 'untracked'), 'dirty');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).not.toBe(0);
@@ -313,7 +331,6 @@ describe('WASM freshness shell selection', () => {
             head = runGit(source, 'rev-parse', 'HEAD');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(23);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\nsource\n');
-            expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head, BASE_SHA: head }).status).not.toBe(0);
         }
     );
 });
