@@ -37,7 +37,13 @@ vi.mock('#/modules/AudioAnalysis/useCases', () => ({
 }));
 vi.mock('#/modules/Arrangement/stores', () => ({ trackStore: mocks.trackStore }));
 vi.mock('#/modules/Arrangement/useCases', () => ({ stageClipAudioAsset: mocks.stageClipAudioAsset }));
-vi.mock('#/modules/Collaboration/useCases', () => ({ getAssetTransfer: mocks.getAssetTransfer }));
+vi.mock('#/modules/Collaboration/useCases', () => ({
+    getAssetTransfer: mocks.getAssetTransfer,
+    SharedAssetSizeError: class SharedAssetSizeError extends Error {},
+}));
+vi.mock('#/modules/Project/useCases', () => ({
+    captureProjectTransitionAuthority: () => ({ isCurrent: () => true }),
+}));
 vi.mock('#/modules/Command/useCases', () => ({ executeAppActionBatch: mocks.executeAppActionBatch }));
 vi.mock('#/modules/Transport/stores', () => ({
     transportStore: { value: { tempo: mocks.tempoBpm } },

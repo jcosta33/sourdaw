@@ -35,6 +35,14 @@ function planWavLayout(bitDepth: 16 | 24 | 32, dataLength: number) {
     return { fmtSize, factChunkLength, headerLength, padLength, totalLength: headerLength + dataLength + padLength };
 }
 
+export function getWavByteLength(
+    buffer: Pick<ExportAudioSource, 'length' | 'numberOfChannels'>,
+    bitDepth: 16 | 24 | 32
+): number {
+    const dataLength = buffer.length * buffer.numberOfChannels * (bitDepth / 8);
+    return planWavLayout(bitDepth, dataLength).totalLength;
+}
+
 function buildWavHeader(input: {
     bitDepth: 16 | 24 | 32;
     channels: number;

@@ -6,6 +6,16 @@ import { sessionRuntimePrimitives as runtime } from './sessionManagement';
 
 let projectTransfer: { ownerId: string; transfer: AssetTransfer } | null = null;
 
+/** Observe ownership without creating or disposing a transfer. */
+export function isCurrentAssetTransfer(transfer: AssetTransfer): boolean {
+    if (runtime.state.assetTransfer) {
+        return runtime.state.assetTransfer === transfer;
+    }
+    return (
+        projectTransfer?.transfer === transfer && collaborationAssetOwnership.isCurrentOwnerId(projectTransfer.ownerId)
+    );
+}
+
 function createProjectAssetTransfer(ownerId: string): AssetTransfer {
     const peerManager = new PeerConnectionManager({
         onMessage: () => undefined,
