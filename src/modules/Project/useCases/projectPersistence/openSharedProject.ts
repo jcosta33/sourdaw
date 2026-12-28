@@ -245,9 +245,8 @@ async function switchToSharedProject({
         folderCopyName: null,
         restore: () => Promise.resolve(),
     };
-    let declinedByUser = false;
-    // A property, because a `let` set only inside the callback below reads as always false.
-    const replacement = { switched: false };
+    // Properties, because values set only inside the callbacks below read as always false.
+    const replacement = { switched: false, declinedByUser: false };
     let loaded = false;
     try {
         if (!isStillWanted()) {
@@ -277,7 +276,7 @@ async function switchToSharedProject({
             // be written under the shared project's own key, so it keeps the user where they are.
             shouldProceed: () => isStillWanted() && watch.isUnchanged(),
             onUserDeclined: () => {
-                declinedByUser = true;
+                replacement.declinedByUser = true;
             },
         });
     } finally {
@@ -296,7 +295,7 @@ async function switchToSharedProject({
     }
 
     if (!loaded) {
-        if (declinedByUser) {
+        if (replacement.declinedByUser) {
             return 'stayed';
         }
         const stopNotice = replacement.switched ? null : watch.stopNotice();

@@ -66,6 +66,13 @@ type OpenedShared = { ownProjectSaved: boolean };
  */
 type JoinPhase = 'receiving' | 'opening' | 'going-live' | { removeDepartedHost: () => void } | 'live' | 'ended';
 
+function hostLostMessage(phase: JoinPhase): string {
+    if (phase === 'receiving') {
+        return HOST_LOST_WHILE_RECEIVING_MESSAGE;
+    }
+    return HOST_LOST_WHILE_OPENING_MESSAGE;
+}
+
 function announceOpenedProject({ ownProjectSaved }: OpenedShared): void {
     const entered = `You are now in "${projectStore.value?.name ?? ''}".`;
     notifyUser(ownProjectSaved ? `${entered} Your own project was saved and is in Recent.` : entered, 'info');
@@ -326,7 +333,7 @@ function hostLost(join: HostProjectJoin, removeHost: () => void): void {
     if (join.phase === 'live' || join.phase === 'ended') {
         return;
     }
-    const message = join.phase === 'receiving' ? HOST_LOST_WHILE_RECEIVING_MESSAGE : HOST_LOST_WHILE_OPENING_MESSAGE;
+    const message = hostLostMessage(join.phase);
     void endJoin(join, message, { notify: true }).catch(reportSettleFailure);
 }
 

@@ -27,7 +27,6 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { getSettledProjectId, getSettledProjectIdentity } from '#/modules/Project/stores';
 import { transportStore } from '#/modules/Transport/stores';
-import { bytesToBase64 } from '#/utils/base64';
 import { canonicalJson } from '#/utils/canonicalDigest';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
@@ -35,8 +34,6 @@ import {
     isAcceptablePeerId,
     type PeerId,
     type PeerMessage,
-    PEER_COLORS,
-    peerColorForIndex,
     type PresenceDelta,
     sanitizePeerColor,
     sanitizePeerName,
@@ -51,6 +48,7 @@ import { type CollaborationPeer } from '../collaborationQueries';
 import { clearCollaborationFailure } from './clearCollaborationFailure';
 import { inviteCompression } from './inviteCompression';
 import { joinAttemptAuthority } from './joinAttemptAuthority';
+import { sessionIdentity } from './sessionIdentity';
 
 /**
  * Derived from the callables, not imported. The branch-session types belong to
@@ -696,48 +694,6 @@ function buildAutomergeSyncHooks(owner: InstalledSessionOwner): AutomergeSyncHoo
             }
         },
     };
-}
-
-function generatePeerId(): PeerId {
-    return crypto.randomUUID();
-}
-/**
- * The whole UUID, not a prefix of it. A session id names a relay room, and an
- * 8-hex-character one leaves only 32 bits between a stranger and a room that
- * exists — small enough to walk through.
- */
-function generateSessionId(): string {
-    return crypto.randomUUID();
-}
-
-const SESSION_SECRET_BYTES = 16;
-
-/** 128 random bits, base64url so the secret survives a URL-shaped invite. */
-function generateSessionSecret(): string {
-    const bytes = crypto.getRandomValues(new Uint8Array(SESSION_SECRET_BYTES));
-    return bytesToBase64(bytes).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
-}
-
-/**
- * Pick a distinct color not already in use. Prefers the curated palette;
- * once all palette entries are taken, falls back to golden-angle HSL slots
- * (peerColorForIndex) so a 9th+ peer gets a unique color instead of
- * colliding onto the host's blue.
- */
-function pickPeerColor(excludeColors: string[]): string {
-    const used = new Set(excludeColors);
-    const fromPalette = PEER_COLORS.find((context) => !used.has(context));
-    if (fromPalette) {
-        return fromPalette;
-    }
-    // All palette colors are taken — advance through HSL overflow slots until
-    // we find one not already assigned.
-    for (let index = PEER_COLORS.length; ; index++) {
-        const candidate = peerColorForIndex(index);
-        if (!used.has(candidate)) {
-            return candidate;
-        }
-    }
 }
 
 function getLocalPeerInfo(): CollaborationPeer {
@@ -1634,10 +1590,10 @@ export const sessionRuntimePrimitives = {
     startBranchSync,
     startPlayheadBroadcast,
     endSessionAfterHostDeparture,
-    generatePeerId,
-    generateSessionId,
-    generateSessionSecret,
-    pickPeerColor,
+    generatePeerId: sessionIdentity.generatePeerId,
+    generateSessionId: sessionIdentity.generateSessionId,
+    generateSessionSecret: sessionIdentity.generateSessionSecret,
+    pickPeerColor: sessionIdentity.pickPeerColor,
     compressInvite: inviteCompression.compressInvite,
     decompressInvite: inviteCompression.decompressInvite,
 };
