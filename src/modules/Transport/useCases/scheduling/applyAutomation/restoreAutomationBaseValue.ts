@@ -8,7 +8,6 @@ import {
     scheduleTrackPan,
     scheduleTrackVcaMultiplier,
     updateDeviceParam,
-    updateDeviceParameters,
 } from '#/modules/AudioEngine/useCases';
 import { getSendAutomationBusId } from '#/modules/Automation/useCases';
 import {
@@ -234,7 +233,6 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
         if (linked) {
             const sourceParamId = paramId;
             const linkedValues = linked;
-            const sourceDeviceId = device.id;
             const { trackId, deviceId } = targetOwner;
 
             function restore(): void {

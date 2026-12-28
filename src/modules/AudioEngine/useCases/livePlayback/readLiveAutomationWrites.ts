@@ -60,9 +60,9 @@ import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 import { offlineDeviceParameterLawState } from '../../repositories/offlineScheduler/offlineDeviceParameterLawState';
 import { offlinePpqEndpointProjectorState } from '../../repositories/offlineScheduler/offlinePpqEndpointProjectorState';
-import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 
 import { type StripAutomationDeviceEntry } from '../offlineRender/projectStripAutomationWrites';
 

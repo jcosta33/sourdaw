@@ -7,7 +7,6 @@ import {
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 
 import type { keptLinkedDeviceParameterValues } from '#/modules/Arrangement/useCases';
-
 import type { RestoreAutomationBaseValueInput } from './restoreAutomationBaseValue';
 
 export function reassertSurvivingCompoundAutomation({

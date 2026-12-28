@@ -36,8 +36,8 @@ import {
     clearAppliedAutomationBases,
     reassertedModulationLeaves,
 } from '../appliedAutomationBases';
-import { readAppliedAutomationValue } from '../readAppliedAutomationValue';
 import { applyAutomation } from '../applyAutomation';
+import { readAppliedAutomationValue } from '../readAppliedAutomationValue';
 import { readOwnedAppliedAutomationValue } from '../readOwnedAppliedAutomationValue';
 
 registerDeviceEnginePorts();
