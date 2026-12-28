@@ -14,9 +14,7 @@ import {
     adjustYZoom,
     deleteSelectedPoints,
     insertAutomationLanePoints,
-    removeAutomationLane,
     removeAutomationPoint,
-    restoreAutomationLanes,
 } from '#/modules/Automation/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
@@ -36,6 +34,7 @@ import {
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
 import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
+import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
 import { type AutomationCoordFns, type LaneGeometry, type RubberBand, type TensionDrag } from './rowGeometry';
 
@@ -274,17 +273,7 @@ const buildAutomationLaneMenuActions = (options: AutomationLaneInteractionOption
     const { lane, state } = options;
 
     const handleCloseLane = (): void => {
-        const savedLane: AutomationLane = { ...lane, points: [...lane.points] };
-        removeAutomationLane(lane.id);
-        pushUndoEntry(
-            'Remove automation lane',
-            () => {
-                restoreAutomationLanes([savedLane]);
-            },
-            () => {
-                removeAutomationLane(lane.id);
-            }
-        );
+        removeAutomationLaneWithUndo(lane.id);
     };
 
     const handleCurveSelect = (curve: AutomationCurveType): void => {
