@@ -185,7 +185,7 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
 
         await executeAppAction({
             type: 'setYeastProcessorBypass',
-            payload: { processorId: GROOVE_ID, bypassed: true, deviceId: DEVICE_ID },
+            payload: { processorId: GROOVE_ID, bypassed: true, expectedBypassed: false, deviceId: DEVICE_ID },
         });
         await vi.waitFor(() => {
             flushAutomergeStorageWrites();
