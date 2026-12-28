@@ -91,13 +91,14 @@ function capturePlayingAdmissionClock(
     );
 }
 
-function createCaptureOwnerClock(
-    trackId: string,
+function createCaptureOwner(
+    track: ReturnType<typeof readTakeTargetAudioTracks>[number],
     captureClocks: ReturnType<typeof createRecordingCaptureClocks>,
     hold: TransportHold,
-    latencySeconds: number
-): CaptureClock {
-    const clock = captureClocks.create(trackId, latencySeconds);
+    hardwareLatencySeconds: number
+) {
+    const latencySeconds = hardwareLatencySeconds + getCompensationDelay(track.id);
+    const clock = captureClocks.create(track.id, latencySeconds);
     if (hold.rolledAtContextSeconds !== null && hold.captureStartSongSeconds !== null) {
         clock.relocation = {
             contextSeconds: hold.rolledAtContextSeconds,
@@ -107,7 +108,7 @@ function createCaptureOwnerClock(
             clock.relocation.effectiveFromContextSeconds = hold.rolledAtContextSeconds + latencySeconds;
         }
     }
-    return clock;
+    return { track, totalLatencySec: latencySeconds, captureClock: clock };
 }
 
 function createManualCaptureClocks(ctx: AudioContext, hold: TransportHold) {
@@ -404,14 +405,9 @@ async function beginActualRecording(
     if (getTransportState()?.isPlaying) {
         capturePlayingAdmissionClock(transportHold, captureClocks);
     }
-    const captureOwners = audioTracks.map((track) => {
-        const totalLatencySec = totalHardwareLatencySec + getCompensationDelay(track.id);
-        return {
-            track,
-            totalLatencySec,
-            captureClock: createCaptureOwnerClock(track.id, captureClocks, transportHold, totalLatencySec),
-        };
-    });
+    const captureOwners = audioTracks.map((track) =>
+        createCaptureOwner(track, captureClocks, transportHold, totalHardwareLatencySec)
+    );
     captureClocks.register();
     const recordingStarts = captureOwners.map(({ track, captureClock, totalLatencySec }) => {
         return startAudioRecording(
