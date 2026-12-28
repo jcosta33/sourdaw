@@ -1274,6 +1274,23 @@ describe('useTimelineInteractions', () => {
         expect(workspaceEventBus.emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showEditor', undefined);
     });
 
+    it('selects the midi clip a double click opens so its editor shows that clip', () => {
+        mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
+        mocks.trackStoreValue.value = {
+            tracks: [{ id: 't1', clips: [{ id: 'c1', type: 'midi', startBeat: 0, endBeat: 2 }] }],
+        };
+        const { result } = renderHook(() => useTimelineInteractions(canvasRef as any));
+
+        act(() => {
+            result.current.handleDoubleClick({ clientX: 50, clientY: 50 } as any);
+        });
+
+        expect.soft(mocks.selectTrack).toHaveBeenCalledWith('t1');
+        expect.soft(mocks.selectClip).toHaveBeenCalledWith('c1');
+        expect(mocks.toggleInlineEditing).toHaveBeenCalledWith('c1');
+        expect(workspaceEventBus.emit).toHaveBeenCalledExactlyOnceWith('bottomDock.showEditor', undefined);
+    });
+
     it('opens an existing midi clip on a draw-mode double-click without dispatching a clip draw', () => {
         mocks.workspaceStoreValue.value = { activeTool: 'draw', selectedClipIds: [], automationVisibility: 'hidden' };
         mocks.hitTestClip.mockReturnValue({ clipId: 'c1', trackId: 't1' });
