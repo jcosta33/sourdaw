@@ -36,20 +36,27 @@
  * spec can observe a refused write without standing up a backend.
  */
 
-import { isGlutenLeafModulated } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 import {
     MAX_IMMEDIATE_DEVICE_PARAMETERS,
     type AudioGraphCommand,
+    type AudioGraphApplyResult,
+    type AudioGraphBackend,
+    type AudioGraphDeviceParameterTarget,
     type AudioGraphSetDeviceModAssignmentsCommand,
     type AudioGraphSetDeviceParametersCommand,
     type NativeModAssignmentRow,
 } from '../../models/AudioGraphBackend';
 
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
-import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
-import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { eligibleGlutenLeaves, queuedGlutenLeaves, reconcileGlutenHolds } from './nativeGlutenAutomationHolds';
+import { isEngineNotRenderingRefusal } from './engineNotRenderingRefusal';
+import {
+    captureGlutenRecoveryWitness,
+    clearGlutenModulationRecovery,
+    recordGlutenModulationRefusal,
+} from './nativeGlutenModulationRecovery';
 
 export type NativeDeviceParameterWrite = Readonly<{
     trackId: string;
@@ -72,44 +79,69 @@ function recordsWithinCeiling(values: Readonly<Record<string, number>>): Readonl
     return records;
 }
 
+type WriteAuthority = {
+    backend: AudioGraphBackend | null;
+    epoch: number;
+    root: ReturnType<typeof captureProjectRootIdentity>;
+};
+
+function isCurrentAuthority(authority: WriteAuthority): boolean {
+    return (
+        nativeLiveGraphSession.backend === authority.backend &&
+        nativeLiveGraphSession.rearmEpoch === authority.epoch &&
+        captureProjectRootIdentity() === authority.root
+    );
+}
+
+function settleGlutenWrite(input: {
+    result: AudioGraphApplyResult;
+    authority: WriteAuthority;
+    eligible: readonly AudioGraphDeviceParameterTarget[];
+    held: readonly AudioGraphDeviceParameterTarget[];
+    witness: ReturnType<typeof captureGlutenRecoveryWitness>;
+}): void {
+    const { result, authority, eligible, held, witness } = input;
+    if (!authority.backend || !isCurrentAuthority(authority)) {
+        return;
+    }
+    if (result.application === 'applied') {
+        for (const leaf of eligible) {
+            clearGlutenModulationRecovery(leaf);
+        }
+        reconcileGlutenHolds(held);
+        return;
+    }
+    if (
+        result.application !== 'not-applied' ||
+        result.admissionUnknown ||
+        !isEngineNotRenderingRefusal(result.reason)
+    ) {
+        return;
+    }
+    for (const leaf of eligible) {
+        recordGlutenModulationRefusal(leaf, authority.backend, witness);
+    }
+}
+
 export function sendNativeDeviceParameters(
     input: NativeDeviceParameterWrite,
     isCurrent?: () => boolean
 ): Promise<boolean> {
-    const requestedRoot = captureProjectRootIdentity();
-    const requestedBackend = nativeLiveGraphSession.backend;
-    const requestedEpoch = nativeLiveGraphSession.rearmEpoch;
+    const authority = {
+        backend: nativeLiveGraphSession.backend,
+        epoch: nativeLiveGraphSession.rearmEpoch,
+        root: captureProjectRootIdentity(),
+    };
     return queueOnNativeLiveGraphSession(async (): Promise<boolean> => {
         const backend = nativeLiveGraphSession.backend;
         if (!backend || isCurrent?.() === false) {
             return false;
         }
         const target = { trackId: input.trackId, deviceId: input.deviceId };
-        const pass = nativeLiveAutomationWriter.pass;
-        const slots = [...(pass?.targets ?? []), ...(pass?.loopTargets ?? [])];
-        const held = Object.keys(input.values).flatMap((parameterId) => {
-            const leaf = { kind: 'device-parameter' as const, ...target, parameterId };
-            if (
-                !isDeviceCarriedByNativeSession(input.trackId, input.deviceId, 'signal-path') ||
-                !isGlutenLeafModulated(input.trackId, input.deviceId, parameterId) ||
-                !slots.some(
-                    (slot) =>
-                        slot.target.kind === 'device-parameter' &&
-                        slot.target.trackId === input.trackId &&
-                        slot.target.deviceId === input.deviceId &&
-                        slot.target.parameterId === parameterId &&
-                        slot.queued.length > 0
-                )
-            )
-                return [];
-            return [leaf];
-        });
-        if (
-            held.length > 0 &&
-            (backend !== requestedBackend ||
-                nativeLiveGraphSession.rearmEpoch !== requestedEpoch ||
-                captureProjectRootIdentity() !== requestedRoot)
-        ) {
+        const witness = captureGlutenRecoveryWitness();
+        const eligible = eligibleGlutenLeaves(input.trackId, input.deviceId, input.values);
+        const held = queuedGlutenLeaves(eligible);
+        if (held.length > 0 && !isCurrentAuthority(authority)) {
             return false;
         }
         const commands: AudioGraphCommand[] = recordsWithinCeiling(input.values).map(
@@ -137,31 +169,7 @@ export function sendNativeDeviceParameters(
             return true;
         }
         const result = await backend.apply({ schemaVersion: 1, commands });
-        if (
-            result.application === 'applied' &&
-            nativeLiveGraphSession.backend === backend &&
-            nativeLiveGraphSession.rearmEpoch === requestedEpoch &&
-            captureProjectRootIdentity() === requestedRoot
-        ) {
-            const current = nativeLiveAutomationWriter.pass;
-            if (current) {
-                for (const leaf of held) {
-                    for (const slot of [...current.targets, ...(current.loopTargets ?? [])]) {
-                        if (
-                            slot.target.kind === 'device-parameter' &&
-                            slot.target.trackId === leaf.trackId &&
-                            slot.target.deviceId === leaf.deviceId &&
-                            slot.target.parameterId === leaf.parameterId
-                        )
-                            slot.queued = [];
-                    }
-                }
-                if (held.length > 0) {
-                    current.inputs.inheritedHolds = [...current.inputs.inheritedHolds, ...held];
-                    current.inputs.revision += 1;
-                }
-            }
-        }
+        settleGlutenWrite({ result, authority, eligible, held, witness });
         return true;
     });
 }

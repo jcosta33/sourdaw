@@ -12,6 +12,7 @@ import { modulationDependenciesPort } from './modulationDependencies';
 import {
     appliedModulationValues,
     modulationParamSlew,
+    modulationRedelivery,
     modulationSlewEpoch,
     visitedModulationValues,
 } from './modulationSlewState';
@@ -262,6 +263,24 @@ function retireUnvisitedModulation(): void {
             appliedModulationValues.delete(key);
         }
     }
+    for (const key of modulationRedelivery.keys()) {
+        if (!visitedModulationValues.has(key)) {
+            modulationRedelivery.delete(key);
+        }
+    }
+}
+
+function shouldDeliverModulation(
+    key: string,
+    moved: boolean,
+    hadPrev: boolean,
+    isDiscontinuity: boolean,
+    competing: boolean
+): boolean {
+    const guard = modulationRedelivery.get(key);
+    modulationRedelivery.delete(key);
+    const requested = guard?.() === true;
+    return !hadPrev || isDiscontinuity || moved || competing || requested;
 }
 
 export function applyModulationToEngine(
@@ -274,6 +293,7 @@ export function applyModulationToEngine(
     const state = modulationStore.value;
     if (!state?.modulators.some((modulator) => modulator.enabled && modulator.mappings.length > 0)) {
         appliedModulationValues.clear();
+        modulationRedelivery.clear();
         return;
     }
     const { deviceReadBeats, didWriteAutomation } = timing ?? {};
@@ -373,7 +393,9 @@ export function applyModulationToEngine(
 
             const alreadyVisited = visitedModulationValues.has(key);
             visitedModulationValues.add(key);
-            if (!hadPrev || isDiscontinuity || movedPastEpsilon || hasCompetingAutomationWrites) {
+            if (
+                shouldDeliverModulation(key, movedPastEpsilon, hadPrev, isDiscontinuity, hasCompetingAutomationWrites)
+            ) {
                 modulationDependenciesPort
                     .read()
                     .updateDeviceParam(targetOwner.trackId, targetOwner.deviceId, mapping.targetParamId, delivered);
