@@ -1510,6 +1510,15 @@ print('fixture passed')
             expect(() => assertDeployWebBuildRun(String(buildStep?.run))).not.toThrow();
             expect(() => assertDeployWebJobNoVercelPull(deployWebSteps)).not.toThrow();
         });
+
+        it('bounds the Nightly E2E blob report upload to seven minutes', () => {
+            const job = getJob(workflows, 'nightly.yml', 'e2e');
+            const uploads = toArray(job.steps, 'e2e steps')
+                .map((step) => toObject(step, 'e2e step'))
+                .filter((step) => step.name === 'Upload blob report');
+            expect(uploads).toHaveLength(1);
+            expect(uploads[0]?.['timeout-minutes']).toBe(7);
+        });
     });
 
     describe('bounded child process trees', () => {
