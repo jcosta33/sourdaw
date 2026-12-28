@@ -333,7 +333,7 @@ export const PluginScanSettings = (): ReactElement | null => {
                  * it.
                  */}
                 <p className="text-[10px] text-muted-foreground">
-                    VST® is a registered trademark of Steinberg Media Technologies GmbH.
+                    VST is a registered trademark of Steinberg Media Technologies GmbH.
                 </p>
             </Stack>
         </Stack>

@@ -63,7 +63,13 @@ export const WebGpuSpectrumAnalyzer = ({
 
         const draw = () => {
             if (rendererRef.current) {
-                analyser.getFloatFrequencyData(freqData);
+                // Re-read per frame: native playback switches the master source without remounting.
+                let frameAnalyser = getMasterSpectrumAnalyser();
+                if (trackId) {
+                    frameAnalyser = getTrackSpectrumAnalyser(trackId) ?? frameAnalyser;
+                }
+                // Both master spectrum analysers share fftSize 4096 (2048 bins), so freqData stays valid.
+                frameAnalyser.getFloatFrequencyData(freqData);
                 rendererRef.current.render(freqData, showHeatmap);
             }
             rafId = requestAnimationFrame(draw);

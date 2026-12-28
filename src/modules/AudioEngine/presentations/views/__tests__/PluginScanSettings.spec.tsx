@@ -79,6 +79,13 @@ describe('PluginScanSettings', () => {
         expect(screen.getByText('Plugin Paths')).toBeInTheDocument();
     });
 
+    it('renders the exact Steinberg VST trademark attribution line', () => {
+        render(<PluginScanSettings />);
+        expect(
+            screen.getByText('VST is a registered trademark of Steinberg Media Technologies GmbH.')
+        ).toBeInTheDocument();
+    });
+
     it.each([true, false])(
         'draws the Plugin Paths heading like a preferences field heading (scanning: %s)',
         (hasPluginScanning) => {
