@@ -45,6 +45,7 @@ export { startAutomationRecording } from './automationRecording/startAutomationR
 export { stopAutomationRecording } from './automationRecording/stopAutomationRecording';
 export { captureTouchAutomationRecordingAuthority } from './automationRecording/captureTouchAutomationRecordingAuthority';
 export { releaseTouchAutomation } from './automationRecording/releaseTouchAutomation';
+export { releaseTouchAutomationForTrack } from './automationRecording/releaseTouchAutomationForTrack';
 export { resolveAutoMatchValue } from './automationRecording/resolveAutoMatchValue';
 export { isWritingAutomation } from './automationRecording/isWritingAutomation';
 
@@ -85,3 +86,8 @@ export { isLinearGainAutomationLane } from './automation/isLinearGainAutomationL
 export { isRecordingAutomation } from './automationRecording/isRecordingAutomation';
 
 export { createOfflineAutomationEvaluator } from './automation/createOfflineAutomationEvaluator';
+
+export { readActiveModulationValue } from './modulation/readActiveModulationValue';
+export { isGlutenLeafModulated } from './modulation/isGlutenLeafModulated';
+export { requestModulationRedelivery } from './modulation/requestModulationRedelivery';
+export { cancelModulationRedelivery } from './modulation/cancelModulationRedelivery';

@@ -1,4 +1,3 @@
-// @wasm-bindgen-dts crate-source: sha256:77b30c62a8c1a70829646c15b800633faa7000af0eb3f8b398d1adcd1a5d6a20
 /* tslint:disable */
 /* eslint-disable */
 
@@ -87,6 +86,7 @@ export class BacteriaInstance {
      * Set a parameter by name.
      */
     set_param(name: string, value: number): void;
+    static with_corrected_linear_crossover(sample_rate: number): BacteriaInstance;
 }
 
 /**
@@ -747,7 +747,7 @@ export class LevainInstance {
      * these up by (interval, dynamic, transition type) when a note-on
      * overlaps a held note closely enough to classify as legato.
      */
-    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number): void;
+    add_legato_transition(interval: number, transition_type: number, dynamic: number, sample_id: number, crossfade_out_ms: number, mic?: number | null): void;
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
      *
@@ -1074,6 +1074,10 @@ export class ProofInstance {
      * Unknown or malformed targets leave the current DSP state untouched.
      */
     set_param(name: string, value: number): void;
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     */
+    set_param_by_id(param_id: number, value: number): void;
 }
 
 /**
@@ -1211,6 +1215,7 @@ export interface InitOutput {
     readonly bacteriainstance_process: (a: number, b: number) => number;
     readonly bacteriainstance_reset: (a: number) => void;
     readonly bacteriainstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly bacteriainstance_with_corrected_linear_crossover: (a: number) => number;
     readonly commit_pitch_edit_wasm: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number) => [number, number];
     readonly crumbsinstance_active_voices: (a: number) => number;
     readonly crumbsinstance_add_sample: (a: number, b: number, c: number, d: number, e: number) => number;
@@ -1347,7 +1352,7 @@ export interface InitOutput {
     readonly levaininstance_abort_sample_bank: (a: number) => number;
     readonly levaininstance_active_voices: (a: number) => number;
     readonly levaininstance_add_articulation_switch: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
-    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
+    readonly levaininstance_add_legato_transition: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly levaininstance_add_zone: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: number, p: number, q: number, r: number, s: number, t: number, u: number, v: number, w: number) => void;
     readonly levaininstance_all_notes_off: (a: number) => void;
     readonly levaininstance_attach_sample_bank: (a: number, b: number, c: number) => number;
@@ -1416,6 +1421,7 @@ export interface InitOutput {
     readonly proofinstance_reorder: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly proofinstance_reset_integrated: (a: number) => void;
     readonly proofinstance_set_param: (a: number, b: number, c: number, d: number) => void;
+    readonly proofinstance_set_param_by_id: (a: number, b: number, c: number) => void;
     readonly toasterinstance_advance_silence: (a: number, b: number) => void;
     readonly toasterinstance_get_nan_flush_count: (a: number) => number;
     readonly toasterinstance_get_right_ptr: (a: number) => number;

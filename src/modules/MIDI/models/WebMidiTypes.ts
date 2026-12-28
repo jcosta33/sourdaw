@@ -133,9 +133,23 @@ export type ActiveNoteData = {
      * instead of leaving playback to guess.
      */
     pitchBendRangeSemitones?: number;
+    /**
+     * Live channel or master-wheel pitch bend currently sounding on this note,
+     * when a channel bend holds the voice rather than the note's own MPE bend.
+     * Kept separate from `pitchBend` so channel bends are not recorded as
+     * per-note data while later pressure or slide updates preserve the bend.
+     */
+    channelPitchBend?: {
+        pitchBend: number;
+        bendRangeSemitones: number;
+    };
     /** MPE expression changes after note-on, recorded as a curve at note-off. */
     expressionTrails?: HeldNoteExpressionTrails;
     osc?: OscillatorNode & { _env?: GainNode };
+    monitoredSynthVoice?: {
+        retire: (audioTime: number) => boolean;
+        setPitchBend: (cents: number, audioTime: number) => void;
+    };
     /** When the note was sent to a Fermenter instance, stores the device ID for noteOff routing */
     fermenterDeviceId?: string;
     /** Exact Toaster device and child pad that accepted the note. */

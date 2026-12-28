@@ -30,6 +30,7 @@ import { createDeviceRegistry, type AudioDeviceStrategy } from '../repositories/
 import { isUnsupportedDeviceTypeError } from '../repositories/deviceStrategy/unsupportedDeviceTypeError';
 import { createFaustDevice } from '../repositories/faustDeviceFactory';
 
+import { engineParameterAdmissionRegistry } from './engineParameterAdmissionRegistry';
 import { readLoadedExternalInstanceIds } from './livePlayback/readLoadedExternalInstanceIds';
 import { assertCompensatedDeviceLatency } from './offlineRender/assertCompensatedDeviceLatency';
 import { compensatedDeviceDropRefusal } from './offlineRender/compensatedDeviceDropRefusal';
@@ -548,9 +549,15 @@ export const buildDeviceChain = inject({ logger })(
             // deliberately have no audio-node factory. They are named and
             // justified individually — an unlisted type that cannot be built is
             // a defect, not something to route around.
-            const activeDevices = devices.filter(
-                (device) => !device.bypassed && !isNodelessOfflineDeviceType(device.type)
-            );
+            const activeDevices = devices
+                .filter((device) => !device.bypassed && !isNodelessOfflineDeviceType(device.type))
+                .map((device) => {
+                    const parameterValues = engineParameterAdmissionRegistry.resolve(device);
+                    if (parameterValues === device.parameterValues) {
+                        return device;
+                    }
+                    return { ...device, parameterValues };
+                });
             if (activeDevices.length === 0) {
                 inputNode.connect(outputNode);
                 return [];

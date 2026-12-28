@@ -22,12 +22,16 @@ export const executeAppActionBatch: ExecuteAppActionBatch = inject({ logger })(
             if (prepared.kind === 'result') {
                 return prepared.result;
             }
-            return executePreparedAppActionBatch({
-                preparedActions: prepared.preparedActions,
-                batchValidation: prepared.batchValidation,
-                productionBriefAdmission: prepared.productionBriefAdmission,
-                options,
-                batchLogger,
-            });
+            try {
+                return await executePreparedAppActionBatch({
+                    preparedActions: prepared.preparedActions,
+                    batchValidation: prepared.batchValidation,
+                    productionBriefAdmission: prepared.productionBriefAdmission,
+                    options,
+                    batchLogger,
+                });
+            } finally {
+                prepared.describedActions.releaseAll();
+            }
         }
 );

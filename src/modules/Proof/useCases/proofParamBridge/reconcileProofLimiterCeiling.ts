@@ -6,21 +6,14 @@ import { getProofState, updateProofPatch } from '../../stores/proofStore';
 
 import { bridges } from './helpers';
 
-export const CEILING_PARAMETER = 'lim_ceiling';
-
-export type CeilingRecord = { present: boolean; value: number | undefined };
-export type CeilingProjection = {
+type LimiterKey = 'limCeiling' | 'limLookahead';
+export type LimiterRecord = { present: boolean; value: number | undefined };
+export type LimiterProjection = {
     readOwner: () => ReturnType<typeof readProofOwner>;
     stop: () => void;
     cancelGesture?: () => void;
-    ceilingForSync?: (displayed: number) => { value: number; runtimeOwner?: symbol };
+    valueForSync?: (displayed: number) => { value: number; runtimeOwner?: symbol };
 };
-
-const scopes = new Map<string, CeilingProjection>();
-
-function getCeilingProjection(deviceId: string): CeilingProjection | undefined {
-    return scopes.get(deviceId);
-}
 
 function readProofOwner(deviceId: string) {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
@@ -32,101 +25,106 @@ function readProofOwner(deviceId: string) {
     return track && device?.type === 'proof' ? { track, device } : undefined;
 }
 
-function readCeilingRecord(values: Record<string, number>): CeilingRecord {
-    return { present: Object.hasOwn(values, CEILING_PARAMETER), value: values[CEILING_PARAMETER] };
-}
-
-function sameCeilingRecord(left: CeilingRecord, right: CeilingRecord): boolean {
+function sameLimiterRecord(left: LimiterRecord, right: LimiterRecord): boolean {
     return left.present === right.present && Object.is(left.value, right.value);
 }
 
-function ceilingFromRecord({ value }: CeilingRecord): number {
-    const [min, max] = PROOF_PATCH_RANGES.limCeiling;
+function valueForDisplay(key: LimiterKey, { value }: LimiterRecord): number {
+    const [min, max] = PROOF_PATCH_RANGES[key];
     if (value !== undefined && Number.isFinite(value) && value >= min && value <= max) {
         return value;
     }
-    return DEFAULT_PATCH.limCeiling;
+    return DEFAULT_PATCH[key];
 }
 
-function stopProofLimiterCeilingReconciliation(deviceId: string): void {
-    const scope = scopes.get(deviceId);
-    if (scope) {
-        scopes.delete(deviceId);
-        scope.cancelGesture?.();
-        scope.stop();
-    }
-}
+function createLimiterProjection(key: LimiterKey, parameterId: string) {
+    const scopes = new Map<string, LimiterProjection>();
 
-function resetProofLimiterCeilingReconciliation(): void {
-    for (const deviceId of scopes.keys()) {
-        stopProofLimiterCeilingReconciliation(deviceId);
+    function read(values: Record<string, number>): LimiterRecord {
+        return { present: Object.hasOwn(values, parameterId), value: values[parameterId] };
     }
-}
 
-/** The mounted cache follows committed value and presence. The owning action writes the runtime. */
-function reconcileProofLimiterCeiling(deviceId: string): CeilingProjection | undefined {
-    const existing = scopes.get(deviceId);
-    if (existing?.readOwner()) {
-        return existing;
+    function project(deviceId: string, value: number): void {
+        if (!Object.is(getProofState(deviceId).patch[key], value)) {
+            updateProofPatch({ deviceId, patch: { [key]: value } });
+        }
     }
-    stopProofLimiterCeilingReconciliation(deviceId);
-    const owner = readProofOwner(deviceId);
-    if (!owner) {
-        return undefined;
+
+    function stop(deviceId: string): void {
+        const scope = scopes.get(deviceId);
+        if (scope) {
+            scopes.delete(deviceId);
+            scope.cancelGesture?.();
+            scope.stop();
+        }
     }
-    const project = captureProjectIdentity();
-    let bridge = bridges.get(deviceId);
-    const trackId = owner.track.id;
-    function readOwner() {
-        const registeredBridge = bridges.get(deviceId);
-        if (captureProjectIdentity() !== project || (bridge && bridge !== registeredBridge)) {
+
+    function reset(): void {
+        for (const deviceId of scopes.keys()) {
+            stop(deviceId);
+        }
+    }
+
+    function ensure(deviceId: string): LimiterProjection | undefined {
+        const existing = scopes.get(deviceId);
+        if (existing?.readOwner()) {
+            return existing;
+        }
+        stop(deviceId);
+        const owner = readProofOwner(deviceId);
+        if (!owner) {
             return undefined;
         }
-        const current = readProofOwner(deviceId);
-        if (current?.track.id !== trackId) {
-            return undefined;
+        const projectIdentity = captureProjectIdentity();
+        let bridge = bridges.get(deviceId);
+        const trackId = owner.track.id;
+        function readOwner() {
+            const registeredBridge = bridges.get(deviceId);
+            if (captureProjectIdentity() !== projectIdentity || (bridge && bridge !== registeredBridge)) {
+                return undefined;
+            }
+            const current = readProofOwner(deviceId);
+            if (current?.track.id !== trackId) {
+                return undefined;
+            }
+            bridge ??= registeredBridge;
+            return current;
         }
-        // The first bridge promotes this device's loading controller. A later
-        // bridge change retires the scope and its gesture.
-        bridge ??= registeredBridge;
-        return current;
+
+        let committed = read(owner.device.parameterValues);
+        const unsubscribe = trackStore.subscribe(() => {
+            const current = readOwner();
+            if (!current) {
+                stop(deviceId);
+                return;
+            }
+            const next = read(current.device.parameterValues);
+            if (!sameLimiterRecord(committed, next)) {
+                committed = next;
+                project(deviceId, valueForDisplay(key, next));
+            }
+        });
+        const scope = { readOwner, stop: unsubscribe };
+        scopes.set(deviceId, scope);
+        project(deviceId, valueForDisplay(key, committed));
+        return scope;
     }
 
-    let committed = readCeilingRecord(owner.device.parameterValues);
-    const stop = trackStore.subscribe(() => {
-        const current = readOwner();
-        if (!current) {
-            stopProofLimiterCeilingReconciliation(deviceId);
-            return;
-        }
-        const next = readCeilingRecord(current.device.parameterValues);
-        if (!sameCeilingRecord(committed, next)) {
-            committed = next;
-            projectCeiling(deviceId, ceilingFromRecord(next));
-        }
-    });
-    const scope = { readOwner, stop };
-    scopes.set(deviceId, scope);
-    projectCeiling(deviceId, ceilingFromRecord(committed));
-    return scope;
+    return {
+        get: (deviceId: string) => scopes.get(deviceId),
+        ensure,
+        stop,
+        reset,
+        record: {
+            read,
+            equals: sameLimiterRecord,
+            valueForDisplay: (record: LimiterRecord) => valueForDisplay(key, record),
+        },
+    };
 }
 
-function projectCeiling(deviceId: string, value: number): void {
-    const current = getProofState(deviceId).patch;
-    if (!Object.is(current.limCeiling, value)) {
-        updateProofPatch({ deviceId, patch: { limCeiling: value } });
-    }
-}
-
-export const proofLimiterCeilingRecord = {
-    read: readCeilingRecord,
-    equals: sameCeilingRecord,
-    valueForDisplay: ceilingFromRecord,
-};
-
-export const proofLimiterCeilingProjection = {
-    get: getCeilingProjection,
-    ensure: reconcileProofLimiterCeiling,
-    stop: stopProofLimiterCeilingReconciliation,
-    reset: resetProofLimiterCeilingReconciliation,
-};
+export const CEILING_PARAMETER = 'lim_ceiling';
+export const LOOKAHEAD_PARAMETER = 'lim_lookahead';
+export const proofLimiterCeilingProjection = createLimiterProjection('limCeiling', CEILING_PARAMETER);
+export const proofLimiterLookaheadProjection = createLimiterProjection('limLookahead', LOOKAHEAD_PARAMETER);
+export const proofLimiterCeilingRecord = proofLimiterCeilingProjection.record;

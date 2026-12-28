@@ -89,7 +89,9 @@ export function setBacteriaActiveModule(deviceId: string, module: string): void 
 export function loadBacteriaPatch(deviceId: string, patch: BacteriaPatch): void {
     const instances = bacteriaStore.value ?? {};
     const state = instances[deviceId] ?? { ...DEFAULT_BACTERIA_STATE, patch: { ...DEFAULT_PATCH } };
-    bacteriaStore.set({ ...instances, [deviceId]: { ...state, patch } });
+    // A loaded patch can have fewer active bands than the session had selected.
+    const activeBand = Math.min(state.activeBand, Math.max(0, patch.bandCount - 1));
+    bacteriaStore.set({ ...instances, [deviceId]: { ...state, patch, activeBand } });
 }
 
 /**

@@ -124,7 +124,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
     getAutomationValueAtBeat: vi.fn(() => null),
     isRecordingAutomation: vi.fn(() => false),
     // Read by the AudioEngine offline render (see the Arrangement stores double).
-    buildOfflineModulatorPlans: vi.fn(),
+    buildOfflineModulatorPlans: vi.fn(() => []),
     getAutomationLaneCeiling: vi.fn(),
 }));
 vi.mock('#/modules/Toaster/stores', () => ({ toasterStore: { value: null } }));
@@ -184,6 +184,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         // exports it (audit MD-8).
         getDefaultBendRangeSemitones: () => 48,
         getNoteExpressionDimensions: () => [],
+        getCachedAudioBuffer: vi.fn(() => null),
         getCompensationDelay: vi.fn(() => 0),
         ensureTrackStrip: vi.fn(() => ({ gainNode: {}, preFaderTap: { connect: vi.fn() } })),
         getTrackStrip: vi.fn(),

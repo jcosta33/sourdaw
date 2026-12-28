@@ -16,7 +16,16 @@ export type AudioGraphRoutingCommand = Extract<AudioGraphCommand, { kind: (typeo
 export const ROUTE_COMMAND_SET: ReadonlySet<AudioGraphCommand['kind']> = new Set(ROUTE_COMMAND_KINDS);
 
 export type NativeRoutingWireCommand =
-    | Extract<AudioGraphCommand, { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return' }>
+    | Extract<
+          AudioGraphCommand,
+          { kind: 'connect-clap-aux-return' | 'disconnect-clap-aux-return'; connectedBatch?: never }
+      >
+    | Readonly<{
+          kind: 'disconnect-live-clap-aux-return';
+          busId: string;
+          engineIncarnation: string;
+          connectedBatch: number;
+      }>
     | Readonly<{ kind: 'set-track-output'; trackId: string; target: AudioGraphRouteTarget }>
     | Readonly<{ kind: 'add-send'; trackId: string; busId: string; tap: AudioGraphSendTap; level: number }>
     | Readonly<{ kind: 'remove-send'; trackId: string; busId: string }>;
@@ -33,7 +42,9 @@ export function serializeRoutingCommand(command: AudioGraphRoutingCommand): Nati
             };
         }
         case 'disconnect-clap-aux-return':
-            // Native distinguishes a partial scope from a legacy disconnect.
+            if (command.connectedBatch !== undefined) {
+                return { ...command, kind: 'disconnect-live-clap-aux-return' };
+            }
             return command;
         case 'set-track-output':
             return { kind: 'set-track-output', trackId: command.trackId, target: command.target };

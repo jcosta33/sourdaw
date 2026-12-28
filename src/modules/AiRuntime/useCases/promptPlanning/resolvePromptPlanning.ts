@@ -267,6 +267,27 @@ function readInheritedMetricState(refinedCard: PromptPlanningProposal['refinedCa
     };
 }
 
+function readRefinementRemovals(
+    value: unknown,
+    status: ResolvedRefinement['refinement']['status']
+): string[] | undefined | null {
+    if (value === undefined) {
+        return undefined;
+    }
+    if (status !== 'refines' || !Array.isArray(value)) {
+        return null;
+    }
+    const entries: unknown[] = value;
+    const ids: string[] = [];
+    for (const entry of entries) {
+        if (typeof entry !== 'string') {
+            return null;
+        }
+        ids.push(entry);
+    }
+    return ids;
+}
+
 function resolveRefinement(
     run: PromptPlanningRun,
     planningOutcome: CompletePlanningOutcome,
@@ -291,6 +312,18 @@ function resolveRefinement(
         });
     }
     const { refinementFields, refinedCard, refinedProtections } = readRefinementReadiness(refinement);
+    const removals = readRefinementRemovals(proposedBatch?.arguments.removePendingCreations, refinement.status);
+    if (removals === null) {
+        return createResolutionRejection({
+            prompt,
+            applicationToolReceiptFields: run.applicationToolReceiptFields,
+            creativeAuthorityFields,
+            reason: 'Provider action rejected: removePendingCreations requires a valid pending refinement.',
+        });
+    }
+    if (removals !== undefined) {
+        refinementFields.removePendingCreations = removals;
+    }
     const { selectedCompilations, adoptedRecipes, measuredPreview } = readSelectedProposalCompilations(
         planningOutcome,
         proposedBatch

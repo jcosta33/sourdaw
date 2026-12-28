@@ -4,6 +4,7 @@ import { canvasFont } from '#/utils/UI/canvasFont';
 import {
     KNEAD_ROW_HEIGHT,
     averageKneadPitchCents,
+    getKneadPitchLanes,
     resolveKneadContourAverageCents,
 } from '../../views/ClipView/knead/kneadEditorModel';
 import {
@@ -44,7 +45,12 @@ const drawKneadBackground = (ctx: CanvasRenderingContext2D, frame: KneadCanvasFr
     ctx.fillRect(0, 0, frame.width, frame.height);
     ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
     ctx.lineWidth = 1;
-    for (let y = 0; y < frame.height; y += KNEAD_ROW_HEIGHT) {
+    const avgCents = resolveKneadContourAverageCents(frame.kneadState);
+    for (const lane of getKneadPitchLanes(frame.height, avgCents)) {
+        const y = lane.centerY + KNEAD_ROW_HEIGHT / 2;
+        if (y < 0 || y > frame.height) {
+            continue;
+        }
         ctx.beginPath();
         ctx.moveTo(0, y);
         ctx.lineTo(frame.width, y);

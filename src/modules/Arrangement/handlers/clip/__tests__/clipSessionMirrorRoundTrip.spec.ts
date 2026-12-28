@@ -9663,7 +9663,15 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         };
         const described = handleMoveClips.describe(action);
         void handleMoveClips.execute(action);
-        commitUndoEntry(createUndoEntry('Move clip (ripple)', action, described.inverseAction ?? null));
+        commitUndoEntry(
+            createUndoEntry(
+                'Move clip (ripple)',
+                action,
+                described.inverseAction ?? null,
+                'manual',
+                described.redoAction
+            )
+        );
         await flushPersistence();
 
         const persisted = parsePersistedUndoState(sessionStorage.getItem(UNDO_SESSION_KEY));
@@ -9673,6 +9681,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
             label: 'Move clip (ripple)',
             actionOperationVersion: 1,
             inverseActionOperationVersion: 1,
+            redoActionOperationVersion: 1,
         });
         // The captured neighbor shifts survived serialization inside the inverse.
         const persistedInverseAction = persistedPast[0]!.inverseAction as {
@@ -9681,15 +9690,37 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
         expect(persistedInverseAction.payload.neighborShifts).toEqual([
             { clipId: 'clip-b', origStartBeat: 4, origEndBeat: 8 },
         ]);
+        const persistedRedoAction = persistedPast[0]!.redoAction as {
+            type: string;
+            payload: Record<string, unknown>;
+        };
+        expect(persistedRedoAction).toEqual({
+            type: 'restoreClipMoves',
+            payload: {
+                movedClips: [{ clipId: 'clip-a', trackId: TRACK_ID, startBeat: 6 }],
+                neighborShifts: [{ clipId: 'clip-b', origStartBeat: 0, origEndBeat: 4 }],
+                expectedPlacements: [
+                    { clipId: 'clip-a', trackId: TRACK_ID, startBeat: 0, endBeat: 4 },
+                    { clipId: 'clip-b', trackId: TRACK_ID, startBeat: 4, endBeat: 8 },
+                ],
+            },
+        });
 
         hydrateProductionContracts();
         expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Move clip (ripple)']);
+        expect(undoHistoryStore.value?.past[0]).toMatchObject({
+            redoAction: { type: 'restoreClipMoves' },
+        });
 
         const inverse = persistedInverse();
         expect(inverse.type).toBe('restoreClipMoves');
         void handleRestoreClipMoves.execute(inverse as never);
         expect(clipOnTrack(TRACK_ID, 'clip-a')?.startBeat).toBe(0);
         expect(clipOnTrack(TRACK_ID, 'clip-b')?.startBeat).toBe(4);
+
+        void handleRestoreClipMoves.execute(persistedRedoAction as never);
+        expect(clipOnTrack(TRACK_ID, 'clip-a')?.startBeat).toBe(6);
+        expect(clipOnTrack(TRACK_ID, 'clip-b')?.startBeat).toBe(0);
     });
 
     it.each([

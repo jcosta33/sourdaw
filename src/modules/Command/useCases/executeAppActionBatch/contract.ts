@@ -73,6 +73,10 @@ export type ExecuteAppActionBatchResult =
       };
 
 export type ExecuteAppActionBatchOptions = ExecuteOptions & {
+    /** Runtime-only preview authority for each concrete batch member. */
+    deviceParameterRuntimeAuthority?: (
+        action: AppAction
+    ) => HandlerValidationContext['deviceParameterRuntimeAuthority'];
     /** Original history identities in replay execution order. */
     undoEntryIds?: readonly string[];
     authorizeFirstHandler?: () => string | null;
@@ -102,6 +106,7 @@ export type ExecuteAppActionBatch = (
 export type PreparedBatchAction = {
     action: AppAction;
     requestedAction: AppAction;
+    recordedRedo?: HandlerValidationContext['recordedRedo'];
     afterAbort: HandlerAfterCommit | null;
     afterCommit: HandlerAfterCommit | null;
     afterAmbiguousCommit: HandlerAfterCommit | null;

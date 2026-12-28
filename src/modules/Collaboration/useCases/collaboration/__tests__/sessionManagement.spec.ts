@@ -190,6 +190,7 @@ const audioEngineMock = vi.hoisted(() => ({
     getAudioContext: vi.fn(),
     getCachedAudioBuffer: vi.fn(),
     cacheAudioBuffer: vi.fn(),
+    decodePcm16Wav: vi.fn(),
 }));
 
 const loggerMock = vi.hoisted(() => ({ warn: vi.fn() }));
@@ -346,6 +347,7 @@ vi.mock('#/modules/Project/stores', () => ({
 }));
 
 vi.mock('#/modules/AudioEngine/useCases', () => ({
+    decodePcm16Wav: audioEngineMock.decodePcm16Wav,
     getAudioContext: audioEngineMock.getAudioContext,
     getCachedAudioBuffer: audioEngineMock.getCachedAudioBuffer,
     cacheAudioBuffer: audioEngineMock.cacheAudioBuffer,
@@ -505,6 +507,7 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
 
     beforeEach(() => {
         vi.clearAllMocks();
+        audioEngineMock.decodePcm16Wav.mockReturnValue(null);
         peerConnectionMock.instances.length = 0;
         automergeSyncMock.instances.length = 0;
         assetTransferMock.instances.length = 0;
@@ -2656,6 +2659,36 @@ describe('sessionRuntimePrimitives runtime wiring', () => {
             expect(trackStoreMock.subscriberCount()).toBe(1);
             expect(latestAssetTransfer().getAsset).toHaveBeenCalledWith('hash-1');
         });
+
+        it.each([true, false])(
+            'publishes exact peer decode when selected (%s), otherwise uses browser decode',
+            async (exact) => {
+                const pcm = makeAudioBuffer();
+                const browserBuffer = makeAudioBuffer();
+                const browserDecode = vi.fn().mockResolvedValue(browserBuffer);
+                const context = { sampleRate: 48_000, decodeAudioData: browserDecode };
+                const cache = new Map<string, AudioBuffer>();
+                audioEngineMock.decodePcm16Wav.mockReturnValue(exact ? Promise.resolve(pcm) : null);
+                audioEngineMock.getCachedAudioBuffer.mockImplementation(({ bufferId }: { bufferId: string }) =>
+                    cache.get(bufferId)
+                );
+                audioEngineMock.cacheAudioBuffer.mockImplementation(
+                    ({ bufferId, buffer }: { bufferId: string; buffer: AudioBuffer }) => cache.set(bufferId, buffer)
+                );
+                audioEngineMock.getAudioContext.mockReturnValue(context);
+                assetTransferMock.initialBlob = new Blob([new Uint8Array([1, 2, 3])]);
+                trackStoreMock.value = {
+                    tracks: [{ id: 'track-1', clips: [{ id: 'clip-1', assetHash: 'hash-1', audioBufferId: 'buf-1' }] }],
+                };
+                await sessionRuntimePrimitives.initialize('project-owner-1');
+                await vi.waitFor(() => expect(cache.has('buf-1')).toBe(true));
+                expect(audioEngineMock.decodePcm16Wav).toHaveBeenCalledWith(expect.any(ArrayBuffer), context, {
+                    shouldContinue: expect.any(Function),
+                });
+                expect(cache.get('buf-1')).toBe(exact ? pcm : browserBuffer);
+                expect(browserDecode).toHaveBeenCalledTimes(exact ? 0 : 1);
+            }
+        );
 
         it('removes the alias subscriber when initial session setup fails', async () => {
             trackStoreMock.value = {

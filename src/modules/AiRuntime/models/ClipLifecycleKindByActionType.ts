@@ -242,6 +242,8 @@ export const clipLifecycleKindByActionType: { readonly [Type in AppActionType]: 
     restoreClipLoopLength: 'none',
     createGrooveTemplate: 'none',
     renameGrooveTemplate: 'none',
+    editMixerSnapshot: 'none',
+    applyMixerSnapshot: 'none',
     restoreGrooveTemplateName: 'none',
     deleteGrooveTemplate: 'none',
     restoreDeletedGrooveTemplate: 'none',

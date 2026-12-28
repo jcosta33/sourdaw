@@ -181,6 +181,12 @@ if (typeof FinalizationRegistry === 'undefined') {
  * WASM-exported Bacteria instance for AudioWorklet.
  */
 export class BacteriaInstance {
+    static __wrap(ptr) {
+        const obj = Object.create(BacteriaInstance.prototype);
+        obj.__wbg_ptr = ptr;
+        BacteriaInstanceFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -336,6 +342,14 @@ export class BacteriaInstance {
         const ptr0 = passStringToWasm0(name, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.bacteriainstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
+    }
+    /**
+     * @param {number} sample_rate
+     * @returns {BacteriaInstance}
+     */
+    static with_corrected_linear_crossover(sample_rate) {
+        const ret = wasm.bacteriainstance_with_corrected_linear_crossover(sample_rate);
+        return BacteriaInstance.__wrap(ret);
     }
 }
 if (Symbol.dispose) BacteriaInstance.prototype[Symbol.dispose] = BacteriaInstance.prototype.free;
@@ -1776,9 +1790,10 @@ export class LevainInstance {
      * @param {number} dynamic
      * @param {number} sample_id
      * @param {number} crossfade_out_ms
+     * @param {number | null} [mic]
      */
-    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms) {
-        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms);
+    add_legato_transition(interval, transition_type, dynamic, sample_id, crossfade_out_ms, mic) {
+        wasm.levaininstance_add_legato_transition(this.__wbg_ptr, interval, transition_type, dynamic, sample_id, crossfade_out_ms, isLikeNone(mic) ? 0xFFFFFF : mic);
     }
     /**
      * Add a zone to the zone map. Call build_zone_map() after all zones are added.
@@ -2515,6 +2530,14 @@ export class ProofInstance {
         const len0 = WASM_VECTOR_LEN;
         wasm.proofinstance_set_param(this.__wbg_ptr, ptr0, len0, val2);
     }
+    /**
+     * Set a known parameter by its stable id without crossing the WASM string bridge.
+     * @param {number} param_id
+     * @param {number} value
+     */
+    set_param_by_id(param_id, value) {
+        wasm.proofinstance_set_param_by_id(this.__wbg_ptr, param_id, value);
+    }
 }
 if (Symbol.dispose) ProofInstance.prototype[Symbol.dispose] = ProofInstance.prototype.free;
 
@@ -2931,6 +2954,10 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function isLikeNone(x) {
+    return x === undefined || x === null;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {
