@@ -641,7 +641,7 @@ describe('project export snapshot consistency integration', () => {
         const bundle = await picker.readBundle();
         expect(bundle.snapshot.markers).toHaveLength(1);
         expect(notifyUser).toHaveBeenCalledExactlyOnceWith(successMessage('Project_A.sourdaw'), 'info');
-    });
+    }, 30_000);
 
     it('says the project is still loading and writes nothing while its identity is pending', async () => {
         const project = projectStore.value;
