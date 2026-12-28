@@ -47,6 +47,7 @@
 import { armNativeLiveAutomationWriter } from './armNativeLiveAutomationWriter';
 import { currentStripTracks } from './currentStripTracks';
 import { entryChaseCommands } from './entryChaseCommands';
+import { nativeEnginePlayheadFeed } from './nativeEnginePlayheadFeedState';
 import { nativeLiveAutomationWriter } from './nativeLiveAutomationWriterState';
 import { nativeLiveGraphSession, queueOnNativeLiveGraphSession } from './nativeLiveGraphSessionState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
@@ -97,6 +98,10 @@ export function repositionNativeLiveGraphSession(
             // engine is still where it was, not that the graph went away.
             return { outcome: 'declined', reason: result.reason };
         }
+        // A locate moves rendered PCM without a playhead-feed stop/restart; bump
+        // right after the seek is applied, before automation/MIDI re-arms, so PCM
+        // display readers drop and drain pre-locate samples without delay.
+        nativeEnginePlayheadFeed.rearmEpoch += 1;
         if (nativeRecordingCaptureClockState.settleMutation(captureMutation, 'applied')) {
             nativeRecordingCaptureClockState.retainAdmission(
                 nativeLiveGraphSession.captureAdmissions.at(-1)?.geometry ?? undefined,
@@ -132,7 +137,7 @@ export function repositionNativeLiveGraphSession(
         // it late. Only now, for the same reason as above — the locate releases
         // the sounding notes, so notes sent ahead of it would be cut off by the
         // very command that made re-arming necessary.
-        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds });
+        await rearmNativeLiveMidiWriterInPlace({ positionSeconds: input.positionSeconds, seek: true });
         return { outcome: 'repositioned' };
     });
 }

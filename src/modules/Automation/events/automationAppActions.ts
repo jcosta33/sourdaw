@@ -29,17 +29,25 @@ type AutomationLaneInsertionCapture = {
 
 export type AutomationAppAction =
     | { type: 'addModulator'; payload: { modulator: Omit<ModulatorSnapshot, 'id'>; modulatorId?: string } }
-    | { type: 'removeModulator'; payload: { modulatorId: string } }
+    | { type: 'removeModulator'; payload: { modulatorId: string; expectedModulator?: ModulatorSnapshot } }
     | {
           type: 'updateModulator';
-          payload: { modulatorId: string; patch: { name?: string; enabled?: boolean; trackId?: string } };
+          payload: {
+              modulatorId: string;
+              patch: { name?: string; enabled?: boolean; trackId?: string };
+              expectedPatch?: { name?: string; enabled?: boolean; trackId?: string };
+          };
       }
-    | { type: 'addMapping'; payload: { modulatorId: string; mapping: ModulatorMappingSnapshot } }
+    | {
+          type: 'addMapping';
+          payload: { modulatorId: string; mapping: ModulatorMappingSnapshot; expectedAbsent?: boolean };
+      }
     | {
           type: 'removeMapping';
           payload: {
               modulatorId: string;
               target: Pick<ModulatorMappingSnapshot, 'targetTrackId' | 'targetDeviceId' | 'targetParamId'>;
+              expectedMapping?: ModulatorMappingSnapshot;
           };
       }
     | {
@@ -214,7 +222,10 @@ export type AutomationAppAction =
           type: 'removeAutomationLane';
           payload: { laneId: string; expectedPoints?: readonly AutomationPointSnapshot[] };
       }
-    | { type: 'setAutomationLaneEnabled'; payload: { laneId: string; enabled: boolean } }
+    | {
+          type: 'setAutomationLaneEnabled';
+          payload: { laneId: string; enabled: boolean; expectedEnabled?: boolean };
+      }
     | {
           /** Local point and shape insertion, materialized by the owning Automation handler. */
           type: 'insertAutomationLanePoints';
@@ -264,14 +275,43 @@ export type AutomationAppAction =
               pointIndex: number;
               /** Internal stable target. AiRuntime rejects provider input. */
               pointId?: string;
+              expectedPoint?: AutomationPointSnapshot;
           };
       }
-    | { type: 'scaleAutomation'; payload: { laneId: string; factor: number; anchor?: number } }
-    | { type: 'stretchAutomation'; payload: { laneId: string; factor: number; anchorBeat?: number } }
-    | { type: 'invertAutomation'; payload: { laneId: string } }
-    | { type: 'reverseAutomation'; payload: { laneId: string } }
-    | { type: 'thinAutomation'; payload: { laneId: string; tolerance?: number } }
-    | { type: 'quantizeAutomation'; payload: { laneId: string; gridSize: number } }
+    | {
+          type: 'scaleAutomation';
+          payload: {
+              laneId: string;
+              factor: number;
+              anchor?: number;
+              expectedPoints?: readonly AutomationPointSnapshot[];
+          };
+      }
+    | {
+          type: 'stretchAutomation';
+          payload: {
+              laneId: string;
+              factor: number;
+              anchorBeat?: number;
+              expectedPoints?: readonly AutomationPointSnapshot[];
+          };
+      }
+    | {
+          type: 'invertAutomation';
+          payload: { laneId: string; expectedPoints?: readonly AutomationPointSnapshot[] };
+      }
+    | {
+          type: 'reverseAutomation';
+          payload: { laneId: string; expectedPoints?: readonly AutomationPointSnapshot[] };
+      }
+    | {
+          type: 'thinAutomation';
+          payload: { laneId: string; tolerance?: number; expectedPoints?: readonly AutomationPointSnapshot[] };
+      }
+    | {
+          type: 'quantizeAutomation';
+          payload: { laneId: string; gridSize: number; expectedPoints?: readonly AutomationPointSnapshot[] };
+      }
     | {
           /** Inverse of the automation transform handlers (reverse/scale/stretch/thin/
            *  quantize/invert). Restores a lane's `points` to a snapshot captured

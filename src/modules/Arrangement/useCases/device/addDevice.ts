@@ -1,13 +1,14 @@
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
+import { composeAddedDeviceParameterValues } from '../../models/AddedDeviceParameterValues';
 import { isDeviceSupportedOnCurrentPlatform, type PluginDescriptor } from '../../models/DeviceParameter';
+import { projectUsesEntityId } from '../../models/ProjectEntityIds';
 import { type DeviceStateChunk } from '../../models/Track';
 import { getTrackState } from '../../repositories/track/getTrackState';
 import { updateTrack } from '../../repositories/track/updateTrack';
 import { getTrackEligibility } from '../../stores/trackEligibility';
 import { type Device } from '../../stores/trackStore';
 
-import { composeAddedDeviceParameterValues } from './composeAddedDeviceParameterValues';
 import { findAddedDevicePlugin } from './findAddedDevicePlugin';
 
 function nextDeviceId(): string {
@@ -62,7 +63,7 @@ export function writeDeviceToProject(
         return null;
     }
     const resolvedDeviceId = deviceId ?? nextDeviceId();
-    if (state.tracks.some((candidate) => candidate.devices.some((device) => device.id === resolvedDeviceId))) {
+    if (projectUsesEntityId(state, resolvedDeviceId)) {
         return null;
     }
     const track = matchingTracks[0];

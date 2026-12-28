@@ -43,6 +43,16 @@ describe('DawFilterChipGroup', () => {
         expect(screen.getByRole('radio', { name: 'Beta' })).toHaveAttribute('tabindex', '-1');
     });
 
+    it('draws the focus outline on a chip, whose base style is none', () => {
+        render(<Harness />);
+
+        expect(screen.getByRole('radio', { name: 'Alpha' })).toHaveClass(
+            'outline-none',
+            'focus-visible:outline-solid',
+            'focus-visible:outline-1'
+        );
+    });
+
     it('selects a chip on click', () => {
         const onChange = vi.fn();
         render(<Harness onChange={onChange} />);

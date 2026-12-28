@@ -11,6 +11,7 @@ import { type KneadClipState, type PitchContour } from '#/modules/Knead/stores';
 import { updateClipKneadState } from '#/modules/Knead/useCases';
 import { setProjectKeyRoot, setProjectScaleName } from '#/modules/Project/useCases';
 import { KEY_NAMES, SCALE_NAMES, getScaleLabel } from '#/utils/Music/MusicalScale';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { buildPitchCommitAction, correctPitchToScale } from '../kneadEdits';
 
@@ -137,7 +138,6 @@ const KneadHumanizeControls = ({ clipId, kneadState }: KneadStateControlProps): 
                         formantPreserve: event.target.checked,
                     }))
                 }
-                className="cursor-pointer"
                 id="formant-toggle"
             />
             <label
@@ -176,6 +176,7 @@ const KneadEditorCommitControls = ({
     const handleCommitPitchEdit = (): void => {
         const action = buildPitchCommitAction(clipId, contour, kneadState, canCommitPitchEdit);
         if (!action) {
+            notifyUser("Can't commit the pitch edit: the analysis holds no usable notes.", 'warning');
             return;
         }
         // The action handler notifies the user on render failure and rethrows, so
@@ -188,7 +189,7 @@ const KneadEditorCommitControls = ({
         <Row gap={2} className="ml-auto">
             {canCommitPitchEdit ? (
                 <Button
-                    variant="secondary"
+                    variant="default"
                     size="xs"
                     className="h-7 px-2 text-[11px] font-semibold"
                     onClick={handleCommitPitchEdit}

@@ -66,6 +66,7 @@ const shouldPlayProbability = vi.hoisted(() => vi.fn((_input: { eventId: string 
 const registerScheduledSourceMock = vi.hoisted(() => vi.fn<(node: AudioScheduledSourceNode) => void>());
 
 vi.mock('#/modules/Arrangement/stores', () => ({
+    findActiveVcaTrack: vi.fn(),
     getHeldClips: vi.fn(() => []),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     readSoloWithheldPadTrackIds: () => new Set<string>(),
@@ -91,7 +92,6 @@ vi.mock('#/modules/Arrangement/stores', () => ({
     getGainEnvelopeSeries: vi.fn(),
     getStoredWarpState: vi.fn(),
     getTrackEligibility: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     getWarpState: vi.fn(),
     setWarpState: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),
@@ -125,7 +125,7 @@ vi.mock('#/modules/Automation/useCases', () => ({
     getAutomationValueAtBeat: vi.fn(() => null),
     isRecordingAutomation: vi.fn(() => false),
     // Read by the AudioEngine offline render (see the Arrangement stores double).
-    buildOfflineModulatorPlans: vi.fn(),
+    buildOfflineModulatorPlans: vi.fn(() => []),
     getAutomationLaneCeiling: vi.fn(),
 }));
 vi.mock('#/modules/Toaster/stores', () => ({ toasterStore: { value: null } }));
@@ -136,6 +136,11 @@ vi.mock('../../../stores/timeSignatureMapStore', () => ({
     timeSignatureMapStore: { value: { changes: [] } },
 }));
 vi.mock('#/modules/Arrangement/useCases', () => ({
+    acceptsExternalPluginAutomationParameter: vi.fn(),
+    clampDeviceParameterValue: vi.fn(),
+    clampExternalPluginAutomationValue: vi.fn(),
+    getAutomationDeviceDescriptor: vi.fn(),
+    isDeviceParameterAutomatable: vi.fn(),
     resolveClipsWithComping: vi.fn((_trackId: string, clips: Clip[]) =>
         clips.map((clip) => ({
             ...clip,
@@ -150,6 +155,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        isBuiltinSynthDevice: actual.isBuiltinSynthDevice,
         findPadOutputHost: actual.findPadOutputHost,
         hostsStoredControllers: actual.hostsStoredControllers,
         readStoredControllerDefault: actual.readStoredControllerDefault,

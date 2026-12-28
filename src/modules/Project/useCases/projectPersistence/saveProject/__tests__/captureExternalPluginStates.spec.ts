@@ -31,6 +31,8 @@ const mocks = vi.hoisted(() => ({
     captureProjectRevision: vi.fn<() => string>(),
     captureProjectMutationAuthorization: vi.fn<() => () => boolean>(),
     readExternalPluginStateForCapture: vi.fn<(instanceId: string) => Promise<unknown>>(),
+    recordAcceptedExternalPluginState:
+        vi.fn<(instanceId: string, stateChunk: string, authorityToken?: object) => void>(),
     hasUnresolvedExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     shouldWarnExternalPluginRestoreFailure: vi.fn<(instanceId: string) => boolean>(),
     notifyUser: vi.fn<(message: string, level?: 'info' | 'success' | 'warning' | 'error') => void>(),
@@ -48,6 +50,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
 }));
 vi.mock('#/modules/PluginHost/useCases', () => ({
     readExternalPluginStateForCapture: mocks.readExternalPluginStateForCapture,
+    recordAcceptedExternalPluginState: mocks.recordAcceptedExternalPluginState,
     hasUnresolvedExternalPluginRestoreFailure: mocks.hasUnresolvedExternalPluginRestoreFailure,
     shouldWarnExternalPluginRestoreFailure: mocks.shouldWarnExternalPluginRestoreFailure,
 }));
@@ -577,6 +580,32 @@ describe('captureExternalPluginStates', () => {
 
         expect(mocks.executeAppActionBatch).toHaveBeenCalledOnce();
         expect(capturedNativePluginStateCache).toHaveLength(0);
+    });
+
+    it('records the accepted baseline in PluginHost on committed and store-equal reads', async () => {
+        setTrackDevices([device({ externalStateChunk: 'original' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce(captured('fresh'));
+        await captureExternalPluginStates();
+
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledWith('inst-1', 'fresh', tokens.alpha);
+
+        mocks.recordAcceptedExternalPluginState.mockClear();
+        setTrackDevices([device({ externalStateChunk: 'same' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce(captured('same'));
+        await captureExternalPluginStates();
+
+        expect(mocks.recordAcceptedExternalPluginState).toHaveBeenCalledWith('inst-1', 'same', tokens.alpha);
+    });
+
+    it('keeps a collaborator chunk when PluginHost acceptedStateChunk matches the live host even with an empty cache', async () => {
+        setTrackDevices([device({ externalStateChunk: 'peer-state' })]);
+        mocks.readExternalPluginStateForCapture.mockResolvedValueOnce({
+            ...captured('s0', tokens.alpha),
+            acceptedStateChunk: 's0',
+        });
+
+        await expect(captureExternalPluginStates()).resolves.toEqual({ rejectedPlugins: [] });
+        expect(mocks.executeAppActionBatch).not.toHaveBeenCalled();
     });
 
     it('ignores built-ins, missing instance ids, and a missing live project', async () => {

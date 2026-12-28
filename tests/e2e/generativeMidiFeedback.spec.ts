@@ -60,7 +60,54 @@ async function readScreenshotPixels(page: Page, png: Buffer): Promise<number[]> 
 /** Every pixel of the button's painted background, against the composited label ink. */
 async function minimumButtonLabelContrast(button: Locator): Promise<number> {
     await button.scrollIntoViewIfNeeded();
-    const state = await button.evaluate((element: HTMLElement) => {
+    const state = await button.evaluate(async (element: HTMLElement) => {
+        const deadline = performance.now() + 5_000;
+        let transitionsSettled = false;
+        while (!transitionsSettled) {
+            await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+            const animations = element.getAnimations({ subtree: true });
+            let ancestor = element.parentElement;
+            while (ancestor !== null) {
+                animations.push(...ancestor.getAnimations());
+                ancestor = ancestor.parentElement;
+            }
+            const pending = animations.filter(
+                (animation) =>
+                    animation.playState !== 'finished' && Number.isFinite(animation.effect?.getComputedTiming().endTime)
+            );
+            if (pending.length === 0) {
+                transitionsSettled = true;
+                continue;
+            }
+            const remaining = deadline - performance.now();
+            if (remaining <= 0) {
+                throw new Error('Button contrast transitions did not settle');
+            }
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            try {
+                const settled = await Promise.race([
+                    Promise.all(
+                        pending.map(async (animation) => {
+                            try {
+                                await animation.finished;
+                            } catch (error) {
+                                if (!(error instanceof DOMException) || error.name !== 'AbortError') {
+                                    throw error;
+                                }
+                            }
+                        })
+                    ).then(() => true),
+                    new Promise<boolean>((resolve) => {
+                        timer = setTimeout(() => resolve(false), remaining);
+                    }),
+                ]);
+                if (!settled) {
+                    throw new Error('Button contrast transitions did not settle');
+                }
+            } finally {
+                clearTimeout(timer);
+            }
+        }
         let opacity = 1;
         let current: HTMLElement | null = element;
         while (current !== null) {
@@ -82,7 +129,7 @@ async function minimumButtonLabelContrast(button: Locator): Promise<number> {
         // also clear the border ring. Settle the enabled transition first.
         const inset = 6;
         png = await button.page().screenshot({
-            animations: 'disabled',
+            animations: 'allow',
             clip: {
                 x: box.x + inset,
                 y: box.y + inset,
@@ -174,16 +221,17 @@ for (const theme of ['light', 'dark'] as const) {
             .getByRole('row')
             .filter({ hasText: /MIDI/i })
             .first()
-            .click();
+            .click({ position: { x: 8, y: 8 } });
 
         await page.getByRole('button', { name: 'Generate', exact: true }).click();
         await page.getByRole('button', { name: 'AI', exact: true }).click();
         const generate = page.getByRole('button', { name: /Generate MIDI/ }).first();
         await expect(generate).toBeDisabled();
+        // Unavailable-key label floor is 3:1 (`docs/design-system.md:33`); enabled label text stays at 4.5:1.
         expect(
             await minimumButtonLabelContrast(generate),
             `${theme} disabled Generate MIDI label contrast`
-        ).toBeGreaterThanOrEqual(4.5);
+        ).toBeGreaterThanOrEqual(3);
 
         await page.getByRole('button', { name: 'EDM / House', exact: true }).click();
         await page.getByRole('button', { name: 'Upbeat', exact: true }).click();
@@ -219,3 +267,40 @@ for (const theme of ['light', 'dark'] as const) {
         expect(observed.dismissPointerEvents).toBe('auto');
     });
 }
+
+test('button contrast measures ink and background after a transition', async ({ page }) => {
+    await page.setContent(`<style>
+        button { color: white; background: black; width: 160px; height: 40px; transition: color 500ms, background-color 500ms; }
+        button.ready { color: black; background-color: white; }
+    </style><button>Generate MIDI</button>`);
+    const button = page.getByRole('button', { name: 'Generate MIDI' });
+    await button.evaluate((element) => {
+        if (getComputedStyle(element).color !== 'rgb(255, 255, 255)') {
+            throw new Error('Expected initial white label');
+        }
+        element.classList.add('ready');
+        const animations = element.getAnimations();
+        if (animations.length === 0) {
+            throw new Error('Expected button transitions');
+        }
+        for (const animation of animations) {
+            animation.pause();
+            animation.currentTime = 0;
+        }
+        const getAnimations = element.getAnimations.bind(element);
+        element.getAnimations = (options) => {
+            const pending = getAnimations(options);
+            queueMicrotask(() => {
+                for (const animation of pending) {
+                    animation.finish();
+                }
+            });
+            return pending;
+        };
+    });
+    expect(await minimumButtonLabelContrast(button)).toBeGreaterThanOrEqual(4.5);
+    await button.evaluate((element) => {
+        (element as HTMLElement).style.color = '#ddd';
+    });
+    expect(await minimumButtonLabelContrast(button)).toBeLessThan(4.5);
+});

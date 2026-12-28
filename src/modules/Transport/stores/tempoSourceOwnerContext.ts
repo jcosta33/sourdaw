@@ -116,6 +116,8 @@ function groupId(owner: TempoSourceOwner): string {
 
 type OwnerState<Context extends RawSources> = {
     readonly context: Context;
+    readonly original?: OwnerState<Context>;
+    readonly readField?: (row: Readonly<Record<string, unknown>>, field: string) => unknown;
     readonly trackSlot: Record<string, unknown> | null;
     readonly laneSlot: Record<string, unknown> | null;
     readonly tracks: readonly unknown[] | null;
@@ -227,7 +229,10 @@ function locate(state: OwnerState<RawSources>, owner: TempoSourceOwner): Group |
         return state.groups.get(id) ?? null;
     }
     let group: Group | null;
-    if (owner.kind === 'clip') {
+    if (state.original) {
+        const original = locate(state.original, owner);
+        group = original ? { ...original, rows: original.rows.slice(), keys: original.keys.slice() } : null;
+    } else if (owner.kind === 'clip') {
         group = locateClip(state, owner);
     } else {
         group = locateLane(state, owner);
@@ -270,12 +275,15 @@ function read(
 function replacementRow(
     old: Readonly<Record<string, unknown>> | null,
     fields: readonly string[],
-    target: SourceOwnerValue
+    target: SourceOwnerValue,
+    readField: (row: Readonly<Record<string, unknown>>, field: string) => unknown
 ): Record<string, unknown> {
     const replacement: Record<string, unknown> = {};
-    for (const [field, value] of Object.entries(old ?? {})) {
-        if (!fields.includes(field)) {
-            replacement[field] = value;
+    if (old) {
+        for (const field of Object.keys(old)) {
+            if (!fields.includes(field)) {
+                replacement[field] = readField(old, field);
+            }
         }
     }
     if (target.present) {
@@ -320,7 +328,7 @@ function replace(
     if (old !== null && !isRecord(old)) {
         return false;
     }
-    const replacement = replacementRow(old, fields, target);
+    const replacement = replacementRow(old, fields, target, state.readField ?? ((row, field) => row[field]));
     if (target.present) {
         if (index < 0) {
             insertProjectedRow(group, owner, replacement);
@@ -421,8 +429,19 @@ export function createTempoSourceOwnerContext<Context extends RawSources>(contex
     };
     return {
         read: (owner: TempoSourceOwner) => read(state, owner),
-        replace: (owner: TempoSourceOwner, fields: readonly string[], target: SourceOwnerValue) =>
-            replace(state, owner, fields, target),
-        finish: () => finish(state),
+        fork: (readField: (row: Readonly<Record<string, unknown>>, field: string) => unknown) => {
+            const projected: OwnerState<Context> = {
+                ...state,
+                original: state,
+                readField,
+                groups: new Map(),
+                alternativeIndexes: new Map(),
+            };
+            return {
+                replace: (owner: TempoSourceOwner, fields: readonly string[], target: SourceOwnerValue) =>
+                    replace(projected, owner, fields, target),
+                finish: () => finish(projected),
+            };
+        },
     };
 }

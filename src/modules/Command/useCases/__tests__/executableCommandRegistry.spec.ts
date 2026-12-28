@@ -16,7 +16,6 @@ import {
     METRONOME_LEVEL_LAW,
     SEND_LEVEL_LAW,
     TRACK_FADER_LAW,
-    VCA_LEVEL_LAW,
 } from '#/utils/audioLevelLaw';
 import {
     ADD_NOTES_MAX_NOTES_PER_COMMAND,
@@ -124,7 +123,7 @@ const EXPECTED_COMMANDS = [
                 description:
                     'Display name (e.g. "Kick", "Vocals", "Synth Pad"). Omit it to name the track by its kind and the next free number.',
             },
-            kind: { type: 'string', enum: ['audio', 'midi', 'folder'], description: 'Track type' },
+            kind: { type: 'string', enum: ['audio', 'midi', 'folder', 'vca'], description: 'Track type' },
             binding: {
                 type: 'string',
                 pattern: '^[a-z][a-z0-9-]{0,63}$',
@@ -1195,51 +1194,16 @@ const EXPECTED_COMMANDS = [
         true
     ),
     expectedCommand(
-        'setVcaGain',
-        `Set an existing VCA group gain in decibels. Exactly one of gainDb, deltaDb, or gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}.`,
+        'setTrackVca',
+        'Assign an existing non-master, non-VCA track to an existing VCA track, or pass null to unassign it.',
         {
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-            gainDb: { type: 'number', description: `Absolute VCA gain. ${describeLevelLawDb(VCA_LEVEL_LAW)}` },
-            deltaDb: { type: 'number', description: 'Relative change in decibels from the current VCA gain.' },
-            gain: { type: 'number', description: 'Deprecated linear gain from 0.0 to 2.0; prefer decibels.' },
-        },
-        ['vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'createVcaGroup',
-        'Create a named VCA group from one or more existing tracks.',
-        {
-            name: { type: 'string', description: 'Explicit new VCA group name' },
-            trackIds: {
-                type: 'array',
-                items: { type: 'string' },
-                minItems: 1,
-                uniqueItems: true,
-                description: 'Existing non-master track IDs to place in the VCA group',
+            trackId: { type: 'string', description: 'Existing non-master, non-VCA track ID' },
+            vcaTrackId: {
+                type: ['string', 'null'],
+                description: 'Existing VCA track ID, or null to unassign from any VCA track',
             },
         },
-        ['name', 'trackIds'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'assignToVca',
-        'Assign one existing non-master track to an existing VCA group.',
-        {
-            trackId: { type: 'string', description: 'Existing non-master track ID' },
-            vcaGroupId: { type: 'string', description: 'Existing VCA group ID' },
-        },
-        ['trackId', 'vcaGroupId'],
-        'authority-sensitive',
-        true
-    ),
-    expectedCommand(
-        'removeFromVca',
-        'Remove one existing non-master track from its current VCA group.',
-        { trackId: { type: 'string', description: 'Existing assigned non-master track ID' } },
-        ['trackId'],
+        ['trackId', 'vcaTrackId'],
         'authority-sensitive',
         true
     ),
@@ -1759,12 +1723,13 @@ const EXPECTED_GROUNDING = [
             'create folder track',
             'add a folder track',
             'create a folder track',
+            'add vca track',
+            'create vca track',
+            'add a vca track',
+            'create a vca track',
         ],
         targetRules: [],
-        valueRules: [
-            { argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] },
-            { argument: 'kind', kind: 'enum-if-present', values: ['audio', 'midi', 'folder'] },
-        ],
+        valueRules: [{ argument: 'name', kind: 'string-literal' }],
     },
     {
         actionType: 'createBus',
@@ -1785,7 +1750,7 @@ const EXPECTED_GROUNDING = [
             'set up a new bus',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'name', kind: 'text-after-keyword-if-present', keywords: ['named', 'called'] }],
+        valueRules: [{ argument: 'name', kind: 'string-literal' }],
     },
     {
         actionType: 'removeTrack',
@@ -1796,17 +1761,11 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'addClip',
         intentPhrases: ['add midi clip', 'add a midi clip', 'create midi clip', 'create a midi clip'],
-        targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+        targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-                terminators: ['on', 'to', 'into', 'from'],
-            },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
+            { argument: 'name', kind: 'string-literal' },
         ],
     },
     {
@@ -1842,15 +1801,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'clipId', capability: 'editable-clip', promptRole: 'source' },
             { argument: 'trackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
-        valueRules: [
-            {
-                argument: 'startBeat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'startBeat', kind: 'number-if-present' }],
     },
     {
         actionType: 'splitClip',
@@ -1866,60 +1817,46 @@ const EXPECTED_GROUNDING = [
             'cut the clip',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [
-            {
-                argument: 'beat',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                connector: 'beat',
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
     },
     {
         actionType: 'renameClip',
         intentPhrases: ['rename clip'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip', promptRole: 'source' }],
-        valueRules: [{ argument: 'name', kind: 'text-after-connector', connector: 'to' }],
+        valueRules: [],
     },
     {
         actionType: 'trimClipStart',
         intentPhrases: ['trim clip start', 'trim start'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'newStartBeat', kind: 'number-if-present' }],
     },
     {
         actionType: 'trimClipEnd',
         intentPhrases: ['trim clip end', 'trim end'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'newEndBeat', kind: 'number-if-present' }],
     },
     {
         actionType: 'nudgeClip',
         intentPhrases: ['nudge clip', 'nudge'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'beats', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'beats', kind: 'number-if-present' }],
     },
     {
         actionType: 'slipClipContent',
         intentPhrases: ['slip clip', 'slip clip content'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [{ argument: 'offset', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'offset', kind: 'number-if-present' }],
     },
     {
         actionType: 'drawClip',
         intentPhrases: ['draw clip', 'draw a clip', 'create clip', 'create a clip'],
-        targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'container' }],
+        targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-                terminators: ['on', 'to', 'into', 'from'],
-            },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
+            { argument: 'name', kind: 'string-literal' },
         ],
     },
     {
@@ -1929,7 +1866,7 @@ const EXPECTED_GROUNDING = [
             { argument: 'clipId', capability: 'editable-clip', promptRole: 'source' },
             { argument: 'destinationTrackId', capability: 'track', allowBatchLocal: false, promptRole: 'destination' },
         ],
-        valueRules: [{ argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' }],
+        valueRules: [{ argument: 'startBeat', kind: 'number-if-present' }],
     },
     {
         actionType: 'moveClips',
@@ -1942,29 +1879,16 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set clip gain', 'clip gain', 'set clip volume'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
     },
     {
         actionType: 'muteClip',
         intentPhrases: ['mute clip', 'mute the clip', 'unmute clip', 'unmute the clip'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [
-            {
-                argument: 'muted',
-                kind: 'boolean-intent',
-                truePhrases: ['mute clip', 'mute the clip'],
-                falsePhrases: ['unmute clip', 'unmute the clip'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setClipColor',
@@ -1977,22 +1901,8 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['set clip fade', 'set clip fades'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
         valueRules: [
-            {
-                argument: 'fadeInBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                connector: 'from',
-                keywords: ['fade in', 'fade-in'],
-            },
-            {
-                argument: 'fadeOutBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                connector: 'to',
-                keywords: ['fade out', 'fade-out'],
-            },
+            { argument: 'fadeInBeats', kind: 'number-if-present' },
+            { argument: 'fadeOutBeats', kind: 'number-if-present' },
         ],
     },
     {
@@ -2027,7 +1937,7 @@ const EXPECTED_GROUNDING = [
             'beat detective',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
     },
     {
         actionType: 'stripSilence',
@@ -2055,41 +1965,19 @@ const EXPECTED_GROUNDING = [
                 promptRole: 'destination',
             },
         ],
-        valueRules: [
-            {
-                argument: 'durationBeats',
-                kind: 'number-if-present',
-                defaultWhenUnmentioned: 0.5,
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'durationBeats', kind: 'number-if-present' }],
     },
     {
         actionType: 'lockClip',
         intentPhrases: ['lock clip', 'lock the clip', 'unlock clip', 'unlock the clip'],
         targetRules: [{ argument: 'clipId', capability: 'clip' }],
-        valueRules: [
-            {
-                argument: 'locked',
-                kind: 'boolean-intent',
-                truePhrases: ['lock clip', 'lock the clip'],
-                falsePhrases: ['unlock clip', 'unlock the clip'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setClipLoop',
         intentPhrases: ['enable clip loop', 'disable clip loop'],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable clip loop'],
-                falsePhrases: ['disable clip loop'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setClipLoopLength',
@@ -2102,38 +1990,13 @@ const EXPECTED_GROUNDING = [
             'clip loop length',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-clip' }],
-        valueRules: [
-            {
-                argument: 'loopLength',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'beat-duration',
-            },
-        ],
+        valueRules: [{ argument: 'loopLength', kind: 'number-if-present' }],
     },
     {
         actionType: 'normalizeClip',
         intentPhrases: ['normalize clip', 'normalise clip', 'normalize the clip', 'normalise the clip'],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['peak', 'rms', 'lufs'],
-                defaultWhenUnmentioned: 'peak',
-                mayOmitWhenUnmentioned: true,
-            },
-            {
-                argument: 'targetDb',
-                kind: 'number-if-present',
-                defaultWhenUnmentioned: -14,
-                mayOmitWhenUnmentioned: true,
-                match: 'exact',
-                connector: 'to',
-                keywords: ['target', 'at'],
-            },
-        ],
+        valueRules: [{ argument: 'targetDb', kind: 'number-if-present' }],
     },
     {
         actionType: 'setClipStretchMode',
@@ -2148,18 +2011,7 @@ const EXPECTED_GROUNDING = [
             'set the clip stretch off',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['off', 'repitch', 'timestretch'],
-                aliases: {
-                    repitch: ['re-pitch', 're pitch'],
-                    timestretch: ['time-stretch', 'time stretch'],
-                },
-                requiredInPrompt: true,
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setClipStretchRatio',
@@ -2171,15 +2023,7 @@ const EXPECTED_GROUNDING = [
             'stretch clip',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        valueRules: [
-            {
-                argument: 'ratio',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'stretch-ratio',
-            },
-        ],
+        valueRules: [{ argument: 'ratio', kind: 'number-if-present' }],
     },
     {
         actionType: 'fitClipToBeats',
@@ -2192,15 +2036,7 @@ const EXPECTED_GROUNDING = [
             'fit the clip duration',
         ],
         targetRules: [{ argument: 'clipId', capability: 'editable-audio-clip' }],
-        valueRules: [
-            {
-                argument: 'targetBeats',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                unit: 'beat-duration',
-            },
-        ],
+        valueRules: [{ argument: 'targetBeats', kind: 'number-if-present' }],
     },
     {
         actionType: 'addNotes',
@@ -2218,20 +2054,13 @@ const EXPECTED_GROUNDING = [
         actionType: 'quantizeNotes',
         intentPhrases: ['quantize notes', 'quantize midi', 'snap midi notes'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
     },
     {
         actionType: 'removeShortMidiOverlaps',
         intentPhrases: ['shorten overlaps', 'remove short midi overlaps', 'shorten midi overlaps'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [
-            {
-                argument: 'maximumOverlapMs',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-            },
-        ],
+        valueRules: [{ argument: 'maximumOverlapMs', kind: 'number-if-present' }],
     },
     {
         actionType: 'arpeggiate',
@@ -2282,7 +2111,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'transposeNotes',
         intentPhrases: ['transpose notes', 'transpose midi', 'shift midi notes', 'shift notes'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [{ argument: 'semitones', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'semitones', kind: 'number-if-present' }],
     },
     {
         actionType: 'invertNotes',
@@ -2312,59 +2141,37 @@ const EXPECTED_GROUNDING = [
         actionType: 'quantizeNoteLengths',
         intentPhrases: ['quantize note lengths', 'quantize midi note lengths', 'snap midi note lengths'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
     },
     {
         actionType: 'scaleAllVelocities',
         intentPhrases: ['scale midi velocities', 'scale note velocities', 'multiply midi velocities'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [
-            {
-                argument: 'factor',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                match: 'exact',
-                scale: 'percentage-only',
-            },
-        ],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
     },
     {
         actionType: 'setAllVelocities',
         intentPhrases: ['set midi velocities', 'set note velocities', 'set all velocities'],
         targetRules: [{ argument: 'clipId', capability: 'editable-midi-clip' }],
-        valueRules: [{ argument: 'velocity', kind: 'number-if-present', requiredInPrompt: true, match: 'exact' }],
+        valueRules: [{ argument: 'velocity', kind: 'number-if-present' }],
     },
     {
         actionType: 'renameTrack',
         intentPhrases: ['rename'],
         targetRules: [{ argument: 'trackId', capability: 'track', promptRole: 'source' }],
-        valueRules: [{ argument: 'name', kind: 'text-after-connector', connector: 'to' }],
+        valueRules: [],
     },
     {
         actionType: 'muteTrack',
         intentPhrases: ['mute', 'unmute'],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
-        valueRules: [
-            {
-                argument: 'muted',
-                kind: 'boolean-intent',
-                truePhrases: ['mute'],
-                falsePhrases: ['unmute'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'soloTrack',
         intentPhrases: ['solo', 'unsolo'],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
-        valueRules: [
-            {
-                argument: 'soloed',
-                kind: 'boolean-intent',
-                truePhrases: ['solo'],
-                falsePhrases: ['unsolo'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'selectTake',
@@ -2376,14 +2183,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'setSoloSafe',
         intentPhrases: ['enable solo safe', 'disable solo safe', 'make solo safe', 'remove solo safe'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
-        valueRules: [
-            {
-                argument: 'soloSafe',
-                kind: 'boolean-intent',
-                truePhrases: ['enable solo safe', 'make solo safe'],
-                falsePhrases: ['disable solo safe', 'remove solo safe'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'clearSolos',
@@ -2395,14 +2195,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'armTrack',
         intentPhrases: ['arm for recording', 'arm', 'disarm'],
         targetRules: [{ argument: 'trackId', capability: 'armable-track' }],
-        valueRules: [
-            {
-                argument: 'armed',
-                kind: 'boolean-intent',
-                truePhrases: ['arm for recording', 'arm'],
-                falsePhrases: ['disarm'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'duplicateTrack',
@@ -2413,45 +2206,18 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'setTrackGain',
         intentPhrases: ['gain', 'volume', 'louder', 'quieter', 'raise', 'lower', 'turn up', 'turn down'],
-        levelIntentPhrases: [
-            'put',
-            'bring up',
-            'bring down',
-            'bump up',
-            'bump down',
-            'take up',
-            'take down',
-            'pull up',
-            'pull down',
-            'nudge up',
-            'nudge down',
-        ],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            {
-                argument: 'deltaDb',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                levelForm: 'relative-decibel',
-                qualitativeDirection: 'track-gain',
-            },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                scale: 'unit-interval',
-                levelForm: 'linear',
-                qualitativeDirection: 'track-gain',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
     },
     {
         actionType: 'setTrackPan',
         intentPhrases: ['pan', 'left', 'right', 'center'],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
-        valueRules: [
-            { argument: 'pan', kind: 'number-if-present', direction: 'pan', qualitativeDirection: 'track-pan' },
-        ],
+        valueRules: [{ argument: 'pan', kind: 'number-if-present' }],
     },
     {
         actionType: 'setTrackColor',
@@ -2467,7 +2233,7 @@ const EXPECTED_GROUNDING = [
     },
     {
         actionType: 'setTempo',
-        intentPhrases: ['set tempo', 'change tempo', 'tempo'],
+        intentPhrases: ['set tempo', 'set the tempo', 'change tempo', 'change the tempo', 'tempo'],
         targetRules: [],
         valueRules: [{ argument: 'bpm', kind: 'number-if-present' }],
     },
@@ -2484,20 +2250,13 @@ const EXPECTED_GROUNDING = [
             'change the meter',
         ],
         targetRules: [],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+        valueRules: [],
     },
     {
         actionType: 'setPlayback',
         intentPhrases: ['play', 'start playback', 'resume playback', 'pause', 'pause playback'],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'playing',
-                kind: 'boolean-intent',
-                truePhrases: ['play', 'start playback', 'resume playback'],
-                falsePhrases: ['pause', 'pause playback'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'stopPlayback',
@@ -2509,9 +2268,7 @@ const EXPECTED_GROUNDING = [
         actionType: 'seekPlayhead',
         intentPhrases: ['seek playhead', 'seek the playhead', 'move playhead', 'move the playhead'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', connector: 'beat', match: 'exact', requiredInPrompt: true },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
     },
     {
         actionType: 'addMarker',
@@ -2524,64 +2281,37 @@ const EXPECTED_GROUNDING = [
             'place a marker',
         ],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-name' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'removeMarker',
         intentPhrases: ['remove marker', 'remove the marker', 'delete marker', 'delete the marker'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-reference' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setMarkerColor',
         intentPhrases: ['set marker color', 'set the marker color', 'change marker color', 'recolor marker'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'marker-beat' },
-            { argument: 'name', kind: 'marker-reference' },
-            {
-                argument: 'color',
-                kind: 'marker-color',
-                values: ['teal', 'sage', 'amber', 'rose', 'indigo', 'coral', 'blue', 'terracotta', 'plum'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'addSection',
         intentPhrases: ['add section', 'add a section', 'create section', 'create a section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-name' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'removeSection',
         intentPhrases: ['remove section', 'remove the section', 'delete section', 'delete the section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-reference' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'renameSection',
         intentPhrases: ['rename section', 'rename the section'],
         targetRules: [],
-        valueRules: [
-            { argument: 'startBeat', kind: 'section-start-beat' },
-            { argument: 'endBeat', kind: 'section-end-beat' },
-            { argument: 'name', kind: 'section-reference' },
-            { argument: 'newName', kind: 'section-new-name' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setLoopEnabled',
@@ -2596,39 +2326,28 @@ const EXPECTED_GROUNDING = [
             'turn loop off',
         ],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable loop', 'enable the loop', 'enable looping', 'turn loop on'],
-                falsePhrases: ['disable loop', 'disable the loop', 'disable looping', 'turn loop off'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setLoopRegion',
         intentPhrases: ['set loop region', 'set the loop region', 'set loop', 'set the loop', 'change loop region'],
         targetRules: [],
         valueRules: [
-            { argument: 'startBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'from' },
-            { argument: 'endBeat', kind: 'number-if-present', requiredInPrompt: true, connector: 'to' },
+            { argument: 'startBeat', kind: 'number-if-present' },
+            { argument: 'endBeat', kind: 'number-if-present' },
         ],
     },
     {
         actionType: 'setPunchIn',
         intentPhrases: ['set punch in', 'set punch-in', 'move punch in', 'move punch-in'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
     },
     {
         actionType: 'setPunchOut',
         intentPhrases: ['set punch out', 'set punch-out', 'move punch out', 'move punch-out'],
         targetRules: [],
-        valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, match: 'exact', connector: 'beat' },
-        ],
+        valueRules: [{ argument: 'beat', kind: 'number-if-present' }],
     },
     {
         actionType: 'setPunchEnabled',
@@ -2643,32 +2362,13 @@ const EXPECTED_GROUNDING = [
             'turn punch mode off',
         ],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable punch in/out', 'turn punch in/out on', 'enable punch mode', 'turn punch mode on'],
-                falsePhrases: [
-                    'disable punch in/out',
-                    'turn punch in/out off',
-                    'disable punch mode',
-                    'turn punch mode off',
-                ],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setMetronomeEnabled',
         intentPhrases: ['enable metronome', 'enable the metronome', 'disable metronome', 'disable the metronome'],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable metronome', 'enable the metronome'],
-                falsePhrases: ['disable metronome', 'disable the metronome'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setMetronomeVolume',
@@ -2681,15 +2381,9 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [],
         valueRules: [
-            { argument: 'volumeDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'volume',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'volumeDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'volume', kind: 'number-if-present' },
         ],
     },
     {
@@ -2702,101 +2396,27 @@ const EXPECTED_GROUNDING = [
             'set the master volume',
             'change master volume',
         ],
-        levelIntentPhrases: [
-            'set master',
-            'set the master',
-            'lower master',
-            'lower the master',
-            'raise master',
-            'raise the master',
-            'turn up master',
-            'turn up the master',
-            'turn down master',
-            'turn down the master',
-            'turn master up',
-            'turn the master up',
-            'turn master down',
-            'turn the master down',
-            'bring up master',
-            'bring up the master',
-            'bring down master',
-            'bring down the master',
-            'bring master up',
-            'bring the master up',
-            'bring master down',
-            'bring the master down',
-            'master louder',
-            'master quieter',
-        ],
         targetRules: [],
         valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
+            { argument: 'gainDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'gain', kind: 'number-if-present' },
         ],
     },
     {
-        actionType: 'setVcaGain',
-        intentPhrases: [
-            'set vca gain',
-            'set the vca gain',
-            'change vca gain',
-            'set vca volume',
-            'set the vca volume',
-            'change vca volume',
-        ],
-        targetRules: [{ argument: 'vcaGroupId', capability: 'vca-group' }],
-        valueRules: [
-            { argument: 'gainDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'gain',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'percentage-only',
-                levelForm: 'linear',
-            },
-        ],
-    },
-    {
-        actionType: 'createVcaGroup',
-        intentPhrases: ['create vca group', 'add vca group'],
+        actionType: 'setTrackVca',
+        intentPhrases: ['assign', 'unassign', 'set track vca', 'remove from vca'],
         targetRules: [
             {
-                argument: 'trackIds',
-                capability: 'vca-member-track',
-                cardinality: 'many',
-                promptRole: 'members',
+                argument: 'vcaTrackId',
+                capability: 'vca-group',
+                optional: true,
+                nullable: true,
+                allowBatchLocal: true,
+                promptRole: 'destination',
             },
+            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: true, promptRole: 'source' },
         ],
-        valueRules: [
-            {
-                argument: 'name',
-                kind: 'text-after-keyword-if-present',
-                keywords: ['named', 'called'],
-                requiredInPrompt: true,
-            },
-        ],
-    },
-    {
-        actionType: 'assignToVca',
-        intentPhrases: ['assign'],
-        targetRules: [
-            { argument: 'vcaGroupId', capability: 'vca-group', allowBatchLocal: false, promptRole: 'destination' },
-            { argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false, promptRole: 'source' },
-        ],
-        valueRules: [],
-    },
-    {
-        actionType: 'removeFromVca',
-        intentPhrases: ['unassign'],
-        targetRules: [{ argument: 'trackId', capability: 'vca-member-track', allowBatchLocal: false }],
         valueRules: [],
     },
     {
@@ -2825,7 +2445,6 @@ const EXPECTED_GROUNDING = [
             {
                 argument: 'value',
                 kind: 'number-if-present',
-                qualitativeDirection: 'device-parameter',
                 descriptorUnitSource: { deviceIdArgument: 'deviceId', paramIdArgument: 'paramId' },
             },
         ],
@@ -2833,20 +2452,8 @@ const EXPECTED_GROUNDING = [
     {
         actionType: 'bypassDevice',
         intentPhrases: ['bypass', 'enable', 'disable', 're-enable'],
-        directionalIntent: {
-            carrierPhrases: ['turn', 'switch'],
-            truePhrases: ['off'],
-            falsePhrases: ['on'],
-        },
         targetRules: [{ argument: 'deviceId', capability: 'device' }],
-        valueRules: [
-            {
-                argument: 'bypassed',
-                kind: 'boolean-intent',
-                truePhrases: ['bypass', 'disable', 'turn off', 'switch off'],
-                falsePhrases: ['enable', 're-enable', 'turn on', 'switch on'],
-            },
-        ],
+        valueRules: [],
     },
     ...['addSend', 'setSend', 'removeSend'].map((actionType, index) => ({
         actionType,
@@ -2855,41 +2462,20 @@ const EXPECTED_GROUNDING = [
             ['adjust send', 'set send', 'change send'],
             ['remove send', 'delete send', 'disconnect send'],
         ][index],
-        ...(actionType === 'setSend' ? { levelIntentPhrases: ['lower send to', 'raise send to'] } : {}),
         targetRules: [
             { argument: 'busId', capability: 'bus', promptRole: 'destination' },
             { argument: 'trackId', capability: 'routable-source', distinctFrom: 'busId', promptRole: 'source' },
         ],
         valueRules: [
             [
-                {
-                    argument: 'levelDb',
-                    kind: 'number-if-present',
-                    requiredInPrompt: true,
-                    levelForm: 'absolute-decibel',
-                },
-                {
-                    argument: 'deltaDb',
-                    kind: 'number-if-present',
-                    requiredInPrompt: true,
-                    levelForm: 'relative-decibel',
-                },
-                { argument: 'level', kind: 'number-if-present', scale: 'unit-interval', levelForm: 'linear' },
+                { argument: 'levelDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+                { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+                { argument: 'level', kind: 'number-if-present' },
             ],
             [
-                {
-                    argument: 'levelDb',
-                    kind: 'number-if-present',
-                    requiredInPrompt: true,
-                    levelForm: 'absolute-decibel',
-                },
-                {
-                    argument: 'deltaDb',
-                    kind: 'number-if-present',
-                    requiredInPrompt: true,
-                    levelForm: 'relative-decibel',
-                },
-                { argument: 'level', kind: 'number-if-present', scale: 'unit-interval', levelForm: 'linear' },
+                { argument: 'levelDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+                { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+                { argument: 'level', kind: 'number-if-present' },
             ],
             [],
         ][index],
@@ -2952,18 +2538,8 @@ const EXPECTED_GROUNDING = [
         ],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
         valueRules: [
-            {
-                argument: 'valueDb',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                levelForm: 'absolute-decibel',
-            },
-            {
-                argument: 'deltaDb',
-                kind: 'number-if-present',
-                mayOmitWhenUnmentioned: true,
-                levelForm: 'relative-decibel',
-            },
+            { argument: 'valueDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
         ],
     },
     {
@@ -2990,21 +2566,10 @@ const EXPECTED_GROUNDING = [
         intentPhrases: ['add automation point', 'create automation point', 'set automation point'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
         valueRules: [
-            { argument: 'beat', kind: 'number-if-present', requiredInPrompt: true, connector: 'beat' },
-            { argument: 'valueDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'absolute-decibel' },
-            { argument: 'deltaDb', kind: 'number-if-present', requiredInPrompt: true, levelForm: 'relative-decibel' },
-            {
-                argument: 'value',
-                kind: 'number-if-present',
-                requiredInPrompt: true,
-                scale: 'automation-lane-range',
-                levelForm: 'linear',
-            },
-            {
-                argument: 'curve',
-                kind: 'enum-if-present',
-                values: ['linear', 'step', 'exponential', 's-curve', 'stairs', 'smooth', 'bezier'],
-            },
+            { argument: 'beat', kind: 'number-if-present' },
+            { argument: 'valueDb', kind: 'number-if-present', levelForm: 'absolute-decibel' },
+            { argument: 'deltaDb', kind: 'number-if-present', levelForm: 'relative-decibel' },
+            { argument: 'value', kind: 'number-if-present', scale: 'automation-lane-range' },
         ],
     },
     {
@@ -3018,14 +2583,7 @@ const EXPECTED_GROUNDING = [
             'turn automation off',
         ],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [
-            {
-                argument: 'enabled',
-                kind: 'boolean-intent',
-                truePhrases: ['enable automation lane', 'enable automation', 'turn automation on'],
-                falsePhrases: ['disable automation lane', 'disable automation', 'turn automation off'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setAutomationMode',
@@ -3040,26 +2598,19 @@ const EXPECTED_GROUNDING = [
             'turn automation mode off',
         ],
         targetRules: [{ argument: 'trackId', capability: 'track' }],
-        valueRules: [
-            {
-                argument: 'mode',
-                kind: 'enum-if-present',
-                values: ['read', 'write', 'touch', 'latch', 'off'],
-                requiredInPrompt: true,
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'scaleAutomation',
         intentPhrases: ['scale automation', 'multiply automation values', 'amplify automation'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'factor', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
     },
     {
         actionType: 'stretchAutomation',
         intentPhrases: ['stretch automation', 'compress automation timing', 'expand automation timing'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'factor', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'factor', kind: 'number-if-present' }],
     },
     {
         actionType: 'invertAutomation',
@@ -3077,26 +2628,19 @@ const EXPECTED_GROUNDING = [
         actionType: 'thinAutomation',
         intentPhrases: ['thin automation', 'simplify automation', 'reduce automation points'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'tolerance', kind: 'number-if-present', mayOmitWhenUnmentioned: true }],
+        valueRules: [{ argument: 'tolerance', kind: 'number-if-present' }],
     },
     {
         actionType: 'quantizeAutomation',
         intentPhrases: ['quantize automation', 'snap automation', 'quantize automation timing'],
         targetRules: [{ argument: 'laneId', capability: 'automation-lane' }],
-        valueRules: [{ argument: 'gridSize', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'gridSize', kind: 'number-if-present' }],
     },
     {
         actionType: 'hideTrack',
         intentPhrases: ['hide', 'unhide'],
         targetRules: [{ argument: 'trackId', capability: 'hideable-track', allowBatchLocal: false }],
-        valueRules: [
-            {
-                argument: 'hidden',
-                kind: 'boolean-intent',
-                truePhrases: ['hide'],
-                falsePhrases: ['unhide'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'foldTrack',
@@ -3111,20 +2655,13 @@ const EXPECTED_GROUNDING = [
             'expand the folder',
         ],
         targetRules: [{ argument: 'trackId', capability: 'folder-track', allowBatchLocal: false }],
-        valueRules: [
-            {
-                argument: 'folded',
-                kind: 'boolean-intent',
-                truePhrases: ['fold folder', 'fold the folder', 'collapse folder', 'collapse the folder'],
-                falsePhrases: ['unfold folder', 'unfold the folder', 'expand folder', 'expand the folder'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setTrackHeight',
         intentPhrases: ['track height', 'row height', 'resize track'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
-        valueRules: [{ argument: 'height', kind: 'number-if-present', requiredInPrompt: true }],
+        valueRules: [{ argument: 'height', kind: 'number-if-present' }],
     },
     {
         actionType: 'disableTrack',
@@ -3139,70 +2676,19 @@ const EXPECTED_GROUNDING = [
             'activate the track',
         ],
         targetRules: [{ argument: 'trackId', capability: 'disableable-track', allowBatchLocal: false }],
-        valueRules: [
-            {
-                argument: 'disabled',
-                kind: 'boolean-intent',
-                truePhrases: ['disable track', 'disable the track', 'deactivate track', 'deactivate the track'],
-                falsePhrases: ['enable track', 'enable the track', 'activate track', 'activate the track'],
-            },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'setTrackNotes',
         intentPhrases: ['set track notes', 'set the track notes', 'set notes', 'set the notes'],
         targetRules: [{ argument: 'trackId', capability: 'track', allowBatchLocal: false }],
-        valueRules: [{ argument: 'notes', kind: 'text-after-connector', connector: 'to' }],
+        valueRules: [],
     },
     {
         actionType: 'addChordEvent',
         intentPhrases: ['add chord event'],
         targetRules: [],
-        valueRules: [
-            {
-                argument: 'root',
-                kind: 'pitch-class',
-                names: [
-                    ['C', 'B#', 'B♯', 'B sharp'],
-                    ['C#', 'Db', 'C♯', 'D♭', 'C sharp', 'D flat'],
-                    ['D'],
-                    ['D#', 'Eb', 'D♯', 'E♭', 'D sharp', 'E flat'],
-                    ['E', 'Fb', 'F♭', 'F flat'],
-                    ['F', 'E#', 'E♯', 'E sharp'],
-                    ['F#', 'Gb', 'F♯', 'G♭', 'F sharp', 'G flat'],
-                    ['G'],
-                    ['G#', 'Ab', 'G♯', 'A♭', 'G sharp', 'A flat'],
-                    ['A'],
-                    ['A#', 'Bb', 'A♯', 'B♭', 'A sharp', 'B flat'],
-                    ['B', 'Cb', 'C♭', 'C flat'],
-                ],
-            },
-            {
-                argument: 'quality',
-                kind: 'chord-quality',
-                phrases: {
-                    major: ['major', 'maj'],
-                    minor: ['minor', 'min'],
-                    dim: ['diminished', 'dim'],
-                    aug: ['augmented', 'aug'],
-                    sus2: ['sus2', 'sus 2', 'suspended 2', 'suspended second'],
-                    sus4: ['sus4', 'sus 4', 'suspended 4', 'suspended fourth'],
-                    '7': ['dominant 7', 'dominant 7th', 'dominant seventh', 'dom7', 'dom 7'],
-                    maj7: ['maj7', 'maj 7', 'major 7', 'major 7th', 'major seventh'],
-                    min7: ['min7', 'min 7', 'minor 7', 'minor 7th', 'minor seventh'],
-                    dim7: ['dim7', 'dim 7', 'diminished 7', 'diminished 7th', 'diminished seventh'],
-                    aug7: ['aug7', 'aug 7', 'augmented 7', 'augmented 7th', 'augmented seventh'],
-                    '6': ['maj6', 'major 6', 'major 6th', 'major sixth', 'sixth'],
-                    min6: ['min6', 'min 6', 'minor 6', 'minor 6th', 'minor sixth'],
-                    '9': ['dom9', 'dominant 9', 'dominant 9th', 'dominant ninth', 'ninth'],
-                    add9: ['add9', 'add 9', 'add nine'],
-                    min9: ['min9', 'min 9', 'minor 9', 'minor 9th', 'minor ninth'],
-                    '7sus4': ['7sus4', '7 sus4', 'dominant 7 sus4', 'seven sus four'],
-                },
-            },
-            { argument: 'beat', kind: 'chord-beat' },
-            { argument: 'duration', kind: 'chord-length' },
-        ],
+        valueRules: [],
     },
     {
         actionType: 'addTimeSignatureChange',
@@ -3216,9 +2702,7 @@ const EXPECTED_GROUNDING = [
             'meter change at',
         ],
         targetRules: [],
-        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
-        figures: [{ arguments: ['numerator', 'denominator'], form: 'meter' }],
-        valueRules: [{ argument: 'numerator', denominatorArgument: 'denominator', kind: 'time-signature' }],
+        valueRules: [],
     },
     {
         actionType: 'removeTimeSignatureChange',
@@ -3232,8 +2716,6 @@ const EXPECTED_GROUNDING = [
             'delete the meter change',
         ],
         targetRules: [],
-        timePhrases: [{ argument: 'range', kinds: ['bar-position', 'section'] }],
-        figures: [],
         valueRules: [],
     },
 ] as const;

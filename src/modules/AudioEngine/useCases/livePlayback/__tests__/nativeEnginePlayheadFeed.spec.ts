@@ -113,12 +113,18 @@ function admitReturnForPoll(layoutWitness = '57') {
     const sibling = { ...returnRoute, busId: 'return-b', portId: 81 };
     restoreClapAuxReturnFromProject([returnRoute, sibling]);
     const witness = { instanceId: 'loaded', layoutWitness, name: 'Return' };
-    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8 };
+    const admission = { engineIncarnation: RETURN_INCARNATION, batchesApplied: 8, connectedBatch: 6 };
     rememberClapAuxReturnWitness(returnRoute, witness);
     rememberClapAuxReturnWitness(sibling, witness);
     nativeClapAuxReturnStatusStore.set({
         return: { route: returnRoute, active: true, reason: null, witness, admission },
-        'return-b': { route: sibling, active: true, reason: null, witness, admission },
+        'return-b': {
+            route: sibling,
+            active: true,
+            reason: null,
+            witness,
+            admission: { ...admission, connectedBatch: 7 },
+        },
     });
 }
 
@@ -329,6 +335,41 @@ describe('the native engine playhead feed', () => {
         );
     });
 
+    it('bumps rearmEpoch on taken writer rearms while the running feed epoch stays unchanged', async () => {
+        vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
+        vi.mocked(rearmNativeLiveAutomationWriterInPlace).mockImplementation(() => {
+            nativeLiveAutomationWriter.pendingRearm = null;
+        });
+        vi.mocked(rearmNativeLiveMidiWriterInPlace).mockImplementation(() => {
+            nativeLiveMidiWriter.pendingRearm = false;
+            nativeLiveMidiWriter.loopBatchInFlight = false;
+            return Promise.resolve();
+        });
+        nativeLiveMidiWriter.loopBatchInFlight = false;
+        startNativeEnginePlayheadFeed();
+        const feedEpoch = nativeEnginePlayheadFeed.epoch;
+        const rearmBefore = nativeEnginePlayheadFeed.rearmEpoch;
+
+        // A plain poll without pending rearm does not advance the discontinuity counter.
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(pumpNativeLiveAutomationWriter).toHaveBeenCalled());
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+        expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore);
+
+        nativeLiveAutomationWriter.pendingRearm = { provenAfterBatch: 42 };
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 1));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        nativeLiveMidiWriter.pendingRearm = true;
+        pollNativeEnginePlayheadOnce();
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.rearmEpoch).toBe(rearmBefore + 2));
+        await vi.waitFor(() => expect(nativeEnginePlayheadFeed.inFlightEpoch).toBeNull());
+
+        expect(nativeEnginePlayheadFeed.running).toBe(true);
+        expect(nativeEnginePlayheadFeed.epoch).toBe(feedEpoch);
+    });
+
     it('re-arms the MIDI pass from where the engine stands', async () => {
         vi.mocked(getEngineTransportPosition).mockResolvedValue(rollingAt(3.25));
         nativeLiveMidiWriter.pendingRearm = true;
@@ -339,6 +380,7 @@ describe('the native engine playhead feed', () => {
 
         expect(vi.mocked(rearmNativeLiveMidiWriterInPlace)).toHaveBeenCalledWith({
             positionSeconds: 3.25,
+            loopWraps: 0,
         });
         nativeLiveMidiWriter.pendingRearm = false;
     });

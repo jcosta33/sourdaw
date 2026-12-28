@@ -33,6 +33,13 @@ vi.mock('../../../services/applySoloLogic', () => ({
     applySoloLogic: mocks.calculateSoloLogic,
 }));
 
+const emptySendAudition = {
+    ungatedFeederTrackIds: new Set<string>(),
+    feederMutedByTrackId: new Map<string, boolean>(),
+    directOutputMutedTrackIds: new Set<string>(),
+    allowedSendBusIdsByTrackId: new Map<string, ReadonlySet<string>>(),
+};
+
 describe('applySoloLogic use case', () => {
     beforeEach(() => {
         vi.clearAllMocks();
@@ -50,12 +57,14 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(['t1']),
             soloGatedTrackIds: new Set(),
             withheldPadTrackIds: new Set(),
+            sendAudition: emptySendAudition,
         };
         const secondResult: ApplySoloLogicOutput = {
             actions: [{ type: 'setGain', trackId: 't1', gain: 0.5 }],
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
             withheldPadTrackIds: new Set(),
+            sendAudition: emptySendAudition,
         };
         mocks.getTrackStoreState.mockReturnValue(state);
         mocks.calculateSoloLogic.mockReturnValueOnce(firstResult).mockReturnValueOnce(secondResult);
@@ -90,6 +99,7 @@ describe('applySoloLogic use case', () => {
             unityHeldTrackIds: new Set(unityHeldTrackIds),
             soloGatedTrackIds: new Set<string>(),
             withheldPadTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
         });
         mocks.calculateSoloLogic
             .mockReturnValueOnce(plan([{ type: 'setGain', trackId: 't1', gain: 1 }], ['t1']))
@@ -132,6 +142,8 @@ describe('applySoloLogic use case', () => {
             actions: [],
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(),
+            withheldPadTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
         });
 
         applySoloLogic();
@@ -152,6 +164,8 @@ describe('applySoloLogic use case', () => {
             actions: [],
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
+            withheldPadTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
         });
 
         applySoloLogic();
@@ -169,6 +183,8 @@ describe('applySoloLogic use case', () => {
             actions: [],
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['lead']),
+            withheldPadTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
         });
 
         applySoloLogic({ applyActions: false });
@@ -184,11 +200,73 @@ describe('applySoloLogic use case', () => {
             actions: [],
             unityHeldTrackIds: new Set(),
             soloGatedTrackIds: new Set(['strings']),
+            withheldPadTrackIds: new Set<string>(),
+            sendAudition: emptySendAudition,
         });
 
         applySoloLogic({ trackId: 'strings' });
 
         expect(mocks.setTrackSoloGate).toHaveBeenCalledTimes(1);
         expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('strings', true);
+    });
+
+    it('applies feeder mute state and send-audition gate options for ungated send feeders', () => {
+        const source = TrackDummy.create({ id: 'source' });
+        const room = TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: false, soloed: true });
+        const allowed = new Set(['room', 'source']);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [source, room], selectedTrackId: null });
+        mocks.calculateSoloLogic.mockReturnValue({
+            actions: [
+                { type: 'setMute', trackId: 'source', muted: true },
+                { type: 'setMute', trackId: 'room', muted: false },
+            ],
+            unityHeldTrackIds: new Set(),
+            soloGatedTrackIds: new Set(['source']),
+            sendAudition: {
+                ungatedFeederTrackIds: new Set(['source']),
+                feederMutedByTrackId: new Map([['source', false]]),
+                directOutputMutedTrackIds: new Set(['source']),
+                allowedSendBusIdsByTrackId: new Map([['source', allowed]]),
+            },
+        });
+
+        applySoloLogic();
+
+        expect(mocks.setTrackMute).toHaveBeenCalledWith('source', false);
+        expect(mocks.setTrackMute).toHaveBeenCalledWith('room', false);
+        expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('source', false, {
+            directOutputMuted: true,
+            allowedSendBusIds: allowed,
+        });
+        expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('room', false);
+    });
+
+    it('preserves manual mute on an ungated send feeder while passing send-audition gate options', () => {
+        const source = TrackDummy.create({ id: 'source', muted: true });
+        const room = TrackDummy.create({ id: 'room', kind: 'bus', soloSafe: true, soloed: true });
+        const allowed = new Set(['room', 'source']);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [source, room], selectedTrackId: null });
+        mocks.calculateSoloLogic.mockReturnValue({
+            actions: [
+                { type: 'setMute', trackId: 'source', muted: true },
+                { type: 'setMute', trackId: 'room', muted: false },
+            ],
+            unityHeldTrackIds: new Set(),
+            soloGatedTrackIds: new Set(['source']),
+            sendAudition: {
+                ungatedFeederTrackIds: new Set(['source']),
+                feederMutedByTrackId: new Map([['source', true]]),
+                directOutputMutedTrackIds: new Set(['source']),
+                allowedSendBusIdsByTrackId: new Map([['source', allowed]]),
+            },
+        });
+
+        applySoloLogic();
+
+        expect(mocks.setTrackMute).toHaveBeenCalledWith('source', true);
+        expect(mocks.setTrackSoloGate).toHaveBeenCalledWith('source', false, {
+            directOutputMuted: true,
+            allowedSendBusIds: allowed,
+        });
     });
 });

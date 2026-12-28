@@ -146,8 +146,13 @@ async function minimumExportStartTextContrast(dialog: Locator): Promise<number> 
     return readPaintedContrast(dialog.page(), png, text.color);
 }
 
-async function readFormatGeometry(dialog: Locator): Promise<TileGeometry[]> {
-    return dialog.evaluate((dialogElement) => {
+async function readFormatGeometry(dialog: Locator, formats: readonly Format[]): Promise<TileGeometry[]> {
+    const expected = formats.map((format) => ({
+        id: `export-format-${format.id}`,
+        label: format.label,
+        description: format.description,
+    }));
+    return dialog.evaluate((dialogElement, expectedTiles) => {
         const toRectangle = (rectangle: DOMRect): Rectangle => ({
             left: rectangle.left,
             top: rectangle.top,
@@ -156,23 +161,42 @@ async function readFormatGeometry(dialog: Locator): Promise<TileGeometry[]> {
             width: rectangle.width,
             height: rectangle.height,
         });
-        return Array.from(dialogElement.querySelectorAll<HTMLButtonElement>('[data-testid^="export-format-"]')).map(
-            (tile) => ({
-                id: tile.dataset.testid ?? '',
+        const toTextGeometry = (child: HTMLElement): TileTextGeometry => ({
+            text: child.textContent,
+            rectangle: toRectangle(child.getBoundingClientRect()),
+            scrollWidth: child.scrollWidth,
+            clientWidth: child.clientWidth,
+            scrollHeight: child.scrollHeight,
+            clientHeight: child.clientHeight,
+        });
+        const ownText = (element: HTMLElement): string =>
+            Array.from(element.childNodes)
+                .filter((node) => node.nodeType === Node.TEXT_NODE)
+                .map((node) => node.textContent ?? '')
+                .join('')
+                .trim();
+
+        return expectedTiles.map((format) => {
+            const tile = dialogElement.querySelector<HTMLButtonElement>(`[data-testid="${format.id}"]`);
+            if (tile === null) {
+                throw new Error(`${format.id} tile is missing`);
+            }
+            const findText = (text: string): HTMLElement => {
+                const match = Array.from(tile.querySelectorAll<HTMLElement>('*')).find(
+                    (element) => ownText(element) === text
+                );
+                if (match === undefined) {
+                    throw new Error(`${format.id} tile has no text "${text}"`);
+                }
+                return match;
+            };
+            return {
+                id: format.id,
                 rectangle: toRectangle(tile.getBoundingClientRect()),
-                texts: Array.from(tile.children)
-                    .filter((child): child is HTMLDivElement => child instanceof HTMLDivElement)
-                    .map((child) => ({
-                        text: child.textContent,
-                        rectangle: toRectangle(child.getBoundingClientRect()),
-                        scrollWidth: child.scrollWidth,
-                        clientWidth: child.clientWidth,
-                        scrollHeight: child.scrollHeight,
-                        clientHeight: child.clientHeight,
-                    })),
-            })
-        );
-    });
+                texts: [findText(format.label), findText(format.description)].map(toTextGeometry),
+            };
+        });
+    }, expected);
 }
 
 async function scrollIngredientsIntoView(dialog: Locator): Promise<void> {
@@ -219,12 +243,11 @@ for (const theme of THEMES) {
             const readFormatContrast = async (format: Format, selected: boolean): Promise<void> => {
                 const tile = dialog.getByTestId(`export-format-${format.id}`);
                 await expect(tile).toHaveAttribute('aria-checked', String(selected));
-                const texts = tile.locator(':scope > div');
-                await expect(texts).toHaveCount(2);
-                const label = texts.nth(0);
-                const description = texts.nth(1);
-                await expect(label).toHaveText(format.label);
-                await expect(description).toHaveText(format.description);
+                await expect(tile.locator('*:not(:has(*))')).toHaveCount(2);
+                const label = tile.getByText(format.label, { exact: true });
+                const description = tile.getByText(format.description, { exact: true });
+                await expect(label).toHaveCount(1);
+                await expect(description).toHaveCount(1);
                 const sample: ContrastSample = {
                     name: format.label,
                     label: await minimumTextContrast(label),
@@ -285,7 +308,17 @@ for (const theme of THEMES) {
                 ).toBeLessThan(480);
             }
 
-            const tiles = await readFormatGeometry(dialog);
+            // Read every format tile on the page, so an extra or renamed tile fails rather than being skipped.
+            const renderedTileIds = await dialog
+                .page()
+                .evaluate(() =>
+                    Array.from(document.querySelectorAll<HTMLElement>('[data-testid^="export-format-"]')).map(
+                        (tile) => tile.dataset.testid ?? ''
+                    )
+                );
+            expect(renderedTileIds).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
+
+            const tiles = await readFormatGeometry(dialog, FORMATS);
             expect(tiles.map((tile) => tile.id)).toEqual(FORMATS.map((format) => `export-format-${format.id}`));
 
             const containmentViolations: Array<{

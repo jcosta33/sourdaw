@@ -476,6 +476,23 @@ describe('ProofChamberPanel', () => {
         expect(choices.getByRole('button', { pressed: true })).toHaveAccessibleName('Plate');
     });
 
+    it.each(['Reverb algorithm', 'Space presets'])('draws the %s choices with no lamp, still announced', (group) => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const chips = within(screen.getByRole('group', { name: group })).getAllByRole('button');
+        for (const chip of chips) {
+            expect(chip).not.toHaveClass('daw-lamp');
+            expect(chip).toHaveAttribute('aria-pressed');
+        }
+    });
+
+    it('keeps the lamp on the Dutch Oven section keys', () => {
+        render(<ProofChamberPanel deviceId="test-device" />);
+
+        const sections = screen.getByRole('navigation', { name: 'Dutch Oven sections' });
+        expect(within(sections).getByRole('button', { name: 'Motion' })).toHaveClass('daw-lamp');
+    });
+
     it('makes the same decay-EQ write available through its native range control', () => {
         render(<ProofChamberPanel deviceId="test-device" />);
         openSection('Decay EQ');

@@ -111,8 +111,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -188,6 +190,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         getCompensationDelay: vi.fn(),
         getDefaultBendRangeSemitones: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getFactoryDrumKitByIndex: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
@@ -249,6 +252,7 @@ vi.mock('#/modules/Command/useCases', () => ({
     syncActionReplayMetadata: vi.fn(),
 }));
 vi.mock('#/modules/CrdtDocument/useCases', () => ({
+    getBranchesLostOnReplacement: () => ({ lost: [] }),
     projectRevisionMatchesLiveWithinProjection: vi.fn(() => {
         throw new Error('Unexpected selection render admission in this fixture');
     }),
@@ -320,6 +324,8 @@ vi.mock('#/modules/PluginHost/useCases', async (importOriginal) => {
         unloadPluginCarryingLiveState: vi.fn(),
         readExternalPluginStatesBeforeEngineRetire: vi.fn(),
         activateExternalPlugin: vi.fn(),
+        reconcileExternalPluginState: vi.fn(() => Promise.resolve('not-loaded' as const)),
+        recordAcceptedExternalPluginState: vi.fn(),
         clearExternalPluginRestoreFailure: vi.fn(),
         findSupportedPlugin: vi.fn(),
         hasUnresolvedExternalPluginRestoreFailure: vi.fn(() => false),

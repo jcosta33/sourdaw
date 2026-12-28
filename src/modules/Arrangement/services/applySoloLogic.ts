@@ -13,6 +13,13 @@ export type ApplySoloLogicInput = {
     liveStripTrackIds: ReadonlySet<string>;
 };
 
+export type SendAuditionFeederPlan = Readonly<{
+    ungatedFeederTrackIds: ReadonlySet<string>;
+    feederMutedByTrackId: ReadonlyMap<string, boolean>;
+    directOutputMutedTrackIds: ReadonlySet<string>;
+    allowedSendBusIdsByTrackId: ReadonlyMap<string, ReadonlySet<string>>;
+}>;
+
 export type ApplySoloLogicOutput = {
     actions: SoloLogicAction[];
     unityHeldTrackIds: ReadonlySet<string>;
@@ -37,7 +44,54 @@ export type ApplySoloLogicOutput = {
      * play, because the kit's effects for it leave through that folder.
      */
     withheldPadTrackIds: ReadonlySet<string>;
+    /**
+     * Live browser monitoring overlay (#8783): keeps upstream send feeders
+     * ungated while silencing their direct outputs and sends leaving the
+     * solo-feeder subgraph. Kept separate from `actions` / `soloGatedTrackIds`
+     * so `deriveEffectiveAudibility` (offline render, native, tail detection)
+     * never leaks dry audio.
+     */
+    sendAudition: SendAuditionFeederPlan;
 };
+
+function buildActiveVcaById(tracks: readonly Track[]): Map<string, Track> {
+    const activeVcaById = new Map<string, Track>();
+    for (const track of tracks) {
+        if (track.kind === 'vca' && !track.disabled) {
+            activeVcaById.set(track.id, track);
+        }
+    }
+    return activeVcaById;
+}
+
+function getControllingVca(track: Track, activeVcaById: ReadonlyMap<string, Track>): Track | undefined {
+    if (track.kind === 'vca' || !track.vcaGroupId) {
+        return undefined;
+    }
+    return activeVcaById.get(track.vcaGroupId);
+}
+
+type RoutingSoloContext = {
+    allTracks: readonly Track[];
+    liveStripTrackIds: ReadonlySet<string>;
+    activeVcaById: ReadonlyMap<string, Track>;
+};
+
+function isRoutedToSoloedTrack(track: Track, context: RoutingSoloContext, visited = new Set<string>()): boolean {
+    if (track.outputId === 'master' || visited.has(track.id)) {
+        return false;
+    }
+    visited.add(track.id);
+    const outputTrack = context.allTracks.find((candidate) => candidate.id === track.outputId);
+    if (!outputTrack || outputTrack.disabled) {
+        return false;
+    }
+    const outputSoloed = outputTrack.soloed || getControllingVca(outputTrack, context.activeVcaById)?.soloed === true;
+    if (outputSoloed && context.liveStripTrackIds.has(outputTrack.id)) {
+        return true;
+    }
+    return isRoutedToSoloedTrack(outputTrack, context, visited);
+}
 
 /**
  * The kit folder a track is a pad of. A folder only has a live strip when it
@@ -55,35 +109,21 @@ function findKitFolder(
     return parent;
 }
 
-function isRoutedToSoloedTrack(
+/** Whether an engaged solo still plays this strip in its own right. */
+function isListenedTo(
     track: Track,
     allTracks: readonly Track[],
     liveStripTrackIds: ReadonlySet<string>,
-    visited = new Set<string>()
+    activeVcaById: ReadonlyMap<string, Track>
 ): boolean {
-    if (track.outputId === 'master') {
+    if (track.disabled) {
         return false;
     }
-    if (visited.has(track.id)) {
-        return false;
-    }
-    visited.add(track.id);
-    const outputTrack = allTracks.find((candidate) => candidate.id === track.outputId);
-    if (!outputTrack) {
-        return false;
-    }
-    if (outputTrack.disabled) {
-        return false;
-    }
-    if (outputTrack.soloed && liveStripTrackIds.has(outputTrack.id)) {
+    const { effectivelySoloed } = resolveEffectiveTrackFlags(track, activeVcaById);
+    if (effectivelySoloed || track.soloSafe) {
         return true;
     }
-    return isRoutedToSoloedTrack(outputTrack, allTracks, liveStripTrackIds, visited);
-}
-
-/** Whether an engaged solo still plays this strip in its own right. */
-function isListenedTo(track: Track, allTracks: readonly Track[], liveStripTrackIds: ReadonlySet<string>): boolean {
-    return track.soloed || track.soloSafe || isRoutedToSoloedTrack(track, allTracks, liveStripTrackIds);
+    return isRoutedToSoloedTrack(track, { allTracks, liveStripTrackIds, activeVcaById });
 }
 
 /**
@@ -123,53 +163,301 @@ function releaseUnityHold(track: Track, unityHeldTrackIds: Set<string>, actions:
     }
 }
 
-type SoloPlanContext = {
-    tracks: readonly Track[];
-    soloMode: SoloMode;
-    liveStripTrackIds: ReadonlySet<string>;
-    anySoloed: boolean;
-    playedThroughBySolos: ReadonlySet<string>;
-};
-
-type StripState = { muted: boolean; gated: boolean };
-
-function planStripState(track: Track, context: SoloPlanContext): StripState {
-    const { tracks, soloMode, liveStripTrackIds, anySoloed, playedThroughBySolos } = context;
-    if (track.disabled) {
-        return { muted: true, gated: true };
-    }
-    if (!anySoloed) {
-        return { muted: track.muted, gated: false };
-    }
-
-    const routedToSoloed = isRoutedToSoloedTrack(track, tracks, liveStripTrackIds);
-    // A strip routed into a soloed one follows that rule below, even when
-    // another solo also plays through it.
-    const onlyPlayedThroughBySolo = !track.soloed && !routedToSoloed && playedThroughBySolos.has(track.id);
-
-    // Solo-safe strips, and those only played through, stay open with only
-    // the user's own mute in force.
-    if (track.soloSafe || onlyPlayedThroughBySolo) {
-        return { muted: track.muted, gated: false };
-    }
-
-    const silencedBySolo = !track.soloed && !routedToSoloed;
-    // PFL listens past the user's own mute; solo-in-place keeps it.
-    if (soloMode === 'pfl') {
-        return { muted: silencedBySolo, gated: silencedBySolo };
-    }
-    return { muted: silencedBySolo || track.muted, gated: silencedBySolo };
+function resolveEffectiveTrackFlags(
+    track: Track,
+    activeVcaById: ReadonlyMap<string, Track>
+): { effectivelyMuted: boolean; effectivelySoloed: boolean } {
+    const controllingVca = getControllingVca(track, activeVcaById);
+    return {
+        effectivelyMuted: track.muted || controllingVca?.muted === true,
+        effectivelySoloed: track.soloed || controllingVca?.soloed === true,
+    };
 }
 
-/** Whether an engaged solo withholds this pad's notes: a gated pad of a kit that is not listened to. */
-function isWithheldPad(track: Track, state: StripState, context: SoloPlanContext): boolean {
-    const { tracks, liveStripTrackIds, anySoloed } = context;
-    // A disabled strip is gated with no solo too.
-    if (!state.gated || !anySoloed) {
+export function hasActiveSoloTrack(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track> = buildActiveVcaById(tracks)
+): boolean {
+    return tracks.some(
+        (track) =>
+            track.kind !== 'master' &&
+            !track.disabled &&
+            liveStripTrackIds.has(track.id) &&
+            (track.soloed || getControllingVca(track, activeVcaById)?.soloed === true)
+    );
+}
+
+function collectEligibleLiveStrips(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>
+): Map<string, Track> {
+    const eligibleById = new Map<string, Track>();
+    for (const track of tracks) {
+        if (liveStripTrackIds.has(track.id) && track.kind !== 'master' && !track.disabled) {
+            eligibleById.set(track.id, track);
+        }
+    }
+    return eligibleById;
+}
+
+function addAdjacencyEdge(graph: Map<string, Set<string>>, fromId: string, toId: string): void {
+    let neighbors = graph.get(fromId);
+    if (!neighbors) {
+        neighbors = new Set<string>();
+        graph.set(fromId, neighbors);
+    }
+    neighbors.add(toId);
+}
+
+function buildReverseFeederGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
+    const feedersByTargetId = new Map<string, Set<string>>();
+    for (const track of eligibleById.values()) {
+        if (track.outputId !== 'master' && eligibleById.has(track.outputId)) {
+            addAdjacencyEdge(feedersByTargetId, track.outputId, track.id);
+        }
+        for (const send of track.sends) {
+            if (eligibleById.has(send.busId)) {
+                addAdjacencyEdge(feedersByTargetId, send.busId, track.id);
+            }
+        }
+    }
+    return feedersByTargetId;
+}
+
+function buildForwardTargetGraph(eligibleById: ReadonlyMap<string, Track>): Map<string, Set<string>> {
+    const targetsBySourceId = new Map<string, Set<string>>();
+    for (const track of eligibleById.values()) {
+        if (track.outputId !== 'master' && eligibleById.has(track.outputId)) {
+            addAdjacencyEdge(targetsBySourceId, track.id, track.outputId);
+        }
+        for (const send of track.sends) {
+            if (eligibleById.has(send.busId)) {
+                addAdjacencyEdge(targetsBySourceId, track.id, send.busId);
+            }
+        }
+    }
+    return targetsBySourceId;
+}
+
+function traverseGraph(adjacency: ReadonlyMap<string, Set<string>>, seeds: readonly string[]): Set<string> {
+    const visited = new Set<string>(seeds);
+    const queue = [...seeds];
+    for (const currentId of queue) {
+        const neighbors = adjacency.get(currentId);
+        if (!neighbors) {
+            continue;
+        }
+        for (const nextId of neighbors) {
+            if (!visited.has(nextId)) {
+                visited.add(nextId);
+                queue.push(nextId);
+            }
+        }
+    }
+    return visited;
+}
+
+function collectTracksReachingSoloed(
+    eligibleById: ReadonlyMap<string, Track>,
+    activeVcaById: ReadonlyMap<string, Track>
+): Set<string> {
+    const seeds: string[] = [];
+    for (const track of eligibleById.values()) {
+        if (resolveEffectiveTrackFlags(track, activeVcaById).effectivelySoloed) {
+            seeds.push(track.id);
+        }
+    }
+    return traverseGraph(buildReverseFeederGraph(eligibleById), seeds);
+}
+
+function collectDirectForwardReachable(
+    eligibleById: ReadonlyMap<string, Track>,
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track>
+): Set<string> {
+    const seeds: string[] = [];
+    const routingContext = { allTracks: tracks, liveStripTrackIds, activeVcaById };
+    for (const track of eligibleById.values()) {
+        const { effectivelySoloed } = resolveEffectiveTrackFlags(track, activeVcaById);
+        const soloSafeSource = track.soloSafe && track.kind !== 'bus';
+        if (effectivelySoloed || soloSafeSource || isRoutedToSoloedTrack(track, routingContext)) {
+            seeds.push(track.id);
+        }
+    }
+    return traverseGraph(buildForwardTargetGraph(eligibleById), seeds);
+}
+
+type MutableSendAuditionPlan = {
+    ungatedFeederTrackIds: Set<string>;
+    feederMutedByTrackId: Map<string, boolean>;
+    directOutputMutedTrackIds: Set<string>;
+    allowedSendBusIdsByTrackId: Map<string, ReadonlySet<string>>;
+};
+
+function recordSendAuditionFeeder(
+    plan: MutableSendAuditionPlan,
+    track: Track,
+    effectivelyMuted: boolean,
+    reachesSoloedIds: ReadonlySet<string>
+): void {
+    if (!reachesSoloedIds.has(track.id)) {
+        return;
+    }
+    plan.ungatedFeederTrackIds.add(track.id);
+    plan.feederMutedByTrackId.set(track.id, effectivelyMuted);
+    if (!reachesSoloedIds.has(track.outputId)) {
+        plan.directOutputMutedTrackIds.add(track.id);
+    }
+    plan.allowedSendBusIdsByTrackId.set(track.id, reachesSoloedIds);
+}
+
+type SoloTrackContext = {
+    allTracks: readonly Track[];
+    liveStripTrackIds: ReadonlySet<string>;
+    activeVcaById: ReadonlyMap<string, Track>;
+    soloMode: SoloMode;
+    anySoloed: boolean;
+    playedThroughBySolos: ReadonlySet<string>;
+    reachesSoloedIds: ReadonlySet<string>;
+    directForwardReachableIds: ReadonlySet<string>;
+    nextUnityHeldTrackIds: Set<string>;
+    actions: SoloLogicAction[];
+    soloGatedTrackIds: Set<string>;
+    sendAudition: MutableSendAuditionPlan;
+};
+
+function handleSoloSafeUnSoloedBus(track: Track, effectivelyMuted: boolean, ctx: SoloTrackContext): void {
+    ctx.actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
+    if (track.kind !== 'bus') {
+        return;
+    }
+    const routedToSoloed = isRoutedToSoloedTrack(track, {
+        allTracks: ctx.allTracks,
+        liveStripTrackIds: ctx.liveStripTrackIds,
+        activeVcaById: ctx.activeVcaById,
+    });
+    if (!routedToSoloed && ctx.reachesSoloedIds.has(track.id) && !ctx.directForwardReachableIds.has(track.id)) {
+        recordSendAuditionFeeder(ctx.sendAudition, track, effectivelyMuted, ctx.reachesSoloedIds);
+    }
+}
+
+/** A strip a soloed track plays through stays open with only the user's or controlling VCA's mute. */
+function onlyPlayedThroughBySolo(
+    track: Track,
+    effectivelySoloed: boolean,
+    routedToSoloed: boolean,
+    ctx: SoloTrackContext
+): boolean {
+    return !effectivelySoloed && !routedToSoloed && ctx.playedThroughBySolos.has(track.id);
+}
+
+/** Whether the engaged solo and mode leave this strip muted. */
+function planSoloMute(
+    soloMode: SoloMode,
+    effectivelyMuted: boolean,
+    effectivelySoloed: boolean,
+    routedToSoloed: boolean
+): boolean {
+    if (soloMode === 'pfl' && effectivelySoloed) {
         return false;
     }
-    const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
-    return kitFolder !== undefined && !isListenedTo(kitFolder, tracks, liveStripTrackIds);
+    if (soloMode === 'pfl' && !effectivelySoloed) {
+        return !routedToSoloed;
+    }
+    const shouldMute = !effectivelySoloed && !routedToSoloed;
+    return shouldMute || effectivelyMuted;
+}
+
+function planSingleTrackSolo(track: Track, ctx: SoloTrackContext): void {
+    const { effectivelyMuted, effectivelySoloed } = resolveEffectiveTrackFlags(track, ctx.activeVcaById);
+
+    if (track.disabled) {
+        ctx.actions.push({ type: 'setMute', trackId: track.id, muted: true });
+        ctx.soloGatedTrackIds.add(track.id);
+        return;
+    }
+
+    if (!ctx.anySoloed) {
+        ctx.actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
+        return;
+    }
+
+    if (track.soloSafe && !effectivelySoloed) {
+        handleSoloSafeUnSoloedBus(track, effectivelyMuted, ctx);
+        return;
+    }
+
+    const routedToSoloed = isRoutedToSoloedTrack(track, {
+        allTracks: ctx.allTracks,
+        liveStripTrackIds: ctx.liveStripTrackIds,
+        activeVcaById: ctx.activeVcaById,
+    });
+
+    // A strip kept open only through a solo's path is not a send feeder: its
+    // direct output is not muted by `sendAudition`, so recording it there
+    // would gate it off.
+    if (onlyPlayedThroughBySolo(track, effectivelySoloed, routedToSoloed, ctx)) {
+        ctx.actions.push({ type: 'setMute', trackId: track.id, muted: effectivelyMuted });
+        return;
+    }
+
+    ctx.actions.push({
+        type: 'setMute',
+        trackId: track.id,
+        muted: planSoloMute(ctx.soloMode, effectivelyMuted, effectivelySoloed, routedToSoloed),
+    });
+
+    // Disabled tracks returned above as gated regardless of solo; solo-safe
+    // and soloed tracks returned above or are explicitly audible; everything
+    // else that solo is silencing is gated while a solo is engaged.
+    if (!effectivelySoloed && !routedToSoloed) {
+        ctx.soloGatedTrackIds.add(track.id);
+        recordSendAuditionFeeder(ctx.sendAudition, track, effectivelyMuted, ctx.reachesSoloedIds);
+    }
+}
+
+function planSoloStrips(tracks: readonly Track[], ctx: SoloTrackContext): void {
+    for (const track of tracks) {
+        if (!ctx.liveStripTrackIds.has(track.id) || track.kind === 'master') {
+            continue;
+        }
+
+        // PFL holds every effectively soloed strip at unity; releasing a hold
+        // writes the fader's current gain, so a move made while held survives.
+        const heldAtUnity =
+            ctx.soloMode === 'pfl' &&
+            resolveEffectiveTrackFlags(track, ctx.activeVcaById).effectivelySoloed &&
+            !track.disabled;
+        if (heldAtUnity) {
+            ctx.nextUnityHeldTrackIds.add(track.id);
+            ctx.actions.push({ type: 'setGain', trackId: track.id, gain: 1.0 });
+        } else {
+            releaseUnityHold(track, ctx.nextUnityHeldTrackIds, ctx.actions);
+        }
+
+        planSingleTrackSolo(track, ctx);
+    }
+}
+
+function collectWithheldPadTrackIds(
+    tracks: readonly Track[],
+    liveStripTrackIds: ReadonlySet<string>,
+    activeVcaById: ReadonlyMap<string, Track>,
+    soloGatedTrackIds: ReadonlySet<string>
+): Set<string> {
+    const withheldPadTrackIds = new Set<string>();
+    for (const track of tracks) {
+        if (!liveStripTrackIds.has(track.id) || track.kind === 'master' || !soloGatedTrackIds.has(track.id)) {
+            continue;
+        }
+        const kitFolder = findKitFolder(track, tracks, liveStripTrackIds);
+        if (kitFolder && !isListenedTo(kitFolder, tracks, liveStripTrackIds, activeVcaById)) {
+            withheldPadTrackIds.add(track.id);
+        }
+    }
+    return withheldPadTrackIds;
 }
 
 // Authoritative solo/mute planner for the live engine. The offline exporter does
@@ -182,44 +470,59 @@ export function applySoloLogic({
     unityHeldTrackIds,
     liveStripTrackIds,
 }: ApplySoloLogicInput): ApplySoloLogicOutput {
-    const nextUnityHeldTrackIds = new Set(unityHeldTrackIds);
-    const actions: SoloLogicAction[] = [];
-    const soloGatedTrackIds = new Set<string>();
-    const withheldPadTrackIds = new Set<string>();
-    const soloedTracks = tracks.filter(
-        (track) => track.kind !== 'master' && !track.disabled && track.soloed && liveStripTrackIds.has(track.id)
-    );
-    const context: SoloPlanContext = {
-        tracks,
-        soloMode,
-        liveStripTrackIds,
-        anySoloed: soloedTracks.length > 0,
-        playedThroughBySolos: collectStripsPlayedThroughBySolos(tracks, soloedTracks, liveStripTrackIds),
-    };
-
-    for (const track of tracks) {
-        if (!liveStripTrackIds.has(track.id) || track.kind === 'master') {
-            continue;
-        }
-
-        // Only a strip this plan holds at unity stays owed its fader gain.
-        const heldAtUnity = soloMode === 'pfl' && track.soloed && !track.soloSafe && !track.disabled;
-        if (heldAtUnity) {
-            nextUnityHeldTrackIds.add(track.id);
-            actions.push({ type: 'setGain', trackId: track.id, gain: 1.0 });
-        } else {
-            releaseUnityHold(track, nextUnityHeldTrackIds, actions);
-        }
-
-        const state = planStripState(track, context);
-        actions.push({ type: 'setMute', trackId: track.id, muted: state.muted });
-        if (state.gated) {
-            soloGatedTrackIds.add(track.id);
-        }
-        if (isWithheldPad(track, state, context)) {
-            withheldPadTrackIds.add(track.id);
-        }
+    const activeVcaById = buildActiveVcaById(tracks);
+    const anySoloed = hasActiveSoloTrack(tracks, liveStripTrackIds, activeVcaById);
+    let reachesSoloedIds = new Set<string>();
+    let directForwardReachableIds = new Set<string>();
+    if (anySoloed) {
+        const eligibleById = collectEligibleLiveStrips(tracks, liveStripTrackIds);
+        reachesSoloedIds = collectTracksReachingSoloed(eligibleById, activeVcaById);
+        directForwardReachableIds = collectDirectForwardReachable(
+            eligibleById,
+            tracks,
+            liveStripTrackIds,
+            activeVcaById
+        );
     }
 
-    return { actions, unityHeldTrackIds: nextUnityHeldTrackIds, soloGatedTrackIds, withheldPadTrackIds };
+    const soloedTracks = tracks.filter(
+        (track) =>
+            track.kind !== 'master' &&
+            !track.disabled &&
+            liveStripTrackIds.has(track.id) &&
+            resolveEffectiveTrackFlags(track, activeVcaById).effectivelySoloed
+    );
+    const playedThroughBySolos = collectStripsPlayedThroughBySolos(tracks, soloedTracks, liveStripTrackIds);
+
+    const ctx: SoloTrackContext = {
+        allTracks: tracks,
+        liveStripTrackIds,
+        activeVcaById,
+        soloMode,
+        anySoloed,
+        playedThroughBySolos,
+        reachesSoloedIds,
+        directForwardReachableIds,
+        nextUnityHeldTrackIds: new Set(unityHeldTrackIds),
+        actions: [],
+        soloGatedTrackIds: new Set<string>(),
+        sendAudition: {
+            ungatedFeederTrackIds: new Set<string>(),
+            feederMutedByTrackId: new Map<string, boolean>(),
+            directOutputMutedTrackIds: new Set<string>(),
+            allowedSendBusIdsByTrackId: new Map<string, ReadonlySet<string>>(),
+        },
+    };
+
+    planSoloStrips(tracks, ctx);
+
+    return {
+        actions: ctx.actions,
+        unityHeldTrackIds: ctx.nextUnityHeldTrackIds,
+        soloGatedTrackIds: ctx.soloGatedTrackIds,
+        withheldPadTrackIds: anySoloed
+            ? collectWithheldPadTrackIds(tracks, liveStripTrackIds, activeVcaById, ctx.soloGatedTrackIds)
+            : new Set<string>(),
+        sendAudition: ctx.sendAudition,
+    };
 }

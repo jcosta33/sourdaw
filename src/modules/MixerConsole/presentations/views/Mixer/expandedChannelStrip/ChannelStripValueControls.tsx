@@ -75,7 +75,7 @@ function GainControl({ track, actions, menu }: ValueControlProps & { menu: Chann
                         unityValue={1}
                         step={0.01}
                         fineStep={0.001}
-                        defaultValue={0.8}
+                        defaultValue={1}
                         height={100}
                         aria-label={`${track.name} gain`}
                     />

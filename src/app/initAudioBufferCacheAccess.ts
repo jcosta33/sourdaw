@@ -12,6 +12,8 @@ import {
     prepareCachedAudioBuffersForReplay,
 } from '#/modules/AudioEngine/useCases';
 import { undoReplayPreparationPort } from '#/modules/Command/useCases';
+import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
+import { projectTransitionEpoch } from '#/modules/Project/stores';
 import {
     collectDurableOwnedAudioBufferIds,
     collectTrackStateAudioBufferIds,
@@ -49,7 +51,19 @@ async function collectDurableAndHistoryOwnedAudioBufferIds(): Promise<{
  * about those whose audio was not already missing.
  */
 async function prepareReplayAudio(bufferIds: readonly string[]): ReturnType<typeof prepareCachedAudioBuffersForReplay> {
-    const preparation = await prepareCachedAudioBuffersForReplay(bufferIds);
+    const projectIdentity = captureProjectIdentity();
+    const initialTransitionEpoch = projectTransitionEpoch.current;
+    const transitionAuthority = initialTransitionEpoch > 0 ? projectTransitionEpoch.captureEditAuthority() : null;
+    function isCurrent(): boolean {
+        if (captureProjectIdentity() !== projectIdentity) {
+            return false;
+        }
+        if (transitionAuthority !== null) {
+            return transitionAuthority.isCurrent();
+        }
+        return projectTransitionEpoch.current === initialTransitionEpoch;
+    }
+    const preparation = await prepareCachedAudioBuffersForReplay(bufferIds, { isCurrent });
     if (preparation.status === 'refused' || preparation.unloadedBufferIds.length === 0) {
         return preparation;
     }
@@ -58,7 +72,9 @@ async function prepareReplayAudio(bufferIds: readonly string[]): ReturnType<type
         ...preparation,
         release: () => {
             release();
-            reportMissingMediaAfterReplay(newlyMissingBufferIds);
+            if (isCurrent()) {
+                reportMissingMediaAfterReplay(newlyMissingBufferIds);
+            }
         },
     };
 }

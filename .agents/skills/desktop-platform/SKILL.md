@@ -67,8 +67,12 @@ There is **no** binding-generation pipeline — Cargo does not regenerate fronte
 ### Node worker realms
 
 The inline Electron shutdown watchdog runs in a separate Node realm. Keep its dependencies limited
-to the documented worker contract and update its focused constructor and subprocess checks when it
-changes; see [worker spawns](../../../docs/architecture/05-boundary-enforcement-limits.md#worker-spawns).
+to the literal `node:worker_threads` require; `electron/__tests__/shutdownWatchdog.spec.ts` checks
+the source passed to its constructor for that and rejects representative other loader syntax. That
+syntax check is not a sandbox or a general dependency-closure proof, so review new loading forms
+and capabilities explicitly. `electron/__tests__/shutdown.spec.ts` exercises the real worker's
+synchronous-hang deadline and cleanup through the timer seam. Update these focused checks when the
+worker changes.
 
 ## Out of scope
 
@@ -76,7 +80,5 @@ Module-boundary, barrel, and use-case layout rules (architecture skills). Plugin
 
 ## References
 
-- [docs/architecture/02-rust-backend.md](../../../docs/architecture/02-rust-backend.md) — crate layout and shell bridge role.
-- [docs/architecture/01-system.md](../../../docs/architecture/01-system.md) — system placement.
-- [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md) — shell independence and RT invariants.
+- When changing native crate bodies or RT boundaries, read [crates/sourdaw-native/AGENTS.md](../../../crates/sourdaw-native/AGENTS.md).
 - `scripts/boundaries/dependency-cruiser.shared.cjs` — `desktop-ipc-only-in-repositories`.

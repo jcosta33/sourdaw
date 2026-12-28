@@ -33,6 +33,7 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     readMusicalRange: vi.fn(),
     resolveEligibleDeviceWriteTarget: vi.fn(),
     trackStore: { value: null, subscribe: vi.fn(() => () => undefined) },
+    findActiveVcaTrack: vi.fn(),
     getTrackEligibility: vi.fn(),
     shouldCreateLiveTrackStrip: vi.fn(),
     deriveEffectiveAudibility: vi.fn(),
@@ -40,7 +41,6 @@ vi.mock('#/modules/Arrangement/stores', async (importOriginal) => ({
     vcaGroupStore: { value: null, subscribe: () => () => undefined },
     soloModeStore: { value: null, subscribe: () => () => undefined },
     deriveVcaMultiplier: vi.fn(),
-    getVcaGroupsState: vi.fn(),
     gainEnvelopeStore: { value: null, subscribe: () => () => undefined },
     warpStates: new Map(),
     getWarpState: vi.fn(),
@@ -601,6 +601,14 @@ describe('describePlannedAction', () => {
             );
             expect(describePlannedAction({ action: addChord(4, 9, 'minor'), context })).toBe(
                 'Add A minor chord at bar 2 (2.1.1), length 1.0.0, planned in 4/4'
+            );
+        });
+
+        it('describes a chord crossing different beat units in quarter notes', () => {
+            timeSignatureMapStore.set({ changes: [{ id: 'seven-eight', beat: 6, numerator: 7, denominator: 8 }] });
+
+            expect(describePlannedAction({ action: addChord(4, 0, 'major', 4), context })).toBe(
+                'Add C major chord at bar 2 (2.1.1), length 4 quarter notes, planned in 4/4'
             );
         });
 

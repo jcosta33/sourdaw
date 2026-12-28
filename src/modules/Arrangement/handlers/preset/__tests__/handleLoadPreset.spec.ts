@@ -617,6 +617,35 @@ describe('handleLoadPreset', () => {
         expect(validate(planned, { actions: [add, planned], actionIndex: 1 })).toBe(true);
     });
 
+    it.each([2, 3, 2.00000001])(
+        'guards preset inverse topology using the Bacteria construction revision %s',
+        (revision) => {
+            const device: DeviceSnapshot = {
+                id: 'bacteria',
+                name: 'Bacteria',
+                type: 'bacteria',
+                bypassed: false,
+                parameterValues: { mix: 0.5, linearCrossoverRevision: revision },
+            };
+            const result = handleLoadPreset.describe(action({ devices: [device] }));
+            expect(result.inverseAction).toMatchObject({
+                type: 'restorePresetDeviceChain',
+                payload: {
+                    expectedBefore: {
+                        devices: [
+                            {
+                                id: 'bacteria',
+                                type: 'bacteria',
+                                parameterIds: revision === 2 ? ['linearCrossoverRevision', 'mix'] : ['mix'],
+                            },
+                        ],
+                    },
+                },
+            });
+            expect(device.parameterValues.linearCrossoverRevision).toBe(revision);
+        }
+    );
+
     it('captures an exact guarded inverse for undo/redo rather than reloading the mutable catalog', () => {
         const description = handleLoadPreset.describe(action());
 
@@ -873,5 +902,99 @@ describe('handleLoadPreset', () => {
         );
         expect(mocks.applyDeviceChainRuntimeDelta).not.toHaveBeenCalled();
         expect(mocks.updateTrack).toHaveBeenCalledOnce();
+    });
+
+    it('declares conflict reporting and structural divergence guards for loadPreset and restorePresetDeviceChain', () => {
+        expect(handleLoadPreset.canReportConflict).toBe(true);
+        expect(handleRestorePresetDeviceChain.canReportConflict).toBe(true);
+        mocks.getTrackStoreState.mockReturnValue({ tracks: [] });
+
+        const validLoad = action();
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(validLoad)).toBe(true);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [] }))).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ presetId: '   ' }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: [''] }],
+                    },
+                })
+            )
+        ).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({ expectedBefore: { ...validLoad.payload.expectedBefore, id: 'other-track' } })
+            )
+        ).toBe(false);
+        expect(handleLoadPreset.canReapplyAfterDivergence?.(action({ devices: [newDevice, newDevice] }))).toBe(false);
+        expect(
+            handleLoadPreset.canReapplyAfterDivergence?.(
+                action({
+                    expectedBefore: {
+                        id: 'track-1',
+                        kind: 'midi',
+                        devices: [{ id: 'old-device', type: 'builtin-synth', parameterIds: ['dup', 'dup'] }],
+                    },
+                })
+            )
+        ).toBe(false);
+
+        const emptyRestore = {
+            type: 'restorePresetDeviceChain' as const,
+            payload: {
+                trackId: 'toaster-folder',
+                expectedBefore: {
+                    id: 'toaster-folder',
+                    kind: 'folder' as const,
+                    devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['masterGain'] }],
+                },
+                expectedFrozen: false,
+                replacementDevices: [],
+            },
+        };
+        expect(handleRestorePresetDeviceChain.canReapplyAfterDivergence?.(emptyRestore)).toBe(true);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: { ...emptyRestore.payload.expectedBefore, id: 'wrong' },
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [{ ...newDevice, name: '   ' }],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    replacementDevices: [newDevice, newDevice],
+                },
+            })
+        ).toBe(false);
+        expect(
+            handleRestorePresetDeviceChain.canReapplyAfterDivergence?.({
+                ...emptyRestore,
+                payload: {
+                    ...emptyRestore.payload,
+                    expectedBefore: {
+                        id: 'toaster-folder',
+                        kind: 'folder',
+                        devices: [{ id: 'toaster-device', type: 'toaster', parameterIds: ['a', 'a'] }],
+                    },
+                },
+            })
+        ).toBe(false);
     });
 });

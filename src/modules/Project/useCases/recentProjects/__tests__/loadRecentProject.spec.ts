@@ -83,8 +83,10 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
         readSoloWithheldPadIndexes: actual.readSoloWithheldPadIndexes,
+        setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
         requestNativeLiveClipMove: vi.fn(),
+        captureLiveClapAuxReturnRemoval: vi.fn(() => null),
         clearParkedNativeClapAuxReturn: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
         resolveStoredControllerHosting: actual.resolveStoredControllerHosting,
         engineSampleRateOf: vi.fn((): number | null => null),
@@ -165,6 +167,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         restoreUnpinnedAudioBuffersFromIdb: vi.fn(),
         holdAudioBufferForSession: vi.fn(),
         getDeviceChainTailSeconds: vi.fn(),
+        getFrozenTrackPrintedLatency: vi.fn(() => 0),
         getEngineState: vi.fn(),
         getRuntimeGraphRevision: vi.fn(),
         getTrackStrip: vi.fn(),
@@ -493,6 +496,25 @@ describe('loadRecentProject', () => {
         vi.mocked(compactProject).mockRejectedValueOnce(new Error('snapshot persistence failed'));
 
         await expect(loadRecentProject('durability-required', { requireDurable: true })).resolves.toBe('failed');
+    });
+
+    it('returns failed for a requireDurable load superseded after authority switch before compaction', async () => {
+        vi.mocked(readNamedProjectJson).mockResolvedValue(validProject);
+        vi.mocked(compactProject).mockClear();
+        let newerLoad: ReturnType<typeof runProjectLoadTransaction> | undefined;
+        vi.mocked(writeProjectJson).mockImplementationOnce(async () => {
+            newerLoad = runProjectLoadTransaction();
+            await newerLoad.prepare();
+        });
+
+        try {
+            await expect(loadRecentProject('superseded-after-switch', { requireDurable: true })).resolves.toBe(
+                'failed'
+            );
+            expect(compactProject).not.toHaveBeenCalled();
+        } finally {
+            newerLoad?.abandon();
+        }
     });
 
     it('does not falsify a committed load when recent-project publication throws', async () => {

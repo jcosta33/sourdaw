@@ -21,7 +21,7 @@ import { renderReviewDocumentBody } from './reviewApprovalFormat.ts';
 import { changedReviewPaths } from './reviewDiffSummary.ts';
 import { REVIEW_DOSSIER_FORMAT, appendReviewDossierEvents, parseReviewDossier } from './reviewDossier.ts';
 import { serializeReviewDossier } from './reviewDossierChain.ts';
-import { buildReviewDossier, persistedReviewDossier } from './reviewDossierPublication.ts';
+import { buildReviewDossier, exhaustionFallbackInput, persistedReviewDossier } from './reviewDossierPublication.ts';
 import {
     acceptedFindings,
     completedStances,
@@ -36,13 +36,14 @@ import {
     serializeNativeReviewDossier,
 } from './reviewGeneralDossier.ts';
 import { prepareGeneralDossierPublication } from './reviewGeneralPublication.ts';
-import { recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
+import { publishedCommentMatchesDocument, recordedReviewStands } from './reviewPublicationRemoteInspection.ts';
 import { parseReviewRiskPlan, planReviewRisk, type ReviewRiskPlan } from './reviewRiskPolicy.ts';
 import { assertReviewDrawFloor, assertReviewEvidenceClaimsSafe } from './reviewStructuralAdmission.ts';
 
 import type { PublishReviewPort } from './publishReview.ts';
 import type { ReviewState } from './pullRequestReviewState.ts';
 import type { DeliveryAuthorization, ReviewDocument } from './reviewDocumentParser.ts';
+import type { AuthorshipLabel } from './reviewerModelDiversity.ts';
 
 export const REVIEW_RISK_PLAN_NAME = 'risk-plan.json';
 /**
@@ -232,6 +233,8 @@ type DossierPublicationContext = {
     bundle: string;
     document: ReviewDocument;
     port: PublishReviewPort;
+    /** The live pull request's authorship fences; admission and the dossier read this same set. */
+    authorLabels?: readonly AuthorshipLabel[];
     freshAdmission?: (base: string | undefined) => void;
     roundBundle?: string;
     general?: boolean;
@@ -290,6 +293,11 @@ export function readReviewDossierBuildInput(
         evidence: input.document.evidence?.claims ?? [],
         comments: input.document.comments,
         recommendation: input.document.event === 'APPROVE' ? 'approve' : 'request-changes',
+        ...exhaustionFallbackInput(
+            input.document,
+            input.authorLabels,
+            () => input.port.sameModelBlindSessionsPolicy?.(plan.baseSha) === true
+        ),
     };
 }
 
@@ -473,7 +481,8 @@ function requiresPublicationBinding(
 /**
  * Appends the landed publication's public ids to the head's dossier (#3375, spec #3367 AC-004):
  * one `review-published` and one `finding-published` per posted comment, matched to the review
- * document positionally after a path/line/side correspondence check. An APPROVE for a plan-carrying
+ * document positionally by review-time line, side, and composed body with a non-empty descriptive
+ * path. An APPROVE for a plan-carrying
  * bundle then appends one `delivery-authorized` event in the same write, binding the just-posted
  * reviewer review to the dossier digest when that review remains the latest independent approval
  * on the head and no review threads remain unresolved — the reviewer publication is the delivery
@@ -520,13 +529,7 @@ export function recordPublicationBindings(
         );
     }
     const bindings = posted.map((comment, index) => {
-        const expected = document.comments[index];
-        if (
-            expected === undefined ||
-            comment.path !== expected.path ||
-            comment.line !== expected.line ||
-            comment.side !== expected.side
-        ) {
+        if (!publishedCommentMatchesDocument(comment, document.comments[index])) {
             fail(
                 `review ${reviewId} comment ${index} (${comment.path}:${comment.line}:${comment.side}) does not match the document`
             );

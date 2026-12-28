@@ -31,10 +31,11 @@ test('Pop Song contains a MIDI track and no seeded clips', async ({ page }) => {
     const bass = trackList.locator('[data-track-id]').filter({ has: page.getByText('Bass', { exact: true }) });
     await expect(bass).toHaveCount(1);
     const variations = bass.getByRole('button', { name: 'Variation lanes for Bass' });
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
-    await bass.getByText('Bass', { exact: true }).click();
+    // The row draws its variation key only while the lanes are shown.
+    await expect(variations).toHaveCount(0);
+    await bass.getByText('Bass', { exact: true }).click({ position: { x: 4, y: 6 } });
     await expect(bass).toHaveAttribute('aria-selected', 'true');
-    await expect(variations).toHaveAttribute('aria-pressed', 'false');
+    await expect(variations).toHaveCount(0);
     await expect(page.getByLabel('MIDI output destination')).toBeVisible();
     await page.getByRole('button', { name: 'Browse timeline clips' }).click();
     await expect(page.getByText('No clips', { exact: true })).toBeVisible();

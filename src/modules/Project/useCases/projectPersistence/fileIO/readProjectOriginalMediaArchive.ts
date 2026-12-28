@@ -25,6 +25,19 @@ function isMediaEntry(value: unknown): value is { hash: string; bytes: string } 
     );
 }
 
+function isUnavailableHashValid(
+    hash: unknown,
+    media: ReadonlyMap<string, Uint8Array>,
+    unavailable: readonly string[]
+): hash is string {
+    return (
+        typeof hash === 'string' &&
+        /^sha256:[a-f0-9]{64}$/.test(hash) &&
+        !media.has(hash) &&
+        !unavailable.includes(hash)
+    );
+}
+
 export function readProjectOriginalMediaArchive(value: unknown): {
     media: Map<string, Uint8Array>;
     unavailable: string[];
@@ -45,12 +58,7 @@ export function readProjectOriginalMediaArchive(value: unknown): {
     }
     const unavailable: string[] = [];
     for (const hash of archive.unavailable) {
-        if (
-            typeof hash !== 'string' ||
-            !/^sha256:[a-f0-9]{64}$/.test(hash) ||
-            media.has(hash) ||
-            unavailable.includes(hash)
-        ) {
+        if (!isUnavailableHashValid(hash, media, unavailable)) {
             throw new Error('Project original media archive has an invalid unavailable hash');
         }
         unavailable.push(hash);

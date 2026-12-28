@@ -401,4 +401,86 @@ describe('SendsEditor', () => {
             payload: { name: 'Bus 1' },
         });
     });
+
+    describe('empty states', () => {
+        const bus = (id: string, name: string, over: Partial<Track> = {}): Track => ({
+            ...mockTrack,
+            id,
+            name,
+            kind: 'bus',
+            ...over,
+        });
+
+        it('tells the user there are no other bus tracks when the only bus is selected', () => {
+            const soleBus = bus('bus-1', 'Bus 1', { sends: [] });
+            const feedingTrack: Track = {
+                ...mockTrack,
+                id: 'track-feed',
+                name: 'Audio 1',
+                sends: [{ busId: 'bus-1', level: 0.5, preFader: false }],
+            };
+            mockUseTracks.mockReturnValue({ tracks: [feedingTrack, soleBus] });
+            render(<SendsEditor track={soleBus} />);
+
+            expect(screen.getByText('No other bus tracks')).toBeInTheDocument();
+            expect(screen.getByText('Create another bus to send signal from this bus.')).toBeInTheDocument();
+            expect(screen.queryByText(/No bus tracks yet/i)).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'createBus',
+                payload: { name: 'Bus 2' },
+            });
+        });
+
+        it('explains routing loops and picks the next free default bus name when all other buses loop back', () => {
+            const selectedBus = bus('bus-1', 'Bus 1', { sends: [] });
+            const loopingBus = bus('bus-3', 'Bus 3', { outputId: 'bus-1' });
+            mockUseTracks.mockReturnValue({ tracks: [selectedBus, loopingBus] });
+            render(<SendsEditor track={selectedBus} />);
+
+            expect(screen.getByText('No available send destinations')).toBeInTheDocument();
+            expect(
+                screen.getByText('Existing buses would create a routing loop. Create a new bus to add a send.')
+            ).toBeInTheDocument();
+            expect(screen.queryByText(/No bus tracks yet/i)).not.toBeInTheDocument();
+            expect(screen.queryByText(/No other bus tracks/i)).not.toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'createBus',
+                payload: { name: 'Bus 4' },
+            });
+        });
+
+        it('names a new bus Bus 1 when the only existing bus has a custom name', () => {
+            const renamedBus = bus('bus-1', 'Reverb', { sends: [] });
+            mockUseTracks.mockReturnValue({ tracks: [renamedBus] });
+            render(<SendsEditor track={renamedBus} />);
+
+            expect(screen.getByText('No other bus tracks')).toBeInTheDocument();
+            expect(screen.getByText('Create another bus to send signal from this bus.')).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'createBus',
+                payload: { name: 'Bus 1' },
+            });
+        });
+
+        it('shows the no-bus-tracks empty state when only a non-bus track is named Bus 1', () => {
+            const audioTrack: Track = { ...mockTrack, id: 'track-1', name: 'Bus 1', kind: 'audio' };
+            mockUseTracks.mockReturnValue({ tracks: [audioTrack] });
+            render(<SendsEditor track={audioTrack} />);
+
+            expect(screen.getByText('No bus tracks yet')).toBeInTheDocument();
+            expect(screen.getByText('Create a bus to start sharing signal between tracks.')).toBeInTheDocument();
+
+            fireEvent.click(screen.getByRole('button', { name: /Create Bus/i }));
+            expect(mockExecuteUserAppAction).toHaveBeenCalledWith({
+                type: 'createBus',
+                payload: { name: 'Bus 1' },
+            });
+        });
+    });
 });

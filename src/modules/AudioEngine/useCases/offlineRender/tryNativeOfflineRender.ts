@@ -1,5 +1,4 @@
 import { adjustmentLayerStore } from '#/modules/Arrangement/stores';
-import { modulationStore } from '#/modules/Automation/stores';
 
 import { type captureOfflineRenderInput } from './captureOfflineRenderInput';
 import { nativeEngineHostedStripIds } from './nativeEngineHostedStripIds';
@@ -40,7 +39,8 @@ function resolveNativeSpan(
 ) {
     const { sampleRate } = input;
     const compensationHeadFrameCount = resolveNativeHeadFrames(input, plan);
-    const frameCount = plan.frameCount - plan.compensationHeadFrameCount + compensationHeadFrameCount;
+    const frameCount =
+        plan.frameCount - plan.compensationHeadFrameCount - plan.dynamicsWarmupFrameCount + compensationHeadFrameCount;
     const durationSeconds =
         frameCount === plan.frameCount ? plan.renderContext.durationSeconds : frameCount / sampleRate;
     return { frameCount, durationSeconds, compensationHeadFrameCount };
@@ -82,11 +82,9 @@ export async function tryNativeOfflineRender(
         gainEnvelopes: input.scheduling.gainEnvelopes,
         // The routes this render's own latency and detector wiring read.
         sidechainRoutes: input.scheduling.latency.routes,
-        // The rack and stack the Web Audio render carries and the native one
-        // has no vocabulary for. Read live, as the scheduling input's own
-        // store fallbacks are: a document-source render reads the live rack
-        // and stack the same way it already reads the automation lanes.
-        modulators: modulationStore.value?.modulators ?? [],
+        // The native engine cannot represent this captured rack. The adjustment
+        // stack remains a live fallback, as on the Web Audio route.
+        modulators: input.scheduling.modulators,
         adjustmentLayers: adjustmentLayerStore.value?.layers ?? [],
         // An implicit layer position resolves against the full project track
         // list, exactly as live's `resolveAffectedTrackIds` and the Web Audio

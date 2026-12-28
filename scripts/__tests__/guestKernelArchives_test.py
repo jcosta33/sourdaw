@@ -233,6 +233,35 @@ class GuestKernelArchiveTest(unittest.TestCase):
         self.assertIn("after the APT mirror failed: timed out after 4m", message)
         self.assertIn(f"not matching: {ARCHIVES[0]['file']}, {ARCHIVES[1]['file']}", message)
 
+    def fetch_from_ubuntu_spending(self, seconds):
+        """Runs the second source with a clock that each curl moves on by `seconds`."""
+        now = [1000.0]
+
+        def slow(filename, target):
+            now[0] += seconds
+            deliver(filename, target)
+
+        run, calls = sources(apt=fail(124), curl=slow)
+        with patch.object(guestKernelArchives.time, "monotonic", side_effect=lambda: now[0]):
+            try:
+                self.acquire(run)
+                failure = None
+            except ValueError as error:
+                failure = str(error)
+        limits = [call[call.index("--max-time") + 1] for call in calls if call[0] == "curl"]
+        return limits, failure
+
+    def test_each_file_from_the_second_source_gets_only_the_time_left(self):
+        limits, failure = self.fetch_from_ubuntu_spending(100)
+        self.assertEqual(limits, ["360", "260"])
+        self.assertIsNone(failure)
+
+    def test_second_source_out_of_time_starts_no_further_file(self):
+        limits, failure = self.fetch_from_ubuntu_spending(359.5)
+        self.assertEqual(limits, ["360"])
+        self.assertIn("exceeded 360 s", failure)
+        self.assertIn(f"still missing: {ARCHIVES[1]['file']}", failure)
+
     def test_both_sources_failing_names_each_reason_and_the_missing_files(self):
         def second_file_stalls(filename, target):
             if filename == ARCHIVES[1]["filename"]:

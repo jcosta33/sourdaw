@@ -109,7 +109,22 @@ describe('recentProjects injectables', () => {
         }
         expect(entry.name).toBe('My Song');
         expect(entry.key).toBe('key-a');
+        expect(entry).not.toHaveProperty('projectId');
         expect(Number.isFinite(entry.updatedAt)).toBe(true);
+    });
+
+    it('should store projectId on addToRecentProjects when provided', () => {
+        addToRecentProjects('My Song', 'key-a', '11111111-1111-4111-8111-111111111111');
+
+        expect(storageMocks.mockSet).toHaveBeenCalledTimes(1);
+        const [entries] = storageMocks.mockSet.mock.calls[0] ?? [];
+        expect(entries).toEqual([
+            expect.objectContaining({
+                name: 'My Song',
+                key: 'key-a',
+                projectId: '11111111-1111-4111-8111-111111111111',
+            }),
+        ]);
     });
 
     it('should filter key on removeFromRecentProjects', () => {

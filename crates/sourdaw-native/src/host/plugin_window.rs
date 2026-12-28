@@ -271,6 +271,9 @@ pub trait PluginEditorWindow: Send + Sync {
     /// plugin was asked can be dragged to a size it refuses.
     fn set_resizable(&self, resizable: bool);
 
+    /// Constrain the window's aspect ratio (`Some(width / height)`) or clear it (`None`).
+    fn set_aspect_ratio(&self, _aspect_ratio: Option<f64>) {}
+
     /// The display scale this window was created at.
     ///
     /// A plugin editor is not always sized in the same units the window is: VST3
@@ -453,6 +456,7 @@ pub mod testing {
         window_calls: Arc<Mutex<Vec<(&'static str, ThreadId)>>>,
         thread: Mutex<Option<JoinHandle<()>>>,
         editor_resizable: Arc<Mutex<Option<bool>>>,
+        editor_aspect_ratio: Arc<Mutex<Option<Option<f64>>>>,
         /// The labels this shell still holds windows for, which is the whole of
         /// what [`Self::window_exists`] answers from.
         held_windows: Mutex<std::collections::HashSet<String>>,
@@ -500,6 +504,15 @@ pub mod testing {
             *self.editor_resizable.lock().expect("resizable record")
         }
 
+        /// What the host told this shell's editor window about preserving an
+        /// aspect ratio, or `None` if it was never told.
+        pub fn editor_aspect_ratio(&self) -> Option<Option<f64>> {
+            *self
+                .editor_aspect_ratio
+                .lock()
+                .expect("aspect ratio record")
+        }
+
         /// The window calls this shell's editor windows received, in order.
         pub fn window_calls(&self) -> Vec<(&'static str, ThreadId)> {
             self.window_calls.lock().expect("window call log").clone()
@@ -532,6 +545,7 @@ pub mod testing {
                 window_calls: Arc::new(Mutex::new(Vec::new())),
                 thread: Mutex::new(Some(thread)),
                 editor_resizable: Arc::new(Mutex::new(None)),
+                editor_aspect_ratio: Arc::new(Mutex::new(None)),
                 held_windows: Mutex::new(std::collections::HashSet::new()),
                 next_task_gate,
             }
@@ -618,6 +632,7 @@ pub mod testing {
     /// about.
     pub struct BareEditorWindow {
         resizable: Arc<Mutex<Option<bool>>>,
+        aspect_ratio: Arc<Mutex<Option<Option<f64>>>>,
         calls: Arc<Mutex<Vec<(&'static str, ThreadId)>>>,
         work: Arc<Mutex<mpsc::Sender<Arc<UiThreadTask>>>>,
         thread_id: ThreadId,
@@ -644,6 +659,10 @@ pub mod testing {
         fn set_resizable(&self, resizable: bool) {
             self.record("set_resizable");
             *self.resizable.lock().expect("resizable record") = Some(resizable);
+        }
+
+        fn set_aspect_ratio(&self, aspect_ratio: Option<f64>) {
+            *self.aspect_ratio.lock().expect("aspect ratio record") = Some(aspect_ratio);
         }
 
         fn show_and_focus(&self) {}
@@ -690,6 +709,7 @@ pub mod testing {
                 .insert(label.to_string());
             Ok(Box::new(BareEditorWindow {
                 resizable: Arc::clone(&self.editor_resizable),
+                aspect_ratio: Arc::clone(&self.editor_aspect_ratio),
                 calls: Arc::clone(&self.window_calls),
                 work: Arc::clone(&self.work),
                 thread_id: self.thread_id,

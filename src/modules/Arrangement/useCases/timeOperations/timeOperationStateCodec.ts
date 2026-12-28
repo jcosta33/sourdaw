@@ -89,6 +89,12 @@ const CLIP_UNDEFINED_PROPERTIES = new Set([
     'sourceScaleName',
     'overrides',
     'kneadState',
+    'skipMicroFadeIn',
+    'skipMicroFadeOut',
+    'fadeInStartGain',
+    'fadeInEndGain',
+    'fadeOutStartGain',
+    'fadeOutEndGain',
 ]);
 const FREEZE_STATE_UNDEFINED_PROPERTIES = new Set([
     'freezeId',
@@ -656,19 +662,6 @@ function normalizeGhostClips(value: unknown): unknown[] | null {
     return normalizedClips;
 }
 
-function createSanitizerTrackCandidate(value: unknown): unknown {
-    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
-        return value;
-    }
-    if (!Object.hasOwn(value, 'kind') || Reflect.get(value, 'kind') !== 'vca') {
-        return value;
-    }
-    return {
-        ...value,
-        kind: 'folder',
-    };
-}
-
 function validateTrackState(value: unknown): value is TrackState {
     let properties = readDataObject(value, TRACK_STATE_KEYS);
     if (!properties) {
@@ -698,25 +691,11 @@ function validateTrackState(value: unknown): value is TrackState {
     if (!detachedTracks) {
         return false;
     }
-    const sanitizerTracks = detachedTracks.map(createSanitizerTrackCandidate);
     const sanitized = sanitizeTrackSnapshot({
-        tracks: sanitizerTracks,
+        tracks: detachedTracks,
         selectedTrackId: properties.selectedTrackId,
     });
     const normalizedTracks = structuredClone(sanitized.tracks);
-    for (let index = 0; index < detachedTracks.length; index += 1) {
-        const sourceTrack = detachedTracks[index];
-        const normalizedTrack = normalizedTracks[index];
-        if (
-            sourceTrack !== null &&
-            typeof sourceTrack === 'object' &&
-            !Array.isArray(sourceTrack) &&
-            Reflect.get(sourceTrack, 'kind') === 'vca' &&
-            normalizedTrack
-        ) {
-            Object.assign(normalizedTrack, { kind: 'vca' });
-        }
-    }
     removeUndefinedProperties(detachedTracks);
     removeUndefinedProperties(normalizedTracks);
     if (!valuesEqual(detachedTracks, normalizedTracks) || sanitized.selectedTrackId !== properties.selectedTrackId) {

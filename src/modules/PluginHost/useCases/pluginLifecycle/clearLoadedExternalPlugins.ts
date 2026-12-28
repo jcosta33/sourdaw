@@ -9,12 +9,18 @@ import {
 } from '../../stores/externalPluginParameterStore';
 import { resetExternalPluginTails } from '../../stores/externalPluginTailStore';
 
+import {
+    acceptedExternalPluginStates,
+    failedExternalPluginRestoreChunks,
+    locallyEditedExternalInstances,
+} from './acceptedExternalPluginStates';
 import { externalLatencyReporters } from './externalLatencyReporters';
 import {
     externalPluginActivationEpoch,
     externalPluginActivationOutcomes,
     externalPluginActivationTasks,
 } from './externalPluginActivationTasks';
+import { externalPluginRemoteStateMessages } from './externalPluginRemoteStateMessages';
 import { externalPluginRestoreFailures, warnedExternalPluginRestoreFailures } from './externalPluginRestoreFailures';
 import { externalPluginServiceMessages } from './externalPluginServiceMessages';
 import { externalPluginStateCaptureAuthority } from './externalPluginStateCaptureAuthority';
@@ -57,4 +63,8 @@ export function clearLoadedExternalPlugins(): void {
     tailRevisionsDuringLoad.clear();
     // And the out-of-service messages written to their slots.
     externalPluginServiceMessages.clear();
+    acceptedExternalPluginStates.clear();
+    locallyEditedExternalInstances.clear();
+    externalPluginRemoteStateMessages.clear();
+    failedExternalPluginRestoreChunks.clear();
 }

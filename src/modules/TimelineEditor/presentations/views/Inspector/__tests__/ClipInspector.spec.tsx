@@ -87,9 +87,21 @@ vi.mock('#/components/daw/DawHeaderBand', () => ({
 }));
 
 vi.mock('#/components/daw/DawReadoutRow', () => ({
-    DawReadoutRow: ({ label, value, valueClassName }: { label: string; value: string; valueClassName?: string }) => (
-        <div>
-            <span>{label}</span>
+    DawReadoutRow: ({
+        label,
+        value,
+        labelClassName,
+        valueClassName,
+        title,
+    }: {
+        label: string;
+        value: string;
+        labelClassName?: string;
+        valueClassName?: string;
+        title?: string;
+    }) => (
+        <div title={title}>
+            <span className={labelClassName}>{label}</span>
             <span className={valueClassName}>{value}</span>
         </div>
     ),
@@ -254,6 +266,7 @@ describe('ClipInspector', () => {
             audioBufferId: 'buffer-1',
         },
         trackId: 'track-1',
+        trackName: 'Lead Synth',
         onBack: vi.fn(),
     };
 
@@ -308,6 +321,18 @@ describe('ClipInspector', () => {
         expect(screen.getByText('9.4.3')).toBeInTheDocument();
         expect(screen.getByText('0.3.3')).toBeInTheDocument();
         expect(screen.queryByText(/\d\.\d{4,}/)).not.toBeInTheDocument();
+    });
+
+    it('shows a clip crossing different beat units in quarter notes', () => {
+        timeSignatureMapStore.set({ changes: [{ id: 'ts-1', beat: 6, numerator: 7, denominator: 8 }] });
+        render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 4, endBeat: 8 }} />);
+
+        expect(screen.getByText('2.1.1')).toBeInTheDocument();
+        expect(screen.getByText('2.5.1')).toBeInTheDocument();
+        expect(screen.getByText('4 quarter notes')).toBeInTheDocument();
+        act(() => {
+            timeSignatureMapStore.set({ changes: [] });
+        });
     });
 
     it('re-reads the position and length when the project meter changes while open', () => {
@@ -432,6 +457,14 @@ describe('ClipInspector', () => {
     it('should render Properties section', () => {
         render(<ClipInspector {...defaultProps} />);
         expect(screen.getByText('Properties')).toBeInTheDocument();
+    });
+
+    it('displays the containing track name with tooltip instead of the internal track id', () => {
+        render(<ClipInspector {...defaultProps} />);
+        const trackValue = screen.getByText('Lead Synth');
+        expect(trackValue).toBeInTheDocument();
+        expect(screen.queryByText('track-1')).not.toBeInTheDocument();
+        expect(trackValue.closest('[title]')).toHaveAttribute('title', 'Lead Synth');
     });
 
     it('should render gain envelope section', () => {

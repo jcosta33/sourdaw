@@ -72,6 +72,7 @@ const arrangementTrack = vi.hoisted(() => ({
 
 vi.mock('#/modules/Arrangement/stores', () => ({
     readSoloWithheldPadTrackIds: () => new Set<string>(),
+    findActiveVcaTrack: vi.fn(),
     sanitizeTrackSnapshot: vi.fn(),
     isFrozenTrackRefusingRecording: vi.fn(() => false),
     persistDeviceParam: vi.fn(),

@@ -38,19 +38,24 @@ function isControlChange(value: unknown): value is MidiCC {
     );
 }
 
-/** A pitch-bend row's own keys; `channelScoped` is the one it may leave out. */
+/** A pitch-bend row's own keys; required keys must be present and optional keys may be left out. */
 function hasPitchBendKeys(value: Record<string, unknown>): boolean {
-    if (Object.hasOwn(value, 'channelScoped')) {
-        return hasExactKeys(value, [...MIDI_PITCH_BEND_REQUIRED_KEYS, ...MIDI_PITCH_BEND_OPTIONAL_KEYS]);
-    }
-    return hasExactKeys(value, MIDI_PITCH_BEND_REQUIRED_KEYS);
+    const allowedKeys = new Set<string>([...MIDI_PITCH_BEND_REQUIRED_KEYS, ...MIDI_PITCH_BEND_OPTIONAL_KEYS]);
+    return (
+        MIDI_PITCH_BEND_REQUIRED_KEYS.every((key) => Object.hasOwn(value, key)) &&
+        Object.keys(value).every((key) => allowedKeys.has(key))
+    );
+}
+
+function hasValidPitchBendOptionals(value: Record<string, unknown>): boolean {
+    return MIDI_PITCH_BEND_OPTIONAL_KEYS.every((key) => !Object.hasOwn(value, key) || typeof value[key] === 'boolean');
 }
 
 function isPitchBend(value: unknown): value is MidiPitchBend {
     return (
         isRecord(value) &&
         hasPitchBendKeys(value) &&
-        (!Object.hasOwn(value, 'channelScoped') || typeof value.channelScoped === 'boolean') &&
+        hasValidPitchBendOptionals(value) &&
         typeof value.id === 'string' &&
         isFiniteNumber(value.value) &&
         Number.isInteger(value.value) &&

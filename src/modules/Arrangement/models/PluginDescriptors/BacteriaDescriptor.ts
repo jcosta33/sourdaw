@@ -6,6 +6,11 @@
  * module. Models must not cross module boundaries; duplication is intentional.
  */
 
+import {
+    BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION,
+    BACTERIA_LINEAR_CROSSOVER_REVISION_KEY,
+} from '#/utils/bacteriaParameterReplay';
+
 import { type DeviceParameter, type PluginDescriptor, type PluginParamDef } from '../DeviceParameterTypes';
 
 import { BACTERIA_BANDS_PARAMETER_GUIDANCE } from './BacteriaDescriptorGuidanceBands';
@@ -19,6 +24,8 @@ const BACTERIA_PARAMS: readonly PluginParamDef[] = [
     { id: 'mix', label: 'Mix', min: 0, max: 1, default: 1, unit: '', step: 0.01 },
     { id: 'inputGain', label: 'Input', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
     { id: 'outputGain', label: 'Output', min: -24, max: 24, default: 0, unit: 'dB', step: 0.5 },
+
+    { id: 'globalRouting', label: 'Routing', min: 0, max: 2, default: 0, unit: '', step: 1 },
 
     // Crossover
     { id: 'bandCount', label: 'Bands', min: 1, max: 6, default: 1, unit: '', step: 1 },
@@ -136,8 +143,9 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
     format: 'builtin',
     category: 'effect',
     hasCustomUI: true,
+    internalParameterValues: { [BACTERIA_LINEAR_CROSSOVER_REVISION_KEY]: BACTERIA_CORRECTED_LINEAR_CROSSOVER_REVISION },
     parameters: BACTERIA_PARAMS.map((param) => {
-        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount';
+        const changesLatency = param.id === 'crossoverMode' || param.id === 'bandCount' || param.id === 'globalRouting';
         const parameter: DeviceParameter = {
             id: param.id,
             deviceId: 'bacteria',
@@ -154,7 +162,9 @@ const BACTERIA_DESCRIPTOR_DATA: PluginDescriptor = {
         };
         if (changesLatency) {
             parameter.automationUnavailableReason =
-                'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
+                param.id === 'globalRouting'
+                    ? 'Changing Bacteria routing can change its processing latency, and Sourdaw cannot align this automation yet.'
+                    : 'Changing Bacteria crossover mode or band count can change its processing latency, and Sourdaw cannot align this automation yet.';
         }
         return parameter;
     }),

@@ -14,9 +14,7 @@ import {
     adjustYZoom,
     deleteSelectedPoints,
     insertAutomationLanePoints,
-    removeAutomationLane,
     removeAutomationPoint,
-    restoreAutomationLanes,
 } from '#/modules/Automation/useCases';
 import { pushUndoEntry } from '#/modules/Command/useCases';
 import { captureGestureBeat } from '#/modules/Transport/stores';
@@ -35,6 +33,8 @@ import {
     onRubberBandStart,
     onTensionMouseDown as startTensionDrag,
 } from '../../../helpers/automationDrag';
+import { refuseLinkedAutomationLaneEdit } from '../../../helpers/refuseLinkedAutomationLaneEdit';
+import { removeAutomationLaneWithUndo } from '../../../helpers/removeAutomationLaneWithUndo';
 
 import { type AutomationCoordFns, type LaneGeometry, type RubberBand, type TensionDrag } from './rowGeometry';
 
@@ -215,6 +215,9 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
 
     const onPointDoubleClick = (pointBeat: number, event: MouseEvent<SVGCircleElement>): void => {
         event.stopPropagation();
+        if (refuseLinkedAutomationLaneEdit(lane.id)) {
+            return;
+        }
         const point = lane.points.find((param) => param.beat === pointBeat);
         if (!point) {
             return;
@@ -223,9 +226,15 @@ const buildAutomationLanePointHandlers = (options: AutomationLaneInteractionOpti
         pushUndoEntry(
             'Delete automation point',
             () => {
+                if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                    return;
+                }
                 addAutomationPoint(lane.id, point);
             },
             () => {
+                if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                    return;
+                }
                 removeAutomationPoint(lane.id, pointBeat);
             }
         );
@@ -264,17 +273,7 @@ const buildAutomationLaneMenuActions = (options: AutomationLaneInteractionOption
     const { lane, state } = options;
 
     const handleCloseLane = (): void => {
-        const savedLane: AutomationLane = { ...lane, points: [...lane.points] };
-        removeAutomationLane(lane.id);
-        pushUndoEntry(
-            'Remove automation lane',
-            () => {
-                restoreAutomationLanes([savedLane]);
-            },
-            () => {
-                removeAutomationLane(lane.id);
-            }
-        );
+        removeAutomationLaneWithUndo(lane.id);
     };
 
     const handleCurveSelect = (curve: AutomationCurveType): void => {
@@ -339,6 +338,9 @@ const buildAutomationLaneKeyboard = (
         const isDelete = event.key === 'Delete' || event.key === 'Backspace';
         if (isDelete && state.selectedPoints.length > 0) {
             event.preventDefault();
+            if (refuseLinkedAutomationLaneEdit(lane.id)) {
+                return;
+            }
             deleteSelectedPoints(lane.id, state.selectedPoints);
             state.setSelectedPoints([]);
         }

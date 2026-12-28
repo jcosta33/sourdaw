@@ -146,10 +146,7 @@ const AGENT_COMMAND_LEDGER_TUPLES: readonly SupportedEntryTuple[] = [
     ['selectTake', 'track', 'Arrangement'],
     ['setCompRegion', 'track', 'Arrangement'],
     ['removeCompRegion', 'track', 'Arrangement'],
-    ['createVcaGroup', 'track', 'Arrangement'],
-    ['assignToVca', 'track', 'Arrangement'],
-    ['removeFromVca', 'track', 'Arrangement'],
-    ['setVcaGain', 'track', 'Arrangement'],
+    ['setTrackVca', 'track', 'Arrangement'],
     // Arrangement — routing
     ['createBus', 'routing', 'Arrangement'],
     ['setTrackOutput', 'routing', 'Arrangement'],

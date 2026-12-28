@@ -578,6 +578,7 @@ async function consumeDetectedTransients(
 }
 
 export const handleDetectTransients = createHandler<'detectTransients'>({
+    canReportConflict: true,
     execute: async (action, context) => {
         const scope = captureAutomergeStorageTransactionScope();
         const preparationScope = captureAutomergeStoragePreparationScope();
@@ -594,7 +595,8 @@ export const handleDetectTransients = createHandler<'detectTransients'>({
         if (outcome.status === 'consumed') {
             return outcome.value;
         }
-        return { status: 'conflict', reason: reportTransientDetectionFailure(action.payload.clipId, outcome) };
+        const { reason, reported } = reportTransientDetectionFailure(action.payload.clipId, outcome);
+        return reported ? { status: 'conflict', reason, reported: true } : { status: 'conflict', reason };
     },
     describe: (action) => {
         const capture: Capture = { before: [], after: [] };

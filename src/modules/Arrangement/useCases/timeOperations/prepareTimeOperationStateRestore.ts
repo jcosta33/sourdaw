@@ -16,8 +16,9 @@ import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySource
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
-import { deletedRightContentEntry } from './deletedRightContentEntry';
+import { deletedRightSurvivorClip } from './deletedRightSurvivorClip';
 import { isValidClipSatelliteStateRestorePlan } from './isValidClipSatelliteStateRestorePlan';
+import { planMarkerStateRestoreTransition } from './planMarkerStateRestoreTransition';
 import { prepareClipSatelliteStateRestore } from './prepareClipSatelliteStateRestore';
 import { prepareTakeLaneStateRestore } from './prepareTakeLaneStateRestore';
 import { reverseTakeLaneTransitionPlan } from './reverseTakeLaneTransitionPlan';
@@ -330,14 +331,7 @@ function collectDeletedSatelliteRightSurvivorOwners(
         (candidate) =>
             !beforeIds.has(candidate.id) &&
             afterIdCounts.get(candidate.id) === 1 &&
-            rightSurvivorMatches(candidate, clip, {
-                ...clip,
-                id: candidate.id,
-                startBeat: range.startBeat,
-                endBeat: clip.endBeat - duration,
-                audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + (range.endBeat - clip.startBeat),
-                ...deletedRightContentEntry(clip, range),
-            })
+            rightSurvivorMatches(candidate, clip, deletedRightSurvivorClip(clip, candidate.id, range, duration))
     );
     if (survivors.length === 1) {
         owners.add(clip.id);
@@ -529,35 +523,29 @@ function prepareLocalState(plan: CombinedStateRestorePlan): PreparedLocalState |
         tracks: keepLiveTrackViewFields(savedFieldsKept, capturedTrackState.tracks),
     };
 
-    let capturedMarkerState: MarkerStoreState | null = null;
-    let replacementMarkerState: MarkerStoreState | null = null;
-    let markerHasChanges = false;
-    if (plan.scope === 'global') {
-        capturedMarkerState = markerStore.value;
-        if (!timeOperationStateCodec.markerStateMatchesSnapshot(capturedMarkerState, plan.local.expected.markerState)) {
-            return null;
-        }
-        replacementMarkerState = timeOperationStateCodec.decodeMarkerState(plan.local.replacement.markerState);
-        if (!replacementMarkerState) {
-            return null;
-        }
-        markerHasChanges = !timeOperationStateCodec.valuesEqual(
-            plan.local.expected.markerState,
-            plan.local.replacement.markerState
-        );
-    }
-
-    return {
+    const trackFields = {
         capturedTrackState,
         capturedTrackSnapshot: expectedTrackSnapshot,
         replacementTrackState,
         replacementTrackSnapshot,
-        capturedMarkerState,
-        capturedMarkerSnapshot: plan.local.expected.markerState,
-        replacementMarkerState,
-        replacementMarkerSnapshot: plan.local.replacement.markerState,
         trackHasChanges: !timeOperationStateCodec.valuesEqual(capturedTrackState.tracks, replacementTrackState.tracks),
-        markerHasChanges,
+    };
+    if (plan.scope === 'global') {
+        const markerTransition = planMarkerStateRestoreTransition({
+            capturedMarkerState: markerStore.value,
+            expectedMarkerSnapshot: plan.local.expected.markerState,
+            replacementMarkerSnapshot: plan.local.replacement.markerState,
+        });
+        return markerTransition ? { ...trackFields, ...markerTransition } : null;
+    }
+
+    return {
+        ...trackFields,
+        capturedMarkerState: null,
+        capturedMarkerSnapshot: plan.local.expected.markerState,
+        replacementMarkerState: null,
+        replacementMarkerSnapshot: plan.local.replacement.markerState,
+        markerHasChanges: false,
     };
 }
 

@@ -45,7 +45,9 @@ jobs:
           set: tools
           seed-cache: 'true'
 
+      # The kernel does not depend on the tools, so their failure must not skip it.
       - name: Seed the generic guest kernel archive cache
+        if: ${{ !cancelled() }}
         uses: ./.github/actions/guest-kernel-archives
         with:
           seed-cache: 'true'

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { projectDirectory, type ProjectDirectoryHandle } from '../projectDirectory';
 
@@ -703,6 +703,76 @@ describe('project directory reopen PCM', () => {
         }
     );
 
+    it('falls back after corrupt inactive PCM without allocating its full buffer', async () => {
+        const directory = new MemoryDirectory();
+        const previousSamples = longPcm(1);
+        const currentSamples = longPcm(-1);
+        const previous = await write(
+            directory,
+            projectId,
+            'previous',
+            new Map(),
+            new Map([['take', makePcm(previousSamples)]])
+        );
+        const current = await write(
+            directory,
+            projectId,
+            'current',
+            new Map(),
+            new Map([['take', makePcm(currentSamples)]])
+        );
+        const channel = current.pcm[0]!.channels[0]!;
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const bytes = pcm.files.get(channel.path.slice('pcm/'.length));
+        if (!bytes) {
+            throw new Error('Expected current PCM');
+        }
+        bytes[bytes.length - 1] = bytes[bytes.length - 1]! ^ 1;
+        const allocate = vi.fn(createPcm);
+        const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, {
+            createBuffer: allocate,
+            selectDeferred: () => new Set(['take']),
+        });
+        expect(reopened.manifest.generation).toBe(previous.generation);
+        expect(reopened.pcm.decoded.size).toBe(0);
+        expect(allocate.mock.calls.every(([, length]) => length === 1)).toBe(true);
+        const chunks: Uint8Array[] = [];
+        await reopened.pcm.durabilitySources.get('take')!.readChannel(
+            0,
+            () => true,
+            async (part) => {
+                chunks.push(part);
+            }
+        );
+        const joined = new Uint8Array(previousSamples.byteLength);
+        let offset = 0;
+        for (const part of chunks) {
+            joined.set(part, offset);
+            offset += part.byteLength;
+        }
+        expect(await hash(joined)).toBe(previous.pcm[0]!.channels[0]!.sha256);
+        const selectedSnapshots: string[] = [];
+        const decodedPrevious = await projectDirectory.readForReopen(directory, projectId, () => true, {
+            createBuffer: createPcm,
+            selectDeferred: (snapshot) => {
+                selectedSnapshots.push(snapshot);
+                if (snapshot === JSON.stringify({ name: 'current' })) {
+                    return new Set(['take']);
+                }
+                return new Set();
+            },
+        });
+        expect(selectedSnapshots).toEqual([JSON.stringify({ name: 'current' }), JSON.stringify({ name: 'previous' })]);
+        expect(decodedPrevious.manifest.generation).toBe(previous.generation);
+        const restored = decodedPrevious.pcm.decoded.get('take');
+        if (!restored) {
+            throw new Error('Expected previous-generation PCM to be decoded');
+        }
+        expect(await hash(new Uint8Array(restored.getChannelData(0).buffer))).toBe(
+            previous.pcm[0]!.channels[0]!.sha256
+        );
+    });
+
     it('falls back when otherwise valid channel entries describe unequal frame counts', async () => {
         const directory = new MemoryDirectory();
         const previous = await write(directory, projectId, 'previous', new Map(), new Map([['take', makePcm()]]));
@@ -724,6 +794,38 @@ describe('project directory reopen PCM', () => {
         const reopened = await projectDirectory.readForReopen(directory, projectId, () => true, createPcm);
         expect(reopened.manifest.generation).toBe(previous.generation);
         expect(reopened.pcm.decoded.get('take')?.numberOfChannels).toBe(1);
+    });
+
+    it('abandons a deferred PCM read when its project is superseded', async () => {
+        const directory = new MemoryDirectory();
+        const samples = longPcm(1);
+        await write(directory, projectId, 'saved', new Map(), new Map([['take', makePcm(samples)]]));
+        const pcm = await directory.getDirectoryHandle('pcm');
+        const started = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const ranges: [number, number][] = [];
+        pcm.backingRead = async (_name, start, end) => {
+            ranges.push([start, end]);
+            started.resolve();
+            await release.promise;
+        };
+        let current = true;
+        const allocate = vi.fn(createPcm);
+        const outcome = projectDirectory
+            .readForReopen(directory, projectId, () => current, {
+                createBuffer: allocate,
+                selectDeferred: () => new Set(['take']),
+            })
+            .then(
+                () => undefined,
+                (error: unknown) => error
+            );
+        await started.promise;
+        current = false;
+        release.resolve();
+        expect(await outcome).toMatchObject({ message: 'Project directory read was superseded' });
+        expect(ranges).toEqual([[0, WINDOW_BYTES]]);
+        expect(allocate).not.toHaveBeenCalled();
     });
 
     it('keeps the original snapshot after a path changes between windows', async () => {
