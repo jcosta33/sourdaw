@@ -256,19 +256,29 @@ function collectLaneRegions(
 function resolveEffectiveTakeSpans(
     takes: readonly unknown[],
     regions: { startBeat: number; endBeat: number }[],
-    takeOwners: ReadonlyMap<string, Owner>
+    takeOwners: ReadonlyMap<string, Owner>,
+    owner: Owner
 ): { startBeat: number; endBeat: number }[] {
     if (regions.length > 0) {
         return regions;
     }
     const selectedTakes = takes.filter(
-        (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } =>
-            isRecord(take) &&
-            take.selected === true &&
-            identity(take.id) &&
-            takeOwners.has(take.id) &&
-            ranged(take) &&
-            take.endBeat > take.startBeat
+        (take): take is Record<string, unknown> & { startBeat: number; endBeat: number } => {
+            if (
+                !isRecord(take) ||
+                take.selected !== true ||
+                !identity(take.id) ||
+                !ranged(take) ||
+                take.endBeat <= take.startBeat
+            ) {
+                return false;
+            }
+            const takeOwner = takeOwners.get(take.id);
+            if (!takeOwner) {
+                return false;
+            }
+            return takeOwner.collection === owner.collection && takeOwner.alternativeId === owner.alternativeId;
+        }
     );
     const spans = selectedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }));
     return spans.sort((a, b) => a.startBeat - b.startBeat);
@@ -302,15 +312,15 @@ function collectLaneRequirement(
     if (!regions) {
         return false;
     }
-    const effectiveSpans = resolveEffectiveTakeSpans(lane.takes, regions, takeOwners);
     const tiles = lane.baseGapAudioSources ?? [];
     if (!Array.isArray(tiles) || !tiles.every(isAudioSourceTile) || !hasValidAudioSourceTiles(tiles)) {
         return false;
     }
-    if (effectiveSpans.length === 0 && tiles.length === 0) {
-        return true;
-    }
     for (const owner of laneOwners) {
+        const effectiveSpans = resolveEffectiveTakeSpans(lane.takes, regions, takeOwners, owner);
+        if (effectiveSpans.length === 0 && tiles.length === 0) {
+            continue;
+        }
         for (const gap of compBaseGapWindows(owner.clip, effectiveSpans)) {
             for (const window of partitionAudioSourceTiles(owner.clipId, gap.startBeat, gap.endBeat, tiles)) {
                 if (!window.audioSource) {

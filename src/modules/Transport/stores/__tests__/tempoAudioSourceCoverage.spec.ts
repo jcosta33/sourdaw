@@ -282,4 +282,69 @@ describe('tempoAudioSourceCoverage', () => {
         expect(requirements).not.toBeNull();
         expect(requirements?.gaps).toEqual([]);
     });
+
+    it('applies a selected take only to owners in its own alternative collection', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'active',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 12,
+                                audioBufferId: 'bursts',
+                                audioOffsetBeats: 8,
+                            },
+                        ],
+                        alternatives: [
+                            {
+                                id: 'alt',
+                                name: 'Inactive',
+                                clips: [
+                                    {
+                                        id: 'inactive',
+                                        trackId: 'audio',
+                                        type: 'audio',
+                                        startBeat: 0,
+                                        endBeat: 4,
+                                        audioBufferId: 'bursts',
+                                        audioOffsetBeats: 8,
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'inactive-selected',
+                                clipId: 'inactive',
+                                name: 'Inactive selection',
+                                startBeat: 0,
+                                endBeat: 4,
+                                selected: true,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+
+        expect(requirements).not.toBeNull();
+        expect(requirements?.gaps).toEqual([]);
+    });
 });
