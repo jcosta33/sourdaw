@@ -252,6 +252,10 @@ function replaceAgentRunBatchAtomically(input: {
             const planned = input.planUpdate ? withRecordedPlan(run, input.planUpdate) : run;
             return {
                 ...planned,
+                phase: reduceAgentRunTransition(planned.phase, {
+                    type: 'phase-requested',
+                    phase: 'waiting-for-approval',
+                }),
                 batches: [
                     ...planned.batches
                         .filter((batch) => batch.batchId !== input.batch.batchId)

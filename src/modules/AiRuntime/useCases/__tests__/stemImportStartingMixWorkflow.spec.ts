@@ -1201,7 +1201,8 @@ describe('stem import and starting mix workflow', () => {
     it('keeps a bound stem proposal intact when its replacement plan cannot be persisted', async () => {
         const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
         const original = getPendingActionConfirmation(id);
-        const oldPlan = agentRunLifecycle.get(runId)?.plan;
+        const originalRun = structuredClone(agentRunLifecycle.get(runId));
+        const oldPlan = originalRun?.plan;
         const durableBefore = readPersistedAgentRunText();
         const revisionBefore = captureProjectRevision();
         if (!oldPlan?.metricGoalState || !original?.approvalSnapshot.commandBatch) {
@@ -1240,7 +1241,7 @@ describe('stem import and starting mix workflow', () => {
                 reason: 'The re-preview could not be saved locally. The original proposal is still available.',
             });
             expect(getPendingActionConfirmation(id)).toMatchObject({ status: 'proposed', supersededBy: null });
-            expect(agentRunLifecycle.get(runId)?.plan).toEqual(oldPlan);
+            expect(agentRunLifecycle.get(runId)).toEqual(originalRun);
             expect(readPersistedAgentRunText()).toBe(durableBefore);
             expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
             expect(captureProjectRevision()).toBe(revisionBefore);
@@ -1304,6 +1305,69 @@ describe('stem import and starting mix workflow', () => {
         await expect(confirmPendingChatActions({ confirmationId: retried.confirmationId })).resolves.toEqual({
             status: 'executed',
         });
+    });
+
+    it('keeps durable run authority coherent when the waiting phase write is refused', async () => {
+        const { id, runId, commandIds } = await proposeTwoIndependentImports(false, true);
+        const revision = captureProjectRevision();
+        const setItem = Storage.prototype.setItem;
+        const partKey = `sourdaw-agent-runs:run:${runId}`;
+        const writes: string[] = [];
+        let firstCommit: ReturnType<typeof agentRunLifecycle.get> = null;
+        let denied = false;
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
+            if (key === partKey && value.includes('"status":"cancelled"')) {
+                writes.push(value);
+                if (firstCommit && value.includes('"phase":"waiting-for-approval"')) {
+                    denied = true;
+                    throw new Error('fixture redundant waiting-phase storage refusal');
+                }
+            }
+            setItem.call(this, key, value);
+            if (key === partKey && !firstCommit && value.includes('"status":"cancelled"')) {
+                firstCommit =
+                    createAgentRunLocalStorage()
+                        .get()
+                        ?.runs.find((run) => run.runId === runId) ?? null;
+            }
+        });
+        try {
+            const result = await reproposePendingChatActions({
+                confirmationId: id,
+                selectedIntentGroupIds: [commandIds[0]!],
+            });
+            if (result.status !== 'reproposed') {
+                throw new Error(JSON.stringify(result));
+            }
+            const live = agentRunLifecycle.get(runId);
+            const durable = createAgentRunLocalStorage()
+                .get()
+                ?.runs.find((run) => run.runId === runId);
+            const successor = getPendingActionConfirmation(result.confirmationId);
+            expect(denied).toBe(false);
+            expect(writes).toHaveLength(1);
+            expect(firstCommit?.phase).toBe('waiting-for-approval');
+            expect(firstCommit?.batches).toEqual(live?.batches);
+            expect(firstCommit?.plan).toEqual(live?.plan);
+            expect(durable).toEqual(live);
+            expect(getPendingActionConfirmation(id)).toMatchObject({
+                status: 'invalidated',
+                supersededBy: result.confirmationId,
+            });
+            expect(successor).toMatchObject({ status: 'proposed' });
+            expect(
+                successor?.actions.flatMap((action) =>
+                    action.type === 'importStemSet' ? action.payload.stems.map((stem) => stem.audioBufferId) : []
+                )
+            ).toEqual(['buffer-kept']);
+            expect(mocks.releasePreviewAudioBuffer).toHaveBeenCalledExactlyOnceWith('buffer-excluded');
+            expect(mocks.prepareDurableCleanupRecovery).toHaveBeenCalledWith('stem-cleanup:["lease-excluded"]', [
+                { leaseId: 'lease-excluded', expectedHash: 'hash-excluded' },
+            ]);
+            expect(captureProjectRevision()).toBe(revision);
+        } finally {
+            storage.mockRestore();
+        }
     });
 
     it('keeps bound plan identity for an unchanged whole stem re-preview', async () => {

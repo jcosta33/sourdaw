@@ -34,6 +34,7 @@ import { type AppAction } from '#/utils/handlerContract';
 import { type AgentResourceLimits, DEFAULT_AGENT_RESOURCE_LIMITS } from '../../models/AgentResourceLimits';
 import { agentResourceLimitsStore } from '../../stores/agentResourceLimitsStore';
 import { persistAgentRunState, readAgentRunState } from '../../stores/agentRunStore';
+import * as chatStoreOperations from '../../stores/chatStore';
 import { chatStore } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
@@ -624,7 +625,7 @@ describe('prompt stem import recovery', () => {
         expect(sentinelRelease).not.toHaveBeenCalled();
     });
 
-    it('keeps the replacement reachable when ancillary phase bookkeeping fails after handover', async () => {
+    it('keeps the replacement reachable when the old chat notice fails after handover', async () => {
         const { submission } = await submitPreparedStemImport();
         mutateCrdtDoc<Record<string, unknown>>({
             id: 'owned',
@@ -632,14 +633,22 @@ describe('prompt stem import recovery', () => {
                 doc.unrelatedFixtureChange = true;
             },
         });
-        const recordBatch = vi.spyOn(agentRunLifecycle, 'transitionPhase').mockImplementationOnce(() => {
-            throw new Error('fixture persistence failure');
+        const updateChatMessage = chatStoreOperations.updateChatMessage;
+        const oldMessageId = getPendingActionConfirmation(submission.confirmationId)?.assistantMessageId;
+        let denied = false;
+        const notice = vi.spyOn(chatStoreOperations, 'updateChatMessage').mockImplementation((id, update) => {
+            if (id === oldMessageId && update.pendingActionConfirmationStatus === 'invalidated') {
+                denied = true;
+                throw new Error('fixture old chat notice failure');
+            }
+            updateChatMessage(id, update);
         });
         try {
             const result = await reproposePendingChatActions({ confirmationId: submission.confirmationId });
             if (result.status !== 'reproposed') {
                 throw new TypeError(`Expected replacement, received ${result.status}`);
             }
+            expect(denied).toBe(true);
             expect(getPendingActionConfirmation(submission.confirmationId)).toMatchObject({
                 status: 'invalidated',
                 supersededBy: result.confirmationId,
@@ -657,7 +666,7 @@ describe('prompt stem import recovery', () => {
             expect(mocks.releasePreviewAudioBuffer).not.toHaveBeenCalled();
             expect(mocks.transitionDurablePromotionRecoveryToCleanup).not.toHaveBeenCalled();
         } finally {
-            recordBatch.mockRestore();
+            notice.mockRestore();
         }
     });
 

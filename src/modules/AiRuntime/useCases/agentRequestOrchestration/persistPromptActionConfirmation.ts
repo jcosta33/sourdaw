@@ -167,7 +167,7 @@ function buildConfirmationMetricGoalPlan(
 ): Parameters<typeof agentRunLifecycle.recordPlan>[0] | undefined {
     const run = agentRunLifecycle.get(input.runId);
     if (run?.plan === null || run?.plan === undefined) {
-        return;
+        return undefined;
     }
     const { metricGoalState, measuredPreview } = confirmation.approvalSnapshot;
     const priorReceipts = run.plan.applicationToolReceipts ?? [];
@@ -262,6 +262,60 @@ function buildConfirmationProposal(
     };
 }
 
+function retainPromptConfirmation(
+    input: PersistPromptActionConfirmationInput,
+    proposal: ConfirmationProposal
+): ReturnType<typeof proposePendingActionConfirmation> {
+    const replacement = input.preparedStemReplacement;
+    if (!replacement) {
+        return proposePendingActionConfirmation(proposal);
+    }
+    if (!replacement.stillAuthorized()) {
+        return null;
+    }
+    return replacePreparedStemConfirmation({
+        ...proposal,
+        expectedOriginal: replacement.expectedOriginal,
+        reason: replacement.reason,
+        commitRun: (card) => replacement.commitRun(buildConfirmationMetricGoalPlan(input, card)),
+    });
+}
+
+function publishRetainedConfirmation(
+    input: PersistPromptActionConfirmationInput,
+    confirmation: NonNullable<ReturnType<typeof proposePendingActionConfirmation>>,
+    confirmationId: string,
+    proposedContent: string
+): void {
+    if (input.preparedStemReplacement) {
+        updateChatMessage(input.assistantMessageId, {
+            isStreaming: false,
+            pendingActionConfirmationId: confirmationId,
+            pendingActionConfirmationStatus: 'proposed',
+            content: proposedContent,
+        });
+        input.preparedStemReplacement.onStored(confirmationId);
+    } else {
+        const plan = buildConfirmationMetricGoalPlan(input, confirmation);
+        if (plan) {
+            agentRunLifecycle.recordPlan(plan);
+        }
+    }
+    updateChatMessage(input.assistantMessageId, {
+        isStreaming: false,
+        pendingActionConfirmationId: confirmationId,
+        pendingActionConfirmationStatus: 'proposed',
+        content: describeProposedPromptContent(input, confirmation.approvalSnapshot.metricGoalState),
+    });
+    if (!input.preparedStemReplacement) {
+        agentRunLifecycle.transitionPhase({
+            runId: input.runId,
+            phase: 'waiting-for-approval',
+            revision: input.projectRevision,
+        });
+    }
+}
+
 export function persistPromptActionConfirmation(input: PersistPromptActionConfirmationInput): string | null {
     const confirmationId = input.confirmationId ?? createPromptConfirmationId();
     // A batch whose handlers cannot describe themselves still deserves a semantic view, so
@@ -293,53 +347,14 @@ export function persistPromptActionConfirmation(input: PersistPromptActionConfir
     try {
         input.onResourceOwnershipAcquired?.();
         const proposal = buildConfirmationProposal(input, confirmationId, semanticDiff, resourceLease);
-        if (input.preparedStemReplacement) {
-            const replacement = input.preparedStemReplacement;
-            if (!replacement.stillAuthorized()) {
-                return null;
-            }
-            confirmation = replacePreparedStemConfirmation({
-                ...proposal,
-                expectedOriginal: replacement.expectedOriginal,
-                reason: replacement.reason,
-                commitRun: (card) => replacement.commitRun(buildConfirmationMetricGoalPlan(input, card)),
-            });
-        } else {
-            confirmation = proposePendingActionConfirmation(proposal);
-        }
+        confirmation = retainPromptConfirmation(input, proposal);
         if (!confirmation) {
             if (!input.preparedStemReplacement) {
                 failUnretainedProposal(input);
             }
             return null;
         }
-
-        if (input.preparedStemReplacement) {
-            updateChatMessage(input.assistantMessageId, {
-                isStreaming: false,
-                pendingActionConfirmationId: confirmationId,
-                pendingActionConfirmationStatus: 'proposed',
-                content: proposedContent,
-            });
-            input.preparedStemReplacement.onStored(confirmationId);
-        }
-        if (!input.preparedStemReplacement) {
-            const plan = buildConfirmationMetricGoalPlan(input, confirmation);
-            if (plan) {
-                agentRunLifecycle.recordPlan(plan);
-            }
-        }
-        updateChatMessage(input.assistantMessageId, {
-            isStreaming: false,
-            pendingActionConfirmationId: confirmationId,
-            pendingActionConfirmationStatus: 'proposed',
-            content: describeProposedPromptContent(input, confirmation.approvalSnapshot.metricGoalState),
-        });
-        agentRunLifecycle.transitionPhase({
-            runId: input.runId,
-            phase: 'waiting-for-approval',
-            revision: input.projectRevision,
-        });
+        publishRetainedConfirmation(input, confirmation, confirmationId, proposedContent);
         return confirmationId;
     } catch (error) {
         if (input.preparedStemReplacement && getPendingActionConfirmation(confirmationId)) {

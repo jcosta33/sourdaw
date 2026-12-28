@@ -3017,9 +3017,6 @@
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/persistPromptActionConfirmation.ts": {
         "eslint/complexity": {
             "count": 1
-        },
-        "eslint/max-lines-per-function": {
-            "count": 1
         }
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/preflightVibeRunBatch.ts": {
