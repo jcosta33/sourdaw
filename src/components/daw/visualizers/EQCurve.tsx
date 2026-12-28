@@ -23,6 +23,10 @@ type EQCurveProps = {
     height?: number;
     onParamChange?: (paramId: string, value: number) => void;
     onActiveBandChange?: (band: 'low' | 'mid' | 'high' | null) => void;
+    onGestureStart?: () => number;
+    isGestureCurrent?: (token: number) => boolean;
+    onGestureCommit?: () => void;
+    onGestureCancel?: () => void;
 };
 
 type BandId = 'low' | 'mid' | 'high';
@@ -51,6 +55,14 @@ type ActiveDragState = {
     band: BandId;
     freq: number;
     gain: number;
+};
+
+type CurveGesture = {
+    pointerId: number;
+    token: number;
+    isCurrent: EQCurveProps['isGestureCurrent'];
+    commit: EQCurveProps['onGestureCommit'];
+    cancel: EQCurveProps['onGestureCancel'];
 };
 
 type DrawEQCurveParams = {
@@ -464,9 +476,14 @@ export const EQCurve = ({
     height = 80,
     onParamChange,
     onActiveBandChange,
+    onGestureStart,
+    isGestureCurrent,
+    onGestureCommit,
+    onGestureCancel,
 }: ClosedProps<EQCurveProps>): ReactElement => {
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const activeDragRef = useRef<ActiveDragState | null>(null);
+    const gestureRef = useRef<CurveGesture | null>(null);
     const onActiveBandChangeRef = useRef(onActiveBandChange);
     const drawRef = useRef<() => void>(() => {});
     const isInteractive = !!onParamChange;
@@ -480,6 +497,8 @@ export const EQCurve = ({
             if (activeDragRef.current !== null) {
                 activeDragRef.current = null;
                 onActiveBandChangeRef.current?.(null);
+                gestureRef.current?.cancel?.();
+                gestureRef.current = null;
             }
         },
         []
@@ -503,9 +522,11 @@ export const EQCurve = ({
         return observeThemeRedraw(draw);
     }, [lowGain, lowFreq, lowQ, midGain, midFreq, midQ, highGain, highFreq, highQ, width, height, isInteractive]);
 
-    const endDrag = (pointerId?: number): void => {
+    const endDrag = (commit: boolean, pointerId?: number): void => {
+        const gesture = gestureRef.current;
         const hadDrag = activeDragRef.current !== null;
         activeDragRef.current = null;
+        gestureRef.current = null;
         const canvas = canvasRef.current;
         if (canvas) {
             if (pointerId !== undefined) {
@@ -518,6 +539,13 @@ export const EQCurve = ({
         }
         onActiveBandChangeRef.current?.(null);
         drawRef.current();
+        if (gesture) {
+            if (commit) {
+                gesture.commit?.();
+            } else {
+                gesture.cancel?.();
+            }
+        }
     };
 
     const handlePointerDown = (event: React.PointerEvent<HTMLCanvasElement>) => {
@@ -535,6 +563,17 @@ export const EQCurve = ({
         if (!band) {
             return;
         }
+        const token = onGestureStart?.() ?? 0;
+        if (token < 0 || (isGestureCurrent && !isGestureCurrent(token))) {
+            return;
+        }
+        gestureRef.current = {
+            pointerId: event.pointerId,
+            token,
+            isCurrent: isGestureCurrent,
+            commit: onGestureCommit,
+            cancel: onGestureCancel,
+        };
         activeDragRef.current = { band: band.id, freq: band.freq, gain: band.gain };
         onActiveBandChange?.(band.id);
         canvas.setPointerCapture(event.pointerId);
@@ -546,6 +585,11 @@ export const EQCurve = ({
         const activeDrag = activeDragRef.current;
         const canvas = canvasRef.current;
         if (!activeDrag || !onParamChange || !canvas) {
+            return;
+        }
+        const gesture = gestureRef.current;
+        if (gesture?.isCurrent && !gesture.isCurrent(gesture.token)) {
+            endDrag(false);
             return;
         }
         const point = scalePointerCoords(event, canvas, width, height);
@@ -565,11 +609,11 @@ export const EQCurve = ({
             role="img"
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
-            onPointerUp={(event) => endDrag(event.pointerId)}
-            onPointerCancel={(event) => endDrag(event.pointerId)}
+            onPointerUp={(event) => endDrag(true, event.pointerId)}
+            onPointerCancel={(event) => endDrag(false, event.pointerId)}
             onLostPointerCapture={() => {
                 if (activeDragRef.current !== null) {
-                    endDrag();
+                    endDrag(false);
                 }
             }}
         />

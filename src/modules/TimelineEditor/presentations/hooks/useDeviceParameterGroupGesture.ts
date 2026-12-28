@@ -1,0 +1,476 @@
+import {
+    type Dispatch,
+    type RefObject,
+    type SetStateAction,
+    useLayoutEffect,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react';
+
+import { useStore } from '#/infra/store/useStore';
+import { trackStore } from '#/modules/Arrangement/stores';
+import { derivedDeviceParameterValue, setDeviceParameter } from '#/modules/Arrangement/useCases';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import { captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
+import { executeUserAppActionBatch } from '#/modules/Command/useCases';
+import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
+import { captureProjectTransitionAuthority } from '#/modules/Project/useCases';
+import { createDeviceAutomationTargetId } from '#/utils/automationDeviceTarget';
+import { notifyUser } from '#/utils/Notification/notifyUser';
+import { type AppAction } from '#/utils/handlerContract';
+
+import { type DeviceParameterView as DeviceParameter } from '../../models/PluginDescriptorViewTypes';
+import { type Device } from '../../models/TrackViewTypes';
+
+import {
+    acquireDeviceParameterPreview,
+    ownsDeviceParameterPreview,
+    readDeviceParameterPreview,
+    releaseDeviceParameterPreview,
+    subscribeDeviceParameterPreview,
+    updateDeviceParameterPreview,
+} from './deviceParameterGesturePreview';
+
+type GroupGestureParameter = {
+    paramId: string;
+    previewKey: string;
+    valuePresent: boolean;
+    value: number | undefined;
+    defaultValue: number;
+    previewValue: number | undefined;
+    runtimeAuthority: ReturnType<typeof captureDeviceParameterRuntimeWriteAuthority>;
+    recordingAuthority: ReturnType<typeof captureTouchAutomationRecordingAuthority>;
+};
+
+type ParameterGroupGesture = {
+    id: number;
+    rootIdentity: string;
+    trackId: string;
+    deviceId: string;
+    deviceType: string;
+    deviceIds: string[];
+    frozen: boolean | undefined;
+    authority: ReturnType<typeof captureProjectTransitionAuthority>;
+    parameters: GroupGestureParameter[];
+    invalidated: boolean;
+    settling: boolean;
+    committed: boolean;
+};
+
+function previewKeyFor(trackId: string, deviceId: string, paramId: string): string {
+    return JSON.stringify([captureProjectRootIdentity(), trackId, deviceId, paramId]);
+}
+
+/** The device as the gesture started with it, while the gesture is still its owner. */
+function readGestureDevice(gesture: ParameterGroupGesture, requireStartingValue: boolean) {
+    if (!gesture.authority.isCurrent() || captureProjectRootIdentity() !== gesture.rootIdentity) {
+        return undefined;
+    }
+    const tracks = trackStore.value?.tracks ?? [];
+    const owners = tracks.filter((track) => track.devices.some((candidate) => candidate.id === gesture.deviceId));
+    const owner = owners.length === 1 ? owners[0] : undefined;
+    if (
+        !owner ||
+        owner.id !== gesture.trackId ||
+        tracks.filter((track) => track.id === owner.id).length !== 1 ||
+        owner.devices.length !== gesture.deviceIds.length ||
+        owner.devices.some((candidate, index) => candidate.id !== gesture.deviceIds[index])
+    ) {
+        return undefined;
+    }
+    const matches = owner.devices.filter((candidate) => candidate.id === gesture.deviceId);
+    const device = matches.length === 1 ? matches[0] : undefined;
+    if (!device || device.type !== gesture.deviceType) {
+        return undefined;
+    }
+    if (requireStartingValue) {
+        if (owner.frozen !== gesture.frozen) {
+            return undefined;
+        }
+        for (const entry of gesture.parameters) {
+            const valuePresent = Object.hasOwn(device.parameterValues, entry.paramId);
+            if (
+                valuePresent !== entry.valuePresent ||
+                (entry.valuePresent && device.parameterValues[entry.paramId] !== entry.value)
+            ) {
+                return undefined;
+            }
+        }
+    }
+    return device;
+}
+
+/** What plays for a device's parameter: its saved value, else what a saved parameter sets, else its default. */
+function playingValue(device: Pick<Device, 'type' | 'parameterValues'>, paramId: string, defaultValue: number): number {
+    return (
+        device.parameterValues[paramId] ??
+        derivedDeviceParameterValue(device.type, paramId, device.parameterValues) ??
+        defaultValue
+    );
+}
+
+function restoreGesturePreview(gesture: ParameterGroupGesture): void {
+    const device = readGestureDevice(gesture, false);
+    if (!device) {
+        return;
+    }
+    for (const entry of gesture.parameters) {
+        if (entry.previewValue === undefined || !entry.runtimeAuthority.canCommit()) {
+            continue;
+        }
+        const value = playingValue(device, entry.paramId, entry.defaultValue);
+        if (entry.previewValue !== value) {
+            setDeviceParameter(gesture.deviceId, entry.paramId, value, {
+                transient: true,
+                automationRecordingPolicy: 'suppressed',
+                runtimeOwner: entry.runtimeAuthority.owner,
+            });
+        }
+    }
+}
+
+function releaseGestureTouchAutomation(gesture: ParameterGroupGesture): void {
+    for (const entry of gesture.parameters) {
+        entry.recordingAuthority.release();
+    }
+}
+
+type GroupGestureContext = {
+    device: Device;
+    trackId: string;
+    params: readonly DeviceParameter[];
+    groupLabel: string;
+    gestureRef: RefObject<ParameterGroupGesture | null>;
+    gestureSequence: RefObject<number>;
+    mounted: RefObject<boolean>;
+    cancelOnUnmount: RefObject<() => void>;
+    setGestureOwner: Dispatch<SetStateAction<number | undefined>>;
+};
+
+function cancelGesture(context: GroupGestureContext, gesture: ParameterGroupGesture): void {
+    if (gesture.invalidated || gesture.settling) {
+        return;
+    }
+    gesture.invalidated = true;
+    releaseGestureTouchAutomation(gesture);
+    try {
+        restoreGesturePreview(gesture);
+    } catch (error) {
+        notifyUser(error instanceof Error ? error.message : 'Device parameter preview restoration failed', 'error');
+    }
+    for (const entry of gesture.parameters) {
+        releaseDeviceParameterPreview(entry.previewKey, entry.runtimeAuthority.owner);
+        entry.runtimeAuthority.release();
+    }
+    if (context.mounted.current && context.gestureRef.current === gesture) {
+        context.setGestureOwner(undefined);
+    }
+}
+
+function startGesture(context: GroupGestureContext): number {
+    const { device, trackId, params } = context;
+    const previous = context.gestureRef.current;
+    if (previous?.settling) {
+        notifyUser('Previous device parameter edit is still applying', 'warning');
+        return -1;
+    }
+    if (previous) {
+        cancelGesture(context, previous);
+    }
+    const liveOwner = trackStore.value?.tracks.find((track) => track.id === trackId);
+    const gesture: ParameterGroupGesture = {
+        id: ++context.gestureSequence.current,
+        rootIdentity: captureProjectRootIdentity(),
+        trackId,
+        deviceId: device.id,
+        deviceType: device.type,
+        deviceIds: liveOwner?.devices.map((candidate) => candidate.id) ?? [],
+        frozen: liveOwner?.frozen,
+        authority: captureProjectTransitionAuthority(),
+        parameters: params.map((param) => ({
+            paramId: param.id,
+            previewKey: previewKeyFor(trackId, device.id, param.id),
+            valuePresent: Object.hasOwn(device.parameterValues, param.id),
+            value: device.parameterValues[param.id],
+            defaultValue: param.defaultValue ?? param.value,
+            previewValue: undefined,
+            runtimeAuthority: captureDeviceParameterRuntimeWriteAuthority(trackId, device.id, param.id),
+            recordingAuthority: captureTouchAutomationRecordingAuthority(
+                trackId,
+                createDeviceAutomationTargetId(device.id, param.id)
+            ),
+        })),
+        invalidated: false,
+        settling: false,
+        committed: false,
+    };
+    context.gestureRef.current = gesture;
+    context.setGestureOwner(gesture.id);
+    if (!readGestureDevice(gesture, true)) {
+        gesture.invalidated = true;
+        notifyUser('Device parameter target changed; edit was not applied', 'warning');
+    }
+    return gesture.id;
+}
+
+function finishGesture(context: GroupGestureContext, gesture: ParameterGroupGesture): void {
+    if (!gesture.committed) {
+        try {
+            restoreGesturePreview(gesture);
+        } catch (error) {
+            notifyUser(error instanceof Error ? error.message : 'Device parameter preview restoration failed', 'error');
+        }
+    }
+    for (const entry of gesture.parameters) {
+        releaseDeviceParameterPreview(entry.previewKey, entry.runtimeAuthority.owner);
+        entry.runtimeAuthority.release();
+    }
+    if (context.gestureRef.current === gesture) {
+        context.gestureRef.current = null;
+        if (context.mounted.current) {
+            context.setGestureOwner(undefined);
+        }
+    }
+}
+
+function canAcceptGestureInput(gesture: ParameterGroupGesture, isPhysicalInput: boolean): boolean {
+    if (gesture.invalidated || gesture.settling) {
+        return false;
+    }
+    const previewsOwned = gesture.parameters.every(
+        (entry) =>
+            entry.previewValue === undefined ||
+            ownsDeviceParameterPreview(entry.previewKey, entry.runtimeAuthority.owner)
+    );
+    const authoritiesCurrent =
+        isPhysicalInput || gesture.parameters.every((entry) => entry.runtimeAuthority.canCommit());
+    return previewsOwned && authoritiesCurrent && !!readGestureDevice(gesture, true);
+}
+
+function change(context: GroupGestureContext, paramId: string, nextValue: number, isTransient = true): void {
+    if (!context.mounted.current) {
+        return;
+    }
+    const gesture = context.gestureRef.current;
+    if (!gesture || gesture.settling) {
+        return;
+    }
+    if (!canAcceptGestureInput(gesture, isTransient)) {
+        cancelGesture(context, gesture);
+        notifyUser('Device parameter target changed; edit was not applied', 'warning');
+        return;
+    }
+    if (!Number.isFinite(nextValue)) {
+        cancelGesture(context, gesture);
+        return;
+    }
+    const entry = gesture.parameters.find((candidate) => candidate.paramId === paramId);
+    if (!entry) {
+        return;
+    }
+    const previewOptions: NonNullable<Parameters<typeof setDeviceParameter>[3]> = {
+        transient: true,
+        runtimeOwner: entry.runtimeAuthority.owner,
+        automationRecordingOwner: entry.recordingAuthority.owner,
+    };
+    entry.previewValue = nextValue;
+    try {
+        if (!setDeviceParameter(gesture.deviceId, paramId, nextValue, previewOptions)) {
+            cancelGesture(context, gesture);
+            return;
+        }
+        if (readDeviceParameterPreview(entry.previewKey)?.owner !== entry.runtimeAuthority.owner) {
+            acquireDeviceParameterPreview(
+                entry.previewKey,
+                entry.runtimeAuthority.owner,
+                () => !gesture.invalidated && entry.runtimeAuthority.canCommit() && !!readGestureDevice(gesture, true)
+            );
+        }
+        updateDeviceParameterPreview(entry.previewKey, entry.runtimeAuthority.owner, nextValue);
+    } catch (error) {
+        cancelGesture(context, gesture);
+        notifyUser(error instanceof Error ? error.message : 'Device parameter preview failed', 'error');
+        return;
+    }
+    if (!isTransient) {
+        settleGesture(context);
+    }
+}
+
+function settleGesture(context: GroupGestureContext): void {
+    const gesture = context.gestureRef.current;
+    if (!gesture || gesture.invalidated || gesture.settling) {
+        return;
+    }
+    const authoritiesCurrent = gesture.parameters.every((entry) => entry.runtimeAuthority.canCommit());
+    const device = authoritiesCurrent ? readGestureDevice(gesture, true) : undefined;
+    if (!device) {
+        cancelGesture(context, gesture);
+        return;
+    }
+    const changes: Array<{ entry: GroupGestureParameter; value: number }> = [];
+    for (const entry of gesture.parameters) {
+        if (entry.previewValue === undefined) {
+            continue;
+        }
+        if (entry.previewValue === playingValue(device, entry.paramId, entry.defaultValue)) {
+            continue;
+        }
+        changes.push({ entry, value: entry.previewValue });
+    }
+    if (changes.length === 0) {
+        releaseGestureTouchAutomation(gesture);
+        finishGesture(context, gesture);
+        return;
+    }
+    gesture.settling = true;
+    releaseGestureTouchAutomation(gesture);
+    const actions: AppAction[] = changes.map(({ entry, value }) => ({
+        type: 'setDeviceParameter',
+        payload: {
+            deviceId: gesture.deviceId,
+            paramId: entry.paramId,
+            value,
+            automationRecordingPolicy: 'suppressed',
+            expectedTrackId: gesture.trackId,
+            expectedDeviceType: gesture.deviceType,
+            expectedDeviceIds: gesture.deviceIds,
+            expectedValuePresent: entry.valuePresent,
+            expectedValue: entry.value,
+            expectedTrackFrozen: gesture.frozen,
+        },
+    }));
+    void executeUserAppActionBatch(actions, {
+        groupLabel: context.groupLabel,
+        shouldExecute: () =>
+            gesture.authority.isCurrent() &&
+            captureProjectRootIdentity() === gesture.rootIdentity &&
+            changes.every(({ entry }) => ownsDeviceParameterPreview(entry.previewKey, entry.runtimeAuthority.owner)),
+        onCommitted: () => {
+            gesture.committed = true;
+        },
+    }).then(
+        () => finishGesture(context, gesture),
+        (error: unknown) => {
+            finishGesture(context, gesture);
+            notifyUser(error instanceof Error ? error.message : 'Device parameter change failed', 'error');
+        }
+    );
+}
+
+function isGestureCurrent(context: GroupGestureContext, token: number): boolean {
+    const gesture = context.gestureRef.current;
+    return gesture?.id === token && canAcceptGestureInput(gesture, true);
+}
+
+function cancel(context: GroupGestureContext): void {
+    const gesture = context.gestureRef.current;
+    if (gesture) {
+        cancelGesture(context, gesture);
+    }
+}
+
+function syncGestureTarget(context: GroupGestureContext): void {
+    const { trackId, device, params } = context;
+    const gesture = context.gestureRef.current;
+    if (
+        gesture &&
+        !gesture.invalidated &&
+        !gesture.settling &&
+        (gesture.trackId !== trackId ||
+            gesture.deviceId !== device.id ||
+            gesture.parameters.length !== params.length ||
+            gesture.parameters.some((entry, index) => entry.paramId !== params[index]?.id) ||
+            !readGestureDevice(gesture, true))
+    ) {
+        cancelGesture(context, gesture);
+        if (gesture.parameters.some((entry) => entry.previewValue !== undefined)) {
+            notifyUser('Device parameter target changed; edit was not applied', 'warning');
+        }
+    }
+    context.cancelOnUnmount.current = () => {
+        const current = context.gestureRef.current;
+        if (current) {
+            cancelGesture(context, current);
+        }
+    };
+}
+
+/**
+ * Drives one gesture over several parameters of one device and commits the values
+ * it changed as one grouped history entry.
+ */
+export function useDeviceParameterGroupGesture({
+    device,
+    trackId,
+    params,
+    groupLabel,
+}: {
+    device: Device;
+    trackId: string;
+    params: readonly DeviceParameter[];
+    groupLabel: string;
+}) {
+    useStore(trackStore, { tracks: [], selectedTrackId: null });
+    const gestureRef = useRef<ParameterGroupGesture | null>(null);
+    const gestureSequence = useRef(0);
+    const [gestureOwner, setGestureOwner] = useState<number | undefined>(undefined);
+    const mounted = useRef(true);
+    const cancelOnUnmount = useRef<() => void>(() => undefined);
+    const previewSnapshot = useSyncExternalStore(
+        (listener) => {
+            const unsubscribes = params.map((param) =>
+                subscribeDeviceParameterPreview(previewKeyFor(trackId, device.id, param.id), listener)
+            );
+            return () => {
+                for (const unsubscribe of unsubscribes) {
+                    unsubscribe();
+                }
+            };
+        },
+        () =>
+            JSON.stringify(
+                params.map((param) => {
+                    const preview = readDeviceParameterPreview(previewKeyFor(trackId, device.id, param.id));
+                    return preview?.isCurrent() ? preview.value : null;
+                })
+            )
+    );
+    const previewValues = JSON.parse(previewSnapshot) as ReadonlyArray<number | null>;
+    const previews: Record<string, number> = {};
+    params.forEach((param, index) => {
+        const previewValue = previewValues[index];
+        if (previewValue !== null && previewValue !== undefined) {
+            previews[param.id] = previewValue;
+        }
+    });
+    const context: GroupGestureContext = {
+        device,
+        trackId,
+        params,
+        groupLabel,
+        gestureRef,
+        gestureSequence,
+        mounted,
+        cancelOnUnmount,
+        setGestureOwner,
+    };
+    useLayoutEffect(() => syncGestureTarget(context));
+    useLayoutEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+            cancelOnUnmount.current();
+        };
+    }, []);
+    return {
+        previews,
+        gestureOwner,
+        startGesture: () => startGesture(context),
+        isGestureCurrent: (token: number) => isGestureCurrent(context, token),
+        change: (paramId: string, value: number, isTransient = true) => change(context, paramId, value, isTransient),
+        settleGesture: () => settleGesture(context),
+        cancel: () => cancel(context),
+    };
+}
