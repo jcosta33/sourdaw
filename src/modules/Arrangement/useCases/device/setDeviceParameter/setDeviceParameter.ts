@@ -22,6 +22,7 @@ const RECORDING_MODES: ReadonlySet<AutomationMode> = new Set(['write', 'touch', 
 type SetDeviceParameterOptions = {
     /** Runtime gesture sample; canonical parameter values change only on commit. */
     transient?: boolean;
+    siblingPreviews?: ReadonlyMap<string, number>;
     deleteParameter?: boolean;
     /** A recorded undo or redo's values for the parameters set along with this one. */
     linkedValues?: LinkedParameterReplay;
@@ -155,6 +156,7 @@ export function setDeviceParameter(
         deleteParameter: options.deleteParameter,
         replay: options.linkedValues,
         transient: options.transient,
+        siblingPreviews: options.siblingPreviews,
     });
 
     if (!options.projectOnly) {

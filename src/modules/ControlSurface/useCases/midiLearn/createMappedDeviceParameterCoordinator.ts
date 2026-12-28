@@ -272,6 +272,36 @@ function removeFailedMember(state: CoordinatorState, burst: Burst, member: Membe
     return true;
 }
 
+function earlierSiblingPreviews(member: Member): Map<string, number> | undefined {
+    if (member.gesture.affectedParamIds.length <= 1) {
+        return undefined;
+    }
+    let previews: Map<string, number> | undefined;
+    for (const sibling of member.burst.members.values()) {
+        if (sibling === member) {
+            break;
+        }
+        if (
+            sibling.gesture.target.trackId !== member.gesture.target.trackId ||
+            sibling.gesture.target.deviceId !== member.gesture.target.deviceId
+        ) {
+            continue;
+        }
+        const id = sibling.gesture.target.paramId;
+        if (!member.gesture.affectedParamIds.includes(id)) {
+            continue;
+        }
+        const value = sibling.gesture.previewValue();
+        if (value !== undefined) {
+            if (!previews) {
+                previews = new Map();
+            }
+            previews.set(id, value);
+        }
+    }
+    return previews;
+}
+
 function receiveSample(state: CoordinatorState, sample: Sample): void {
     const burstKey = JSON.stringify([sample.channel, sample.cc]);
     const key = JSON.stringify([sample.deviceId, sample.paramId]);
@@ -299,7 +329,7 @@ function receiveSample(state: CoordinatorState, sample: Sample): void {
     if (!member) return;
     let accepted: number | undefined;
     try {
-        accepted = member.gesture.sample(sample.value);
+        accepted = member.gesture.sample(sample.value, earlierSiblingPreviews(member));
     } catch (error) {
         notifyUser(error instanceof Error ? error.message : 'MIDI parameter preview failed', 'error');
     }

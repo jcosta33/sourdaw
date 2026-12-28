@@ -881,6 +881,81 @@ describe('Inspector continuous parameter gestures through real history', () => {
         }
     });
 
+    it.each([false, true])(
+        'keeps the Threshold-first controller preview when linked Amount returns unchanged (moved: %s)',
+        async (moved) => {
+            placeGluten({ amount: 50, threshold: -18, ratio: 4 });
+            const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
+            setMidiLearnDependencies({
+                setTrackGainArrangement: () => {},
+                setTrackPanArrangement: () => {},
+                setDeviceParameter: sample,
+                setFermenterMappedParam: () => {},
+                findFermenterDevice: () => undefined,
+                recordAutomationValue: () => {},
+                getTransportIsPlaying: () => false,
+                getTransportPlayheadPosition: () => 0,
+                getAllTracks: () => [],
+                resolveDeviceParameterRange: () => null,
+                resolveFermenterParameterRange: () => null,
+            });
+            midiLearnStore.set({
+                mappingsSchemaVersion: 1,
+                isLearning: false,
+                learningTarget: null,
+                mappings: [
+                    {
+                        id: 'threshold',
+                        channel: 0,
+                        cc: 20,
+                        targetType: 'deviceParam',
+                        deviceId: GLUTEN_ID,
+                        paramId: 'threshold',
+                        minValue: -60,
+                        maxValue: 0,
+                    },
+                    {
+                        id: 'amount',
+                        channel: 0,
+                        cc: 20,
+                        targetType: 'deviceParam',
+                        deviceId: GLUTEN_ID,
+                        paramId: 'amount',
+                        minValue: 0,
+                        maxValue: 100,
+                    },
+                ],
+            });
+            try {
+                if (moved) {
+                    handleMidiMessage(0, 20, 127, 1);
+                    expect(
+                        engineWrites.findLast((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold')
+                            ?.value
+                    ).toBe(-40);
+                    expect(
+                        engineWrites.findLast((write) => write.deviceId === GLUTEN_ID && write.paramId === 'ratio')
+                            ?.value
+                    ).toBe(8);
+                }
+                handleMidiMessage(0, 20, 64, 0.5);
+                const thresholdWrite = engineWrites.findLast(
+                    (write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold'
+                );
+                expect(thresholdWrite?.value).toBe(-30);
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+                await waitFor(() => {
+                    expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -30, ratio: 4 });
+                    expect(depth()).toBe(1);
+                });
+                await act(() => undo());
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+            } finally {
+                midiLearnStore.set(null);
+            }
+        }
+    );
+
     it('discards a live MIDI gesture after a same-id project replacement', async () => {
         installMidiDetuneMapping();
         const previewKey = JSON.stringify([captureProjectRootIdentity(), 'track-1', synth.id, 'detune']);

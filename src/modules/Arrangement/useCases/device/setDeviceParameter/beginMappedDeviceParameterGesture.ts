@@ -201,6 +201,7 @@ type MappedPreviewState = { preview?: Preview; value?: number; closed: boolean; 
 
 function sampleMappedDeviceParameter(
     rawValue: number,
+    siblingPreviews: ReadonlyMap<string, number> | undefined,
     {
         starting,
         paramId,
@@ -228,6 +229,7 @@ function sampleMappedDeviceParameter(
     if (
         !setDeviceParameter(starting.deviceId, paramId, accepted, {
             transient: true,
+            siblingPreviews,
             runtimeOwner: runtime.owner,
             automationRecordingOwner: recording.owner,
         })
@@ -458,8 +460,11 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
         },
         matches,
         shouldExecute: () => !state.closed && projectCurrent(),
-        sample(rawValue: number): number | undefined {
-            return sampleMappedDeviceParameter(rawValue, {
+        previewValue() {
+            return ownsMappedRuntime(context, state, paramId) && matches(expected) ? state.value : undefined;
+        },
+        sample(rawValue: number, siblingPreviews?: ReadonlyMap<string, number>): number | undefined {
+            return sampleMappedDeviceParameter(rawValue, siblingPreviews, {
                 starting,
                 paramId,
                 previewKey,
