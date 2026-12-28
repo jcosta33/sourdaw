@@ -15,6 +15,7 @@ pub struct Vst3ForwardedTarget {
 
 pub struct Vst3ControllerCohort {
     pub source_cut: Option<usize>,
+    pub previous_report_cut: Option<(u64, u32)>,
     pub report_cut: Option<(u64, u32)>,
     pub roster_revision: Option<usize>,
     pub targets: [Vst3ForwardedTarget; MAX_PARAMETER_GESTURES],
@@ -75,6 +76,7 @@ pub struct Vst3Wrapper {
     /// `kParamTitlesChanged` or `kMidiCCAssignmentChanged`.
     pub(super) read_only_parameters: Vec<ParamID>,
     pub(super) controller_cohort: Option<Vst3ControllerCohort>,
+    pub(super) last_drained_report_cut: Option<(u64, u32)>,
     process_context: Box<ProcessContext>,
     has_transport: bool,
     /// Scratch the audio thread drains editor gestures into, so draining costs

@@ -183,6 +183,7 @@ impl AudioPlugin for Vst3Wrapper {
         let state = &self.instance.host.state;
         let queue = state.parameter_event_queue();
         let source_before = queue.vst3_quiescent_cut();
+        let previous_report_cut = self.last_drained_report_cut;
         let report_before = state.controller_report_cut();
         let roster_before = queue.vst3_roster_revision();
         let refresh_before = state.re_read_is_pending() || state.component_restart_pending();
@@ -205,11 +206,18 @@ impl AudioPlugin for Vst3Wrapper {
                 accepted,
             };
         }
+        let report_after = state.controller_report_cut();
+        self.last_drained_report_cut =
+            if report_before == report_after && !state.has_pending_controller_updates() {
+                report_after
+            } else {
+                None
+            };
         if drained != 0 {
             let complete = source_before.is_some()
                 && source_before == queue.vst3_quiescent_cut()
                 && report_before.is_some()
-                && report_before == state.controller_report_cut()
+                && report_before == report_after
                 && roster_before.is_some()
                 && roster_before == queue.vst3_roster_revision()
                 && !refresh_before
@@ -220,6 +228,7 @@ impl AudioPlugin for Vst3Wrapper {
                     .all(|target| target.accepted && target.report_ordinal.is_some());
             self.controller_cohort = Some(Vst3ControllerCohort {
                 source_cut: source_before,
+                previous_report_cut,
                 report_cut: report_before,
                 roster_revision: roster_before,
                 targets,

@@ -102,12 +102,28 @@ pub(crate) struct Vst3Baseline {
 }
 
 #[derive(Clone)]
+pub(crate) struct Vst3ReadonlyCoverage {
+    pub baseline: Arc<Vst3Baseline>,
+    pub report_through: (u64, u32),
+    pub source_through: usize,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Vst3ReadonlyProof {
+    pub source_from: usize,
+    pub source_through: usize,
+    pub report_through: (u64, u32),
+    pub roster_revision: usize,
+}
+
+#[derive(Clone)]
 pub(crate) struct HostedVst3Stream {
     pub id: String,
     pub floor: usize,
     pub queue: Arc<PluginParameterEventQueue>,
     pub write_fence: Arc<Vst3WriteFence>,
     baseline: Option<Arc<Vst3Baseline>>,
+    pub readonly_coverage: Option<Vst3ReadonlyCoverage>,
 }
 
 impl HostedVst3Stream {
@@ -119,11 +135,13 @@ impl HostedVst3Stream {
             queue,
             write_fence: Arc::new(Vst3WriteFence::default()),
             baseline: None,
+            readonly_coverage: None,
         })
     }
 
     pub fn clear_baseline(&mut self) {
         self.baseline = None;
+        self.readonly_coverage = None;
     }
 
     pub fn starting_baseline(&self) -> Option<Arc<Vst3Baseline>> {
@@ -146,9 +164,125 @@ impl HostedVst3Stream {
     }
 
     pub fn install_baseline(&mut self, baseline: Vst3Baseline) {
+        self.readonly_coverage = None;
         self.baseline = Some(Arc::new(baseline));
         if self.eligible_baseline().is_none() {
             self.baseline = None;
+        }
+    }
+
+    /// Advance private readonly coverage over one actual, fully drained flush.
+    pub fn advance_readonly_coverage(
+        &mut self,
+        cohort: &daw_plugin_host::vst3_wrapper::Vst3ControllerCohort,
+        witness: &daw_plugin_host::vst3_host::Vst3ControllerReportWitness,
+    ) -> bool {
+        let next = (|| {
+            let baseline = self.baseline.as_ref()?;
+            let ui = baseline.ui_registration.upgrade()?;
+            let previous = cohort.previous_report_cut?;
+            let current = cohort.report_cut?;
+            let source = cohort.source_cut?;
+            let roster = cohort.roster_revision?;
+            let targets = cohort.targets.get(..cohort.target_count)?;
+            let (expected, source_through) = match &self.readonly_coverage {
+                Some(coverage) if Arc::ptr_eq(&coverage.baseline, baseline) => {
+                    (coverage.report_through, coverage.source_through)
+                }
+                Some(_) => return None,
+                None => (baseline.report_cut, baseline.source_cut),
+            };
+            if !cohort.complete
+                || targets.is_empty()
+                || previous != expected
+                || previous.1 != current.1
+                || current.0 <= previous.0
+                || source != source_through
+                || roster != baseline.roster_revision
+                || is_registered_ui_thread(&ui) != Ok(true)
+                || self.queue.vst3_quiescent_cut() != Some(source)
+                || self.queue.vst3_roster_revision() != Some(roster)
+                || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+                || !baseline.report_witness.same_queue(witness)
+                || witness.cut() != Some(current)
+                || !targets.iter().all(|target| {
+                    target.accepted
+                        && target.known_read_only
+                        && target
+                            .report_ordinal
+                            .is_some_and(|ordinal| ordinal > previous.0 && ordinal <= current.0)
+                        && baseline.parameters.iter().any(|parameter| {
+                            parameter.id == target.param_id && parameter.is_read_only
+                        })
+                })
+            {
+                return None;
+            }
+            Some(Vst3ReadonlyCoverage {
+                baseline: Arc::clone(baseline),
+                report_through: current,
+                source_through: source,
+            })
+        })();
+        let accepted = next.is_some();
+        self.readonly_coverage = next;
+        accepted
+    }
+
+    /// Carry known readonly reports across a completely accounted source fragment.
+    pub fn carry_readonly_fragment(
+        &mut self,
+        paired: &daw_plugin_host::parameter_events::Vst3PairedEvents,
+        candidate_ordinals: &[usize],
+    ) -> Option<Vst3ReadonlyProof> {
+        let next = (|| {
+            let coverage = self.readonly_coverage.as_ref()?;
+            let baseline = self.baseline.as_ref()?;
+            let ui = baseline.ui_registration.upgrade()?;
+            if !Arc::ptr_eq(&coverage.baseline, baseline)
+                || candidate_ordinals.is_empty()
+                || paired.events.len() != candidate_ordinals.len()
+                || paired.events.iter().any(|event| {
+                    event.synthetic
+                        || event.origin
+                            != Some(daw_plugin_host::parameter_events::Vst3EventOrigin::Controller)
+                })
+                || is_registered_ui_thread(&ui) != Ok(true)
+                || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+                || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
+                || baseline.report_witness.cut() != Some(coverage.report_through)
+            {
+                return None;
+            }
+            let source_from = coverage.source_through;
+            let mut source_through = source_from;
+            for ordinal in candidate_ordinals {
+                source_through = source_through.checked_add(1)?;
+                if *ordinal != source_through {
+                    return None;
+                }
+            }
+            if self.queue.vst3_quiescent_cut() != Some(source_through) {
+                return None;
+            }
+            Some(Vst3ReadonlyProof {
+                source_from,
+                source_through,
+                report_through: coverage.report_through,
+                roster_revision: baseline.roster_revision,
+            })
+        })();
+        match next {
+            Some(proof) => {
+                if let Some(coverage) = &mut self.readonly_coverage {
+                    coverage.source_through = proof.source_through;
+                }
+                Some(proof)
+            }
+            None => {
+                self.readonly_coverage = None;
+                None
+            }
         }
     }
 
@@ -159,6 +293,7 @@ impl HostedVst3Stream {
             queue: Arc::clone(&self.queue),
             write_fence: Arc::clone(&self.write_fence),
             baseline: None,
+            readonly_coverage: None,
         })
     }
 }

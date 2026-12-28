@@ -203,6 +203,16 @@ struct Vst3CaptureEvidence {
     events: Vec<Vst3EventEvidence>,
     #[serde(skip_serializing_if = "Option::is_none")]
     report_cohort: Option<Vst3ReportCohort>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    readonly_coverage: Option<Vst3ReadonlyCoverageDto>,
+}
+
+#[derive(Serialize)]
+struct Vst3ReadonlyCoverageDto {
+    source_from: String,
+    source_through: String,
+    report_boundary: Vst3ReportBoundary,
+    roster_revision: String,
 }
 
 #[derive(Serialize)]
@@ -229,6 +239,23 @@ struct TickStreamEvidence {
 }
 
 impl TickEvidence {
+    fn ordinal_count(&self, instance_id: &str, stream_id: &str) -> usize {
+        self.streams
+            .iter()
+            .find(|stream| stream.instance_id == instance_id && stream.stream_id == stream_id)
+            .map_or(0, |stream| stream.ordinals.len())
+    }
+
+    fn ordinals_since(&self, instance_id: &str, stream_id: &str, start: usize) -> Option<&[usize]> {
+        if self.overflow {
+            return None;
+        }
+        let stream = self.streams.iter().find(|stream| {
+            stream.instance_id == instance_id && stream.stream_id == stream_id && !stream.invalid
+        })?;
+        stream.ordinals.get(start..)
+    }
+
     fn observe(
         &mut self,
         instance_id: &str,
@@ -521,6 +548,7 @@ fn drain_targets_with_evidence(
         if paired.events.is_empty() && capture_complete {
             continue;
         }
+        let ordinal_start = tick.ordinal_count(&target.instance_id, &stream.id);
         tick.observe(
             &target.instance_id,
             &stream.id,
@@ -528,6 +556,26 @@ fn drain_targets_with_evidence(
             &paired,
             capture_complete && !evidence_overflow,
         );
+        let readonly_coverage = target.receipt.as_ref().and_then(|receipt| {
+            let mut receipt = receipt.try_lock().ok()?;
+            let active = receipt.vst3_stream.as_mut()?;
+            if active.id != stream.id || !Arc::ptr_eq(&active.queue, &target.queue) {
+                return None;
+            }
+            let ordinals = tick
+                .ordinals_since(&target.instance_id, &stream.id, ordinal_start)
+                .unwrap_or(&[]);
+            let proof = active.carry_readonly_fragment(&paired, ordinals)?;
+            Some(Vst3ReadonlyCoverageDto {
+                source_from: proof.source_from.to_string(),
+                source_through: proof.source_through.to_string(),
+                report_boundary: Vst3ReportBoundary {
+                    issued: proof.report_through.0.to_string(),
+                    dropped: proof.report_through.1,
+                },
+                roster_revision: proof.roster_revision.to_string(),
+            })
+        });
         let mut raw = Vec::with_capacity(paired.events.len());
         let mut evidence = Vec::with_capacity(paired.events.len());
         for event in paired.events {
@@ -559,6 +607,7 @@ fn drain_targets_with_evidence(
                     history_eligible: false,
                     events: evidence,
                     report_cohort: None,
+                    readonly_coverage,
                 },
             },
         );
@@ -619,6 +668,7 @@ struct PendingCohort {
     stream_id: String,
     queue: Arc<PluginParameterEventQueue>,
     cohort: Vst3ControllerCohort,
+    witness: daw_plugin_host::vst3_host::Vst3ControllerReportWitness,
 }
 
 fn selected_vst3_owner(
@@ -655,23 +705,6 @@ fn emit_vst3_cohorts(
         return;
     }
     for pending in cohorts {
-        let Some(source) = tick.streams.iter().find(|source| {
-            source.instance_id == pending.instance_id
-                && source.stream_id == pending.stream_id
-                && !source.invalid
-                && !source.ordinals.is_empty()
-        }) else {
-            continue;
-        };
-        let Some(source_cut) = pending.cohort.source_cut else {
-            continue;
-        };
-        let Some(roster_revision) = pending.cohort.roster_revision else {
-            continue;
-        };
-        if source.ordinals.iter().any(|ordinal| *ordinal > source_cut) {
-            continue;
-        }
         let still_current = engine_plugins
             .try_lock()
             .ok()
@@ -693,16 +726,40 @@ fn emit_vst3_cohorts(
         if !still_current {
             continue;
         }
-        let owner_matches = pending.receipt.try_lock().ok().is_some_and(|receipt| {
-            receipt.owner == pending.owner
-                && receipt.vst3_stream.as_ref().is_some_and(|stream| {
-                    stream.id == pending.stream_id
-                        && Arc::ptr_eq(&stream.queue, &pending.queue)
-                        && stream.queue.vst3_quiescent_cut() == Some(source_cut)
-                        && stream.queue.vst3_roster_revision() == Some(roster_revision)
-                })
+        let owner_matches = pending.receipt.try_lock().ok().is_some_and(|mut receipt| {
+            if receipt.owner != pending.owner {
+                return false;
+            }
+            let Some(stream) = receipt.vst3_stream.as_mut() else {
+                return false;
+            };
+            if stream.id != pending.stream_id || !Arc::ptr_eq(&stream.queue, &pending.queue) {
+                return false;
+            }
+            stream.advance_readonly_coverage(&pending.cohort, &pending.witness);
+            true
         });
         if !owner_matches {
+            continue;
+        }
+        let Some(source) = tick.streams.iter().find(|source| {
+            source.instance_id == pending.instance_id
+                && source.stream_id == pending.stream_id
+                && !source.invalid
+                && !source.ordinals.is_empty()
+        }) else {
+            continue;
+        };
+        let Some(source_cut) = pending.cohort.source_cut else {
+            continue;
+        };
+        let Some(roster_revision) = pending.cohort.roster_revision else {
+            continue;
+        };
+        if source.ordinals.iter().any(|ordinal| *ordinal > source_cut)
+            || pending.queue.vst3_quiescent_cut() != Some(source_cut)
+            || pending.queue.vst3_roster_revision() != Some(roster_revision)
+        {
             continue;
         }
         let report_boundary =
@@ -734,6 +791,7 @@ fn emit_vst3_cohorts(
                     capture_complete: pending.cohort.complete,
                     history_eligible: false,
                     events: Vec::new(),
+                    readonly_coverage: None,
                     report_cohort: Some(Vst3ReportCohort {
                         source_cut: Some(source_cut.to_string()),
                         report_boundary,
@@ -765,7 +823,7 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> (bool, Vec<Pendin
         let selected_queue = selected.as_ref().map(|(_, _, _, queue)| queue);
         let pending = visit.with_seam(FLUSH_CONTROL_TIMEOUT, |plugin| {
             if plugin.has_inactive_parameter_flush() {
-                return Ok::<_, std::convert::Infallible>((true, None));
+                return Ok::<_, std::convert::Infallible>((true, None, None));
             }
             plugin.flush_parameters_off_audio_thread();
             let cohort = plugin.take_vst3_controller_cohort();
@@ -774,14 +832,20 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> (bool, Vec<Pendin
                     .parameter_event_queue()
                     .is_some_and(|actual| Arc::ptr_eq(&actual, expected))
             });
-            Ok((false, cohort.filter(|_| same_queue)))
+            let witness = if same_queue && cohort.is_some() {
+                plugin.vst3_controller_report_witness()
+            } else {
+                None
+            };
+            Ok((false, cohort.filter(|_| same_queue), witness))
         });
         match pending {
-            Ok((true, _)) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
-            Ok((false, cohort)) => {
+            Ok((true, _, _)) => inactive.push((instance_id.clone(), Arc::clone(&runtime))),
+            Ok((false, cohort, witness)) => {
                 clear_inactive_flush_retry(&runtime);
                 answered = true;
-                if let (Some(cohort), Some((receipt, owner, stream_id, queue))) = (cohort, selected)
+                if let (Some(cohort), Some(witness), Some((receipt, owner, stream_id, queue))) =
+                    (cohort, witness, selected)
                 {
                     if cohorts.len() < MAX_TICK_STREAMS {
                         cohorts.push(PendingCohort {
@@ -792,6 +856,7 @@ fn flush_pending_parameters(engine_plugins: &EnginePlugins) -> (bool, Vec<Pendin
                             stream_id,
                             queue,
                             cohort,
+                            witness,
                         });
                     }
                 }
@@ -1101,6 +1166,345 @@ mod tests {
     }
 
     #[test]
+    fn vst3_readonly_carry_crosses_a_meter_only_tick_without_extra_ipc() {
+        use crate::commands::plugins::{inspect_fresh_vst3_on_ui_thread, PluginStateRestore};
+        use crate::host::hosted_reload::{
+            HostedPluginDocument, HostedReloadReceipt, HostedVst3Stream,
+        };
+        use crate::host::native_bridge::HostedPluginSlot;
+        use crate::host::plugin_host_requests::registered_ui_thread_guard;
+        use crate::host::ui_thread::{UiThread, UiThreadTask};
+        use crate::state::AppState;
+        use daw_engine::plugin_slot::NativePlugin;
+        use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
+        use daw_plugin_host::HostedRuntime;
+        use std::sync::mpsc;
+
+        let _hint = hint_guard();
+        let ui = Arc::new(DedicatedUiWindowHost::start());
+        let _registered = registered_ui_thread_guard(Some(Arc::clone(&ui) as Arc<dyn UiThread>));
+        let state = Arc::new(AppState::default());
+        let document = HostedPluginDocument {
+            window_id: "window".into(),
+            document_id: "current".into(),
+        };
+        state
+            .set_hosted_plugin_document(Some(document.clone()))
+            .unwrap();
+        let (tx, rx) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            let (wrapper, fixture) = native_vst3_command_fixture(0.2);
+            fixture.accept_meter_setter();
+            tx.send((wrapper, fixture)).unwrap();
+        }))
+        .unwrap();
+        let (wrapper, fixture) = rx.recv().unwrap();
+        let host = wrapper.host_state();
+        let mut plugin: HostedRuntime = wrapper.into();
+        let queue = plugin.parameter_event_queue().unwrap();
+        let mut stream = HostedVst3Stream::new(Arc::clone(&queue)).unwrap();
+        let (_, _, baseline) =
+            inspect_fresh_vst3_on_ui_thread(&*ui, &mut plugin, stream.clone(), &document, &state)
+                .unwrap()
+                .unwrap();
+        let baseline = baseline.expect("real VST3 UI inspection supplies the starting cut");
+        let baseline_source = baseline.source_cut;
+        let baseline_report = baseline.report_cut;
+        let gain_id = baseline
+            .parameters
+            .iter()
+            .find(|parameter| !parameter.is_read_only)
+            .unwrap()
+            .id;
+        stream.install_baseline(baseline);
+        let fence = Arc::clone(&stream.write_fence);
+        let receipt = Arc::new(Mutex::new(HostedReloadReceipt {
+            owner: document.clone(),
+            adoption: None,
+            is_vst3: true,
+            vst3_stream: Some(stream),
+        }));
+        let mut owner = SharedHostedPlugin::new(plugin);
+        owner.reload_receipt = Some(Arc::clone(&receipt));
+        owner.vst3_write_fence = Some(fence);
+        let runtime = Arc::new(owner);
+        let mut map = HashMap::new();
+        map.insert(
+            "inst-1".to_string(),
+            EnginePluginInstanceData {
+                engine_plugin_id: 11,
+                runtime: Arc::clone(&runtime),
+                name: "VST3 fixture".into(),
+                parameters: Vec::new(),
+                has_gui: false,
+                chain_kind: DeviceKind::Effect,
+                parameter_events: Some(Arc::clone(&queue)),
+                load_resolution: crate::commands::plugins::VettedRegistryEntry::fixture(),
+            },
+        );
+        let instances = Arc::clone(&state.engine_plugins);
+        *instances.lock().unwrap() = map;
+        let mut slot = HostedPluginSlot::new(Arc::clone(&runtime));
+        let mut left = [1.0; 16];
+        let mut right = [1.0; 16];
+        fixture.report_read_only_meter(0.25);
+        slot.process_audio(&mut left, &mut right, 16);
+        let sink = RecordingEventSink::default();
+        let mut open = OpenGestures::new();
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(sink.events().is_empty(), "meter-only coverage sends no IPC");
+        let (carried_source, carried_report) = {
+            let receipt = receipt.lock().unwrap();
+            let coverage = receipt
+                .vst3_stream
+                .as_ref()
+                .unwrap()
+                .readonly_coverage
+                .as_ref()
+                .expect("the accepted meter advances private coverage");
+            (coverage.source_through, coverage.report_through)
+        };
+        assert_eq!(carried_source, baseline_source);
+        assert!(carried_report.0 > baseline_report.0 && carried_report.1 == baseline_report.1);
+        let successor_has_no_coverage = {
+            let receipt = receipt.lock().unwrap();
+            receipt
+                .vst3_stream
+                .as_ref()
+                .unwrap()
+                .successor()
+                .unwrap()
+                .readonly_coverage
+                .is_none()
+        };
+        assert!(successor_has_no_coverage);
+        let (tx, rx) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            fixture.perform_editor_gesture(0.75);
+            tx.send(fixture).unwrap();
+        }))
+        .unwrap();
+        let fixture = rx.recv().unwrap();
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        let packets = sink.events();
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].1["events"].as_array().unwrap().len(), 3);
+        assert_eq!(packets[0].1["vst3_capture"]["history_eligible"], false);
+        let carry = &packets[0].1["vst3_capture"]["readonly_coverage"];
+        assert_eq!(carry["source_from"], baseline_source.to_string());
+        assert_eq!(
+            carry["report_boundary"]["issued"],
+            carried_report.0.to_string()
+        );
+        assert_eq!(carry["report_boundary"]["dropped"], carried_report.1);
+
+        for step in 0..3 {
+            match step {
+                0 => host.record_gesture_begin(gain_id),
+                1 => host.record_parameter_edit(gain_id, 0.8),
+                _ => host.record_gesture_end(gain_id),
+            }
+            run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+            let packets = sink.events();
+            let fragment = &packets.last().unwrap().1;
+            assert!(
+                fragment["vst3_capture"].get("readonly_coverage").is_some(),
+                "each genuine cross-tick fragment carries the readonly report cut"
+            );
+        }
+        let packets_before_contention = sink.events().len();
+        fixture.report_read_only_meter(0.27);
+        slot.process_audio(&mut left, &mut right, 16);
+        assert!(take_pending_parameter_flush_signal());
+        let (answered, cohorts) = flush_pending_parameters(&instances);
+        assert!(answered);
+        assert_eq!(cohorts.len(), 1);
+        let held_receipt = receipt.lock().unwrap();
+        emit_vst3_cohorts(&instances, &TickEvidence::default(), cohorts, &sink);
+        drop(held_receipt);
+        assert_eq!(sink.events().len(), packets_before_contention);
+        host.record_gesture_begin(gain_id);
+        host.record_gesture_end(gain_id);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(sink.events().last().unwrap().1["vst3_capture"]
+            .get("readonly_coverage")
+            .is_none());
+        assert!(receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .readonly_coverage
+            .is_none());
+
+        let restore = PluginStateRestore::begin(&state, "inst-1", &document).unwrap();
+        let restored = restore
+            .apply(&state, &fixture.state_for_gain(0.35), &document)
+            .unwrap();
+        assert!(restored.baseline.is_some());
+        restore
+            .publish(
+                &state,
+                "inst-1",
+                &document,
+                None,
+                restored.ordinary_parameters.as_deref(),
+                restored.baseline,
+            )
+            .unwrap();
+        drop(restore);
+        fixture.report_read_only_meter(0.28);
+        slot.process_audio(&mut left, &mut right, 16);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .readonly_coverage
+            .is_some());
+        fixture.report_gain_correction(0.41);
+        slot.process_audio(&mut left, &mut right, 16);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .readonly_coverage
+            .is_none());
+        let (tx, rx) = mpsc::channel();
+        ui.run_on_ui_thread(&UiThreadTask::new(move || {
+            fixture.perform_editor_gesture(0.8);
+            tx.send(fixture).unwrap();
+        }))
+        .unwrap();
+        let fixture = rx.recv().unwrap();
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        let packets = sink.events();
+        assert!(packets.last().unwrap().1["vst3_capture"]
+            .get("readonly_coverage")
+            .is_none());
+
+        let restore = PluginStateRestore::begin(&state, "inst-1", &document).unwrap();
+        let restored = restore
+            .apply(&state, &fixture.state_for_gain(0.35), &document)
+            .unwrap();
+        assert!(restored.baseline.is_some());
+        restore
+            .publish(
+                &state,
+                "inst-1",
+                &document,
+                None,
+                restored.ordinary_parameters.as_deref(),
+                restored.baseline,
+            )
+            .unwrap();
+        drop(restore);
+        fixture.report_read_only_meter(0.3);
+        slot.process_audio(&mut left, &mut right, 16);
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .readonly_coverage
+            .is_some());
+        for above_interval in [false, true] {
+            fixture.report_read_only_meter(0.31);
+            slot.process_audio(&mut left, &mut right, 16);
+            take_pending_parameter_flush_signal();
+            let (answered, mut cohorts) = flush_pending_parameters(&instances);
+            assert!(answered && cohorts.len() == 1);
+            let mut pending = cohorts.pop().unwrap();
+            let previous = pending.cohort.previous_report_cut.unwrap();
+            let current = pending.cohort.report_cut.unwrap();
+            let target = &mut pending.cohort.targets[0];
+            assert!(target.accepted && target.known_read_only);
+            let actual = target.report_ordinal.unwrap();
+            assert!(actual > previous.0 && actual <= current.0);
+            target.report_ordinal = Some(if above_interval {
+                current.0 + 1
+            } else {
+                previous.0
+            });
+            emit_vst3_cohorts(&instances, &TickEvidence::default(), vec![pending], &sink);
+            assert!(receipt
+                .lock()
+                .unwrap()
+                .vst3_stream
+                .as_ref()
+                .unwrap()
+                .readonly_coverage
+                .is_none());
+            let restore = PluginStateRestore::begin(&state, "inst-1", &document).unwrap();
+            let restored = restore
+                .apply(&state, &fixture.state_for_gain(0.35), &document)
+                .unwrap();
+            assert!(restored.baseline.is_some());
+            restore
+                .publish(
+                    &state,
+                    "inst-1",
+                    &document,
+                    None,
+                    restored.ordinary_parameters.as_deref(),
+                    restored.baseline,
+                )
+                .unwrap();
+            drop(restore);
+            fixture.report_read_only_meter(0.32);
+            slot.process_audio(&mut left, &mut right, 16);
+            run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+            assert!(receipt
+                .lock()
+                .unwrap()
+                .vst3_stream
+                .as_ref()
+                .unwrap()
+                .readonly_coverage
+                .is_some());
+        }
+        let witness = runtime
+            .with_control(Duration::from_secs(2), |plugin| {
+                Ok::<_, std::convert::Infallible>(plugin.vst3_controller_report_witness())
+            })
+            .unwrap()
+            .unwrap();
+        let dropped_before = witness.cut().unwrap().1;
+        fixture.report_distinct_parameters(128);
+        slot.process_audio(&mut left, &mut right, 16);
+        let dropped_after = witness.cut().unwrap().1;
+        run_tick(&instances, &CommandPlugins::default(), &mut open, &sink);
+        assert!(
+            dropped_after > dropped_before,
+            "the real bounded VST3 output path refused reports"
+        );
+        assert!(receipt
+            .lock()
+            .unwrap()
+            .vst3_stream
+            .as_ref()
+            .unwrap()
+            .readonly_coverage
+            .is_none());
+        drop(slot);
+        instances.lock().unwrap().remove("inst-1");
+        let runtime = Arc::try_unwrap(runtime).ok().expect("one runtime owner");
+        ui.run_on_ui_thread(&UiThreadTask::new_release(move || {
+            drop(runtime);
+            drop(fixture);
+        }))
+        .unwrap();
+    }
+
+    #[test]
     fn vst3_tick_supplements_a_gesture_with_its_real_meter_flush_only() {
         use crate::host::hosted_reload::{
             HostedPluginDocument, HostedReloadReceipt, HostedVst3Stream,
@@ -1275,13 +1679,17 @@ mod tests {
         );
         let selected = selected_vst3_owner(&runtime).unwrap();
         let visit = runtime.try_control_visit().unwrap();
-        let cohort = visit
+        let (cohort, witness) = visit
             .with_seam(FLUSH_CONTROL_TIMEOUT, |plugin| {
                 plugin.flush_parameters_off_audio_thread();
-                Ok::<_, std::convert::Infallible>(plugin.take_vst3_controller_cohort())
+                Ok::<_, std::convert::Infallible>((
+                    plugin.take_vst3_controller_cohort(),
+                    plugin.vst3_controller_report_witness(),
+                ))
             })
-            .unwrap()
             .unwrap();
+        let cohort = cohort.unwrap();
+        let witness = witness.unwrap();
         drop(visit);
         assert!(cohort.complete && !owner_tick.streams[0].ordinals.is_empty());
         let (selected_receipt, selected_owner, selected_stream, selected_queue) = selected;
@@ -1303,6 +1711,7 @@ mod tests {
                 stream_id: selected_stream,
                 queue: selected_queue,
                 cohort,
+                witness,
             }],
             &sink,
         );

@@ -48,6 +48,11 @@ impl super::Vst3Wrapper {
         mode: ProcessMode,
     ) -> Result<Self, Vst3Error> {
         let (output_note_producer, output_notes) = OutputNoteQueue::default_channel();
+        let last_drained_report_cut = if instance.host.state.has_pending_controller_updates() {
+            None
+        } else {
+            instance.host.state.controller_report_cut()
+        };
         let mut wrapper = Self {
             editor: None,
             processor: None,
@@ -72,6 +77,7 @@ impl super::Vst3Wrapper {
             output_notes,
             read_only_parameters: Vec::new(),
             controller_cohort: None,
+            last_drained_report_cut,
             process_context: Box::new(empty_process_context(sample_rate)),
             has_transport: false,
             gesture_scratch: Box::new([HostParameterUpdate::default(); MAX_PARAMETER_QUEUES]),

@@ -136,6 +136,22 @@ impl NativeVst3CommandFixture {
             .expect("processor report log") = vec![(GAIN_PARAM, value)];
     }
 
+    /// Make the fake processor report distinct non-roster parameters.
+    pub fn report_distinct_parameters(&self, count: usize) {
+        *self
+            .state
+            .output_reports
+            .lock()
+            .expect("processor report log") = (0..count)
+            .map(|index| {
+                (
+                    10_000 + u32::try_from(index).expect("fixture count fits"),
+                    0.5,
+                )
+            })
+            .collect();
+    }
+
     /// Make the fake processor report its read-only meter on the next block.
     pub fn report_read_only_meter(&self, value: f64) {
         *self
