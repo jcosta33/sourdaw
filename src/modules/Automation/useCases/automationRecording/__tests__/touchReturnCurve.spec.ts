@@ -400,6 +400,137 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.95, 10);
     });
 
+    it('keeps a peer value edit to the displaced tied baseline slot', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 7.99);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = automationStore.value!;
+        const peerPoint: AutomationPoint = {
+            beat: 8,
+            id: 'base-a',
+            value: 0.95,
+            curve: 'linear',
+            tension: 0,
+        };
+        automationStore.set({
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 8 && point.id === 'base-b' ? [peerPoint, point] : [point]
+                    ),
+                };
+            }),
+        });
+        const peerTarget = getAutomationValueAtBeat(LANE_ID, 9);
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight).toHaveLength(2);
+        expect(atEight[0]).toMatchObject({ id: 'base-a', value: 0.95, curve: 'linear' });
+        expect(atEight[1]).toMatchObject({ id: 'base-b', value: 0.9, curve: 'smooth' });
+        expect(getAutomationValueAtBeat(LANE_ID, 9)).toBeCloseTo(peerTarget, 10);
+    });
+
+    it('keeps an id-only peer edit to the displaced tied baseline slot', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 7.99);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = automationStore.value!;
+        const peerPoint: AutomationPoint = {
+            beat: 8,
+            id: 'peer-a',
+            value: 0.5,
+            curve: 'linear',
+            tension: 0,
+        };
+        automationStore.set({
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return {
+                    ...lane,
+                    points: lane.points.flatMap((point) =>
+                        point.beat === 8 && point.id === 'base-b' ? [peerPoint, point] : [point]
+                    ),
+                };
+            }),
+        });
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight).toHaveLength(2);
+        expect(atEight[0]).toMatchObject({ id: 'peer-a', value: 0.5, curve: 'linear' });
+        expect(atEight[1]).toMatchObject({ id: 'base-b', value: 0.9, curve: 'smooth' });
+    });
+
+    it('keeps a peer move of the displaced tied baseline slot', () => {
+        seedProject([
+            { beat: 0, value: 0.2, curve: 'step', tension: 0 },
+            { beat: 8, id: 'base-a', value: 0.5, curve: 'linear', tension: 0 },
+            { beat: 8, id: 'base-b', value: 0.9, curve: 'smooth', tension: 0 },
+            { beat: 12, value: 0.1, curve: 'linear', tension: 0 },
+        ]);
+        startAutomationRecording();
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 7.99);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 0.1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 1);
+        recordAutomationValue(TRACK_ID, 'gain', 0.8, 2);
+
+        const state = automationStore.value!;
+        const peerPoint: AutomationPoint = {
+            beat: 9,
+            id: 'base-a',
+            value: 0.95,
+            curve: 'linear',
+            tension: 0,
+        };
+        automationStore.set({
+            lanes: state.lanes.map((lane) => {
+                if (lane.id !== LANE_ID) {
+                    return lane;
+                }
+                return { ...lane, points: [...lane.points, peerPoint] };
+            }),
+        });
+
+        releaseTouchAutomation(TRACK_ID, 'gain');
+
+        const atEight = storedLanePoints().filter((point) => point.beat === 8);
+        expect(atEight).toHaveLength(1);
+        expect(atEight[0]).toMatchObject({ id: 'base-b', value: 0.9, curve: 'smooth' });
+        const atNine = storedLanePoints().filter((point) => point.beat === 9);
+        expect(atNine).toHaveLength(1);
+        expect(atNine[0]).toMatchObject({ id: 'base-a', value: 0.95, curve: 'linear' });
+    });
+
     it('restores a loop-held Touch after the track switches to Read before stop', () => {
         seedProject([
             { beat: 0, value: 0.2, curve: 'step', tension: 0 },
@@ -446,12 +577,12 @@ describe('a Touch ride returns to the pre-existing lane', () => {
         expect(getAutomationValueAtBeat(LANE_ID, 8)).toBeCloseTo(0.8, 10);
     });
 
-    it('does not finalize a live Touch gesture from an isolated preview', () => {
+    it('does not finalize a live Touch gesture when finalization is deferred to a preview', () => {
         startAutomationRecording();
         recordAutomationValue(TRACK_ID, 'gain', 0.05, 4.25);
         recordAutomationValue(TRACK_ID, 'gain', 0.04, 4.5);
 
-        setAutomationMode(TRACK_ID, 'read', 'isolated-preview');
+        setAutomationMode(TRACK_ID, 'read', { deferTouchFinalization: true });
 
         const key = makeKey(TRACK_ID, 'gain');
         expect(activeRecording.get(key)?.touchGesture).toBe(true);

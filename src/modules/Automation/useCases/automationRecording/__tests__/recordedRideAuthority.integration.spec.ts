@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillCommandRegisteredPorts } from '#/app/__tests__/fillCommandRegisteredPorts';
 import { registerProjectSlotProjections } from '#/app/registerProjectSlotProjections';
@@ -35,7 +35,9 @@ import { type AutomationLane, type AutomationPoint } from '../../../models/Autom
 import { automationStore, type AutomationStoreState } from '../../../stores/automationStore';
 import { getAutomationHandlers } from '../../getAutomationHandlers';
 import { isRecordingAutomation } from '../isRecordingAutomation';
+import { makeKey } from '../makeKey';
 import { recordAutomationValue } from '../recordAutomationValue';
+import { activeRecording, pendingPoints, touchActive } from '../recordingSessionState';
 import { setAutomationRecordingDependencies } from '../recordingDependencies';
 import { releaseTouchAutomation } from '../releaseTouchAutomation';
 import { startAutomationRecording } from '../startAutomationRecording';
@@ -319,4 +321,96 @@ describe('recorded automation ride project authority and guarded action history'
             expect(actionHistoryStore.value).toStrictEqual(previousMetadata);
         }
     );
+
+    it('keeps a held Touch ride alive when a mode-changing transaction aborts', async () => {
+        const track = createTrack({
+            id: 'recording-track',
+            name: 'Ride',
+            kind: 'audio',
+            withoutDefaultDevice: true,
+        });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
+        automationStore.set({ lanes: structuredClone([rideLane]) });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+
+        startAutomationRecording();
+        recordAutomationValue('recording-track', 'gain', 0.8, 2);
+        recordAutomationValue('recording-track', 'gain', 0.2, 3);
+        const key = makeKey('recording-track', 'gain');
+
+        const shouldCommit = vi.fn(() => false);
+        await executeAppAction(
+            {
+                type: 'setAutomationMode',
+                payload: { trackId: 'recording-track', mode: 'read', expectedMode: 'touch' },
+            },
+            { shouldCommit }
+        );
+
+        expect(shouldCommit).toHaveBeenCalledTimes(1);
+        expect(trackStore.value?.tracks.find((candidate) => candidate.id === 'recording-track')?.automationMode).toBe(
+            'touch'
+        );
+        expect(automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points).toEqual(baseline);
+        expect(activeRecording.get(key)?.touchGesture).toBe(true);
+        expect(activeRecording.get(key)?.lastValue).toBe(0.2);
+        expect(pendingPoints.get(key)).toHaveLength(2);
+        expect(touchActive.has(key)).toBe(true);
+    });
+
+    it('lets a released Touch ride own its undo history after a committed switch to Read', async () => {
+        const track = createTrack({
+            id: 'recording-track',
+            name: 'Ride',
+            kind: 'audio',
+            withoutDefaultDevice: true,
+        });
+        trackStore.set({
+            tracks: [{ ...track, automationMode: 'touch' }],
+            selectedTrackId: track.id,
+            ghostClips: [],
+        });
+        automationStore.set({ lanes: structuredClone([rideLane]) });
+        transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 1 });
+        flushAutomergeStorageWrites();
+
+        startAutomationRecording();
+        recordAutomationValue('recording-track', 'gain', 0.8, 2);
+        recordAutomationValue('recording-track', 'gain', 0.2, 3);
+        const key = makeKey('recording-track', 'gain');
+
+        await executeAppAction({
+            type: 'setAutomationMode',
+            payload: { trackId: 'recording-track', mode: 'read', expectedMode: 'touch' },
+        });
+
+        expect(trackStore.value?.tracks.find((candidate) => candidate.id === 'recording-track')?.automationMode).toBe(
+            'read'
+        );
+        expect(activeRecording.get(key)?.lastValue).toBeNull();
+        expect(touchActive.has(key)).toBe(false);
+        const released = structuredClone(
+            automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points ?? []
+        );
+        expect(released.length).toBeGreaterThan(baseline.length);
+        expect(undoHistoryStore.value?.past).toHaveLength(1);
+
+        stopAutomationRecording(8);
+
+        expect(automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points).toEqual(released);
+        expect(undoHistoryStore.value?.past.at(-1)?.label).toBe('Record Automation');
+
+        await undo();
+
+        expect(automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points).toEqual(baseline);
+
+        await redo();
+
+        expect(automationStore.value?.lanes.find((lane) => lane.id === 'recorded-gain')?.points).toEqual(released);
+    });
 });

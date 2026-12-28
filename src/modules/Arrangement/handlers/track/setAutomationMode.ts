@@ -2,7 +2,7 @@ import { createHandler } from '#/utils/createHandler';
 import { type HandlerValidationContext } from '#/utils/handlerContract';
 
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
-import { setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
+import { finalizeDeferredTouchAutomation, setAutomationMode } from '../../useCases/toggleTrackState/setAutomationMode';
 import { getPlannedTrackState } from '../getPlannedTrackState';
 
 import { createGuardedTrackPropertySessionEntryValidator } from './isGuardedTrackPropertySessionEntry';
@@ -42,7 +42,16 @@ export const handleSetAutomationMode = createHandler<'setAutomationMode'>({
         if (!track) {
             return { status: 'no-write' };
         }
-        setAutomationMode(action.payload.trackId, action.payload.mode, context?.executionMode);
+        const wasTouch = track.automationMode === 'touch';
+        setAutomationMode(action.payload.trackId, action.payload.mode, { deferTouchFinalization: true });
+        if (wasTouch && action.payload.mode === 'read' && context?.executionMode !== 'isolated-preview') {
+            const finalize = () => finalizeDeferredTouchAutomation(action.payload.trackId);
+            return {
+                status: 'written',
+                afterCommit: finalize,
+                afterAmbiguousCommit: finalize,
+            };
+        }
         return { status: 'written' };
     },
     isNoop: (action) => {

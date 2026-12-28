@@ -79,10 +79,8 @@ function sameControlPoint(left: AutomationPoint['cp1'], right: AutomationPoint['
     return left?.x === right?.x && left?.y === right?.y;
 }
 
-function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
+function samePointShape(left: AutomationPoint, right: AutomationPoint): boolean {
     return (
-        left.beat === right.beat &&
-        left.id === right.id &&
         left.value === right.value &&
         left.curve === right.curve &&
         left.tension === right.tension &&
@@ -90,6 +88,10 @@ function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
         sameControlPoint(left.cp1, right.cp1) &&
         sameControlPoint(left.cp2, right.cp2)
     );
+}
+
+function samePoint(left: AutomationPoint, right: AutomationPoint): boolean {
+    return left.beat === right.beat && left.id === right.id && samePointShape(left, right);
 }
 
 function samePoints(left: readonly AutomationPoint[], right: readonly AutomationPoint[]): boolean {
@@ -188,10 +190,40 @@ function matchActualToExpected(
     return { matchedExpected, matchedActual };
 }
 
+function correlatesWithPeerEdit(peer: AutomationPoint, baseline: AutomationPoint): boolean {
+    if (peer.id !== undefined && baseline.id !== undefined && peer.id === baseline.id) {
+        return true;
+    }
+    return peer.id !== baseline.id && peer.beat === baseline.beat && samePointShape(peer, baseline);
+}
+
+function peerChangedBaselineSlots(
+    actual: readonly AutomationPoint[],
+    expected: readonly AutomationPoint[],
+    baseline: readonly AutomationPoint[]
+): Set<AutomationPoint> {
+    const { matchedActual } = matchActualToExpected(actual, expected);
+    const missingBaselineSlots = baseline.filter((slot) => !expected.some((candidate) => samePoint(slot, candidate)));
+    const changed = new Set<AutomationPoint>();
+    for (const [index, peer] of actual.entries()) {
+        if (matchedActual[index] === true) {
+            continue;
+        }
+        const slot = missingBaselineSlots.find(
+            (candidate) => !changed.has(candidate) && correlatesWithPeerEdit(peer, candidate)
+        );
+        if (slot !== undefined) {
+            changed.add(slot);
+        }
+    }
+    return changed;
+}
+
 function baselineWithoutPeerRemovals(
     baselineAtBeat: readonly AutomationPoint[],
     expectedAtBeat: readonly AutomationPoint[],
-    matchedExpected: ReadonlySet<number>
+    matchedExpected: ReadonlySet<number>,
+    changedBaselineSlots: ReadonlySet<AutomationPoint>
 ): AutomationPoint[] {
     const remaining = [...baselineAtBeat];
     for (const [index, expectedPoint] of expectedAtBeat.entries()) {
@@ -203,16 +235,17 @@ function baselineWithoutPeerRemovals(
             remaining.splice(baselineIndex, 1);
         }
     }
-    return remaining;
+    return remaining.filter((point) => !changedBaselineSlots.has(point));
 }
 
 function reconcilePointsAtBeat(
     actualAtBeat: readonly AutomationPoint[],
     expectedAtBeat: readonly AutomationPoint[],
-    baselineAtBeat: readonly AutomationPoint[]
+    baselineAtBeat: readonly AutomationPoint[],
+    changedBaselineSlots: ReadonlySet<AutomationPoint>
 ): AutomationPoint[] {
     if (samePoints(actualAtBeat, expectedAtBeat)) {
-        return [...baselineAtBeat];
+        return baselineAtBeat.filter((point) => !changedBaselineSlots.has(point));
     }
 
     // A peer can add or change a point while the gesture has displaced other
@@ -220,7 +253,12 @@ function reconcilePointsAtBeat(
     // only the baseline points the peer actually changed or deleted, and keep
     // the unmatched actual points in their own order.
     const { matchedExpected, matchedActual } = matchActualToExpected(actualAtBeat, expectedAtBeat);
-    const baselineRemaining = baselineWithoutPeerRemovals(baselineAtBeat, expectedAtBeat, matchedExpected);
+    const baselineRemaining = baselineWithoutPeerRemovals(
+        baselineAtBeat,
+        expectedAtBeat,
+        matchedExpected,
+        changedBaselineSlots
+    );
     const reconciled: AutomationPoint[] = [];
     let baselinePlaced = false;
     for (const [index, actualPoint] of actualAtBeat.entries()) {
@@ -257,13 +295,16 @@ function reconcileGestureTail(
     const actualByBeat = pointsByBeat(actualTail);
     const expectedByBeat = pointsByBeat(expectedTail);
     const baselineByBeat = pointsByBeat(baselineTail);
+    const changedBaselineSlots = peerChangedBaselineSlots(actualTail, expectedTail, baselineTail);
     const tailBeats = new Set([...actualByBeat.keys(), ...expectedByBeat.keys(), ...baselineByBeat.keys()]);
 
     const reconciledTail: AutomationPoint[] = [];
     for (const beat of [...tailBeats].sort((left, right) => left - right)) {
         const actualAtBeat = actualByBeat.get(beat) ?? [];
         const expectedAtBeat = expectedByBeat.get(beat) ?? [];
-        reconciledTail.push(...reconcilePointsAtBeat(actualAtBeat, expectedAtBeat, baselineByBeat.get(beat) ?? []));
+        reconciledTail.push(
+            ...reconcilePointsAtBeat(actualAtBeat, expectedAtBeat, baselineByBeat.get(beat) ?? [], changedBaselineSlots)
+        );
     }
     if (samePoints(actualTail, reconciledTail)) {
         return;

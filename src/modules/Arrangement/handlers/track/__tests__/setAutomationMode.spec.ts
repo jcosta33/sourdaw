@@ -4,11 +4,13 @@ import { handleSetAutomationMode } from '../setAutomationMode';
 
 const mocks = vi.hoisted(() => ({
     setAutomationMode: vi.fn(),
+    finalizeDeferredTouchAutomation: vi.fn(),
     getTrackStoreState: vi.fn(),
 }));
 
 vi.mock('../../../useCases/toggleTrackState/setAutomationMode', () => ({
     setAutomationMode: mocks.setAutomationMode,
+    finalizeDeferredTouchAutomation: mocks.finalizeDeferredTouchAutomation,
 }));
 
 vi.mock('../../../useCases/getTrackStoreState', () => ({
@@ -29,10 +31,10 @@ describe('handleSetAutomationMode', () => {
             payload: { trackId: 't1', mode: 'write' },
         });
 
-        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'write', undefined);
+        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'write', { deferTouchFinalization: true });
     });
 
-    it('forwards an isolated-preview execution mode to the mode transition', () => {
+    it('defers Touch-to-Read finalization to a post-commit callback', () => {
         mocks.getTrackStoreState.mockReturnValue({
             tracks: [{ id: 't1', automationMode: 'touch' }],
         });
@@ -41,13 +43,33 @@ describe('handleSetAutomationMode', () => {
             payload: { trackId: 't1', mode: 'read' as const },
         };
 
-        void handleSetAutomationMode.execute(action, {
+        const result = handleSetAutomationMode.execute(action);
+
+        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'read', { deferTouchFinalization: true });
+        expect(result).toMatchObject({
+            status: 'written',
+            afterCommit: expect.any(Function),
+            afterAmbiguousCommit: expect.any(Function),
+        });
+    });
+
+    it('does not schedule live finalization from an isolated preview', () => {
+        mocks.getTrackStoreState.mockReturnValue({
+            tracks: [{ id: 't1', automationMode: 'touch' }],
+        });
+        const action = {
+            type: 'setAutomationMode' as const,
+            payload: { trackId: 't1', mode: 'read' as const },
+        };
+
+        const result = handleSetAutomationMode.execute(action, {
             actions: [action],
             actionIndex: 0,
             executionMode: 'isolated-preview',
         });
 
-        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'read', 'isolated-preview');
+        expect(mocks.setAutomationMode).toHaveBeenCalledWith('t1', 'read', { deferTouchFinalization: true });
+        expect(result).toEqual({ status: 'written' });
     });
 
     it('provides a description and inverse reflecting the mode transition', () => {
