@@ -712,7 +712,6 @@
                 "src/modules/Automation/useCases/__tests__/automationShapes.spec.ts",
                 "src/modules/Automation/useCases/automation/__tests__/prepareAutomationTimeOperation.spec.ts",
                 "src/modules/Automation/useCases/automationRecording/__tests__/stopAutomationRecording.spec.ts",
-                "src/modules/Bacteria/presentations/views/BacteriaPanel.tsx",
                 "src/modules/Bacteria/useCases/hydrateBacteriaPatchFromProject.ts",
                 "src/modules/BrowserAi/presentations/views/CapabilityReportPanel.tsx",
                 "src/modules/BrowserAi/presentations/views/ModelManagerPanel.tsx",

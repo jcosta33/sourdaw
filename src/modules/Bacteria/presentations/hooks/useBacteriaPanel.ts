@@ -45,7 +45,7 @@ const CROSSOVER_FREQ_KEYS = [
 
 function useBacteriaPanelState(deviceId: string): BacteriaState {
     const allInstances = useStore(bacteriaStore, {});
-    const state: BacteriaState = allInstances?.[deviceId] ?? getBacteriaState(deviceId);
+    const state: BacteriaState = allInstances[deviceId] ?? getBacteriaState(deviceId);
     // Project hydration follows the Fermenter/Gluten pattern (#3673): the store
     // slice is re-projected from the device's persisted parameterValues on
     // mount and on every relevant project change, so commands, undo, and
