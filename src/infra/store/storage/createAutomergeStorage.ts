@@ -1512,7 +1512,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         scoped: boolean;
         snapshotWaitToken: object | null;
         value: TData | null;
-        viewActivation?: object | undefined;
         write: PendingAutomergeStorageWrite;
         claimedExecution: ClaimedAutomergeStorageWrite | null;
         prepared?: { candidate: PreparedStorageCandidate; matches(): boolean; port: AutomergeStoragePort };
@@ -2092,7 +2091,8 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         const { value: visibleValue, revision: visibleRevision } = projectAutomergeStorageView(
             { value: committedCacheValue, revision: committedCacheRevision },
             pendingWritesByOwner,
-            options?.pendingView
+            options?.pendingView,
+            { owner: getCurrentAutomergeStorageMutationOwner(), unscopedOwner: unscopedCommitOwner }
         );
         cachedValue =
             preserveLocalRuntimeStateOnRecompute &&
@@ -2136,7 +2136,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         );
         if (visiblePending) {
             visiblePending.value = value;
-            visiblePending.viewActivation = options?.pendingView?.readActivation();
         } else {
             if (!Object.is(committedCacheValue, value)) {
                 sameHeads.clear();
@@ -2846,7 +2845,6 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
         cachedValue = scopedValue;
         cachedRevision = ++nextRevision;
         pending.value = scopedValue;
-        pending.viewActivation = options?.pendingView?.readActivation();
         pending.revision = cachedRevision;
         pending.authoredWithDocumentAuthority = hasObservedDocumentAuthority;
     };

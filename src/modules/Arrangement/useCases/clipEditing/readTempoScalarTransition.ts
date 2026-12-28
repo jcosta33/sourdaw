@@ -257,6 +257,8 @@ const tempoScalarTransitionByActionType: {
     restoreClipLoopLength: notATempoAction,
     createGrooveTemplate: notATempoAction,
     renameGrooveTemplate: notATempoAction,
+    editMixerSnapshot: notATempoAction,
+    applyMixerSnapshot: notATempoAction,
     restoreGrooveTemplateName: notATempoAction,
     deleteGrooveTemplate: notATempoAction,
     restoreDeletedGrooveTemplate: notATempoAction,

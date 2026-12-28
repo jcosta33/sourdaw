@@ -82,9 +82,13 @@ describe('loadSampleFromPath', () => {
         mocks.loadSample.mockResolvedValue(makeLoadResult());
         mocks.getWaveformPeaks.mockResolvedValue([0.2]);
         try {
-            await loadSampleFromPath('inst1', '/sample.wav');
+            const readFirstCategory = await loadSampleFromPath('inst1', '/sample.wav');
             expect(changed).toHaveBeenCalledExactlyOnceWith('inst1');
-            await loadSampleFromPath('inst1', '/sample.wav');
+            expect(readFirstCategory?.()).toBe('percussive');
+            const replacement = loadSampleFromPath('inst1', '/sample.wav');
+            expect(readFirstCategory?.()).toBeUndefined();
+            const readReplacementCategory = await replacement;
+            expect(readReplacementCategory?.()).toBe('percussive');
             expect(changed).toHaveBeenCalledTimes(2);
         } finally {
             unsubscribe();
@@ -243,7 +247,7 @@ describe('loadSampleFromPath', () => {
         await fastLoad;
 
         resolveSlowDecode(makeLoadResult({ sampleId: 2 }));
-        await slowLoad;
+        await expect(slowLoad).resolves.toBeUndefined();
 
         expect(mocks.setActiveSample).toHaveBeenCalledTimes(1);
         expect(mocks.setActiveSample).toHaveBeenCalledWith(

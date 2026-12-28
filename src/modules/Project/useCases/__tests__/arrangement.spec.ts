@@ -22,6 +22,7 @@ const { cancelPreparedBuffers, prepareCachedAudioBuffersFromIdb, publishPrepared
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     const actual = await importOriginal<typeof import('#/modules/AudioEngine/useCases')>();
     return {
+        engineParameterAdmissionRegistry: actual.engineParameterAdmissionRegistry,
         scheduleTrackVcaMultiplier: vi.fn(),
         setTrackVcaMultiplier: vi.fn(),
         isNativeProgrammeOutputOwned: () => false,
@@ -306,6 +307,7 @@ vi.mock('#/modules/Automation/useCases', async () => {
         isRecordingAutomation: vi.fn(),
         readActiveModulationValue: vi.fn(() => undefined),
         recordAutomationValue: vi.fn(),
+        releaseTouchAutomationForTrack: vi.fn(),
         removeAutomationLane: vi.fn(),
         removeAutomationLanesForTrack: vi.fn(),
         removeMapping: vi.fn(),

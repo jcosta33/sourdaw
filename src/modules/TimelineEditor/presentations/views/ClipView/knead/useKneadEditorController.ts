@@ -6,6 +6,7 @@ import { type TempoMapStoreState, type TransportState } from '#/modules/Transpor
 import { type KneadDragState } from '../kneadWindowGeometry';
 
 import { createKneadEditorGestures } from './kneadEditorGestures';
+import { createKneadEditorNavigation, type KneadEditorNavigation } from './kneadEditorNavigation';
 import { useKneadEditorAnalysis, type UseKneadEditorAnalysisResult } from './useKneadEditorAnalysis';
 import { useKneadEditorRenderer, useKneadEditorStateRef } from './useKneadEditorRenderer';
 
@@ -30,9 +31,11 @@ type KneadEditorControllerOptions = {
     setHoveredBlobId: Dispatch<SetStateAction<string | null>>;
 };
 
-export const useKneadEditorController = (
-    options: KneadEditorControllerOptions
-): ReturnType<typeof createKneadEditorGestures> & UseKneadEditorAnalysisResult => {
+export type UseKneadEditorControllerResult = ReturnType<typeof createKneadEditorGestures> &
+    UseKneadEditorAnalysisResult &
+    KneadEditorNavigation;
+
+export const useKneadEditorController = (options: KneadEditorControllerOptions): UseKneadEditorControllerResult => {
     const stateRef = useKneadEditorStateRef({
         kneadState: options.kneadState,
         zoom: options.zoom,
@@ -44,6 +47,11 @@ export const useKneadEditorController = (
         windowStartSeconds: options.windowStartSeconds,
         windowDurationSeconds: options.windowDurationSeconds,
     });
+    const visibleSourceWindow = {
+        startSeconds: options.windowStartSeconds,
+        endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
+    };
+    const pixelsPerSecond = 300 * options.zoom;
     const { analysisStatus, retryAnalysis } = useKneadEditorAnalysis({
         hasKnead: options.hasKnead,
         kneadState: options.kneadState,
@@ -65,14 +73,20 @@ export const useKneadEditorController = (
             canvasRef: options.canvasRef,
             clipId: options.clipId,
             kneadState: options.kneadState,
-            visibleSourceWindow: {
-                startSeconds: options.windowStartSeconds,
-                endSeconds: options.windowStartSeconds + options.windowDurationSeconds,
-            },
-            pixelsPerSecond: 300 * options.zoom,
+            visibleSourceWindow,
+            pixelsPerSecond,
             dragStartRef: options.dragStartRef,
             isDragging: options.isDragging,
             setIsDragging: options.setIsDragging,
+            setHoveredBlobId: options.setHoveredBlobId,
+        }),
+        ...createKneadEditorNavigation({
+            canvasRef: options.canvasRef,
+            kneadState: options.kneadState,
+            visibleSourceWindow,
+            pixelsPerSecond,
+            hoveredBlobId: options.hoveredBlobId,
+            isDragging: options.isDragging,
             setHoveredBlobId: options.setHoveredBlobId,
         }),
         analysisStatus,

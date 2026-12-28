@@ -106,7 +106,7 @@ function applyJumpRelocation(runtime: SchedulerRuntime, state: PlanningState, ju
     forgetHeldSynthVoices();
     discardStaleStoredMoves();
     stopActiveSources(schedulerSession.activeAudioSources, runtime.ctx);
-    schedulerSession.scheduledAudioClips.clear();
+    schedulerSession.clearScheduledAudioClips();
     schedulerSession.scheduledFrozenTracks.clear();
 }
 
