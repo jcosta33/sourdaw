@@ -1634,10 +1634,22 @@ describe('bootstrap', () => {
             beginMappedDeviceParameterGestureMock
         );
         const dependencies = setMidiLearnDependenciesMock.mock.calls[0]?.[0] as {
-            setDeviceParameter: (deviceId: string, paramId: string, value: number, channel: number, cc: number) => void;
+            setDeviceParameter: (sample: {
+                deviceId: string;
+                paramId: string;
+                value: number;
+                channel: number;
+                cc: number;
+            }) => void;
         };
-        dependencies.setDeviceParameter('device', 'cutoff', 42, 3, 74);
-        expect(mappedDeviceParameterMock).toHaveBeenCalledExactlyOnceWith(3, 74, 'device', 'cutoff', 42);
+        dependencies.setDeviceParameter({ deviceId: 'device', paramId: 'cutoff', value: 42, channel: 3, cc: 74 });
+        expect(mappedDeviceParameterMock).toHaveBeenCalledExactlyOnceWith({
+            deviceId: 'device',
+            paramId: 'cutoff',
+            value: 42,
+            channel: 3,
+            cc: 74,
+        });
     });
 
     describe('offline instrument setup dispatch', () => {

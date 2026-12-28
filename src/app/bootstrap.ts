@@ -414,8 +414,7 @@ function configureDeviceControlDependencies(): void {
     setMidiLearnDependencies({
         setTrackGainArrangement,
         setTrackPanArrangement,
-        setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-            mappedDeviceParameter(channel, cc, deviceId, paramId, value),
+        setDeviceParameter: mappedDeviceParameter,
         setFermenterMappedParam,
         findFermenterDevice,
         recordAutomationValue,

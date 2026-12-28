@@ -209,8 +209,7 @@ describe('MIDI Learn physical parameter ranges (C11 integration)', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement,
             setTrackPanArrangement,
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: mocks.setFermenterMappedParam,
             findFermenterDevice,
             recordAutomationValue: mocks.recordAutomationValue,

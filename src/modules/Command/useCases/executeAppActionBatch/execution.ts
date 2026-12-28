@@ -63,12 +63,9 @@ async function executePreparedActionHandler(input: {
     replayContext: ReturnType<typeof recordedHistoryExecutionContext>;
     deviceParameterRuntimeAuthority: HandlerValidationContext['deviceParameterRuntimeAuthority'];
 }): Promise<HandlerExecutionResult | void> {
-    return input.scope(() =>
-        input.prepared.handler.execute(input.prepared.action, {
+    return input.scope(() => {
+        const context = {
             ...input.replayContext,
-            ...(input.deviceParameterRuntimeAuthority
-                ? { deviceParameterRuntimeAuthority: input.deviceParameterRuntimeAuthority }
-                : {}),
             actions: input.preparedActions.map((candidate) => candidate.action),
             actionIndex: input.actionIndex,
             undoEntryId: input.undoEntryIds?.[input.actionIndex] ?? input.prepared.envelope.commandId,
@@ -76,8 +73,15 @@ async function executePreparedActionHandler(input: {
             signal: input.options?.signal,
             onDeferredEffectAttempt: input.options?.onDeferredEffectAttempt,
             workOwner: input.options?.workOwner,
-        })
-    );
+        };
+        if (input.deviceParameterRuntimeAuthority) {
+            return input.prepared.handler.execute(input.prepared.action, {
+                ...context,
+                deviceParameterRuntimeAuthority: input.deviceParameterRuntimeAuthority,
+            });
+        }
+        return input.prepared.handler.execute(input.prepared.action, context);
+    });
 }
 
 function applyPreparedHandlerResult(input: {
@@ -103,6 +107,15 @@ function applyPreparedHandlerResult(input: {
     prepared.postCommitEffect = result.postCommitEffect ?? null;
 }
 
+function prepareBatchAbort(
+    prepared: PreparedBatchAction,
+    authority: HandlerValidationContext['deviceParameterRuntimeAuthority']
+) {
+    if (authority)
+        return prepared.handler.prepareAbort?.(prepared.action, { deviceParameterRuntimeAuthority: authority }) ?? null;
+    return prepared.handler.prepareAbort?.(prepared.action) ?? null;
+}
+
 async function executePreparedBatch(input: {
     preparedActions: readonly PreparedBatchAction[];
     scope: AutomergeStorageTransactionScope;
@@ -121,9 +134,7 @@ async function executePreparedBatch(input: {
             }
             approvalConsumed = assertBatchApproval({ approvalConsumed, options: input.options });
             const deviceParameterRuntimeAuthority = input.options?.deviceParameterRuntimeAuthority?.(prepared.action);
-            prepared.afterAbort = deviceParameterRuntimeAuthority
-                ? (prepared.handler.prepareAbort?.(prepared.action, { deviceParameterRuntimeAuthority }) ?? null)
-                : (prepared.handler.prepareAbort?.(prepared.action) ?? null);
+            prepared.afterAbort = prepareBatchAbort(prepared, deviceParameterRuntimeAuthority);
             input.attemptedActions.push(prepared);
             const result = await executePreparedActionHandler({
                 prepared,

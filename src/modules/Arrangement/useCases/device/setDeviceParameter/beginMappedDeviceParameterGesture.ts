@@ -368,6 +368,16 @@ function finishMappedParameterGesture(
 
 type MappedGestureContext = NonNullable<ReturnType<typeof captureMappedGestureContext>>;
 
+function canSettleMappedPreview(context: MappedGestureContext, state: MappedPreviewState): boolean {
+    return (
+        !state.closed &&
+        context.projectCurrent() &&
+        state.value !== undefined &&
+        state.preview?.owns() === true &&
+        context.runtime.canCommit()
+    );
+}
+
 function ownsMappedRuntime(context: MappedGestureContext, state: MappedPreviewState, affectedParamId: string) {
     const authority =
         affectedParamId === context.paramId
@@ -429,6 +439,7 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
         startingWitness: starting,
         expectedWitness: () => expected,
         isProjectCurrent: () => !state.closed && projectCurrent(),
+        canSettlePreview: () => canSettleMappedPreview(context, state),
         ownsRuntime(affectedParamId = paramId) {
             return ownsMappedRuntime(context, state, affectedParamId);
         },

@@ -312,7 +312,7 @@ function installMidiDetuneMapping(): void {
     setMidiLearnDependencies({
         setTrackGainArrangement: () => {},
         setTrackPanArrangement: () => {},
-        setDeviceParameter: (deviceId, paramId, value, channel, cc) => sample(channel, cc, deviceId, paramId, value),
+        setDeviceParameter: sample,
         setFermenterMappedParam: () => {},
         findFermenterDevice: () => undefined,
         recordAutomationValue: () => {},
@@ -428,8 +428,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
             setTrackPanArrangement: () => {},
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: () => {},
             findFermenterDevice: () => undefined,
             recordAutomationValue: () => {},
@@ -522,8 +521,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
             setTrackPanArrangement: () => {},
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: () => {},
             findFermenterDevice: () => undefined,
             recordAutomationValue: () => {},
@@ -604,8 +602,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             setMidiLearnDependencies({
                 setTrackGainArrangement: () => {},
                 setTrackPanArrangement: () => {},
-                setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                    sample(channel, cc, deviceId, paramId, value),
+                setDeviceParameter: sample,
                 setFermenterMappedParam: () => {},
                 findFermenterDevice: () => undefined,
                 recordAutomationValue: () => {},
@@ -685,8 +682,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
             setTrackPanArrangement: () => {},
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: () => {},
             findFermenterDevice: () => undefined,
             recordAutomationValue: () => {},
@@ -764,8 +760,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
             setTrackPanArrangement: () => {},
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: () => {},
             findFermenterDevice: () => undefined,
             recordAutomationValue: () => {},
@@ -827,8 +822,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
             setTrackPanArrangement: () => {},
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setFermenterMappedParam: () => {},
             findFermenterDevice: () => undefined,
             recordAutomationValue: () => {},

@@ -93,8 +93,7 @@ describe('a controller mapped to Gluten Amount', () => {
         settlePendingProjectWritesAndCaptureRevision();
         const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
         const dependencies: MidiLearnDependencies = {
-            setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
-                sample(channel, cc, deviceId, paramId, value),
+            setDeviceParameter: sample,
             setTrackGainArrangement: unused,
             setTrackPanArrangement: unused,
             setFermenterMappedParam: unused,
