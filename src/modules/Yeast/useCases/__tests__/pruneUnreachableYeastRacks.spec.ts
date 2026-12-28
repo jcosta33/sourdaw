@@ -166,4 +166,33 @@ describe('pruning a removed Yeast device rack once no undo entry can restore it'
         expect(readYeastRack(DEVICE_ID).processors).toEqual([]);
         expect(hasGrooveAssignment()).toBe(false);
     });
+
+    it('prunes the duplicate track rack once undoing the duplicate is discarded', async () => {
+        await executeAppAction({ type: 'duplicateTrack', payload: { trackId: TRACK_ID } });
+        flushAutomergeStorageWrites();
+        const copy = trackStore.value?.tracks.find((track) => track.id !== TRACK_ID);
+        const copyDeviceId = copy?.devices.find((device) => device.type === 'yeast')?.id;
+        if (!copy || !copyDeviceId) {
+            throw new Error('Expected the duplicated track to hold a Yeast device');
+        }
+        expect(storedRackDeviceIds(document)).toContain(copyDeviceId);
+
+        await undo();
+        flushAutomergeStorageWrites();
+
+        expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([TRACK_ID]);
+        expect(storedRackDeviceIds(document)).toContain(copyDeviceId);
+
+        await executeAppAction({
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: GROOVE_ID, bypassed: true, deviceId: DEVICE_ID },
+        });
+        await vi.waitFor(() => {
+            flushAutomergeStorageWrites();
+            expect(storedRackDeviceIds(document)).not.toContain(copyDeviceId);
+        });
+
+        expect(storedRackDeviceIds(document)).toContain(DEVICE_ID);
+        expect(readYeastRack(DEVICE_ID).processors.map((processor) => processor.id)).toEqual([GROOVE_ID]);
+    });
 });
