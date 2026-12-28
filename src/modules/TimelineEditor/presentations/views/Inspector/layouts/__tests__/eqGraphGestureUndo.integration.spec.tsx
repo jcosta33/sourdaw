@@ -12,7 +12,12 @@ import { useStore } from '#/infra/store/useStore';
 import { installTransactionalIndexedDb } from '#/infra/testing/installTransactionalIndexedDb';
 import { type Device, type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack, getPluginById } from '#/modules/Arrangement/useCases';
-import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
+import {
+    captureDeviceParameterRuntimeWriteAuthority,
+    initEngineDeviceCollaborators,
+    readAudioEngine,
+    updateDeviceParam,
+} from '#/modules/AudioEngine/useCases';
 import { automationStore } from '#/modules/Automation/stores';
 import { setAutomationRecordingDependencies, stopAutomationRecording } from '#/modules/Automation/useCases';
 import { clearHandlerRegistry, macroStore, undoHistoryStore } from '#/modules/Command/stores';
@@ -45,6 +50,7 @@ import {
     resetCrdtProjectAuthority,
     sessionUndoWitnessStampPort,
     settlePendingProjectWritesAndCaptureRevision,
+    transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { defaultTransportState, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
@@ -129,8 +135,27 @@ function targetTrack(device: Device): Track {
     };
 }
 
+const engineWrites: { trackId: string; deviceId: string; paramId: string; value: number }[] = [];
+
+function installEngineDevice(device: Device, trackId: string): void {
+    const strip = readAudioEngine().ensureTrackStrip(trackId);
+    strip.deviceNodes.length = 0;
+    const node = new AudioContext().createGain();
+    strip.deviceNodes.push({
+        deviceId: device.id,
+        type: device.type,
+        nodes: [node],
+        inputNode: node,
+        outputNode: node,
+        controller: {
+            setParam: (paramId, value) => engineWrites.push({ trackId, deviceId: device.id, paramId, value }),
+        },
+    });
+}
+
 function seed(device: Device = makeDevice()): void {
     trackStore.set({ tracks: [targetTrack(device)], selectedTrackId: TRACK_ID, ghostClips: [] });
+    installEngineDevice(device, TRACK_ID);
     settlePendingProjectWritesAndCaptureRevision();
 }
 
@@ -232,6 +257,7 @@ describe('actual registered EQ graph gesture through real project and history', 
     });
     beforeEach(async () => {
         vi.clearAllMocks();
+        engineWrites.length = 0;
         fillAudioEngineToken();
         Object.assign(readAudioEngine().context, createMockAudioContext());
         initEngineDeviceCollaborators();
@@ -378,7 +404,76 @@ describe('actual registered EQ graph gesture through real project and history', 
         expect(rawValues()[MID_FREQ]).toBe(DRAG_FREQ);
     });
 
+    it('commits an EQ band drag despite a newer runtime write to an untouched band', async () => {
+        render(<Layout />);
+        const canvas = begin();
+        moveTo(canvas, DRAG_FREQ, DRAG_GAIN);
+
+        const lowGainAuthority = captureDeviceParameterRuntimeWriteAuthority(TRACK_ID, DEVICE_ID, 'eq-low-gain');
+        updateDeviceParam(TRACK_ID, DEVICE_ID, 'eq-low-gain', 3);
+        expect(lowGainAuthority.canCommit()).toBe(false);
+        end(canvas);
+
+        await waitFor(() => {
+            expect(rawValues()[MID_GAIN]).toBe(DRAG_GAIN);
+            expect(rawValues()[MID_FREQ]).toBe(DRAG_FREQ);
+            expect(values()[MID_GAIN]).toBe(DRAG_GAIN);
+            expect(values()[MID_FREQ]).toBe(DRAG_FREQ);
+            expect(depth()).toBe(2);
+        });
+        expect(rawValues()['eq-low-gain']).toBe(0);
+        const lowGainWrites = engineWrites.filter(
+            (write) => write.deviceId === DEVICE_ID && write.paramId === 'eq-low-gain'
+        );
+        expect(lowGainWrites.at(-1)).toMatchObject({ value: 3 });
+    });
+
+    it('does not overwrite a newer runtime write to a dragged parameter', async () => {
+        render(<Layout />);
+        const canvas = begin();
+        moveTo(canvas, DRAG_FREQ, DRAG_GAIN);
+        const entered = Promise.withResolvers<void>();
+        const release = Promise.withResolvers<void>();
+        const snapshot = transactSnapshot(async () => {
+            entered.resolve();
+            await release.promise;
+        });
+        try {
+            await entered.promise;
+            end(canvas);
+            const gainAuthority = captureDeviceParameterRuntimeWriteAuthority(TRACK_ID, DEVICE_ID, MID_GAIN);
+            updateDeviceParam(TRACK_ID, DEVICE_ID, MID_GAIN, 5);
+            expect(gainAuthority.canCommit()).toBe(false);
+            await act(async () => {
+                release.resolve();
+                await snapshot;
+            });
+
+            await waitFor(() => {
+                expect(rawValues()[MID_GAIN]).toBe(DRAG_GAIN);
+                expect(rawValues()[MID_FREQ]).toBe(DRAG_FREQ);
+                expect(values()[MID_GAIN]).toBe(DRAG_GAIN);
+                expect(values()[MID_FREQ]).toBe(DRAG_FREQ);
+                expect(depth()).toBe(2);
+            });
+            const gainWrites = engineWrites.filter(
+                (write) => write.deviceId === DEVICE_ID && write.paramId === MID_GAIN
+            );
+            expect(gainWrites.at(-1)).toMatchObject({ value: 5 });
+            const freqWrites = engineWrites.filter(
+                (write) => write.deviceId === DEVICE_ID && write.paramId === MID_FREQ
+            );
+            expect(freqWrites.at(-1)).toMatchObject({ value: DRAG_FREQ });
+        } finally {
+            await act(async () => {
+                release.resolve();
+                await snapshot;
+            });
+        }
+    });
+
     it('keeps a newly added EQ when the graph gesture is undone first', async () => {
+        readAudioEngine().ensureTrackStrip(TRACK_ID).deviceNodes.length = 0;
         trackStore.set({
             tracks: [createTrack({ id: TRACK_ID, name: 'Guitar', kind: 'audio', withoutDefaultDevice: true })],
             selectedTrackId: TRACK_ID,

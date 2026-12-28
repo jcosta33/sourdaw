@@ -301,8 +301,7 @@ function settleGesture(context: GroupGestureContext): void {
     if (!gesture || gesture.invalidated || gesture.settling) {
         return;
     }
-    const authoritiesCurrent = gesture.parameters.every((entry) => entry.runtimeAuthority.canCommit());
-    const device = authoritiesCurrent ? readGestureDevice(gesture, true) : undefined;
+    const device = readGestureDevice(gesture, true);
     if (!device) {
         cancelGesture(context, gesture);
         return;
@@ -316,6 +315,10 @@ function settleGesture(context: GroupGestureContext): void {
             continue;
         }
         changes.push({ entry, value: entry.previewValue });
+    }
+    if (!changes.every(({ entry }) => entry.runtimeAuthority.canCommit())) {
+        cancelGesture(context, gesture);
+        return;
     }
     if (changes.length === 0) {
         releaseGestureTouchAutomation(gesture);
