@@ -139,19 +139,20 @@ function captureGit(cwd: string, args: string[]): string {
 
 export function buildGuardedVitestArgs(guardScript: string, specs: readonly string[]): string[] {
     const safeSpecs = specs.map((spec) => (spec.startsWith('-') ? `./${spec}` : spec));
-    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', '--maxWorkers=1', ...safeSpecs];
+    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'exec', 'vitest', 'run', ...safeSpecs];
 }
 
 export function buildGuardedSpecsEnv(
     parentEnv: NodeJS.ProcessEnv = process.env,
     platform: NodeJS.Platform = process.platform
 ): NodeJS.ProcessEnv {
+    const env = { ...parentEnv, VITEST_MAX_WORKERS: '1' };
     if (platform === 'win32') {
-        return parentEnv;
+        return env;
     }
     const existing = (parentEnv.PATH ?? '').split(delimiter).filter((entry) => entry.length > 0);
     const pathEntries = [...new Set([...existing, ...POSIX_SYSTEM_PATH_DIRS])];
-    return { ...parentEnv, PATH: pathEntries.join(delimiter) };
+    return { ...env, PATH: pathEntries.join(delimiter) };
 }
 
 export type GuardedSpawnResult = {

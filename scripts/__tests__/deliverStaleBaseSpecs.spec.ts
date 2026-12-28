@@ -104,7 +104,6 @@ describe('buildGuardedVitestArgs', () => {
             'exec',
             'vitest',
             'run',
-            '--maxWorkers=1',
             'src/modules/Audio/foo.spec.ts',
         ]);
 
@@ -129,7 +128,6 @@ describe('buildGuardedVitestArgs', () => {
             'exec',
             'vitest',
             'run',
-            '--maxWorkers=1',
             'src/first.spec.ts',
             './-edge.spec.ts',
             'src/last.test.ts',
@@ -143,7 +141,7 @@ describe('buildGuardedVitestArgs', () => {
 
     it('prefixes leading-dash spec paths with ./ without inserting -- after run', () => {
         const argv = buildGuardedVitestArgs('/repo/scripts/resourceGuard.ts', ['-edge.spec.ts']);
-        expect(argv.slice(-3)).toEqual(['run', '--maxWorkers=1', './-edge.spec.ts']);
+        expect(argv.slice(-2)).toEqual(['run', './-edge.spec.ts']);
         const runIndex = argv.indexOf('run');
         expect(argv.slice(runIndex + 1)).not.toContain('--');
     });
@@ -154,10 +152,13 @@ describe('buildGuardedSpecsEnv', () => {
         const parentEnv: NodeJS.ProcessEnv = {
             PATH: ['/opt/homebrew/bin', '/bin', '/opt/homebrew/bin', '', '/usr/local/bin'].join(delimiter),
             CUSTOM_FLAG: '1',
+            VITEST_MAX_WORKERS: '2',
         };
         const env = buildGuardedSpecsEnv(parentEnv, 'darwin');
 
         expect(env.CUSTOM_FLAG).toBe('1');
+        expect(env.VITEST_MAX_WORKERS).toBe('1');
+        expect(parentEnv.VITEST_MAX_WORKERS).toBe('2');
         expect(env.PATH).toBe(
             ['/opt/homebrew/bin', '/bin', '/usr/local/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter)
         );
@@ -173,9 +174,13 @@ describe('buildGuardedSpecsEnv', () => {
         expect(buildGuardedSpecsEnv({}, 'darwin').PATH).toBe(expected);
     });
 
-    it('returns parentEnv unchanged on win32', () => {
-        const parentEnv: NodeJS.ProcessEnv = { PATH: 'C:\\Windows\\System32' };
-        expect(buildGuardedSpecsEnv(parentEnv, 'win32')).toBe(parentEnv);
+    it('preserves win32 PATH and overrides the inherited worker limit without modifying the parent', () => {
+        const parentEnv: NodeJS.ProcessEnv = { PATH: 'C:\\Windows\\System32', VITEST_MAX_WORKERS: '2' };
+        expect(buildGuardedSpecsEnv(parentEnv, 'win32')).toEqual({
+            PATH: 'C:\\Windows\\System32',
+            VITEST_MAX_WORKERS: '1',
+        });
+        expect(parentEnv.VITEST_MAX_WORKERS).toBe('2');
     });
 });
 
@@ -364,11 +369,13 @@ describe('runGuardedSpecs', () => {
 
     it('passes POSIX system PATH dirs to the vitest spawn while preserving pinned precedence', () => {
         const originalPath = process.env.PATH;
+        const originalWorkers = process.env.VITEST_MAX_WORKERS;
         const pinnedPath = ['/opt/homebrew/bin', '/bin', '/opt/homebrew/bin'].join(delimiter);
         const capturedEnvs: Array<NodeJS.ProcessEnv | undefined> = [];
 
         try {
             process.env.PATH = pinnedPath;
+            process.env.VITEST_MAX_WORKERS = '2';
             const result = runGuardedSpecs(context, (_command, _args, options) => {
                 capturedEnvs.push(options.env);
                 return { status: 0, stdout: '', stderr: '' };
@@ -377,10 +384,17 @@ describe('runGuardedSpecs', () => {
             expect(result).toEqual({ status: 'passed' });
             expect(capturedEnvs).toHaveLength(2);
             expect(capturedEnvs[0]).toBeUndefined();
+            expect(capturedEnvs[1]?.VITEST_MAX_WORKERS).toBe('1');
+            expect(process.env.VITEST_MAX_WORKERS).toBe('2');
             const posixExpectedPath = ['/opt/homebrew/bin', '/bin', '/usr/bin', '/usr/sbin', '/sbin'].join(delimiter);
             const expectedPath = process.platform === 'win32' ? pinnedPath : posixExpectedPath;
             expect(capturedEnvs[1]?.PATH).toBe(expectedPath);
         } finally {
+            if (originalWorkers === undefined) {
+                delete process.env.VITEST_MAX_WORKERS;
+            } else {
+                process.env.VITEST_MAX_WORKERS = originalWorkers;
+            }
             if (originalPath === undefined) {
                 delete process.env.PATH;
             } else {
