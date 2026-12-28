@@ -159,9 +159,8 @@ function installLock(root: string, owner: unknown): string {
     return oid;
 }
 
-// Cases that run cleanup repeatedly against the real git fixture pass an explicit 30 s ceiling because
-// their cost scales with host load (one measured 7.4 s on a loaded machine). Other cases keep the 5 s default.
-// These suites run real Git fixtures and can exceed the 5-second default on a loaded shared host.
+// Real-Git cleanup fixtures can exceed the 5 s default under host load (one measured 7.4 s).
+// The real-Git suites use a 30 s ceiling; the synthetic proof suites below keep the default.
 describe('automatic lane cleanup', { timeout: 30_000 }, () => {
     it('preserves raw bytes and original receipt fingerprints, and distinguishes absent files', () => {
         const f = fixture();
