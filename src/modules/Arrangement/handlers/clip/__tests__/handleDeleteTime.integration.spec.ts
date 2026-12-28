@@ -1840,6 +1840,8 @@ describe('Delete Time take ownership through Command and CRDT', () => {
     it('selected-track executeAppAction keeps its history payload free of a global replay plan', async () => {
         hydrateProductionContracts();
         arrangeJoinedOwners();
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
         const original = durableOwners();
         const unselectedBefore = structuredClone({
             tracks: trackStore.value!.tracks.filter((track) => track.id !== 'track-1'),
