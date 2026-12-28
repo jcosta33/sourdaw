@@ -87,6 +87,7 @@ export type HydratableProjectData = {
     vcaTracksMigrated?: boolean;
     gainEnvelopes?: unknown;
     warpStates?: unknown;
+    mixerSnapshots?: unknown;
     modulation?: unknown;
     cvGate?: unknown;
     /** Owner-decoded by ControlSurface's `sanitizeMidiLearnState`, for the same

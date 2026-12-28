@@ -115,6 +115,7 @@ export type ProjectData = {
     midi: ProjectMidi;
     chordTrack?: ProjectChordTrackState;
     grooves?: ProjectGrooveState;
+    mixerSnapshots?: { snapshots: ReturnType<typeof import('#/modules/Arrangement/useCases').getMixerSnapshots> };
     /** Device-keyed racks on write; the legacy flat form is read-tolerated. */
     yeast?: ProjectYeastState | ProjectYeastFlatState;
     /**
