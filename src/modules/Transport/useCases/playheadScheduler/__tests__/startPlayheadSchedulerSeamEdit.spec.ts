@@ -2,9 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { fillTransportRegisteredPorts } from '#/app/__tests__/fillTransportRegisteredPorts';
 import { logger } from '#/infra/logger/appLogger';
-import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 import { activeRecordingRef, type Track } from '#/modules/Arrangement/stores';
 import { startRecording, stopRecording, stageRecordingTake } from '#/modules/Arrangement/useCases';
+import { stopAllScheduled } from '#/modules/AudioEngine/useCases';
 
 import { holdSynthVoice } from '../../../__tests__/holdSynthVoice';
 import { BEAT_EPSILON } from '../../../models/TempoMap';
@@ -541,7 +541,8 @@ describe('startPlayheadScheduler seam vs mid-playback edit', () => {
         const audibleClicks = new Map<number, boolean[]>();
         scheduleClickSpy.mockImplementation((time, accent) => {
             const frame = Math.round(time * audioContextStub.sampleRate);
-            audibleClicks.set(frame, [...(audibleClicks.get(frame) ?? []), accent]);
+            const accents = audibleClicks.get(frame) ?? [];
+            audibleClicks.set(frame, [...accents, accent]);
         });
         vi.mocked(stopAllScheduled).mockImplementation((cutoff) => {
             const cutoffFrame = Math.round((cutoff ?? ctxTime.now) * audioContextStub.sampleRate);

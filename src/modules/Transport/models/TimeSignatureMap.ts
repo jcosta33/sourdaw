@@ -131,8 +131,13 @@ function decimalCoordinate(value: number): { coefficient: bigint; exponent: numb
 }
 
 // Canonical decimal coordinates distinguish a nominal seam from an earlier round-trip beat.
-function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number): bigint | null {
-    if (!Number.isFinite(beforeBeat) || !Number.isSafeInteger(segment.denominator) || segment.denominator <= 0) {
+function firstExcludedOrdinal(segment: TimeSignatureSegment, beforeBeat: number, toBeat: number): bigint | null {
+    if (
+        beforeBeat > toBeat + GRID_EPSILON ||
+        !Number.isFinite(beforeBeat) ||
+        !Number.isSafeInteger(segment.denominator) ||
+        segment.denominator <= 0
+    ) {
         return null;
     }
     const origin = decimalCoordinate(segment.startBeat);
@@ -179,8 +184,7 @@ export function getMetricalBeatsBetween(
         return beats;
     }
 
-    const fenceInWindow = beforeBeat <= toBeat + GRID_EPSILON;
-    let excludedOrdinal = fenceInWindow ? firstExcludedOrdinal(segment, beforeBeat) : null;
+    let excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat, toBeat);
     let ordinal = Math.ceil((fromBeat - segment.startBeat) / segment.beatUnit - GRID_EPSILON);
     let beat = segment.startBeat + ordinal * segment.beatUnit;
 
@@ -193,7 +197,7 @@ export function getMetricalBeatsBetween(
             if (segment.startBeat !== boundary || !hasAdvancingMetricalGrid(segment, boundary)) {
                 break;
             }
-            excludedOrdinal = fenceInWindow ? firstExcludedOrdinal(segment, beforeBeat) : null;
+            excludedOrdinal = firstExcludedOrdinal(segment, beforeBeat, toBeat);
             ordinal = 0;
             beat = segment.startBeat;
         }
