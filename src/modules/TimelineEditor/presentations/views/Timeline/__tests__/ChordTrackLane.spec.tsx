@@ -1547,7 +1547,7 @@ describe('ChordTrackLane', () => {
     });
 
     it.each([true, false])('announces a committed-error last-row removal (keyboard: %s)', async (byKey) => {
-        const onRemovedByKey = vi.fn();
+        const onRemovedByKey = vi.fn(() => screen.getByRole('button', { name: 'Beat ruler' }).focus());
         mockChordState = { enabled: false, events: [oneEvent] };
         configureAutomergeStoragePort(null);
         chordTrackStore.set({ enabled: false, events: [oneEvent] });
@@ -1555,15 +1555,19 @@ describe('ChordTrackLane', () => {
             chordTrackStore.set({ enabled: false, events: [] });
             throw createAppActionCommittedError({ actionType: 'removeChordEvent', cause: new Error('history failed') });
         });
-        const view = render(
-            <ChordTrackRow
-                hasChords
-                pixelsPerBeat={16}
-                scrollX={0}
-                viewportWidth={1000}
-                onRemovedByKey={onRemovedByKey}
-            />
+        const row = (hasChords: boolean) => (
+            <>
+                <button type="button">Beat ruler</button>
+                <ChordTrackRow
+                    hasChords={hasChords}
+                    pixelsPerBeat={16}
+                    scrollX={0}
+                    viewportWidth={1000}
+                    onRemovedByKey={onRemovedByKey}
+                />
+            </>
         );
+        const view = render(row(true));
         const block = getChordBlock();
         if (byKey) {
             act(() => block.focus());
@@ -1573,19 +1577,14 @@ describe('ChordTrackLane', () => {
             await runAndSettle(() => fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' })));
         }
         mockChordState = { enabled: false, events: [] };
-        view.rerender(
-            <ChordTrackRow
-                hasChords={false}
-                pixelsPerBeat={16}
-                scrollX={0}
-                viewportWidth={1000}
-                onRemovedByKey={onRemovedByKey}
-            />
-        );
+        view.rerender(row(false));
 
         expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Removed C chord at beat 4.');
         expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
+        if (byKey) {
+            expect(screen.getByRole('button', { name: 'Beat ruler' })).toHaveFocus();
+        }
     });
 
     it('opens the chord’s menu for a Ctrl-press on macOS without starting a drag', () => {

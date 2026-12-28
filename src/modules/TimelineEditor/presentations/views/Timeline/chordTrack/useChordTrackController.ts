@@ -148,7 +148,13 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
             suppressDragMenuRef.current = false;
         };
         window.addEventListener('blur', clearPendingMenu);
-        return () => window.removeEventListener('blur', clearPendingMenu);
+        window.addEventListener('pointerdown', clearPendingMenu, true);
+        window.addEventListener('keydown', clearPendingMenu, true);
+        return () => {
+            window.removeEventListener('blur', clearPendingMenu);
+            window.removeEventListener('pointerdown', clearPendingMenu, true);
+            window.removeEventListener('keydown', clearPendingMenu, true);
+        };
     }, []);
 
     const dragSession = useLaneDragSession();
@@ -667,7 +673,6 @@ const closeLaneMenu = (context: ChordTrackActionContext, byKey: boolean): void =
 export type ChordTrackHandlers = {
     handleContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
     handleLanePointerDown: (event: PointerEvent<HTMLDivElement>) => void;
-    handlePointerDownCapture: () => void;
     handleLaneMouseDown: (event: MouseEvent<HTMLDivElement>) => void;
     handleMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     handleChordKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -689,9 +694,6 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
     return {
         handleContextMenu: (event) => handleChordContextMenu(context, event),
         handleLanePointerDown: (event) => handleLanePointerDown(context, event),
-        handlePointerDownCapture: () => {
-            context.suppressDragMenuRef.current = false;
-        },
         handleLaneMouseDown: (event) => handleLaneMouseDown(context, event),
         handleMenuKeyDown: (event) => handleChordMenuKeyDown(context, event),
         handleChordKeyDown: (keyboardEvent, event) => handleChordKeyDown(context, keyboardEvent, event),
