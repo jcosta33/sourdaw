@@ -85,7 +85,7 @@ function validateDutyMean(
     tick: number,
     idle: number,
     mean: number
-): void {
+): { tolerance: number; idleCount: number } {
     const count = finite(row.sampleCount, `${id} sample count`);
     if (!Number.isSafeInteger(count) || count < 1 || count > 2 ** 32 - 1) {
         throw new Error(`Whole-engine reference row ${id} has invalid population`);
@@ -102,6 +102,7 @@ function validateDutyMean(
     if (Math.abs(mean - expected) > tolerance) {
         throw new Error(`Whole-engine reference row ${id} has invalid duty mean`);
     }
+    return { tolerance, idleCount };
 }
 
 function rowCost(row: RecordValue, id: string): Cost {
@@ -131,15 +132,17 @@ function rowCost(row: RecordValue, id: string): Cost {
     const upper = nonnegative(duty.amortisedMeanMs, `${id} amortised cost`);
     const tick = nonnegative(duty.tickCostMs, `${id} tick cost`);
     const idle = nonnegative(duty.idleCostMs, `${id} idle cost`);
+    const { tolerance, idleCount } = validateDutyMean(row, id, recipe.periodQuanta, tick, idle, upper);
     if (
-        tickFloor > tick ||
-        idleFloor > idle ||
+        tickFloor > tick + tolerance ||
+        idleFloor > idle + tolerance ||
+        (idleCount === 0 && idleFloor !== 0) ||
+        (idleCount > 0 && idle > tickFloor + tolerance) ||
         dutyFloor !== idleFloor + (tickFloor - idleFloor) / recipe.periodQuanta ||
-        dutyFloor > upper
+        dutyFloor > upper + tolerance
     ) {
         throw new Error(`Whole-engine reference row ${id} has invalid duty floor`);
     }
-    validateDutyMean(row, id, recipe.periodQuanta, tick, idle, upper);
     return { median, floor: dutyFloor, upper, spike: tick - idle, measurable, spread };
 }
 

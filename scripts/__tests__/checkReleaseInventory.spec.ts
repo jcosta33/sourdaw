@@ -3736,7 +3736,13 @@ describe('release inventory', () => {
                 const tick = 0.8;
                 const mean = (tick + idle * (count - 1)) / count;
                 Object.assign(row, { sampleCount: count });
-                Object.assign(row.dutyCycle, { tickCostMs: tick, idleCostMs: idle, amortisedMeanMs: mean });
+                Object.assign(row.dutyCycle, {
+                    tickFloorMs: tick,
+                    amortisedFloorMs: tick / 16,
+                    tickCostMs: tick,
+                    idleCostMs: idle,
+                    amortisedMeanMs: mean,
+                });
                 Object.assign(control.referenceProject, {
                     audioUpperBoundMs: mean,
                     audioWorstQuantumUpperMs: mean + (tick - idle),
@@ -3748,6 +3754,40 @@ describe('release inventory', () => {
             Object.assign(member(oversized, 'knead'), { sampleCount: 2 ** 32 });
             write(oversized);
             expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid population');
+            const inverted = structuredClone(zero);
+            const invertedKnead = member(inverted, 'knead');
+            if (invertedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            Object.assign(invertedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: 0.2,
+                idleFloorMs: 0.1,
+                idleCostMs: 0.3,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: 0.29375,
+            });
+            Object.assign(inverted.referenceProject, { audioUpperBoundMs: 0.29375, audioWorstQuantumUpperMs: 0.29375 });
+            write(inverted);
+            expect(() => assessWholeEngineQuantumCapability(root)).toThrow('invalid duty floor');
+            const rounded = structuredClone(zero);
+            const roundedKnead = member(rounded, 'knead');
+            if (roundedKnead.dutyCycle === null) {
+                throw new Error('Missing Knead duty fixture');
+            }
+            const samples = Array.from({ length: 20000 }, () => 0.1);
+            const average = samples.reduce((total, sample) => total + sample, 0) / samples.length;
+            Object.assign(roundedKnead.dutyCycle, {
+                tickFloorMs: 0.1,
+                tickCostMs: average,
+                idleFloorMs: 0.1,
+                idleCostMs: average,
+                amortisedFloorMs: 0.1,
+                amortisedMeanMs: average,
+            });
+            Object.assign(rounded.referenceProject, { audioUpperBoundMs: average, audioWorstQuantumUpperMs: average });
+            write(rounded);
+            expect(assessWholeEngineQuantumCapability(root).status).toBe('established');
             const unreliableAudio = valid();
             const audioRow = member(unreliableAudio, 'crumbs');
             audioRow.calibration = {
