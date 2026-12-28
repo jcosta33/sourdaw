@@ -4022,7 +4022,7 @@ export function shellPort(
             number
         );
 
-    function liveDeliveryTarget(number: number): DeliveryPair {
+    const liveDeliveryTarget = (number: number): DeliveryPair => {
         const query =
             'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){state isDraft headRefOid baseRefName baseRef{name target{oid}}}}}';
         const response = parseJson<unknown>(
@@ -4064,7 +4064,7 @@ export function shellPort(
             fail(`PR #${number} live delivery target does not match the approved head and base`);
         }
         return { head: pr.headRefOid, main: pr.baseRef.target.oid };
-    }
+    };
 
     return {
         fetch: () => {
