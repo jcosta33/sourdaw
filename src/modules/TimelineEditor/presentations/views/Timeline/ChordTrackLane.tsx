@@ -89,6 +89,7 @@ export const ChordTrackLane = ({
                 style={{ height: CHORD_TRACK_LANE_HEIGHT }}
                 onContextMenu={handlers.handleContextMenu}
                 onPointerDown={handlers.handleLanePointerDown}
+                onPointerDownCapture={handlers.handlePointerDownCapture}
                 onMouseDown={handlers.handleLaneMouseDown}
                 role="region"
                 aria-label="Chord track"

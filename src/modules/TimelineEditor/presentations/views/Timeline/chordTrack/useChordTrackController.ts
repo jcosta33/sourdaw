@@ -69,6 +69,8 @@ type ChordTrackRefs = {
     ownRemovalRef: RefObject<boolean>;
     mountedRef: RefObject<boolean>;
     pendingRef: RefObject<boolean>;
+    mouseDragRef: RefObject<boolean>;
+    suppressDragMenuRef: RefObject<boolean>;
     pixelsPerBeatRef: RefObject<number>;
     eventsRef: RefObject<ChordTrackEvent[]>;
     useFlatsRef: RefObject<boolean>;
@@ -114,6 +116,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     const ownRemovalRef = useRef(false);
     const mountedRef = useRef(true);
     const pendingRef = useRef(false);
+    const mouseDragRef = useRef(false);
+    const suppressDragMenuRef = useRef(false);
     // A drag's move closure outlives the render that armed it; the zoom, chords, and key spelling can change mid-drag.
     const pixelsPerBeatRef = useRef(options.pixelsPerBeat);
     const eventsRef = useRef(options.state.events);
@@ -139,6 +143,14 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
 
     // Declared after the mount effect so that on unmount `mountedRef` is already false when the
     // session's own teardown commits an armed drag: a drag cut off by unmounting is abandoned.
+    useEffect(() => {
+        const clearPendingMenu = (): void => {
+            suppressDragMenuRef.current = false;
+        };
+        window.addEventListener('blur', clearPendingMenu);
+        return () => window.removeEventListener('blur', clearPendingMenu);
+    }, []);
+
     const dragSession = useLaneDragSession();
     const longPress = useLongPress();
 
@@ -178,6 +190,8 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         ownRemovalRef,
         mountedRef,
         pendingRef,
+        mouseDragRef,
+        suppressDragMenuRef,
         pixelsPerBeatRef,
         eventsRef,
         useFlatsRef,
@@ -230,6 +244,7 @@ const createDispatchAction = (controller: ChordTrackController): DispatchChordAc
         } catch (error) {
             const isCommitted = isAppActionCommittedError(error);
             if (isCommitted) {
+                didCommit = true;
                 applied();
             }
             if (mountedRef.current) {
@@ -311,6 +326,7 @@ const handleChordPointerDown = (
 
     const cancel = (): void => context.setDragState(null);
 
+    context.mouseDragRef.current = pointerEvent.pointerType === 'mouse';
     context.dragSession.beginDrag({
         pointerId: pointerEvent.pointerId,
         captureTarget: pointerEvent.currentTarget,
@@ -373,6 +389,10 @@ const isInChordMenu = (context: ChordTrackActionContext, target: EventTarget): b
 
 const handleChordContextMenu = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
+    if (context.suppressDragMenuRef.current) {
+        context.suppressDragMenuRef.current = false;
+        return;
+    }
     // The long press that already opened the menu is not asked twice.
     if (context.longPress.hasFired() || isInChordMenu(context, event.target)) {
         return;
@@ -411,6 +431,16 @@ const handleLanePointerDown = (context: ChordTrackActionContext, event: PointerE
  * stop here, so that they do not close its menu as outside presses.
  */
 const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
+    if (
+        event.button === 2 &&
+        (event.buttons & 1) !== 0 &&
+        context.mouseDragRef.current &&
+        context.dragSession.hasActiveDrag()
+    ) {
+        context.suppressDragMenuRef.current = true;
+        context.dragSession.cancelDrag();
+        return;
+    }
     const { target } = event;
     if (!(target instanceof Element) || isInChordMenu(context, target)) {
         return;
@@ -637,6 +667,7 @@ const closeLaneMenu = (context: ChordTrackActionContext, byKey: boolean): void =
 export type ChordTrackHandlers = {
     handleContextMenu: (event: MouseEvent<HTMLDivElement>) => void;
     handleLanePointerDown: (event: PointerEvent<HTMLDivElement>) => void;
+    handlePointerDownCapture: () => void;
     handleLaneMouseDown: (event: MouseEvent<HTMLDivElement>) => void;
     handleMenuKeyDown: (event: KeyboardEvent<HTMLDivElement>) => void;
     handleChordKeyDown: (keyboardEvent: KeyboardEvent<HTMLButtonElement>, event: ChordTrackEvent) => void;
@@ -658,6 +689,9 @@ export const buildChordTrackHandlers = (controller: ChordTrackController): Chord
     return {
         handleContextMenu: (event) => handleChordContextMenu(context, event),
         handleLanePointerDown: (event) => handleLanePointerDown(context, event),
+        handlePointerDownCapture: () => {
+            context.suppressDragMenuRef.current = false;
+        },
         handleLaneMouseDown: (event) => handleLaneMouseDown(context, event),
         handleMenuKeyDown: (event) => handleChordMenuKeyDown(context, event),
         handleChordKeyDown: (keyboardEvent, event) => handleChordKeyDown(context, keyboardEvent, event),

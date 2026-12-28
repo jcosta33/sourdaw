@@ -13,6 +13,7 @@ import { FILLED_SHAPE_EDGE_CLASS_NAME } from '#/utils/UI/forcedColourEdge';
 
 import { findChordEventAtLocalX, resolveChordBlockWidth } from '../chordTrack/chordTrackModel';
 import { ChordTrackLane } from '../ChordTrackLane';
+import { ChordTrackRow } from '../ChordTrackRow';
 
 // The suite stubs tooltips out; the key's own is asserted here.
 vi.unmock('#/components/ui/tooltip');
@@ -1524,6 +1525,67 @@ describe('ChordTrackLane', () => {
         chooseOption('menuitem', 'Add chord');
 
         expect(screen.getByRole('button', { name: 'C' }).closest('[role="menu"]')).not.toBeNull();
+    });
+
+    it('cancels a mouse drag on a secondary press and suppresses its delayed menu only', () => {
+        renderChordLane();
+        const block = getChordBlock();
+        const lane = screen.getByRole('region', { name: 'Chord track' });
+
+        fireEvent.pointerDown(block, { pointerType: 'mouse', button: 0, buttons: 1, clientX: 64, pointerId: 7 });
+        fireEvent.pointerMove(block, { pointerType: 'mouse', buttons: 1, clientX: 96, pointerId: 7 });
+        fireEvent.mouseDown(block, { button: 2, buttons: 3, clientX: 96 });
+        fireEvent.pointerUp(block, { pointerType: 'mouse', button: 2, buttons: 0, clientX: 96, pointerId: 7 });
+        fireEvent.contextMenu(block, { button: 2, clientX: 96 });
+
+        expect(executeAppAction).not.toHaveBeenCalled();
+        expect(block).toHaveStyle({ left: '64px' });
+        expect(screen.queryByRole('menu')).not.toBeInTheDocument();
+        fireEvent.pointerDown(lane, { pointerType: 'mouse', button: 2, buttons: 2, pointerId: 7 });
+        fireEvent.contextMenu(lane, { button: 2, clientX: 500 });
+        expect(screen.getByRole('menu', { name: 'Add chord' })).toBeInTheDocument();
+    });
+
+    it.each([true, false])('announces a committed-error last-row removal (keyboard: %s)', async (byKey) => {
+        const onRemovedByKey = vi.fn();
+        mockChordState = { enabled: false, events: [oneEvent] };
+        configureAutomergeStoragePort(null);
+        chordTrackStore.set({ enabled: false, events: [oneEvent] });
+        executeAppAction.mockImplementationOnce(async () => {
+            chordTrackStore.set({ enabled: false, events: [] });
+            throw createAppActionCommittedError({ actionType: 'removeChordEvent', cause: new Error('history failed') });
+        });
+        const view = render(
+            <ChordTrackRow
+                hasChords
+                pixelsPerBeat={16}
+                scrollX={0}
+                viewportWidth={1000}
+                onRemovedByKey={onRemovedByKey}
+            />
+        );
+        const block = getChordBlock();
+        if (byKey) {
+            act(() => block.focus());
+            await runAndSettle(() => fireEvent.keyDown(block, { key: 'Delete' }));
+        } else {
+            fireEvent.contextMenu(block, { clientX: 70, clientY: 10 });
+            await runAndSettle(() => fireEvent.click(screen.getByRole('menuitem', { name: 'Delete Chord' })));
+        }
+        mockChordState = { enabled: false, events: [] };
+        view.rerender(
+            <ChordTrackRow
+                hasChords={false}
+                pixelsPerBeat={16}
+                scrollX={0}
+                viewportWidth={1000}
+                onRemovedByKey={onRemovedByKey}
+            />
+        );
+
+        expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
+        expect(screen.getByRole('status')).toHaveTextContent('Removed C chord at beat 4.');
+        expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
     });
 
     it('opens the chord’s menu for a Ctrl-press on macOS without starting a drag', () => {
