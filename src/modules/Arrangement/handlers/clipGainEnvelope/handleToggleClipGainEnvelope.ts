@@ -8,8 +8,6 @@ import { isToggleClipGainEnvelopeSessionEntry } from './validateGainEnvelopeSess
 
 const pendingDefaultPointIds = new WeakMap<object, string>();
 
-import { isToggleClipGainEnvelopeSessionEntry } from './isToggleClipGainEnvelopeSessionEntry';
-
 export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelope'>({
     canReportConflict: true,
     validateSessionEntry: isToggleClipGainEnvelopeSessionEntry,
@@ -82,6 +80,5 @@ export const handleToggleClipGainEnvelope = createHandler<'toggleClipGainEnvelop
             },
         };
     },
-    validateSessionEntry: isToggleClipGainEnvelopeSessionEntry,
     undoable: true,
 });
