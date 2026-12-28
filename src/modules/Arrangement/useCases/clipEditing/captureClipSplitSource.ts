@@ -19,6 +19,7 @@ import { projectAudioSourcePrefixTracks } from '../../stores/projectAudioSourceP
 import { decodeExactTakeLaneSnapshots, takeLaneStore } from '../../stores/takeLaneStore';
 import { trackStore } from '../../stores/trackStore';
 import { reKeyedTakeLaneOwnersMatchStore } from '../comping/reKeyedTakeLaneOwnersMatchStore';
+import { projectTakeLaneSnapshots } from '../comping/replayFacetProjection';
 
 import { audioClipStartTrimState } from './audioClipStartTrimState';
 import { clipSplitSource } from './clipSplitSource';
@@ -102,8 +103,10 @@ function prefixTakeLanesMatchPlan(prefixTakeLanes: readonly unknown[], plan: Pre
         return true;
     }
     return valuesEqual(
-        prefixTakeLanes.filter((lane) => isRecord(lane) && lane.trackId === plan.previous.trackId),
-        plan.sourceTakeLanes
+        projectTakeLaneSnapshots(
+            prefixTakeLanes.filter((lane) => isRecord(lane) && lane.trackId === plan.previous.trackId)
+        ),
+        projectTakeLaneSnapshots(plan.sourceTakeLanes)
     );
 }
 

@@ -2369,11 +2369,191 @@ describe('Delete Time take ownership through Command and CRDT', () => {
             expect(undoStore.value?.past).toEqual([]);
         }
 
+        // 3h. Duplicate take.id across a second retired lane with unique lane and track identities
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{
+                    laneIndex: number;
+                    lane: {
+                        id: string;
+                        trackId: string;
+                        takes: Array<Record<string, unknown>>;
+                        activeCompRegions: unknown[];
+                        baseGapAudioSources?: unknown[];
+                    };
+                    retiredTakeIds?: string[];
+                }>;
+            };
+            const duplicateLane = structuredClone(takeLanes.retiredLanes[0]!.lane);
+            duplicateLane.id = 'duplicate-retired-lane';
+            duplicateLane.trackId = 'peer-track';
+            duplicateLane.takes = [{ ...retiredTake, clipId: 'gone' }];
+            duplicateLane.activeCompRegions = [];
+            duplicateLane.baseGapAudioSources = [];
+            takeLanes.retiredLanes.push({
+                laneIndex: 1,
+                lane: duplicateLane,
+                retiredTakeIds: [retiredTake.id],
+            });
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
+        // 3i. The same take id owned by a different clip in the retired and re-keyed pre-state captures
+        {
+            const { root, inversePlan, redoPayload } = parseFirstEntry(baselineRaw);
+            const takeLanes = inversePlan.takeLanes as {
+                retiredLanes: Array<{ lane: { id: string } }>;
+                reKeyedLanes: Array<{
+                    laneId: string;
+                    takesBefore: Array<Record<string, unknown>>;
+                }>;
+            };
+            const retiredLaneId = takeLanes.retiredLanes[0]!.lane.id;
+            const transition = takeLanes.reKeyedLanes.find((candidate) => candidate.laneId === retiredLaneId);
+            if (!transition) {
+                throw new Error('Expected the retired take lane to have a re-keyed transition');
+            }
+            const reKeyedTake = transition.takesBefore.find((take) => take.id === retiredTake.id);
+            if (!reKeyedTake) {
+                throw new Error('Expected the re-keyed transition to contain the retired take');
+            }
+            reKeyedTake.clipId = 'sel-midi';
+            syncRedoAndReload(root, inversePlan, redoPayload);
+            expect(undoStore.value?.past).toEqual([]);
+        }
+
         // 4. Control: untampered entry with active midi, automation, and takeLanes.retiredLanes still hydrates
         sessionStorage.setItem('sourdaw-undo-session', baselineRaw);
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
         expect(undoStore.value?.past).toHaveLength(1);
+    });
+
+    it('restores a take whose clip moved to a selected track after selected-range delete and reload', async () => {
+        hydrateProductionContracts();
+        const movedClip = ClipDummy.create({
+            id: 'moved-clip',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 4,
+            audioBufferId: 'moved-buffer',
+        });
+        const movedTake = createTake('moved-clip', 'Moved take', 0, 4);
+        // The moveClips route carries the clip to track-1 and leaves its take
+        // lane on track-2, so the selected deletion retires the take from an
+        // unselected host lane while the clip itself belongs to track-1.
+        const oldTrackLane: TakeLane = {
+            ...createTakeLane('track-2'),
+            takes: [movedTake],
+            activeCompRegions: [{ startBeat: 0, endBeat: 4, takeId: movedTake.id }],
+        };
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [movedClip] }),
+                TrackDummy.create({ id: 'track-2', kind: 'audio', clips: [] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [oldTrackLane] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+
+        await deleteTimeRange(0, 4, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+        expect(trackStore.value?.tracks.find((track) => track.id === 'track-1')?.clips).toEqual([]);
+        expect(takeLaneStore.value?.lanes).toEqual([]);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(isDeleteTimeSessionEntry(undoStore.value?.past[0] as HandlerSessionActionEntry)).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
+    });
+
+    it('trims an unselected-clip take region on a selected track by the deleted range across reload and undo', async () => {
+        hydrateProductionContracts();
+        const selectedClip = ClipDummy.create({
+            id: 'sel-clip',
+            trackId: 'track-1',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'sel-buffer',
+        });
+        const movedClip = ClipDummy.create({
+            id: 'moved-clip',
+            trackId: 'track-2',
+            type: 'audio',
+            startBeat: 0,
+            endBeat: 10,
+            audioBufferId: 'moved-buffer',
+        });
+        const movedTake = createTake('moved-clip', 'Moved take', 0, 10);
+        // moveClips left this take lane on the selected track after its clip
+        // moved away, so the deletion must trim the unselected-clip region.
+        const selectedTrackLane: TakeLane = {
+            ...createTakeLane('track-1'),
+            takes: [movedTake],
+            activeCompRegions: [{ startBeat: 0, endBeat: 10, takeId: movedTake.id }],
+        };
+        trackStore.set({
+            tracks: [
+                TrackDummy.create({ id: 'track-1', kind: 'audio', clips: [selectedClip] }),
+                TrackDummy.create({ id: 'track-2', kind: 'audio', clips: [movedClip] }),
+            ],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        takeLaneStore.set({ lanes: [selectedTrackLane] });
+        midiStore.set(defaultMidiStoreState);
+        automationStore.set({ lanes: [] });
+        gainEnvelopeStore.set({ envelopes: {} });
+        warpStateStore.set({ states: {} });
+        flushAutomergeStorageWrites();
+        const original = durableOwners();
+
+        await deleteTimeRange(3, 7, ['track-1']);
+        await vi.waitFor(() => expect(countUndoEntriesIn(sessionStorage.getItem('sourdaw-undo-session'))).toBe(1));
+        flushAutomergeStorageWrites();
+        const trimmedLane = takeLaneStore.value?.lanes.find((lane) => lane.trackId === 'track-1');
+        expect(trimmedLane?.takes.map((take) => take.id)).toEqual([movedTake.id]);
+        expect(trimmedLane?.activeCompRegions).toEqual([
+            { startBeat: 0, endBeat: 3, takeId: movedTake.id },
+            { startBeat: 7, endBeat: 10, takeId: movedTake.id },
+        ]);
+
+        const reload = () => {
+            flushAutomergeStorageWrites();
+            const doc = getCrdtDoc<Project>('root')!;
+            replaceCrdtDocInLineage({ id: 'root', doc: Automerge.load<Project>(Automerge.save(doc)) });
+            projectCrdtToStores({ resetProjections: true });
+            hydrateProductionContracts();
+        };
+
+        reload();
+        expect(undoStore.value?.past).toHaveLength(1);
+        expect(isDeleteTimeSessionEntry(undoStore.value?.past[0] as HandlerSessionActionEntry)).toBe(true);
+        expect((await undo()).headConsumed).toBe(true);
+        flushAutomergeStorageWrites();
+        expectDurableOwners(original);
     });
 
     it('refuses live undo when a retired lane id collides with a different track lane in takeLaneStore', async () => {

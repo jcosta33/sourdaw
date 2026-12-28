@@ -13,6 +13,7 @@ import { readClipScopedAutomationLanes } from '../clip/readClipScopedAutomationL
 import { applyTakeReKeyTransitions } from '../comping/applyTakeReKeyTransitions';
 import { captureClipSplitTakeReKeyTransitions } from '../comping/captureClipSplitTakeReKey';
 import { reKeyedTakeLaneOwnersMatchStore } from '../comping/reKeyedTakeLaneOwnersMatchStore';
+import { projectTakeLaneSnapshots } from '../comping/replayFacetProjection';
 import { type TakeReKeyLaneTransition } from '../comping/takeReKeyTransition';
 
 import { prepareClipSplit } from './prepareClipSplit';
@@ -72,7 +73,7 @@ function takeLanesMatchStore(plan: PreparedClipSplit): boolean {
         return true;
     }
     const liveLanes = (takeLaneStore.value?.lanes ?? []).filter((lane) => lane.trackId === plan.previous.trackId);
-    return valuesEqual(liveLanes, plan.sourceTakeLanes);
+    return valuesEqual(projectTakeLaneSnapshots(liveLanes), projectTakeLaneSnapshots(plan.sourceTakeLanes));
 }
 
 function preparedOwnersMatchStore(plan: PreparedClipSplit, clipId: string): boolean {

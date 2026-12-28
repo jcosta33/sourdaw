@@ -12,6 +12,7 @@ import { markerStore, type MarkerStoreState } from '../../stores/markerStore';
 import { takeLaneStore } from '../../stores/takeLaneStore';
 import { planTakeRetirement } from '../comping/planTakeRetirement';
 import { reconcileTransitionBaseGaps } from '../comping/reconcileTakeReKeySources';
+import { projectReplayFacets } from '../comping/replayFacetProjection';
 import { restoreTakesForClip } from '../comping/restoreTakesForClip';
 
 import { clipSatelliteStateCodec } from './clipSatelliteStateCodec';
@@ -877,10 +878,6 @@ function localStateIsStillPrepared(prepared: PreparedLocalState): boolean {
     );
 }
 
-function takeReplayFacets(take: NonNullable<TakeLaneTransitionPlan['reKeyedLanes']>[number]['takesBefore'][number]) {
-    return Object.fromEntries(Object.entries(take).filter(([key, value]) => key !== 'selected' && value !== undefined));
-}
-
 function reservedTakesOwnedByLane(
     lanes: NonNullable<typeof takeLaneStore.value>['lanes'],
     owner: NonNullable<typeof takeLaneStore.value>['lanes'][number] | undefined,
@@ -899,11 +896,11 @@ function transitionTakesAreUnchanged(
     const toById = new Map(to.map((take) => [take.id, take]));
     return from.every((source) => {
         const target = toById.get(source.id);
-        if (target && timeOperationStateCodec.valuesEqual(takeReplayFacets(source), takeReplayFacets(target))) {
+        if (target && timeOperationStateCodec.valuesEqual(projectReplayFacets(source), projectReplayFacets(target))) {
             return true;
         }
         const live = owner?.takes.find((take) => take.id === source.id);
-        return !live || timeOperationStateCodec.valuesEqual(takeReplayFacets(live), takeReplayFacets(source));
+        return !live || timeOperationStateCodec.valuesEqual(projectReplayFacets(live), projectReplayFacets(source));
     });
 }
 

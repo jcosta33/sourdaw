@@ -23,6 +23,7 @@ import { preparedClipSplits } from '../../useCases/clipEditing/preparedClipSplit
 import { projectClipReplayPrefix } from '../../useCases/clipEditing/projectClipReplayPrefix';
 import { splitClip } from '../../useCases/clipEditing/splitClip';
 import { reKeyedTakeLaneOwnersMatchStore } from '../../useCases/comping/reKeyedTakeLaneOwnersMatchStore';
+import { projectTakeLaneSnapshots } from '../../useCases/comping/replayFacetProjection';
 import { getTrackStoreState } from '../../useCases/getTrackStoreState';
 import { resolveZeroCrossingPosition } from '../../useCases/timelineInteractions/snapToZeroCrossing';
 import { toHandlerExecutionResult } from '../toHandlerExecutionResult';
@@ -139,8 +140,8 @@ function isPreparedSplitValid(action: SplitClipAction, context: HandlerValidatio
         reKeyedTakeLaneOwnersMatchStore(plan.takeReKeyTransitions ?? [], 'apply', [], prefix.takeLanes) &&
         (plan.sourceTakeLanes === undefined ||
             valuesEqual(
-                prefix.takeLanes.filter((lane) => lane.trackId === plan.previous.trackId),
-                plan.sourceTakeLanes
+                projectTakeLaneSnapshots(prefix.takeLanes.filter((lane) => lane.trackId === plan.previous.trackId)),
+                projectTakeLaneSnapshots(plan.sourceTakeLanes)
             ))
     );
 }

@@ -535,7 +535,7 @@ function isValidSelectedTrackIds(trackIds: unknown): trackIds is readonly string
 }
 
 function hasMatchingDeleteTimeScope(
-    action: { trackIds?: readonly string[] },
+    action: { startBeat: number; endBeat: number; trackIds?: readonly string[] },
     inversePlan: Record<string, unknown>,
     redoPlan: Record<string, unknown>
 ): boolean {
@@ -546,7 +546,10 @@ function hasMatchingDeleteTimeScope(
         isValidSelectedTrackIds(action.trackIds) &&
         inversePlan.scope === 'selected-range' &&
         redoPlan.scope === 'selected-range' &&
-        selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds)
+        selectedRangeTouchesOnlyTrackIds(inversePlan, action.trackIds, {
+            startBeat: action.startBeat,
+            endBeat: action.endBeat,
+        })
     );
 }
 
