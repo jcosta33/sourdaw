@@ -2,13 +2,18 @@
 
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
-import { matchesGlob, resolve } from 'node:path';
+import { matchesGlob, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import ts from 'typescript';
 
 import { parseQualityReport, QUALITY_CONFIG, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
-import { FULL_ESLINT_PASS_TARGETS, FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS } from './lintTargets.ts';
+import {
+    FULL_ESLINT_PASS_TARGETS,
+    FULL_ESLINT_TARGETS,
+    FULL_OXLINT_TARGETS,
+    isEslintSourcePath,
+} from './lintTargets.ts';
 
 export { FULL_ESLINT_TARGETS, FULL_OXLINT_TARGETS };
 
@@ -228,7 +233,17 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
 ];
 
 function eslintPasses(options: Pick<Options, 'files' | 'full'>): readonly EslintPass[] {
-    return options.full ? FULL_ESLINT_PASSES : [{ label: 'eslint', cacheGroup: undefined, targets: options.files }];
+    if (options.full) {
+        return FULL_ESLINT_PASSES;
+    }
+    const root = process.cwd();
+    const targets = options.files.filter((file) =>
+        isEslintSourcePath(relative(root, resolve(root, file)).split(sep).join('/'))
+    );
+    if (targets.length === 0) {
+        return [];
+    }
+    return [{ label: 'eslint', cacheGroup: undefined, targets }];
 }
 
 function runEslintPasses(options: Options): void {

@@ -1,7 +1,8 @@
+import { matchesGlob } from 'node:path';
+
 /**
- * The source trees every full lint pass covers. The ESLint globs and the oxlint directories must name
- * the same sources; the delivery guard selects changed files from these roots rather than restating
- * the lint engines' target set.
+ * The source targets of every full lint pass. Oxlint, its public plugins and the quality pass cover
+ * these roots; ESLint owns the narrower set of files its project configuration typechecks.
  */
 export const FULL_OXLINT_TARGETS = ['src', 'scripts', 'electron', 'tests/e2e', 'server'] as const;
 
@@ -24,7 +25,12 @@ export const FULL_ESLINT_TARGETS: readonly string[] = [
 
 const LINTED_SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
-/** Whether a changed path lies under a directory the full lint passes cover. */
+/** Whether a repository-relative path matches a full ESLint pass target. */
+export function isEslintSourcePath(repoPath: string): boolean {
+    return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(repoPath, pattern));
+}
+
+/** Whether a repository-relative path lies under an Oxlint root with a linted source extension. */
 export function isLintSourcePath(repoPath: string): boolean {
     return LINTED_SOURCE_FILE.test(repoPath) && FULL_OXLINT_TARGETS.some((target) => repoPath.startsWith(`${target}/`));
 }

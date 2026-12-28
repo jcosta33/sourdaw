@@ -100,7 +100,7 @@ The new head requires fresh `Gate` and review.
 Independently of the ruleset, `pnpm deliver` re-validates a head whose merge base predates current
 `origin/main`. In an isolated temporary worktree it merges the head with current `origin/main` and
 runs the pull request's changed unit specs, every repository typecheck script, and lint on changed
-lint targets. Delivery's initial validation point runs the guard before the receipt, and its final
+files within each engine's full-pass targets. Delivery's initial validation point runs the guard before the receipt, and its final
 validation point runs it again before the squash merge. A merge conflict, offline install failure,
 or failing check refuses delivery, and the pull request is not merged; the lane merges current
 `origin/main`, repairs the reported check, and publishes a fresh head for a fresh `Gate` and review.
