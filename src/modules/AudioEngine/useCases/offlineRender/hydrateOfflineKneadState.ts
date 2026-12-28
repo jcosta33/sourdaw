@@ -33,8 +33,10 @@ export type HydrateOfflineKneadStateInput = {
     deviceEntries: readonly OfflineKneadDeviceEntry[];
     projectBeatToSeconds: (beat: number) => number;
     resolveTempoAtBeat: (beat: number) => number;
-    /** Song time the worklet should read at render frame zero. */
-    clockOffsetSeconds: number;
+    /** Song time the clip scheduler places at the start of the render region. */
+    regionStartSeconds: number;
+    /** Dynamics warm-up the clip schedule adds to the strip's placement. */
+    warmupDelaySeconds?: number;
 };
 
 /**
@@ -52,12 +54,14 @@ export function hydrateOfflineKneadState({
     deviceEntries,
     projectBeatToSeconds,
     resolveTempoAtBeat,
-    clockOffsetSeconds,
+    regionStartSeconds,
+    warmupDelaySeconds = 0,
 }: HydrateOfflineKneadStateInput): void {
     const kneadEntries = deviceEntries.filter((entry) => isKneadDevice(entry.deviceType));
     if (kneadEntries.length === 0) {
         return;
     }
+    const clockOffsetSeconds = regionStartSeconds - warmupDelaySeconds;
 
     const clips: Record<string, OfflineKneadClip> = {};
     for (const clip of sources) {

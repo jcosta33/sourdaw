@@ -79,7 +79,8 @@ describe('hydrateOfflineKneadState', () => {
             deviceEntries: [entry],
             projectBeatToSeconds,
             resolveTempoAtBeat,
-            clockOffsetSeconds: -0.25,
+            regionStartSeconds: 0,
+            warmupDelaySeconds: 0.25,
         });
 
         expect(resolveTempoAtBeat).toHaveBeenCalledWith(4);
@@ -124,7 +125,8 @@ describe('hydrateOfflineKneadState', () => {
             deviceEntries: [first.entry, other.entry, second.entry],
             projectBeatToSeconds,
             resolveTempoAtBeat,
-            clockOffsetSeconds: 0.75,
+            regionStartSeconds: 1,
+            warmupDelaySeconds: 0.25,
         });
 
         for (const { postMessage } of [first, second]) {
@@ -145,9 +147,27 @@ describe('hydrateOfflineKneadState', () => {
             deviceEntries: [other.entry],
             projectBeatToSeconds,
             resolveTempoAtBeat,
-            clockOffsetSeconds: 0,
+            regionStartSeconds: 0,
         });
 
         expect(other.postMessage).not.toHaveBeenCalled();
+    });
+
+    it('defaults a missing warm-up to zero on the offline clock', () => {
+        vi.stubGlobal('AudioWorkletNode', FakeAudioWorkletNode);
+        const { entry, postMessage } = makeEntry();
+
+        hydrateOfflineKneadState({
+            clips: [],
+            deviceEntries: [entry],
+            projectBeatToSeconds,
+            resolveTempoAtBeat,
+            regionStartSeconds: 1.5,
+        });
+
+        expect(postMessage.mock.calls).toEqual([
+            [{ type: 'update-state', clips: {} }],
+            [{ type: 'offline-clock', offsetSeconds: 1.5 }],
+        ]);
     });
 });

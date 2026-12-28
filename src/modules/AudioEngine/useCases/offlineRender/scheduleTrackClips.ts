@@ -379,7 +379,8 @@ export async function scheduleTrackClips({
         // Playback's transport clock at the worklet input is the clip's song
         // time plus its scheduled compensation. Offline adds the warm-up to
         // that delay, so the clock removes it rather than the compensation.
-        clockOffsetSeconds: regionStartSec - (warmupDelaySeconds ?? 0),
+        regionStartSeconds: regionStartSec,
+        warmupDelaySeconds,
     });
 
     // Apply the same region/latency corrections clip scheduling gets, so
