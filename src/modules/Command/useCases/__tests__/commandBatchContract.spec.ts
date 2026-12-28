@@ -190,6 +190,33 @@ describe('command batch contract', () => {
         expect(parseProviderVersionedCommandBatchEnvelope(JSON.stringify(batch())).status).toBe('valid');
     });
 
+    it('records app-prefixed Yeast add IDs only for prompt compilation', () => {
+        const action: AppAction = {
+            type: 'addYeastProcessor',
+            payload: {
+                deviceId: 'device-a',
+                processorId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
+                type: 'chord',
+                name: 'Chord',
+            },
+        };
+        const manual = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Add',
+            normalizedProjectRevision: 'revision-1',
+        }).envelope;
+        const prompt = createExecutionCommandEnvelope({
+            action,
+            expectedEffect: 'Add',
+            normalizedProjectRevision: 'revision-1',
+            options: { source: 'prompt' },
+        }).envelope;
+        expect(manual.applicationAssignedIds).toEqual([]);
+        expect(prompt.applicationAssignedIds).toEqual([{ argument: 'processorId', value: action.payload.processorId }]);
+        expect(parseVersionedCommandEnvelope(JSON.stringify(manual)).status).toBe('valid');
+        expect(parseVersionedCommandEnvelope(JSON.stringify(prompt)).status).toBe('valid');
+    });
+
     it('accepts one complete schema-versioned ordered batch', () => {
         const parsed = parseVersionedCommandBatchEnvelope(JSON.stringify(batch()));
         if (parsed.status === 'invalid') {

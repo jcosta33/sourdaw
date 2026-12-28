@@ -2940,7 +2940,11 @@ describe('withheld Yeast MIDI-effect tools', () => {
         );
         for (const registration of registrations) {
             expect(registration.providerSchema.required).toContain('deviceId');
-            expect(registration.targetChecks).toContainEqual({ argument: 'deviceId', capability: 'device' });
+            expect(registration.targetChecks).toContainEqual({
+                argument: 'deviceId',
+                capability: 'device',
+                allowBatchLocal: false,
+            });
         }
         const bypass = registrations.find((registration) => registration.actionType === 'setYeastProcessorBypass');
         expect(bypass?.mutationIdentityRules).toContainEqual({

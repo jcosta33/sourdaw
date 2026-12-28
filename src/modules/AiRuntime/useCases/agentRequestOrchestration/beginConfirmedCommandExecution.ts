@@ -185,7 +185,7 @@ function parseConfirmedCommandBatch(
     }
     if (!hasPriorVerifiedBatchReceipt) {
         const retiredCommandRefusal = readRetiredRuntimeActionRefusal({
-            operationTypes: parsedCommandBatch.envelope.commands.map((command) => command.operation),
+            operations: parsedCommandBatch.envelope.commands,
         });
         if (retiredCommandRefusal !== null) {
             return {

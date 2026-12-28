@@ -2,6 +2,8 @@ import { type AppActionType } from '#/utils/handlerContract';
 
 import { type CommandApplicationAssignedId } from '../models/VersionedCommandEnvelope';
 
+import { isYeastProcessorApplicationId } from './yeastProcessorApplicationId';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -471,7 +473,16 @@ const HANDLER_MINTED_ID_READERS: { readonly [Type in AppActionType]: HandlerMint
     setYeastProcessorParam: noHandlerMintedIds,
     setYeastArpPattern: noHandlerMintedIds,
     setYeastProcessorBypass: noHandlerMintedIds,
-    addYeastProcessor: noHandlerMintedIds,
+    addYeastProcessor: (argumentsValue) => {
+        if (
+            argumentsValue.restore !== undefined ||
+            !isYeastProcessorApplicationId(argumentsValue.processorId) ||
+            argumentsValue.processorId === argumentsValue.deviceId
+        ) {
+            return [];
+        }
+        return readStringId(argumentsValue, 'processorId', 'processorId');
+    },
     removeYeastProcessor: noHandlerMintedIds,
     reorderYeastProcessor: noHandlerMintedIds,
     commitRecording: noHandlerMintedIds,

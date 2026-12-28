@@ -50,6 +50,7 @@ type BridgeLlmToolCallsInput = {
     sectionSignatures?: readonly SectionPlanningSignature[];
     sidechainRouteDeviceAdmissions?: readonly SidechainRouteDeviceAdmission[];
     yeastRacks?: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    mintYeastProcessorId?: () => string;
     timelineEditPorts?: TimelineEditPorts;
 };
 
@@ -71,6 +72,7 @@ function bridgeToolCall({
     sidechainRouteDeviceAdmissions,
     timelineEditPorts,
     yeastRacks,
+    mintYeastProcessorId,
 }: {
     acceptsSidechainInput: (deviceType: string) => boolean;
     call: ToolCallResult;
@@ -82,6 +84,7 @@ function bridgeToolCall({
     sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
     timelineEditPorts: TimelineEditPorts | undefined;
     yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    mintYeastProcessorId: (() => string) | undefined;
 }): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
@@ -119,7 +122,14 @@ function bridgeToolCall({
         return routingResult;
     }
 
-    const deviceResult = bridgeDeviceToolCall({ call, context, index, sectionSignatures, yeastRacks });
+    const deviceResult = bridgeDeviceToolCall({
+        call,
+        context,
+        index,
+        sectionSignatures,
+        yeastRacks,
+        mintYeastProcessorId,
+    });
     if (deviceResult !== null) {
         return deviceResult;
     }
@@ -191,6 +201,7 @@ export function bridgeLlmToolCalls({
     sidechainRouteDeviceAdmissions = [],
     timelineEditPorts,
     yeastRacks,
+    mintYeastProcessorId,
 }: BridgeLlmToolCallsInput): LlmActionBridgeResult {
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
         return {
@@ -311,6 +322,7 @@ export function bridgeLlmToolCalls({
             sidechainRouteDeviceAdmissions,
             timelineEditPorts,
             yeastRacks,
+            mintYeastProcessorId,
         });
         if ('type' in result) {
             const actionClipTargetIds = getClipTargetIds(result);

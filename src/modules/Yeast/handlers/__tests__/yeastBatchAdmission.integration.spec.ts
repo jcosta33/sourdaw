@@ -486,6 +486,44 @@ describe('Yeast processor edit admission and replay', () => {
         };
     }
 
+    it('refuses an atomic add without guarded removal while a guarded reorder round-trips', async () => {
+        await seed();
+        const before = snapshotRack();
+        const historyBefore = pastLength();
+        const add = await executeAppActionBatch(
+            [
+                {
+                    type: 'addYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'new-arp', type: 'arpeggiator', name: 'New Arp' },
+                },
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(add).toMatchObject({
+            status: 'rejected',
+            reason: 'Action compensation is not guarded inside an atomic batch: addYeastProcessor',
+        });
+        expect(snapshotRack()).toEqual(before);
+        expect(pastLength()).toBe(historyBefore);
+
+        const reorder = await executeAppActionBatch(
+            [
+                {
+                    type: 'reorderYeastProcessor',
+                    payload: { deviceId: DEVICE_ID, processorId: 'arp-1', toIndex: 2, expectedOrder: PROCESSOR_IDS },
+                },
+            ],
+            ATOMIC_OPTIONS
+        );
+        expect(reorder.status).toBe('committed');
+        const reordered = snapshotRack();
+        expect(order()).toEqual(['arp-2', 'arp-3', 'arp-1']);
+        await undo();
+        expect(snapshotRack()).toEqual(before);
+        await redo();
+        expect(snapshotRack()).toEqual(reordered);
+    });
+
     describe('a single action', () => {
         describe.each(SINGLE_ROWS)('$name', ({ batch }) => {
             it.each(MODES)('commits as a $mode batch and undoes and redoes exactly', async (mode) => {

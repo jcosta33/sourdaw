@@ -1,3 +1,5 @@
+import { type AppAction } from '#/utils/handlerContract';
+
 type ScalarControl = {
     id: string;
     label: string;
@@ -15,6 +17,10 @@ type ScalarControl = {
 
 type YeastRack = {
     deviceId: string;
+    processorTypes: readonly {
+        type: Extract<AppAction, { type: 'addYeastProcessor' }>['payload']['type'];
+        name: string;
+    }[];
     processors: readonly {
         id: string;
         type: string;

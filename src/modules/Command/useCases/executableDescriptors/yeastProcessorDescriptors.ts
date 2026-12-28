@@ -14,7 +14,7 @@ export const yeastProcessorDescriptors = [
         // Withheld until all rack targets, value guards, and provider admission are grounded.
         discoverability: 'withheld',
         intentPhrases: ['set yeast parameter', 'turn yeast knob', 'set midi effect parameter'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },
@@ -32,7 +32,7 @@ export const yeastProcessorDescriptors = [
         // Withheld until #8481; see setYeastProcessorParam.
         discoverability: 'withheld',
         intentPhrases: ['set arp pattern', 'program arpeggiator steps', 'set arpeggiator pattern'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },
@@ -90,7 +90,7 @@ export const yeastProcessorDescriptors = [
         // Withheld until #8481; see setYeastProcessorParam.
         discoverability: 'withheld',
         intentPhrases: ['bypass yeast processor', 'enable yeast processor', 'turn off midi effect'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },
@@ -107,11 +107,10 @@ export const yeastProcessorDescriptors = [
         // Withheld until #8481; see setYeastProcessorParam.
         discoverability: 'withheld',
         intentPhrases: ['add yeast processor', 'add arpeggiator', 'add midi effect'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },
-                processorId: { type: 'string', description: 'New processor ID' },
                 type: {
                     type: 'string',
                     enum: [
@@ -135,7 +134,7 @@ export const yeastProcessorDescriptors = [
                 },
                 name: { type: 'string', description: 'Display name for the new processor' },
             },
-            required: ['deviceId', 'processorId', 'type', 'name'],
+            required: ['deviceId', 'type', 'name'],
         },
     },
     {
@@ -145,7 +144,7 @@ export const yeastProcessorDescriptors = [
         // Withheld until #8481; see setYeastProcessorParam.
         discoverability: 'withheld',
         intentPhrases: ['remove yeast processor', 'delete midi effect'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },
@@ -161,7 +160,7 @@ export const yeastProcessorDescriptors = [
         // Withheld until #8481; see setYeastProcessorParam.
         discoverability: 'withheld',
         intentPhrases: ['reorder yeast processor', 'move midi effect'],
-        targetRules: [{ argument: 'deviceId', capability: 'device' }],
+        targetRules: [{ argument: 'deviceId', capability: 'device', allowBatchLocal: false }],
         parameters: {
             properties: {
                 deviceId: { type: 'string', description: 'Existing Yeast device ID' },

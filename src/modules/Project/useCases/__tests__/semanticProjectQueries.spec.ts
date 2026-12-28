@@ -365,7 +365,11 @@ describe('semantic project queries', () => {
             filters: { kind: 'yeast-processor', parentId: 'device-port' },
         };
         expect(querySemanticProject(unavailableQuery).items).toEqual([]);
-        yeastScalarReadPort.configure(() => ({ deviceId: 'other-device', processors: [processor('wrong')] }));
+        yeastScalarReadPort.configure(() => ({
+            deviceId: 'other-device',
+            processorTypes: [],
+            processors: [processor('wrong')],
+        }));
         const query = { type: 'object' as const, filters: { kind: 'yeast-processor', parentId: 'device-port' } };
         expect(querySemanticProject(query).items).toEqual([]);
         const nonYeastTrack = {
@@ -382,6 +386,7 @@ describe('semantic project queries', () => {
         setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track] });
         yeastScalarReadPort.configure(() => ({
             deviceId: 'device-port',
+            processorTypes: [],
             processors: [processor('x'.repeat(300) + 'a'), processor('x'.repeat(300) + 'b'), processor('safe')],
         }));
         const result = querySemanticProject(query);

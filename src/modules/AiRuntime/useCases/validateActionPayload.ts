@@ -913,7 +913,8 @@ const validators = {
         typeof param.bypassed === 'boolean',
     addYeastProcessor: (param): param is PayloadOf<'addYeastProcessor'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'type', 'name']) &&
+        (hasExactKeys(param, ['processorId', 'type', 'name']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'type', 'name']) && isNonEmptyString(param.deviceId))) &&
         isNonEmptyString(param.processorId) &&
         isString(param.type) &&
         YEAST_PROCESSOR_TYPES.has(param.type) &&
@@ -922,7 +923,10 @@ const validators = {
         isObj(param) && hasExactKeys(param, ['processorId']) && isNonEmptyString(param.processorId),
     reorderYeastProcessor: (param): param is PayloadOf<'reorderYeastProcessor'> =>
         isObj(param) &&
-        hasExactKeys(param, ['processorId', 'toIndex']) &&
+        (hasExactKeys(param, ['processorId', 'toIndex']) ||
+            (hasExactKeys(param, ['deviceId', 'processorId', 'toIndex', 'expectedOrder']) &&
+                isNonEmptyString(param.deviceId) &&
+                isNonEmptyStringArray(param.expectedOrder))) &&
         isNonEmptyString(param.processorId) &&
         isNonNegativeNumber(param.toIndex) &&
         Number.isInteger(param.toIndex),

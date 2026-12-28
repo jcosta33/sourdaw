@@ -24,6 +24,8 @@ export const deviceActionNames = [
     'setDeviceParameter',
     'createDrumPreviewBranches',
     'setYeastProcessorBypass',
+    'addYeastProcessor',
+    'reorderYeastProcessor',
 ] as const satisfies readonly Extract<RuntimeActionType, string>[];
 
 export type DeviceCallName = (typeof deviceActionNames)[number];
@@ -37,8 +39,13 @@ type DeviceStrategyInput = {
         deviceId: string;
         trackId: string;
         trackFrozen: boolean;
+        processorTypes?: readonly {
+            type: Extract<RuntimeAction, { type: 'addYeastProcessor' }>['payload']['type'];
+            name: string;
+        }[];
         processors: readonly { id: string; bypassed: boolean }[];
     }[];
+    mintYeastProcessorId?: () => string;
 };
 
 type DeviceStrategy<Name extends DeviceCallName> = (
@@ -51,6 +58,32 @@ type DeviceStrategyDefinition<Name extends DeviceCallName> = {
         transform: DeviceStrategy<StrategyName>;
     };
 }[Name];
+
+function findYeastRack(
+    context: ProjectContext,
+    racks: NonNullable<DeviceStrategyInput['yeastRacks']>,
+    deviceId: string
+) {
+    const owners = context.tracks.flatMap((track) =>
+        track.devices.filter((device) => device.id === deviceId).map((device) => ({ track, device }))
+    );
+    const matching = racks.filter((rack) => rack.deviceId === deviceId);
+    const owner = owners[0];
+    const rack = matching[0];
+    if (
+        owners.length !== 1 ||
+        matching.length !== 1 ||
+        !owner ||
+        !rack ||
+        owner.device.type !== 'yeast' ||
+        owner.track.frozen === true ||
+        rack.trackId !== owner.track.id ||
+        rack.trackFrozen
+    ) {
+        return null;
+    }
+    return rack;
+}
 
 const deviceStrategyDefinitions = [
     {
@@ -195,35 +228,103 @@ const deviceStrategyDefinitions = [
                     'Expected an exact Yeast device and processor with a boolean bypass value'
                 );
             }
-            const owners = context.tracks.flatMap((track) =>
-                track.devices.filter((device) => device.id === args.deviceId).map((device) => ({ track, device }))
-            );
-            const owner = owners[0];
-            const racks = yeastRacks.filter((rack) => rack.deviceId === args.deviceId);
-            const processors =
-                racks.length === 1
-                    ? (racks[0]?.processors.filter((processor) => processor.id === args.processorId) ?? [])
-                    : [];
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const processors = rack?.processors.filter((processor) => processor.id === args.processorId) ?? [];
             const processor = processors[0];
-            if (
-                owners.length !== 1 ||
-                !owner ||
-                owner.device.type !== 'yeast' ||
-                owner.track.frozen === true ||
-                racks[0]?.trackId !== owner.track.id ||
-                racks[0]?.trackFrozen !== false ||
-                processors.length !== 1 ||
-                !processor
-            ) {
+            if (!rack || processors.length !== 1 || !processor) {
                 return rejection(index, call.name, 'Expected one existing processor on an unfrozen Yeast device');
             }
             return {
                 type: 'setYeastProcessorBypass',
                 payload: {
-                    deviceId: owner.device.id,
+                    deviceId: rack.deviceId,
                     processorId: processor.id,
                     bypassed: args.bypassed,
                     expectedBypassed: processor.bypassed,
+                },
+            };
+        },
+    },
+    {
+        name: 'addYeastProcessor',
+        transform: ({ call, context, index, yeastRacks = [], mintYeastProcessorId }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'type', 'name']) ||
+                typeof args.deviceId !== 'string' ||
+                !args.deviceId.trim() ||
+                args.deviceId.startsWith('$') ||
+                typeof args.type !== 'string' ||
+                typeof args.name !== 'string' ||
+                !args.name.trim()
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected an existing Yeast device, processor type, and nonempty name'
+                );
+            }
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const type = rack?.processorTypes?.find((entry) => entry.type === args.type);
+            if (!rack || !type || !mintYeastProcessorId) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected an unfrozen Yeast device and an owner-catalog processor type'
+                );
+            }
+            const processorId = mintYeastProcessorId();
+            if (
+                !processorId ||
+                processorId === rack.deviceId ||
+                rack.processors.some((processor) => processor.id === processorId)
+            ) {
+                return rejection(index, call.name, 'Could not assign a distinct Yeast processor ID');
+            }
+            return {
+                type: 'addYeastProcessor',
+                payload: { deviceId: rack.deviceId, processorId, type: type.type, name: args.name },
+            };
+        },
+    },
+    {
+        name: 'reorderYeastProcessor',
+        transform: ({ call, context, index, yeastRacks = [] }) => {
+            const args = call.arguments;
+            if (
+                !hasExactKeys(args, ['deviceId', 'processorId', 'toIndex']) ||
+                typeof args.deviceId !== 'string' ||
+                !args.deviceId.trim() ||
+                args.deviceId.startsWith('$') ||
+                typeof args.processorId !== 'string' ||
+                !args.processorId.trim() ||
+                args.processorId.startsWith('$') ||
+                typeof args.toIndex !== 'number' ||
+                !Number.isInteger(args.toIndex)
+            ) {
+                return rejection(
+                    index,
+                    call.name,
+                    'Expected an exact Yeast device, processor, and integer destination'
+                );
+            }
+            const rack = findYeastRack(context, yeastRacks, args.deviceId);
+            const order = rack?.processors.map((processor) => processor.id) ?? [];
+            if (
+                !rack ||
+                order.filter((id) => id === args.processorId).length !== 1 ||
+                args.toIndex < 0 ||
+                args.toIndex >= order.length
+            ) {
+                return rejection(index, call.name, 'Expected one rack member and a destination inside that rack');
+            }
+            return {
+                type: 'reorderYeastProcessor',
+                payload: {
+                    deviceId: rack.deviceId,
+                    processorId: args.processorId,
+                    toIndex: args.toIndex,
+                    expectedOrder: order,
                 },
             };
         },

@@ -9,6 +9,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { clearHandlerRegistry, registerHandlerMap, undoHistoryStore } from '#/modules/Command/stores';
 import {
     clearUndoHistory,
+    commandDeviceVersionsPort,
     compileVersionedCommandBatchEnvelope,
     createVersionedCommandEnvelope,
     executeVersionedCommandBatchEnvelope,
@@ -19,6 +20,7 @@ import {
 import {
     captureProjectIdentity,
     captureProjectRevision,
+    settlePendingProjectWritesAndCaptureRevision,
     createCrdtDoc,
     registerCrdtStorageRuntime,
     removeCrdtDoc,
@@ -30,6 +32,7 @@ import { chatStore } from '../../stores/chatStore';
 import {
     clearPendingActionConfirmations,
     getPendingActionConfirmation,
+    pendingActionConfirmationStore,
     proposePendingActionConfirmation,
 } from '../../stores/pendingActionConfirmationStore';
 import { agentRunLifecycle } from '../agentRunLifecycle';
@@ -46,6 +49,18 @@ import {
 } from './aiWorkflowCommandPreflightFixture';
 import { configuredLiteralMetricState } from './metricGoalWorkflowFixture';
 import { createTrack } from './trackFixture';
+
+const visibility = vi.hoisted(() => ({ allowYeastBypass: false }));
+vi.mock('#/modules/Command/useCases', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('#/modules/Command/useCases')>();
+    return {
+        ...actual,
+        isProviderWithheldAppActionType: (type: string) =>
+            type === 'setYeastProcessorBypass' && visibility.allowYeastBypass
+                ? false
+                : actual.isProviderWithheldAppActionType(type),
+    };
+});
 
 registerDeviceEnginePorts();
 
@@ -194,6 +209,9 @@ function buildCommandEnvelope(action: AppAction, projectRevision: string) {
     if (action.type === 'setYeastProcessorBypass') {
         objectReferences.push({ argument: 'processorId', id: action.payload.processorId, scope: 'stable' });
     }
+    if (action.type === 'setYeastProcessorBypass' && action.payload.deviceId !== undefined) {
+        objectReferences.push({ argument: 'deviceId', id: action.payload.deviceId, scope: 'stable' });
+    }
     const parameterUnits: Array<{ argument: string; unit: 'linear-gain' }> = [];
     if (action.type === 'setTrackGain') {
         parameterUnits.push(
@@ -208,9 +226,13 @@ function buildCommandEnvelope(action: AppAction, projectRevision: string) {
             { argument: 'endBeat', domain: 'musical', unit: 'beats', value: action.payload.endBeat }
         );
     }
+    const availableDeviceVersions =
+        action.type === 'setYeastProcessorBypass'
+            ? commandDeviceVersionsPort.capture({ argumentsValue: action.payload, operation: action.type })
+            : {};
     return createVersionedCommandEnvelope({
         action,
-        availableDeviceVersions: {},
+        availableDeviceVersions,
         expectedEffect: `Execute ${action.type}.`,
         normalizedProjectRevision: projectRevision,
         objectReferences,
@@ -469,6 +491,7 @@ function setupRawPreRetirementProposal(input: {
 describe('confirming stored proposals with retired runtime actions', () => {
     beforeEach(() => {
         vi.clearAllMocks();
+        visibility.allowYeastBypass = false;
         clearPendingActionConfirmations();
         agentRunLifecycle.clear();
         configureAiWorkflowCommandPreflightFixture();
@@ -803,6 +826,97 @@ describe('confirming stored proposals with retired runtime actions', () => {
         });
         expect(executeSetTrackGain).not.toHaveBeenCalled();
         expect(undoHistoryStore.value).toEqual(history);
+    });
+
+    it.each(['current', 'approved', 'serialized'] as const)(
+        'refuses a fresh stored Yeast action missing its device in %s',
+        async (location) => {
+            visibility.allowYeastBypass = true;
+            const missing = {
+                type: 'setYeastProcessorBypass',
+                payload: { processorId: 'processor', bypassed: true, expectedBypassed: false },
+            } as const;
+            const bound = {
+                type: 'setYeastProcessorBypass',
+                payload: {
+                    processorId: 'processor',
+                    bypassed: true,
+                    expectedBypassed: false,
+                    deviceId: 'device-yeast',
+                },
+            } as const;
+            const executeYeast = vi.fn();
+            registerHandlerMap({
+                setYeastProcessorBypass: {
+                    execute: executeYeast,
+                    describe: () => ({ label: 'Bypass', inverseAction: null }),
+                    undoable: true,
+                },
+            });
+            const id = `missing-device-${location}`;
+            setupCompiledProposal({
+                id,
+                declaredActions: [bound],
+                batchActions: [location === 'serialized' ? missing : bound],
+            });
+            if (location !== 'serialized') {
+                const state = pendingActionConfirmationStore.value;
+                if (!state) throw new Error('Expected confirmation store');
+                pendingActionConfirmationStore.set({
+                    confirmations: state.confirmations.map((entry) => {
+                        if (entry.id !== id) return entry;
+                        if (location === 'current') return { ...entry, actions: [missing] };
+                        return { ...entry, approvalSnapshot: { ...entry.approvalSnapshot, actions: [missing] } };
+                    }),
+                });
+            }
+            const history = structuredClone(undoHistoryStore.value);
+            expect(await confirmPendingChatActions({ confirmationId: id })).toEqual({
+                status: 'failed',
+                reason: 'This proposal contains a Yeast action without an explicit device ID.',
+            });
+            expect(executeYeast).not.toHaveBeenCalled();
+            expect(undoHistoryStore.value).toEqual(history);
+        }
+    );
+
+    it('confirms a matching staged Yeast bypass with its exact device', async () => {
+        visibility.allowYeastBypass = true;
+        const action = {
+            type: 'setYeastProcessorBypass',
+            payload: { processorId: 'processor', bypassed: true, expectedBypassed: false, deviceId: 'device-yeast' },
+        } as const;
+        const executeYeast = vi.fn();
+        registerHandlerMap({
+            setYeastProcessorBypass: {
+                validate: () => true,
+                canReapplyAfterDivergence: (candidate) => Object.hasOwn(candidate.payload, 'expectedBypassed'),
+                execute: executeYeast,
+                describe: () => ({
+                    label: 'Bypass',
+                    inverseAction: {
+                        type: 'setYeastProcessorBypass',
+                        payload: {
+                            processorId: 'processor',
+                            bypassed: false,
+                            expectedBypassed: true,
+                            deviceId: 'device-yeast',
+                        },
+                    },
+                }),
+                undoable: true,
+            },
+        });
+        const track = createTrack({ id: TRACK_ID, name: 'Verse', gain: 1 });
+        track.devices = [{ id: 'device-yeast', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }];
+        trackStore.set({ tracks: [track], selectedTrackId: null, ghostClips: [] });
+        flushAutomergeStorageWrites();
+        const { projectRevision } = setupCompiledProposal({ id: 'confirm-bound-yeast', declaredActions: [action] });
+        expect(settlePendingProjectWritesAndCaptureRevision()).toBe(projectRevision);
+        expect(await confirmPendingChatActions({ confirmationId: 'confirm-bound-yeast' })).toEqual({
+            status: 'executed',
+        });
+        expect(executeYeast).toHaveBeenCalledOnce();
     });
 
     it('still confirms and executes a valid runtime action', async () => {

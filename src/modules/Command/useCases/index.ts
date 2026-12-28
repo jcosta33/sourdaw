@@ -144,3 +144,5 @@ export { legacyInverseReplayAdmission } from './legacyInverseReplayAdmission';
 // 0011 Wave 3.
 
 export { commitRedoInverseCapture } from './commitRedoInverseCapture';
+export { isYeastProcessorActionType } from './isYeastProcessorActionType';
+export { createYeastProcessorApplicationId } from './yeastProcessorApplicationId';

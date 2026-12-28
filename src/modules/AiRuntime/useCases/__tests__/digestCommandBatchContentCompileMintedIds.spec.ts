@@ -12,6 +12,7 @@ import {
 } from '#/modules/Command/useCases';
 import { midiStore } from '#/modules/MIDI/stores';
 import { defaultTransportState, transportStore } from '#/modules/Transport/stores';
+import { getYeastHandlers } from '#/modules/Yeast/useCases';
 import { type AppAction } from '#/utils/handlerContract';
 
 import { type ProjectContext } from '../../models/ProjectContext';
@@ -175,6 +176,7 @@ beforeEach(() => {
     clearHandlerRegistry();
     registerHandlerMap(getArrangementHandlers());
     registerHandlerMap(getAudioRenderingHandlers());
+    registerHandlerMap(getYeastHandlers());
 });
 
 afterEach(() => {
@@ -187,6 +189,21 @@ afterEach(() => {
 });
 
 describe('digestCommandBatchContent over ids a command draws while it compiles', () => {
+    it('hashes app-minted Yeast adds alike while retaining distinct processor IDs', () => {
+        const compilations = compileTwice(() => [
+            {
+                type: 'addYeastProcessor',
+                payload: {
+                    deviceId: 'device-a',
+                    processorId: `yeast-processor-${crypto.randomUUID()}`,
+                    type: 'chord',
+                    name: 'Chord',
+                },
+            },
+        ]);
+        expectStableHashOverFreshIds(compilations, ['0.addYeastProcessor.processorId']);
+    });
+
     // Red when duplicateClipAt's copy id leaves the assigned-id record: it then hashes verbatim.
     it('hashes two compilations of a duplicateClipAt alike though each draws its own copy id', () => {
         const compilations = compileTwice(() => [

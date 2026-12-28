@@ -10,6 +10,7 @@ const allActionTypes = Object.keys(undoEntryStoresCommandIdByActionType) as AppA
 // Every field any reader consults, filled so that a reader present for an action type must answer.
 const richArguments = {
     rowPlan: { before: [{ id: 'row-old' }], after: [{ id: 'row-old' }, { id: 'row-new' }] },
+    processorId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
     targetClipId: 'clip-target',
     clipId: 'clip-kept',
     replacement: { clips: [{ id: 'clip-a' }], clipAutomationLanes: [{ id: 'lane-a' }] },
@@ -28,6 +29,7 @@ const actionTypesWithHandlerMintedIds = [
     'duplicateClipAt',
     'splitClip',
     'captureScratchPad',
+    'addYeastProcessor',
 ];
 
 describe('readHandlerMintedApplicationIds', () => {
@@ -64,9 +66,28 @@ describe('readHandlerMintedApplicationIds', () => {
         expect(readHandlerMintedApplicationIds('splitClip', richArguments)).toEqual([
             { argument: 'targetNoteIds[0]', value: 'note-b' },
         ]);
+        expect(readHandlerMintedApplicationIds('addYeastProcessor', richArguments)).toEqual([
+            { argument: 'processorId', value: 'yeast-processor-11111111-1111-4111-8111-111111111111' },
+        ]);
         expect(readHandlerMintedApplicationIds('captureScratchPad', richArguments)).toEqual([
             { argument: 'sectionIds[0]', value: 'pad-a' },
         ]);
+    });
+
+    it('does not mark restored or target-aliased Yeast IDs as newly minted', () => {
+        expect(
+            readHandlerMintedApplicationIds('addYeastProcessor', {
+                processorId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
+                deviceId: 'device',
+                restore: {},
+            })
+        ).toEqual([]);
+        expect(
+            readHandlerMintedApplicationIds('addYeastProcessor', {
+                processorId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
+                deviceId: 'yeast-processor-11111111-1111-4111-8111-111111111111',
+            })
+        ).toEqual([]);
     });
 
     it('reads nothing for an operation that is not an action type, inherited names included', () => {

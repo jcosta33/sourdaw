@@ -1098,6 +1098,17 @@ const guardedPayloadContractCases = [
 ] as const;
 
 describe('validateActionPayload / PAYLOAD_VALIDATORS', () => {
+    it('validates application-bound add and reorder without accepting incomplete owner guards', () => {
+        const add = PAYLOAD_VALIDATORS.addYeastProcessor;
+        const reorder = PAYLOAD_VALIDATORS.reorderYeastProcessor;
+        if (add === 'unchecked' || reorder === 'unchecked') throw new Error('Expected validators');
+        expect(add({ deviceId: 'device-b', processorId: 'new', type: 'arpeggiator', name: 'Arp' })).toBe(true);
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1, expectedOrder: ['one', 'two'] })).toBe(
+            true
+        );
+        expect(reorder({ deviceId: 'device-b', processorId: 'one', toIndex: 1 })).toBe(false);
+    });
+
     it('accepts application-bound Yeast bypass guards without accepting incomplete guards', () => {
         const validate = PAYLOAD_VALIDATORS.setYeastProcessorBypass;
         if (validate === 'unchecked') throw new Error('Expected a validator');

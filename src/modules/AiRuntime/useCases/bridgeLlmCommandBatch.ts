@@ -1,5 +1,9 @@
 import { acceptsSidechainInput } from '#/modules/AudioEngine/useCases';
-import { isProviderWithheldAppActionType } from '#/modules/Command/useCases';
+import {
+    createYeastProcessorApplicationId,
+    isProviderWithheldAppActionType,
+    isYeastProcessorActionType,
+} from '#/modules/Command/useCases';
 import { readYeastDeviceControls } from '#/modules/Project/useCases';
 import { createPunchRegionPatch } from '#/modules/Transport/useCases';
 import { isRecord } from '#/utils/structuralEquality';
@@ -212,9 +216,9 @@ function groundAndValidateCalls(input: {
             continue;
         }
         if (
-            call.name === 'setYeastProcessorBypass' &&
-            typeof call.arguments.deviceId === 'string' &&
-            call.arguments.deviceId.startsWith('$')
+            isYeastProcessorActionType(call.name) &&
+            ((typeof call.arguments.deviceId === 'string' && call.arguments.deviceId.startsWith('$')) ||
+                (typeof call.arguments.processorId === 'string' && call.arguments.processorId.startsWith('$')))
         ) {
             validationRejections.push(rejection(callIndex, call.name, 'Yeast device must name an existing rack'));
             continue;
@@ -311,7 +315,7 @@ function finalizeBridgedBatch(input: {
     ];
     const yeastDeviceIds = new Set(
         groundedCalls.flatMap((call) =>
-            call.name === 'setYeastProcessorBypass' && typeof call.arguments.deviceId === 'string'
+            isYeastProcessorActionType(call.name) && typeof call.arguments.deviceId === 'string'
                 ? [call.arguments.deviceId]
                 : []
         )
@@ -324,6 +328,7 @@ function finalizeBridgedBatch(input: {
                       deviceId: rack.deviceId,
                       trackId: rack.trackId,
                       trackFrozen: rack.trackFrozen,
+                      processorTypes: rack.processorTypes,
                       processors: rack.processors.map(({ id, bypassed }) => ({ id, bypassed })),
                   },
               ]
@@ -339,6 +344,7 @@ function finalizeBridgedBatch(input: {
         sidechainRouteDeviceAdmissions,
         timelineEditPorts,
         yeastRacks,
+        mintYeastProcessorId: createYeastProcessorApplicationId,
     });
     if (bridged.rejections.length > 0) {
         return { actions: [], rejections: bridged.rejections };

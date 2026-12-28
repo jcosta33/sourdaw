@@ -1,3 +1,4 @@
+import { PROCESSOR_TYPES } from '../models/ProcessorCatalog';
 import { PROCESSOR_SCALAR_CONTROLS } from '../models/ProcessorScalarControls';
 
 import { readYeastDeviceRack } from './readYeastDeviceRack';
@@ -13,6 +14,7 @@ export function readYeastDeviceScalarControls(deviceId: string) {
     }
     return {
         deviceId,
+        processorTypes: PROCESSOR_TYPES.map(({ type, name }) => ({ type, name })),
         processors: rack.processors.map((processor) => ({
             id: processor.id,
             type: processor.type,

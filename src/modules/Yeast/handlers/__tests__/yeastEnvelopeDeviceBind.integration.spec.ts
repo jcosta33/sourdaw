@@ -352,7 +352,11 @@ describe('Yeast addYeastProcessor command envelope device binding', () => {
             value: 0,
             valuePresent: false,
         });
-        expect(readYeastDeviceScalarControls('yeast-empty')).toEqual({ deviceId: 'yeast-empty', processors: [] });
+        expect(readYeastDeviceScalarControls('yeast-empty')).toEqual({
+            deviceId: 'yeast-empty',
+            processors: [],
+            processorTypes: expect.any(Array),
+        });
         expect(readYeastDeviceScalarControls('other-device')).toBeNull();
         expect(readYeastDeviceScalarControls('missing')).toBeNull();
         expect(readYeastDeviceScalarControls('')).toBeNull();
