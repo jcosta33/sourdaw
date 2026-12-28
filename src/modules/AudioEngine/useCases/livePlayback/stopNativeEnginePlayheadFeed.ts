@@ -2,6 +2,7 @@ import { animationScheduler } from '#/utils/DOM/AnimationScheduler';
 
 import { nativeEnginePlayheadFeed, NATIVE_ENGINE_PLAYHEAD_FEED_ID } from './nativeEnginePlayheadFeedState';
 import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock';
+import { resetGlutenModulationRecovery } from './resetGlutenModulationRecovery';
 
 /**
  * Stop reading, and forget the last position read.
@@ -11,6 +12,7 @@ import { nativeRecordingCaptureClockState } from './nativeRecordingCaptureClock'
  * one ended at.
  */
 export function stopNativeEnginePlayheadFeed(): void {
+    resetGlutenModulationRecovery();
     if (!nativeEnginePlayheadFeed.running) {
         return;
     }

@@ -30,10 +30,13 @@ const instrumentsTabFiles = readdirSync(instrumentsTabDirectory)
 const instrumentsTab = instrumentsTabFiles
     .map((file) => readFileSync(join(instrumentsTabDirectory, file), 'utf8'))
     .join('\n');
-const nebulaDriftDemo = readFileSync(
-    join(modulesDirectory, 'Project', 'useCases', 'demoProjects', 'nebulaDrift', 'createNebulaDriftDemo.ts'),
-    'utf8'
-);
+const nebulaDriftDirectory = join(modulesDirectory, 'Project', 'useCases', 'demoProjects', 'nebulaDrift');
+const nebulaDriftFiles = readdirSync(nebulaDriftDirectory)
+    .filter((file) => file.endsWith('.ts') && !file.endsWith('.spec.ts') && !file.endsWith('.test.ts'))
+    .sort();
+const nebulaDriftDemo = nebulaDriftFiles
+    .map((file) => readFileSync(join(nebulaDriftDirectory, file), 'utf8'))
+    .join('\n');
 
 describe('public device topology boundary', () => {
     it('does not expose raw topology device writers through the engine contract', () => {

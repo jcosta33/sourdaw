@@ -9,8 +9,12 @@ less likely to make the DAW behave like a different DAW by accident.
   changes.
 - Preserve real-time audio safety, project integrity, deterministic undo, and
   existing module boundaries.
-- Do not include credentials, generated bundles, private project files, or other
-  local-only material in a contribution.
+- Do not include credentials, private project files, or other local-only material
+  in a contribution. Keep untracked local build output, such as `dist/` and
+  packaged desktop installers, out of commits.
+- Commit generated artifacts that the repository tracks when your change affects
+  them (for example, the WASM packages under `public/wasm/`). See the
+  [generation rules](./.agents/skills/delivery-orchestration/references/delivery-checks.md#generated-artifacts-before-publication).
 - Update public documentation when a supported behavior or limitation changes.
 
 ## Checks

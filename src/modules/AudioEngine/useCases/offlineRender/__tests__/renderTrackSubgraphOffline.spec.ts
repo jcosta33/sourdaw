@@ -3624,5 +3624,88 @@ describe('renderTrackSubgraphOffline', () => {
             );
             expect(midiCommands.length).toBeGreaterThan(0);
         });
+
+        describe('Knead pitch edits', () => {
+            const kneadDevice: Device = {
+                id: 'knead-1',
+                name: 'Knead',
+                type: 'knead',
+                bypassed: false,
+                parameterValues: {},
+            };
+
+            function shiftedClip(): Track['clips'][number] {
+                return {
+                    ...audioClip(),
+                    kneadState: {
+                        blobs: [
+                            {
+                                id: 'blob-1',
+                                startTime: 0,
+                                endTime: 2,
+                                pitchCenterCents: 6600,
+                                originalPitchCenterCents: 6000,
+                                pitchCurveCents: [6000, 6600],
+                                voicedConfidence: 0.95,
+                            },
+                        ],
+                        retuneSpeedMs: 25,
+                        humanizePercent: 0,
+                        formantPreserve: true,
+                    },
+                };
+            }
+
+            it('leaves a Knead-edited freeze or bounce to the Web Audio renderer', async () => {
+                const { transport, commands, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const track = TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    automationMode: 'read',
+                    devices: [kneadDevice],
+                    clips: [shiftedClip()],
+                });
+
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    cropPrintedLatency: true,
+                });
+
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).not.toHaveBeenCalled();
+                expect(commands).toEqual([]);
+                expect(mocks.buildDeviceChain).toHaveBeenCalled();
+            });
+
+            it('still prints a Knead device natively when no clip edit needs its schedule', async () => {
+                const { transport, renderGraphOffline } = createNativeCaptureTransport();
+                mocks.probeNativeGraphTransport.mockResolvedValue({ available: true, transport });
+                const track = TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    outputId: 'master',
+                    automationMode: 'read',
+                    devices: [kneadDevice],
+                    clips: [audioClip()],
+                });
+
+                const buffer = await renderTrackSubgraphOffline({
+                    targetTrackId: track.id,
+                    renderTracks: [track],
+                    startBeat: 0,
+                    endBeat: 4,
+                    cropPrintedLatency: true,
+                });
+
+                expect(buffer).not.toBeNull();
+                expect(renderGraphOffline).toHaveBeenCalledTimes(1);
+                expect(mocks.buildDeviceChain).not.toHaveBeenCalled();
+            });
+        });
     });
 });

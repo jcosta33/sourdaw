@@ -1,4 +1,4 @@
-# ADR 0023: LLM clip editing
+# Architecture ADR 0023: LLM clip editing
 
 **Status:** Accepted
 

@@ -7,7 +7,21 @@ import {
     SUPERSAW_GUIDANCE,
     SUPERSAW_PARAMETER_GUIDANCE,
 } from './FaustInstrumentDescriptorsGuidance';
+import {
+    ACID_BASS_303_GUIDANCE,
+    ACID_BASS_303_PARAMETER_GUIDANCE,
+    MINIMOOG_LEAD_GUIDANCE,
+    MINIMOOG_LEAD_PARAMETER_GUIDANCE,
+} from './FaustInstrumentDescriptorsGuidanceBuiltin';
 import { FM_SYNTH_GUIDANCE, FM_SYNTH_PARAMETER_GUIDANCE } from './FaustInstrumentDescriptorsGuidanceFm';
+import {
+    ADDITIVE_SYNTH_GUIDANCE,
+    ADDITIVE_SYNTH_PARAMETER_GUIDANCE,
+    MORPHING_SYNTH_GUIDANCE,
+    MORPHING_SYNTH_PARAMETER_GUIDANCE,
+    PHYSICAL_MODEL_STRING_GUIDANCE,
+    PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE,
+} from './FaustInstrumentDescriptorsGuidancePro';
 
 /**
  * Plugin descriptors for Faust DSP instruments.
@@ -145,13 +159,132 @@ const FAUST_INSTRUMENT_DESCRIPTOR_DATA: PluginDescriptor[] = [
             fp('gate', 'faust-supersaw-unison', 'Gate', 0, 1, 0),
         ],
     },
+    {
+        id: 'faust-minimoog-lead',
+        name: 'Minimoog Lead',
+        vendor: 'Sourdaw',
+        format: 'builtin',
+        category: 'instrument',
+        hasCustomUI: false,
+        tail: { kind: 'decaySeconds', parameterId: 'release', defaultSeconds: 0.3 },
+        parameters: [
+            fp('glide', 'faust-minimoog-lead', 'Glide', 0.001, 0.5, 0.08, 's'),
+            fp('lfo_rate', 'faust-minimoog-lead', 'LFO Rate', 0.1, 20, 5, 'Hz'),
+            fp('lfo_depth', 'faust-minimoog-lead', 'LFO Depth', 0, 1, 0),
+            fp('detune', 'faust-minimoog-lead', 'Osc Detune (%)', 0, 50, 7),
+            fp('osc3', 'faust-minimoog-lead', 'Osc3 Level', 0, 1, 0.3),
+            fp('cutoff', 'faust-minimoog-lead', 'Filter Cutoff', 80, 18000, 1800, 'Hz'),
+            fp('resonance', 'faust-minimoog-lead', 'Resonance', 0.707, 25, 4),
+            fp('env_amount', 'faust-minimoog-lead', 'Filter Env Amt', 0, 1, 0.3),
+            fp('attack', 'faust-minimoog-lead', 'Attack', 0.001, 5, 0.005, 's', 'log'),
+            fp('decay', 'faust-minimoog-lead', 'Decay', 0.01, 5, 0.25, 's', 'log'),
+            fp('sustain', 'faust-minimoog-lead', 'Sustain', 0, 1, 0.6),
+            fp('release', 'faust-minimoog-lead', 'Release', 0.01, 5, 0.3, 's', 'log'),
+            fp('gain', 'faust-minimoog-lead', 'Gain', 0, 1, 0.5),
+            fp('freq', 'faust-minimoog-lead', 'Freq', 20, 12000, 440, 'Hz'),
+            fp('gate', 'faust-minimoog-lead', 'Gate', 0, 1, 0),
+        ],
+    },
+    {
+        id: 'faust-acid-bass-303',
+        name: 'Acid Bass 303',
+        vendor: 'Sourdaw',
+        format: 'builtin',
+        category: 'instrument',
+        hasCustomUI: false,
+        tail: { kind: 'fixed', seconds: 0.05 },
+        parameters: [
+            fp('lfo_rate', 'faust-acid-bass-303', 'LFO Rate', 0.1, 20, 5, 'Hz'),
+            fp('lfo_depth', 'faust-acid-bass-303', 'LFO Depth', 0, 1, 0),
+            fp('cutoff', 'faust-acid-bass-303', 'Cutoff', 0.01, 1, 0.3, '', 'log'),
+            fp('resonance', 'faust-acid-bass-303', 'Resonance', 0.7, 20, 8),
+            fp('envmod', 'faust-acid-bass-303', 'Env Mod', 0, 1, 0.5),
+            fp('decay', 'faust-acid-bass-303', 'Decay', 0.01, 1, 0.15, 's', 'log'),
+            fp('slide', 'faust-acid-bass-303', 'Slide', 0.001, 0.5, 0.06, 's'),
+            fp('drive', 'faust-acid-bass-303', 'Drive', 1, 5, 1),
+            fp('gain', 'faust-acid-bass-303', 'Gain', 0, 1, 0.5),
+            fp('freq', 'faust-acid-bass-303', 'Freq', 50, 1000, 200, 'Hz'),
+            fp('gate', 'faust-acid-bass-303', 'Gate', 0, 1, 0),
+        ],
+    },
+    {
+        id: 'faust-morphing-synth',
+        name: 'Morphing Synth',
+        vendor: 'Sourdaw',
+        format: 'builtin',
+        category: 'instrument',
+        hasCustomUI: false,
+        tail: { kind: 'decaySeconds', parameterId: 'release', defaultSeconds: 0.5 },
+        parameters: [
+            fp('morph', 'faust-morphing-synth', 'Morph', 0, 1, 0),
+            fp('attack', 'faust-morphing-synth', 'Attack', 0.001, 5, 0.01, 's', 'log'),
+            fp('decay', 'faust-morphing-synth', 'Decay', 0.01, 5, 0.3, 's', 'log'),
+            fp('sustain', 'faust-morphing-synth', 'Sustain', 0, 1, 0.6),
+            fp('release', 'faust-morphing-synth', 'Release', 0.01, 10, 0.5, 's', 'log'),
+            fp('gain', 'faust-morphing-synth', 'Gain', 0, 1, 0.5),
+            fp('freq', 'faust-morphing-synth', 'Freq', 20, 12000, 440, 'Hz'),
+            fp('gate', 'faust-morphing-synth', 'Gate', 0, 1, 0),
+        ],
+    },
+    {
+        id: 'faust-additive-synth',
+        name: 'Additive Synth',
+        vendor: 'Sourdaw',
+        format: 'builtin',
+        category: 'instrument',
+        hasCustomUI: false,
+        tail: { kind: 'fixed', seconds: 0.5 },
+        parameters: [
+            fp('rolloff', 'faust-additive-synth', 'Harmonic Rolloff', 0.5, 4, 1.5),
+            fp('gain', 'faust-additive-synth', 'Gain', 0, 1, 1),
+            fp('freq', 'faust-additive-synth', 'Freq', 20, 12000, 440, 'Hz'),
+            fp('gate', 'faust-additive-synth', 'Gate', 0, 1, 0),
+        ],
+    },
+    {
+        id: 'faust-physical-model-string',
+        name: 'Physical Model String',
+        vendor: 'Sourdaw',
+        format: 'builtin',
+        category: 'instrument',
+        hasCustomUI: false,
+        // Note pitch is written per voice, not into parameterValues, so use the longest
+        // loop the delay line can produce at the minimum 44.1 kHz render rate.
+        tail: {
+            kind: 'mappedFeedbackLoop',
+            feedbackParameterId: 'damping',
+            defaultFeedbackControlValue: 0.5,
+            feedbackAtZero: 0.99,
+            feedbackPerUnit: -0.15,
+            maxFeedback: 0.99,
+            loopSeconds: 4098 / 44100,
+        },
+        parameters: [
+            fp('damping', 'faust-physical-model-string', 'Damping', 0, 1, 0.5),
+            fp('excitation', 'faust-physical-model-string', 'Excitation', 0, 1, 0.8),
+            fp('body', 'faust-physical-model-string', 'Body', 0, 1, 0.5),
+            fp('gain', 'faust-physical-model-string', 'Gain', 0, 1, 0.5),
+            fp('freq', 'faust-physical-model-string', 'Freq', 20, 12000, 440, 'Hz'),
+            fp('gate', 'faust-physical-model-string', 'Gate', 0, 1, 0),
+        ],
+    },
 ];
 
-// No fallback: every parameter is authored in the two guidance files above.
+// No fallback: every parameter is authored in the guidance files above.
 const FAUST_INSTRUMENT_DESCRIPTORS_GUIDANCE = [
     descriptorGuidance('faust-rhodes', ELECTRIC_PIANO_GUIDANCE, undefined, ELECTRIC_PIANO_PARAMETER_GUIDANCE),
     descriptorGuidance('faust-fm-synth', FM_SYNTH_GUIDANCE, undefined, FM_SYNTH_PARAMETER_GUIDANCE),
     descriptorGuidance('faust-supersaw-unison', SUPERSAW_GUIDANCE, undefined, SUPERSAW_PARAMETER_GUIDANCE),
+    descriptorGuidance('faust-minimoog-lead', MINIMOOG_LEAD_GUIDANCE, undefined, MINIMOOG_LEAD_PARAMETER_GUIDANCE),
+    descriptorGuidance('faust-acid-bass-303', ACID_BASS_303_GUIDANCE, undefined, ACID_BASS_303_PARAMETER_GUIDANCE),
+    descriptorGuidance('faust-morphing-synth', MORPHING_SYNTH_GUIDANCE, undefined, MORPHING_SYNTH_PARAMETER_GUIDANCE),
+    descriptorGuidance('faust-additive-synth', ADDITIVE_SYNTH_GUIDANCE, undefined, ADDITIVE_SYNTH_PARAMETER_GUIDANCE),
+    descriptorGuidance(
+        'faust-physical-model-string',
+        PHYSICAL_MODEL_STRING_GUIDANCE,
+        undefined,
+        PHYSICAL_MODEL_STRING_PARAMETER_GUIDANCE
+    ),
 ];
 
 export const FAUST_INSTRUMENT_DESCRIPTORS = applyDescriptorGuidance(
