@@ -340,9 +340,6 @@ export { detectSongStructure } from './detectSongStructure';
 export { getFactoryPresets } from './soundPresetLibrary';
 // Published because the composition root registers the factory presets device modules ship.
 export { deviceFactoryPresetSources } from './deviceFactoryPresetSources';
-// Published because the composition root registers the Bacteria modulation projection freeze signatures read.
-export { configureBacteriaModAssignmentsProjection } from './configureBacteriaModAssignmentsProjection';
-export { bacteriaModAssignmentsProjectionPort } from './bacteriaModAssignmentsProjectionPort';
 export { stripSilence } from './stripSilence';
 export { readTransientQuantizeOutcome } from './readTransientQuantizeOutcome';
 export { getBuiltinPlugins } from './getBuiltinPlugins';

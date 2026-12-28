@@ -14,6 +14,7 @@ async function loadFreshModules() {
     vi.resetModules();
     const [
         arrangement,
+        arrangementPorts,
         arrangementStores,
         bacteria,
         crust,
@@ -37,6 +38,7 @@ async function loadFreshModules() {
         app,
     ] = await Promise.all([
         import('#/modules/Arrangement/useCases'),
+        import('#/modules/Arrangement/ports'),
         import('#/modules/Arrangement/stores'),
         import('#/modules/Bacteria/useCases'),
         import('#/modules/Crust/useCases'),
@@ -61,6 +63,7 @@ async function loadFreshModules() {
     ]);
     return {
         arrangement,
+        arrangementPorts,
         arrangementStores,
         bacteria,
         crust,
@@ -129,7 +132,7 @@ describe('registerDeviceEnginePorts before registration', () => {
     });
 
     it('refuses every MIDI, panic, swing, attachment and model port read and names the registering function', () => {
-        const { arrangement, audioEngine, transport, midi } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, midi } = modules;
         const reads: [string, () => unknown][] = [
             ['processorCaller', () => transport.liveMidiProcessor.read('processorCaller')],
             ['panicCaller', () => transport.notePanicParticipants.read('panicCaller')],
@@ -141,7 +144,7 @@ describe('registerDeviceEnginePorts before registration', () => {
             ['articulationCaller', () => midi.articulationIdResolvers.read('articulationCaller', 'levain')],
             [
                 'bacteriaProjectionCaller',
-                () => arrangement.bacteriaModAssignmentsProjectionPort.read('bacteriaProjectionCaller'),
+                () => arrangementPorts.bacteriaModAssignmentsProjectionPort.read('bacteriaProjectionCaller'),
             ],
         ];
 
@@ -298,8 +301,8 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it('answers the Bacteria freeze projection with the owner resolver and signs a Bacteria chunk through it', () => {
-        const { arrangement, bacteria } = modules;
-        expect(arrangement.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
+        const { arrangement, arrangementPorts, bacteria } = modules;
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
             bacteria.resolveNativeBacteriaModAssignments
         );
         const chunk = {
@@ -646,7 +649,7 @@ describe('registerDeviceEnginePorts after registration', () => {
     });
 
     it('treats a repeated registration as a no-op', () => {
-        const { arrangement, audioEngine, transport, midi, project, app } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, midi, project, app } = modules;
         const vocabulary = audioEngine.nativeBodyVocabularyRegistry.read('spec', 'fermenter');
         const writer = transport.deviceRuntimeParameterWriters.read('spec', 'fermenter');
         const sources = arrangement.deviceFactoryPresetSources.read('spec');
@@ -662,7 +665,7 @@ describe('registerDeviceEnginePorts after registration', () => {
         const content = project.templateDeviceContent.read('spec');
         const voices = project.storedDrumVoices.read('spec');
         const synthVoice = audioEngine.builtinSynthVoice.read('spec');
-        const bacteriaProjection = arrangement.bacteriaModAssignmentsProjectionPort.read('spec');
+        const bacteriaProjection = arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec');
 
         expect(() => app.registerDeviceEnginePorts()).not.toThrow();
 
@@ -681,11 +684,11 @@ describe('registerDeviceEnginePorts after registration', () => {
         expect(project.templateDeviceContent.read('spec')).toBe(content);
         expect(project.storedDrumVoices.read('spec')).toBe(voices);
         expect(audioEngine.builtinSynthVoice.read('spec')).toBe(synthVoice);
-        expect(arrangement.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(bacteriaProjection);
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(bacteriaProjection);
     });
 
     it('refuses a registration that differs from the registered one', () => {
-        const { arrangement, audioEngine, transport, fermenter } = modules;
+        const { arrangement, arrangementPorts, audioEngine, transport, fermenter } = modules;
 
         expect(() =>
             audioEngine.nativeBodyVocabularyRegistry.configure({
@@ -709,10 +712,10 @@ describe('registerDeviceEnginePorts after registration', () => {
                 { module: 'Fermenter', presets: fermenter.getFermenterFactoryPresets },
             ])
         ).toThrow(/source 'Fermenter' differs/);
-        expect(() => arrangement.bacteriaModAssignmentsProjectionPort.configure(() => null)).toThrow(
+        expect(() => arrangementPorts.bacteriaModAssignmentsProjectionPort.configure(() => null)).toThrow(
             /bacteriaModAssignmentsProjectionPort\.configure: .*differs/
         );
-        expect(arrangement.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
+        expect(arrangementPorts.bacteriaModAssignmentsProjectionPort.read('spec')).toBe(
             modules.bacteria.resolveNativeBacteriaModAssignments
         );
     });

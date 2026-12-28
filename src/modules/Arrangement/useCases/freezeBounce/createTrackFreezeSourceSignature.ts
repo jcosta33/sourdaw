@@ -1,8 +1,8 @@
+import { bacteriaModAssignmentsProjectionPort } from '../../ports/bacteriaModAssignmentsProjectionPort';
 import {
     createTrackFreezeSourceSignature as createPureTrackFreezeSourceSignature,
     type TrackFreezeSource,
 } from '../../services/createTrackFreezeSourceSignature';
-import { bacteriaModAssignmentsProjectionPort } from '../bacteriaModAssignmentsProjectionPort';
 
 /**
  * The freeze source signature over the live project, resolving the Bacteria

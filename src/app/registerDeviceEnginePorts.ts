@@ -1,8 +1,5 @@
-import {
-    configureBacteriaModAssignmentsProjection,
-    deviceFactoryPresetSources,
-    persistBridgedDeviceParameter,
-} from '#/modules/Arrangement/useCases';
+import { bacteriaModAssignmentsProjectionPort } from '#/modules/Arrangement/ports';
+import { deviceFactoryPresetSources, persistBridgedDeviceParameter } from '#/modules/Arrangement/useCases';
 import {
     applyRuntimeGrinderPreset,
     builtinSynthVoice,
@@ -208,7 +205,7 @@ export function registerDeviceEnginePorts(): void {
     templateDeviceContent.configure(productionPorts.templateDeviceContent);
     storedDrumVoices.configure(productionPorts.storedDrumVoices);
     builtinSynthVoice.configure(productionPorts.builtinSynthVoice);
-    configureBacteriaModAssignmentsProjection(resolveNativeBacteriaModAssignments);
+    bacteriaModAssignmentsProjectionPort.configure(resolveNativeBacteriaModAssignments);
     bacteriaParameterPersistencePort.configure(persistBridgedDeviceParameter);
     crustParameterPersistencePort.configure(persistBridgedDeviceParameter);
     glutenParameterPersistencePort.configure(persistBridgedDeviceParameter);
