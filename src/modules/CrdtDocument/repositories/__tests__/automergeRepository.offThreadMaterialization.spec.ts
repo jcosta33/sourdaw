@@ -363,7 +363,7 @@ describe('repository canonical Worker candidate adoption', () => {
             if (!options.unchanged) {
                 const addition = metadata[0]!;
                 expect(addition).toMatchObject({ actor, seq: 2, message: 'Detect' });
-                expect([...addition.deps].sort()).toEqual([...previousHeads, ...ancestorHeads].sort());
+                expect([...addition.deps].sort()).toEqual([...previousHeads].sort());
             }
         } finally {
             free(checked);
@@ -382,7 +382,7 @@ describe('repository canonical Worker candidate adoption', () => {
     it.each(['missing head', 'extraneous ancestor', 'duplicate'] as const)(
         'rejects a native-consistent %s dependency candidate and accepts a fresh canonical change',
         async (kind) => {
-            const { merged, left, ancestorHeads, earlierHeads } = multiheadFixture({
+            const { merged, left, earlierHeads } = multiheadFixture({
                 ancestorActor: true,
                 extraAncestor: true,
             });
@@ -391,7 +391,7 @@ describe('repository canonical Worker candidate adoption', () => {
             const observer = vi.fn();
             repository.onChange(observer);
             const previousHeads = getHeads(merged);
-            const canonicalDependencies = [...previousHeads, ...ancestorHeads];
+            const canonicalDependencies = [...previousHeads];
             let dependencies: string[];
             if (kind === 'missing head') {
                 dependencies = [...canonicalDependencies.filter((head) => head !== previousHeads[0]), ...earlierHeads];
