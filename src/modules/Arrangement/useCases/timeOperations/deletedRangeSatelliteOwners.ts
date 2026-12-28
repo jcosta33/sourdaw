@@ -4,7 +4,7 @@ import { type Clip } from '../../models/Track';
 import { type TrackState } from '../../repositories/track/getTrackState';
 import { consumedStretchFactor } from '../clipEditing/consumedStretchFactor';
 import { cutEdgeFadeEntry } from '../clipEditing/cutEdgeFadeEntry';
-import { selectedRangeRightContentEntry } from '../clipEditing/selectedTimeRangeDeletionInput';
+import { selectedTimeRangeDeletionInput } from '../clipEditing/selectedTimeRangeDeletionInput';
 import { stripCutEdgeMicroFades } from '../clipEditing/stripCutEdgeMicroFades';
 
 import { rightSurvivorMatches } from './rightSurvivorMatches';
@@ -49,7 +49,7 @@ function findSelectedRangeSpanningSurvivorId(input: {
                         name: `${clip.name} (R)`,
                         ...cutEdgeFadeEntry({ start: true, end: false }),
                         audioOffsetBeats: (clip.audioOffsetBeats ?? 0) + contentDelta,
-                        ...selectedRangeRightContentEntry(clip, range.endBeat),
+                        ...selectedTimeRangeDeletionInput.selectedRangeRightContentEntry(clip, range.endBeat),
                     },
                     { start: true, end: false }
                 )
