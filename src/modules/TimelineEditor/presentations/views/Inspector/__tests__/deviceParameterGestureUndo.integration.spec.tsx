@@ -695,7 +695,13 @@ describe('Inspector continuous parameter gestures through real history', () => {
     );
 
     it('restores owned Ratio without disturbing a newer Threshold when Amount is refused', async () => {
+        setGestureClockSource({ getAudioTimeSeconds: () => 0, readNativeCursorBeats: () => 1 });
         placeGluten({ amount: 50, threshold: -18, ratio: 4 });
+        const track = trackStore.value!.tracks[0]!;
+        trackStore.set({ ...trackStore.value!, tracks: [{ ...track, automationMode: 'write' }] });
+        transportStore.set({ ...defaultTransportState, isPlaying: true });
+        settlePendingProjectWritesAndCaptureRevision();
+        const recording = vi.spyOn(automationUseCases, 'recordAutomationValue');
         const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
         setMidiLearnDependencies({
             setTrackGainArrangement: () => {},
@@ -752,6 +758,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             const thresholdWrites = () =>
                 engineWrites.filter((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold');
             expect(thresholdWrites().at(-1)?.value).toBe(0);
+            expect(recording).toHaveBeenCalledTimes(2);
             setRepairRequired();
             release.resolve();
             await snapshot;
@@ -764,6 +771,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             });
             expect(thresholdWrites().at(-1)?.value).toBe(0);
             expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+            expect(recording).toHaveBeenCalledTimes(2);
         } finally {
             release.resolve();
             await snapshot;

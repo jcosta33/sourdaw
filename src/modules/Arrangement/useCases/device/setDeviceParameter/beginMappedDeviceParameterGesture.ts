@@ -1,4 +1,4 @@
-import { type captureDeviceParameterRuntimeWriteAuthority, updateDeviceParam } from '#/modules/AudioEngine/useCases';
+import { type captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
 import { type captureTouchAutomationRecordingAuthority } from '#/modules/Automation/useCases';
 import { captureProjectIdentity, captureProjectRootIdentity } from '#/modules/CrdtDocument/stores';
 import { projectTransitionEpoch } from '#/modules/Project/stores';
@@ -260,13 +260,11 @@ function restoreLinkedDevicePreviews({
     for (const linked of linkedRuntime) {
         const linkedCurrent = readWitness(starting.deviceId, linked.paramId);
         if (linked.authority.isCurrent() && linked.authority.canCommit() && linkedCurrent?.playingValue !== undefined) {
-            updateDeviceParam(
-                starting.trackId,
-                starting.deviceId,
-                linked.paramId,
-                linkedCurrent.playingValue,
-                runtime.owner
-            );
+            setDeviceParameter(starting.deviceId, linked.paramId, linkedCurrent.playingValue, {
+                transient: true,
+                automationRecordingPolicy: 'suppressed',
+                runtimeOwner: runtime.owner,
+            });
         }
     }
 }
