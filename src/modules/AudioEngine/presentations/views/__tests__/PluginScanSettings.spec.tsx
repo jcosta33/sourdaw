@@ -207,7 +207,7 @@ describe('PluginScanSettings', () => {
         (useStore as ReturnType<typeof vi.fn>).mockReturnValue({
             scanPaths: ['/path'],
             isScanning: false,
-            errors: ['scan error'],
+            errors: [],
             notices: [],
             lastScanTime: null,
             quarantined: [],

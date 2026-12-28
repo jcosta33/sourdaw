@@ -21,7 +21,7 @@ export type PluginScanState = {
     lastScanTime: number | null;
     /** Whether the last scan that produced the list reached every candidate. Unknown for older stored lists. */
     scanComplete?: boolean;
-    /** Failures from the last scan. Rendered destructively; gates the success badge. */
+    /** Failures from the last scan, rendered destructively. */
     errors: string[];
     /**
      * Informational messages from the last scan — the reason a recognised
