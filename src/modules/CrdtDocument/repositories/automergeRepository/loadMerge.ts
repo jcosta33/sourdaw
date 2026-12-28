@@ -268,15 +268,12 @@ async function decodeAll(
 }
 
 /** Validate a bundle with the same decode path used by project loading. */
-async function validateAll(context: LoadContext, { bundle }: { bundle: DocumentBundle }): Promise<boolean> {
-    return (await prepareLoad(context, { bundle })) !== null;
+async function validateAll({ bundle }: { bundle: DocumentBundle }): Promise<boolean> {
+    return (await prepareLoad({ bundle })) !== null;
 }
 
 /** Decode a bundle without mutating the repository or worker shadow replica. */
-async function prepareLoad(
-    context: LoadContext,
-    { bundle }: { bundle: DocumentBundle }
-): Promise<DecodedBundle | null> {
+async function prepareLoad({ bundle }: { bundle: DocumentBundle }): Promise<DecodedBundle | null> {
     if (bundle.size === 0) {
         return null;
     }
@@ -451,8 +448,8 @@ async function mergeBundle(
 export function createLoadMerge(state: RepositoryState, persistence: PersistenceDependencies) {
     const context: LoadContext = { state, persistence };
     return {
-        validateAll: (input: { bundle: DocumentBundle }): Promise<boolean> => validateAll(context, input),
-        prepareLoad: (input: { bundle: DocumentBundle }): Promise<DecodedBundle | null> => prepareLoad(context, input),
+        validateAll: (input: { bundle: DocumentBundle }): Promise<boolean> => validateAll(input),
+        prepareLoad: (input: { bundle: DocumentBundle }): Promise<DecodedBundle | null> => prepareLoad(input),
         installPrepared: (
             decoded: DecodedBundle,
             onInstalled?: (headsByDoc: Map<DocId, Heads>, unreadableDocIds?: readonly DocId[]) => void
