@@ -411,4 +411,31 @@ describe('resolveTrackClipsWithComping', () => {
             ['active', 0, 8],
         ]);
     });
+
+    it('ignores a selected take that no longer overlaps its clip after a same-track move', () => {
+        const lane = {
+            id: 'lane-1',
+            trackId: 't1',
+            takes: [
+                {
+                    id: 'moved-take',
+                    clipId: 'moved',
+                    name: 'Moved take',
+                    startBeat: 0,
+                    endBeat: 8,
+                    selected: true,
+                },
+            ],
+            activeCompRegions: [],
+        };
+        const moved = testClip({ id: 'moved', startBeat: 9, endBeat: 17, audioBufferId: 'b1' });
+        const unrelated = testClip({ id: 'unrelated', startBeat: 0, endBeat: 8, audioBufferId: 'b2' });
+
+        const resolved = resolveTrackClipsWithComping('t1', [moved, unrelated], { lanes: [lane] });
+
+        expect(resolved.map((candidate) => [candidate.id, candidate.startBeat, candidate.endBeat])).toEqual([
+            ['moved', 9, 17],
+            ['unrelated', 0, 8],
+        ]);
+    });
 });

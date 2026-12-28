@@ -347,4 +347,60 @@ describe('tempoAudioSourceCoverage', () => {
         expect(requirements).not.toBeNull();
         expect(requirements?.gaps).toEqual([]);
     });
+
+    it('requires no base capture from a selected take that no longer overlaps its moved clip', () => {
+        const document = {
+            tracks: {
+                tracks: [
+                    {
+                        id: 'audio',
+                        activeAlternativeId: 'main',
+                        clips: [
+                            {
+                                id: 'moved',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 9,
+                                endBeat: 17,
+                                audioBufferId: 'bursts',
+                            },
+                            {
+                                id: 'unrelated',
+                                trackId: 'audio',
+                                type: 'audio',
+                                startBeat: 0,
+                                endBeat: 8,
+                                audioBufferId: 'bursts',
+                            },
+                        ],
+                        alternatives: [],
+                    },
+                ],
+            },
+            takeLanes: {
+                lanes: [
+                    {
+                        id: 'lane',
+                        trackId: 'audio',
+                        activeCompRegions: [],
+                        takes: [
+                            {
+                                id: 'moved-selected',
+                                clipId: 'moved',
+                                name: 'Moved selection',
+                                startBeat: 0,
+                                endBeat: 8,
+                                selected: true,
+                            },
+                        ],
+                    },
+                ],
+            },
+        };
+
+        const requirements = getTempoAudioSourceRequirements(document);
+
+        expect(requirements).not.toBeNull();
+        expect(requirements?.gaps).toEqual([]);
+    });
 });

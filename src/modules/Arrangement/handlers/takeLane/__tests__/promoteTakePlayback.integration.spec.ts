@@ -389,4 +389,24 @@ describe('promote take playback integration (#5147)', () => {
             activeClips.map((clip) => clip.id)
         );
     });
+
+    it('Test 7: a selected take left behind by a whole-clip move does not mask its moved clip or its old span', async () => {
+        await selectTake('t1', 'take-2');
+
+        await executeAppAction({
+            type: 'moveClip',
+            payload: { clipId: 'clip-2', trackId: 't1', startBeat: 9 },
+        });
+
+        const lane = takeLaneStore.value!.lanes.find((candidate) => candidate.trackId === 't1');
+        expect(lane?.takes.find((take) => take.id === 'take-2')?.startBeat).toBe(0);
+        expect(lane?.takes.find((take) => take.id === 'take-2')?.endBeat).toBe(8);
+        const clips = trackStore.value!.tracks[0]!.clips;
+        expect(clips.map((clip) => [clip.id, clip.startBeat, clip.endBeat])).toEqual([
+            ['clip-1', 0, 8],
+            ['clip-2', 9, 17],
+        ]);
+        expect(resolveClipsWithComping('t1', clips).map((clip) => clip.id)).toEqual(['clip-1', 'clip-2']);
+        expect(resolveTrackClipsWithComping('t1', clips).map((clip) => clip.id)).toEqual(['clip-1', 'clip-2']);
+    });
 });

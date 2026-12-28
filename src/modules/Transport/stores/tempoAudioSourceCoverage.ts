@@ -277,7 +277,12 @@ function resolveEffectiveTakeSpans(
             if (!takeOwner) {
                 return false;
             }
-            return takeOwner.collection === owner.collection && takeOwner.alternativeId === owner.alternativeId;
+            return (
+                takeOwner.collection === owner.collection &&
+                takeOwner.alternativeId === owner.alternativeId &&
+                takeOwner.clip.startBeat < take.endBeat &&
+                takeOwner.clip.endBeat > take.startBeat
+            );
         }
     );
     const spans = selectedTakes.map((take) => ({ startBeat: take.startBeat, endBeat: take.endBeat }));
