@@ -2099,6 +2099,27 @@ impl FermenterBody {
         Arc::clone(&self.telemetry)
     }
 
+    /// End the window being accumulated and publish the silence a bypass
+    /// leaves at the instrument's output.
+    ///
+    /// Called on the audio thread from the command drain when a Fermenter
+    /// enters bypass. The body is skipped while bypassed, so without this its
+    /// last active window would remain on the meter for as long as the bypass
+    /// holds. Ending the window first keeps samples from before the bypass out
+    /// of the first window completed after it is lifted.
+    ///
+    /// The same body writes these atomics here and in [`Self::record_telemetry`],
+    /// both on the audio thread, so the single-writer invariant is unchanged.
+    /// Nothing here allocates: it clears fixed fields and publishes with a
+    /// bounded set of integer stores.
+    fn silence_telemetry(&mut self) {
+        self.telemetry_filled = 0;
+        self.telemetry_peak_l = 0.0;
+        self.telemetry_peak_r = 0.0;
+        let silence = [0.0; FERMENTER_TELEMETRY_SCOPE_FRAMES];
+        self.telemetry.publish(0, 0.0, 0.0, &silence);
+    }
+
     /// Render this instrument's material for the block and sum it into the
     /// pair, delivering each queued note on the sample it was stamped for.
     ///
@@ -5156,9 +5177,10 @@ impl Default for FermenterReading {
 /// thread.
 ///
 /// This is the real-time-to-control seam for a body whose meter and voice count
-/// the panel displays. One writer — [`FermenterBody`], on the audio thread,
-/// after each complete 128-frame window — and any number of readers on the
-/// command thread ([`GraphRegistry::fermenter_readings`] in
+/// the panel displays. One writer — a [`FermenterBody`] on the audio thread,
+/// after each complete 128-frame window it renders and when the command drain
+/// puts it into bypass — and any number of readers on the command thread
+/// ([`GraphRegistry::fermenter_readings`] in
 /// `crates/sourdaw-native/src/commands/graph.rs`). Atomics only: no lock a
 /// callback could be made to wait on, and no allocation, because a publish
 /// happens inside the render callback (ADR 0020).
@@ -7926,10 +7948,12 @@ impl AudioScheduler {
                         let was_bypassed = self.effects[slot].bypassed;
                         self.effects[slot].bypassed = bypassed;
                         if was_bypassed != bypassed {
-                            if let PluginCore::TransientShaper(body) =
-                                &mut self.effects[slot].instance
-                            {
-                                body.engine.reset();
+                            match &mut self.effects[slot].instance {
+                                PluginCore::TransientShaper(body) => body.engine.reset(),
+                                PluginCore::Fermenter(body) if bypassed => {
+                                    body.silence_telemetry();
+                                }
+                                _ => {}
                             }
                         }
                         // A body whose declared figure follows its own bypass
@@ -23626,6 +23650,77 @@ mod timeline_tests {
         assert!(
             silent.scope.iter().all(|sample| *sample == 0.0),
             "a silent Fermenter reported another device's scope"
+        );
+    }
+
+    /// A bypassed Fermenter publishes silence instead of holding the last
+    /// window it rendered. The clear also ends the window in progress, so the
+    /// first window published after bypass is lifted holds only samples from
+    /// after it.
+    #[test]
+    fn a_bypassed_fermenter_publishes_silence_and_resumes_with_a_fresh_window() {
+        const EFFECT_ID: usize = 7;
+        const HALF_WINDOW: usize = FERMENTER_TELEMETRY_SCOPE_FRAMES / 2;
+        let patch = [(fermenter_name("reverb_mix"), 0.0)];
+
+        let mut harness = Harness::new(32);
+        let telemetry = track_with_telemetry_fermenter(&mut harness, 1, EFFECT_ID, &patch);
+        harness.playing();
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(60)));
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let (partial_left, _partial_right) = harness.render(HALF_WINDOW);
+        assert!(
+            partial_left.iter().any(|sample| *sample != 0.0),
+            "the held note rendered no samples into the window bypass interrupts"
+        );
+        let sounding = telemetry.snapshot();
+        assert!(
+            sounding.active_voices > 0,
+            "the note never held a voice, so the bypass below proves nothing"
+        );
+        assert!(sounding.peak_l > 0.0, "the note never produced a left peak");
+        assert!(
+            sounding.scope.iter().any(|sample| *sample != 0.0),
+            "the note never produced a scope"
+        );
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, true));
+        for block in 0..2 {
+            harness.render(FERMENTER_BLOCK_FRAMES);
+            assert_eq!(
+                telemetry.snapshot(),
+                FermenterReading::default(),
+                "bypassed block {block} still reported a reading from before the bypass"
+            );
+        }
+
+        harness.send(GraphCommand::SetBypass(EFFECT_ID, false));
+        harness.send(GraphCommand::SendMidiNote(EFFECT_ID, note_on(64)));
+        harness.render(HALF_WINDOW);
+        assert_eq!(
+            telemetry.snapshot(),
+            FermenterReading::default(),
+            "the first window after bypass still carried samples from before it"
+        );
+
+        harness.render(FERMENTER_BLOCK_FRAMES);
+        let resumed = telemetry.snapshot();
+        assert!(
+            resumed.active_voices > 0,
+            "the fresh note did not hold a voice after the bypass"
+        );
+        assert!(
+            resumed.peak_l > 0.0,
+            "the fresh note published no left peak after the bypass"
+        );
+        assert!(
+            resumed.peak_r > 0.0,
+            "the fresh note published no right peak after the bypass"
+        );
+        assert!(
+            resumed.scope.iter().any(|sample| *sample != 0.0),
+            "the fresh note published no scope after the bypass"
         );
     }
 
