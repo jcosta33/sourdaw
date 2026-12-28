@@ -433,7 +433,6 @@
     "src/modules/Transport/useCases/scheduling/scheduleMidiNotes.ts": 1542,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapStateRestore.ts": 600,
     "src/modules/Transport/useCases/tempoMap/prepareTimelineMapTimeOperation.ts": 600,
-    "src/modules/Tuner/presentations/views/TunerPanel.tsx": 905,
     "src/modules/WorkspaceShell/presentations/components/ShortcutCheatSheet.tsx": 600,
     "src/modules/WorkspaceShell/presentations/hooks/useActiveDevicePanel.ts": 600,
     "src/modules/WorkspaceShell/presentations/hooks/useAppInitialization.ts": 600,
