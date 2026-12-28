@@ -6066,3 +6066,5 @@ mod cargo_json_artifact_tests {
         );
     }
 }
+
+mod hosted_reload;
