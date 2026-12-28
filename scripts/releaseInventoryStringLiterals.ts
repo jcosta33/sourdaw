@@ -36,40 +36,44 @@ function regularExpressionEnds(contents: string, sourcePath: string, scriptKind:
     return ends;
 }
 
+function skipCommentOrRegularExpression(
+    contents: string,
+    index: number,
+    regularExpressionEndByStart: ReadonlyMap<number, number>
+): number | undefined {
+    const character = contents[index]!;
+    const next = contents[index + 1];
+    if (character === '/') {
+        if (next === '/') {
+            const end = contents.indexOf('\n', index + 2);
+            return end === -1 ? contents.length : end;
+        }
+        if (next === '*') {
+            const end = contents.indexOf('*/', index + 2);
+            return end === -1 ? contents.length : end + 1;
+        }
+        const end = regularExpressionEndByStart.get(index);
+        return end === undefined ? undefined : end - 1;
+    }
+    if (character === '#') {
+        const end = contents.indexOf('\n', index + 1);
+        return end === -1 ? contents.length : end;
+    }
+    return undefined;
+}
+
 export function stringLiterals(contents: string, sourcePath = 'source.ts'): string[] {
     const scriptKind = scriptKindForPath(sourcePath);
-    const regularExpressionEndByStart =
-        scriptKind === undefined || !contents.includes('/')
-            ? new Map<number, number>()
-            : regularExpressionEnds(contents, sourcePath, scriptKind);
+    let regularExpressionEndByStart = new Map<number, number>();
+    if (scriptKind !== undefined && contents.includes('/')) {
+        regularExpressionEndByStart = regularExpressionEnds(contents, sourcePath, scriptKind);
+    }
     const values: string[] = [];
     for (let index = 0; index < contents.length; index += 1) {
         const character = contents[index]!;
-        const next = contents[index + 1];
-        if (character === '/' && next === '/') {
-            index = contents.indexOf('\n', index + 2);
-            if (index === -1) {
-                break;
-            }
-            continue;
-        }
-        if (character === '/' && next === '*') {
-            const end = contents.indexOf('*/', index + 2);
-            if (end === -1) {
-                break;
-            }
-            index = end + 1;
-            continue;
-        }
-        if (character === '#') {
-            index = contents.indexOf('\n', index + 1);
-            if (index === -1) {
-                break;
-            }
-            continue;
-        }
-        if (character === '/' && regularExpressionEndByStart.has(index)) {
-            index = regularExpressionEndByStart.get(index)! - 1;
+        const skippedIndex = skipCommentOrRegularExpression(contents, index, regularExpressionEndByStart);
+        if (skippedIndex !== undefined) {
+            index = skippedIndex;
             continue;
         }
         if (character !== "'" && character !== '"' && character !== '`') {
