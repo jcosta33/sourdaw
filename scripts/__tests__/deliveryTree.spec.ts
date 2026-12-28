@@ -27,6 +27,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 
 import { pathWithinWorktree, storeOnRepositoryVolume, storeWithinAnyRegisteredWorktree } from '../deliveryTree.ts';
 import { verifyBundle } from '../deliveryTreeBundle.ts';
+import { statOf } from '../deliveryTreePaths.ts';
 import { githubAuthorizationGitEnv, spawnCapture } from '../githubAppIdentity.ts';
 import { shellPort } from '../prepareReview.ts';
 import { readLiveReviewComparison } from '../reviewApprovalContext.ts';
@@ -516,13 +517,13 @@ describe('store location predicates', () => {
         const before = readdirSync(live);
         const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
         expect(
-            storeWithinAnyRegisteredWorktree(join(live, 'store'), [missing, live], base, filesystemIdentity, (path) => {
-                try {
-                    return statSync(path).dev;
-                } catch {
-                    return undefined;
-                }
-            })
+            storeWithinAnyRegisteredWorktree(
+                join(live, 'store'),
+                [missing, live],
+                base,
+                filesystemIdentity,
+                (path) => statOf(path)?.dev
+            )
         ).toBe(true);
         expect(readdirSync(live)).toEqual(before);
         expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
