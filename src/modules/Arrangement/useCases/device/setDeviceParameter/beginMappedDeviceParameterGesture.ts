@@ -146,17 +146,48 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
         startingWitness: starting,
         expectedWitness: () => expected,
         isProjectCurrent: () => !closed && projectCurrent(),
-        ownsRuntime: () => !closed && runtime.canCommit() && preview?.owns() === true,
-        rebase(previous: Witness, next: Witness) {
+        ownsRuntime(affectedParamId = paramId) {
+            const authority =
+                affectedParamId === paramId
+                    ? runtime
+                    : linkedRuntime.find((linked) => linked.paramId === affectedParamId)?.authority;
+            return (
+                !closed &&
+                projectCurrent() &&
+                preview?.owns() === true &&
+                authority?.isCurrent() === true &&
+                authority.canCommit()
+            );
+        },
+        rebaseWithReceipt(nextByParamId: ReadonlyMap<string, Witness>) {
+            if (closed || !projectCurrent()) return false;
+            const source = nextByParamId.get(paramId);
+            const linked = expected.linked.map((previous) => {
+                const next = nextByParamId.get(previous.paramId);
+                if (!next) return previous;
+                return {
+                    paramId: previous.paramId,
+                    present: next.present,
+                    value: next.value,
+                    playingValue: next.playingValue,
+                };
+            });
+            const used = [source, ...expected.linked.map(({ paramId: id }) => nextByParamId.get(id))];
             if (
-                closed ||
-                !sameWitness(expected, previous) ||
-                !sameTarget(expected, next) ||
-                expected.frozen !== next.frozen ||
-                !matches(next)
+                used.some(
+                    (witness) => witness && (!sameTarget(starting, witness) || witness.frozen !== starting.frozen)
+                )
             )
                 return false;
-            expected = next;
+            const projected: Witness = {
+                ...expected,
+                present: source?.present ?? expected.present,
+                value: source ? source.value : expected.value,
+                playingValue: source ? source.playingValue : expected.playingValue,
+                linked,
+            };
+            if (!matches(projected)) return false;
+            expected = projected;
             return true;
         },
         releaseTouch() {

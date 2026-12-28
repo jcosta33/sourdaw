@@ -596,6 +596,89 @@ describe('Inspector continuous parameter gestures through real history', () => {
         }
     });
 
+    it.each([false, true])(
+        'settles an earlier MIDI Threshold while a newer linked Amount previews (sealed: %s)',
+        async (sealed) => {
+            placeGluten({ amount: 50, threshold: -18, ratio: 4 });
+            const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);
+            setMidiLearnDependencies({
+                setTrackGainArrangement: () => {},
+                setTrackPanArrangement: () => {},
+                setDeviceParameter: (deviceId, paramId, value, channel, cc) =>
+                    sample(channel, cc, deviceId, paramId, value),
+                setFermenterMappedParam: () => {},
+                findFermenterDevice: () => undefined,
+                recordAutomationValue: () => {},
+                getTransportIsPlaying: () => false,
+                getTransportPlayheadPosition: () => 0,
+                getAllTracks: () => [],
+                resolveDeviceParameterRange: () => null,
+                resolveFermenterParameterRange: () => null,
+            });
+            midiLearnStore.set({
+                mappingsSchemaVersion: 1,
+                isLearning: false,
+                learningTarget: null,
+                mappings: [
+                    {
+                        id: 'amount',
+                        channel: 0,
+                        cc: 20,
+                        targetType: 'deviceParam',
+                        deviceId: GLUTEN_ID,
+                        paramId: 'amount',
+                        minValue: 0,
+                        maxValue: 100,
+                    },
+                    {
+                        id: 'threshold',
+                        channel: 0,
+                        cc: 21,
+                        targetType: 'deviceParam',
+                        deviceId: GLUTEN_ID,
+                        paramId: 'threshold',
+                        minValue: -60,
+                        maxValue: 0,
+                    },
+                ],
+            });
+            const entered = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            const snapshot = transactSnapshot(async () => {
+                entered.resolve();
+                await release.promise;
+            });
+            vi.useFakeTimers();
+            try {
+                await entered.promise;
+                handleMidiMessage(0, 21, 127);
+                if (sealed) await vi.advanceTimersByTimeAsync(250);
+                handleMidiMessage(0, 20, 127);
+                const thresholdWrites = () =>
+                    engineWrites.filter((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold');
+                const thresholdDuringAmount = thresholdWrites().at(-1)?.value;
+                expect(thresholdDuringAmount).toBe(-40);
+                release.resolve();
+                await snapshot;
+                await vi.advanceTimersByTimeAsync(0);
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: 0, ratio: 4 });
+                expect(thresholdWrites().at(-1)?.value).toBe(thresholdDuringAmount);
+                await vi.advanceTimersByTimeAsync(250);
+                vi.useRealTimers();
+                await waitFor(() => expect(rawValues(GLUTEN_ID)).toEqual({ amount: 100, threshold: -40, ratio: 8 }));
+                await act(() => undo());
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: 0, ratio: 4 });
+                await act(() => undo());
+                expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -18, ratio: 4 });
+            } finally {
+                release.resolve();
+                await snapshot;
+                vi.useRealTimers();
+                midiLearnStore.set(null);
+            }
+        }
+    );
+
     it('restores owned Ratio without disturbing a newer Threshold when Amount is refused', async () => {
         placeGluten({ amount: 50, threshold: -18, ratio: 4 });
         const sample = createMappedDeviceParameterCoordinator(beginMappedDeviceParameterGesture);

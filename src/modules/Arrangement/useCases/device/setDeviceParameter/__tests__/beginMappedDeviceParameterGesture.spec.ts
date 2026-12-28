@@ -80,4 +80,39 @@ describe('mapped device gesture', () => {
             readDeviceParameterPreview(JSON.stringify([captureProjectRootIdentity(), 't1', 'd1', 'detune']))
         ).toBeUndefined();
     });
+
+    it.each([false, true])('rebases only receipt fields when Ratio changed independently: %s', (changeRatio) => {
+        const track = createTrack({ id: 't1', name: 'Track', kind: 'audio' });
+        track.devices = [
+            {
+                id: 'd1',
+                name: 'Gluten',
+                type: 'gluten',
+                bypassed: false,
+                parameterValues: { amount: 50, threshold: -18, ratio: 4 },
+            },
+        ];
+        trackStore.set({ ...defaultTrackState, tracks: [track] });
+        const gesture = beginMappedDeviceParameterGesture('d1', 'amount');
+        if (!gesture) throw new Error('gesture was not admitted');
+        const original = gesture.expectedWitness();
+
+        const updated = {
+            ...track,
+            devices: [
+                { ...track.devices[0]!, parameterValues: { amount: 50, threshold: 0, ratio: changeRatio ? 7 : 4 } },
+            ],
+        };
+        trackStore.set({ ...defaultTrackState, tracks: [updated] });
+        const threshold = gesture.readAffectedWitness('threshold');
+        if (!threshold) throw new Error('threshold witness was not available');
+
+        expect(gesture.rebaseWithReceipt(new Map([['threshold', threshold]]))).toBe(!changeRatio);
+        const expected = gesture.expectedWitness();
+        expect(expected.linked.find(({ paramId }) => paramId === 'ratio')).toEqual(
+            original.linked.find(({ paramId }) => paramId === 'ratio')
+        );
+        expect(expected.linked.find(({ paramId }) => paramId === 'threshold')?.value).toBe(changeRatio ? -18 : 0);
+        gesture.finish();
+    });
 });
