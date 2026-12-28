@@ -596,6 +596,19 @@ describe('affected unit plan classification', () => {
         expect(classification.changedSources).toEqual([]);
     });
 
+    it('routes contradictory delete modes for one deleted path to full fallback', () => {
+        const path = 'src/modules/Sample/models/removed.ts';
+        const acceptedSummary = `delete mode 100644 ${path}`;
+        const duplicateSummary = `delete mode 100755 ${path}`;
+        const classification = classifyAffectedUnitChanges([change(path, 'D')], [acceptedSummary, duplicateSummary]);
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: duplicateSummary },
+            { code: 'change-status-not-modified', path, detail: 'D' },
+        ]);
+        expect(classification.changedSpecs).toEqual([]);
+        expect(classification.changedSources).toEqual([]);
+    });
+
     it('does not duplicate a rename summary when R records already force full', () => {
         const oldPath = 'src/modules/Sample/models/old.ts';
         const newPath = 'src/modules/Sample/models/new.ts';
@@ -632,6 +645,47 @@ describe('affected unit plan classification', () => {
         expect(classification.fullReasons).toEqual([
             { code: 'change-status-not-modified', path: newPath, detail: 'R083' },
             { code: 'change-status-not-modified', path: oldPath, detail: 'R083' },
+        ]);
+    });
+
+    it('consumes an empty-side brace rename summary when moving a file into a subdirectory', () => {
+        const oldPath = 'src/modules/Sample/models/alpha.ts';
+        const newPath = 'src/modules/Sample/models/sub/alpha.ts';
+        const representedSummary = 'rename src/modules/Sample/models/{ => sub}/alpha.ts (100%)';
+        const reversedSummary = 'rename src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+
+        const reversed = classifyAffectedUnitChanges(changes, [representedSummary, reversedSummary]);
+        expect(reversed.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace rename summary when moving a file out of a subdirectory', () => {
+        const oldPath = 'src/modules/Sample/models/sub/alpha.ts';
+        const newPath = 'src/modules/Sample/models/alpha.ts';
+        const representedSummary = 'rename src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(oldPath, 'R100'), change(newPath, 'R100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
+        ]);
+
+        const duplicated = classifyAffectedUnitChanges(changes, [representedSummary, representedSummary]);
+        expect(duplicated.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: representedSummary },
+            { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+            { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
         ]);
     });
 
@@ -703,6 +757,63 @@ describe('affected unit plan classification', () => {
             { code: 'diff-summary-change', detail: reversedSummary },
             { code: 'change-status-not-modified', path: oldPath, detail: 'R100' },
             { code: 'change-status-not-modified', path: newPath, detail: 'R100' },
+        ]);
+    });
+
+    it('consumes one endpoint set for forward and reversed copy summaries', () => {
+        const source = 'src/modules/Sample/models/copy-from.ts';
+        const copy = 'src/modules/Sample/models/copy-to.ts';
+        const forwardSummary = `copy ${source} => ${copy} (100%)`;
+        const reversedSummary = `copy ${copy} => ${source} (100%)`;
+        const classification = classifyAffectedUnitChanges(
+            [change(source, 'C100'), change(copy, 'C100')],
+            [forwardSummary, reversedSummary]
+        );
+        expect(classification.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace copy summary when copying a file into a subdirectory', () => {
+        const source = 'src/modules/Sample/models/alpha.ts';
+        const copy = 'src/modules/Sample/models/sub/alpha.ts';
+        const representedSummary = 'copy src/modules/Sample/models/{ => sub}/alpha.ts (100%)';
+        const reversedSummary = 'copy src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(source, 'C100'), change(copy, 'C100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+
+        const reversed = classifyAffectedUnitChanges(changes, [representedSummary, reversedSummary]);
+        expect(reversed.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: reversedSummary },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+        ]);
+    });
+
+    it('consumes an empty-side brace copy summary when copying a file out of a subdirectory', () => {
+        const source = 'src/modules/Sample/models/sub/alpha.ts';
+        const copy = 'src/modules/Sample/models/alpha.ts';
+        const representedSummary = 'copy src/modules/Sample/models/{sub => }/alpha.ts (100%)';
+        const changes = [change(source, 'C100'), change(copy, 'C100')];
+
+        const consumed = classifyAffectedUnitChanges(changes, [representedSummary]);
+        expect(consumed.fullReasons).toEqual([
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
+        ]);
+
+        const duplicated = classifyAffectedUnitChanges(changes, [representedSummary, representedSummary]);
+        expect(duplicated.fullReasons).toEqual([
+            { code: 'diff-summary-change', detail: representedSummary },
+            { code: 'change-status-not-modified', path: copy, detail: 'C100' },
+            { code: 'change-status-not-modified', path: source, detail: 'C100' },
         ]);
     });
 

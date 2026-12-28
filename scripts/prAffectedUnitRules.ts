@@ -127,6 +127,16 @@ type ChangeClassification =
     | { kind: 'v1-source' }
     | { kind: 'source' };
 
+function bracePathSide(prefix: string, middle: string, suffix: string): string {
+    if (middle === '') {
+        if (prefix.endsWith('/') && suffix.startsWith('/')) {
+            return `${prefix}${suffix.slice(1)}`;
+        }
+        return `${prefix}${suffix}`;
+    }
+    return `${prefix}${middle}${suffix}`;
+}
+
 function regularCreateModePath(line: string): string | undefined {
     const create = /^create mode (?:100644|100755) (.+)$/u.exec(line);
     if (create === null) {
@@ -186,13 +196,18 @@ function bracePathPair(body: string): SummaryPathPair | undefined {
     }
     const oldPart = parts[0] ?? '';
     const newPart = parts[1] ?? '';
-    if (oldPart === '' || newPart === '') {
+    if (oldPart === '' && newPart === '') {
         return undefined;
     }
 
     const prefix = body.slice(0, open);
     const suffix = body.slice(close + 1);
-    return { oldPath: `${prefix}${oldPart}${suffix}`, newPath: `${prefix}${newPart}${suffix}` };
+    const oldPath = bracePathSide(prefix, oldPart, suffix);
+    const newPath = bracePathSide(prefix, newPart, suffix);
+    if (oldPath === '' || newPath === '' || oldPath === newPath) {
+        return undefined;
+    }
+    return { oldPath, newPath };
 }
 
 function splitPathPair(body: string): SummaryPathPair | undefined {
