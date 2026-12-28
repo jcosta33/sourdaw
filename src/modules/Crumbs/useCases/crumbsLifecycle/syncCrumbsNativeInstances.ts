@@ -414,8 +414,8 @@ function holdFailedCloseCrumbsCarrier(
     if (closing.hold) {
         return;
     }
-    const hold = sync.heldIds.get(deviceId) ?? { destroyed: false };
     holdCrumbsInstanceAttachment(deviceId);
+    const hold = { destroyed: false };
     sync.heldIds.set(deviceId, hold);
     closing.hold = hold;
 }
