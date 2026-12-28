@@ -1,3 +1,5 @@
+export const reassertedModulationLeaves = new Map<string, Set<string>>();
+
 /**
  * The device-parameter values the live automation pass actually wrote
  * on the current tick, indexed `deviceId → parameterId → value`.
@@ -28,8 +30,6 @@
  * Only device parameters live here. `gain`/`pan` are not slewed (they are
  * scheduled a-rate on real AudioParams) and modulation does not target them.
  */
-export const reassertedModulationLeaves = new Map<string, Set<string>>();
-
 export const appliedAutomationBases = new Map<string, Map<string, number>>();
 
 /** Empty every per-device map in place, keeping the maps themselves allocated. */

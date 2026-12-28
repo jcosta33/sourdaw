@@ -16,7 +16,12 @@ import {
 } from '#/modules/Arrangement/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
-import { applyModulationToEngine, setModulationDependencies, updateModulator } from '#/modules/Automation/useCases';
+import {
+    applyModulationToEngine,
+    readActiveModulationValue,
+    setModulationDependencies,
+    updateModulator,
+} from '#/modules/Automation/useCases';
 
 import { GlutenInstance, initSync } from '../../../../../../../public/wasm/daw-dsp/daw_dsp.js';
 import { setGestureClockSource } from '../../../../stores/gestureClockSource';
@@ -218,8 +223,10 @@ describe('Gluten Amount automation release', () => {
         applyTickAutomationAndModulation(1, epoch);
         const expected: [string, number][] = [...baseline, ['threshold', -12]];
         expect(render(writes)).toBeCloseTo(render(expected), 5);
+        expect(readActiveModulationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeCloseTo(-12, 5);
         applyTickAutomationAndModulation(1, epoch);
         expect(render(writes)).toBeCloseTo(render(expected), 5);
+        expect(readActiveModulationValue(TRACK_ID, DEVICE_ID, 'threshold')).toBeCloseTo(-12, 5);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
     });
 
