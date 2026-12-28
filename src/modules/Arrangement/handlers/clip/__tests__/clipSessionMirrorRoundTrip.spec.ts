@@ -9708,7 +9708,7 @@ describe('slice-three clip actions / session-undo mirror round trips', () => {
 
         hydrateProductionContracts();
         expect(undoStore.value?.past.map((entry) => entry.label)).toEqual(['Move clip (ripple)']);
-        expect(undoStore.value?.past[0]).toMatchObject({
+        expect(undoHistoryStore.value?.past[0]).toMatchObject({
             redoAction: { type: 'restoreClipMoves' },
         });
 
