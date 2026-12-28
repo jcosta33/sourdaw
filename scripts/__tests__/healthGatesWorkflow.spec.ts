@@ -1878,9 +1878,7 @@ print('fixture passed')
             }
             const checkoutInput =
                 checkoutStep.with === undefined ? {} : toObject(checkoutStep.with, 'affected-unit checkout input');
-            if (checkoutInput.ref !== undefined) {
-                expect(checkoutInput.ref).toBe('${{ github.sha }}');
-            }
+            expect(checkoutInput.ref === undefined || checkoutInput.ref === '${{ github.sha }}').toBe(true);
             const planIndex = steps.findIndex((step) => step.name === 'Plan affected unit selection');
             const uploadIndex = steps.findIndex((step) => {
                 if (typeof step.uses !== 'string' || !step.uses.startsWith('actions/upload-artifact@')) {
@@ -1933,12 +1931,12 @@ print('fixture passed')
             expect(executeEnvironment).not.toHaveProperty('GITHUB_SHA');
             const executeTimeout = executeStep['timeout-minutes'];
             if (typeof executeTimeout !== 'number') {
-                throw new Error('affected-unit execute step must declare a numeric timeout-minutes');
+                throw new TypeError('affected-unit execute step must declare a numeric timeout-minutes');
             }
             expect(executeTimeout).toBeLessThanOrEqual(20);
             const jobTimeout = job['timeout-minutes'];
             if (typeof jobTimeout !== 'number') {
-                throw new Error('affected-unit job must declare a numeric timeout-minutes');
+                throw new TypeError('affected-unit job must declare a numeric timeout-minutes');
             }
             const executeTimeoutMs = executeTimeout * 60_000;
             const jobTimeoutMs = jobTimeout * 60_000;

@@ -121,8 +121,7 @@ function writePlan(root: string, manifest: AffectedUnitPlanManifest): void {
 }
 
 function writeRawPlan(root: string, content: Record<string, unknown>): void {
-    const body = { ...content };
-    delete body.digest;
+    const body = withoutKey(content, 'digest');
     writeFileSync(join(root, PLAN_FILE_NAME), JSON.stringify({ ...body, digest: manifestDigest(body) }));
 }
 
@@ -150,11 +149,14 @@ function createRunner(result: Partial<AffectedUnitRunnerResult> = {}): {
     const calls: RunnerCall[] = [];
     const runner: AffectedUnitRunner = (command, args, options) => {
         calls.push({ command, args: [...args], options });
-        return {
+        const runnerResult: AffectedUnitRunnerResult = {
             status: result.status === undefined ? 0 : result.status,
             signal: result.signal === undefined ? null : result.signal,
-            ...(result.error === undefined ? {} : { error: result.error }),
         };
+        if (result.error !== undefined) {
+            runnerResult.error = result.error;
+        }
+        return runnerResult;
     };
     return { runner, calls };
 }
