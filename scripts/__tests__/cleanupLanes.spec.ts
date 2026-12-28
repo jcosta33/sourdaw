@@ -2323,6 +2323,28 @@ describe('Darwin cohort lane activity proof', () => {
         };
     }
 
+    function stopLiveChild(pid: number): void {
+        try {
+            process.kill(pid, 'SIGKILL');
+        } catch (error) {
+            if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
+                throw error;
+            }
+        }
+        const pause = new Int32Array(new SharedArrayBuffer(4));
+        for (let waited = 0; waited < 500; waited++) {
+            try {
+                process.kill(pid, 0);
+            } catch (error) {
+                if (error instanceof Error && 'code' in error && error.code === 'ESRCH') {
+                    return;
+                }
+                throw error;
+            }
+            Atomics.wait(pause, 0, 0, 10);
+        }
+    }
+
     function fixedClock(now: number) {
         const waits: number[] = [];
         return {
@@ -2753,17 +2775,18 @@ describe('Darwin cohort lane activity proof', () => {
                 const reused = 900030;
                 const pending = 900031;
                 const clock = fixedClock(Date.parse('2000-01-03T00:00:00.000Z'));
-                const cleanRows =
-                    predecessor === 'defunct'
-                        ? [identityRow(process.pid), identityRow(reused, 'Z'), identityRow(pending)].join('\n')
-                        : [identityRow(process.pid), identityRow(pending)].join('\n');
+                const cleanRows = [identityRow(process.pid), identityRow(pending)];
+                if (predecessor === 'defunct') {
+                    cleanRows.splice(1, 0, identityRow(reused, 'Z'));
+                }
+                const cleanSample = cleanRows.join('\n');
                 const holderRows = [
                     identityRow(process.pid),
                     identityRow(reused, 'S', newBirth),
                     identityRow(pending),
                 ].join('\n');
                 const census = cohortShell({
-                    identities: (sample) => (sample >= 3 ? holderRows : cleanRows),
+                    identities: (sample) => (sample >= 3 ? holderRows : cleanSample),
                     broad: (call) => (call === 0 ? catalog : `${catalog}${entry(reused, '/repo/lane')}`),
                     targeted: () => '',
                 });
@@ -3011,7 +3034,7 @@ describe('Darwin cohort lane activity proof', () => {
             const churnAfterD = [900085, 900086];
             const lateArrival = 900087;
             const lateBirth = 'Sun Jan  2 00:00:01 2000';
-            let waits: number[] = [];
+            const waits: number[] = [];
             const current = { now: Date.parse('2000-01-02T00:00:00.900Z') };
             const clock = {
                 now: () => current.now,
@@ -3217,25 +3240,7 @@ describe('Darwin cohort lane activity proof', () => {
                 };
                 expect(laneIsActive(lane, { capture: selectChild })).toBe(true);
             } finally {
-                try {
-                    process.kill(liveChildPid, 'SIGKILL');
-                } catch (error) {
-                    if (!(error instanceof Error && 'code' in error && error.code === 'ESRCH')) {
-                        throw error;
-                    }
-                }
-                const pause = new Int32Array(new SharedArrayBuffer(4));
-                for (let waited = 0; waited < 500; waited++) {
-                    try {
-                        process.kill(liveChildPid, 0);
-                    } catch (error) {
-                        if (error instanceof Error && 'code' in error && error.code === 'ESRCH') {
-                            break;
-                        }
-                        throw error;
-                    }
-                    Atomics.wait(pause, 0, 0, 10);
-                }
+                stopLiveChild(liveChildPid);
                 rmSync(root, { recursive: true, force: true });
             }
         },
