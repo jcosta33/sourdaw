@@ -4,12 +4,14 @@ import { committedLoopStationStore } from '../../stores/committedLoopStationStor
 
 import { stopLoopsForRemovedTrack } from './stopLoopsForRemovedTrack';
 
-export function stageTrackLoopRemoval(trackId: string): () => void {
+export function stageTrackLoopRemoval(trackId: string, hasLiveReference: boolean): () => void {
     const root = captureProjectRootIdentity();
-    const current = committedLoopStationStore.value?.slots ?? [];
-    const slots = current.filter((slot) => slot.trackId !== trackId);
-    if (slots.length !== current.length) {
-        committedLoopStationStore.set({ slots });
+    if (!hasLiveReference) {
+        const current = committedLoopStationStore.value?.slots ?? [];
+        const slots = current.filter((slot) => slot.trackId !== trackId);
+        if (slots.length !== current.length) {
+            committedLoopStationStore.set({ slots });
+        }
     }
     return () => {
         if (root === captureProjectRootIdentity()) {

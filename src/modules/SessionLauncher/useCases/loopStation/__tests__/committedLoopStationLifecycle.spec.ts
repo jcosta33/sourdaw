@@ -129,7 +129,7 @@ describe('committed Loop Station ownership lifecycle', () => {
         loopSlotAudio.set(capturePad.id, capture);
         const carried = readCommittedTrackLoopSlots('track-a');
 
-        const finalizeRemoval = stageTrackLoopRemoval('track-a');
+        const finalizeRemoval = stageTrackLoopRemoval('track-a', false);
         finalizeRemoval();
         expect(committedLoopStationStore.value?.slots).toEqual([other]);
         expect(loopStationStore.value?.slots).toHaveLength(4);
@@ -144,10 +144,32 @@ describe('committed Loop Station ownership lifecycle', () => {
         project.trackIds = ['track-a', 'track-b'];
         const finalizeRestore = stageTrackLoopRestore(carried);
         expect(committedLoopStationStore.value?.slots).toEqual([other, first, second]);
+        const liveBeforeRepeat = committedLoopStationStore.value;
+        const finalizeRepeatedRestore = stageTrackLoopRestore(carried);
+        expect(committedLoopStationStore.value).toBe(liveBeforeRepeat);
         expect(loopStationStore.value?.slots).toEqual([capturePad, stopped(other)]);
+        finalizeRepeatedRestore();
         finalizeRestore();
         expect(loopStationStore.value?.slots).toEqual([stopped(other), stopped(first), stopped(second), capturePad]);
         expect([...loopSlotAudio.keys()]).toEqual([]);
+    });
+
+    it('retains committed loops for a shared track id while still stopping its live loops', () => {
+        const first = take('first', 'track-a', 0);
+        const other = take('other', 'track-b', 0);
+        setPads({ ...first, state: 'playing', loopCount: 4 }, stopped(other));
+        committedLoopStationStore.set({ slots: [first, other] });
+        const { playing, cacheHold } = activeVoice(first);
+
+        const finalizeRemoval = stageTrackLoopRemoval('track-a', true);
+        expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
+        project.trackIds = ['track-b'];
+        finalizeRemoval();
+
+        expect(committedLoopStationStore.value?.slots).toEqual([first, other]);
+        expect(loopStationStore.value?.slots).toEqual([stopped(other)]);
+        expect(playing.stop).toHaveBeenCalledExactlyOnceWith();
+        expect(cacheHold.release).toHaveBeenCalledExactlyOnceWith();
     });
 
     it('keeps an identical live pad and retires only content removed or replaced by the same root', () => {
@@ -185,7 +207,7 @@ describe('committed Loop Station ownership lifecycle', () => {
         committedLoopStationStore.set({ slots: [outgoing] });
         setPads(stopped(outgoing));
         const oldVoice = activeVoice(outgoing);
-        const pendingRemoval = stageTrackLoopRemoval('track-a');
+        const pendingRemoval = stageTrackLoopRemoval('track-a', false);
         const pendingRestore = stageTrackLoopRestore([outgoing]);
         const incoming = take('incoming', 'track-a', 2);
 
@@ -219,6 +241,9 @@ describe('committed Loop Station ownership lifecycle', () => {
         };
 
         expect(() => stageTrackLoopRestore([sameCell])).toThrow(
+            'These restored loops conflict with live project slots'
+        );
+        expect(() => stageTrackLoopRestore([{ ...first, volume: 0.5 }])).toThrow(
             'These restored loops conflict with live project slots'
         );
         expect(() => stageTrackLoopRestore([reusedLayer])).toThrow(

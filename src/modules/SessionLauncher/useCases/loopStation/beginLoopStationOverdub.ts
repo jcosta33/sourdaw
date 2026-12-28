@@ -244,9 +244,46 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
     const publication = { holdTransferred: false };
     let replacement: ReturnType<typeof playback.prepareBufferReplacement> | undefined;
     const snapshotHold = openCachedAudioBufferHold();
+    const stagingHold = openCachedAudioBufferHold();
     const snapshotId = `${layerId}-before`;
+    let replacementCanceled = false;
+
+    function cancelReplacement(): void {
+        if (replacementCanceled) {
+            return;
+        }
+        replacementCanceled = true;
+        replacement?.cancel();
+    }
+
+    function adoptCommittedOwner(state: 'playing' | 'stopped'): void {
+        snapshotHold.retain(pass.bufferId);
+        holdAudioBufferForSession({ buffer: snapshot, bufferId: pass.bufferId });
+        const previousHold = pass.owner.cacheHold;
+        const oldHistory = pass.owner.history;
+        pass.owner.cacheHold = hold;
+        pass.owner.bufferId = layerId;
+        pass.owner.history = {
+            bufferId: pass.bufferId,
+            cacheHold: snapshotHold,
+            layers: slot.layers,
+            direction: 'undo',
+            root: pass.root,
+        };
+        delete pass.owner.overdub;
+        updateLoopSlot(slot.id, (current) => ({
+            ...current,
+            ...committed,
+            state,
+            overdubHistory: 'undo',
+        }));
+        previousHold.release();
+        oldHistory?.cacheHold.release();
+        stagingHold.release();
+    }
+
     try {
-        snapshotHold.retain(snapshotId);
+        stagingHold.retain(snapshotId);
         holdAudioBufferForSession({ buffer: snapshot, bufferId: snapshotId });
         hold.retain(layerId);
         cacheAudioBuffer({ buffer: mixed, bufferId: layerId });
@@ -262,34 +299,21 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
                 try {
                     prepared.commit();
                 } catch (error) {
-                    stopLoopSlotAudio(slot.id, true);
-                    updateLoopSlot(slot.id, (current) => ({ ...current, ...committed, state: 'stopped' }));
-                    reportFailure(error);
+                    stopLoopSlotAudio(slot.id, false);
+                    adoptCommittedOwner('stopped');
+                    publication.holdTransferred = true;
+                    try {
+                        cancelReplacement();
+                    } catch (cancelError) {
+                        logger.error(
+                            new Error('Loop Station overdub replacement cleanup failed', { cause: cancelError })
+                        );
+                    }
+                    reportHandoffFailure(error);
                     return;
                 }
+                adoptCommittedOwner('playing');
                 publication.holdTransferred = true;
-                snapshotHold.retain(pass.bufferId);
-                holdAudioBufferForSession({ buffer: snapshot, bufferId: pass.bufferId });
-                const previousHold = pass.owner.cacheHold;
-                pass.owner.cacheHold = hold;
-                pass.owner.bufferId = layerId;
-                const oldHistory = pass.owner.history;
-                pass.owner.history = {
-                    bufferId: pass.bufferId,
-                    cacheHold: snapshotHold,
-                    layers: slot.layers,
-                    direction: 'undo',
-                    root: pass.root,
-                };
-                delete pass.owner.overdub;
-                updateLoopSlot(slot.id, (current) => ({
-                    ...current,
-                    ...committed,
-                    state: 'playing',
-                    overdubHistory: 'undo',
-                }));
-                previousHold.release();
-                oldHistory?.cacheHold.release();
             },
         });
         if (!publication.holdTransferred && currentSlot(pass)) {
@@ -297,7 +321,12 @@ async function publish(pass: Pass, terminal: Awaited<Capture['terminal']>): Prom
         }
     } finally {
         if (!publication.holdTransferred) {
-            runAllEffects([() => replacement?.cancel(), () => hold.release(), () => snapshotHold.release()]);
+            runAllEffects([
+                cancelReplacement,
+                () => hold.release(),
+                () => snapshotHold.release(),
+                () => stagingHold.release(),
+            ]);
         }
     }
 }
@@ -323,6 +352,14 @@ function fail(pass: Pass, error: unknown): void {
 function reportFailure(error: unknown): void {
     logger.error(new Error('Loop Station overdub capture failed', { cause: error }));
     notifyUser('The overdub could not be recorded. The existing loop is still available.', 'error');
+}
+
+function reportHandoffFailure(error: unknown): void {
+    logger.error(new Error('Loop Station overdub playback handoff failed', { cause: error }));
+    notifyUser(
+        'The overdub was saved, but the new loop could not start playing. It is stopped and can be replayed or undone.',
+        'warning'
+    );
 }
 
 function reportPreviewFailure(reason: string): void {

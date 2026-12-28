@@ -1231,6 +1231,84 @@ describe('project directory save and cold Recent open', () => {
         }
     }, 70_000);
 
+    it('keeps an original arrangement’s committed loops when its shared track is deleted from a duplicate', async () => {
+        const runtime = await createSavedDirectoryProject();
+        const { arrangementStore } = runtime.projectStores;
+        const { trackStore } = runtime.arrangementStores;
+        const originalId = arrangementStore.value?.activeArrangementId;
+        const track = trackStore.value?.tracks.find((candidate) => candidate.kind === 'audio');
+        if (!originalId || !track) {
+            throw new Error('Expected the original arrangement and its audio track');
+        }
+        const loop = {
+            id: 'shared-loop',
+            trackId: track.id,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: 'shared-loop-pcm',
+            layers: [
+                {
+                    id: 'shared-loop-pcm',
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        const { committedLoopStationStore, loopStationStore } = await import('#/modules/SessionLauncher/stores');
+        committedLoopStationStore.set({ slots: [loop] });
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [{ ...loop, state: 'stopped', loopCount: 0 }],
+        });
+        runtime.audio.cacheAudioBuffer({
+            buffer: makePcm(new Float32Array([0.25, -0.25])),
+            bufferId: loop.audioBufferId,
+        });
+        flushAutomergeStorageWrites();
+
+        duplicateArrangement(originalId, 'Active copy');
+        const activeId = arrangementStore.value?.activeArrangementId;
+        if (!activeId || activeId === originalId) {
+            throw new Error('Expected the duplicated active arrangement');
+        }
+        await runtime.command.executeAppAction({
+            type: 'removeTrack',
+            payload: { trackId: track.id, expectedKind: 'audio' },
+        });
+
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(false);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        expect(
+            arrangementStore.value?.arrangements
+                .find((arrangement) => arrangement.id === originalId)
+                ?.tracks.tracks.some((candidate) => candidate.id === track.id)
+        ).toBe(true);
+
+        const { switchArrangement } = await import('../../../arrangement/switchArrangement');
+        await switchArrangement(originalId);
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(true);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+
+        expect(await runtime.project.saveProject()).toBe(true);
+        const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);
+        expect(await runtime.project.loadRecentProject(recentKey)).toBe('committed');
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+
+        duplicateArrangement(originalId, 'Batch copy');
+        await runtime.command.executeAppAction({ type: 'removeAllTracks', payload: undefined });
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(false);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+        expect((await runtime.command.undo()).headConsumed).toBe(true);
+        expect(trackStore.value?.tracks.some((candidate) => candidate.id === track.id)).toBe(true);
+        expect(committedLoopStationStore.value?.slots).toEqual([loop]);
+    }, 70_000);
+
     it('abandons a held PCM read when a newer project opens without publishing any of its buffers', async () => {
         const runtime = await createSavedDirectoryProject([makeWave(new Float32Array(131_077).fill(0.25))]);
         const recentKey = runtime.project.getProjectSnapshotKey(runtime.projectStores.projectStore.value!.createdAt);

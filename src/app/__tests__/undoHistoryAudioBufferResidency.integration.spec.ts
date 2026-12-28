@@ -61,6 +61,8 @@ import {
     projectStore,
 } from '#/modules/Project/stores';
 import { collectTrackStateAudioBufferIds } from '#/modules/Project/useCases';
+import { committedLoopStationStore, loopStationStore } from '#/modules/SessionLauncher/stores';
+import { resetLoopStationForProject, triggerSlot } from '#/modules/SessionLauncher/useCases';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { getProductionCommandHandlerMaps } from '../getProductionCommandHandlerMaps';
@@ -71,6 +73,13 @@ beforeEach(() => {
 });
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
+const loopAudioEngine = vi.hoisted(() => ({ playLoopStationBuffer: vi.fn() }));
+vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
+    getTrackStrip: vi.fn(() => ({})),
+    playLoopStationBuffer: loopAudioEngine.playLoopStationBuffer,
+    projectTrackToLiveStrip: vi.fn(() => ({ acceptance: 'accepted', application: 'applied' })),
+}));
 
 type UndoHistoryEntry = UndoHistoryStoreState['past'][number];
 
@@ -117,6 +126,19 @@ function createAudioBuffer(sample = 0): AudioBuffer {
     const buffer = new TestAudioBuffer({ length: 1, numberOfChannels: 1, sampleRate: 48_000 });
     buffer.getChannelData(0)[0] = sample;
     return buffer;
+}
+
+function createLoopPlayback() {
+    return {
+        startFrame: 0,
+        sampleRate: 48_000,
+        ready: Promise.resolve(),
+        isSounding: () => true,
+        replaceBuffer: vi.fn(),
+        prepareBufferReplacement: vi.fn(),
+        openOverdubPreview: vi.fn(),
+        stop: vi.fn(),
+    };
 }
 
 /** Imports, bounces and factory browsing: unrelated buffers nothing references. */
@@ -380,12 +402,15 @@ describe('undo history audio buffer residency (#6003)', () => {
             ghostClips: [],
         });
         missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
+        loopAudioEngine.playLoopStationBuffer.mockClear();
         initAudioBufferCacheAccess();
     });
 
     afterEach(async () => {
         // No saved project owns this file's PCM, so the store clear may delete it.
         configureDurableAudioBufferOwnership(() => Promise.resolve([]));
+        resetLoopStationForProject();
+        committedLoopStationStore.set({ slots: [] });
         clearUndoHistory();
         resetActionReplayAuthority();
         clearHandlerRegistry();
@@ -825,6 +850,53 @@ describe('undo history audio buffer residency (#6003)', () => {
         cacheAudioBuffer({ buffer: createAudioBuffer(), bufferId: 'orphan' });
         fillCacheWithUnrelatedBuffers('library');
         expect(audioBufferCache.has('orphan')).toBe(false);
+    });
+
+    it('keeps a restored stopped committed loop resident through more than 64 unrelated writes and plays it', () => {
+        const loopId = 'restored-loop';
+        const bufferId = 'restored-loop-pcm';
+        const loop = {
+            id: loopId,
+            trackId: TRACK_ID,
+            row: 0,
+            column: 1,
+            lengthBeats: 4,
+            audioBufferId: bufferId,
+            layers: [
+                {
+                    id: bufferId,
+                    layerIndex: 0,
+                    recordedAt: '2026-12-10T12:00:00.000Z',
+                    muted: false,
+                    volume: 1,
+                },
+            ],
+            volume: 1,
+            quantize: false,
+            fadeBeats: 0.25,
+        };
+        committedLoopStationStore.set({ slots: [loop] });
+        loopStationStore.set({
+            ...loopStationStore.value!,
+            slots: [{ ...loop, state: 'stopped', loopCount: 0 }],
+        });
+        const pcm = createAudioBuffer(0.4375);
+        cacheAudioBuffer({ buffer: pcm, bufferId });
+        initAudioBufferCacheAccess();
+
+        fillCacheWithUnrelatedBuffers('loop-import');
+        expect(audioBufferCache.get(bufferId)).toBe(pcm);
+
+        const playback = createLoopPlayback();
+        loopAudioEngine.playLoopStationBuffer.mockReturnValueOnce(playback);
+        triggerSlot(loopId);
+
+        expect(loopAudioEngine.playLoopStationBuffer).toHaveBeenCalledExactlyOnceWith({
+            trackId: TRACK_ID,
+            buffer: pcm,
+            volume: loop.volume,
+        });
+        expect(loopStationStore.value?.slots.find((slot) => slot.id === loopId)?.state).toBe('playing');
     });
 
     it('rehydrates a deleted clip restored from the session undo mirror after a reload (#6067)', async () => {

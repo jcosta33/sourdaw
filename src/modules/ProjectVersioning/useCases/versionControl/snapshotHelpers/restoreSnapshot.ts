@@ -1,11 +1,15 @@
 import { inject } from '#/infra/di/inject';
 import { logger } from '#/infra/logger/appLogger';
-import { markerStore, takeLaneStore } from '#/modules/Arrangement/stores';
+import { markerStore, sanitizeTrackSnapshot, takeLaneStore } from '#/modules/Arrangement/stores';
 import { restoreArrangementMetadataSnapshot, restoreTrackSnapshot } from '#/modules/Arrangement/useCases';
 import { restoreAutomationSnapshot } from '#/modules/Automation/useCases';
 import { setMidiStoreState } from '#/modules/MIDI/useCases';
+import { committedLoopStationStore } from '#/modules/SessionLauncher/stores';
 import { timeSignatureMapStore } from '#/modules/Transport/stores';
 import { restoreTimelineMapSnapshot, restoreTransportSnapshot } from '#/modules/Transport/useCases';
+import { jsonValuesEqual } from '#/utils/jsonSemanticEquality';
+import { isCommittedLoopStation, type CommittedLoopSlot } from '#/utils/loopStationProjectData';
+import { notifyUser } from '#/utils/Notification/notifyUser';
 
 import { type ProjectSnapshot } from '../../../models/ProjectVersion';
 
@@ -13,8 +17,41 @@ import { getActiveCheckpointOwnerId } from './getActiveCheckpointOwnerId';
 
 type SnapshotRecord = Pick<ProjectSnapshot, 'data' | 'ownerProjectId'>;
 
+const LOOP_RESTORE_REFUSAL =
+    'This version cannot be restored because it would drop or orphan committed Loop Station loops.';
+
 function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === 'object' && value !== null;
+}
+
+function targetTracksKeepLoopOwners(targetTracks: unknown, currentSlots: readonly CommittedLoopSlot[]): boolean {
+    const target = sanitizeTrackSnapshot(targetTracks);
+    return currentSlots.every((slot) =>
+        target.tracks.some((track) => track.id === slot.trackId && track.kind === 'audio')
+    );
+}
+
+function committedLoopsSurviveRestore(
+    target: Record<string, unknown>,
+    currentSlots: readonly CommittedLoopSlot[]
+): boolean {
+    const targetLoopStation = target.loopStation;
+    if (targetLoopStation === undefined) {
+        if (currentSlots.length > 0) {
+            return false;
+        }
+    } else {
+        if (!isCommittedLoopStation(targetLoopStation)) {
+            return false;
+        }
+        const targetIsPreserved = targetLoopStation.slots.every((targetSlot) =>
+            currentSlots.some((slot) => slot.id === targetSlot.id && jsonValuesEqual(slot, targetSlot))
+        );
+        if (!targetIsPreserved) {
+            return false;
+        }
+    }
+    return targetTracksKeepLoopOwners(target.tracks, currentSlots);
 }
 
 function readSnapshot(value: unknown): SnapshotRecord | null {
@@ -69,6 +106,15 @@ export const restoreSnapshot = inject({ logger })(
                 'takeLanes',
             ].some((key) => parsed[key] !== null && parsed[key] !== undefined);
             if (!hasRestorableField) {
+                return false;
+            }
+
+            if (
+                Object.hasOwn(parsed, 'tracks') &&
+                !committedLoopsSurviveRestore(parsed, committedLoopStationStore.value?.slots ?? [])
+            ) {
+                logger.warn('Refusing version restore: it would drop or orphan committed Loop Station loops.');
+                notifyUser(LOOP_RESTORE_REFUSAL, 'warning');
                 return false;
             }
 

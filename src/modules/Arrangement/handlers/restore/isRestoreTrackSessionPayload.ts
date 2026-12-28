@@ -40,7 +40,7 @@ const REQUIRED_RESTORE_KEYS = [
     'incomingModulationMappingSnapshots',
 ] as const;
 
-const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder', 'vcaMemberPatches'] as const;
+const OPTIONAL_RESTORE_KEYS = ['batchRestoreTracks', 'listOrder', 'vcaMemberPatches', 'committedLoopSlots'] as const;
 const ROUTING_PATCH_KEYS = ['trackId', 'expected', 'replacement'] as const;
 const VCA_MEMBER_PATCH_KEYS = ['trackId', 'expectedVcaGroupId', 'replacementVcaGroupId'] as const;
 const ROUTING_STATE_KEYS = ['outputId', 'sends'] as const;

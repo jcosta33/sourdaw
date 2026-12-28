@@ -849,6 +849,7 @@ describe('Loop Station first-pass Record', () => {
         expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledTimes(1);
         expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledTimes(1);
+        expect(audio.openCachedAudioBufferHold.mock.results[3]?.value.release).toHaveBeenCalledTimes(1);
     });
 
     it('replaces history only when a later Dub commits over the current audio', async () => {
@@ -1034,37 +1035,129 @@ describe('Loop Station first-pass Record', () => {
 
     it('keeps the committed stereo mix stopped and replayable when the post-commit handoff fails', async () => {
         const { live } = playBase();
-        const input = capture();
+        const first = capture();
+        const failed = capture();
+        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
         const cancel = vi.fn();
+        injectDependencies(beginLoopStationOverdub, {
+            startCapture: vi.fn().mockReturnValueOnce(first.handle).mockReturnValueOnce(failed.handle),
+        });
+        toggleRecord('slot-a');
+        first.firstFrame.resolve(frame);
+        await first.handle.firstFrame;
+        toggleRecord('slot-a');
+        first.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+        await vi.waitFor(() => expect(readSlot('slot-a')?.layers).toHaveLength(2));
+        const firstCommitted = committedLoopStationStore.value?.slots[0];
+        if (!firstCommitted) {
+            throw new Error('The first overdub was not committed');
+        }
+        const preDubLayers = structuredClone(readSlot('slot-a')?.layers);
+        const ownerBeforeFailure = loopSlotAudio.get('slot-a');
+        if (ownerBeforeFailure?.kind !== 'loop' || !ownerBeforeFailure.history) {
+            throw new Error('The first overdub did not keep its loop owner and history');
+        }
+        const oldOwnerHold = ownerBeforeFailure.cacheHold;
+        const oldHistoryHold = ownerBeforeFailure.history.cacheHold;
+
         live.prepareBufferReplacement.mockReturnValueOnce({
             commit: vi.fn(() => {
                 throw new Error('Could not activate the staged source');
             }),
             cancel,
         });
-        injectDependencies(beginLoopStationOverdub, { startCapture: vi.fn(() => input.handle) });
-        const frame = { sampleZeroContextFrame: 24_008, sampleRate: SAMPLE_RATE };
         toggleRecord('slot-a');
-        input.firstFrame.resolve(frame);
-        await input.handle.firstFrame;
+        failed.firstFrame.resolve(frame);
+        await failed.handle.firstFrame;
         toggleRecord('slot-a');
-        input.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
+        failed.complete(createBuffer(2, 40, SAMPLE_RATE), frame);
 
         await vi.waitFor(() => expect(cancel).toHaveBeenCalledExactlyOnceWith());
         const committed = committedLoopStationStore.value?.slots[0];
         if (!committed) {
             throw new Error('The finished overdub was not committed');
         }
-        expect(committed.audioBufferId).not.toBe('base');
-        expect(committed.layers).toHaveLength(2);
-        expect(readSlot('slot-a')).toMatchObject({ ...committed, state: 'stopped' });
-        expect(loopSlotAudio.has('slot-a')).toBe(false);
+        expect(committed.audioBufferId).not.toBe(firstCommitted.audioBufferId);
+        expect(committed.layers).toHaveLength(3);
+        expect(committed.layers.at(-1)?.mixedOverdub).toBe(true);
+        expect(readSlot('slot-a')).toMatchObject({
+            ...committed,
+            state: 'stopped',
+            overdubHistory: 'undo',
+        });
+
+        const owner = loopSlotAudio.get('slot-a');
+        expect(owner).toBe(ownerBeforeFailure);
+        if (owner?.kind !== 'loop' || !owner.history) {
+            throw new Error('The failed handoff left the committed loop without its owner');
+        }
+        const holds = audio.openCachedAudioBufferHold.mock.results.map((result) => result.value);
+        expect(owner.playing).toBeNull();
+        expect(owner.bufferId).toBe(committed.audioBufferId);
+        expect(owner.cacheHold).toBe(holds[4]);
+        expect(owner.history).toMatchObject({
+            bufferId: firstCommitted.audioBufferId,
+            layers: preDubLayers,
+            direction: 'undo',
+            root: 'project-root',
+        });
+        expect(owner.history.cacheHold).toBe(holds[5]);
+        expect(holds[0]?.release).toHaveBeenCalledTimes(1);
+        expect(oldOwnerHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(oldHistoryHold.release).toHaveBeenCalledExactlyOnceWith();
+        expect(holds[3]?.release).toHaveBeenCalledTimes(1);
+        expect(holds[4]?.release).not.toHaveBeenCalled();
+        expect(holds[5]?.release).not.toHaveBeenCalled();
+        expect(holds[6]?.release).toHaveBeenCalledExactlyOnceWith();
+        expect(cancel).toHaveBeenCalledExactlyOnceWith();
+        expect(notifyUser).toHaveBeenCalledWith(
+            'The overdub was saved, but the new loop could not start playing. It is stopped and can be replayed or undone.',
+            'warning'
+        );
+        expect(notifyUser).not.toHaveBeenCalledWith(
+            'The overdub could not be recorded. The existing loop is still available.',
+            'error'
+        );
         expect(live.stop).toHaveBeenCalledExactlyOnceWith();
-        expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).toHaveBeenCalledExactlyOnceWith();
-        expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.playLoopStationBuffer).toHaveBeenCalledTimes(1);
         const mixed = audio.buffers.get(committed.audioBufferId);
         expect(mixed).toMatchObject({ numberOfChannels: 2, length: 40, sampleRate: SAMPLE_RATE });
-        expect(audio.playLoopStationBuffer).toHaveBeenCalledTimes(1);
+
+        await changeLoopHistory('slot-a', 'undo');
+        expect(readSlot('slot-a')).toMatchObject({
+            audioBufferId: firstCommitted.audioBufferId,
+            layers: preDubLayers,
+            overdubHistory: 'redo',
+        });
+        const afterUndo = loopSlotAudio.get('slot-a');
+        if (afterUndo?.kind !== 'loop' || !afterUndo.history) {
+            throw new Error('Undo did not keep the loop owner and history');
+        }
+        expect(afterUndo.bufferId).toBe(firstCommitted.audioBufferId);
+        expect(afterUndo.cacheHold).toBe(holds[5]);
+        expect(afterUndo.history).toMatchObject({
+            bufferId: committed.audioBufferId,
+            layers: committed.layers,
+            direction: 'redo',
+        });
+
+        await changeLoopHistory('slot-a', 'redo');
+        expect(readSlot('slot-a')).toMatchObject({
+            audioBufferId: committed.audioBufferId,
+            layers: committed.layers,
+            overdubHistory: 'undo',
+        });
+        const afterRedo = loopSlotAudio.get('slot-a');
+        if (afterRedo?.kind !== 'loop' || !afterRedo.history) {
+            throw new Error('Redo did not keep the loop owner and history');
+        }
+        expect(afterRedo.bufferId).toBe(committed.audioBufferId);
+        expect(afterRedo.cacheHold).toBe(holds[4]);
+        expect(afterRedo.history).toMatchObject({
+            bufferId: firstCommitted.audioBufferId,
+            layers: preDubLayers,
+            direction: 'undo',
+        });
 
         triggerSlot('slot-a');
         expect(audio.playLoopStationBuffer).toHaveBeenLastCalledWith({
@@ -1108,5 +1201,6 @@ describe('Loop Station first-pass Record', () => {
         expect(audio.openCachedAudioBufferHold.mock.results[0]?.value.release).not.toHaveBeenCalled();
         expect(audio.openCachedAudioBufferHold.mock.results[1]?.value.release).toHaveBeenCalledExactlyOnceWith();
         expect(audio.openCachedAudioBufferHold.mock.results[2]?.value.release).toHaveBeenCalledExactlyOnceWith();
+        expect(audio.openCachedAudioBufferHold.mock.results[3]?.value.release).toHaveBeenCalledExactlyOnceWith();
     });
 });

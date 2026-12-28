@@ -7,7 +7,11 @@ import { chromium, devices, type Page } from '@playwright/test';
 import { buildSineWav } from './audioClipFixture';
 import { expect, test } from './e2eTest';
 import { setupWorkspace, wait_for_launch_first_paint, wait_for_workspace_ready } from './e2eUtils';
-import { openLoopStationWithStereoInput, waitForLoopStationInputFrames } from './loopStationAudioFixture';
+import {
+    LOOP_TRACK_NAME,
+    openLoopStationWithStereoInput,
+    waitForLoopStationInputFrames,
+} from './loopStationAudioFixture';
 import {
     countFolderLoopStarts,
     observeFolderLoopMonitor,
@@ -125,15 +129,17 @@ async function importArrangementControl(page: Page, trackId: string) {
 async function recordStoppedSlot(page: Page, row: number, inputFrames: number) {
     const region = page.getByRole('region', { name: 'Loop station' });
     await region
-        .getByRole('button', { name: `Create loop slot row ${row}`, exact: true })
+        .getByRole('button', { name: `Create loop slot row ${row} on ${LOOP_TRACK_NAME}`, exact: true })
         .first()
         .click();
-    await region.getByRole('button', { name: `Record or overdub slot ${row}`, exact: true }).click();
+    await region
+        .getByRole('button', { name: `Record or overdub slot ${row} on ${LOOP_TRACK_NAME}`, exact: true })
+        .click();
     await expect(region.getByText('Rec', { exact: true })).toBeVisible();
     await waitForLoopStationInputFrames(page, inputFrames);
-    await region.getByRole('button', { name: `Finish slot ${row}`, exact: true }).click();
+    await region.getByRole('button', { name: `Finish slot ${row} on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Play', { exact: true })).toBeVisible();
-    await region.getByRole('button', { name: `Stop slot ${row}`, exact: true }).click();
+    await region.getByRole('button', { name: `Stop slot ${row} on ${LOOP_TRACK_NAME}`, exact: true }).click();
     await expect(region.getByText('Stop', { exact: true })).toHaveCount(row);
 }
 
@@ -296,7 +302,9 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
             if (!slot.bufferId || !slot.pcm) {
                 throw new Error(`Missing live PCM for slot ${slot.id}`);
             }
-            await region.getByRole('button', { name: `Play slot ${slot.row + 1}`, exact: true }).click();
+            await region
+                .getByRole('button', { name: `Play slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
+                .click();
             await expect(region.getByText('Play', { exact: true })).toHaveCount(1);
             const replay = await readFolderLoopReplay(page, index, slot.bufferId);
             replayed.push({ slotId: slot.id, bufferId: slot.bufferId, ...replay });
@@ -316,7 +324,9 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
                     expect(channel.relativeError).toBeLessThan(1e-6);
                 }
             }
-            await region.getByRole('button', { name: `Stop slot ${slot.row + 1}`, exact: true }).click();
+            await region
+                .getByRole('button', { name: `Stop slot ${slot.row + 1} on ${LOOP_TRACK_NAME}`, exact: true })
+                .click();
             await expect(region.getByText('Stop', { exact: true })).toHaveCount(2);
         }
         expect(await countFolderLoopStarts(page)).toBe(2);
@@ -328,18 +338,27 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
             .map(({ id, bufferId }) => ({ id, bufferId }))
             .sort((a, b) => a.id.localeCompare(b.id));
         const undo = page.getByTestId('transport-undo');
-        const clear = region.getByRole('button', { name: 'Clear slot 1', exact: true });
+        const clear = region.getByRole('button', { name: `Clear slot 1 on ${LOOP_TRACK_NAME}`, exact: true });
         await clear.click();
-        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeDisabled();
+        await expect(
+            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeDisabled();
         await expect
             .poll(() => readDocumentLoops(page, trackId))
             .toEqual(expectedBindings.filter((binding) => binding.id !== before.slots[0]?.id));
         await undo.click();
-        await expect(region.getByRole('button', { name: 'Play slot 1', exact: true })).toBeEnabled();
+        await expect(
+            region.getByRole('button', { name: `Play slot 1 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeEnabled();
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
 
-        await region.getByRole('button', { name: 'Create loop slot row 3', exact: true }).first().click();
-        await expect(region.getByRole('button', { name: 'Play slot 3', exact: true })).toBeDisabled();
+        await region
+            .getByRole('button', { name: `Create loop slot row 3 on ${LOOP_TRACK_NAME}`, exact: true })
+            .first()
+            .click();
+        await expect(
+            region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeDisabled();
         const emptyPad = (await readProject(page, trackId)).slots.find(({ row }) => row === 2);
         expect(emptyPad).toMatchObject({ state: 'empty', trackId, layers: [], pcm: null });
         expect(await readDocumentLoops(page, trackId)).toEqual(expectedBindings);
@@ -359,7 +378,9 @@ test('saves, cold-reopens and replays two stopped stereo loops from the project 
         await undo.click();
         await expect(arrangementTrack).toHaveCount(1);
         await expect.poll(() => readDocumentLoops(page, trackId)).toEqual(expectedBindings);
-        await expect(region.getByRole('button', { name: 'Play slot 3', exact: true })).toBeDisabled();
+        await expect(
+            region.getByRole('button', { name: `Play slot 3 on ${LOOP_TRACK_NAME}`, exact: true })
+        ).toBeDisabled();
         await expect.poll(async () => (await readProject(page, trackId)).slots).toEqual([...before.slots, emptyPad]);
 
         for (const slot of before.slots) {
