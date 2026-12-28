@@ -287,11 +287,7 @@ describe('isMoveClipsSessionEntry', () => {
         };
     };
 
-    function withRedoField(
-        entry: HandlerSessionActionEntry,
-        field: string,
-        value: unknown
-    ): HandlerSessionActionEntry {
+    function withRedoField(entry: HandlerSessionActionEntry, field: string, value: unknown): HandlerSessionActionEntry {
         const next = structuredClone(entry);
         if (next.redoAction?.type !== 'restoreClipMoves') {
             throw new Error('Expected a restoreClipMoves redo');
@@ -417,15 +413,11 @@ describe('isMoveClipsSessionEntry', () => {
         expect(isMoveClipsSessionEntry(withRedoField(valid, 'expectedPlacements', []))).toBe(false);
         expect(
             isMoveClipsSessionEntry(
-                withRedoField(valid, 'expectedPlacements', [
-                    { clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 },
-                ])
+                withRedoField(valid, 'expectedPlacements', [{ clipId: 'c1', trackId: 't2', startBeat: 6, endBeat: 10 }])
             )
         ).toBe(false);
         expect(
-            isMoveClipsSessionEntry(
-                withRedoField(valid, 'movedClips', [{ clipId: 'c1', trackId: 't1', startBeat: 0 }])
-            )
+            isMoveClipsSessionEntry(withRedoField(valid, 'movedClips', [{ clipId: 'c1', trackId: 't1', startBeat: 0 }]))
         ).toBe(false);
         expect(
             isMoveClipsSessionEntry(

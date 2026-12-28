@@ -231,10 +231,7 @@ function isValidRemoveRedoAction(
         return false;
     }
     const expectedInverseDeviceIds = chainWithoutDeviceIdOnce(redoDeviceIds, action.payload.deviceId);
-    return (
-        expectedInverseDeviceIds !== null &&
-        valuesEqual(inverse.expectedDeviceIds, expectedInverseDeviceIds)
-    );
+    return expectedInverseDeviceIds !== null && valuesEqual(inverse.expectedDeviceIds, expectedInverseDeviceIds);
 }
 
 function isValidRestoreInverseAction(

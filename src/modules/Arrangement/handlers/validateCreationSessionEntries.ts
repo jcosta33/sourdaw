@@ -180,9 +180,7 @@ export function isDuplicateClipAtSessionEntry(entry: HandlerSessionActionEntry):
     return typeof action.targetClipId === 'string' && action.targetClipId.length > 0 && action.targetClipId === copyId;
 }
 
-function isValidMoveTarget(
-    move: unknown
-): move is { clipId: string; trackId: string; startBeat: number } {
+function isValidMoveTarget(move: unknown): move is { clipId: string; trackId: string; startBeat: number } {
     return (
         isRecord(move) &&
         typeof move.clipId === 'string' &&
