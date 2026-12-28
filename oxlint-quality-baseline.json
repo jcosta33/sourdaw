@@ -9380,22 +9380,7 @@
         }
     },
     "src/modules/Collaboration/useCases/assetTransfer.ts": {
-        "eslint/complexity": {
-            "count": 10
-        },
-        "eslint/max-lines-per-function": {
-            "count": 5
-        },
         "eslint/max-params": {
-            "count": 6
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 7
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 3
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
         }
     },
@@ -10536,19 +10521,7 @@
         }
     },
     "src/modules/CrdtDocument/repositories/automergeRepository.ts": {
-        "eslint/complexity": {
-            "count": 5
-        },
-        "eslint/max-lines-per-function": {
-            "count": 2
-        },
         "eslint/max-params": {
-            "count": 3
-        },
-        "sourdaw-craft/no-silent-catch": {
-            "count": 1
-        },
-        "typescript/no-non-null-assertion": {
             "count": 2
         }
     },
@@ -10754,14 +10727,6 @@
         },
         "sourdaw-craft/no-spread-clone-array-method": {
             "count": 1
-        }
-    },
-    "src/modules/CrdtDocument/useCases/crdtPersistenceQueueCoordinator.ts": {
-        "sourdaw-craft/no-conditional-empty-spread": {
-            "count": 1
-        },
-        "sourdaw-craft/no-spread-clone-array-method": {
-            "count": 2
         }
     },
     "src/modules/CrdtDocument/useCases/findAutomergeProjectConflicts.ts": {
