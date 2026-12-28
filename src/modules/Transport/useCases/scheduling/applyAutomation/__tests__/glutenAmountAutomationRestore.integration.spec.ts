@@ -192,6 +192,31 @@ describe('Gluten Amount automation release', () => {
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues).toEqual(BASE);
     });
 
+    it('hands Amount to another surviving flat driver after material loss', () => {
+        const earlier = {
+            ...lane('amount', 40, 0, 100),
+            points: [
+                { id: 'a', beat: 0, value: 40, curve: 'step' as const, tension: 0 },
+                { id: 'b', beat: 8, value: 40, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('amount', 80, 0, 100),
+            id: 'later-amount',
+            parameterId: 'gluten:amount',
+            points: [
+                { id: 'c', beat: 0, value: 80, curve: 'step' as const, tension: 0 },
+                { id: 'd', beat: 8, value: 80, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        automationStore.set({ lanes: [earlier, later] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier, { ...later, points: [] }] });
+        applyAutomation(1);
+        applyAutomation(1);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40]]), 5);
+    });
+
     it('restores explicit threshold and ratio after Amount stops driving', () => {
         const expected = render(baseline);
         expect(render(baseline)).toBeCloseTo(expected, 5);

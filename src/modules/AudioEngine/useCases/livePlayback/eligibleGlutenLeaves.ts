@@ -1,8 +1,9 @@
-import { isGlutenLeafModulated } from '#/modules/Automation/useCases';
-
 import { type AudioGraphDeviceParameterTarget } from '../../models/AudioGraphBackend';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
+import { deviceTypeOnStrip } from '../deviceControls/deviceTypeOnStrip';
 
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
+import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
 
 export function eligibleGlutenLeaves(
     trackId: string,
@@ -13,6 +14,10 @@ export function eligibleGlutenLeaves(
         return [];
     }
     return Object.keys(values)
-        .filter((paramId) => isGlutenLeafModulated(trackId, deviceId, paramId))
+        .filter(
+            (paramId) =>
+                isNativeGlutenAutomationLeaf(deviceTypeOnStrip(trackId, deviceId), paramId) &&
+                nativeGlutenModulation.read('eligibleGlutenLeaves').isOwned(trackId, deviceId, paramId)
+        )
         .map((parameterId) => ({ kind: 'device-parameter', trackId, deviceId, parameterId }));
 }

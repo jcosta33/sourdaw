@@ -1,6 +1,5 @@
-import { isGlutenLeafModulated } from '#/modules/Automation/useCases';
-
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 
 import { authorityIsCurrent } from './authorityIsCurrent';
 import { isDeviceCarriedByNativeSession } from './isDeviceCarriedByNativeSession';
@@ -14,6 +13,6 @@ export function recoveryIsCurrent(item: Recovery, reading: EngineTransportPositi
         reading.engineIncarnation === item.incarnation &&
         reading.engineId === item.engineId &&
         isDeviceCarriedByNativeSession(leaf.trackId, leaf.deviceId, 'signal-path') &&
-        isGlutenLeafModulated(leaf.trackId, leaf.deviceId, leaf.parameterId)
+        nativeGlutenModulation.read('recoveryIsCurrent').isOwned(leaf.trackId, leaf.deviceId, leaf.parameterId)
     );
 }

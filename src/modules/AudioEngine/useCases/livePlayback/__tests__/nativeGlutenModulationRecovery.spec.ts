@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { defaultTrackState } from '#/modules/Arrangement/stores';
 import { createTrack, setTrackStoreState } from '#/modules/Arrangement/useCases';
 import { modulationStore } from '#/modules/Automation/stores';
@@ -45,6 +46,7 @@ const write = vi.fn();
 const backend: AudioGraphBackend = { backendId: 'test', apply: vi.fn(), dispose: () => {} };
 
 beforeEach(() => {
+    registerCompoundModulationRestore();
     resetGlutenModulationRecovery();
     clearAppliedModulationValues();
     write.mockClear();

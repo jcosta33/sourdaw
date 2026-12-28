@@ -47,6 +47,7 @@ import { readAppliedAutomationValue } from './readAppliedAutomationValue';
 import { recordAppliedAutomationWrite } from './recordAppliedAutomationWrite';
 import { resolveZeroSpanDuplicateTrackLanes } from './resolveZeroSpanDuplicateTrackLanes';
 import { restoreAutomationBaseValue } from './restoreAutomationBaseValue';
+import { retireMissingCompoundAutomation } from './retireMissingCompoundAutomation';
 import { retireZeroSpanDuplicate } from './retireZeroSpanDuplicate';
 import { scheduleComposedTrackGainAutomation } from './scheduleComposedTrackGainAutomation';
 import { scheduleVcaTrackGainAutomation } from './scheduleVcaTrackGainAutomation';
@@ -415,10 +416,24 @@ export function applyAutomation(currentBeat: number): Set<string> {
     // sibling with material. See resolveZeroSpanDuplicateTrackLanes.
     const zeroSpanDuplicateLaneIds = resolveZeroSpanDuplicateTrackLanes(autoState.lanes, automationState.trackIndex);
 
+    function retireMissingMaterial(lane: NonNullable<typeof automationStore.value>['lanes'][number]): void {
+        retireMissingCompoundAutomation({
+            lane,
+            track: automationState.trackIndex.get(lane.trackId),
+            landTime: () => now + compensationFor(lane.trackId),
+            linkedRelease: {
+                defer: deferLinkedRestore,
+                recordModulation: recordLinkedModulation,
+                readValue: (deviceId, paramId) => readLinkedValue(lane.trackId, deviceId, paramId),
+            },
+        });
+    }
+
     for (const lane of autoState.lanes) {
         // A follower's material belongs to its source, resolved by the real
         // value lookup below; its own empty points do not make it silent.
         if (lane.points.length === 0 && !lane.linkedLaneId) {
+            retireMissingMaterial(lane);
             continue;
         }
 
@@ -514,6 +529,7 @@ export function applyAutomation(currentBeat: number): Set<string> {
 
         const curveValue = getAutomationValueAtBeat(lane.id, readBeat);
         if (curveValue === null) {
+            retireMissingMaterial(lane);
             continue;
         }
 

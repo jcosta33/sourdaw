@@ -1,3 +1,5 @@
+import { isNativeGlutenAutomationLeaf } from './isNativeGlutenAutomationLeaf';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 /**
  * The live automation projection, read off project truth (#3068).
  *
@@ -56,7 +58,7 @@
 
 import { trackStore, type Track } from '#/modules/Arrangement/stores';
 import { automationStore } from '#/modules/Automation/stores';
-import { getAutomationLaneCeiling, isGlutenLeafModulated } from '#/modules/Automation/useCases';
+import { getAutomationLaneCeiling } from '#/modules/Automation/useCases';
 import { DEFAULT_TEMPO_BPM, defaultTransportState, tempoMapStore, transportStore } from '#/modules/Transport/stores';
 import { automationSlewTickSecondsForGrain } from '#/utils/automationSlew';
 
@@ -169,7 +171,13 @@ export function readLiveAutomationWrites(input: ReadLiveAutomationWritesInput): 
             .filter(
                 ({ target }) =>
                     target.kind !== 'device-parameter' ||
-                    !isGlutenLeafModulated(target.trackId, target.deviceId, target.parameterId)
+                    !isNativeGlutenAutomationLeaf(
+                        trackById.get(target.trackId)?.devices.find((device) => device.id === target.deviceId)?.type,
+                        target.parameterId
+                    ) ||
+                    !nativeGlutenModulation
+                        .read('readLiveAutomationWrites')
+                        .isOwned(target.trackId, target.deviceId, target.parameterId)
             )
             .map(builtinAutomation.addressNatively),
     };

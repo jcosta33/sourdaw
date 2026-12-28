@@ -1,8 +1,8 @@
 import { modulationStore } from '#/modules/Automation/stores';
-import { cancelModulationRedelivery, isGlutenLeafModulated } from '#/modules/Automation/useCases';
 import { captureProjectRootIdentity } from '#/modules/CrdtDocument/useCases';
 
 import { type AudioGraphBackend, type AudioGraphDeviceParameterTarget } from '../../models/AudioGraphBackend';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 
 import { authorityIsCurrent } from './authorityIsCurrent';
 import { glutenRecoveryKey as key } from './glutenRecoveryKey';
@@ -35,11 +35,13 @@ export function recordGlutenModulationRefusal(
         !reading.playing ||
         !reading.engineIncarnation ||
         !reading.engineId ||
-        !isGlutenLeafModulated(leaf.trackId, leaf.deviceId, leaf.parameterId)
+        !nativeGlutenModulation
+            .read('recordGlutenModulationRefusal')
+            .isOwned(leaf.trackId, leaf.deviceId, leaf.parameterId)
     ) {
         return;
     }
-    cancelModulationRedelivery(leaf.trackId, leaf.deviceId, leaf.parameterId);
+    nativeGlutenModulation.read('recordGlutenModulationRefusal').cancel(leaf.trackId, leaf.deviceId, leaf.parameterId);
     glutenRecoveryState.pending.set(key(leaf), {
         leaf,
         backend,
@@ -54,9 +56,15 @@ export function recordGlutenModulationRefusal(
     glutenRecoveryState.unsubscribe ??= modulationStore.subscribe(() => {
         for (const [id, item] of glutenRecoveryState.pending) {
             const { leaf: target } = item;
-            if (!isGlutenLeafModulated(target.trackId, target.deviceId, target.parameterId)) {
+            if (
+                !nativeGlutenModulation
+                    .read('recordGlutenModulationRefusal')
+                    .isOwned(target.trackId, target.deviceId, target.parameterId)
+            ) {
                 glutenRecoveryState.pending.delete(id);
-                cancelModulationRedelivery(target.trackId, target.deviceId, target.parameterId);
+                nativeGlutenModulation
+                    .read('recordGlutenModulationRefusal')
+                    .cancel(target.trackId, target.deviceId, target.parameterId);
             }
         }
         retireObserver();

@@ -1,11 +1,13 @@
-import { cancelModulationRedelivery } from '#/modules/Automation/useCases';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 
 import { glutenRecoveryState } from './nativeGlutenRecoveryState';
 import { retireGlutenRecoveryObserver as retireObserver } from './retireGlutenRecoveryObserver';
 
 export function resetGlutenModulationRecovery(): void {
     for (const { leaf } of glutenRecoveryState.pending.values()) {
-        cancelModulationRedelivery(leaf.trackId, leaf.deviceId, leaf.parameterId);
+        nativeGlutenModulation
+            .read('resetGlutenModulationRecovery')
+            .cancel(leaf.trackId, leaf.deviceId, leaf.parameterId);
     }
     glutenRecoveryState.pending.clear();
     retireObserver();

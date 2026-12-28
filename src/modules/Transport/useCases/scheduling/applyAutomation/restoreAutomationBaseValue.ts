@@ -39,7 +39,7 @@ type RestoreTargetTrack = {
     midiFx?: ReadonlyArray<{ id: string; type: string; parameterValues: Record<string, number> }>;
 };
 
-export type RestoreAutomationBaseValueInput = {
+type RestoreBase = {
     lane: { trackId: string; parameterId: string };
     track: RestoreTargetTrack;
     /** Engine time the value should land at — `now + the track's compensation`. */
@@ -48,15 +48,22 @@ export type RestoreAutomationBaseValueInput = {
     memberLandTime?: (memberId: string) => number;
     /** Receives a VCA track id whose gain base was restored this tick so `applyVcaGains` skips it. */
     gainAutomationTrackIds?: Set<string>;
-    linkedRelease?: {
-        defer: (restore: () => void) => void;
-        readValue: (
-            deviceId: string,
-            paramId: string
-        ) => { source: 'automation' | 'modulation'; value: number } | undefined;
-        recordModulation: (deviceId: string, paramId: string) => void;
-    };
 };
+
+type LinkedRelease = {
+    defer: (restore: () => void) => void;
+    readValue: (
+        deviceId: string,
+        paramId: string
+    ) => { source: 'automation' | 'modulation'; value: number } | undefined;
+    recordModulation: (deviceId: string, paramId: string) => void;
+};
+
+export type RestoreAutomationBaseValueInput = RestoreBase &
+    (
+        | { compoundOnly: { onDeferred: () => void }; linkedRelease: LinkedRelease }
+        | { compoundOnly?: never; linkedRelease?: LinkedRelease }
+    );
 
 /**
  * Whether a lane's target parameter has a base on this device to restore.
@@ -134,6 +141,10 @@ function restoreTrackGainBaseValue({
 
 export function restoreAutomationBaseValue(input: RestoreAutomationBaseValueInput): void {
     const { lane, track, landTime } = input;
+    if (input.compoundOnly) {
+        restoreDeviceAutomationBaseValue(input);
+        return;
+    }
     if (lane.parameterId === 'gain') {
         restoreTrackGainBaseValue(input);
         return;
@@ -248,9 +259,13 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             }
             if (input.linkedRelease) {
                 input.linkedRelease.defer(restore);
+                input.compoundOnly?.onDeferred();
             } else {
                 restore();
             }
+            return;
+        }
+        if (input.compoundOnly) {
             return;
         }
         const trackId = targetOwner.trackId;

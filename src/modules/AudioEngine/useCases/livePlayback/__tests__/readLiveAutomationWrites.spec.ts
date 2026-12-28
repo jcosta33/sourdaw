@@ -17,6 +17,7 @@
 
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest';
 
+import { registerCompoundModulationRestore } from '#/app/registerCompoundModulationRestore';
 import { registerDeviceEnginePorts } from '#/app/registerDeviceEnginePorts';
 import { defaultTrackState, type Device, type Track } from '#/modules/Arrangement/stores';
 import {
@@ -246,6 +247,7 @@ function readOneRegion(): ReturnType<typeof readLiveAutomationWrites> {
 }
 
 beforeEach(() => {
+    registerCompoundModulationRestore();
     offlinePpqEndpointProjectorState.project = projectPpqEndpoints;
     automationStore.set({ lanes: [HOSTED_LANE, UNDECLARED_LANE] });
     // The session is sounding this plugin: the two other conditions a hosted

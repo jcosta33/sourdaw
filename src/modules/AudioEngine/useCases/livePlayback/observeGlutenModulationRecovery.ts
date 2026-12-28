@@ -1,6 +1,5 @@
-import { cancelModulationRedelivery, requestModulationRedelivery } from '#/modules/Automation/useCases';
-
 import { type EngineTransportPosition } from '../../models/EngineTransportPosition';
+import { nativeGlutenModulation } from '../../ports/nativeGlutenModulation';
 
 import { authorityIsCurrent } from './authorityIsCurrent';
 import { glutenRecoveryState } from './nativeGlutenRecoveryState';
@@ -22,21 +21,29 @@ export function observeGlutenModulationRecovery(
         const { leaf } = item;
         if (!recoveryIsCurrent(item, reading, feedEpoch)) {
             glutenRecoveryState.pending.delete(id);
-            cancelModulationRedelivery(leaf.trackId, leaf.deviceId, leaf.parameterId);
+            nativeGlutenModulation
+                .read('observeGlutenModulationRecovery')
+                .cancel(leaf.trackId, leaf.deviceId, leaf.parameterId);
             continue;
         }
         if (!item.ready && reading.running && reading.playing && sentSeconds > item.refusedAt) {
             item.ready = true;
-            requestModulationRedelivery(leaf.trackId, leaf.deviceId, leaf.parameterId, () => {
-                glutenRecoveryState.pending.delete(id);
-                retireObserver();
-                return (
-                    glutenRecoveryState.witness !== null &&
-                    glutenRecoveryState.witness.reading.running &&
-                    glutenRecoveryState.witness.reading.playing &&
-                    recoveryIsCurrent(item, glutenRecoveryState.witness.reading, glutenRecoveryState.witness.feedEpoch)
-                );
-            });
+            nativeGlutenModulation
+                .read('observeGlutenModulationRecovery')
+                .request(leaf.trackId, leaf.deviceId, leaf.parameterId, () => {
+                    glutenRecoveryState.pending.delete(id);
+                    retireObserver();
+                    return (
+                        glutenRecoveryState.witness !== null &&
+                        glutenRecoveryState.witness.reading.running &&
+                        glutenRecoveryState.witness.reading.playing &&
+                        recoveryIsCurrent(
+                            item,
+                            glutenRecoveryState.witness.reading,
+                            glutenRecoveryState.witness.feedEpoch
+                        )
+                    );
+                });
         }
     }
     retireObserver();
