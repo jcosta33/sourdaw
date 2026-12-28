@@ -16,3 +16,4 @@ export const modulationSlewEpoch: { last: number | undefined } = { last: undefin
 
 export const appliedModulationValues = new Map<string, number>();
 export const visitedModulationValues = new Set<string>();
+export const modulationRedelivery = new Map<string, () => boolean>();

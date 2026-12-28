@@ -426,7 +426,7 @@
     "src/modules/Toaster/useCases/sequencerPlayback.ts": 600,
     "src/modules/Transport/stores/transportStore.ts": 600,
     "src/modules/Transport/useCases/evaluateFollowActions.ts": 600,
-    "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": 976,
+    "src/modules/Transport/useCases/scheduling/applyAutomation/applyAutomation.ts": 826,
     "src/modules/Transport/useCases/scheduling/applyAutomation/reconcileVcaRuntimeGain.ts": 600,
     "src/modules/Transport/useCases/scheduling/processLiveYeastTrackBlock.ts": 673,
     "src/modules/Transport/useCases/scheduling/scheduleAudioClips.ts": 983,

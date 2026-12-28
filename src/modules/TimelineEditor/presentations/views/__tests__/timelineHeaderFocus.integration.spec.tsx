@@ -1249,6 +1249,51 @@ describe('the timeline header items against the real shortcut listener and actio
         await expect.poll(() => document.activeElement).toBe(firstRegion());
     });
 
+    it('lets Delete take the region beside the focused one undo removes, not the selected clip', async () => {
+        seedLayers(layerOf('layer-1', 'Lift', [regionAt('r1', 8)]));
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'layer-1', startBeat: 20, endBeat: 24, blend: 1 },
+            });
+        });
+        focusOn(secondRegion);
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => document.activeElement).toBe(firstRegion());
+        await pressKey('Delete');
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(lift());
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the layer’s row when undo takes its focused only region away, and Delete there takes no clip', async () => {
+        seedLayers(layerOf('layer-1', 'Lift', []));
+        renderColumn();
+        await act(async () => {
+            await executeAppAction({
+                type: 'addAdjustmentRegion',
+                payload: { layerId: 'layer-1', startBeat: 8, endBeat: 12, blend: 1 },
+            });
+        });
+        const onlyRegion = () => within(lift()).getByRole('button', { name: /^Adjustment region/ });
+        focusOn(onlyRegion);
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => adjustmentLayerStore.value?.layers[0]?.regions).toEqual([]);
+        await expect.poll(() => document.activeElement).toBe(lift());
+        await pressKey('Delete');
+        expect(clipIds()).toEqual(['clip-1']);
+        expect(adjustmentLayerStore.value?.layers.map((layer) => layer.id)).toEqual(['layer-1']);
+    });
+
     it.each([
         { gone: 'with a layer above', above: true, focused: () => lift() },
         { gone: 'alone', above: false, focused: () => ruler() },
@@ -1484,13 +1529,77 @@ describe('the timeline header items against the real shortcut listener and actio
         });
     };
 
-    it('goes to the options key when something else removes the focused chord', async () => {
+    const addChordAt = async (beat: number): Promise<void> => {
+        await act(async () => {
+            await executeAppAction({
+                type: 'addChordEvent',
+                payload: { beat, root: 0, quality: 'major', duration: 4 },
+            });
+        });
+    };
+
+    it('goes to the chord beside when something else removes the focused chord, and Delete takes that chord', async () => {
+        chordTrackStore.set({
+            enabled: true,
+            events: [4, 12].map((beat) => ({
+                id: `c${String(beat)}`,
+                beat,
+                duration: 4,
+                root: 0,
+                quality: 'major' as const,
+            })),
+        });
+        flushAutomergeStorageWrites();
+        renderChordRow(true);
+        focusOn(chordAt(12));
+
+        await removeChordsFromOutside([{ id: 'c4', beat: 4 }]);
+
+        await expect.poll(() => document.activeElement).toBe(chordAt(4)());
+        await pressKey('Delete');
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the ruler when something else removes the focused last chord while the row stays', async () => {
         renderChordRow(true);
         focusOn(chord);
 
         await removeChordsFromOutside([]);
 
-        await expect.poll(() => document.activeElement).toBe(optionsKey());
+        await expect.poll(lane).toBeInTheDocument();
+        await expect.poll(() => document.activeElement).toBe(ruler());
+    });
+
+    it('goes to the chord beside when undo takes the focused chord away, and Delete takes that chord', async () => {
+        renderChordRow(true);
+        await addChordAt(20);
+        focusOn(chordAt(20));
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(() => screen.queryByRole('button', { name: 'C chord at beat 20' })).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(chord());
+        await pressKey('Delete');
+        await expect.poll(() => chordTrackStore.value?.events).toEqual([]);
+        expect(clipIds()).toEqual(['clip-1']);
+    });
+
+    it('goes to the ruler when undo takes the focused last chord away', async () => {
+        chordTrackStore.set({ enabled: false, events: [] });
+        flushAutomergeStorageWrites();
+        renderChordRow(false);
+        await addChordAt(20);
+        focusOn(chordAt(20));
+
+        await act(async () => {
+            await undo();
+        });
+
+        await expect.poll(lane).toBeNull();
+        await expect.poll(() => document.activeElement).toBe(ruler());
     });
 
     it('stays off the options key when a chord the focus has left is removed', async () => {
