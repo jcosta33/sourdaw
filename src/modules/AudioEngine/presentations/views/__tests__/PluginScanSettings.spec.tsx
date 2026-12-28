@@ -199,7 +199,7 @@ describe('PluginScanSettings', () => {
         expect(
             screen.getByText('The scan did not reach every plugin. Select Scan Now to try again.')
         ).toBeInTheDocument();
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
         expect(screen.getByRole('button', { name: 'Scan Now' })).toBeEnabled();
     });
 
@@ -217,7 +217,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
     });
 
     it('should show success badge when all plugins scanned', () => {
@@ -234,7 +234,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.getByText('All plugins scanned successfully')).toBeInTheDocument();
+        expect(screen.getByText('Scan completed for available paths')).toBeInTheDocument();
     });
 
     it('should show desktop-only notice when plugin scanning not available', () => {
@@ -257,7 +257,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
     });
 
     it('does not show the success badge while a scan is in progress', () => {
@@ -272,7 +272,7 @@ describe('PluginScanSettings', () => {
             grantedFolders: [],
         });
         render(<PluginScanSettings />);
-        expect(screen.queryByText('All plugins scanned successfully')).not.toBeInTheDocument();
+        expect(screen.queryByText('Scan completed for available paths')).not.toBeInTheDocument();
     });
 
     it('renders the empty state for scan paths without a paths list', () => {

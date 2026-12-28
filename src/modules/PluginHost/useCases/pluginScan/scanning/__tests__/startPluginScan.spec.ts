@@ -248,6 +248,21 @@ describe('startPluginScan', () => {
         expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
     });
 
+    it.each(['refused', 'unavailable', 'none'])('records completed authorized scans with skipped roots: %s', async (skipped) => {
+        if (skipped === 'refused') {
+            mocks.pluginScanStoreValue.value.scanPaths = ['/refused'];
+            mocks.isScanPathAuthorized.mockResolvedValue(false);
+        }
+        if (skipped === 'unavailable') {
+            mocks.getPluginFolderGrants.mockResolvedValue([{ path: '/offline', unavailable_reason: 'Drive removed' }]);
+        }
+        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result() });
+        await startPluginScan();
+        expect(mocks.pluginScanStoreValue.value.scanComplete).toBe(true);
+        expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
+        expect(mocks.scanPlugins).toHaveBeenCalledWith(['/default/path']);
+    });
+
     it('sets isScanning and then updates with results', async () => {
         const mockPlugins = [create_scanned_plugin({ id: 'p1', name: 'Synth' })];
         mocks.scanPlugins.mockResolvedValue({

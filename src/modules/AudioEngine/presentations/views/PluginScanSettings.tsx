@@ -73,7 +73,7 @@ function PluginScanSummary({ state }: { state: typeof defaultPluginScanState }):
             !state.isScanning ? (
                 <DawMicroBadge tone="success" className="w-fit">
                     <CheckCircle2 className="size-3" aria-hidden="true" />
-                    <span>All plugins scanned successfully</span>
+                    <span>Scan completed for available paths</span>
                 </DawMicroBadge>
             ) : null}
         </>
