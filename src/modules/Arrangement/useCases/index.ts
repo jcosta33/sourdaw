@@ -374,3 +374,7 @@ export { setDeviceStateFactories } from './device/deviceCreationState';
 export { updateKneadClipAudio } from './updateKneadClipAudio';
 export { updateKneadClipState } from './updateKneadClipState';
 export { findClipWriteRefusal } from './findClipWriteRefusal';
+
+export { beginDeviceParameterPreview } from './device/setDeviceParameter/beginDeviceParameterPreview';
+
+export { createMappedDeviceParameterGesture } from './device/setDeviceParameter/beginMappedDeviceParameterGesture';

@@ -8,7 +8,7 @@ export const SPECTRUM_ANALYSER_FFT_SIZE = 4096;
 export const SPECTRUM_ANALYSER_SMOOTHING = 0.8;
 
 /** Builds one 4096-point smoothed AnalyserNode dedicated to spectral displays. */
-export function createSpectrumAnalyser(context: AudioContext): AnalyserNode {
+export function createSpectrumAnalyser(context: BaseAudioContext): AnalyserNode {
     const analyser = context.createAnalyser();
     analyser.fftSize = SPECTRUM_ANALYSER_FFT_SIZE;
     analyser.smoothingTimeConstant = SPECTRUM_ANALYSER_SMOOTHING;

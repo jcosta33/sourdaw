@@ -74,6 +74,12 @@ pub(crate) struct DeviceRenderer {
     pub(super) capture_rx: CaptureFeedReceiver,
     pub(super) capture_feed: Option<CaptureFeed>,
     pub(super) retired_capture_tx: Option<Producer<CaptureFeed>>,
+    /// Optional non-shadowed master PCM taps after the master insert chain and
+    /// fader, feeding display analysis on the control side. Two mono rings so
+    /// planar channels never interleave in the callback; neither is pushed
+    /// unless both have room for the whole chunk.
+    pub(super) master_pcm_left_tx: Option<Producer<f32>>,
+    pub(super) master_pcm_right_tx: Option<Producer<f32>>,
     /// Capture frames this renderer has delivered, counted whether or not the
     /// ring served them. It is the monotonic timeline a consumer places a
     /// block on, and it belongs to the renderer because nothing else sees
@@ -117,6 +123,8 @@ impl DeviceRenderer {
             capture_rx,
             capture_feed: None,
             retired_capture_tx: None,
+            master_pcm_left_tx: None,
+            master_pcm_right_tx: None,
             capture_position_frames: 0,
             callbacks_rendered,
             output_buffer_frames,
@@ -322,6 +330,21 @@ impl DeviceRenderer {
                 // under a threshold.
                 chunk.fill(0.0);
                 continue;
+            }
+
+            // Display-only master tap, after the master insert chain and fader
+            // and past the monitor shadow gate above so it matches what the
+            // device is actually handed. Lock-free and non-allocating; when
+            // either ring is full the whole chunk is skipped on both so L/R
+            // never skew against each other.
+            if let (Some(left_tx), Some(right_tx)) = (
+                self.master_pcm_left_tx.as_mut(),
+                self.master_pcm_right_tx.as_mut(),
+            ) {
+                if left_tx.slots() >= frames && right_tx.slots() >= frames {
+                    let _ = left_tx.push_entire_slice(left);
+                    let _ = right_tx.push_entire_slice(right);
+                }
             }
 
             // Adapt the rendered stereo pair to the device's actual

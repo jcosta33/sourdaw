@@ -216,7 +216,7 @@ function normalizeTerminalProposalCall(call: ToolCallResult): ToolCallResult {
     if (call.name !== COMMAND_BATCH_PROPOSAL_TOOL_NAME) {
         return call;
     }
-    const nullableKeys = ['refines', 'constraints'];
+    const nullableKeys = ['refines', 'constraints', 'requiresConfirmation', 'removePendingCreations'];
     if (Array.isArray(call.arguments.commands)) {
         nullableKeys.push('list', 'plan');
     }
