@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import {
     configureAutomergeStoragePort,
+    countPendingAutomergeStorageWrites,
     runWithAutomergeStorageTransaction,
 } from '#/infra/store/storage/createAutomergeStorage';
 
@@ -113,6 +114,60 @@ describe('transportStore', () => {
         await flush_pending_frame();
         transportStore.set({ ...defaultTransportState, tempo: 137, playheadPosition: 0 });
         await flush_pending_frame();
+        expect(fake_doc.transport).toMatchObject({ tempo: 137 });
+    });
+
+    it('restores committed tempo after abort while preserving a parked playhead', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, playheadPosition: 2 });
+        await flush_pending_frame();
+        expect(fake_doc.transport).toMatchObject({ tempo: 123 });
+
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            transportStore.set({ ...transportStore.value, tempo: 137, playheadPosition: 4 });
+        });
+        const pendingBeforePark = countPendingAutomergeStorageWrites();
+        const mutationsBeforePark = mutation_count;
+        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
+
+        const notifications: TransportState[] = [];
+        const unsubscribe = transportStore.subscribe(() => notifications.push({ ...transportStore.value }));
+        transaction.abort();
+        unsubscribe();
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
+        expect(mutation_count).toBe(mutationsBeforePark);
+        expect(notifications).toContainEqual(expect.objectContaining({ tempo: 123, playheadPosition: 0 }));
+        const immediately = { ...transportStore.value };
+        const rawImmediately = structuredClone(fake_doc.transport);
+        await flush_pending_frame();
+        const afterFrame = { ...transportStore.value };
+        const rawAfterFrame = structuredClone(fake_doc.transport);
+
+        expect({ immediately, rawImmediately, afterFrame, rawAfterFrame }).toMatchObject({
+            immediately: { tempo: 123, playheadPosition: 0 },
+            rawImmediately: { tempo: 123 },
+            afterFrame: { tempo: 123, playheadPosition: 0 },
+            rawAfterFrame: { tempo: 123 },
+        });
+    });
+
+    it('commits the pending tempo while preserving a locally parked playhead', async () => {
+        transportStore.set({ ...defaultTransportState, tempo: 123, playheadPosition: 2 });
+        await flush_pending_frame();
+        const transaction = runWithAutomergeStorageTransaction(undefined, () => {
+            transportStore.set({ ...transportStore.value, tempo: 137, playheadPosition: 4 });
+        });
+        const pendingBeforePark = countPendingAutomergeStorageWrites();
+        const mutationsBeforePark = mutation_count;
+        transportStore.set({ ...transportStore.value, playheadPosition: 0 });
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark);
+        expect(mutation_count).toBe(mutationsBeforePark);
+
+        transaction.commit();
+        expect(countPendingAutomergeStorageWrites()).toBe(pendingBeforePark - 1);
+        expect(mutation_count).toBe(mutationsBeforePark + 1);
+        expect(transportStore.value).toMatchObject({ tempo: 137, playheadPosition: 0 });
         expect(fake_doc.transport).toMatchObject({ tempo: 137 });
     });
 

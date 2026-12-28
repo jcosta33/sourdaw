@@ -308,6 +308,8 @@ type AutomergeStorageOptions<TData, TWriteMetadata = never> = {
     isLocalRuntimeStateUpdate?: (input: { currentValue: TData; nextValue: TData }) => boolean;
     /** Keep declared local fields when a pending owner settles and the visible authority is recomputed. */
     preserveLocalRuntimeStateOnRecompute?: true;
+    /** Project explicit local runtime updates across committed and pending owners. */
+    projectLocalRuntimeUpdatesAcrossOwners?: true;
 };
 
 export type AutomergeStoragePreparationOptions = {
@@ -2105,7 +2107,10 @@ export const createAutomergeStorage = <TData, TWriteMetadata = never>(
     };
 
     const projectLocalRuntimeUpdate = (value: TData, previousValue: TData): void => {
-        if (!preserveLocalRuntimeStateOnRecompute || !projectCommittedLocalState) {
+        if (
+            !(preserveLocalRuntimeStateOnRecompute || options?.projectLocalRuntimeUpdatesAcrossOwners) ||
+            !projectCommittedLocalState
+        ) {
             return;
         }
         const project = (authorityValue: TData): TData =>
