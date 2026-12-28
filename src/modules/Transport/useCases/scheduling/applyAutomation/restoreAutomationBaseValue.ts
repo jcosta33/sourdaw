@@ -19,6 +19,7 @@ import {
 
 import { deviceAcceptsAutomationParameter } from './deviceAcceptsAutomationParameter';
 import { deviceRuntimeParameterWriters } from './deviceRuntimeParameterWriters';
+import { reassertSurvivingCompoundAutomation } from './reassertSurvivingCompoundAutomation';
 
 type RestoreTargetDevice = {
     id: string;
@@ -237,7 +238,18 @@ function restoreDeviceAutomationBaseValue(input: RestoreAutomationBaseValueInput
             const { trackId, deviceId } = targetOwner;
 
             function restore(): void {
-                if (input.linkedRelease?.readValue(sourceDeviceId, sourceParamId) !== undefined) {
+                const activeSource = input.linkedRelease?.readValue(sourceDeviceId, sourceParamId);
+                if (activeSource !== undefined) {
+                    if (input.compoundOnly && activeSource.source === 'automation') {
+                        reassertSurvivingCompoundAutomation({
+                            trackId,
+                            deviceId,
+                            sourceParamId,
+                            sourceValue: activeSource.value,
+                            linkedValues,
+                            linkedRelease: input.linkedRelease,
+                        });
+                    }
                     return;
                 }
                 const values: [string, number][] = [[sourceParamId, delivered]];

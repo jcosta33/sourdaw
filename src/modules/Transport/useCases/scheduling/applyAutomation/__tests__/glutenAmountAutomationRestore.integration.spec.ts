@@ -14,6 +14,7 @@ import {
     quantiseDeviceParameterValue,
     setTrackStoreState,
 } from '#/modules/Arrangement/useCases';
+import * as AudioEngine from '#/modules/AudioEngine/useCases';
 import { initEngineDeviceCollaborators, readAudioEngine } from '#/modules/AudioEngine/useCases';
 import { automationStore, modulationStore } from '#/modules/Automation/stores';
 import {
@@ -215,6 +216,71 @@ describe('Gluten Amount automation release', () => {
         applyAutomation(1);
         applyAutomation(1);
         expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40]]), 5);
+    });
+
+    it('reasserts a surviving Amount and its independently driven Threshold once', () => {
+        const earlier = {
+            ...lane('amount', 40, 0, 100),
+            points: [
+                { id: 'a', beat: 0, value: 40, curve: 'step' as const, tension: 0 },
+                { id: 'b', beat: 8, value: 40, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('amount', 80, 0, 100),
+            id: 'later-amount',
+            parameterId: 'gluten:amount',
+            points: [
+                { id: 'c', beat: 0, value: 80, curve: 'step' as const, tension: 0 },
+                { id: 'd', beat: 8, value: 80, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [earlier, later, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier, { ...later, points: [] }, threshold] });
+        const beforeRelease = writes.length;
+        applyAutomation(1);
+        expect(writes.slice(beforeRelease)).toEqual([
+            ['amount', 40],
+            ['threshold', -12],
+        ]);
+        const afterRelease = writes.length;
+        applyAutomation(1);
+        expect(writes.slice(afterRelease)).toEqual([]);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40], ['threshold', -12]]), 5);
+    });
+
+    it('keeps a surviving carried Amount handback on the Web fallback only', () => {
+        const earlier = {
+            ...lane('amount', 40, 0, 100),
+            points: [
+                { id: 'a', beat: 0, value: 40, curve: 'step' as const, tension: 0 },
+                { id: 'b', beat: 8, value: 40, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('amount', 80, 0, 100),
+            id: 'later-amount',
+            parameterId: 'gluten:amount',
+            points: [
+                { id: 'c', beat: 0, value: 80, curve: 'step' as const, tension: 0 },
+                { id: 'd', beat: 8, value: 80, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [earlier, later, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier, { ...later, points: [] }, threshold] });
+        vi.spyOn(AudioEngine, 'isDeviceCarriedByNativeSession').mockReturnValue(true);
+        const fallback = vi.spyOn(AudioEngine, 'holdWebFallbackDeviceParam').mockImplementation(() => {});
+        const batch = vi.spyOn(AudioEngine, 'updateDeviceParameters');
+        applyAutomation(1);
+        expect(fallback.mock.calls).toEqual([
+            [TRACK_ID, DEVICE_ID, 'amount', 40],
+            [TRACK_ID, DEVICE_ID, 'threshold', -12],
+        ]);
+        expect(batch).not.toHaveBeenCalled();
     });
 
     it('restores explicit threshold and ratio after Amount stops driving', () => {
