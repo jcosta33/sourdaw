@@ -6112,36 +6112,44 @@ describe('hosted bus contributions at session start', () => {
                 ['audio-2', [{ ...playback, trackId: 'audio-2' }]],
             ]),
         };
-        const webDevices: Device[] = webOnly
-            ? [{ id: 'flanger', name: 'Flanger', type: 'builtin-flanger', bypassed: false, parameterValues: {} }]
-            : [];
+        const webDevices: Device[] = [];
+        if (webOnly) {
+            webDevices.push({
+                id: 'flanger',
+                name: 'Flanger',
+                type: 'builtin-flanger',
+                bypassed: false,
+                parameterValues: {},
+            });
+        }
         if (options.separateSilentPlugin) {
             webDevices.push(externalPluginDevice('unattached-track'));
         }
-        trackStore.set({
-            tracks: [
-                createTrack({
-                    id: 'audio-1',
-                    name: 'Web source',
-                    outputId: 'bus-1',
-                    devices: webDevices,
-                    vcaGroupId: options.sourceVcaZero ? 'vca-1' : null,
-                    gain: options.sourceZero ? 0 : 0.8,
-                }),
-                createTrack({ id: 'audio-2', name: 'Native source', outputId: 'bus-1' }),
-                ...(options.sourceVcaZero ? [createTrack({ id: 'vca-1', kind: 'vca', gain: 0 })] : []),
-                createTrack({
-                    id: 'bus-1',
-                    name: options.busName ?? 'Hosted Return',
-                    kind: 'bus',
-                    muted: options.busMuted ?? false,
-                    gain: options.busZero ? 0 : 0.8,
-                    devices: [{ ...externalPluginDevice('i1'), bypassed: options.bypassed ?? false }],
-                }),
-            ],
-            selectedTrackId: null,
-            ghostClips: [],
-        });
+        const tracks: Track[] = [
+            createTrack({
+                id: 'audio-1',
+                name: 'Web source',
+                outputId: 'bus-1',
+                devices: webDevices,
+                vcaGroupId: options.sourceVcaZero ? 'vca-1' : null,
+                gain: options.sourceZero ? 0 : 0.8,
+            }),
+            createTrack({ id: 'audio-2', name: 'Native source', outputId: 'bus-1' }),
+        ];
+        if (options.sourceVcaZero) {
+            tracks.push(createTrack({ id: 'vca-1', kind: 'vca', gain: 0 }));
+        }
+        tracks.push(
+            createTrack({
+                id: 'bus-1',
+                name: options.busName ?? 'Hosted Return',
+                kind: 'bus',
+                muted: options.busMuted ?? false,
+                gain: options.busZero ? 0 : 0.8,
+                devices: [{ ...externalPluginDevice('i1'), bypassed: options.bypassed ?? false }],
+            })
+        );
+        trackStore.set({ tracks, selectedTrackId: null, ghostClips: [] });
         mocks.applyGraphCommands
             .mockResolvedValueOnce({
                 ...APPLIED,
