@@ -1,7 +1,11 @@
 import { type Track } from '#/modules/Arrangement/stores';
 import { notifyUser } from '#/utils/Notification/notifyUser';
 
-import { type AudioGraphCommand, type AudioGraphCreateBusStripCommand } from '../../models/AudioGraphBackend';
+import {
+    type AudioGraphCommand,
+    type AudioGraphCreateBusStripCommand,
+    type AudioGraphStripState,
+} from '../../models/AudioGraphBackend';
 import { getTrackStrip } from '../engineAccess/getTrackStrip';
 
 import { isHostedPluginDevice } from './isHostedPluginDevice';
@@ -16,7 +20,7 @@ function hasScheduledMaterial(programme: LiveGraphProgramme, trackId: string): b
     );
 }
 
-function openMixerState(state: { muted: boolean; soloGated: boolean; gain: number; vcaMultiplier: number }): boolean {
+function openMixerState(state: AudioGraphStripState): boolean {
     return !state.muted && !state.soloGated && state.gain > 0 && state.vcaMultiplier > 0;
 }
 
@@ -67,50 +71,55 @@ function openProjectedTrack(input: NoticeInput, id: string): boolean {
     );
 }
 
+type OutputRoute = Extract<AudioGraphCommand, { kind: 'set-track-output' }>;
+
+function feederLines(input: NoticeInput, route: OutputRoute, bus: Track, plugins: string[]): string[] {
+    if (
+        nativeLiveGraphSession.carriedStripIds.has(route.trackId) ||
+        !hasScheduledMaterial(input.programme, route.trackId)
+    ) {
+        return [];
+    }
+    const source = input.stripTracks.find((track) => track.id === route.trackId);
+    if (!source || !openProjectedTrack(input, route.trackId) || !openWebStrip(route.trackId, bus.id)) {
+        return [];
+    }
+    return plugins.map(
+        (plugin) =>
+            `When clips on "${source.name}" play through Web Audio, they will miss "${plugin}" on "${bus.name}".`
+    );
+}
+
+function busLines(input: NoticeInput, bus: AudioGraphCreateBusStripCommand, routes: readonly OutputRoute[]): string[] {
+    if (!openMixerState(bus.state) || (input.vcaMultiplierByTrackId.get(bus.busId) ?? 1) <= 0) {
+        return [];
+    }
+    const plugins = activePluginNames(bus, input);
+    const feeders = routes.filter((route) => route.target.kind === 'bus' && route.target.busId === bus.busId);
+    const carried = nativeLiveGraphSession.carriedStripIds;
+    const hasNativeFeed = feeders.some(
+        (route) => carried.has(route.trackId) && openProjectedTrack(input, route.trackId)
+    );
+    const hasWebFeed = feeders.some(
+        (route) => !carried.has(route.trackId) && hasScheduledMaterial(input.programme, route.trackId)
+    );
+    if (plugins.length === 0 || !hasNativeFeed || !hasWebFeed) {
+        return [];
+    }
+    const busTrack = input.stripTracks.find((track) => track.id === bus.busId);
+    if (!busTrack || !openWebStrip(bus.busId)) {
+        return [];
+    }
+    return feeders.flatMap((route) => feederLines(input, route, busTrack, plugins));
+}
+
 export function notifyPartialHostedBusProcessing(input: NoticeInput): void {
     const routes = input.commands.filter(
         (command) => command.kind === 'set-track-output' && command.target.kind === 'bus'
     );
-    const carried = nativeLiveGraphSession.carriedStripIds;
-    const lines: string[] = [];
-    for (const bus of input.commands) {
-        if (
-            bus.kind !== 'create-bus-strip' ||
-            !openMixerState(bus.state) ||
-            (input.vcaMultiplierByTrackId.get(bus.busId) ?? 1) <= 0
-        ) {
-            continue;
-        }
-        const plugins = activePluginNames(bus, input);
-        const feeders = routes.filter((route) => route.target.kind === 'bus' && route.target.busId === bus.busId);
-        const hasNativeFeed = feeders.some(
-            (route) => carried.has(route.trackId) && openProjectedTrack(input, route.trackId)
-        );
-        const hasWebFeed = feeders.some(
-            (route) => !carried.has(route.trackId) && hasScheduledMaterial(input.programme, route.trackId)
-        );
-        if (plugins.length === 0 || !hasNativeFeed || !hasWebFeed) {
-            continue;
-        }
-        const busTrack = input.stripTracks.find((track) => track.id === bus.busId);
-        if (!busTrack || !openWebStrip(bus.busId)) {
-            continue;
-        }
-        for (const route of feeders) {
-            if (carried.has(route.trackId) || !hasScheduledMaterial(input.programme, route.trackId)) {
-                continue;
-            }
-            const source = input.stripTracks.find((track) => track.id === route.trackId);
-            if (!source || !openProjectedTrack(input, route.trackId) || !openWebStrip(route.trackId, bus.busId)) {
-                continue;
-            }
-            for (const plugin of plugins) {
-                lines.push(
-                    `When clips on "${source.name}" play through Web Audio, they will miss "${plugin}" on "${busTrack.name}".`
-                );
-            }
-        }
-    }
+    const lines = input.commands.flatMap((command) =>
+        command.kind === 'create-bus-strip' ? busLines(input, command, routes) : []
+    );
     if (lines.length === 0) {
         return;
     }
