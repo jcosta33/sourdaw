@@ -19,11 +19,22 @@ import { resolveCompingProgramme } from './resolveCompingProgramme';
 import { resolveEffectiveCompRegions } from './resolveEffectiveCompRegions';
 import { type TakeReKeyClipWindow, type TakeReKeyLaneTransition } from './takeReKeyTransition';
 
+/** Clips from one collection: the active alternative or one inactive alternative. */
+export type TakeReKeySourceClipCollection = {
+    trackId: string;
+    clips: readonly Clip[];
+};
+
 type CaptureTakeReKeyTransitionsInput = {
     /** Per-track clip fragment windows from `collectTakeReKeyWindows`; lanes on unlisted tracks are untouched. */
     windowsByTrackId: ReadonlyMap<string, readonly TakeReKeyClipWindow[]>;
     /** Exact source clips captured before the clip producer publishes. */
     sourceClips?: readonly Clip[];
+    /**
+     * Exact source clips grouped by the alternative collection each plays in.
+     * Absent, all source clips on a track form one collection.
+     */
+    sourceClipCollections?: readonly TakeReKeySourceClipCollection[];
     /** Exact pre-partition rows from the same clip plan, when the caller already prepared them. */
     sourceMidiByClipId?: ReadonlyMap<string, MidiClipDataActionSnapshot>;
     lanes?: readonly TakeLane[];
@@ -600,20 +611,33 @@ function captureRegionAudioSources(lane: TakeLane, input: CaptureTakeReKeyTransi
     return sources;
 }
 
-function captureBaseGapSources(
-    lane: TakeLane,
+function sourceClipCollectionsForLane(
     input: CaptureTakeReKeyTransitionsInput,
-    windows: readonly TakeReKeyClipWindow[]
-): readonly AudioSourceTile[] | undefined {
-    const clips = input.sourceClips?.filter((clip) => clip.trackId === lane.trackId) ?? [];
-    if (clips.length === 0) {
-        return lane.baseGapAudioSources;
+    lane: TakeLane
+): readonly (readonly Clip[])[] {
+    const fallbackClips = input.sourceClips?.filter((clip) => clip.trackId === lane.trackId) ?? [];
+    const laneCollections = input.sourceClipCollections?.filter((collection) => collection.trackId === lane.trackId);
+    const providedCollections =
+        laneCollections?.map((collection) => collection.clips).filter((clips) => clips.length > 0) ?? [];
+    if (providedCollections.length > 0) {
+        return providedCollections;
     }
-    const transformed = new Set(windows.map((window) => window.sourceClipId));
-    const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
-    const effectiveRegions = resolveEffectiveCompRegions(lane, clips);
-    const timeline = input.timeline ?? liveTempoTimeline;
-    for (const fragment of resolveCompingProgramme(lane.trackId, clips, { lanes: [lane] }, timeline)) {
+    return fallbackClips.length > 0 ? [fallbackClips] : [];
+}
+
+type BaseGapCaptureContext = {
+    lane: TakeLane;
+    transformed: ReadonlySet<string>;
+    tiles: AudioSourceTile[];
+    timeline: TempoTimeline;
+};
+
+function captureCollectionBaseGapSources(
+    { lane, transformed, tiles, timeline }: BaseGapCaptureContext,
+    collectionClips: readonly Clip[]
+): void {
+    const effectiveRegions = resolveEffectiveCompRegions(lane, collectionClips);
+    for (const fragment of resolveCompingProgramme(lane.trackId, collectionClips, { lanes: [lane] }, timeline)) {
         if (
             fragment.type !== 'audio' ||
             !transformed.has(fragment.id) ||
@@ -641,6 +665,24 @@ function captureBaseGapSources(
                 audioSource: source,
             });
         }
+    }
+}
+
+function captureBaseGapSources(
+    lane: TakeLane,
+    input: CaptureTakeReKeyTransitionsInput,
+    windows: readonly TakeReKeyClipWindow[]
+): readonly AudioSourceTile[] | undefined {
+    const collections = sourceClipCollectionsForLane(input, lane);
+    if (collections.length === 0) {
+        return lane.baseGapAudioSources;
+    }
+    const transformed = new Set(windows.map((window) => window.sourceClipId));
+    const tiles = (lane.baseGapAudioSources ?? []).filter((tile) => !transformed.has(tile.clipId));
+    const timeline = input.timeline ?? liveTempoTimeline;
+    const captureContext = { lane, transformed, tiles, timeline };
+    for (const collectionClips of collections) {
+        captureCollectionBaseGapSources(captureContext, collectionClips);
     }
     const mapped: AudioSourceTile[] = [];
     for (const tile of tiles) {

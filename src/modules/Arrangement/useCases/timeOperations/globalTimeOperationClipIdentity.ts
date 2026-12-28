@@ -169,8 +169,10 @@ function captureDeleteTakeReKeyTransitions(input: {
     identities: readonly ClipReplayIdentity[];
     removedClipIds: readonly string[];
 }): readonly TakeReKeyLaneTransition[] {
+    const owners = input.owners.filter((owner) => owner.acceptsClipUpdate);
     return captureTrackTakeReKeyTransitions({
-        owners: input.owners.filter((owner) => owner.acceptsClipUpdate),
+        owners,
+        sourceClipCollections: timeOperationAlternativeOwners.collectSourceClipCollections(owners),
         afterTracks: input.nextTrackState.tracks.map((track) => ({ ...track, clips: getHeldClips(track) })),
         reKeyTargets: new Map(
             input.identities

@@ -846,4 +846,44 @@ describe('delete time re-keys take-lane state (#4841)', () => {
         expect(result.status).toBe('applied');
         expect(capturedRetainWindows).toEqual([[{ start: 4, end: 6 }]]);
     });
+
+    it('captures active base gaps when the selected take belongs only to an inactive alternative', () => {
+        const active = createClip({ id: 'active', startBeat: 0, endBeat: 12 });
+        const inactive = createClip({ id: 'inactive', startBeat: 0, endBeat: 4 });
+        mocks.trackState.value = {
+            tracks: [
+                TrackDummy.create({
+                    id: 'track-1',
+                    kind: 'audio',
+                    clips: [active],
+                    activeAlternativeId: 'alt-1',
+                    alternatives: [
+                        { id: 'alt-1', name: 'Alternative 1', clips: [] },
+                        { id: 'alt-2', name: 'Alternative 2', clips: [inactive] },
+                    ],
+                }),
+            ],
+            selectedTrackId: 'track-1',
+        };
+        mocks.markerState.value = { markers: [], sections: [] };
+        const take = { ...createTake('inactive', 'Inactive take', 0, 4), selected: true };
+        takeLaneStore.set({
+            lanes: [
+                {
+                    ...createTakeLane('track-1'),
+                    takes: [take],
+                    activeCompRegions: [],
+                },
+            ],
+        });
+        registerIdleDependencies();
+
+        const result = executeGlobalTimeOperation({ operation: { type: 'delete', startBeat: 2, endBeat: 4 } });
+
+        expect(result.status).toBe('applied');
+        expect(liveLane().baseGapAudioSources?.map((tile) => [tile.startBeat, tile.endBeat])).toEqual([
+            [0, 2],
+            [2, 10],
+        ]);
+    });
 });
