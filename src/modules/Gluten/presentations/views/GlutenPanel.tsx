@@ -411,11 +411,16 @@ const Knob = ({
                 value={displayValue}
                 gestureOwner={`${deviceId}:${param}`}
                 onGestureEnd={() => {
-                    if (mounted.current) setPreview(null);
+                    if (mounted.current) {
+                        setPreview(null);
+                    }
                 }}
                 onChange={(nextValue, isTransient) => {
-                    if (isTransient) setPreview({ deviceId, param, value: nextValue });
-                    else setPreview(null);
+                    if (isTransient) {
+                        setPreview({ deviceId, param, value: nextValue });
+                    } else {
+                        setPreview(null);
+                    }
                     setGlutenParamWithAudio(deviceId, param, nextValue as GlutenPatch[typeof param], isTransient);
                 }}
                 min={activeRange?.min ?? min}

@@ -143,6 +143,25 @@ function restoreRemovedField<Key extends keyof GlutenPatch>(
     return patch;
 }
 
+function restoreRemovedFields(
+    patch: GlutenPatch,
+    previous: Readonly<Record<string, number>>,
+    encoded: Readonly<Record<string, number>>
+): GlutenPatch {
+    for (const field of [
+        ...NUMERIC_FIELDS,
+        ...BOOLEAN_FIELDS,
+        GLUTEN_PARAM_IDS.topology,
+        GLUTEN_PARAM_IDS.blendTopology,
+        GLUTEN_PARAM_IDS.style,
+        GLUTEN_PARAM_IDS.detection,
+        GLUTEN_PARAM_IDS.stereoMode,
+    ] as const) {
+        patch = restoreRemovedField(patch, field, previous, encoded);
+    }
+    return patch;
+}
+
 export function hydrateGlutenPatchFromProject(
     deviceId: string,
     committedName?: string,
@@ -164,17 +183,7 @@ export function hydrateGlutenPatchFromProject(
 
     // Keep unrelated previews while restoring fields removed by Undo.
     if (previousValues !== undefined && committedName === undefined) {
-        for (const field of [
-            ...NUMERIC_FIELDS,
-            ...BOOLEAN_FIELDS,
-            GLUTEN_PARAM_IDS.topology,
-            GLUTEN_PARAM_IDS.blendTopology,
-            GLUTEN_PARAM_IDS.style,
-            GLUTEN_PARAM_IDS.detection,
-            GLUTEN_PARAM_IDS.stereoMode,
-        ] as const) {
-            patch = restoreRemovedField(patch, field, previousValues, encoded);
-        }
+        patch = restoreRemovedFields(patch, previousValues, encoded);
     }
 
     for (const field of NUMERIC_FIELDS) {
