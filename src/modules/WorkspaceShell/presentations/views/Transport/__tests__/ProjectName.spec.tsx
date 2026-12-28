@@ -70,7 +70,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         fireEvent.click(screen.getByText('My Song'));
-        const input = screen.getByDisplayValue('My Song') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('My Song');
         fireEvent.change(input, { target: { value: '   Spaced   ' } });
         fireEvent.blur(input);
 
@@ -81,7 +81,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         fireEvent.click(screen.getByText('My Song'));
-        const input = screen.getByDisplayValue('My Song') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('My Song');
         fireEvent.change(input, { target: { value: '   ' } });
         fireEvent.blur(input);
 
@@ -92,7 +92,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         fireEvent.click(screen.getByText('My Song'));
-        const input = screen.getByDisplayValue('My Song') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('My Song');
         fireEvent.blur(input);
 
         expect(renameProject).not.toHaveBeenCalled();
@@ -102,7 +102,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         fireEvent.click(screen.getByText('My Song'));
-        const input = screen.getByDisplayValue('My Song') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('My Song');
         fireEvent.change(input, { target: { value: 'Enter Name' } });
         fireEvent.keyDown(input, { key: 'Enter' });
 
@@ -113,7 +113,7 @@ describe('ProjectName', () => {
         renderWithTooltip(<ProjectName name="My Song" dirty={false} />);
 
         fireEvent.click(screen.getByText('My Song'));
-        const input = screen.getByDisplayValue('My Song') as HTMLInputElement;
+        const input = screen.getByDisplayValue<HTMLInputElement>('My Song');
         fireEvent.change(input, { target: { value: 'Discarded' } });
         fireEvent.keyDown(input, { key: 'Escape' });
 

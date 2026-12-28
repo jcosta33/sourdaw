@@ -1354,7 +1354,7 @@ export class AssetTransfer {
                 !isCurrent() ||
                 !file ||
                 !Number.isSafeInteger(file.size) ||
-                file.size <= 0 ||
+                file.size === 0 ||
                 file.size > MAX_ASSET_SIZE ||
                 file.name.length === 0 ||
                 file.name.length > MAX_ASSET_NAME_LEN ||

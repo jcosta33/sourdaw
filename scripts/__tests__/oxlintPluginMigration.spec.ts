@@ -1118,8 +1118,8 @@ describe('production Oxlint public-plugin migration', () => {
     it('runs supported rules only in Oxlint checks and retains the demonstrated ESLint gaps', async () => {
         const eslint = new ESLint();
         const config = await eslint.calculateConfigForFile(resolve('src/app/App.tsx'));
-        if (!config) {
-            throw new Error('ESLint did not load the app configuration');
+        if (!config?.rules) {
+            throw new Error('ESLint did not load the app configuration and rules');
         }
         const active = Object.entries(config.rules)
             .filter(([, setting]) => {

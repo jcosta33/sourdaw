@@ -145,7 +145,7 @@ test.describe('Yeast MIDI FX rack — deep', () => {
                 keyboard.evaluate((section) => {
                     const keys = section.querySelectorAll<HTMLElement>('div[style*="left"]');
                     const rightEdges = Array.from(keys, (key) => key.getBoundingClientRect().right);
-                    const keyboardBounds = keys[0]?.parentElement?.getBoundingClientRect();
+                    const keyboardBounds = keys[0].parentElement?.getBoundingClientRect();
                     return (
                         keyboardBounds !== undefined &&
                         keys.length === 60 &&

@@ -145,7 +145,7 @@ async function writeAudioAssets(
 
     for (const [bufferId, source] of Object.entries(audioBuffers)) {
         checkContinue?.();
-        if (source.length <= 0) {
+        if (source.length === 0) {
             throw new Error(`Audio buffer "${bufferId}" has invalid length: ${String(source.length)}`);
         }
         const summary = await streamFloat32Wav(source, () => undefined, { checkContinue });

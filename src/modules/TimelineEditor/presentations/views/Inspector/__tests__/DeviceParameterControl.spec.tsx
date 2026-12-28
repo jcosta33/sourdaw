@@ -652,7 +652,7 @@ describe('DeviceParameterControl', () => {
         const param = crustOversamplingParam();
         render(<DeviceParameterControl param={param} device={crustDevice} trackId="track-1" />);
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(
             (param.legalSet?.values ?? []).map((legal) => String(legal))
         );
@@ -719,7 +719,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['1', '2', '4']);
         // A stored 3 reads as the 2x the engine now runs for it, not as itself
         // and not as the 4x the old `_ => 4` arm gave it.
@@ -743,7 +743,7 @@ describe('DeviceParameterControl', () => {
             />
         );
 
-        const select = screen.getByTestId('compact-select') as HTMLSelectElement;
+        const select = screen.getByTestId<HTMLSelectElement>('compact-select');
         expect([...select.options].map((option) => option.value)).toEqual(['0', '1', '2', '3', '6']);
         // Not '3' — the fallback is Plate, not the nearest neighbour below.
         expect(select).toHaveValue('0');

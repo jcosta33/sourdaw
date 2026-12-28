@@ -624,7 +624,7 @@ describe('ClipInspector', () => {
     it('stops the Trim End slider where the clip source runs out', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(10.5);
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(arrangementMocks.getClipEndLimit).toHaveBeenCalledWith('clip-1');
         expect(slider.max).toBe('10.5');
@@ -633,7 +633,7 @@ describe('ClipInspector', () => {
 
     it('keeps the Trim End slider range 256 beats past the start when the end is unlimited', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(slider.max).toBe('256');
     });
@@ -641,7 +641,7 @@ describe('ClipInspector', () => {
     it('keeps the Trim End range ordered when the source ends within a beat of the clip start', () => {
         arrangementMocks.getClipEndLimit.mockReturnValue(0.5);
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, endBeat: 0.5 }} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         expect(slider.min).toBe('0.5');
         expect(slider.max).toBe('0.5');
@@ -649,7 +649,7 @@ describe('ClipInspector', () => {
 
     it('dispatches no trimClipStart action when the commit lands on the current start bound', () => {
         render(<ClipInspector {...defaultProps} clip={{ ...defaultProps.clip, startBeat: 2 }} />);
-        const slider = screen.getByLabelText('Trim clip start') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip start');
 
         fireEvent.change(slider, { target: { value: '4' } });
         fireEvent.blur(slider, { target: { value: '2' } });
@@ -661,7 +661,7 @@ describe('ClipInspector', () => {
 
     it('dispatches no trimClipEnd action when the commit lands on the current end bound', () => {
         render(<ClipInspector {...defaultProps} />);
-        const slider = screen.getByLabelText('Trim clip end') as HTMLInputElement;
+        const slider = screen.getByLabelText<HTMLInputElement>('Trim clip end');
 
         fireEvent.change(slider, { target: { value: '6' } });
         fireEvent.blur(slider, { target: { value: '8' } });
@@ -697,8 +697,8 @@ describe('ClipInspector', () => {
         expect(screen.getByText('Muted')).toBeInTheDocument();
         expect(screen.getByText('Locked')).toBeInTheDocument();
 
-        const muteCheckbox = screen.getByLabelText('Mute clip') as HTMLInputElement;
-        const lockCheckbox = screen.getByLabelText('Lock clip') as HTMLInputElement;
+        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
+        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
 
         expect(muteCheckbox).toBeInTheDocument();
         expect(muteCheckbox.checked).toBe(false);
@@ -730,8 +730,8 @@ describe('ClipInspector', () => {
             />
         );
 
-        const muteCheckbox = screen.getByLabelText('Mute clip') as HTMLInputElement;
-        const lockCheckbox = screen.getByLabelText('Lock clip') as HTMLInputElement;
+        const muteCheckbox = screen.getByLabelText<HTMLInputElement>('Mute clip');
+        const lockCheckbox = screen.getByLabelText<HTMLInputElement>('Lock clip');
 
         expect(muteCheckbox.checked).toBe(true);
         expect(lockCheckbox.checked).toBe(true);
