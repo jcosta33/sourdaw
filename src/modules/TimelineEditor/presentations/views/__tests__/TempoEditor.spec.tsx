@@ -435,6 +435,7 @@ describe('TempoEditor', () => {
     });
 
     it('should commit on Enter and cancel on Escape from the denominator select while ignoring composing events', () => {
+        mockState.mapOpen = false;
         mockState.timeSignatureControl.editingTimeSig = true;
         render(<TempoEditor />);
         const denominatorSelect = screen.getByLabelText('Time signature denominator');
