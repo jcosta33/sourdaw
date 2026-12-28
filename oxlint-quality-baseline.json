@@ -2476,9 +2476,6 @@
     "src/modules/AiRuntime/useCases/__tests__/metricStemRecordWorkflow.spec.ts": {
         "sourdaw-craft/no-external-data-assertion": {
             "count": 2
-        },
-        "vitest/no-conditional-expect": {
-            "count": 17
         }
     },
     "src/modules/AiRuntime/useCases/__tests__/midiOverlapPromptWorkflow.spec.ts": {
@@ -2642,9 +2639,6 @@
     "src/modules/AiRuntime/useCases/__tests__/stemImportStartingMixWorkflow.spec.ts": {
         "sourdaw-craft/no-conditional-empty-spread": {
             "count": 1
-        },
-        "sourdaw-craft/no-control-flow-ternary": {
-            "count": 2
         },
         "sourdaw-craft/no-long-array-chain": {
             "count": 2
@@ -2980,9 +2974,6 @@
     },
     "src/modules/AiRuntime/useCases/agentRequestOrchestration/persistPromptActionConfirmation.ts": {
         "eslint/complexity": {
-            "count": 1
-        },
-        "eslint/max-lines-per-function": {
             "count": 1
         }
     },
