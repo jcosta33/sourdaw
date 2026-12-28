@@ -1,7 +1,7 @@
 # Loudness and true-peak conformance
 
-Standards-derived reference for anyone touching `crates/daw-dsp/src/proof/{true_peak,metering}.rs`,
-`crates/daw-dsp/src/crust/`, or
+Standards-derived reference for anyone touching `crates/daw-dsp/src/proof/true_peak.rs`,
+`crates/daw-dsp/src/proof/metering/` (for example `metering/peak.rs`), `crates/daw-dsp/src/crust/`, or
 `src/utils/audioMetering/{measureIntegratedLoudness,createKWeightingFilters}.ts`.
 
 Promoted from a workspace research artifact. Everything below is quoted from or derived against
@@ -43,8 +43,9 @@ described in ITU-R BS.1770."_
 A literal 4× implementation can exceed the −0.4 dB tolerance for an arbitrary sinusoid phase before
 filter ripple is counted. That worst-case bound does **not** predict the result of a specific Tech
 3341 vector. Cases 15 and 16 use fs/4 sines at 0° and 45°; a 4× sample grid includes their waveform
-peaks, so the 0.688 dB arbitrary-phase bound is not their measured under-read. Cases 15–23 must be
-run against the implementation before claiming either conformance or failure.
+peaks, so the 0.688 dB arbitrary-phase bound is not their measured under-read. Cases 15–19 are
+tested on both implementations below; cases 20–23 remain unrun, and the full official set must
+pass on both before any complete EBU-conformance claim.
 
 `f_norm` is normalised, so the worst-case bound is a function of `n` alone and is **identical at
 44.1 kHz and 48 kHz**. An older "smallest power of two whose product with the source rate is ≥
@@ -59,12 +60,16 @@ increase the factor or change the filter and rerun the same vectors.
 Score true-peak cases in **dBTP against +0.2 / −0.4**. The ±0.1 LU figure governs Tech 3341's
 _loudness_ minimum-requirement cases and does not apply to true peak.
 
-### The current implementation is unverified
+### Current coverage: cases 15–19 on both paths
 
-`true_peak.rs` declares `PHASES: usize = 4`, consumed by `TruePeakDetector` in `metering.rs`.
-`measureTruePeak.ts` independently uses four phases. Neither implementation runs Tech 3341 cases
-15–23, so neither has evidence for an EBU-conformance claim or a failure claim. Add the official
-vectors to both paths and score them in dBTP against the published tolerance.
+`proof/true_peak.rs` declares `PHASES: usize = 4`, consumed by `TruePeakDetector` in
+`proof/metering/peak.rs`. `measureTruePeak.ts` independently uses four phases. Both implementations
+test EBU Tech 3341 cases 15–19 against +0.2/−0.4 dBTP:
+`src/utils/audioMetering/__tests__/measureTruePeak.spec.ts` and
+`crates/daw-dsp/tests/true_peak_tech3341_reference.rs`. Cases 20–23 remain unchecked on both paths,
+so the repository makes no complete EBU-conformance claim and cannot claim failure from these
+cases. Add the full official vector set to both paths and score them in dBTP against the published
+tolerance.
 
 The same 4× filter is **shared with the limiter's gain computer by deliberate design** (_"the dBTP
 the meter shows and the dBTP the limiter enforces come from one filter"_), so raising the factor is a
@@ -99,22 +104,15 @@ Two points of history, so they are not re-litigated:
 The 12.04 dB (2-bit shift) attenuation in Annex 2's true-peak stages "is not necessary if the
 calculations are performed in floating point" — an f32/f64 path may skip it.
 
-## Three implementations of one measurement
+## Two implementations of one measurement
 
 `measureIntegratedLoudness` + `createKWeightingFilters` derive the biquads from the recommendation's
 parameters **at the actual sample rate**, and their spec guards the 48 kHz-reuse mistake. This is the
 correct path — export runs at 44.1 kHz by default.
 
-`crates/daw-dsp/src/proof/metering.rs` implements BS.1770 the same way for the native engine:
-it discretises the recommendation's analog prototypes at the running sample rate, and its tests pin
-the derivation to the published 48 kHz tables.
+`crates/daw-dsp/src/proof/metering/` (the `loudness.rs` and `k_weighting.rs` modules) implements
+BS.1770 the same way for the native engine: it discretises the recommendation's analog prototypes
+at the running sample rate, and its tests pin the derivation to the published 48 kHz tables.
 
-A third implementation was a fabrication rather than a fix: `computeMomentaryLUFS` filtered with a
-one-pole `state - 0.85 * prevSample`, not K-weighting, yet still wore the standard's −0.691 offset;
-the master LUFS meter and the agent mix comparison read through it until it was deleted and both
-rerouted onto the `createKWeightingFilters` path (`MomentaryLUFS`/`ShortTermLUFS` in the
-advancedMetering use cases). One remains: the fader-derived `const lufs = rmsDb - 3` in
-`analyzeMix.ts`, which reads no audio at all.
-
-Three implementations of one measurement is how a wrong number reaches a user while a right one sits
-unused ten files away.
+These are the two current loudness implementations. `analyzeMix.ts` reads its levels through
+`readLevels()` and has no `lufs` field.
