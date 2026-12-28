@@ -27,4 +27,4 @@ export { parseYeastArpPattern } from './parseYeastArpPattern';
 
 export { isYeastScalarControlValue } from './isYeastScalarControlValue';
 
-export { isSameYeastProcessorSnapshot } from '../models/YeastProcessorSnapshotComparison';
+export { isSameYeastProcessorSnapshot } from './isSameYeastProcessorSnapshot';

@@ -67,9 +67,13 @@ vi.mock('#/modules/Project/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Project/useCases')>()),
     readYeastDeviceControls: mocks.readYeastOwner,
 }));
-vi.mock('#/modules/Arrangement/useCases', () => ({ admitAgentRenderReceipt: mocks.admitReceipt }));
+vi.mock('#/modules/Arrangement/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/Arrangement/useCases')>()),
+    admitAgentRenderReceipt: mocks.admitReceipt,
+}));
 vi.mock('#/modules/AudioRendering/useCases', () => ({ getAgentSectionRenderArtifacts: mocks.getArtifacts }));
-vi.mock('#/modules/CrdtDocument/useCases', () => ({
+vi.mock('#/modules/CrdtDocument/useCases', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('#/modules/CrdtDocument/useCases')>()),
     captureProjectRevision: mocks.captureRevision,
     projectRevisionMatchesLiveIgnoringSaveWrites: mocks.revisionMatches,
 }));

@@ -2869,7 +2869,7 @@ describe('retired range tools', () => {
         expect(names.filter((name) => RETIRED_RANGE_TOOLS.includes(name))).toEqual([]);
     });
 
-    it('are offered to WebLLM for a request that names their phrasing', () => {
+    it('are absent from WebLLM for a request that names their phrasing', () => {
         const names = selectExecutableAppActionToolSchemasForPrompt({
             toolSchemas: getExecutableAppActionToolSchemas(),
             prompt: 'Lift the Drum Bus gain by 1.5 dB in Chorus Two and lower every vocal send in the chorus',
