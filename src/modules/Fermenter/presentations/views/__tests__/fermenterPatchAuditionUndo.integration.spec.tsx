@@ -1190,8 +1190,11 @@ describe('Fermenter whole-patch auditioning through Command', () => {
 
         flushAutomergeStorageWrites();
         const committed = committedPatch();
-        fermenterStore.set({});
-        const recalled = hydrateFermenterFromProject(DEVICE_ID);
+        let recalled: FermenterPatch | null = null;
+        act(() => {
+            fermenterStore.set({});
+            recalled = hydrateFermenterFromProject(DEVICE_ID);
+        });
         if (!recalled) {
             throw new Error('Expected the recalled Fermenter patch');
         }
