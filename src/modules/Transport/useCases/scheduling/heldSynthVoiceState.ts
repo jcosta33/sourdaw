@@ -26,3 +26,25 @@ export type HeldSynthVoice = {
 };
 
 export const heldSynthVoicesByTrack = new Map<string, HeldSynthVoice[]>();
+
+type MonitoredSynthVoice = {
+    trackId: string;
+    voice: HeldSynthVoice;
+    retireAutomation: (audioTime: number) => void;
+};
+
+export const monitoredSynthVoices = new Set<MonitoredSynthVoice>();
+
+export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): (audioTime: number) => void {
+    const registration = { ...record };
+    monitoredSynthVoices.add(registration);
+    let retired = false;
+    return (audioTime) => {
+        if (retired) {
+            return;
+        }
+        retired = true;
+        monitoredSynthVoices.delete(registration);
+        record.retireAutomation(audioTime);
+    };
+}

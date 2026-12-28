@@ -30,7 +30,14 @@ import { tempoMapStore } from '../../../stores/tempoMapStore';
 import { disposePlayheadScheduler } from '../../playheadScheduler/disposePlayheadScheduler';
 import { stopPlayheadScheduler } from '../../playheadScheduler/stopPlayheadScheduler';
 import { panicAllNotes } from '../../transportControls/panicAllNotes';
-import { createSynthVoiceReader, createWindowProjections, readSynthOnsetParams } from '../createSynthAutomationWindow';
+import {
+    createSynthAutomationWindow,
+    createSynthVoiceReader,
+    createWindowProjections,
+    readSynthOnsetParams,
+} from '../createSynthAutomationWindow';
+import { forgetHeldSynthVoices } from '../forgetHeldSynthVoices';
+import { heldSynthVoicesByTrack, monitoredSynthVoices, registerMonitoredSynthVoice } from '../heldSynthVoiceState';
 import { prepareLiveSynthOnset } from '../prepareLiveSynthOnset';
 import { scheduleMidiNotes } from '../scheduleMidiNotes';
 
@@ -372,6 +379,75 @@ beforeEach(() => {
 
 afterEach(() => {
     vi.unstubAllGlobals();
+});
+
+describe('monitored synth voice registry', () => {
+    it('retires exact registrations and advances live and scheduled voices in one window', () => {
+        const track = trackStore.value!.tracks[0]!;
+        const device = track.devices[0]!;
+        const params = getSynthParamsFromDevices([device]);
+        const makeHeld = () => ({
+            deviceId: device.id,
+            params,
+            lastRead: new Map(),
+            laneParams: new Set(['filterCutoff']),
+            advance: vi.fn(
+                (
+                    _slice: Parameters<
+                        ReturnType<ReturnType<typeof builtinSynthVoice.read>['scheduleAutomatedNote']>['advance']
+                    >[0]
+                ) => false
+            ),
+        });
+        const a = makeHeld();
+        const b = makeHeld();
+        const scheduled = makeHeld();
+        const retireA = vi.fn();
+        const retireB = vi.fn();
+        const releaseA = registerMonitoredSynthVoice({ trackId: track.id, voice: a, retireAutomation: retireA });
+        const releaseB = registerMonitoredSynthVoice({ trackId: track.id, voice: b, retireAutomation: retireB });
+        heldSynthVoicesByTrack.set(track.id, [scheduled]);
+        const window = createSynthAutomationWindow({
+            voice: builtinSynthVoice.read('test'),
+            tracks: [track],
+            lanes: automationStore.value!.lanes,
+            fromBeat: 1,
+            toBeat: 2,
+            eventSchedulingAnchor: 0,
+            sampleFrameAtBeatOnTrack: () => (beat) => beat * 48000,
+            beatAtFrameOnTrack: () => (frame) => frame / 48000,
+        });
+        try {
+            releaseA(0.5);
+            releaseA(0.6);
+            expect(retireA).toHaveBeenCalledOnce();
+            expect(retireA).toHaveBeenCalledWith(0.5);
+            window.advanceHeldVoices(() => false);
+            expect(b.advance).not.toHaveBeenCalled();
+            expect(scheduled.advance).not.toHaveBeenCalled();
+            window.advanceHeldVoices(() => true);
+            expect(a.advance).not.toHaveBeenCalled();
+            expect(b.advance).toHaveBeenCalledOnce();
+            expect(scheduled.advance).toHaveBeenCalledOnce();
+            const liveRead = b.advance.mock.calls[0]![0].valueAt;
+            const scheduledRead = scheduled.advance.mock.calls[0]![0].valueAt;
+            expect(liveRead('filterCutoff', 0.5)).toBeCloseTo(750 + (500 * 0.5) / 48000, 6);
+            expect(scheduledRead('filterCutoff', 0.5)).toBeCloseTo(1000, 2);
+            forgetHeldSynthVoices();
+            expect(monitoredSynthVoices.size).toBe(1);
+            expect(retireB).not.toHaveBeenCalled();
+            b.advance.mockReturnValueOnce(true);
+            window.advanceHeldVoices(() => true);
+            expect(monitoredSynthVoices.size).toBe(0);
+            releaseB(0.9);
+            releaseB(1);
+            expect(retireB).toHaveBeenCalledOnce();
+            expect(retireB).toHaveBeenCalledWith(0.9);
+        } finally {
+            releaseB(1);
+            forgetHeldSynthVoices();
+        }
+    });
 });
 
 describe('synth automation at an admitted frame', () => {

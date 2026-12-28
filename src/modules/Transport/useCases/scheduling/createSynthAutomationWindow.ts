@@ -15,7 +15,7 @@ import { type BuiltinSynthAutomation, projectBuiltinSynthAutomation } from '#/ut
 
 import { clampToDeclaredParameterRange } from './applyAutomation/clampToDeclaredParameterRange';
 import { deviceAcceptsAutomationParameter } from './applyAutomation/deviceAcceptsAutomationParameter';
-import { heldSynthVoicesByTrack, type HeldSynthVoice } from './heldSynthVoiceState';
+import { heldSynthVoicesByTrack, monitoredSynthVoices, type HeldSynthVoice } from './heldSynthVoiceState';
 
 type SchedulerTrack = NonNullable<(typeof trackStore)['value']>['tracks'][number];
 type SchedulerDevice = SchedulerTrack['devices'][number];
@@ -153,12 +153,15 @@ function createWindowVoiceReader({
     sampleFrameAtBeatOnTrack: CreateSynthAutomationWindowInput['sampleFrameAtBeatOnTrack'];
     clockTime: () => number;
 }) {
-    return (options: SynthVoiceReaderOptions): ValueAt =>
+    return (options: SynthVoiceReaderOptions, floorAtWindow = true): ValueAt =>
         createSynthVoiceReader({
             ...options,
             beatAtFrame: () => {
                 const inverse = beatAtFrameOnTrack(options.trackId, clockTime());
-                return (frame) => Math.max(fromBeat, inverse(frame));
+                return (frame) => {
+                    const beat = inverse(frame);
+                    return floorAtWindow ? Math.max(fromBeat, beat) : beat;
+                };
             },
             windowOpeningTime: () =>
                 sampleFrameAtBeatOnTrack(options.trackId, clockTime())(fromBeat) / getAudioContext().sampleRate,
@@ -295,7 +298,8 @@ function createHeldVoiceAdvancer({
     return function advanceHeldVoice(
         trackId: string,
         track: SchedulerTrack | undefined,
-        held: HeldSynthVoice
+        held: HeldSynthVoice,
+        floorAtWindow = true
     ): boolean {
         const device = track?.devices.find((candidate) => candidate.id === held.deviceId && !candidate.bypassed);
         let projection: BuiltinSynthAutomation | null = null;
@@ -304,14 +308,17 @@ function createHeldVoiceAdvancer({
             projection = projectionFor(track, device);
         }
         return held.advance({
-            valueAt: readerFor({
-                trackId,
-                projection,
-                params: held.params,
-                lastRead: held.lastRead,
-                laneParams: held.laneParams,
-                lateLanes: held.lateLanes,
-            }),
+            valueAt: readerFor(
+                {
+                    trackId,
+                    projection,
+                    params: held.params,
+                    lastRead: held.lastRead,
+                    laneParams: held.laneParams,
+                    lateLanes: held.lateLanes,
+                },
+                floorAtWindow
+            ),
             untilTime: endTimeOnTrack(trackId),
         });
     };
@@ -392,10 +399,16 @@ export function createSynthAutomationWindow({
     return {
         /** Every held voice, whatever its track is doing now: only its own advance can end it. */
         advanceHeldVoices(isCurrent: () => boolean): void {
-            if (heldSynthVoicesByTrack.size === 0 || !isCurrent()) {
+            if ((heldSynthVoicesByTrack.size === 0 && monitoredSynthVoices.size === 0) || !isCurrent()) {
                 return;
             }
             keepUnfinishedHeldVoices(tracks, advanceHeldVoice);
+            for (const record of monitoredSynthVoices) {
+                const track = tracks.find((candidate) => candidate.id === record.trackId);
+                if (advanceHeldVoice(record.trackId, track, record.voice, false)) {
+                    monitoredSynthVoices.delete(record);
+                }
+            }
         },
 
         /** Starts a followed note when needed, otherwise a note on stored settings. */
