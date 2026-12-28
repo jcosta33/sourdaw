@@ -1,5 +1,14 @@
 import { beforeEach, describe, it, expect, vi } from 'vitest';
 
+import { createMappedDeviceParameterGesture } from '#/modules/Arrangement/useCases';
+import { nativeGlutenModulation } from '#/modules/AudioEngine/ports';
+import { captureDeviceParameterRuntimeWriteAuthority } from '#/modules/AudioEngine/useCases';
+import {
+    cancelModulationRedelivery,
+    captureTouchAutomationRecordingAuthority,
+    isGlutenLeafModulated,
+    requestModulationRedelivery,
+} from '#/modules/Automation/useCases';
 import { getMidiTransform, getMidiTransformDescriptors, getMidiTransformNames } from '#/modules/Command/stores';
 // The kit chunk the native-device-state assertion reads comes out of Toaster's
 // own device-state serializer, not from a hand-written shape: a hand-written one
@@ -75,7 +84,12 @@ const callbackWiring = vi.hoisted(() => {
         getAudioContext: vi.fn<() => { currentTime: number }>(),
         getDeviceParameterRange: vi.fn(),
         getPluginById: vi.fn(),
+        keptLinkedDeviceParameterValues: vi.fn(),
+        linkedDeviceParameterValues: vi.fn(),
         setModulationDependencies: vi.fn<(dependencies: ModulationDependencies) => void>(),
+        configureCompoundModulationRestore: vi.fn(),
+        readOwnedAppliedAutomationValue: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         getTransportState: vi.fn<() => { isPlaying: boolean; playheadPosition: number } | undefined>(),
         registerLevainDevice: vi.fn(),
         setEngineReady: vi.fn<(deviceId: string, isReady: boolean) => void>(),
@@ -273,6 +287,9 @@ const {
     setTrackGainMock,
     setTrackPanMock,
     setMidiLearnDependenciesMock,
+    beginMappedDeviceParameterGestureMock,
+    createMappedDeviceParameterCoordinatorMock,
+    mappedDeviceParameterMock,
     registerCrdtStorageRuntimeMock,
     registerProjectSlotProjectionsMock,
     registerProjectLifecycleMock,
@@ -424,6 +441,9 @@ const {
         initInputMonitoringProjectAccessMock: vi.fn(),
         initLevainDeviceStateProjectAccessMock: vi.fn(),
         setMidiLearnDependenciesMock: vi.fn(),
+        beginMappedDeviceParameterGestureMock: vi.fn(),
+        mappedDeviceParameterMock: vi.fn(),
+        createMappedDeviceParameterCoordinatorMock: vi.fn(),
         registerCrdtStorageRuntimeMock: vi.fn<() => void>(),
         registerProjectSlotProjectionsMock: vi.fn<() => void>(),
         registerProjectLifecycleMock: vi.fn<() => void>(),
@@ -532,10 +552,13 @@ vi.mock('#/modules/Arrangement/useCases', () => ({
     getAutomationParameterUnavailableReason: getAutomationParameterUnavailableReasonMock,
     getDeviceParameterRange: callbackWiring.getDeviceParameterRange,
     getPluginById: callbackWiring.getPluginById,
+    keptLinkedDeviceParameterValues: callbackWiring.keptLinkedDeviceParameterValues,
+    linkedDeviceParameterValues: callbackWiring.linkedDeviceParameterValues,
     persistDevicePatch: noop,
     cleanupUnusedFreezeFiles: callbackWiring.cleanupUnusedFreezeFiles,
     setTrackGain: setTrackGainMock,
     setTrackPan: setTrackPanMock,
+    createMappedDeviceParameterGesture: vi.fn(() => beginMappedDeviceParameterGestureMock),
     setDeviceParameter: noop,
     getArrangementHandlers: sentinelHandlers('Arrangement'),
     initStalenessDetection: noop,
@@ -559,7 +582,7 @@ vi.mock('#/modules/AudioEngine/useCases', () => ({
         throw new Error('bootstrap wiring fixture does not capture device parameter write authority');
     }),
     updateDeviceParam: noop,
-    updateDeviceParameters: noop,
+    updateDeviceParameters: callbackWiring.updateDeviceParameters,
     holdWebFallbackDeviceParam: noop,
     // Same reason as `compileLoadPresetActions` above: the real Toaster barrel
     // brings its subscriber and note-release paths into this spec's graph.
@@ -597,6 +620,9 @@ vi.mock('#/modules/AudioRendering/useCases', () => ({
 }));
 
 vi.mock('#/modules/Automation/useCases', () => ({
+    isGlutenLeafModulated: vi.fn(),
+    requestModulationRedelivery: vi.fn(),
+    cancelModulationRedelivery: vi.fn(),
     getAutomationHandlers: sentinelHandlers('Automation'),
     getAutomationValueAtBeat: () => null,
     captureTouchAutomationRecordingAuthority: vi.fn(() => {
@@ -682,6 +708,7 @@ vi.mock('#/modules/CvGate/useCases', () => ({
 
 vi.mock('#/modules/ControlSurface/useCases', () => ({
     getControlSurfaceHandlers: sentinelHandlers('ControlSurface'),
+    createMappedDeviceParameterCoordinator: createMappedDeviceParameterCoordinatorMock,
     setMidiLearnDependencies: setMidiLearnDependenciesMock,
 }));
 
@@ -948,6 +975,7 @@ vi.mock('#/modules/Toaster/useCases', async (importOriginal) => {
 vi.mock('#/modules/Transport/useCases', () => ({
     getTransportHandlers: sentinelHandlers('Transport'),
     getTransportState: callbackWiring.getTransportState,
+    readOwnedAppliedAutomationValue: callbackWiring.readOwnedAppliedAutomationValue,
     createMusicalPositionProjector: noop,
     createSamplePositionProjector: noop,
     projectPpqEndpoints: noop,
@@ -1020,6 +1048,10 @@ vi.mock('../registerProjectLifecycle', () => ({
     registerProjectLifecycle: registerProjectLifecycleMock,
 }));
 
+vi.mock('#/modules/Automation/ports', () => ({
+    compoundModulationRestorePort: { configure: callbackWiring.configureCompoundModulationRestore },
+}));
+
 vi.mock('../registerDeviceEnginePorts', () => ({
     registerDeviceEnginePorts: registerDeviceEnginePortsMock,
 }));
@@ -1065,6 +1097,7 @@ const fillCallsBeforeEntry = {
     setProjectIdentityTransitionDependencies: setProjectIdentityTransitionDependenciesMock.mock.calls.length,
 };
 
+createMappedDeviceParameterCoordinatorMock.mockReturnValue(mappedDeviceParameterMock);
 bootstrapApplication();
 
 const raveModelBootCalls = [...initRaveModelsMock.mock.calls];
@@ -1621,6 +1654,33 @@ describe('bootstrap', () => {
         );
     });
 
+    it('wires learned device messages through the mapped gesture coordinator', () => {
+        expect(createMappedDeviceParameterGesture).toHaveBeenCalledExactlyOnceWith({
+            captureRuntimeAuthority: captureDeviceParameterRuntimeWriteAuthority,
+            captureRecordingAuthority: captureTouchAutomationRecordingAuthority,
+        });
+        expect(createMappedDeviceParameterCoordinatorMock).toHaveBeenCalledExactlyOnceWith(
+            beginMappedDeviceParameterGestureMock
+        );
+        const dependencies = setMidiLearnDependenciesMock.mock.calls[0]?.[0] as {
+            setDeviceParameter: (sample: {
+                deviceId: string;
+                paramId: string;
+                value: number;
+                channel: number;
+                cc: number;
+            }) => void;
+        };
+        dependencies.setDeviceParameter({ deviceId: 'device', paramId: 'cutoff', value: 42, channel: 3, cc: 74 });
+        expect(mappedDeviceParameterMock).toHaveBeenCalledExactlyOnceWith({
+            deviceId: 'device',
+            paramId: 'cutoff',
+            value: 42,
+            channel: 3,
+            cc: 74,
+        });
+    });
+
     describe('offline instrument setup dispatch', () => {
         // The offline device chain hands every worklet-backed device to this sink
         // member; bootstrap is the only place that knows which device types have
@@ -2056,6 +2116,23 @@ describe('bootstrap', () => {
     });
 
     describe('device control dependencies', () => {
+        it('registers native Gluten modulation ownership and redelivery', () => {
+            expect(nativeGlutenModulation.read('bootstrap test')).toEqual({
+                isOwned: isGlutenLeafModulated,
+                request: requestModulationRedelivery,
+                cancel: cancelModulationRedelivery,
+            });
+        });
+
+        it('registers the linked laws, automation reader and batch writer for compound restore', () => {
+            expect(callbackWiring.configureCompoundModulationRestore).toHaveBeenCalledWith({
+                kept: callbackWiring.keptLinkedDeviceParameterValues,
+                derive: callbackWiring.linkedDeviceParameterValues,
+                readAutomation: callbackWiring.readOwnedAppliedAutomationValue,
+                write: callbackWiring.updateDeviceParameters,
+            });
+        });
+
         function getModulationDependencies(): ModulationDependencies {
             const call = callbackWiring.setModulationDependencies.mock.calls[0];
             if (!call) {
