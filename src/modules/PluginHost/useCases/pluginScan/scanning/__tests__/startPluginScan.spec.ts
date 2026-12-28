@@ -186,47 +186,7 @@ describe('startPluginScan', () => {
         );
     });
 
-    it('records successful completion only for a complete scan without errors', async () => {
-        mocks.scanPlugins.mockResolvedValueOnce({
-            ran: true,
-            result: create_scan_result({ errors: ['Failed to load plugin'] }),
-        });
-        await startPluginScan();
-        expect(mocks.pluginScanStoreValue.value).toEqual(
-            expect.objectContaining({ scanComplete: true, scanSucceeded: false })
-        );
-
-        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result() });
-        await startPluginScan();
-        expect(mocks.pluginScanStoreValue.value).toEqual(
-            expect.objectContaining({ scanComplete: true, scanSucceeded: true })
-        );
-    });
-
-    it.each(['refused', 'no paths', 'throws'])('invalidates success when retry %s', async (failure) => {
-        const plugin = create_scanned_plugin();
-        mocks.pluginScanStoreValue.value = create_plugin_scan_state({
-            scannedPlugins: [plugin],
-            scanComplete: true,
-            scanSucceeded: true,
-        });
-        if (failure === 'refused') {
-            mocks.scanPlugins.mockResolvedValueOnce({ ran: false, reason: 'Unavailable' });
-        } else if (failure === 'no paths') {
-            mocks.getDefaultPluginPaths.mockResolvedValueOnce([]);
-        } else {
-            mocks.scanPlugins.mockRejectedValueOnce(new Error('Unavailable'));
-        }
-        await startPluginScan();
-        expect(mocks.pluginScanStoreValue.value).toEqual(
-            expect.objectContaining({ scannedPlugins: [plugin], scanSucceeded: false, scanComplete: true })
-        );
-        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result({ plugins: [plugin] }) });
-        await startPluginScan();
-        expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
-    });
-
-    it('does not claim success while a candidate remains quarantined', async () => {
+    it('preserves quarantine until an explicit retry returns a clean registry', async () => {
         const plugin = create_scanned_plugin();
         const quarantined = [{ path: '/plugins/broken.vst3', reason: 'Timed out', quarantined_at_ms: 1 }];
         mocks.scanPlugins.mockResolvedValueOnce({
@@ -235,17 +195,13 @@ describe('startPluginScan', () => {
         });
         await startPluginScan();
         expect(mocks.pluginScanStoreValue.value).toEqual(
-            expect.objectContaining({ scanComplete: true, scanSucceeded: false, quarantined, scannedPlugins: [plugin] })
+            expect.objectContaining({ scanComplete: true, quarantined, scannedPlugins: [plugin] })
         );
         expect(mocks.scanPlugins).toHaveBeenLastCalledWith(['/default/path']);
-
-        mocks.scanPlugins.mockResolvedValueOnce({
-            ran: true,
-            result: create_scan_result({ plugins: [plugin] }),
-        });
+        mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result({ plugins: [plugin] }) });
         await startPluginScan({ retryQuarantined: true });
         expect(mocks.scanPlugins).toHaveBeenLastCalledWith(['/default/path'], true);
-        expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
+        expect(mocks.pluginScanStoreValue.value.quarantined).toEqual([]);
     });
 
     it.each(['refused', 'unavailable', 'none'])(
@@ -263,7 +219,6 @@ describe('startPluginScan', () => {
             mocks.scanPlugins.mockResolvedValueOnce({ ran: true, result: create_scan_result() });
             await startPluginScan();
             expect(mocks.pluginScanStoreValue.value.scanComplete).toBe(true);
-            expect(mocks.pluginScanStoreValue.value.scanSucceeded).toBe(true);
             expect(mocks.scanPlugins).toHaveBeenCalledWith(['/default/path']);
         }
     );

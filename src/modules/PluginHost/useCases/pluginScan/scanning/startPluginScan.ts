@@ -66,7 +66,7 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
     if (state.isScanning) {
         return;
     }
-    pluginScanStore.set({ ...state, isScanning: true, scanSucceeded: false, errors: [], notices: [] });
+    pluginScanStore.set({ ...state, isScanning: true, errors: [], notices: [] });
 
     try {
         const defaultPaths = await getDefaultPluginPaths();
@@ -184,7 +184,6 @@ export async function startPluginScan(options: StartPluginScanOptions = {}): Pro
                 ),
                 lastScanTime: Date.now(),
                 scanComplete: result.complete,
-                scanSucceeded: result.complete && result.errors.length === 0 && result.quarantined.length === 0,
             };
         });
     } catch (error) {

@@ -243,44 +243,17 @@ describe('pluginScanStore hydration', () => {
         expect(restored?.notices).toEqual([]);
     });
 
-    it.each([undefined, false, true])('preserves scan success evidence on hydration: %s', async (scanSucceeded) => {
+    it('ignores temporary success evidence on hydration', async () => {
         const restored = await launchWithStoredScanState(
             JSON.stringify({
-                scannedPlugins: [],
-                scanComplete: true,
-                scanSucceeded,
-                quarantined: [],
-                errors: ['Failed to load plugin'],
-            })
-        );
-
-        expect(restored?.scanComplete).toBe(true);
-        expect(restored?.scanSucceeded).toBe(scanSucceeded);
-        expect(restored?.errors).toEqual([]);
-    });
-
-    it.each([false, true])('only restores success for a fully decoded list (malformed %s)', async (malformed) => {
-        const restored = await launchWithStoredScanState(
-            JSON.stringify({
-                quarantined: [],
-                scannedPlugins: malformed ? [sample('a'), { id: 'broken' }] : [sample('a')],
-                scanComplete: true,
+                scannedPlugins: [sample('a'), { id: 'broken' }],
+                scanComplete: false,
                 scanSucceeded: true,
             })
         );
-
         expect(restored?.scannedPlugins).toEqual([sample('a')]);
-        expect(restored?.scanComplete).toBe(true);
-        expect(restored?.scanSucceeded).toBe(!malformed);
-    });
-
-    it('does not restore success alongside quarantine records', async () => {
-        const quarantined = [{ path: '/broken', reason: 'Timed out', quarantined_at_ms: 1 }];
-        const restored = await launchWithStoredScanState(
-            JSON.stringify({ scannedPlugins: [sample('a')], scanComplete: true, scanSucceeded: true, quarantined })
-        );
-        expect(restored?.scanSucceeded).toBe(false);
-        expect(restored?.quarantined).toEqual(quarantined);
+        expect(restored?.scanComplete).toBe(false);
+        expect(restored).not.toHaveProperty('scanSucceeded');
     });
 
     it('should not restore granted plugin folders, whose authority is the native grant store', async () => {

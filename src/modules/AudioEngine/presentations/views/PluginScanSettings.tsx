@@ -7,7 +7,6 @@ import {
     RefreshCw,
     Loader2,
     AlertCircle,
-    CheckCircle2,
     Info,
     Plug,
     Monitor,
@@ -64,17 +63,6 @@ function PluginScanSummary({ state }: { state: typeof defaultPluginScanState }):
                     <Info className="size-3 shrink-0 mt-px" aria-hidden="true" />
                     <span>The scan did not reach every plugin. Select Scan Now to try again.</span>
                 </Row>
-            ) : null}
-
-            {state.scannedPlugins.length > 0 &&
-            state.scanComplete === true &&
-            state.scanSucceeded === true &&
-            state.errors.length === 0 &&
-            !state.isScanning ? (
-                <DawMicroBadge tone="success" className="w-fit">
-                    <CheckCircle2 className="size-3" aria-hidden="true" />
-                    <span>Scan completed for available paths</span>
-                </DawMicroBadge>
             ) : null}
         </>
     );
