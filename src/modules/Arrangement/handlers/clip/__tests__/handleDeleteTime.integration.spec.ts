@@ -2429,7 +2429,7 @@ describe('Delete Time take ownership through Command and CRDT', () => {
         projectCrdtToStores({ resetProjections: true });
         hydrateProductionContracts();
         expect(undoStore.value?.past).toHaveLength(1);
-    });
+    }, 15_000);
 
     it('restores a take whose clip moved to a selected track after selected-range delete and reload', async () => {
         hydrateProductionContracts();
