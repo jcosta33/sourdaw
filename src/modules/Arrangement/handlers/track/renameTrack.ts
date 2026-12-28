@@ -51,9 +51,6 @@ export const handleRenameTrack = createHandler<'renameTrack'>({
         let guard = preview || !context || context.actions.length === 1 ? undefined : admissions.get(action);
         admissions.delete(action);
         if (action.payload.expectedName !== undefined && !preview && !guard) {
-            if (context && context.actions.length > 1) {
-                return { status: 'conflict' };
-            }
             guard = captureTrackNameGuard(action.payload.trackId) ?? undefined;
             if (!guard) {
                 return { status: 'conflict' };
