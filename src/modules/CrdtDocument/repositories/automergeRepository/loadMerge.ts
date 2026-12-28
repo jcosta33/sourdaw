@@ -219,7 +219,6 @@ function mergeBundleSync(context: LoadContext, bundle: DocumentBundle): MergeRes
  * (merge input, validation) must leave the replica alone.
  */
 async function decodeAll(
-    context: LoadContext,
     bundle: DocumentBundle,
     { retainShadow, allowUnreadableNonRoot }: { retainShadow: boolean; allowUnreadableNonRoot?: boolean }
 ): Promise<DecodedBundle> {
@@ -281,7 +280,7 @@ async function prepareLoad(
     if (bundle.size === 0) {
         return null;
     }
-    const decoded = await decodeAll(context, bundle, { retainShadow: false });
+    const decoded = await decodeAll(bundle, { retainShadow: false });
     if (!decoded.documents.has(DOC_PREFIX_ROOT)) {
         throw createMissingRootError();
     }
@@ -327,7 +326,7 @@ async function loadAll(context: LoadContext, input: LoadAllInput): Promise<boole
     const initialDocumentIdentityEpoch = context.state.documentIdentityEpoch;
     let decoded: DecodedBundle;
     try {
-        decoded = await decodeAll(context, bundle, { retainShadow: true, allowUnreadableNonRoot });
+        decoded = await decodeAll(bundle, { retainShadow: true, allowUnreadableNonRoot });
     } catch (error) {
         if (isCommitRefused(shouldCommit)) {
             return false;
@@ -435,7 +434,7 @@ async function mergeBundle(
     { shouldCommit }: MergeBundleOptions = {}
 ): Promise<MergeResult> {
     const initialDocumentIdentityEpoch = context.state.documentIdentityEpoch;
-    const decodedIncoming = await decodeAll(context, bundle, { retainShadow: false });
+    const decodedIncoming = await decodeAll(bundle, { retainShadow: false });
     if (isCommitRefused(shouldCommit)) {
         return emptyMergeResult();
     }

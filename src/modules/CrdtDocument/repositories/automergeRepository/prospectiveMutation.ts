@@ -121,7 +121,7 @@ function changeWithValidation<TDoc>(
     }
 }
 
-function publishPreparedCandidate<TDoc>(context: ProspectiveContext, input: PublishPreparedInput<TDoc>): void {
+function publishPreparedCandidate<TDoc>(input: PublishPreparedInput<TDoc>): void {
     const prepared: PreparedProspectiveMutation<TDoc> | undefined = input.validation.preparedCandidate;
     if (!prepared) {
         return;
@@ -185,8 +185,7 @@ export function createProspectiveMutations(state: RepositoryState, snapshots: Sn
             cloneMutation(context, input),
         changeWithValidation: <TDoc>(input: ChangeWithValidationInput<TDoc>): ValidatedChange<TDoc> =>
             changeWithValidation(context, input),
-        publishPreparedCandidate: <TDoc>(input: PublishPreparedInput<TDoc>): void =>
-            publishPreparedCandidate(context, input),
+        publishPreparedCandidate: <TDoc>(input: PublishPreparedInput<TDoc>): void => publishPreparedCandidate(input),
         hasPreparedCandidate: (candidate: object): boolean => hasPreparedCandidate(context, candidate),
     };
 }

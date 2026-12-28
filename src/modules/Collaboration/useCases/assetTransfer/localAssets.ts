@@ -97,7 +97,7 @@ export class LocalAssetRegistry {
     }
 
     /** Make every verified source independently reopenable before exposing it to a clip or peer. */
-    private async retainOriginal(input: RetainOriginalInput): Promise<void> {
+    async retainOriginal(input: RetainOriginalInput): Promise<void> {
         // Originals live in the IndexedDB durableAssets store, not a directory handle, so
         // stageLocalAsset and retainLocalOriginal only require IndexedDB (works in Firefox).
         // addLocalAsset and peer receive keep the prior directory-picker gate to preserve

@@ -68,10 +68,11 @@ function saveAll(state: RepositoryState): DocumentBundle {
 }
 
 /** Inspect one captured root document without installing it as live or worker-shadow state. */
-async function inspectCheckpointRootMedia(
-    state: RepositoryState,
-    { rootBytes }: { rootBytes: Uint8Array }
-): Promise<{ audioBufferIds: readonly string[] }> {
+async function inspectCheckpointRootMedia({
+    rootBytes,
+}: {
+    rootBytes: Uint8Array;
+}): Promise<{ audioBufferIds: readonly string[] }> {
     const response = await crdtWorkerBridge.invokeWorker({ type: 'inspectCheckpointRootMedia', rootBytes });
     if (response.type !== 'checkpointRootMediaInspected') {
         throw new Error(
@@ -213,7 +214,7 @@ export function createPersistenceCapture(state: RepositoryState) {
             saveAll: (): DocumentBundle => saveAll(state),
             inspectCheckpointRootMedia: (input: {
                 rootBytes: Uint8Array;
-            }): Promise<{ audioBufferIds: readonly string[] }> => inspectCheckpointRootMedia(state, input),
+            }): Promise<{ audioBufferIds: readonly string[] }> => inspectCheckpointRootMedia(input),
             saveAllOffThread: (): Promise<DocumentBundle> => saveAllOffThread(state),
             capturePersistenceBundle: (): Promise<{ bundle: DocumentBundle; headsByDoc: Map<DocId, Heads> }> =>
                 capturePersistenceBundle(state),

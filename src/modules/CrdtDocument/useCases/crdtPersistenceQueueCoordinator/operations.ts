@@ -60,11 +60,14 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
                 if (generation !== persistenceState.persistenceGeneration) {
                     return { status: 'superseded', durable: attempt.durable } satisfies CrdtPersistenceBarrierResult;
                 }
-                let invoked = false;
-                let result: CrdtPersistenceBarrierResult | null = null;
+                const barrier: { invoked: boolean; result: CrdtPersistenceBarrierResult | null } = {
+                    invoked: false,
+                    result: null,
+                };
                 await operation({
                     persistCurrentProject: async (expectedRootHeads) => {
-                        invoked = true;
+                        barrier.invoked = true;
+                        let result: CrdtPersistenceBarrierResult;
                         try {
                             if (!expectedRootHeads) {
                                 await incrementalPersistence.persistIncrementalCrdtProject({
@@ -94,6 +97,7 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
                             }
                         } catch (error) {
                             result = { status: 'failed', durable: attempt.durable, error };
+                            barrier.result = result;
                             return result;
                         }
                         if (generation === persistenceState.persistenceGeneration) {
@@ -101,17 +105,18 @@ function runCrdtPersistenceBarrier(operation: CrdtPersistenceBarrierOperation): 
                         } else {
                             result = { status: 'superseded', durable: attempt.durable };
                         }
+                        barrier.result = result;
                         return result;
                     },
                 });
-                if (!invoked) {
+                if (!barrier.invoked) {
                     return {
                         status: 'skipped',
                         reason: 'operation-declined',
                         durable: { write: 'none' },
                     } satisfies CrdtPersistenceBarrierResult;
                 }
-                return result ?? queueAttempts.getSuccessfulBarrierResult(attempt);
+                return barrier.result ?? queueAttempts.getSuccessfulBarrierResult(attempt);
             })
             .catch((error: unknown) => {
                 return { status: 'failed', durable: attempt.durable, error } satisfies CrdtPersistenceBarrierResult;

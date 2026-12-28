@@ -65,7 +65,7 @@ type PublishPreparedInput<TDoc> = {
     readonly snapshotTransaction: object | undefined;
     readonly localSlots: readonly string[] | undefined;
     readonly validation: ProspectiveValidation<TDoc>;
-    readonly preparedCandidateChangeFn: ChangeFn<TDoc> | undefined;
+    readonly preparedCandidateChangeFn?: ChangeFn<TDoc>;
 };
 
 type PreparedCandidateControl<TDoc> = {
