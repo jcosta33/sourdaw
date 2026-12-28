@@ -258,6 +258,12 @@ async function switchToSharedProject({
         if (!replacement.switched) {
             await undoPreparation(kept, folder.restore);
         } else if (!loaded) {
+            await clearStaleOwnIdentityAfterJoin({
+                sharedKey: getProjectSnapshotKey(shared.createdAt),
+                kept,
+                openedProjectId: shared.projectId,
+                keptCopyKey: kept.status === 'kept' ? kept.copyKey : null,
+            });
             // What opened cannot be compared, so the copy stays and the user hears of it.
             announceOwnCopies(kept, folder.folderCopyName);
         }

@@ -169,7 +169,7 @@ describe('private project directory binding cache', () => {
         expect(await cold.loadProjectDirectoryRoot('P')).toBe(first);
     });
 
-    it("detaches every link of a project and puts back each, another project's last link included", async () => {
+    it("detaches a project's links while leaving another project's last link in place", async () => {
         const root = new SelectedDirectory('P');
         const other = new SelectedDirectory('Q');
         const binding = (await import('../projectDirectoryBinding')).projectDirectoryBinding;
@@ -181,7 +181,7 @@ describe('private project directory binding cache', () => {
         expect(links.removedProjectLink).toBe(true);
         expect(await binding.loadProjectDirectoryRoot('P')).toBeNull();
         expect(await binding.loadProjectDirectoryBinding('recent:saved-P')).toBeNull();
-        expect(await binding.loadProjectDirectoryBinding('last')).toBeNull();
+        expect((await binding.loadProjectDirectoryBinding('last'))?.root).toBe(other);
 
         await links.restore();
 

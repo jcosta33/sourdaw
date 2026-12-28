@@ -2,6 +2,7 @@ import { trackStore } from '#/modules/Arrangement/stores';
 import { getCachedAudioBuffer } from '#/modules/AudioEngine/useCases';
 
 import { type MissingMediaItem, missingMediaStore } from '../../../stores/missingMediaStore';
+import { readOpenProjectAudioArrivesFromSession } from '../../../stores/projectAudioArrival';
 
 import { collectMissingMedia } from './collectMissingMedia';
 
@@ -12,10 +13,14 @@ import { collectMissingMedia } from './collectMissingMedia';
  * a claim about, which clears the record rather than leave stale rows.
  */
 export function publishMissingMediaScan(): MissingMediaItem[] {
-    const items = collectMissingMedia(
-        trackStore.value?.tracks ?? [],
-        (bufferId) => getCachedAudioBuffer({ bufferId }) !== null
-    );
+    // A shared project receives its audio through the session. Local absence is
+    // not missing media until the project is next opened on its own.
+    const items = readOpenProjectAudioArrivesFromSession()
+        ? []
+        : collectMissingMedia(
+              trackStore.value?.tracks ?? [],
+              (bufferId) => getCachedAudioBuffer({ bufferId }) !== null
+          );
     missingMediaStore.set({ items });
     return items;
 }

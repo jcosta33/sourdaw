@@ -72,11 +72,16 @@ vi.mock('../../../repositories/project/projectDirectoryBinding', () => ({
         },
         detachProjectDirectoryLinks: async (projectId: string, recentKey: string) => {
             await mocks.beforeFolderClear?.();
-            const previous = ['last', projectId, `recent:${recentKey}`].flatMap((key) => {
+            const previous = [projectId, `recent:${recentKey}`].flatMap((key) => {
                 const link = mocks.links.get(key);
                 mocks.links.delete(key);
                 return link ? [{ key, link }] : [];
             });
+            const last = mocks.links.get('last');
+            if (last && (last.projectId === projectId || last.recentKey === recentKey)) {
+                previous.push({ key: 'last', link: last });
+                mocks.links.delete('last');
+            }
             return {
                 removedProjectLink: previous.some(({ key }) => key !== 'last'),
                 restore: () => {
@@ -1195,6 +1200,21 @@ describe('openSharedProject', () => {
         expect(mocks.openProjectDirectory).not.toHaveBeenCalled();
     });
 
+    it("leaves another project's last folder binding in place when the shared project opens", async () => {
+        const { document, hostId, hostKey, ownId, ownKey } = await createHostThenOwn();
+        const hostLink = { projectId: hostId, recentKey: hostKey, root: { name: 'old-folder' } };
+        const ownLink = { projectId: ownId, recentKey: ownKey, root: { name: 'own-folder' } };
+        mocks.links.set(hostId, hostLink);
+        mocks.links.set(`recent:${hostKey}`, hostLink);
+        mocks.links.set('last', ownLink);
+
+        expect(await join(document)).toBe('opened');
+
+        expect(mocks.links.get('last')).toBe(ownLink);
+        expect(mocks.links.has(hostId)).toBe(false);
+        expect(mocks.links.has(`recent:${hostKey}`)).toBe(false);
+    });
+
     it("puts the open project's folder links back when the shared project does not open", async () => {
         const { document, ownId, ownKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
         const ownRoot = { name: 'own-folder' };
@@ -1256,8 +1276,8 @@ describe('openSharedProject', () => {
         expect(await runtime.readNamedProjectJson(recentKey('Host (before joining)'))).toContain('"pitch":61');
     });
 
-    it('still names the kept copy when the shared project fails to load after the switch', async () => {
-        const { document } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
+    it('still names the kept copy and lets Save succeed when the shared project fails to load after the switch', async () => {
+        const { document, hostKey } = await createHostThenOwn({ ownCreatedAt: HOST_CREATED_AT });
         spies.push(
             vi
                 .spyOn(runtime.crdt, 'compactProject')
@@ -1274,6 +1294,9 @@ describe('openSharedProject', () => {
             'info'
         );
         expect((await savedProject(recentKey('Own (before joining)')))?.trackNames).toContain('Own track');
+
+        expect(await runtime.project.saveProject()).toBe(true);
+        expect((await savedProject(hostKey))?.trackNames).toEqual(['Host track']);
     });
 
     it('reports no missing audio for a shared project, whose audio is still on the way', async () => {
@@ -1285,6 +1308,77 @@ describe('openSharedProject', () => {
         expect(clips.map((clip) => clip.audioBufferId)).toContain('not-yet-arrived');
         expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
         expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('keeps undo, redo and later scans quiet while shared audio is still arriving', async () => {
+        const { document } = await createHostThenOwn({ seedHost: addHostAudioClip });
+        expect(await join(document)).toBe('opened');
+        const hostTrack = runtime.arrangementStores.trackStore.value!.tracks.find(
+            (track) => track.name === 'Host audio not-yet-arrived'
+        )!;
+        const hostClip = hostTrack.clips.find((clip) => clip.audioBufferId === 'not-yet-arrived')!;
+        const hostTrackClips = () =>
+            runtime.arrangementStores.trackStore.value!.tracks.find((track) => track.id === hostTrack.id)!.clips;
+        mocks.notifyUser.mockClear();
+
+        await runtime.command.executeAppAction({ type: 'removeClip', payload: { clipId: hostClip.id } });
+        await runtime.command.undo();
+
+        expect(hostTrackClips().map((clip) => clip.id)).toContain(hostClip.id);
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+
+        await runtime.command.executeAppAction({
+            type: 'addClip',
+            payload: {
+                id: 'redo-arriving-audio',
+                trackId: hostTrack.id,
+                startBeat: 8,
+                endBeat: 12,
+                name: 'Redo take',
+                type: 'audio',
+                audioBufferId: 'redo-not-yet-arrived',
+            },
+        });
+        await runtime.command.undo();
+        expect(hostTrackClips().map((clip) => clip.id)).not.toContain('redo-arriving-audio');
+        await runtime.command.redo();
+
+        expect(hostTrackClips().map((clip) => clip.id)).toContain('redo-arriving-audio');
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+
+        runtime.project.verifyAudioBufferReferences();
+
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        expect(mocks.notifyUser).not.toHaveBeenCalled();
+    });
+
+    it('reports missing audio again when the shared document is later opened from a folder', async () => {
+        const { document, hostId } = await createHostThenOwn({ seedHost: addHostAudioClip });
+        expect(await join(document)).toBe('opened');
+        expect(runtime.projectStores.missingMediaStore.value?.items).toEqual([]);
+        const { sdaw } = runtime.crdt.packageRootDocument(document);
+        const prepared = await runtime.crdt.prepareExternalProjectDocument(sdaw, hostId);
+        mocks.notifyUser.mockClear();
+
+        const loaded = await runtime.project.loadProject({
+            directory: {
+                projectId: hostId,
+                projectName: 'Host',
+                createdAt: HOST_CREATED_AT,
+                decodedAudioBuffers: {},
+                frozenAudioBuffers: {},
+                media: new Map(),
+                commitDocument: prepared.commit,
+            },
+            explicit: true,
+            transaction: runtime.runProjectLoadTransaction(),
+        });
+
+        expect(loaded).toBe(true);
+        expect(runtime.projectStores.missingMediaStore.value?.items).toMatchObject([{ bufferId: 'not-yet-arrived' }]);
+        expect(mocks.notifyUser).toHaveBeenCalledWith(expect.stringContaining('Missing audio buffers'), 'warning');
     });
 
     it.each([

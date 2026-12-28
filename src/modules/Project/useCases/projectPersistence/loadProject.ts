@@ -23,7 +23,7 @@ import {
     projectDirectoryBinding,
     type ProjectDirectoryBinding,
 } from '../../repositories/project/projectDirectoryBinding';
-import { defaultMissingMediaStoreState, missingMediaStore } from '../../stores/missingMediaStore';
+import { setOpenProjectAudioArrivesFromSession } from '../../stores/projectAudioArrival';
 import { projectLoadFailureStore } from '../../stores/projectLoadFailureStore';
 import { projectStore } from '../../stores/projectStore';
 import { getDurableProjectOwnerId } from '../getDurableProjectOwnerId';
@@ -139,12 +139,8 @@ async function hydrateLoadedProject({
             // state against the cache so the absence becomes a counted, inspectable
             // record instead of silent playback. Runs after `publish()` and
             // `projectCrdtToStores` so both sides of the comparison are current.
-            if (directory?.audioArrivesFromSession) {
-                // Nothing can be called missing while the session is still sending it.
-                missingMediaStore.set(structuredClone(defaultMissingMediaStoreState));
-            } else {
-                verifyAudioBufferReferences();
-            }
+            setOpenProjectAudioArrivesFromSession(directory?.audioArrivesFromSession === true);
+            verifyAudioBufferReferences();
 
             // `getDurableProjectOwnerId()` is not usable here: it demands
             // `initialized`, which this batch has not flipped true yet, so it

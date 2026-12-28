@@ -43,6 +43,16 @@ function isDirectoryHandle(value: unknown): value is FileSystemDirectoryHandle {
     );
 }
 
+function bindingNamesProjectOrRecent(value: unknown, projectId: string, recentKey: string): boolean {
+    if (typeof value !== 'object' || value === null) {
+        return false;
+    }
+    return (
+        ('projectId' in value && value.projectId === projectId) ||
+        ('recentKey' in value && value.recentKey === recentKey)
+    );
+}
+
 /** The binding is private browser state, never part of the shared project document. */
 async function loadProjectDirectoryRoot(projectId: string): Promise<FileSystemDirectoryHandle | null> {
     if (invalidatedProjectIds.has(projectId)) {
@@ -207,7 +217,7 @@ async function detachProjectDirectoryLinks(
     const previous = new Map<string, unknown>();
     try {
         await writeLinks((store) => {
-            for (const key of ['last', projectId, recentLinkKey]) {
+            for (const key of [projectId, recentLinkKey]) {
                 const request = store.get(key);
                 request.onsuccess = () => {
                     if (request.result !== undefined) {
@@ -216,6 +226,14 @@ async function detachProjectDirectoryLinks(
                     }
                 };
             }
+            const last = store.get('last');
+            last.onsuccess = () => {
+                if (!bindingNamesProjectOrRecent(last.result, projectId, recentKey)) {
+                    return;
+                }
+                previous.set('last', last.result);
+                store.delete('last');
+            };
         });
     } catch (error) {
         cached.restore();
