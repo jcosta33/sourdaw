@@ -418,6 +418,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
 
             await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 8 } });
             const trimmed = readClip();
+            const trimmedNotes = structuredClone(midiStore.value!.notesByClipId[CLIP_ID]);
             await stepBack();
 
             expect(readClip()).toStrictEqual(before);
@@ -426,7 +427,7 @@ describe('a looped clip repeats when its end is dragged out', () => {
             await stepForward();
 
             expect(readClip()).toStrictEqual(trimmed);
-            expect(midiStore.value!.notesByClipId[CLIP_ID]).toStrictEqual(notesBefore);
+            expect(midiStore.value!.notesByClipId[CLIP_ID]).toStrictEqual(trimmedNotes);
         });
     });
 
