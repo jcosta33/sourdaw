@@ -43,7 +43,6 @@ import { sameCheckoutRoot } from './guardRecoveryProof.ts';
 import { assertCurrentCheckoutModulesBelongToCheckout } from './pnpmModulesPreflight.ts';
 import { canonicalPath, containsPath, readGuardFailureReceipt } from './prContract.ts';
 import { captureProcessGroupOfPid, captureProcessGroupSnapshot } from './processSnapshot.ts';
-import { createAdmissionPriority } from './resourceGuardAdmissionPriority.ts';
 import {
     RESOURCE_ROOT_ENV,
     resolveAdmissionRoot,
@@ -564,7 +563,6 @@ type ResourceSessionInput = {
     availableMemoryBytes?: number;
     totalMemoryBytes?: number;
     memorySampler?: () => number | undefined;
-    activeRssSampler?: (owner: ReservationRecord) => number | undefined;
     processHost?: ProcessTreeHost;
     memoryReserveBytes?: number;
     waitIntervalMs?: number;
@@ -803,7 +801,6 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     const reserveBytes = input.memoryReserveBytes ?? defaultMemoryReserveBytes;
     const readAvailableMemory = input.memorySampler ?? (() => input.availableMemoryBytes ?? availableMemoryBytes());
     const processHost = input.processHost ?? processTreeHost;
-    const sampleActiveRss = input.activeRssSampler ?? ((owner) => reservationRssBytes(owner, processHost));
     const waitIntervalMs = input.waitIntervalMs ?? 1_000;
     const token = randomUUID();
     const reservationPath = join(reservationsRoot, `${token}.json`);
@@ -827,7 +824,6 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
     let waitReported = false;
     let admissionChangeReported = false;
     let recoveryStartedAt: number | undefined;
-    const priority = createAdmissionPriority(input.onWait);
 
     while (true) {
         const previousRecoveryStartedAt = recoveryStartedAt;
@@ -859,22 +855,15 @@ export async function enterResourceSession(input: ResourceSessionInput = {}): Pr
             if (availableBytes === undefined) {
                 throw new Error('available memory could not be measured');
             }
-            const reservations = liveReservations(reservationsRoot, processHost);
-            const requiredAvailableBytes = priority.requiredBytes({
-                root: reservationsRoot,
-                owner,
-                reserveBytes,
-                availableBytes,
-                reservations,
-                host: processHost,
-                sample: sampleActiveRss,
-                exists: existsSync,
-            });
+            // A reservation records a command's ceiling, not memory it will use. Admission counts
+            // only this command's budget plus the system reserve; the running-command monitor
+            // still enforces that ceiling and stops on host pressure.
+            liveReservations(reservationsRoot, processHost);
+            const requiredAvailableBytes = reserveBytes + requiredRssBytes;
             let admissionWithdrawn = false;
             if (availableBytes >= requiredAvailableBytes) {
                 writeReservation(reservationPath, owner);
                 if (confirmReservation(input.confirmAdmission, reservationPath)) {
-                    priority.consume(reservationsRoot, token);
                     return {
                         root,
                         reservationPath,

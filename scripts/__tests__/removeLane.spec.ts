@@ -2211,13 +2211,13 @@ describe('lane-removal fetch race', () => {
         expect(() => port.fetch()).toThrow(failure);
     });
 
-    it('rethrows when a tracking ref outlives its remote branch', () => {
+    it('accepts a local tracking ref left by a concurrent remote branch deletion when main and shared refs match', () => {
         const { port } = fetchPort({
             fetchFails: true,
             remote,
             local: `${a} refs/remotes/origin/main\n${b} refs/remotes/origin/feature\n${c} refs/remotes/origin/gone`,
         });
-        expect(() => port.fetch()).toThrow(failure);
+        expect(() => port.fetch()).not.toThrow();
     });
 
     it(
@@ -2278,8 +2278,26 @@ describe('lane-removal fetch race', () => {
         }
     );
 
-    it('rethrows when a remote head has no tracking ref', () => {
+    it('accepts a remote branch missing locally from a concurrent push when main and shared refs match', () => {
         const { port } = fetchPort({ fetchFails: true, remote, local: `${a} refs/remotes/origin/main` });
+        expect(() => port.fetch()).not.toThrow();
+    });
+
+    it('rethrows when a shared branch tracking ref disagrees with its remote head', () => {
+        const { port } = fetchPort({
+            fetchFails: true,
+            remote,
+            local: `${a} refs/remotes/origin/main\n${c} refs/remotes/origin/feature`,
+        });
+        expect(() => port.fetch()).toThrow(failure);
+    });
+
+    it('rethrows when local origin/main is missing after a failed fetch', () => {
+        const { port } = fetchPort({
+            fetchFails: true,
+            remote,
+            local: `${b} refs/remotes/origin/feature`,
+        });
         expect(() => port.fetch()).toThrow(failure);
     });
 

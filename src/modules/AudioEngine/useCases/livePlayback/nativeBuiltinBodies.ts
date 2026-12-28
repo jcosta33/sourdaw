@@ -33,7 +33,7 @@
  * file's own answer for what the body actually addresses.
  */
 
-import { projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
+import { BACTERIA_LINEAR_CROSSOVER_REVISION_KEY, projectBacteriaParameters } from '#/utils/bacteriaParameterReplay';
 import {
     GRINDER_NEURAL_CUSTOM_PARAM_PREFIX,
     GRINDER_NEURAL_IMPORTED_MODE_THRESHOLD,
@@ -580,7 +580,9 @@ const NATIVE_BUILTIN_BODIES = new Map<string, NativeBuiltinBody>([
             parameterName: (paramId) => paramId,
             projectPatch: (values) => projectBacteriaParameters(shapedNumericParametersOnly(values)),
             addressesParameter: (paramId) =>
-                BUILTIN_PARAM_NAME_SHAPE.test(paramId) && !isBacteriaControlThreadOnly(paramId),
+                BUILTIN_PARAM_NAME_SHAPE.test(paramId) &&
+                paramId !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY &&
+                !isBacteriaControlThreadOnly(paramId),
             // Sounds no notes, so no clip release is ever addressed to it.
             takesClipNoteReleases: true,
             latencyCompensatedByEngine: true,

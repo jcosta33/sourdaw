@@ -49,7 +49,8 @@ use daw_core::{PluginId, PluginInstanceId};
 /// drain — the process would hang instead of exiting. Weak registration unrefs
 /// at creation, so the sink observes the loop rather than keeping it alive; what
 /// keeps a shell running is the shell.
-type EventEmitter = ThreadsafeFunction<(String, Value), (), (String, Value), Status, false, true>;
+type EventEmitter =
+    ThreadsafeFunction<FnArgs<(String, Value)>, (), FnArgs<(String, Value)>, Status, false, true>;
 
 /// One request's response callback, for commands that stream correlated events.
 type StreamEmitter = ThreadsafeFunction<Value, (), Value, Status, false>;
@@ -142,7 +143,7 @@ impl EventSink for TsfnEventSink {
         // away is not a reason to fail the operation that produced the event,
         // and this is called from driver threads that must not park.
         let _ = self.emit.call(
-            (event.to_string(), payload),
+            FnArgs::from((event.to_string(), payload)),
             ThreadsafeFunctionCallMode::NonBlocking,
         );
     }
@@ -1344,6 +1345,18 @@ impl SourdawNative {
         json(reason(
             commands::engine_transport::engine_transport_position(&self.singletons.app_state).await,
         )?)
+    }
+
+    #[napi]
+    pub async fn engine_master_pcm_chunk(&self, max_frames: u32, reset: bool) -> Result<Buffer> {
+        Ok(Buffer::from(reason(
+            commands::engine_transport::engine_master_pcm_chunk(
+                max_frames,
+                reset,
+                &self.singletons.app_state,
+            )
+            .await,
+        )?))
     }
 
     #[napi]

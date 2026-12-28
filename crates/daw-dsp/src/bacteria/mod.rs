@@ -24,6 +24,7 @@ pub mod stft;
 pub mod waveshaper;
 
 use crate::primitives::sanitize_block;
+use crossover::LinearCrossoverRevision;
 use engine::BacteriaEngine;
 use wasm_bindgen::prelude::*;
 
@@ -42,15 +43,14 @@ pub struct BacteriaInstance {
 impl BacteriaInstance {
     #[wasm_bindgen(constructor)]
     pub fn new(sample_rate: f32) -> Self {
-        let block_size = 4096; // Pre-allocate maximum likely block size
-        Self {
-            engine: BacteriaEngine::new(sample_rate),
-            input_left: vec![0.0; block_size],
-            input_right: vec![0.0; block_size],
-            output_left: vec![0.0; block_size],
-            output_right: vec![0.0; block_size],
-            nan_flush_count: 0,
-        }
+        Self::with_engine(BacteriaEngine::new(sample_rate))
+    }
+
+    pub fn with_corrected_linear_crossover(sample_rate: f32) -> Self {
+        Self::with_engine(BacteriaEngine::with_linear_revision(
+            sample_rate,
+            LinearCrossoverRevision::Corrected,
+        ))
     }
 
     /// Get pointer to input left buffer — caller writes input audio here.
@@ -164,5 +164,19 @@ impl BacteriaInstance {
     ) {
         self.engine
             .add_macro_mapping(macro_index, target_param, min_value, max_value);
+    }
+}
+
+impl BacteriaInstance {
+    fn with_engine(engine: BacteriaEngine) -> Self {
+        let block_size = 4096;
+        Self {
+            engine,
+            input_left: vec![0.0; block_size],
+            input_right: vec![0.0; block_size],
+            output_left: vec![0.0; block_size],
+            output_right: vec![0.0; block_size],
+            nan_flush_count: 0,
+        }
     }
 }

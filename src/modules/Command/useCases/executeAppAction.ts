@@ -35,6 +35,7 @@ import { captureRecordedRedoContext } from './captureRecordedRedoContext';
 import { commitRedoInverseCapture } from './commitRedoInverseCapture';
 import { type AbortCompensation, compensateAbortedActions } from './compensateAbortedActions';
 import { createExecutionCommandEnvelope } from './createExecutionCommandEnvelope';
+import { createSingleActionMaterializationContext } from './createSingleActionMaterializationContext';
 import { getCommandHandler } from './getCommandHandler';
 import { getProjectMutationAdmissionFailure } from './getProjectMutationAdmissionFailure';
 import { getVersionedCommandArgumentsDigest } from './getVersionedCommandArgumentsDigest';
@@ -170,18 +171,13 @@ export const executeAppAction: ExecuteAppAction = inject({ logger })(
                 logger.error(error);
                 throw error;
             }
-            type Context = NonNullable<Parameters<typeof materializeCommandHandlerArguments>[2]>;
-            let materializationContext: { -readonly [K in keyof Context]: Context[K] } | undefined;
-            if (undoEntryId !== undefined || recordedRedo !== undefined || options?.commandEnvelope !== undefined) {
-                materializationContext = { actions: [action], actionIndex: 0 };
-                if (undoEntryId !== undefined) {
-                    materializationContext.undoEntryId = undoEntryId;
-                }
-                if (recordedRedo !== undefined) {
-                    materializationContext.recordedRedo = recordedRedo;
-                }
-                materializationContext.hasCommandEnvelope = options?.commandEnvelope !== undefined;
-            }
+            const materializationContext = createSingleActionMaterializationContext({
+                action,
+                undoEntryId,
+                recordedRedo,
+                hasCommandEnvelope: options?.commandEnvelope !== undefined,
+                replaysRecordedAction: options?.replaysRecordedAction === true,
+            });
             const materializeAtExecution =
                 handler.materializeCommandArgumentsAt === 'execution' &&
                 handler.executionKind !== 'runtime' &&
