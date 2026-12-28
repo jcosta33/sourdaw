@@ -197,7 +197,7 @@
   },
   "src/modules/Bacteria/presentations/components/NodeGraphEditor.tsx": {
     "@eslint-react/no-array-index-key": {
-      "count": 2
+      "count": 1
     }
   },
   "src/modules/Bacteria/presentations/components/SpectralBinEditor.tsx": {
