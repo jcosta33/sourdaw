@@ -147,8 +147,8 @@ async function readPromptTagGeometry(page: Page, tags: readonly string[]) {
         const header = document.querySelector<HTMLElement>('header[aria-label="Transport controls"]');
         const titleRow = document.querySelector<HTMLElement>('.transport-bar__title-row');
         const titlePrompt = document.querySelector<HTMLElement>('.transport-bar__title-prompt');
-        const form = header?.querySelector<HTMLElement>('form');
-        if (header === null || titleRow === null || titlePrompt === null || form == null) {
+        const form = header?.querySelector<HTMLElement>('form') ?? null;
+        if (header === null || titleRow === null || titlePrompt === null || form === null) {
             throw new Error('The transport title strip is unavailable');
         }
         const labels = expectedTags.map((title) => {
