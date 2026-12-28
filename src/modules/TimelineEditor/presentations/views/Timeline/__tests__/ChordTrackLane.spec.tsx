@@ -1583,9 +1583,7 @@ describe('ChordTrackLane', () => {
         expect(screen.queryByRole('region', { name: 'Chord track' })).not.toBeInTheDocument();
         expect(screen.getByRole('status')).toHaveTextContent('Removed C chord at beat 4.');
         expect(onRemovedByKey).toHaveBeenCalledTimes(byKey ? 1 : 0);
-        if (byKey) {
-            expect(screen.getByRole('button', { name: 'Beat ruler' })).toHaveFocus();
-        }
+        expect(byKey ? screen.getByRole('button', { name: 'Beat ruler' }) : document.body).toHaveFocus();
     });
 
     it('leaves the row announcement empty when a remote removal makes the action a no-op', async () => {

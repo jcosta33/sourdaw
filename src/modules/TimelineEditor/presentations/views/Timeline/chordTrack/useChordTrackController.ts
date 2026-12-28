@@ -39,6 +39,7 @@ import {
     resolveChordMenuAnchor,
     showsChordRow,
 } from './chordTrackModel';
+import { useChordDragMenu } from './useChordDragMenu';
 import { useChordOutsidePress } from './useChordOutsidePress';
 
 type ChordTrackUiState = {
@@ -69,8 +70,6 @@ type ChordTrackRefs = {
     ownRemovalRef: RefObject<boolean>;
     mountedRef: RefObject<boolean>;
     pendingRef: RefObject<boolean>;
-    mouseDragRef: RefObject<boolean>;
-    suppressDragMenuRef: RefObject<boolean>;
     pixelsPerBeatRef: RefObject<number>;
     eventsRef: RefObject<ChordTrackEvent[]>;
     useFlatsRef: RefObject<boolean>;
@@ -98,6 +97,7 @@ export type ChordTrackController = ChordTrackUiState &
         onRowGone?: ChordTrackControllerOptions['onRowGone'];
         dragSession: ReturnType<typeof useLaneDragSession>;
         longPress: ReturnType<typeof useLongPress>;
+        dragMenu: ReturnType<typeof useChordDragMenu>;
     };
 
 export const useChordTrackController = (options: ChordTrackControllerOptions): ChordTrackController => {
@@ -116,8 +116,6 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
     const ownRemovalRef = useRef(false);
     const mountedRef = useRef(true);
     const pendingRef = useRef(false);
-    const mouseDragRef = useRef(false);
-    const suppressDragMenuRef = useRef(false);
     // A drag's move closure outlives the render that armed it; the zoom, chords, and key spelling can change mid-drag.
     const pixelsPerBeatRef = useRef(options.pixelsPerBeat);
     const eventsRef = useRef(options.state.events);
@@ -141,21 +139,10 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         };
     }, []);
 
-    useEffect(() => {
-        const clearPendingMenu = (): void => {
-            suppressDragMenuRef.current = false;
-        };
-        window.addEventListener('blur', clearPendingMenu);
-        window.addEventListener('pointerdown', clearPendingMenu, true);
-        return () => {
-            window.removeEventListener('blur', clearPendingMenu);
-            window.removeEventListener('pointerdown', clearPendingMenu, true);
-        };
-    }, []);
-
     // Declared after the mount effect so that on unmount `mountedRef` is already false when the
     // session's own teardown commits an armed drag: a drag cut off by unmounting is abandoned.
     const dragSession = useLaneDragSession();
+    const dragMenu = useChordDragMenu(dragSession);
     const longPress = useLongPress();
 
     useEffect(() => {
@@ -194,13 +181,12 @@ export const useChordTrackController = (options: ChordTrackControllerOptions): C
         ownRemovalRef,
         mountedRef,
         pendingRef,
-        mouseDragRef,
-        suppressDragMenuRef,
         pixelsPerBeatRef,
         eventsRef,
         useFlatsRef,
         useFlats,
         dragSession,
+        dragMenu,
         longPress,
     };
 };
@@ -330,7 +316,7 @@ const handleChordPointerDown = (
 
     const cancel = (): void => context.setDragState(null);
 
-    context.mouseDragRef.current = pointerEvent.pointerType === 'mouse';
+    context.dragMenu.markPointer(pointerEvent.pointerType);
     context.dragSession.beginDrag({
         pointerId: pointerEvent.pointerId,
         captureTarget: pointerEvent.currentTarget,
@@ -393,8 +379,7 @@ const isInChordMenu = (context: ChordTrackActionContext, target: EventTarget): b
 
 const handleChordContextMenu = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
     event.preventDefault();
-    if (context.suppressDragMenuRef.current) {
-        context.suppressDragMenuRef.current = false;
+    if (context.dragMenu.consumeSuppression()) {
         return;
     }
     // The long press that already opened the menu is not asked twice.
@@ -435,15 +420,7 @@ const handleLanePointerDown = (context: ChordTrackActionContext, event: PointerE
  * stop here, so that they do not close its menu as outside presses.
  */
 const handleLaneMouseDown = (context: ChordTrackActionContext, event: MouseEvent<HTMLDivElement>): void => {
-    if (
-        event.button === 2 &&
-        (event.buttons & 1) !== 0 &&
-        context.mouseDragRef.current &&
-        context.dragSession.hasActiveDrag()
-    ) {
-        context.suppressDragMenuRef.current = true;
-        context.dragSession.cancelDrag();
-    }
+    context.dragMenu.handleMouseDown(event);
     const { target } = event;
     if (!(target instanceof Element) || isInChordMenu(context, target)) {
         return;
