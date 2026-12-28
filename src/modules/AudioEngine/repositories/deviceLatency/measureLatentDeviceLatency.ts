@@ -140,14 +140,17 @@ async function measureDawDspDeviceLatency(
         case 'bacteria':
             return measure<BacteriaInstance>(
                 {
-                    create: (rate) =>
-                        parameters.some(
+                    create: (rate) => {
+                        const corrected = parameters.some(
                             ([name, value]) =>
                                 name === BACTERIA_LINEAR_CROSSOVER_REVISION_KEY &&
                                 isCorrectedBacteriaLinearCrossoverRevision(value)
-                        )
-                            ? glue.BacteriaInstance.with_corrected_linear_crossover(rate)
-                            : new glue.BacteriaInstance(rate),
+                        );
+                        if (corrected) {
+                            return glue.BacteriaInstance.with_corrected_linear_crossover(rate);
+                        }
+                        return new glue.BacteriaInstance(rate);
+                    },
                     apply: applyBacteriaParam,
                     read: (engine) => engine.get_latency_samples(),
                 },

@@ -593,7 +593,7 @@ function readTranslationTable(sourcePath: string, constName: string): ReadonlyMa
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration));
     const entry = /([A-Za-z_]\w*)\s*:\s*'([\w-]+)'/g;
-    return new Map([...block.matchAll(entry)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(entry)).map((match) => [match[1]!, match[2]!]));
 }
 
 /**
@@ -609,7 +609,7 @@ function readCamelToSnakeOverrides(sourcePath: string, functionName: string): Re
     }
     const block = readBalancedBlock(source, source.indexOf('{', declaration)).replaceAll(/\s+/g, ' ');
     const override = /=== '(\w+)'\s*\)\s*\{\s*return '(\w+)'/g;
-    return new Map([...block.matchAll(override)].map((match) => [match[1]!, match[2]!]));
+    return new Map(Array.from(block.matchAll(override)).map((match) => [match[1]!, match[2]!]));
 }
 
 function buildTranslator(deviceType: NativeDspDeviceType): (paramId: string) => string {
@@ -661,7 +661,7 @@ const NATIVE_DESCRIPTORS: readonly NativeDescriptor[] = BUILTIN_PLUGINS.flatMap(
             deviceType,
             paramIds: [
                 ...descriptor.parameters.map((param) => param.id),
-                ...[...internalParameterValues.keys()].filter(
+                ...Array.from(internalParameterValues.keys()).filter(
                     (key) => deviceType !== 'bacteria' || key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY
                 ),
             ],
@@ -683,7 +683,7 @@ const ENGINE_PARAM_NAMES = new Map<NativeDspDeviceType, ReadonlyMap<string, Read
     NATIVE_DSP_DEVICE_TYPES.map((deviceType) => [
         deviceType,
         new Map(
-            [...ENGINE_FILES.get(deviceType)!.perEngine].map(([engineId, files]) => [
+            Array.from(ENGINE_FILES.get(deviceType)!.perEngine).map(([engineId, files]) => [
                 engineId,
                 readArmsFromFiles(files),
             ])
@@ -871,7 +871,7 @@ describe('descriptor parameter ids are welded to engine set_param arms', () => {
         const source = readSource(`${PROOF_CHAMBER}/lib.rs`);
         const armStart = source.indexOf('"fdn_damping_version" =>');
         const arm = readBalancedBlock(source, source.indexOf('{', armStart));
-        const supportedVersions = [...arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g)]
+        const supportedVersions = Array.from(arm.matchAll(/(\d+)\.0\s*=>\s*(\d+)/g))
             .filter((match) => match[1] === match[2])
             .map((match) => Number(match[1]));
 

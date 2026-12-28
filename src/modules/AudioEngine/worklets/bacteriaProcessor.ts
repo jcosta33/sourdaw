@@ -362,9 +362,11 @@ class BacteriaProcessor extends AudioWorkletProcessor {
     _initWasm(wasmModule: WebAssembly.Module, correctedLinearCrossover: boolean): void {
         const wasmExports = initSync({ module: wasmModule });
         this._memory = wasmExports.memory;
-        this._instance = correctedLinearCrossover
-            ? BacteriaInstance.with_corrected_linear_crossover(sampleRate)
-            : new BacteriaInstance(sampleRate);
+        if (correctedLinearCrossover) {
+            this._instance = BacteriaInstance.with_corrected_linear_crossover(sampleRate);
+        } else {
+            this._instance = new BacteriaInstance(sampleRate);
+        }
         this._ready = true;
         this.port.postMessage({ type: 'ready', latency: this._instance.get_latency_samples() });
     }

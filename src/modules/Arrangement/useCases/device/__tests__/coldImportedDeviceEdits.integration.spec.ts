@@ -160,7 +160,10 @@ describe('device edits on an imported track before first Play', () => {
         expect(first).toMatchObject({ acceptance: 'accepted', application: 'applied' });
         const node = audioEngine.getTrackStrip(track.id)?.deviceNodes.find((device) => device.deviceId === deviceId);
         expect(node).toBeDefined();
-        const beforeIds = [...(node?.parameterIds ?? [])];
+        if (!node) {
+            throw new Error('Expected Bacteria node');
+        }
+        const beforeIds = Array.from(node.parameterIds);
         expect(beforeIds.includes('linearCrossoverRevision')).toBe(!legacy);
         expect(beforeIds).not.toContain('band0_solo');
 
@@ -242,22 +245,20 @@ describe('device edits on an imported track before first Play', () => {
                 ?.devices.some((device) => device.id === 'envelope-old')
         ).toBe(false);
 
-        for (const action of [oldAction, newAction]) {
+        for (const { action, replaysRecordedAction, expectedRevision } of [
+            { action: oldAction, replaysRecordedAction: true, expectedRevision: undefined },
+            { action: newAction, replaysRecordedAction: false, expectedRevision: 2 },
+        ]) {
             const envelope = migrateLegacyAppActionToVersionedCommandEnvelope({
                 action,
                 expectedEffect: 'Add Bacteria',
-                materializationContext: {
-                    actions: [action],
-                    actionIndex: 0,
-                    ...(action === oldAction ? { replaysRecordedAction: true } : {}),
-                },
+                materializationContext: { actions: [action], actionIndex: 0, replaysRecordedAction },
             });
             expect(envelope.availableDeviceVersions.bacteria).toBe(getDeviceContractVersionForCommand('bacteria'));
-            if (action === newAction) {
-                expect(envelope.arguments).toHaveProperty('initialBacteriaLinearCrossoverRevision', 2);
-            } else {
-                expect(envelope.arguments).not.toHaveProperty('initialBacteriaLinearCrossoverRevision');
-            }
+            expect(Object.hasOwn(envelope.arguments, 'initialBacteriaLinearCrossoverRevision')).toBe(
+                expectedRevision !== undefined
+            );
+            expect(envelope.arguments.initialBacteriaLinearCrossoverRevision).toBe(expectedRevision);
             const before = structuredClone(envelope.arguments);
             await executeVersionedCommandEnvelope(serializeVersionedCommandEnvelope(envelope));
             expect(envelope.arguments).toEqual(before);

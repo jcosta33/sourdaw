@@ -176,11 +176,11 @@ describe('handleAddDevice', () => {
 
     it('refuses a malformed or foreign captured Bacteria revision', () => {
         mocks.getTrackStoreState.mockReturnValue({ tracks: [{ id: 't1', kind: 'audio', devices: [] }] });
-        for (const payload of [
-            { trackId: 't1', deviceType: 'bacteria', initialBacteriaLinearCrossoverRevision: 3 },
-            { trackId: 't1', deviceType: 'builtin-eq', initialBacteriaLinearCrossoverRevision: 2 },
+        for (const wire of [
+            '{"type":"addDevice","payload":{"trackId":"t1","deviceType":"bacteria","initialBacteriaLinearCrossoverRevision":3}}',
+            '{"type":"addDevice","payload":{"trackId":"t1","deviceType":"builtin-eq","initialBacteriaLinearCrossoverRevision":2}}',
         ]) {
-            const action: AppAction = JSON.parse(JSON.stringify({ type: 'addDevice', payload }));
+            const action: AppAction = JSON.parse(wire);
             if (action.type !== 'addDevice') {
                 throw new Error('Expected an addDevice action');
             }

@@ -342,18 +342,20 @@ describe('createNativeDspStrategy factory dispatch', () => {
             const device: Device = { id: 'b1', name: 'Bacteria', type: 'bacteria', bypassed: false, parameterValues };
             const before = structuredClone(parameterValues);
             await createNativeDspStrategy(ctx, device);
+            let expectedTarget;
+            if (revision === 2) {
+                expectedTarget = {
+                    trackId: 'offline-bacteria-track',
+                    deviceId: 'offline-bacteria-device',
+                    deviceType: 'bacteria',
+                    parameterIds: ['linearCrossoverRevision'],
+                };
+            }
             expect(creators.createBacteriaNode).toHaveBeenLastCalledWith(
                 ctx,
                 undefined,
                 undefined,
-                revision === 2
-                    ? {
-                          trackId: 'offline-bacteria-track',
-                          deviceId: 'offline-bacteria-device',
-                          deviceType: 'bacteria',
-                          parameterIds: ['linearCrossoverRevision'],
-                      }
-                    : undefined,
+                expectedTarget,
                 expect.any(Function)
             );
             expect(parameterValues).toEqual(before);

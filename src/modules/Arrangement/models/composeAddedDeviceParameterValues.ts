@@ -29,8 +29,11 @@ export function resolveAddedDeviceInternalParameters(
     if (plugin?.id !== DEVICE_TYPE_IDS.bacteria) {
         return undefined;
     }
-    const values = { ...plugin?.internalParameterValues };
-    delete values[BACTERIA_LINEAR_CROSSOVER_REVISION_KEY];
+    const values = Object.fromEntries(
+        Object.entries(plugin.internalParameterValues ?? {}).filter(
+            ([key]) => key !== BACTERIA_LINEAR_CROSSOVER_REVISION_KEY
+        )
+    );
     if (isCorrectedBacteriaLinearCrossoverRevision(revision)) {
         values[BACTERIA_LINEAR_CROSSOVER_REVISION_KEY] = revision;
     }
