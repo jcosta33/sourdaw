@@ -515,16 +515,16 @@ impl HostCallbackState {
 
     /// Record that the plugin wants `params.flush()` called.
     ///
-    /// Two release stores and nothing else — deliberately, and unlike every
-    /// other ask on this type. CLAP marks `request_flush` `[thread-safe]`, so a
-    /// plugin may call it from inside `process()`; the request-notifier channel
-    /// the other asks wake copies the instance id onto the heap and takes an
-    /// allocator lock, which on the render thread is a missed device period. So
-    /// this ask has no channel: the flag is the record, the process-wide hint is
-    /// the wake, and the drain thread answers both.
+    /// CLAP permits this thread-safe request outside the audio thread. Keep
+    /// the request and process-wide wake as atomic stores.
     pub fn request_parameters_flush(&self) {
         self.parameters_flush.store(true, Ordering::Release);
         signal_pending_parameter_flush();
+    }
+
+    /// Whether the plugin has requested a flush without consuming the request.
+    pub fn has_parameters_flush(&self) -> bool {
+        self.parameters_flush.load(Ordering::Acquire)
     }
 
     /// Atomically read-and-clear the flush request.
@@ -837,9 +837,8 @@ unsafe extern "C" fn host_params_clear(_host: *const clap_host, _param_id: u32, 
 
 /// The plugin has parameter output waiting and is not being handed blocks.
 ///
-/// Flag and wake. `flush()` is legal only while the plugin is not processing,
-/// and deciding that plus making the call is the control path's job; this
-/// callback is `[thread-safe]` and may be the audio thread.
+/// Flag and wake. The plugin must not call this from the audio thread; the
+/// host chooses the flush thread according to the plugin activation state.
 unsafe extern "C" fn host_params_request_flush(host: *const clap_host) {
     // SAFETY: `host` is the `clap_host` this crate handed the plugin, whose
     // `host_data` is null or the `HostCallbackState` pinned for the instance's life.
@@ -1955,11 +1954,7 @@ mod tests {
         }
     }
 
-    /// CLAP marks `request_flush` `[thread-safe]`, so a plugin may raise it from
-    /// inside `process()`. The request-notifier channel every other ask wakes
-    /// copies the instance id onto the heap and takes an allocator lock, which
-    /// on the render thread is a missed device period — so this ask must record
-    /// its flag and raise the wait-free hint, and touch the channel not at all.
+    /// A request records its flag and raises the process-wide wake.
     #[test]
     fn a_flush_request_records_the_ask_without_waking_the_allocating_channel() {
         // The flush hint is process-wide, and every other test here that raises
