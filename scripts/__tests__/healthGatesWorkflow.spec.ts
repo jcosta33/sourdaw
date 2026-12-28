@@ -593,6 +593,18 @@ describe('health-gate workflow contracts', () => {
             setJob(persisted, 'health-gates.yml', 'scope', persistedJob);
             expect(() => assertCredentiallessCheckouts(persisted)).toThrow('persist-credentials: false');
 
+            const quantum = cloneWorkflows(workflows);
+            const quantumJob = getJob(quantum, 'quantum-measurements.yml', 'measure');
+            const quantumSteps = toArray(quantumJob.steps, 'measurement steps').map((step) => toObject(step, 'step'));
+            const freshness = quantumSteps.find((step) => step.name === 'Checkout WASM freshness control');
+            if (freshness === undefined) {
+                throw new Error('Missing freshness control checkout');
+            }
+            freshness.with = { ...toObject(freshness.with, 'freshness checkout with'), 'persist-credentials': true };
+            quantumJob.steps = quantumSteps;
+            setJob(quantum, 'quantum-measurements.yml', 'measure', quantumJob);
+            expect(() => assertCredentiallessCheckouts(quantum)).toThrow('persist-credentials: false');
+
             const extraCheckout = cloneWorkflows(workflows);
             const extraJob = getJob(extraCheckout, 'health-gates.yml', 'scope');
             const extraSteps = toArray(extraJob.steps, 'scope steps').map((step) => toObject(step, 'step'));
