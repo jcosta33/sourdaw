@@ -1,4 +1,4 @@
-# ADR 0025: LLM device-chain lifecycle commands
+# Architecture ADR 0025: LLM device-chain lifecycle commands
 
 **Status:** Accepted
 
