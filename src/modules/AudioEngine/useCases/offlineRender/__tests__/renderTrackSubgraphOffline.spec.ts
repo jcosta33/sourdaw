@@ -464,10 +464,6 @@ function createCompressorStrategy(): AudioDeviceStrategy {
     };
 }
 
-function isRecordTarget(target: unknown): target is Record<string, unknown> {
-    return typeof target === 'object' && target !== null;
-}
-
 describe('renderTrackSubgraphOffline', () => {
     beforeEach(async () => {
         setAudioDeviceRuntimeSink(createNoopAudioDeviceRuntimeSink());
@@ -3313,15 +3309,11 @@ describe('renderTrackSubgraphOffline', () => {
                 const createdVcaIds = commands
                     .filter((command) => command.kind === 'create-vca-track')
                     .map((command) => Reflect.get(command, 'vcaId'));
-                const vcaFaderWrites = commands.filter(
-                    (command) =>
-                        command.kind === 'write-parameter' &&
-                        isRecordTarget(command.target) &&
-                        command.target.kind === 'vca-fader'
-                );
-                const vcaFaderIds = vcaFaderWrites.map((command) => {
-                    const target = command.kind === 'write-parameter' ? command.target : undefined;
-                    return isRecordTarget(target) && typeof target.vcaId === 'string' ? target.vcaId : '';
+                const vcaFaderIds = commands.flatMap((command) => {
+                    if (command.kind === 'write-parameter' && command.target.kind === 'vca-fader') {
+                        return [command.target.vcaId];
+                    }
+                    return [];
                 });
                 const vcaFaderTargetsCreated = vcaFaderIds.every((id) => id !== '' && createdVcaIds.includes(id));
                 const strip = commands.find(
@@ -3332,7 +3324,7 @@ describe('renderTrackSubgraphOffline', () => {
                     rendered: buffer !== null,
                     renderCalls: renderGraphOffline.mock.calls.length,
                     createdVcaIds,
-                    vcaWriteCount: vcaFaderWrites.length,
+                    vcaWriteCount: vcaFaderIds.length,
                     vcaFaderTargetsCreated,
                     vcaId: strip?.state.vcaId,
                     vcaMultiplier: strip?.state.vcaMultiplier,
@@ -3459,14 +3451,12 @@ describe('renderTrackSubgraphOffline', () => {
             const targetFaderWrites = commands.filter(
                 (command) =>
                     command.kind === 'write-parameter' &&
-                    isRecordTarget(command.target) &&
                     command.target.kind === 'track-fader' &&
                     command.target.trackId === 'track-1'
             );
             const followerFaderWrites = commands.filter(
                 (command) =>
                     command.kind === 'write-parameter' &&
-                    isRecordTarget(command.target) &&
                     command.target.kind === 'track-fader' &&
                     command.target.trackId === 'track-2'
             );
@@ -3534,16 +3524,13 @@ describe('renderTrackSubgraphOffline', () => {
             const targetWrites = commands.filter(
                 (command) =>
                     (command.kind === 'write-parameter' &&
-                        isRecordTarget(command.target) &&
+                        command.target.kind !== 'vca-fader' &&
                         command.target.trackId === 'track-1') ||
-                    (command.kind === 'write-device-parameter' &&
-                        isRecordTarget(command.target) &&
-                        command.target.trackId === 'track-1')
+                    (command.kind === 'write-device-parameter' && command.target.trackId === 'track-1')
             );
             const followerFaderWrites = commands.filter(
                 (command) =>
                     command.kind === 'write-parameter' &&
-                    isRecordTarget(command.target) &&
                     command.target.kind === 'track-fader' &&
                     command.target.trackId === 'track-2'
             );
