@@ -863,8 +863,9 @@ jobs:
       # Verify the selected native pnpm before exposing its executable.
       # Keep setup ahead of Node's pnpm store cache; use npm/pnpm acquisition
       # rather than the Corepack download path that failed in #3851.
+      # Allow setup-node manifest retries and its direct download fallback to finish.
       - name: Set up pnpm
-        timeout-minutes: 5
+        timeout-minutes: 10
         uses: ./.github/actions/setup-pnpm
         with:
           package_json_file: package.json

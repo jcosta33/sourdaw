@@ -25,6 +25,7 @@ import {
     SYSTEM_GPU_MEMORY_BUDGET_CHANNEL,
     SYSTEM_TOTAL_MEMORY_CHANNEL,
     WINDOW_CLOSE_CHANNEL,
+    WINDOW_IS_HIDDEN_CHANNEL,
     WINDOW_IS_MAXIMIZED_CHANNEL,
     WINDOW_MINIMIZE_CHANNEL,
     WINDOW_TOGGLE_MAXIMIZE_CHANNEL,
@@ -39,6 +40,7 @@ import {
 import { commandChannel, SCAN_PLUGINS } from './commands.js';
 import { APP_TITLE } from './protocol.js';
 import { asPositionalArguments, withTrustedSender, withTrustedSenderEvent, type IpcMainLike } from './router.js';
+import { windowIsHidden, type WindowVisibilityTarget } from './windowVisibility.js';
 
 import type { NativeHost } from './native.js';
 import type { ScanSupervisor } from './scan.js';
@@ -414,7 +416,7 @@ export const registerPathChannels = ({
  * way as `NativeDialogs`: the renderer may minimize, toggle the maximized
  * state, read that state, and close its own window — nothing else.
  */
-export type WindowControlTarget = {
+export type WindowControlTarget = WindowVisibilityTarget & {
     readonly minimize: () => void;
     readonly maximize: () => void;
     readonly unmaximize: () => void;
@@ -435,11 +437,13 @@ export type RegisterWindowControlChannelsInput = {
 };
 
 /**
- * The four window-control channels backing the frameless Linux chrome.
+ * The five window-control channels backing the frameless Linux chrome and the
+ * window's hidden state.
  *
  * Each one resolves the calling window from the sender, so the controls in one
  * window can never drive another, and a sender with no window is a no-op
- * (reported as not-maximized) rather than a throw into a dying renderer.
+ * (reported as not-maximized, and hidden) rather than a throw into a dying
+ * renderer.
  */
 export const registerWindowControlChannels = ({
     ipcMain,
@@ -483,6 +487,14 @@ export const registerWindowControlChannels = ({
             isTrustedFrameUrl,
             (event) => windowForSender(event.sender)?.isMaximized() ?? false
         )
+    );
+
+    ipcMain.handle(
+        WINDOW_IS_HIDDEN_CHANNEL,
+        withTrustedSenderEvent('window.isHidden', isTrustedFrameUrl, (event) => {
+            const window = windowForSender(event.sender);
+            return window === null || windowIsHidden(window);
+        })
     );
 };
 

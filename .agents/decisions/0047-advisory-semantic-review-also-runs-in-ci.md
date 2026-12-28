@@ -2,7 +2,7 @@
 type: adr
 id: 0047
 title: Advisory semantic review also runs in CI, on the trusted revision
-status: accepted
+status: superseded by 0055
 date: 2026-09-20
 owner: The Sourdaw team
 sources:
@@ -15,6 +15,10 @@ sources:
 ---
 
 # 0047 - Advisory semantic review also runs in CI, on the trusted revision
+
+> **Superseded by [0055](0055-retire-automatic-semantic-review.md).** The
+> advisory semantic review workflow and provider integration are retired; read
+> 0055 for the current decision.
 
 ## Context
 
