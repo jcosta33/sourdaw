@@ -13485,9 +13485,6 @@
         }
     },
     "src/modules/Project/useCases/projectPersistence/saveProject/__tests__/saveProject.snapshotContinuation.integration.spec.ts": {
-        "sourdaw-craft/no-external-data-assertion": {
-            "count": 1
-        },
         "sourdaw-craft/no-fixed-test-sleep": {
             "count": 2
         }
