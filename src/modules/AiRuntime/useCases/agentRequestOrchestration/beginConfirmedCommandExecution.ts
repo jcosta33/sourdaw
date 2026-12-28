@@ -330,6 +330,16 @@ function isHumanizerScalarPairEffective(pair: YeastPair): boolean {
     return isYeastCommandScalarValue(snapshot.type, paramId, value, snapshot.params);
 }
 
+function matchesLiveYeastRemoval(pair: YeastPair): boolean {
+    if (pair.action.type !== 'removeYeastProcessor') {
+        return true;
+    }
+    const { processorId, expectedProcessor } = pair.action.payload;
+    const rack = readYeastCommandGrounding(pair.deviceId);
+    const matches = rack?.processors.filter((item) => item.snapshot.id === processorId) ?? [];
+    return matches.length === 1 && isSameYeastCommandSnapshot(matches[0]?.snapshot, expectedProcessor);
+}
+
 function matchesYeastPayload(pair: YeastPair): boolean {
     const { payload, approvedPayload, argumentsValue } = pair;
     const serializedPayload = canonicalSerializedJson(payload);
@@ -369,6 +379,9 @@ function readYeastPairFailure(
     const owner = readYeastDeviceControls(pair.deviceId);
     if (!owner || owner.trackFrozen) {
         return 'The approved Yeast rack is unavailable or frozen.';
+    }
+    if (!matchesLiveYeastRemoval(pair)) {
+        return 'The approved Yeast processor is unavailable or changed.';
     }
     if (!isHumanizerScalarPairEffective(pair)) {
         return 'The approved Yeast scalar cannot take effect in the saved rack.';

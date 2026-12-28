@@ -1962,6 +1962,62 @@ describe('confirming stored proposals with retired runtime actions', () => {
         }
     );
 
+    it.each([true, false])('checks live removal preimage before reserving work (stale: %s)', async (stale) => {
+        await seedRealYeastPair('humanizer');
+        flushAutomergeStorageWrites();
+        clearUndoHistory();
+        const beforeA = structuredClone(readYeastCommandGrounding('device-a'));
+        const beforeB = structuredClone(readYeastCommandGrounding('device-b'));
+        const history = structuredClone(undoHistoryStore.value);
+        const snapshot = beforeB?.processors[0]?.snapshot;
+        if (!snapshot) {
+            throw new Error('Expected Humanizer');
+        }
+        const action = {
+            type: 'removeYeastProcessor',
+            payload: {
+                deviceId: 'device-b',
+                processorId: 'same-id',
+                expectedIndex: 0,
+                expectedProcessor: { ...snapshot, name: stale ? 'stale-name' : snapshot.name },
+            },
+        } as const;
+        const id = `live-removal-preimage-${stale}`;
+        const { runId } = setupCompiledProposal({ id, declaredActions: [action], compileWithOwner: true });
+        const attempts = structuredClone(agentRunLifecycle.get(runId)?.budgetAttempts);
+        const reserve = vi.spyOn(agentWorkBudget, 'reserveCommandWork');
+        const claim = vi.spyOn(agentRunWorkLease, 'claim');
+        const reconcile = vi.spyOn(agentWorkBudget, 'reconcileCommandWork');
+        try {
+            const result = await confirmPendingChatActions({ confirmationId: id });
+            expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            if (stale) {
+                expect(result).toEqual({
+                    status: 'failed',
+                    reason: 'The approved Yeast processor is unavailable or changed.',
+                });
+                expect(reserve).not.toHaveBeenCalled();
+                expect(claim).not.toHaveBeenCalled();
+                expect(reconcile).not.toHaveBeenCalled();
+                expect(agentRunLifecycle.get(runId)?.budgetAttempts).toEqual(attempts);
+                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+                expect(undoHistoryStore.value).toEqual(history);
+            } else {
+                expect(result).toEqual({ status: 'executed' });
+                expect(reserve).toHaveBeenCalledOnce();
+                expect(claim).toHaveBeenCalledOnce();
+                expect(readYeastCommandGrounding('device-b')?.processors).toEqual([]);
+                expect((await undo()).headConsumed).toBe(true);
+                expect(readYeastCommandGrounding('device-b')).toEqual(beforeB);
+                expect(readYeastCommandGrounding('device-a')).toEqual(beforeA);
+            }
+        } finally {
+            reserve.mockRestore();
+            claim.mockRestore();
+            reconcile.mockRestore();
+        }
+    });
+
     it('refuses a stored shadowed Humanizer scalar before reservations or writes', async () => {
         await seedRealYeastPair('humanizer');
         await executeAppAction({
