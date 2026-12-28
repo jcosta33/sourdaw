@@ -1,8 +1,7 @@
 import { describeSubgraphPrintInput } from '#/modules/AudioEngine/useCases';
 import { digest } from '#/utils/canonicalDigest';
 
-import { createTrackFreezeSourceSignature } from '../../services/createTrackFreezeSourceSignature';
-
+import { createTrackFreezeSourceSignature } from './createTrackFreezeSourceSignature';
 import { type FreezePrintInput } from './selectFreezePrintInput';
 
 /**
