@@ -10,6 +10,7 @@ const audioContext = vi.hoisted(() => ({ currentTime: 0 }));
 const nativeCursor = vi.hoisted(() => ({ beats: null as number | null }));
 const admissionPortFills = vi.hoisted(() => [] as unknown[]);
 const synthOnsetPortFills = vi.hoisted(() => [] as unknown[]);
+const prepareSynthOnset = vi.hoisted(() => vi.fn());
 
 vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/AudioEngine/useCases')>()),
@@ -18,6 +19,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     readNativeEngineCursorBeats: () => nativeCursor.beats,
+    prepareLiveSynthOnset: prepareSynthOnset,
 }));
 vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
@@ -31,14 +33,13 @@ vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
 
 async function loadFreshModules() {
     vi.resetModules();
-    const [registrar, arrangement, transportStores, transport] = await Promise.all([
+    const [registrar, arrangement, transportStores] = await Promise.all([
         import('../registerLiveMidiInputPorts'),
         import('#/modules/Arrangement/useCases'),
         import('#/modules/Transport/stores'),
-        import('#/modules/Transport/useCases'),
     ]);
     preparePlayingTransport(transportStores);
-    return { registrar, arrangement, transportStores, transport };
+    return { registrar, arrangement, transportStores };
 }
 
 // A parked transport answers from its own store and never reads the clock source.
@@ -90,7 +91,7 @@ describe('registerLiveMidiInputPorts', () => {
     it('binds the Transport synth onset preparation', () => {
         modules.registrar.registerLiveMidiInputPorts();
 
-        expect(synthOnsetPortFills).toEqual([modules.transport.prepareLiveSynthOnset]);
+        expect(synthOnsetPortFills).toEqual([prepareSynthOnset]);
     });
 
     it('fills the recording admission port with the Arrangement admission functions', () => {

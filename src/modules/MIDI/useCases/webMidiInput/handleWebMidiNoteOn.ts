@@ -24,7 +24,9 @@ import { type RealtimeMidiEvent } from '../../repositories/webMidi/realtimeMidiP
 import { releaseCapturedYeastVoices } from '../../repositories/webMidi/releaseCapturedYeastVoices';
 import { activeNotes, channelToNote } from '../../repositories/webMidi/state';
 
+import { captureBrowserEventPositionAt } from './captureEventBeat';
 import { handleWebMidiNoteOff } from './handleWebMidiNoteOff';
+import { prepareLiveSynthOnset } from './liveSynthOnsetPort';
 import { midiMessageHandlerDependencies } from './midiMessageHandlerDependencies';
 import { recordHeldNoteExpression } from './recordHeldNoteExpression';
 import { resolveAdmittedEventPosition } from './resolveAdmittedEventPosition';
@@ -572,7 +574,20 @@ export const handleWebMidiNoteOn = inject({
             // The built-in synth, set from the track's synth device when it is the
             // receiver and from its defaults when the chain holds no instrument
             // live input can voice.
-            const synthParams = deps.getSynthParamsForTrack(targetTrackId);
+            const storedParams = deps.getSynthParamsForTrack(targetTrackId);
+            let synthParams = storedParams;
+            if (transport?.isPlaying && receiver?.kind === 'builtin-synth') {
+                const readOnset = prepareLiveSynthOnset(instrumentTrackId, receiver.device.id, storedParams);
+                if (readOnset) {
+                    const audioTime =
+                        (dispatchFrame + 0.5) / engine.context.sampleRate -
+                        deps.getCompensationDelay(instrumentTrackId);
+                    const position = captureBrowserEventPositionAt(audioTime);
+                    if (position) {
+                        synthParams = readOnset(position.beat) ?? storedParams;
+                    }
+                }
+            }
             oscillator = deps.scheduleNote(
                 engine.context,
                 strip.gainNode,
