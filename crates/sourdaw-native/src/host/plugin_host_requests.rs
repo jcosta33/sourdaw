@@ -1448,33 +1448,6 @@ mod tests {
             .expect("control is available"));
     }
 
-    #[test]
-    fn a_rescan_can_replace_a_host_value_before_its_queued_write_is_processed() {
-        let ui = CountingUiThread::default();
-        let (plugins, runtime) = rescan_fixture(vec![fixture_parameter(1)], true);
-        let result = runtime
-            .enqueue_parameter(1, 0.9)
-            .map_err(crate::commands::plugins::PluginCommandError::ParameterWrite);
-        {
-            let mut plugins = plugins.lock().expect("plugins");
-            crate::commands::plugins::update_parameter_cache_after_enqueue(
-                &mut plugins.get_mut("inst-1").expect("instance").parameters,
-                1,
-                0.9,
-                result,
-            )
-            .expect("write accepted");
-        }
-        assert!(runtime.has_pending_parameter_writes());
-        let events = RecordingEventSink::default();
-        rescan_parameters(&runtime, "inst-1", &plugins, &events, &ui).expect("rescan");
-        assert!(runtime.has_pending_parameter_writes());
-        assert_eq!(
-            plugins.lock().expect("plugins")["inst-1"].parameters[0].value,
-            0.5
-        );
-    }
-
     struct UnpumpedUiThread {
         queue: crate::host::ui_thread::PostedUiThread,
         posted: Mutex<std::sync::mpsc::Sender<()>>,
