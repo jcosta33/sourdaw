@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, mkdtempSync, realpathSync, rmdirSync, statSync } 
 import { delimiter, join } from 'node:path';
 
 import { trustedDeliveryGitEnv } from './deliveryGit.ts';
-import { isLintSourcePath } from './lintTargets.ts';
+import { FILTER_ESLINT_TARGETS_FLAG, isLintSourcePath } from './lintTargets.ts';
 import { canonicalPath, fail } from './prContract.ts';
 import { parseWorktrees } from './removeLane.ts';
 import { artifactStorageRootFor, type StorageRootFilesystem } from './resourceGuardDisk.ts';
@@ -197,7 +197,17 @@ export function buildGuardedTypecheckArgs(guardScript: string, script: MergedTre
 }
 
 export function buildGuardedLintArgs(guardScript: string, files: readonly string[]): string[] {
-    return [guardScript, '--profile', 'focused', '--', 'pnpm', 'lint', '--', ...files.map(safePathArgument)];
+    return [
+        guardScript,
+        '--profile',
+        'focused',
+        '--',
+        'pnpm',
+        'lint',
+        '--',
+        FILTER_ESLINT_TARGETS_FLAG,
+        ...files.map(safePathArgument),
+    ];
 }
 
 export function buildGuardedSpecsEnv(

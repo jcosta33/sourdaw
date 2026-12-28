@@ -36,6 +36,7 @@ import {
     type StaleBaseSpecRunResult,
     type StaleBaseSpecVerification,
 } from '../deliverStaleBaseSpecs.ts';
+import { FILTER_ESLINT_TARGETS_FLAG } from '../lintTargets.ts';
 import { parseWorktrees } from '../removeLane.ts';
 import { resolveDefaultMaxRssBytes } from '../resourceGuardBudgets.ts';
 import { artifactStorageRootFor } from '../resourceGuardDisk.ts';
@@ -229,7 +230,7 @@ describe('buildGuardedTypecheckArgs', () => {
 });
 
 describe('buildGuardedLintArgs', () => {
-    it('runs changed-file lint through the focused resource guard and protects leading-dash paths', () => {
+    it('runs changed-file lint with the ESLint target filter through the focused resource guard and protects leading-dash paths', () => {
         expect(
             buildGuardedLintArgs('/repo/scripts/resourceGuard.ts', ['-edge.ts', 'src/modules/Audio/useCases/play.ts'])
         ).toEqual([
@@ -240,6 +241,7 @@ describe('buildGuardedLintArgs', () => {
             'pnpm',
             'lint',
             '--',
+            FILTER_ESLINT_TARGETS_FLAG,
             './-edge.ts',
             'src/modules/Audio/useCases/play.ts',
         ]);

@@ -54,8 +54,25 @@ describe('formatSpawnOutcome', () => {
 describe('runLint arguments', () => {
     it('requires a target unless the run is full', () => {
         expect(() => parseArgs([])).toThrow(/file target required/);
-        expect(parseArgs(['--full'])).toEqual({ files: [], fix: false, full: true });
-        expect(parseArgs(['src/a.ts'])).toEqual({ files: ['src/a.ts'], fix: false, full: false });
+        expect(parseArgs(['--full'])).toEqual({ files: [], fix: false, full: true, filterEslintTargets: false });
+        expect(parseArgs(['src/a.ts'])).toEqual({
+            files: ['src/a.ts'],
+            fix: false,
+            full: false,
+            filterEslintTargets: false,
+        });
+    });
+
+    it('accepts the ESLint target filter for a focused run only', () => {
+        expect(parseArgs(['--filter-eslint-targets', 'src/a.ts'])).toEqual({
+            files: ['src/a.ts'],
+            fix: false,
+            full: false,
+            filterEslintTargets: true,
+        });
+        expect(() => parseArgs(['--full', '--filter-eslint-targets'])).toThrow(
+            /--full does not accept --filter-eslint-targets/
+        );
     });
 
     it('refuses a full-tree automatic fix', () => {
@@ -391,7 +408,7 @@ echo "other-pass=$*"
         }
     }
 
-    function runTargets(targets: string[]) {
+    function runTargets(targets: string[], modeArgs: readonly string[] = []) {
         const directory = mkdtempSync(join(tmpdir(), 'run-lint-targets-'));
         try {
             writeFileSync(join(directory, 'oxlint-quality-baseline.json'), '{}\n');
@@ -412,7 +429,7 @@ echo "other-pass=$*"
 `
             );
             chmodSync(shim, 0o755);
-            return spawnSync(process.execPath, [resolve('scripts/runLint.ts'), ...targets], {
+            return spawnSync(process.execPath, [resolve('scripts/runLint.ts'), ...modeArgs, ...targets], {
                 cwd: directory,
                 encoding: 'utf8',
                 env: { ...process.env, PATH: directory },
@@ -422,9 +439,39 @@ echo "other-pass=$*"
         }
     }
 
-    it('routes focused files only to the engines whose full pass covers them', () => {
-        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+    it('sends every ordinary focused file to ESLint and the Oxlint passes', () => {
+        const targets = [
+            'src/a.ts',
+            'eslint.config.mjs',
+            'scripts/example.mjs',
+            'scripts/example.cjs',
+            'src/app/example.mts',
+            'src/app/example.cts',
+            'scripts/lint-migration-fixture/example.cjs',
+            'tests/e2e/fixtures/hmrDisconnect/App.js',
+            'scripts/tool.mjs',
+        ];
         const result = runTargets(targets);
+
+        expect(result.status, result.stderr).toBe(0);
+        const lines = result.stdout.split('\n');
+        const eslint = lines.find((line) => line.startsWith('other-pass=exec eslint ')) ?? '';
+        const plugins = lines.find((line) => line.includes('--config=.oxlint-plugins.json')) ?? '';
+        const oxlint =
+            lines.find((line) => line.startsWith('other-pass=exec oxlint --no-error-on-unmatched-pattern')) ?? '';
+        const quality = result.stderr.split('\n').find((line) => line.startsWith('quality-args=')) ?? '';
+
+        for (const target of targets) {
+            expect(eslint).toContain(target);
+            expect(oxlint).toContain(target);
+            expect(plugins).toContain(target);
+            expect(quality).toContain(target);
+        }
+    });
+
+    it('filters ESLint to its full-pass targets when the delivery changed-file mode is selected', () => {
+        const targets = ['src/a.ts', 'tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
+        const result = runTargets(targets, ['--filter-eslint-targets']);
 
         expect(result.status, result.stderr).toBe(0);
         const lines = result.stdout.split('\n');
@@ -444,9 +491,9 @@ echo "other-pass=$*"
         }
     });
 
-    it('skips ESLint for a focused run whose files only Oxlint covers', () => {
+    it('skips ESLint when the delivery changed-file mode names only files outside its full-pass targets', () => {
         const targets = ['tests/e2e/fixtures/hmrDisconnect/App.js', 'scripts/tool.mjs'];
-        const result = runTargets(targets);
+        const result = runTargets(targets, ['--filter-eslint-targets']);
 
         expect(result.status, result.stderr).toBe(0);
         expect(result.stdout).not.toContain('other-pass=exec eslint ');

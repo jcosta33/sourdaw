@@ -9,6 +9,7 @@ import ts from 'typescript';
 
 import { parseQualityReport, QUALITY_CONFIG, readQualityBudget, reconcileQualityBudget } from './lintQualityBudget.ts';
 import {
+    FILTER_ESLINT_TARGETS_FLAG,
     FULL_ESLINT_PASS_TARGETS,
     FULL_ESLINT_TARGETS,
     FULL_OXLINT_TARGETS,
@@ -21,12 +22,14 @@ type Options = {
     files: string[];
     fix: boolean;
     full: boolean;
+    filterEslintTargets: boolean;
 };
 
 export function parseArgs(args: string[]): Options {
     const files: string[] = [];
     let fix = false;
     let full = false;
+    let filterEslintTargets = false;
     for (const argument of args) {
         if (argument === '--') {
             continue;
@@ -37,6 +40,10 @@ export function parseArgs(args: string[]): Options {
         }
         if (argument === '--full') {
             full = true;
+            continue;
+        }
+        if (argument === FILTER_ESLINT_TARGETS_FLAG) {
+            filterEslintTargets = true;
             continue;
         }
         if (argument.startsWith('-')) {
@@ -53,7 +60,10 @@ export function parseArgs(args: string[]): Options {
     if (fix && full) {
         throw new Error('full-tree automatic lint fixes are forbidden');
     }
-    return { files, fix, full };
+    if (full && filterEslintTargets) {
+        throw new Error(`--full does not accept ${FILTER_ESLINT_TARGETS_FLAG}`);
+    }
+    return { files, fix, full, filterEslintTargets };
 }
 
 const ESLINT_HEAP_MIB = 8_192;
@@ -232,14 +242,17 @@ export const FULL_ESLINT_PASSES: readonly EslintPass[] = [
     },
 ];
 
-function eslintPasses(options: Pick<Options, 'files' | 'full'>): readonly EslintPass[] {
+function eslintPasses(options: Pick<Options, 'files' | 'full' | 'filterEslintTargets'>): readonly EslintPass[] {
     if (options.full) {
         return FULL_ESLINT_PASSES;
     }
-    const root = process.cwd();
-    const targets = options.files.filter((file) =>
-        isEslintSourcePath(relative(root, resolve(root, file)).split(sep).join('/'))
-    );
+    let targets = options.files;
+    if (options.filterEslintTargets) {
+        const root = process.cwd();
+        targets = options.files.filter((file) =>
+            isEslintSourcePath(relative(root, resolve(root, file)).split(sep).join('/'))
+        );
+    }
     if (targets.length === 0) {
         return [];
     }

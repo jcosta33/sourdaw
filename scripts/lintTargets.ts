@@ -25,6 +25,9 @@ export const FULL_ESLINT_TARGETS: readonly string[] = [
 
 const LINTED_SOURCE_FILE = /\.(?:[cm]?[jt]sx?)$/u;
 
+/** Option that restricts a focused ESLint pass to files the full ESLint passes cover. */
+export const FILTER_ESLINT_TARGETS_FLAG = '--filter-eslint-targets';
+
 /** Whether a repository-relative path matches a full ESLint pass target. */
 export function isEslintSourcePath(repoPath: string): boolean {
     return FULL_ESLINT_TARGETS.some((pattern) => matchesGlob(repoPath, pattern));

@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 
+import { FILTER_ESLINT_TARGETS_FLAG } from './lintTargets.ts';
 import { canonicalPath, containsPath } from './prContract.ts';
 
 import type { GuardFailureReceipt } from './guardFailureReceipt.ts';
@@ -508,6 +509,7 @@ function parseRunLintArgs(args: readonly string[]): ParsedRunLintOptions | undef
     const files: string[] = [];
     let fix = false;
     let full = false;
+    let filterEslintTargets = false;
 
     for (const argument of args) {
         if (argument === '--') {
@@ -521,13 +523,17 @@ function parseRunLintArgs(args: readonly string[]): ParsedRunLintOptions | undef
             full = true;
             continue;
         }
+        if (argument === FILTER_ESLINT_TARGETS_FLAG) {
+            filterEslintTargets = true;
+            continue;
+        }
         if (argument.startsWith('-')) {
             return undefined;
         }
         files.push(argument);
     }
 
-    if ((full && files.length > 0) || (!full && files.length === 0) || (fix && full)) {
+    if ((full && files.length > 0) || (!full && files.length === 0) || (fix && full) || (full && filterEslintTargets)) {
         return undefined;
     }
 

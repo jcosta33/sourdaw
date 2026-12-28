@@ -556,6 +556,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
         ['covering directory', ['lint', 'src']],
         ['lint:full', ['lint:full']],
         ['lint --full', ['lint', '--full']],
+        ['filtered explicit lint', ['lint', '--', '--filter-eslint-targets', 'src/a.ts']],
     ])('discharges a raw quality-oxlint receipt at a descendant commit via pnpm %s', async (_label, commandArgs) => {
         const fixture = createLaneFixture({
             'src/a.ts': 'export const a = 1;\n',
@@ -587,6 +588,49 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
         expect(
             logs.some((line) => line.includes(`guard: failure resolved by committed change 222222222; receipt cleared`))
         ).toBe(true);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+    });
+
+    it('recognizes a filtered focused lint receipt for descendant discharge and target-replacement recovery', async () => {
+        const fixture = createLaneFixture({
+            'src/new.ts': 'export const n = 1;\n',
+        });
+        const receipt = makeReceipt(fixture, {
+            command: 'pnpm',
+            args: ['lint', '--', '--filter-eslint-targets', 'src/a.ts'],
+        });
+        writeGuardFailureReceipt(fixture.primaryRoot, receipt);
+
+        const descendantLane: DetectedLane = {
+            ...fixture.lane,
+            headSha: '2222222222222222222222222222222222222222',
+        };
+        const dischargeCode = await runGuardCli(['--', 'pnpm', 'lint', '--', '--filter-eslint-targets', 'src/a.ts'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => descendantLane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async () => cleanResult(),
+        });
+        expect(dischargeCode).toBe(0);
+        expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
+
+        writeGuardFailureReceipt(fixture.primaryRoot, receipt);
+        const calls: Array<{ command: string; args: string[] }> = [];
+        const recoverCode = await runGuardCli(['--recover', '--replace-lint-target', 'src/a.ts=src/new.ts'], {
+            cwd: fixture.worktreePath,
+            detectLane: () => fixture.lane,
+            assertModulesPreflight: () => undefined,
+            log: () => undefined,
+            error: () => undefined,
+            runCommand: async (input) => {
+                calls.push({ command: input.command, args: input.args });
+                return cleanResult();
+            },
+        });
+        expect(recoverCode).toBe(0);
+        expect(calls).toEqual([{ command: 'pnpm', args: ['lint', '--', '--filter-eslint-targets', 'src/new.ts'] }]);
         expect(readGuardFailureReceipt(fixture.primaryRoot, fixture.laneName)).toBeUndefined();
     });
 
@@ -795,6 +839,7 @@ describe('resourceGuard CLI integration for raw quality-oxlint recovery and disc
             ['pnpm', 'lint'],
             ['pnpm', 'lint', '--full', 'src/a.ts'],
             ['pnpm', 'lint', '--format', 'json', 'src/a.ts'],
+            ['pnpm', 'lint', '--full', '--filter-eslint-targets'],
         ]) {
             const code = await runGuardCli(['--', ...args], {
                 cwd: fixture.worktreePath,
