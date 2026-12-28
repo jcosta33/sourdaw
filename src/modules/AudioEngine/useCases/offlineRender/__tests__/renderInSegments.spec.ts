@@ -291,7 +291,7 @@ describe('renderInSegments', () => {
                 segmentSeconds: 1,
                 onRenderProgress: progress,
             });
-            void rendering.catch(() => undefined);
+            const outcome = rendering.catch((error: unknown) => error);
 
             for (let poll = 1; poll <= 12; poll += 1) {
                 harness.clock.currentTime = poll / 16;
@@ -303,7 +303,7 @@ describe('renderInSegments', () => {
             await harness.reachCheckpoint(1);
             await harness.reachCheckpoint(2);
             await harness.finishRendering();
-            await expect(rendering).resolves.toBe(harness.buffer);
+            expect(await outcome).toBe(harness.buffer);
             expect(progress.mock.calls).toEqual([[1 / 3], [2 / 3]]);
         });
 
@@ -320,17 +320,17 @@ describe('renderInSegments', () => {
 
             harness.clock.currentTime = 0.5;
             await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
-            const observations = [NaN, Infinity, -Infinity, 0.25, 0.5, 0.4, 0.5, 10, 10, 10];
-            for (const [index, time] of observations.entries()) {
+            const observations = [NaN, Infinity, -Infinity, 0.25, 0.5, 0.4, 0.5];
+            for (const time of observations) {
                 harness.clock.currentTime = time;
-                if (index === 7) {
-                    harness.clock.state = 'closed';
-                }
                 await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
-                if (index < 9) {
-                    expect(harness.closeCount()).toBe(0);
-                }
             }
+
+            harness.clock.state = 'closed';
+            harness.clock.currentTime = 10;
+            await vi.advanceTimersByTimeAsync(2 * NO_PROGRESS_POLL_MS);
+            expect(harness.closeCount()).toBe(0);
+            await vi.advanceTimersByTimeAsync(NO_PROGRESS_POLL_MS);
 
             await rejected;
             expect(harness.closeCount()).toBe(1);
