@@ -1,7 +1,7 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -29,9 +29,9 @@ function commit(root: string, message: string): string {
 
 const allPackageIds = wasmArtifacts.packages.map((spec) => spec.id);
 
-function createGitFixture(): { root: string; base: string } {
-    const root = mkdtempSync(join(tmpdir(), 'sourdaw-wasm-freshness-'));
-    directories.push(root);
+function createGitFixture(existingRoot?: string): { root: string; base: string } {
+    const root = existingRoot ?? mkdtempSync(join(tmpdir(), 'sourdaw-wasm-freshness-'));
+    if (existingRoot === undefined) directories.push(root);
     writeFileSync(
         join(root, 'Cargo.toml'),
         [
@@ -314,5 +314,58 @@ describe('WASM rebuild comparison', () => {
 
     it('reports no stale artifacts when regeneration changed nothing', () => {
         expect(staleWasmArtifacts({ selected: ['scoring'], changedPaths: [] })).toEqual([]);
+    });
+});
+
+
+describe('workflow-controlled freshness CLI', () => {
+    it('uses source pins, rebuilds selected source and reports changed bytes', () => {
+        const workspace = mkdtempSync(join(tmpdir(), 'sourdaw-freshness-control-'));
+        directories.push(workspace);
+        const source = join(workspace, 'source');
+        const control = join(workspace, 'freshness-control');
+        const bin = join(workspace, 'bin');
+        mkdirSync(source);
+        mkdirSync(control);
+        mkdirSync(bin);
+        createGitFixture(source);
+        const scripts = [
+            'wasmFreshness.ts', 'hostedWasmArtifacts.ts', 'hostedWasmSourceContext.ts',
+            'hostedWasmZip.ts', 'wasm-artifacts.ts', 'wasmToolchainPins.ts', 'workspaceManifestFingerprint.ts',
+        ];
+        const repository = resolve(import.meta.dirname, '../..');
+        for (const root of [source, control]) {
+            mkdirSync(join(root, 'scripts'));
+            for (const script of scripts) copyFileSync(join(repository, 'scripts', script), join(root, 'scripts', script));
+        }
+        mkdirSync(join(source, 'public/wasm'), { recursive: true });
+        writeFileSync(join(source, 'public/wasm/manifest.json'), '{}\n');
+        writeFileSync(join(source, 'rust-toolchain.toml'), '[toolchain]\nchannel = "1.99.1"\n');
+        const base = commit(source, 'add source toolkit');
+        git(control, ['init', '--quiet']);
+        const workflow = commit(control, 'add control toolkit');
+        const calls = join(workspace, 'calls');
+        writeFileSync(join(bin, 'pnpm'), '#!/bin/sh\nprintf "%s:%s\\n" "$PWD" "$1" >> "$CALLS"\nif [ "$1" = wasm:manifest ]; then printf changed > public/wasm/manifest.json; fi\n');
+        chmodSync(join(bin, 'pnpm'), 0o755);
+        const output = join(workspace, 'output');
+        writeFileSync(output, '');
+        const run = (mode: string, head: string, overrides: Record<string, string> = {}) => spawnSync(
+            process.execPath, [join(control, 'scripts/wasmFreshness.ts'), mode, '--source', source],
+            { cwd: source, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, BASE_SHA: base,
+                HEAD_SHA: head, WORKFLOW_SHA: workflow, GITHUB_OUTPUT: output, CALLS: calls, ...overrides } }
+        );
+        expect(run('pins', base).status).toBe(0);
+        expect(readFileSync(output, 'utf8')).toContain('rust-toolchain=1.99.1\nwasm-pack=0.15.1\n');
+        expect(run('check', base).stdout).toContain('nothing to rebuild');
+        expect(run('pins', base, { WORKFLOW_SHA: 'a'.repeat(40) }).status).not.toBe(0);
+        writeFileSync(join(source, 'crates/daw-dsp/src/lib.rs'), 'pub fn changed() {}\n');
+        const head = commit(source, 'change dsp');
+        const result = run('check', head);
+        expect(result.status).toBe(1);
+        expect(result.stderr).toContain('public/wasm/manifest.json');
+        expect(readFileSync(calls, 'utf8').trim().split('\n')).toEqual([
+            `${source}:wasm:dsp`, `${source}:wasm:manifest`, `${source}:wasm:verify`,
+        ]);
+        expect(run('pins', head).stderr).toContain('clean source checkout');
     });
 });

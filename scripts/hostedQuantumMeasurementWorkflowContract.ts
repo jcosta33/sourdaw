@@ -62,6 +62,7 @@ export const HOSTED_QUANTUM_MEASUREMENT_TRIGGER_PATHS = Array.from(
 
 const EXPECTED_STEP_NAMES = [
     'Checkout workflow control',
+    'Checkout WASM freshness control',
     'Checkout source head',
     'Set up pnpm',
     'Set up Node',
@@ -237,6 +238,17 @@ function assertCheckout(named: (name: string) => UnknownRecord): void {
         },
         'the credentialless sparse base-branch workflow control checkout'
     );
+    const freshness = named('Checkout WASM freshness control');
+    requireWorkingDirectory(freshness, undefined);
+    requireEqual(freshness.uses, 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1', 'the pinned freshness control checkout action');
+    requireEqual(freshness.with, {
+        ref: '${{ github.workflow_sha }}',
+        path: 'freshness-control',
+        'fetch-depth': 1,
+        'persist-credentials': false,
+        'sparse-checkout': '/scripts/wasmFreshness.ts\n/scripts/hostedWasmArtifacts.ts\n/scripts/hostedWasmSourceContext.ts\n/scripts/hostedWasmZip.ts\n/scripts/wasm-artifacts.ts\n/scripts/wasmToolchainPins.ts\n/scripts/workspaceManifestFingerprint.ts\n',
+        'sparse-checkout-cone-mode': false,
+    }, 'the credentialless sparse immutable workflow freshness checkout');
     const checkout = named('Checkout source head');
     requireWorkingDirectory(checkout, undefined);
     requireEqual(
@@ -299,11 +311,8 @@ function assertWasmFreshnessAdmission(named: (name: string) => UnknownRecord): v
     const pins = named('Resolve pinned WASM toolchain');
     requireWorkingDirectory(pins, 'source');
     requireEqual(pins.id, 'wasm-pins', 'the pinned WASM toolchain outputs');
-    requireEqual(
-        pins.run,
-        'node scripts/wasmFreshness.ts pins',
-        'the pinned Rust toolchain and wasm-pack lookup for WASM freshness'
-    );
+    requireEqual(pins.shell, 'bash', 'the bash WASM freshness pins');
+    requireRunDigest(pins, 'aea5e2ce089af76755aa26bd7e63d0a9e6ab5bcc35cc3cb2d5ee39bee2c15bc6', 'the exact WASM freshness pins selector');
 
     const restore = named('Restore pinned Rust toolchain');
     requireWorkingDirectory(restore, undefined);
@@ -358,19 +367,15 @@ function assertWasmFreshnessAdmission(named: (name: string) => UnknownRecord): v
 
     const check = named('Verify WASM artifact freshness');
     requireWorkingDirectory(check, 'source');
-    requireEqual(
-        check.run,
-        'node scripts/wasmFreshness.ts check',
-        'the pinned git-derived WASM rebuild-and-compare freshness admission'
-    );
-    requireEqual(
-        check.env,
-        {
-            BASE_SHA: '${{ github.event.pull_request.base.sha }}',
-            HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
-        },
-        'the exact PR base and head for the WASM freshness admission'
-    );
+    requireEqual(check.shell, 'bash', 'the bash WASM freshness check');
+    requireRunDigest(check, '3cbacf2824125e2d3a743ac1e3b11235197a79c0e01f6289d00fe1b9a6169312', 'the exact WASM freshness check selector');
+    const expectedEnv = {
+        BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+        HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+        WORKFLOW_SHA: '${{ github.workflow_sha }}',
+    };
+    requireEqual(pins.env, expectedEnv, 'the exact revisions for WASM toolchain lookup');
+    requireEqual(check.env, expectedEnv, 'the exact revisions for WASM freshness admission');
 }
 
 function assertMeasurement(named: (name: string) => UnknownRecord): void {
