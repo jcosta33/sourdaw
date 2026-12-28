@@ -230,6 +230,8 @@ authors' MIT and Apache-2.0 texts but no notice from the interface authors, so t
 interfaces require are reproduced in
 [PLUGIN-INTERFACE-NOTICES.txt](./PLUGIN-INTERFACE-NOTICES.txt).
 
+VST is a registered trademark of Steinberg Media Technologies GmbH.
+
 ## Fonts
 
 The app sets its text in [Barlow](https://github.com/jpt/barlow). [Inter](https://github.com/rsms/inter)
