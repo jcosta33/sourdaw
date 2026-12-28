@@ -65,7 +65,7 @@ function resolveNativeRoutingSets(input: BuildNativeOfflineGraphCommandsInput) {
     return { projectTracks, disabledSinks, busIds, routingBusIds, routingTrackIds };
 }
 
-function resolveStripDevices(track: Track, captured?: ReturnType<typeof captureOfflineRenderInput>) {
+function resolveStripDevices(track: Track, captured?: Pick<NativeOfflineGraphCaptured, 'nativeDevices'>) {
     return track.devices.map((device) => {
         if (captured) {
             return captured.nativeDevices.get(device.id) ?? device;

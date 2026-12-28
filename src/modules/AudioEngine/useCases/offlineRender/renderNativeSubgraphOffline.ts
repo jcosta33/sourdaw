@@ -15,7 +15,8 @@ import { projectDeviceForNativeBody } from '../livePlayback/projectDeviceForNati
 import { affectsTrack } from './affectsTrack';
 import { buildNativeSubgraphGraphCommands } from './buildNativeSubgraphGraphCommands';
 import { captureOfflineSchedulingInput } from './captureOfflineSchedulingInput';
-import { type captureOfflineSubgraphInput, type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { type OfflineSubgraphSource } from './captureOfflineSubgraphInput';
+import { type captureSubgraphRenderInput } from './captureSubgraphRenderInput';
 import { collectWiredSidechainDetectorRoutes } from './collectWiredSidechainDetectorRoutes';
 import { createScheduleTally } from './createScheduleTally';
 import { inspectRenderedPreEdge } from './hasPreEdgeSoundInBuffer';
@@ -34,7 +35,7 @@ import { type OfflineRenderContext } from './resolveRenderContext';
 import { type OfflineRenderGateModulator, selectOfflineRenderEngine } from './selectOfflineRenderEngine';
 import { type OfflineScheduleTally } from './types';
 
-type CapturedSubgraphInput = ReturnType<typeof captureOfflineSubgraphInput>;
+type CapturedSubgraphInput = Awaited<ReturnType<typeof captureSubgraphRenderInput>>['captured'];
 
 type RenderNativeSubgraphOfflineInput = Readonly<{
     targetTrackId: string;
@@ -285,7 +286,7 @@ async function executeNativeSubgraphRender(
     const { renderContext } = input;
     const projectPpqEndpoints = renderContext.projectPpqEndpoints;
     const resolveTempoAtBeat = renderContext.resolveTempoAtBeat;
-    if (!projectPpqEndpoints || !resolveTempoAtBeat) {
+    if (!resolveTempoAtBeat) {
         return null;
     }
     const tally = createScheduleTally(input.latency, input.shiftFrames / input.sampleRate);

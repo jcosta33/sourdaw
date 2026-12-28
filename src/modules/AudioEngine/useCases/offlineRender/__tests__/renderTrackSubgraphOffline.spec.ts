@@ -3586,13 +3586,9 @@ describe('renderTrackSubgraphOffline', () => {
                 expect(renderGraphOffline).toHaveBeenCalledTimes(1);
                 const clipCommands = commands.filter((command) => command.kind === 'schedule-clip');
                 expect(clipCommands.length).toBeGreaterThan(0);
-                const windows = clipCommands.map((command) =>
-                    command.kind === 'schedule-clip' ? command.playback.window : undefined
-                );
+                const windows = clipCommands.map((command) => command.playback.window);
                 expect(windows.every((window) => window === undefined)).toBe(true);
-                const durations = clipCommands.map((command) =>
-                    command.kind === 'schedule-clip' ? command.playback.durationSeconds : 0
-                );
+                const durations = clipCommands.map((command) => command.playback.durationSeconds);
                 expect(Math.max(...durations)).toBeGreaterThan(2);
             } finally {
                 audioBufferCache.remove('tail-source');
