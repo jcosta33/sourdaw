@@ -123,14 +123,25 @@ function addTrackDeviceIds(tracks: readonly TrackLike[], ids: Set<string>): void
  * entry's closures cannot be inspected. Devices in a stored arrangement count because switching
  * arrangements does not re-hydrate racks (the hydrate writes them for those devices) — treating
  * them as unreachable would lose their processors on the switch.
+ *
+ * The ACTIVE arrangement's stored snapshot is skipped: `arrangementStore` refreshes it only when
+ * the arrangement is switched away or the project is saved, so between those its tracks may still
+ * name a device the musician already removed from the live project. The live tracks are that
+ * arrangement's truth.
  */
 export function readReachableYeastDeviceIds(): ReadonlySet<string> {
     const ids = new Set<string>();
     for (const deviceId of yeastDeviceIdsInProjectOrder()) {
         ids.add(deviceId);
     }
-    for (const arrangement of arrangementStore.value?.arrangements ?? []) {
-        addTrackDeviceIds(arrangement.tracks.tracks, ids);
+    const arrangementState = arrangementStore.value;
+    if (arrangementState) {
+        for (const arrangement of arrangementState.arrangements) {
+            if (arrangement.id === arrangementState.activeArrangementId) {
+                continue;
+            }
+            addTrackDeviceIds(arrangement.tracks.tracks, ids);
+        }
     }
     const history = undoHistoryStore.value;
     for (const entry of [...(history?.past ?? []), ...(history?.future ?? [])]) {

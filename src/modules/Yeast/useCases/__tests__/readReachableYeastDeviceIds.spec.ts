@@ -7,8 +7,9 @@ type HistoryEntry = UndoHistoryStoreState['past'][number];
 
 const mocks = vi.hoisted(() => ({
     projectDeviceIds: [] as string[],
-    arrangementTracks: [] as Array<{
-        devices: Array<{ id: string; type: string }>;
+    arrangements: [] as Array<{
+        id: string;
+        tracks: { tracks: Array<{ devices: Array<{ id: string; type: string }> }> };
     }>,
     history: { past: [] as HistoryEntry[], future: [] as HistoryEntry[] },
 }));
@@ -24,7 +25,7 @@ vi.mock('#/modules/Project/stores', () => ({
     arrangementStore: {
         get value() {
             return {
-                arrangements: [{ tracks: { tracks: mocks.arrangementTracks, selectedTrackId: null } }],
+                arrangements: mocks.arrangements,
                 activeArrangementId: 'arrangement-a',
             };
         },
@@ -59,15 +60,28 @@ function restoreDeviceAction(deviceId: string, deviceType: string): AppAction {
 describe('readReachableYeastDeviceIds', () => {
     beforeEach(() => {
         mocks.projectDeviceIds = [];
-        mocks.arrangementTracks = [];
+        mocks.arrangements = [];
         mocks.history = { past: [], future: [] };
     });
 
-    it('includes live project devices and devices held only by a stored arrangement', () => {
+    it('includes live project devices and devices held only by a stored non-active arrangement', () => {
         mocks.projectDeviceIds = ['project-yeast'];
-        mocks.arrangementTracks = [
-            { devices: [{ id: 'arrangement-yeast', type: 'yeast' }] },
-            { devices: [{ id: 'arrangement-other', type: 'synth' }] },
+        mocks.arrangements = [
+            {
+                id: 'arrangement-a',
+                // The active arrangement's stored snapshot is stale: this device was removed from
+                // the live project and must not keep its rack reachable.
+                tracks: { tracks: [{ devices: [{ id: 'stale-active-yeast', type: 'yeast' }] }] },
+            },
+            {
+                id: 'arrangement-b',
+                tracks: {
+                    tracks: [
+                        { devices: [{ id: 'arrangement-yeast', type: 'yeast' }] },
+                        { devices: [{ id: 'arrangement-other', type: 'synth' }] },
+                    ],
+                },
+            },
         ];
 
         expect([...readReachableYeastDeviceIds()].sort()).toEqual(['arrangement-yeast', 'project-yeast']);
