@@ -167,6 +167,9 @@ describe('failed branch switch keeps the outgoing branch live Yeast racks', () =
         expect(trackStore.value?.tracks.map((track) => track.id)).toEqual([TRACK_ID]);
         expect(storedRackDeviceIds(activeRoot())).toContain(DEVICE_ID);
 
+        // Keep the incoming branch's staged rack removal pending until the switch has rolled back.
+        vi.stubGlobal('requestAnimationFrame', () => 1);
+        vi.stubGlobal('cancelAnimationFrame', () => undefined);
         const persistence = holdNextPersistence();
         const switching = switchBranch(featureBranchId);
         const switchOutcome = expect(switching).rejects.toThrow('quota exceeded');
