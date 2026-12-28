@@ -354,7 +354,8 @@ function formatClaimStateReport(report: ClaimStateReport): string {
     ];
     for (const entry of report.readings) {
         const claim = entry.claim.replaceAll(/\s+/g, ' ');
-        lines.push(`  [${entry.reading} p=${String(entry.probability)}] ${entry.id}: ${claim}`);
+        const id = entry.id.replaceAll(/\s+/g, ' ');
+        lines.push(`  [${entry.reading} p=${String(entry.probability)}] ${id}: ${claim}`);
     }
     lines.push('Readings are advice for the orchestrator before dispatching the message; they never block it.');
     return `${lines.join('\n')}\n`;

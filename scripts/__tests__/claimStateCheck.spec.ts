@@ -168,18 +168,18 @@ describe('claim-versus-state advisory', () => {
         expect(result.out).toContain('never block it');
     });
 
-    it('keeps a multiline claim on its one report line', async () => {
+    it('keeps a multiline claim and id on their one report line', async () => {
         const multilineInput = {
             message: 'The claim spans two lines.',
             states: [{ id: 'only', description: 'The only enumerated state.' }],
-            claims: [{ id: 'multi', text: 'First line.\nSecond line.' }],
+            claims: [{ id: 'multi\nid', text: 'First line.\nSecond line.' }],
         };
         const result = await run([writeInput(JSON.stringify(multilineInput))], {
-            response: typeSafeResponse({ multi: 0.9 }),
+            response: typeSafeResponse({ 'multi\nid': 0.9 }),
         });
         expect(result.code).toBe(0);
-        expect(result.out).toContain('[holds-across-states p=0.9] multi: First line. Second line.');
-        expect(result.out.split('\n').filter((line) => line.includes('multi:'))).toHaveLength(1);
+        expect(result.out).toContain('[holds-across-states p=0.9] multi id: First line. Second line.');
+        expect(result.out.split('\n').filter((line) => line.includes('multi id:'))).toHaveLength(1);
     });
 
     it('reads 0.7 as holding, 0.3 as likely false in some state, and the band between as unsettled', async () => {
