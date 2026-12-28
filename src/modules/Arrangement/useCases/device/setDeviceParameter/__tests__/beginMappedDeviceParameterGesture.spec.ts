@@ -53,13 +53,17 @@ describe('mapped device gesture', () => {
     it('samples without saving, plans the guarded action and restores current canonical audio', () => {
         const gesture = beginMappedDeviceParameterGesture('d1', 'detune');
         expect(gesture).toBeDefined();
-        if (!gesture) throw new Error('gesture was not admitted');
+        if (!gesture) {
+            throw new Error('gesture was not admitted');
+        }
         expect(gesture.sample(500)).toBe(100);
         expect(trackStore.value?.tracks[0]?.devices[0]?.parameterValues.detune).toBe(5);
         expect(mocks.update).toHaveBeenCalledWith('t1', 'd1', 'detune', 100, mocks.owner);
         const planned = gesture.plan([]);
         expect(planned.kind).toBe('action');
-        if (planned.kind !== 'action') throw new Error('action was not planned');
+        if (planned.kind !== 'action') {
+            throw new Error('action was not planned');
+        }
         expect(planned.action.payload).toMatchObject({
             deviceId: 'd1',
             paramId: 'detune',
@@ -94,7 +98,9 @@ describe('mapped device gesture', () => {
         ];
         trackStore.set({ ...defaultTrackState, tracks: [track] });
         const gesture = beginMappedDeviceParameterGesture('d1', 'amount');
-        if (!gesture) throw new Error('gesture was not admitted');
+        if (!gesture) {
+            throw new Error('gesture was not admitted');
+        }
         const original = gesture.expectedWitness();
 
         const updated = {
@@ -105,7 +111,9 @@ describe('mapped device gesture', () => {
         };
         trackStore.set({ ...defaultTrackState, tracks: [updated] });
         const threshold = gesture.readAffectedWitness('threshold');
-        if (!threshold) throw new Error('threshold witness was not available');
+        if (!threshold) {
+            throw new Error('threshold witness was not available');
+        }
 
         expect(gesture.rebaseWithReceipt(new Map([['threshold', threshold]]))).toBe(!changeRatio);
         const expected = gesture.expectedWitness();

@@ -1,6 +1,6 @@
-import { type createMappedDeviceParameterCoordinator } from './createMappedDeviceParameterCoordinator';
-
 import { type MidiMappingScaleMode } from '../../stores/midiLearnStore';
+
+import { type createMappedDeviceParameterCoordinator } from './createMappedDeviceParameterCoordinator';
 
 import type { Track } from '#/modules/Arrangement/stores';
 

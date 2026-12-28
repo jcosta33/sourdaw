@@ -36,8 +36,8 @@ import {
     resetCrdtProjectAuthority,
     settlePendingProjectWritesAndCaptureRevision,
 } from '#/modules/CrdtDocument/useCases';
-import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { findFermenterDevice } from '#/modules/Fermenter/useCases';
+import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 import { setNotificationEventBus } from '#/utils/Notification/notificationEventBus';
 
 import { handleCompleteMidiLearn } from '../../../handlers/midiLearn/handleRestoreMidiLearnMappings';

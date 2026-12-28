@@ -111,8 +111,9 @@ function prepareBatchAbort(
     prepared: PreparedBatchAction,
     authority: HandlerValidationContext['deviceParameterRuntimeAuthority']
 ) {
-    if (authority)
+    if (authority) {
         return prepared.handler.prepareAbort?.(prepared.action, { deviceParameterRuntimeAuthority: authority }) ?? null;
+    }
     return prepared.handler.prepareAbort?.(prepared.action) ?? null;
 }
 

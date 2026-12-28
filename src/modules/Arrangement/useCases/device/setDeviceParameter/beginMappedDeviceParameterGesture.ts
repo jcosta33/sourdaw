@@ -37,14 +37,21 @@ type Witness = {
 
 function readWitness(deviceId: string, paramId: string): Witness | undefined {
     const target = resolveEligibleDeviceWriteTarget(deviceId);
-    if (target.status !== 'eligible') return undefined;
+    if (target.status !== 'eligible') {
+        return undefined;
+    }
     const track = trackStore.value?.tracks.find((candidate) => candidate.id === target.trackId);
     const device = track?.devices.find((candidate) => candidate.id === deviceId);
-    if (!track || !device || isInternalDeviceParameter({ deviceType: device.type, paramId })) return undefined;
-    const playingValue = (id: string) =>
-        device.parameterValues[id] ??
-        derivedDeviceParameterValue(device.type, id, device.parameterValues) ??
-        valueWhenParameterIsAbsent(device, id);
+    if (!track || !device || isInternalDeviceParameter({ deviceType: device.type, paramId })) {
+        return undefined;
+    }
+    function playingValue(id: string) {
+        return (
+            device.parameterValues[id] ??
+            derivedDeviceParameterValue(device.type, id, device.parameterValues) ??
+            valueWhenParameterIsAbsent(device, id)
+        );
+    }
     const sourceValue = playingValue(paramId);
     const linkedIds =
         sourceValue === undefined ? [] : Object.keys(linkedDeviceParameterValues(device.type, paramId, sourceValue));
@@ -106,7 +113,9 @@ function projectWitnessFromReceipt(
     const source = nextByParamId.get(paramId);
     const linked = expected.linked.map((previous) => {
         const next = nextByParamId.get(previous.paramId);
-        if (!next) return previous;
+        if (!next) {
+            return previous;
+        }
         return {
             paramId: previous.paramId,
             present: next.present,
@@ -115,8 +124,9 @@ function projectWitnessFromReceipt(
         };
     });
     const used = [source, ...expected.linked.map(({ paramId: id }) => nextByParamId.get(id))];
-    if (used.some((witness) => witness && (!sameTarget(starting, witness) || witness.frozen !== starting.frozen)))
+    if (used.some((witness) => witness && (!sameTarget(starting, witness) || witness.frozen !== starting.frozen))) {
         return undefined;
+    }
     return {
         ...expected,
         present: source?.present ?? expected.present,
@@ -139,8 +149,9 @@ function readMatchingPlannedDevice(starting: Witness, paramId: string, actions: 
         planned.frozen !== (starting.frozen ?? false) ||
         planned.deviceIds.length !== starting.deviceIds.length ||
         planned.deviceIds.some((id, index) => id !== starting.deviceIds[index])
-    )
+    ) {
         return undefined;
+    }
     return planned;
 }
 
@@ -178,7 +189,9 @@ function planMappedParameterWrite({
     earlierActions: readonly AppAction[];
 }) {
     const planned = readMatchingPlannedDevice(starting, paramId, earlierActions);
-    if (!planned) return { kind: 'unavailable' } as const;
+    if (!planned) {
+        return { kind: 'unavailable' } as const;
+    }
     const previous = planned.state.parameterValues[paramId];
     const present = previous !== null && previous !== undefined;
     const defaultValue = findDeviceParameterDefault({ deviceType: starting.deviceType, paramId });
@@ -202,25 +215,13 @@ type MappedPreviewState = { preview?: Preview; value?: number; closed: boolean; 
 function sampleMappedDeviceParameter(
     rawValue: number,
     siblingPreviews: ReadonlyMap<string, number> | undefined,
-    {
-        starting,
-        paramId,
-        previewKey,
-        runtime,
-        recording,
-        canUse,
-        state,
-    }: {
-        starting: Witness;
-        paramId: string;
-        previewKey: string;
-        runtime: RuntimeAuthority;
-        recording: ReturnType<typeof captureTouchAutomationRecordingAuthority>;
-        canUse: () => boolean;
-        state: MappedPreviewState;
-    }
+    context: MappedGestureContext,
+    { canUse, state }: { canUse: () => boolean; state: MappedPreviewState }
 ): number | undefined {
-    if (!Number.isFinite(rawValue) || !canUse()) return undefined;
+    const { starting, paramId, previewKey, runtime, recording } = context;
+    if (!Number.isFinite(rawValue) || !canUse()) {
+        return undefined;
+    }
     const accepted = clampDeviceParameterValue({ deviceType: starting.deviceType, paramId, value: rawValue });
     if (!state.preview) {
         state.preview = beginDeviceParameterPreview(previewKey, runtime.owner, canUse);
@@ -233,8 +234,9 @@ function sampleMappedDeviceParameter(
             runtimeOwner: runtime.owner,
             automationRecordingOwner: recording.owner,
         })
-    )
+    ) {
         return undefined;
+    }
     state.preview.update(accepted);
     return accepted;
 }
@@ -301,12 +303,20 @@ function restoreOwnedDevicePreview({
 
 function captureMappedGestureContext(deviceId: string, paramId: string, runtimeOwner?: symbol) {
     const starting = readWitness(deviceId, paramId);
-    if (!starting || starting.frozen || starting.playingValue === undefined || !Number.isFinite(starting.playingValue))
+    if (
+        !starting ||
+        starting.frozen ||
+        starting.playingValue === undefined ||
+        !Number.isFinite(starting.playingValue)
+    ) {
         return undefined;
+    }
     const root = captureProjectRootIdentity();
     const project = captureProjectIdentity();
     const transition = projectTransitionEpoch.captureEditAuthority();
-    if (!transition.isCurrent()) return undefined;
+    if (!transition.isCurrent()) {
+        return undefined;
+    }
     const runtime = captureDeviceParameterRuntimeWriteAuthority(starting.trackId, deviceId, paramId, runtimeOwner);
     const linkedRuntime = Object.keys(
         linkedDeviceParameterValues(starting.deviceType, paramId, starting.playingValue)
@@ -320,13 +330,16 @@ function captureMappedGestureContext(deviceId: string, paramId: string, runtimeO
         ),
     }));
     const recording = captureTouchAutomationRecordingAuthority(starting.trackId, `${deviceId}:${paramId}`);
-    const projectCurrent = () =>
-        transition.isCurrent() && captureProjectIdentity() === project && captureProjectRootIdentity() === root;
-    const readCurrent = () => (projectCurrent() ? readWitness(deviceId, paramId) : undefined);
-    const matches = (expected: Witness) => {
+    function projectCurrent() {
+        return transition.isCurrent() && captureProjectIdentity() === project && captureProjectRootIdentity() === root;
+    }
+    function readCurrent() {
+        return projectCurrent() ? readWitness(deviceId, paramId) : undefined;
+    }
+    function matches(expected: Witness) {
         const current = readCurrent();
         return current !== undefined && sameWitness(expected, current);
-    };
+    }
     const previewKey = JSON.stringify([root, starting.trackId, deviceId, paramId]);
     return {
         starting,
@@ -347,7 +360,9 @@ function finishMappedParameterGesture(
     state: MappedPreviewState,
     releaseTouch: () => void
 ) {
-    if (state.closed) return;
+    if (state.closed) {
+        return;
+    }
     state.closed = true;
     try {
         releaseTouch();
@@ -364,7 +379,9 @@ function finishMappedParameterGesture(
     } finally {
         state.preview?.release();
         context.runtime.release();
-        for (const linked of context.linkedRuntime) linked.authority.release();
+        for (const linked of context.linkedRuntime) {
+            linked.authority.release();
+        }
     }
 }
 
@@ -381,10 +398,14 @@ function canSettleMappedPreview(context: MappedGestureContext, state: MappedPrev
 }
 
 function ownsMappedRuntime(context: MappedGestureContext, state: MappedPreviewState, affectedParamId: string) {
-    const authority =
-        affectedParamId === context.paramId
-            ? context.runtime
-            : context.linkedRuntime.find((linked) => linked.paramId === affectedParamId)?.authority;
+    let authority = context.runtime;
+    if (affectedParamId !== context.paramId) {
+        const linked = context.linkedRuntime.find((item) => item.paramId === affectedParamId);
+        if (!linked) {
+            return false;
+        }
+        authority = linked.authority;
+    }
     return (
         !state.closed &&
         context.projectCurrent() &&
@@ -396,9 +417,13 @@ function ownsMappedRuntime(context: MappedGestureContext, state: MappedPreviewSt
 
 function readMappedPlannedValue(starting: Witness, affectedParamId: string, actions: readonly AppAction[]) {
     const planned = readMatchingPlannedDevice(starting, affectedParamId, actions);
-    if (!planned) return undefined;
+    if (!planned) {
+        return undefined;
+    }
     const next = planned.state.parameterValues[affectedParamId];
-    if (next === undefined) return undefined;
+    if (next === undefined) {
+        return undefined;
+    }
     return { present: next !== null, value: next === null ? undefined : next };
 }
 
@@ -415,24 +440,60 @@ function createMappedCommitAuthority(context: MappedGestureContext) {
     };
 }
 
+function planMappedGesture(
+    context: MappedGestureContext,
+    state: MappedPreviewState,
+    expected: Witness,
+    earlierActions: readonly AppAction[]
+) {
+    if (state.value === undefined || state.closed || !context.projectCurrent() || !context.matches(expected)) {
+        return { kind: 'unavailable' } as const;
+    }
+    const planned = planMappedParameterWrite({
+        starting: context.starting,
+        paramId: context.paramId,
+        value: state.value,
+        expected,
+        earlierActions,
+    });
+    if (planned.kind !== 'action') {
+        return planned;
+    }
+    return {
+        kind: 'action',
+        action: planned.action,
+        deviceParameterRuntimeAuthority: createMappedCommitAuthority(context),
+    } as const;
+}
+
 export function beginMappedDeviceParameterGesture(deviceId: string, paramId: string, runtimeOwner?: symbol) {
     const context = captureMappedGestureContext(deviceId, paramId, runtimeOwner);
-    if (!context) return undefined;
-    const { starting, runtime, linkedRuntime, recording, projectCurrent, readCurrent, matches, previewKey } = context;
+    if (!context) {
+        return undefined;
+    }
+    const { starting, runtime, linkedRuntime, recording, projectCurrent, readCurrent, matches } = context;
     let expected = starting;
     const state: MappedPreviewState = { closed: false, recordingReleased: false };
-    const releaseTouch = () => {
-        if (state.recordingReleased) return;
+    function releaseTouch() {
+        if (state.recordingReleased) {
+            return;
+        }
         state.recordingReleased = true;
-        if (projectCurrent()) recording.release();
-        else recording.discard();
-    };
-    const canUse = () =>
-        !state.closed &&
-        projectCurrent() &&
-        runtime.canCommit() &&
-        (state.preview === undefined || state.preview.owns()) &&
-        matches(expected);
+        if (projectCurrent()) {
+            recording.release();
+        } else {
+            recording.discard();
+        }
+    }
+    function canUse() {
+        return (
+            !state.closed &&
+            projectCurrent() &&
+            runtime.canCommit() &&
+            (state.preview === undefined || state.preview.owns()) &&
+            matches(expected)
+        );
+    }
     return {
         target: { trackId: starting.trackId, deviceId, paramId },
         affectedParamIds: [paramId, ...linkedRuntime.map((linked) => linked.paramId)],
@@ -446,10 +507,16 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
             return ownsMappedRuntime(context, state, affectedParamId);
         },
         rebaseWithReceipt(nextByParamId: ReadonlyMap<string, Witness>) {
-            if (state.closed || !projectCurrent()) return false;
+            if (state.closed || !projectCurrent()) {
+                return false;
+            }
             const projected = projectWitnessFromReceipt(expected, paramId, nextByParamId, starting);
-            if (!projected) return false;
-            if (!matches(projected)) return false;
+            if (!projected) {
+                return false;
+            }
+            if (!matches(projected)) {
+                return false;
+            }
             expected = projected;
             return true;
         },
@@ -464,32 +531,10 @@ export function beginMappedDeviceParameterGesture(deviceId: string, paramId: str
             return ownsMappedRuntime(context, state, paramId) && matches(expected) ? state.value : undefined;
         },
         sample(rawValue: number, siblingPreviews?: ReadonlyMap<string, number>): number | undefined {
-            return sampleMappedDeviceParameter(rawValue, siblingPreviews, {
-                starting,
-                paramId,
-                previewKey,
-                runtime,
-                recording,
-                canUse,
-                state,
-            });
+            return sampleMappedDeviceParameter(rawValue, siblingPreviews, context, { canUse, state });
         },
         plan(earlierActions: readonly AppAction[]) {
-            if (state.value === undefined || state.closed || !projectCurrent() || !matches(expected))
-                return { kind: 'unavailable' } as const;
-            const planned = planMappedParameterWrite({
-                starting,
-                paramId,
-                value: state.value,
-                expected,
-                earlierActions,
-            });
-            if (planned.kind !== 'action') return planned;
-            return {
-                kind: 'action',
-                action: planned.action,
-                deviceParameterRuntimeAuthority: createMappedCommitAuthority(context),
-            } as const;
+            return planMappedGesture(context, state, expected, earlierActions);
         },
         finish() {
             finishMappedParameterGesture(context, state, releaseTouch);

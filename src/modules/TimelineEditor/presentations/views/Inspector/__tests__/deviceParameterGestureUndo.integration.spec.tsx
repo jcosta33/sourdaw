@@ -462,17 +462,22 @@ describe('Inspector continuous parameter gestures through real history', () => {
             entered.resolve();
             await release.promise;
         });
+        vi.useFakeTimers();
         try {
             await entered.promise;
             handleMidiMessage(0, 74, 32, 0.25);
-            await new Promise<void>((resolve) => setTimeout(resolve, 300));
+            await vi.advanceTimersByTimeAsync(250);
             expect(rawValues()?.detune).toBe(5);
             handleMidiMessage(0, 74, 83, 0.65);
             expect(writes()).toEqual([25, 65]);
             release.resolve();
             await snapshot;
-            await expectCommitted('detune', 25, 1);
+            await vi.advanceTimersByTimeAsync(0);
+            expect(rawValues()?.detune).toBe(25);
+            expect(depth()).toBe(1);
             expect(writes()).toEqual([25, 65]);
+            await vi.advanceTimersByTimeAsync(250);
+            vi.useRealTimers();
             await expectCommitted('detune', 65, 2);
             await act(() => undo());
             expect(rawValues()?.detune).toBe(25);
@@ -481,6 +486,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
         } finally {
             release.resolve();
             await snapshot;
+            vi.useRealTimers();
             midiLearnStore.set(null);
         }
     });
@@ -649,7 +655,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
             try {
                 await entered.promise;
                 handleMidiMessage(0, 21, 127);
-                if (sealed) await vi.advanceTimersByTimeAsync(250);
+                if (sealed) {
+                    await vi.advanceTimersByTimeAsync(250);
+                }
                 handleMidiMessage(0, 20, 127);
                 const thresholdWrites = () =>
                     engineWrites.filter((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold');
@@ -806,8 +814,7 @@ describe('Inspector continuous parameter gestures through real history', () => {
             expect(rawValues(GLUTEN_ID)).toEqual({ amount: 50, threshold: -10, ratio: 4 });
             expect(values(GLUTEN_ID)).toEqual({ amount: 50, threshold: -10, ratio: 4 });
             expect(
-                engineWrites.filter((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold').at(-1)
-                    ?.value
+                engineWrites.findLast((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold')?.value
             ).toBe(-10);
             expect(depth()).toBe(1);
         } finally {
@@ -927,17 +934,19 @@ describe('Inspector continuous parameter gestures through real history', () => {
                 ],
             });
             try {
+                let movedThreshold: number | undefined;
+                let movedRatio: number | undefined;
                 if (moved) {
                     handleMidiMessage(0, 20, 127, 1);
-                    expect(
-                        engineWrites.findLast((write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold')
-                            ?.value
-                    ).toBe(-40);
-                    expect(
-                        engineWrites.findLast((write) => write.deviceId === GLUTEN_ID && write.paramId === 'ratio')
-                            ?.value
-                    ).toBe(8);
+                    movedThreshold = engineWrites.findLast(
+                        (write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold'
+                    )?.value;
+                    movedRatio = engineWrites.findLast(
+                        (write) => write.deviceId === GLUTEN_ID && write.paramId === 'ratio'
+                    )?.value;
                 }
+                expect(movedThreshold).toBe(moved ? -40 : undefined);
+                expect(movedRatio).toBe(moved ? 8 : undefined);
                 handleMidiMessage(0, 20, 64, 0.5);
                 const thresholdWrite = engineWrites.findLast(
                     (write) => write.deviceId === GLUTEN_ID && write.paramId === 'threshold'
@@ -978,7 +987,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
     it('accepts a matching MIDI control in the replacement project before the old idle timer', async () => {
         installMidiDetuneMapping();
         const mapping = midiLearnStore.value;
-        if (!mapping) throw new Error('Missing MIDI mapping');
+        if (!mapping) {
+            throw new Error('Missing MIDI mapping');
+        }
         vi.useFakeTimers();
         try {
             handleMidiMessage(0, 74, 32, 0.25);
@@ -1005,7 +1016,9 @@ describe('Inspector continuous parameter gestures through real history', () => {
     it('accepts a replacement-project MIDI control while an old sealed gesture waits', async () => {
         installMidiDetuneMapping();
         const mapping = midiLearnStore.value;
-        if (!mapping) throw new Error('Missing MIDI mapping');
+        if (!mapping) {
+            throw new Error('Missing MIDI mapping');
+        }
         const entered = Promise.withResolvers<void>();
         const release = Promise.withResolvers<void>();
         const snapshot = transactSnapshot(async () => {

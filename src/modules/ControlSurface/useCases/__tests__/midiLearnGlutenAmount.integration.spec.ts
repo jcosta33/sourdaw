@@ -16,9 +16,8 @@ import {
 } from '#/modules/CrdtDocument/useCases';
 import { runProjectLoadTransaction, setProjectIdentityTransitionDependencies } from '#/modules/Project/useCases';
 
-import { createMappedDeviceParameterCoordinator } from '../midiLearn/createMappedDeviceParameterCoordinator';
-
 import { defaultMidiLearnState, midiLearnStore } from '../../stores/midiLearnStore';
+import { createMappedDeviceParameterCoordinator } from '../midiLearn/createMappedDeviceParameterCoordinator';
 import { handleMidiMessage } from '../midiLearn/handleMidiMessage';
 import { type MidiLearnDependencies, setMidiLearnDependencies } from '../midiLearn/midiLearnDependencies';
 
