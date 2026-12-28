@@ -245,6 +245,9 @@ try {
         } {
             required(input, 'projectId');
             id(input.projectId);
+            if ((action === 'init' && role !== 'manager') || (action === 'standalone' && role !== 'worker')) {
+                fail('wrong role');
+            }
             if (tree) {
                 if (
                     tree.projectId !== input.projectId ||
@@ -258,9 +261,6 @@ try {
                     assertStandaloneAssignment(input, slice);
                 }
                 return { tree, result: { resumed: true }, changed: false };
-            }
-            if ((action === 'init' && role !== 'manager') || (action === 'standalone' && role !== 'worker')) {
-                fail('wrong role');
             }
             tree = create(input.projectId, role === 'manager' ? actor : null);
             if (action === 'standalone') {

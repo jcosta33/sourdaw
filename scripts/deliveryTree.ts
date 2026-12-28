@@ -356,6 +356,8 @@ export function storeWithinAnyRegisteredWorktree(
     identityOf: (path: string) => string | undefined,
     deviceOf: (path: string) => number | undefined
 ): boolean {
+    const resolvedStore = canonical(store);
+    const resolvedWorktrees = worktrees.map((worktree) => canonical(worktree));
     const primaryDevice = deviceOf(primary);
     const aliasProbeAnchorAllowed = (anchor: string): boolean => {
         if (primaryDevice === undefined) {
@@ -366,10 +368,10 @@ export function storeWithinAnyRegisteredWorktree(
         if (anchorStat === undefined || !anchorStat.isDirectory() || anchorStat.dev !== primaryDevice) {
             return false;
         }
-        return worktrees.every((worktree) => !contains(worktree, safeAnchor));
+        return resolvedWorktrees.every((worktree) => !contains(worktree, safeAnchor));
     };
-    return worktrees.some((worktree) =>
-        pathWithinWorktree(store, worktree, identityOf, undefined, aliasProbeAnchorAllowed)
+    return resolvedWorktrees.some((worktree) =>
+        pathWithinWorktree(resolvedStore, worktree, identityOf, undefined, aliasProbeAnchorAllowed)
     );
 }
 export function load(store: string): Tree | undefined {

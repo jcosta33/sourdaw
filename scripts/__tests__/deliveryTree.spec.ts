@@ -528,6 +528,27 @@ describe('store location predicates', () => {
         expect(readdirSync(live)).toEqual(before);
         expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
     });
+    it('refuses an alias probe when worktree paths cross a symlinked root', () => {
+        const realRoot = join(temp, 'predicate-probe-symlink-root');
+        mkdirSync(realRoot);
+        const live = join(realRoot, 'live');
+        mkdirSync(live);
+        const aliasRoot = join(temp, 'predicate-probe-symlink-alias');
+        symlinkSync(realRoot, aliasRoot);
+        const before = readdirSync(live);
+        const beforeMtime = statSync(live, { bigint: true }).mtimeNs;
+        expect(
+            storeWithinAnyRegisteredWorktree(
+                join(aliasRoot, 'live', 'store'),
+                [join(aliasRoot, 'live', 'missing'), join(aliasRoot, 'live')],
+                aliasRoot,
+                filesystemIdentity,
+                (path) => statOf(path)?.dev
+            )
+        ).toBe(true);
+        expect(readdirSync(live)).toEqual(before);
+        expect(statSync(live, { bigint: true }).mtimeNs).toBe(beforeMtime);
+    });
     it.skipIf(!caseInsensitive)('detects sharp-s alias spellings of a missing registered worktree', () => {
         const base = join(temp, 'predicate-sharp-s');
         mkdirSync(base);
@@ -3146,7 +3167,7 @@ describe('delivery entry points', () => {
         expect(range.patch).not.toContain('main-only.txt');
         expect(range.patch).not.toContain('main-only content');
     }, 60000);
-    it('refuses wrong-role init and standalone without creating a store revision', () => {
+    it('refuses wrong-role init and standalone without creating or changing a store', () => {
         const fixture = createFixtureRepository('wrong-role-guard');
         const repository = fixture.repository;
         const lanePath = fixture.worktree;
@@ -3183,6 +3204,49 @@ describe('delivery entry points', () => {
             )
         ).toThrow('wrong role');
         expect(readdirSync(wrongStandaloneStore)).toEqual([]);
+
+        const existingInitStore = join(temp, 'wrong-role-existing-init-store');
+        cli(
+            'manager',
+            'init',
+            'manager',
+            { projectId: 'existing-wrong-role-init-project' },
+            existingInitStore,
+            undefined,
+            repository
+        );
+        const existingInitFiles = readdirSync(existingInitStore).sort();
+        const existingInitBytes = readFileSync(latestStorePath(existingInitStore));
+        expect(() =>
+            cli(
+                'worker',
+                'init',
+                'manager',
+                { projectId: 'existing-wrong-role-init-project' },
+                existingInitStore,
+                undefined,
+                repository
+            )
+        ).toThrow('wrong role');
+        expect(readdirSync(existingInitStore).sort()).toEqual(existingInitFiles);
+        expect(readFileSync(latestStorePath(existingInitStore))).toEqual(existingInitBytes);
+
+        const existingStandaloneStore = join(temp, 'wrong-role-existing-standalone-store');
+        const standaloneInput = {
+            projectId: 'existing-wrong-role-standalone-project',
+            sliceId: 'existing-wrong-role-slice',
+            lane: lanePath,
+            branch: 'feat/wrong-role-guard',
+            coder: 'coder',
+        };
+        cli('worker', 'standalone', 'worker', standaloneInput, existingStandaloneStore, undefined, repository);
+        const existingStandaloneFiles = readdirSync(existingStandaloneStore).sort();
+        const existingStandaloneBytes = readFileSync(latestStorePath(existingStandaloneStore));
+        expect(() =>
+            cli('manager', 'standalone', 'worker', standaloneInput, existingStandaloneStore, undefined, repository)
+        ).toThrow('wrong role');
+        expect(readdirSync(existingStandaloneStore).sort()).toEqual(existingStandaloneFiles);
+        expect(readFileSync(latestStorePath(existingStandaloneStore))).toEqual(existingStandaloneBytes);
     }, 60000);
     it('does not run lane textconv or external diff drivers for review-diff', () => {
         const fixture = createFixtureRepository('diff-drivers');

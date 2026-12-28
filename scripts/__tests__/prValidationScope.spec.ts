@@ -56,6 +56,11 @@ const REVIEW_HELPER_STEMS = [
     'rulesetHardening',
     'retargetCapabilityPlan',
     'retargetCapabilitySnapshot',
+    'deliveryTree',
+    'deliveryTreeBundle',
+    'deliveryTreeCli',
+    'deliveryTreePaths',
+    'reviewGitDiff',
 ];
 const REVIEW_SPEC_ONLY_STEMS = [
     'deliveryRiskPlanLoss',
