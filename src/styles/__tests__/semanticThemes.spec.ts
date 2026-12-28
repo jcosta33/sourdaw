@@ -66,7 +66,19 @@ const proofChamberSource = [
     .join('\n');
 const tunerSource = [
     'src/modules/Tuner/presentations/views/TunerPanel.tsx',
+    'src/modules/Tuner/presentations/views/TunerPanelSections.tsx',
     'src/modules/Tuner/presentations/views/presentPitch.ts',
+    'src/modules/Tuner/presentations/components/NeedleDisplay.tsx',
+    'src/modules/Tuner/presentations/components/StrobeDisplay.tsx',
+    'src/modules/Tuner/presentations/components/HistoryGraph.tsx',
+    'src/modules/Tuner/presentations/components/PolyDisplay.tsx',
+    'src/modules/Tuner/presentations/components/needlePainter.ts',
+    'src/modules/Tuner/presentations/components/strobePainter.ts',
+    'src/modules/Tuner/presentations/components/historyGraphModel.ts',
+    'src/modules/Tuner/presentations/components/historyGraphPainter.ts',
+    'src/modules/Tuner/presentations/components/polyDisplayModel.ts',
+    'src/modules/Tuner/presentations/hooks/useTunerPanel.ts',
+    'src/modules/Tuner/presentations/hooks/useTunerScaleImport.ts',
 ]
     .map((path) => readFileSync(resolve(process.cwd(), path), 'utf8'))
     .join('\n');
@@ -769,7 +781,7 @@ describe('semantic light theme', () => {
         const statisticsSource =
             /const LoudnessStatistics =[\s\S]*?\n\};\n\nconst SECTIONS/u.exec(controlZoneSource)?.[0] ?? '';
         const labels = Array.from(statisticsSource.matchAll(/\['([^']+)',/gu), (match) => match[1]);
-        expect(labels).toEqual(['Integrated', 'ST Max', 'MOM Max', 'LRA', 'TP Max', 'GR Max']);
+        expect(labels).toEqual(['Integrated', 'ST Live', 'MOM Live', 'LRA', 'TP Max', 'GR Live']);
         const labelClass = /labelClassName="([^"]*)"/u.exec(statisticsSource)?.[1] ?? '';
         expect(labelClass).toContain('text-muted-foreground');
         expect(labelClass).not.toContain('text-muted-foreground/');

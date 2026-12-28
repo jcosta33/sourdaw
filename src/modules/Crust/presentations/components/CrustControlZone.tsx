@@ -632,11 +632,11 @@ const LoudnessStatistics = ({
 }): ReactElement => {
     const rows: [string, string][] = [
         ['Integrated', `${lufsIntegrated.toFixed(1)} LUFS`],
-        ['ST Max', `${lufsShortTerm.toFixed(1)} LUFS`],
-        ['MOM Max', `${lufsMomentary.toFixed(1)} LUFS`],
+        ['ST Live', `${lufsShortTerm.toFixed(1)} LUFS`],
+        ['MOM Live', `${lufsMomentary.toFixed(1)} LUFS`],
         ['LRA', `${lra.toFixed(1)} LU`],
         ['TP Max', `${truepeakMax.toFixed(1)} dBTP`],
-        ['GR Max', `${grDb.toFixed(1)} dB`],
+        ['GR Live', `${grDb.toFixed(1)} dB`],
     ];
     return (
         <Grid cols={2} gapX={3} gapY={0.5} className="shrink-0" aria-label="Loudness statistics" role="group">

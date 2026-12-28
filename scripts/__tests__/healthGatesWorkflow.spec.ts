@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, matchesGlob, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -78,6 +78,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
     'validation.yml:pr-secrets:Checkout scan target',
+    'validation.yml:pr-secrets:Fetch immutable base SHA',
     'nightly.yml:desktop-measure:Capture the Fermenter build receipt',
     'nightly.yml:desktop-measure:Prove Fermenter in the packaged app',
     'nightly.yml:desktop-measure:Upload the Fermenter proof record',
@@ -390,6 +391,216 @@ function setJob(workflows: WorkflowSnapshot, file: string, jobId: string, job: J
     jobs[jobId] = job;
     workflow.jobs = jobs;
     workflows[file] = workflow;
+}
+
+type ValidationFilterCopy = { label: string; source: string; quantifier: unknown };
+type ValidationFilterStepId = (typeof VALIDATION_FILTER_STEPS)[number]['id'];
+
+const VALIDATION_FILTER_STEPS = [
+    { id: 'filter', label: 'Filter changed paths' },
+    { id: 'filter-retry', label: 'Retry changed-paths filter after a transient API failure' },
+] as const;
+
+const VALIDATION_NEIGHBOR_CHANGED_PATHS = ['scripts/prValidationScope.ts', 'src/app/bootstrap.ts'] as const;
+
+const OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS = [
+    '.oxlintrc.json',
+    '.oxlint-plugins.json',
+    '.oxlint-quality.json',
+    '.oxlint-preflight-native.json',
+    '.oxlint-preflight-quality.json',
+    '.oxlint-preflight-custom.json',
+    'evidence/agent-campaign/corpora/held-out.json',
+    'evidence/agent-campaign/manifest.json',
+] as const;
+
+const DOTFILE_PLACEHOLDER = '\uE000';
+
+function protectLeadingDots(value: string): string {
+    return value
+        .split('/')
+        .map((segment) => (segment.startsWith('.') ? `${DOTFILE_PLACEHOLDER}${segment.slice(1)}` : segment))
+        .join('/');
+}
+
+function matchesValidationGlob(path: string, pattern: string): boolean {
+    // dorny/paths-filter passes dot:true to picomatch; node:path.matchesGlob hides
+    // dotfiles from wildcards, so swap leading dots for a literal in both operands.
+    return matchesGlob(protectLeadingDots(path), protectLeadingDots(pattern));
+}
+
+function scopeMatchesChangedPath(patterns: readonly string[], path: string): boolean {
+    let positiveMatch = false;
+    for (const pattern of patterns) {
+        if (pattern.startsWith('!')) {
+            if (matchesValidationGlob(path, pattern.slice(1))) {
+                return false;
+            }
+            continue;
+        }
+        if (matchesValidationGlob(path, pattern)) {
+            positiveMatch = true;
+        }
+    }
+    return positiveMatch;
+}
+
+function classifyChangedPaths(
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[]
+): Record<string, boolean> {
+    return Object.fromEntries(
+        Object.entries(scopes).map(([scope, patterns]) => [
+            scope,
+            changedPaths.some((path) => scopeMatchesChangedPath(patterns, path)),
+        ])
+    );
+}
+
+function parseValidationFilterScopes(source: string, label: string): Record<string, readonly string[]> {
+    const document = parseDocument(source);
+    if (document.errors.length > 0) {
+        throw new Error(
+            `validation.yml ${label} with.filters is invalid YAML: ${document.errors.map((error) => error.message).join('; ')}`
+        );
+    }
+    const parsed = toObject(document.toJS(), `validation.yml ${label} filters`);
+    const scopes: Record<string, readonly string[]> = {};
+    for (const [scope, rawPatterns] of Object.entries(parsed)) {
+        const patterns = toArray(rawPatterns, `validation.yml ${label} ${scope} patterns`);
+        scopes[scope] = patterns.map((pattern) => {
+            if (typeof pattern !== 'string') {
+                throw new TypeError(`validation.yml ${label} ${scope} patterns must be strings`);
+            }
+            return pattern;
+        });
+    }
+    return scopes;
+}
+
+function validationFilterCopies(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    return VALIDATION_FILTER_STEPS.map(({ id, label }) => {
+        const step = steps.find((candidate) => candidate.id === id);
+        if (step === undefined) {
+            throw new Error(`validation.yml decide must define the ${label} step with id ${id}`);
+        }
+        const withBlock = toObject(step.with, `validation.yml ${label} with`);
+        if (typeof withBlock.filters !== 'string') {
+            throw new TypeError(`validation.yml ${label} with.filters must be a string`);
+        }
+        return { label, source: withBlock.filters, quantifier: withBlock['predicate-quantifier'] };
+    });
+}
+
+function assertValidationFilterCopiesIdentical(workflows: WorkflowSnapshot): ValidationFilterCopy[] {
+    const copies = validationFilterCopies(workflows);
+    const [first, second] = copies;
+    if (first === undefined || second === undefined) {
+        throw new Error('validation.yml decide must define both changed-paths filter copies');
+    }
+    if (first.source !== second.source) {
+        throw new Error(
+            `validation.yml "${first.label}" and "${second.label}" with.filters must be byte-for-byte identical`
+        );
+    }
+    for (const copy of [first, second]) {
+        if (copy.quantifier !== 'some-with-excludes') {
+            throw new Error(
+                `validation.yml ${copy.label} with.predicate-quantifier must be some-with-excludes, got ${JSON.stringify(copy.quantifier)}`
+            );
+        }
+    }
+    return [first, second];
+}
+
+function assertValidationScopeExpectations(
+    copyLabel: string,
+    scopes: Readonly<Record<string, readonly string[]>>,
+    changedPaths: readonly string[],
+    expectations: Readonly<Record<string, boolean>>
+): void {
+    const verdicts = classifyChangedPaths(scopes, changedPaths);
+    for (const [scope, expected] of Object.entries(expectations)) {
+        if (verdicts[scope] !== expected) {
+            throw new Error(
+                `validation.yml ${copyLabel} classifies ${JSON.stringify(changedPaths)} as ${scope}=${String(verdicts[scope])}; expected ${String(expected)}`
+            );
+        }
+    }
+}
+
+function assertValidationScopeClassification(workflows: WorkflowSnapshot): void {
+    for (const copy of validationFilterCopies(workflows)) {
+        const scopes = parseValidationFilterScopes(copy.source, copy.label);
+        for (const changedPath of OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS) {
+            const changedPathSets: readonly (readonly string[])[] = [
+                [changedPath],
+                ...VALIDATION_NEIGHBOR_CHANGED_PATHS.map((neighbor) => [neighbor, changedPath]),
+            ];
+            for (const changedPaths of changedPathSets) {
+                assertValidationScopeExpectations(copy.label, scopes, changedPaths, {
+                    web: true,
+                    unclassified: false,
+                    rust: false,
+                    server: false,
+                    guard: false,
+                });
+            }
+        }
+
+        assertValidationScopeExpectations(
+            copy.label,
+            scopes,
+            [...VALIDATION_NEIGHBOR_CHANGED_PATHS, ...OXLINT_AND_AGENT_EVIDENCE_CHANGED_PATHS],
+            { web: true, unclassified: false, rust: false, server: false, guard: false }
+        );
+
+        assertValidationScopeExpectations(copy.label, scopes, ['config/unclassified-example.json'], {
+            web: false,
+            unclassified: true,
+        });
+    }
+}
+
+function assertValidationFilterScopeContract(workflows: WorkflowSnapshot): void {
+    assertValidationFilterCopiesIdentical(workflows);
+    assertValidationScopeClassification(workflows);
+}
+
+function removeValidationFilterListLine(
+    workflows: WorkflowSnapshot,
+    stepId: ValidationFilterStepId,
+    line: string
+): void {
+    const decideJob = getJob(workflows, 'validation.yml', 'decide');
+    const steps = toArray(decideJob.steps, 'validation.yml decide steps').map((step) =>
+        toObject(step, 'validation.yml decide step')
+    );
+    const index = steps.findIndex((step) => step.id === stepId);
+    const step = steps[index];
+    if (step === undefined) {
+        throw new Error(`validation.yml decide has no changed-paths filter step with id ${stepId}`);
+    }
+    const withBlock = toObject(step.with, `validation.yml ${stepId} with`);
+    if (typeof withBlock.filters !== 'string') {
+        throw new TypeError(`validation.yml ${stepId} with.filters must be a string`);
+    }
+    const lines = withBlock.filters.split('\n');
+    const matchingLines = lines.filter((candidate) => candidate === line);
+    if (matchingLines.length !== 1) {
+        throw new Error(
+            `validation.yml ${stepId} with.filters must contain exactly one line ${JSON.stringify(line)}, found ${String(matchingLines.length)}`
+        );
+    }
+    withBlock.filters = lines.filter((candidate) => candidate !== line).join('\n');
+    step.with = withBlock;
+    steps[index] = step;
+    decideJob.steps = steps;
+    setJob(workflows, 'validation.yml', 'decide', decideJob);
 }
 
 function makeValidationResults(overrides: Record<string, { result: string; outputs?: Record<string, string> }> = {}) {
@@ -1604,6 +1815,28 @@ print('fixture passed')
         });
     });
 
+    describe('decide scope classification for oxlint configs and agent evidence', () => {
+        it('classifies oxlint configs and agent evidence under web in both identical filter copies', () => {
+            expect(() => assertValidationFilterScopeContract(workflows)).not.toThrow();
+        });
+
+        it('rejects a missing web classification, a missing unclassified exclusion, or drifted filter copies', () => {
+            const missingWeb = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingWeb, 'filter', "  - '.oxlintrc.json'");
+            removeValidationFilterListLine(missingWeb, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingWeb)).toThrow('web=false');
+
+            const missingExclusion = cloneWorkflows(workflows);
+            removeValidationFilterListLine(missingExclusion, 'filter', "  - '!.oxlintrc.json'");
+            removeValidationFilterListLine(missingExclusion, 'filter-retry', "  - '!.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(missingExclusion)).toThrow('unclassified=true');
+
+            const drifted = cloneWorkflows(workflows);
+            removeValidationFilterListLine(drifted, 'filter-retry', "  - '.oxlintrc.json'");
+            expect(() => assertValidationFilterScopeContract(drifted)).toThrow('byte-for-byte identical');
+        });
+    });
+
     describe('specialized workflow contracts', () => {
         it('satisfies hosted WASM, quantum measurement, ledger measurement, and deploy-web contracts', () => {
             expect(() => assertHostedWasmWorkflow(workflows['wasm-artifacts.yml'])).not.toThrow();
@@ -1874,6 +2107,11 @@ print('fixture passed')
         const SECRET_SCAN_CHECKOUT_ID = 'scan-target-checkout';
         const SECRET_SCAN_RETRY_STEP_NAME = 'Retry stalled scan target checkout';
         const SECRET_SCAN_RETRY_CONDITION = `steps.${SECRET_SCAN_CHECKOUT_ID}.outcome == 'failure'`;
+        const SECRET_SCAN_FETCH_STEP_NAME = 'Fetch immutable base SHA';
+        const SECRET_SCAN_FETCH_ID = 'fetch-immutable-base';
+        const SECRET_SCAN_FETCH_RETRY_STEP_NAME = 'Retry stalled immutable base fetch';
+        const SECRET_SCAN_FETCH_RETRY_CONDITION = `steps.${SECRET_SCAN_FETCH_ID}.outcome == 'failure'`;
+        const SECRET_SCAN_INSTALL_STEP_NAME = 'Install trusted Gitleaks';
 
         const assertSecretScanCheckoutRetry = (targetWorkflows: WorkflowSnapshot): void => {
             assertSecretScanCheckoutBounds(targetWorkflows);
@@ -1881,14 +2119,22 @@ print('fixture passed')
             const steps = toArray(job.steps, 'pr-secrets steps').map((step) => toObject(step, 'pr-secrets step'));
             const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout scan target');
             const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
-            const fetchIndex = steps.findIndex((step) => step.name === 'Fetch immutable base SHA');
+            const fetchIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_STEP_NAME);
+            const fetchRetryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+            const installIndex = steps.findIndex((step) => step.name === SECRET_SCAN_INSTALL_STEP_NAME);
             if (checkoutIndex < 0 || fetchIndex < 0) {
                 throw new Error(
                     'validation.yml pr-secrets must define Checkout scan target and Fetch immutable base SHA'
                 );
             }
+            if (installIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_INSTALL_STEP_NAME}`);
+            }
             if (retryIndex < 0) {
                 throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_RETRY_STEP_NAME}`);
+            }
+            if (fetchRetryIndex < 0) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`);
             }
             if (!(checkoutIndex < retryIndex && retryIndex < fetchIndex)) {
                 throw new Error(
@@ -1898,6 +2144,21 @@ print('fixture passed')
             if (retryIndex !== checkoutIndex + 1) {
                 throw new Error(
                     `validation.yml pr-secrets ${SECRET_SCAN_RETRY_STEP_NAME} must run immediately after Checkout scan target`
+                );
+            }
+            if (fetchIndex !== retryIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_FETCH_STEP_NAME} must run immediately after ${SECRET_SCAN_RETRY_STEP_NAME}`
+                );
+            }
+            if (fetchRetryIndex !== fetchIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_STEP_NAME}`
+                );
+            }
+            if (installIndex !== fetchRetryIndex + 1) {
+                throw new Error(
+                    `validation.yml pr-secrets ${SECRET_SCAN_INSTALL_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`
                 );
             }
 
@@ -1946,17 +2207,66 @@ print('fixture passed')
                 throw new Error(`${SECRET_SCAN_RETRY_STEP_NAME} must not set continue-on-error`);
             }
 
+            const fetch = steps[fetchIndex];
+            if (fetch === undefined) {
+                throw new Error('validation.yml pr-secrets must define Fetch immutable base SHA');
+            }
+            if (fetch.id !== SECRET_SCAN_FETCH_ID) {
+                throw new Error(`Fetch immutable base SHA must set id: ${SECRET_SCAN_FETCH_ID}`);
+            }
+            if (fetch.if !== undefined) {
+                throw new Error('Fetch immutable base SHA must be unconditional without an if condition');
+            }
+            if (fetch['continue-on-error'] !== true) {
+                throw new Error('Fetch immutable base SHA must set continue-on-error: true for the retry');
+            }
+            if (fetch['timeout-minutes'] !== 4) {
+                throw new Error('Fetch immutable base SHA must keep timeout-minutes: 4');
+            }
+            if (fetch['working-directory'] !== 'scan-target') {
+                throw new Error('Fetch immutable base SHA must set working-directory: scan-target');
+            }
+            if (typeof fetch.run !== 'string' || fetch.run.trim() === '') {
+                throw new Error('Fetch immutable base SHA must define a non-empty run script');
+            }
+
+            const fetchRetry = steps[fetchRetryIndex];
+            if (fetchRetry === undefined) {
+                throw new Error(`validation.yml pr-secrets must define ${SECRET_SCAN_FETCH_RETRY_STEP_NAME}`);
+            }
+            if (fetchRetry.if !== SECRET_SCAN_FETCH_RETRY_CONDITION) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run only when ${SECRET_SCAN_FETCH_RETRY_CONDITION}`
+                );
+            }
+            if (fetchRetry['timeout-minutes'] !== 4) {
+                throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must keep timeout-minutes: 4`);
+            }
+            if (!isDeepStrictEqual(fetchRetry['working-directory'], fetch['working-directory'])) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must keep the same working-directory as Fetch immutable base SHA`
+                );
+            }
+            if (!isDeepStrictEqual(fetchRetry.run, fetch.run)) {
+                throw new Error(
+                    `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} run must deep-equal Fetch immutable base SHA run`
+                );
+            }
+            if (fetchRetry['continue-on-error'] !== undefined) {
+                throw new Error(`${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+
             const softStepNames = steps
                 .filter((step) => step['continue-on-error'] === true)
                 .map((step) => (typeof step.name === 'string' ? step.name : ''));
             softStepNames.sort();
-            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target'])) {
+            if (!isDeepStrictEqual(softStepNames, ['Checkout scan target', SECRET_SCAN_FETCH_STEP_NAME])) {
                 throw new Error(
-                    'validation.yml pr-secrets may soft-fail only Checkout scan target (allowlisted for the retry)'
+                    'validation.yml pr-secrets may soft-fail only Checkout scan target and Fetch immutable base SHA (allowlisted for their retries)'
                 );
             }
 
-            for (const step of steps.slice(retryIndex + 1)) {
+            for (const step of steps.slice(fetchRetryIndex + 1)) {
                 if (step.if !== undefined) {
                     const label = typeof step.name === 'string' ? step.name : 'unnamed step';
                     throw new Error(
@@ -1965,21 +2275,13 @@ print('fixture passed')
                 }
             }
 
-            const fetch = steps[fetchIndex];
-            if (fetch === undefined) {
-                throw new Error('validation.yml pr-secrets must define Fetch immutable base SHA');
-            }
-            if (fetch['timeout-minutes'] !== 4) {
-                throw new Error('Fetch immutable base SHA must keep timeout-minutes: 4');
-            }
-
             const jobTimeout = job['timeout-minutes'];
             if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
                 throw new Error('validation.yml pr-secrets job must declare an integer timeout-minutes');
             }
-            if (jobTimeout !== 14) {
+            if (jobTimeout !== 18) {
                 throw new Error(
-                    'validation.yml pr-secrets job must keep timeout-minutes: 14 covering both checkout attempts and the base fetch'
+                    'validation.yml pr-secrets job must keep timeout-minutes: 18 covering both checkout attempts and both base fetch attempts'
                 );
             }
             const declaredStepTimeouts = steps.reduce(
@@ -1991,9 +2293,9 @@ print('fixture passed')
                     `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
                 );
             }
-            if (declaredStepTimeouts !== 12) {
+            if (declaredStepTimeouts !== 16) {
                 throw new Error(
-                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 = 12`
+                    `validation.yml pr-secrets declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 4 + 4 + 4 + 4 = 16`
                 );
             }
         };
@@ -2021,6 +2323,16 @@ print('fixture passed')
                 mutate(secretScanStepNamed(steps, SECRET_SCAN_RETRY_STEP_NAME));
             });
 
+        const mutateSecretScanFetch = (mutate: (fetch: JsonObject) => void): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_STEP_NAME));
+            });
+
+        const mutateSecretScanFetchRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateSecretScanSteps((steps) => {
+                mutate(secretScanStepNamed(steps, SECRET_SCAN_FETCH_RETRY_STEP_NAME));
+            });
+
         const mutateSecretScanJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
             const cloned = cloneWorkflows(workflows);
             const job = getJob(cloned, 'validation.yml', 'pr-secrets');
@@ -2029,7 +2341,7 @@ print('fixture passed')
             return cloned;
         };
 
-        it('retries a failed Checkout scan target with the same pinned checkout before the base fetch', () => {
+        it('pins the soft checkout and base-fetch attempts to blocking fresh-step retries', () => {
             expect(() => assertSecretScanCheckoutRetry(workflows)).not.toThrow();
             expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
         });
@@ -2128,9 +2440,132 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(conditionalCheckout)).toThrow('unconditional');
         });
 
+        it('rejects a missing fetch retry or a fetch retry not immediately after the base fetch', () => {
+            const missingRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+                if (index < 0) {
+                    throw new Error('missing fetch retry step');
+                }
+                steps.splice(index, 1);
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingRetry)).toThrow(SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+
+            const movedRetry = mutateSecretScanSteps((steps) => {
+                const index = steps.findIndex((step) => step.name === SECRET_SCAN_FETCH_RETRY_STEP_NAME);
+                if (index < 0) {
+                    throw new Error('missing fetch retry step');
+                }
+                const retry = steps.splice(index, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing fetch retry step');
+                }
+                const installIndex = steps.findIndex((step) => step.name === SECRET_SCAN_INSTALL_STEP_NAME);
+                if (installIndex < 0) {
+                    throw new Error('missing install step');
+                }
+                steps.splice(installIndex + 1, 0, retry);
+            });
+            expect(() => assertSecretScanCheckoutRetry(movedRetry)).toThrow(
+                `${SECRET_SCAN_FETCH_RETRY_STEP_NAME} must run immediately after ${SECRET_SCAN_FETCH_STEP_NAME}`
+            );
+        });
+
+        it('rejects a missing or wrong fetch-retry condition', () => {
+            const removedIf = mutateSecretScanFetchRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertSecretScanCheckoutRetry(removedIf)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+
+            const unconditional = mutateSecretScanFetchRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(unconditional)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+
+            const successCondition = mutateSecretScanFetchRetry((retry) => {
+                retry.if = "${{ steps.fetch-immutable-base.outcome == 'success' }}";
+            });
+            expect(() => assertSecretScanCheckoutRetry(successCondition)).toThrow(SECRET_SCAN_FETCH_RETRY_CONDITION);
+        });
+
+        it('rejects a missing, widened, or fractional fetch-retry timeout', () => {
+            const missingTimeout = mutateSecretScanFetchRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTimeout)).toThrow('timeout-minutes');
+
+            const widenedTimeout = mutateSecretScanFetchRetry((retry) => {
+                retry['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes');
+
+            const fractionalTimeout = mutateSecretScanFetchRetry((retry) => {
+                retry['timeout-minutes'] = 1.5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(fractionalTimeout)).toThrow('timeout-minutes');
+        });
+
+        it('rejects a fetch retry that changes the fetch script or working directory', () => {
+            const changedRun = mutateSecretScanFetchRetry((retry) => {
+                retry.run = `${String(retry.run)}\nprintf 'changed\\n'`;
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedRun)).toThrow('deep-equal Fetch immutable base SHA run');
+
+            const changedWorkingDirectory = mutateSecretScanFetchRetry((retry) => {
+                retry['working-directory'] = 'trusted-scanner';
+            });
+            expect(() => assertSecretScanCheckoutRetry(changedWorkingDirectory)).toThrow('same working-directory');
+        });
+
+        it('rejects a softened fetch retry', () => {
+            const softenedRetry = mutateSecretScanFetchRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertSecretScanCheckoutRetry(softenedRetry)).toThrow('must not set continue-on-error');
+        });
+
+        it('rejects a fetch step missing its id, soft failure, timeout, working directory, script, or unconditional execution', () => {
+            const missingId = mutateSecretScanFetch((fetch) => {
+                delete fetch.id;
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingId)).toThrow('id: fetch-immutable-base');
+
+            const missingSoftFailure = mutateSecretScanFetch((fetch) => {
+                delete fetch['continue-on-error'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingSoftFailure)).toThrow('continue-on-error');
+
+            const missingTimeout = mutateSecretScanFetch((fetch) => {
+                delete fetch['timeout-minutes'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingTimeout)).toThrow('timeout-minutes: 4');
+
+            const widenedTimeout = mutateSecretScanFetch((fetch) => {
+                fetch['timeout-minutes'] = 5;
+            });
+            expect(() => assertSecretScanCheckoutRetry(widenedTimeout)).toThrow('timeout-minutes: 4');
+
+            const missingWorkingDirectory = mutateSecretScanFetch((fetch) => {
+                delete fetch['working-directory'];
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingWorkingDirectory)).toThrow(
+                'working-directory: scan-target'
+            );
+
+            const missingRun = mutateSecretScanFetch((fetch) => {
+                delete fetch.run;
+            });
+            expect(() => assertSecretScanCheckoutRetry(missingRun)).toThrow('non-empty run');
+
+            const conditionalFetch = mutateSecretScanFetch((fetch) => {
+                fetch.if = 'always()';
+            });
+            expect(() => assertSecretScanCheckoutRetry(conditionalFetch)).toThrow('Fetch immutable base SHA');
+        });
+
         it('rejects a second soft pr-secrets step or a softened retry through assertNoContinueOnError', () => {
             const secondSoftStep = mutateSecretScanSteps((steps) => {
-                secretScanStepNamed(steps, 'Fetch immutable base SHA')['continue-on-error'] = true;
+                secretScanStepNamed(steps, SECRET_SCAN_INSTALL_STEP_NAME)['continue-on-error'] = true;
             });
             expect(() => assertNoContinueOnError(secondSoftStep, localActions)).toThrow('continue-on-error');
             expect(() => assertSecretScanCheckoutRetry(secondSoftStep)).toThrow('soft-fail only');
@@ -2142,16 +2577,15 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(softenedRetry)).toThrow('must not set continue-on-error');
         });
 
-        it('rejects downstream pr-secrets steps that could run after a failed retry', () => {
+        it('rejects conditional fetch or downstream pr-secrets steps that could run after a failed retry', () => {
             for (const condition of ['always()', 'failure()']) {
                 const conditional = mutateSecretScanSteps((steps) => {
-                    secretScanStepNamed(steps, 'Fetch immutable base SHA').if = condition;
+                    secretScanStepNamed(steps, SECRET_SCAN_FETCH_STEP_NAME).if = condition;
                 });
                 expect(() => assertSecretScanCheckoutRetry(conditional), condition).toThrow('Fetch immutable base SHA');
 
                 const inserted = mutateSecretScanSteps((steps) => {
-                    const retryIndex = steps.findIndex((step) => step.name === SECRET_SCAN_RETRY_STEP_NAME);
-                    steps.splice(retryIndex + 1, 0, { name: 'Inserted after retry', if: condition, run: 'true' });
+                    steps.push({ name: 'Inserted after retry', if: condition, run: 'true' });
                 });
                 expect(() => assertSecretScanCheckoutRetry(inserted), condition).toThrow('Inserted after retry');
             }
@@ -2173,13 +2607,13 @@ print('fixture passed')
             expect(() => assertSecretScanCheckoutRetry(movedRetry)).toThrow('precede Fetch immutable base SHA');
         });
 
-        it('rejects a job budget that cannot cover both checkout attempts and the base fetch', () => {
+        it('rejects a job budget that cannot cover both checkout attempts and both base fetch attempts', () => {
             const missingJobTimeout = mutateSecretScanJob((job) => {
                 delete job['timeout-minutes'];
             });
             expect(() => assertSecretScanCheckoutRetry(missingJobTimeout)).toThrow('integer timeout-minutes');
 
-            for (const timeout of [10, 12, 15, 1.5]) {
+            for (const timeout of [10, 14, 16, 17, 20, 1.5]) {
                 const altered = mutateSecretScanJob((job) => {
                     job['timeout-minutes'] = timeout;
                 });
@@ -2195,6 +2629,11 @@ print('fixture passed')
                 secretScanStepNamed(steps, 'Fetch immutable base SHA')['timeout-minutes'] = 5;
             });
             expect(() => assertSecretScanCheckoutRetry(widenedFetch)).toThrow('timeout-minutes: 4');
+
+            const addedStepTimeout = mutateSecretScanSteps((steps) => {
+                secretScanStepNamed(steps, SECRET_SCAN_INSTALL_STEP_NAME)['timeout-minutes'] = 1;
+            });
+            expect(() => assertSecretScanCheckoutRetry(addedStepTimeout)).toThrow('must be 4 + 4 + 4 + 4 = 16');
 
             const oversizedStep = mutateSecretScanSteps((steps) => {
                 secretScanStepNamed(steps, 'Install trusted Gitleaks')['timeout-minutes'] = 4;

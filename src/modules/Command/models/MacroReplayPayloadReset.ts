@@ -41,6 +41,14 @@ function dropSplitPlan(action: ActionOf<'splitClip'>): AppAction {
     return action;
 }
 
+// The recorded plan names the clips and notes the recorded gesture created against the project it
+// read; a replay is a new gesture, so clear it and let admission plan it against the project as it
+// now is.
+function dropGlobalTimeReplayPlan(action: ActionOf<'deleteTime'> | ActionOf<'duplicateTimeRange'>): AppAction {
+    delete action.payload.replayPlan;
+    return action;
+}
+
 function dropGluePlan(action: ActionOf<'glueClips'>): AppAction {
     delete action.payload.expected;
     delete action.payload.replacement;
@@ -356,9 +364,9 @@ export const macroReplayPayloadResetByActionType: {
     clearSolos: keepRecordedPayload,
     restoreTrackSoloStates: keepRecordedPayload,
     setTrackNotes: keepRecordedPayload,
-    deleteTime: keepRecordedPayload,
+    deleteTime: dropGlobalTimeReplayPlan,
     insertTime: keepRecordedPayload,
-    duplicateTimeRange: keepRecordedPayload,
+    duplicateTimeRange: dropGlobalTimeReplayPlan,
     restoreTimeOperationState: keepRecordedPayload,
     restoreTrackHeights: keepRecordedPayload,
     restoreTrackGroupMemberships: keepRecordedPayload,
