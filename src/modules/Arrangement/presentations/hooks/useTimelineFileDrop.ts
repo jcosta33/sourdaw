@@ -209,6 +209,9 @@ export const useTimelineFileDrop = ({
                     try {
                         stagedAsset = await stageClipAudioAsset(renderBuffer, render.name);
                     } catch (error) {
+                        if (!authority.isCurrent()) {
+                            return;
+                        }
                         notifyUser(
                             error instanceof SharedAssetSizeError
                                 ? error.message
@@ -217,6 +220,10 @@ export const useTimelineFileDrop = ({
                         );
                         return;
                     }
+                }
+                if (!authority.isCurrent()) {
+                    stagedAsset?.release();
+                    return;
                 }
                 const actions: CreationBatchAction[] = [];
                 if (newTrack) {

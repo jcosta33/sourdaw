@@ -53,11 +53,11 @@ export async function stageAudioBufferAsset(buffer: AudioBuffer, name: string): 
         release: () => assetTransfer.releaseStagedAsset(staged.leaseId),
         promote: () => assetTransfer.promoteStagedAsset(staged.leaseId),
         getRefusal: () => {
-            if (!isCurrentAssetTransfer(assetTransfer)) {
-                return 'The project or collaboration session changed. Place the sample again.';
-            }
             if (oversized && collaborationStore.value?.isEnabled) {
                 return new SharedAssetSizeError().message;
+            }
+            if (!isCurrentAssetTransfer(assetTransfer)) {
+                return 'The project or collaboration session changed. Place the sample again.';
             }
             return null;
         },

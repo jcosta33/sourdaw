@@ -401,6 +401,9 @@ async function commitPreparedPlacement(
     }
     let assetRefusalReported = false;
     const canCommit = () => {
+        if (!authority.isCurrent()) {
+            return false;
+        }
         const refusal = prepared.getAssetRefusal?.();
         if (refusal) {
             if (!assetRefusalReported) {

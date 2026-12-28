@@ -285,6 +285,9 @@ export async function applyAgentAuditionCandidate({
     }
 
     const verified = await verifyAuditionedAudio(receipt);
+    if (!canCommitProject()) {
+        return { status: 'rejected', reason: 'project-write-refused' };
+    }
     if (verified.status === 'rejected') {
         return { status: 'rejected', reason: verified.reason };
     }
@@ -292,6 +295,16 @@ export async function applyAgentAuditionCandidate({
     const assetTransfer = getAssetTransfer();
     const clipName = receipt.candidate.displayName;
     const staged = await stageAuditionedAsset(assetTransfer, verified, clipName);
+    if (!canCommitProject()) {
+        if (staged && !('failure' in staged)) {
+            if (staged.release) {
+                staged.release();
+            } else {
+                assetTransfer?.releaseStagedAsset(staged.leaseId);
+            }
+        }
+        return { status: 'rejected', reason: 'project-write-refused' };
+    }
     if (staged && 'failure' in staged) {
         return staged.failure
             ? { status: 'rejected', reason: 'asset-staging-failed', detail: staged.failure }

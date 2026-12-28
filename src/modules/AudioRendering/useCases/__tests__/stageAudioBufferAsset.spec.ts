@@ -28,6 +28,7 @@ describe('cached audio staging', () => {
             throw new Error('Expected project transfer');
         }
         const stage = vi.spyOn(transfer, 'stageLocalAsset').mockResolvedValue({ hash: 'hash', leaseId: 'lease' });
+        const release = vi.spyOn(transfer, 'releaseStagedAsset').mockImplementation(() => undefined);
         vi.mocked(audioBufferToWav).mockResolvedValue(new ArrayBuffer(4));
         try {
             const buffer = { length: 134217714, numberOfChannels: 1 } as AudioBuffer;
@@ -35,11 +36,18 @@ describe('cached audio staging', () => {
             expect(staged?.warning).toContain('cannot be transferred');
             expect(staged?.getRefusal()).toBeNull();
             collaborationStore.set({ ...collaborationStore.value!, isEnabled: true });
+            configureCollaborationAssetOwner({ captureOwnerId: () => 'replacement-staging-test' });
+            expect(getAssetTransfer()).not.toBe(transfer);
             expect(staged?.getRefusal()).toContain('shorter selection');
+            collaborationStore.set({ ...collaborationStore.value!, isEnabled: false });
+            expect(staged?.getRefusal()).toContain('project or collaboration session changed');
+            staged?.release();
+            expect(release).toHaveBeenCalledExactlyOnceWith('lease');
             expect(stage).toHaveBeenCalledOnce();
             expect(audioBufferToWav).toHaveBeenCalledWith(buffer, 32);
         } finally {
             stage.mockRestore();
+            release.mockRestore();
         }
     });
 });
