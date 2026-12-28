@@ -261,6 +261,12 @@ describe('WASM freshness shell selection', () => {
             let head = runGit(source, 'rev-parse', 'HEAD');
             let workflowHead = runGit(join(workspace, 'freshness-control'), 'rev-parse', 'HEAD');
             const env = { BASE_SHA: base, HEAD_SHA: head, WORKFLOW_SHA: workflowHead, CALLS: calls };
+            expect(runStep(workflow, step, source, { ...env, WORKFLOW_SHA: base }).status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            writeFileSync(join(workspace, 'freshness-control', 'untracked'), 'dirty');
+            expect(runStep(workflow, step, source, env).status).not.toBe(0);
+            expect(existsSync(calls)).toBe(false);
+            rmSync(join(workspace, 'freshness-control', 'untracked'));
             expect(runStep(workflow, step, source, env).status).toBe(0);
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
             rmSync(join(fallback, 'wasmFreshness.ts'));
