@@ -155,6 +155,12 @@ export type PluginTailReadResult = { kind: 'answered'; readings: PluginTailReadi
  */
 export type PluginGuiClosed = {
     instance_id: string;
+    /**
+     * The host window label of the opening the OS closed. A newer opening of
+     * the same instance has its own label, so a late report for an older
+     * window does not close the editor now on screen.
+     */
+    window_label: string;
 };
 
 /**
@@ -241,6 +247,12 @@ export type PluginGuiInfo = {
     is_open: boolean;
     width: number;
     height: number;
+    /**
+     * The host window label of the editor this answer opened. The OS-close
+     * report names the same label, which is how a late answer is told from the
+     * editor that replaced it.
+     */
+    window_label: string;
 };
 
 /**
