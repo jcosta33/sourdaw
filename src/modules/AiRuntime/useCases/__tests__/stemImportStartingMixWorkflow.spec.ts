@@ -1075,7 +1075,7 @@ describe('stem import and starting mix workflow', () => {
         const durableBefore = readPersistedAgentRunText();
         const originalRows = structuredClone(agentRunLifecycle.get(runId)?.batches);
         const originalSetItem = Storage.prototype.setItem;
-        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (key, value) {
+        const storage = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (this: Storage, key, value) {
             if (
                 key === `sourdaw-agent-runs:run:${runId}` &&
                 value.includes('partial-stem-fixture-batch') &&
