@@ -11,7 +11,7 @@ import {
     writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { delimiter, dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
@@ -50,9 +50,6 @@ const scriptDirectory = dirname(fileURLToPath(import.meta.url));
 const repositoryRoot = resolve(scriptDirectory, '../..');
 const SPAWN_CEILING_MS = 10_000;
 const PINNED_ACTION_REF = /^[^/\s]+\/[^@\s]+@[0-9a-f]{40}$/;
-// The delivery guard runs under the trusted snapshot's minimal PATH; child shells still need the
-// host's jq and python3.
-const SYSTEM_TOOL_PATH = ['/usr/bin', '/bin'].join(delimiter);
 
 const WORKFLOW_PERMISSION_PINS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
     'health-gates.yml': { contents: 'read', 'pull-requests': 'read' },
@@ -106,14 +103,6 @@ function toArray(value: unknown, label: string): unknown[] {
         throw new TypeError(`${label} must be an array`);
     }
     return value;
-}
-
-function childEnvironment(overrides: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
-    const environment = { ...process.env, ...overrides };
-    const path = environment.PATH;
-    environment.PATH =
-        path === undefined || path === '' ? SYSTEM_TOOL_PATH : `${path}${delimiter}${SYSTEM_TOOL_PATH}`;
-    return environment;
 }
 
 function exerciseCheckoutFixture(directory: string, report: () => void, exercise: () => void): void {
@@ -710,7 +699,7 @@ describe('health-gate workflow contracts', () => {
         const reportRun = String(report?.run);
         const directory = mkdtempSync(join(tmpdir(), 'checkout-observer-'));
         const observer = join(directory, 'lint-checkout-observation');
-        const environment = childEnvironment({ RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory });
+        const environment = { ...process.env, RUNNER_TEMP: directory, GITHUB_WORKSPACE: directory };
         exerciseCheckoutFixture(
             directory,
             () => {
@@ -1228,61 +1217,67 @@ print('fixture passed')
             const validationGateRun = assertValidationGateSummary(workflows['validation.yml']);
 
             const gatePass = spawnSync('bash', ['-c', gateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(gatePass.status).toBe(0);
 
             const gateDraft = spawnSync('bash', ['-c', gateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     DRAFT: 'true',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'success' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(gateDraft.status).not.toBe(0);
 
             const gateFailedValidation = spawnSync('bash', ['-c', gateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'success' }, validation: { result: 'failure' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(gateFailedValidation.status).not.toBe(0);
 
             const gateCancelledScope = spawnSync('bash', ['-c', gateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     DRAFT: 'false',
                     RESULTS: JSON.stringify({ scope: { result: 'cancelled' }, validation: { result: 'skipped' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(gateCancelledScope.status).not.toBe(0);
 
             const validationPass = spawnSync('bash', ['-c', validationGateRun], {
-                env: childEnvironment({ PULL_REQUEST: 'true', RESULTS: makeValidationResults() }),
+                env: { ...process.env, PULL_REQUEST: 'true', RESULTS: makeValidationResults() },
                 encoding: 'utf8',
             });
             expect(validationPass.status).toBe(0);
 
             const validationFail = spawnSync('bash', ['-c', validationGateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ lint: { result: 'failure' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(validationFail.status).not.toBe(0);
 
             const validationCancelled = spawnSync('bash', ['-c', validationGateRun], {
-                env: childEnvironment({
+                env: {
+                    ...process.env,
                     PULL_REQUEST: 'true',
                     RESULTS: makeValidationResults({ static: { result: 'cancelled' } }),
-                }),
+                },
                 encoding: 'utf8',
             });
             expect(validationCancelled.status).not.toBe(0);
@@ -1294,7 +1289,7 @@ print('fixture passed')
             const baseResults = (): JsonObject => toObject(JSON.parse(makeValidationResults()), 'validation results');
             const runValidationGate = (pullRequest: 'true' | 'false', results: JsonObject) =>
                 spawnSync('bash', ['-c', validationGateRun], {
-                    env: childEnvironment({ PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) }),
+                    env: { ...process.env, PULL_REQUEST: pullRequest, RESULTS: JSON.stringify(results) },
                     encoding: 'utf8',
                 });
             const expectRejected = (result: ReturnType<typeof runValidationGate>, label: string): void => {
@@ -1503,7 +1498,7 @@ print('fixture passed')
                 const holder = spawn('bash', ['-c', 'set -m; sleep 1 & echo $! > "$ENDED_FILE"; exec sleep 30'], {
                     detached: true,
                     stdio: 'ignore',
-                    env: childEnvironment({ ENDED_FILE: endedFile }),
+                    env: { ...process.env, ENDED_FILE: endedFile },
                 });
                 try {
                     let ended = 0;
