@@ -9,8 +9,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const audioContext = vi.hoisted(() => ({ currentTime: 0 }));
 const nativeCursor = vi.hoisted(() => ({ beats: null as number | null }));
 const admissionPortFills = vi.hoisted(() => [] as unknown[]);
-const synthOnsetPortFills = vi.hoisted(() => [] as unknown[]);
-const prepareSynthOnset = vi.hoisted(() => vi.fn());
 const prepareMonitored = vi.hoisted(() => vi.fn());
 const monitoredFills = vi.hoisted(() => [] as unknown[]);
 
@@ -21,16 +19,12 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => ({
 vi.mock('#/modules/Transport/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/Transport/useCases')>()),
     readNativeEngineCursorBeats: () => nativeCursor.beats,
-    prepareLiveSynthOnset: prepareSynthOnset,
     prepareMonitoredSynthVoice: prepareMonitored,
 }));
 vi.mock('#/modules/MIDI/useCases', async (importOriginal) => ({
     ...(await importOriginal<typeof import('#/modules/MIDI/useCases')>()),
     setMonitoredSynthVoicePort: (port: unknown) => {
         monitoredFills.push(port);
-    },
-    setLiveSynthOnsetPort: (port: unknown) => {
-        synthOnsetPortFills.push(port);
     },
     setRecordingMidiAdmissionPort: (port: unknown) => {
         admissionPortFills.push(port);
@@ -69,7 +63,6 @@ describe('registerLiveMidiInputPorts', () => {
         audioContext.currentTime = 0;
         nativeCursor.beats = null;
         admissionPortFills.length = 0;
-        synthOnsetPortFills.length = 0;
         monitoredFills.length = 0;
         modules = await loadFreshModules();
     });
@@ -95,10 +88,9 @@ describe('registerLiveMidiInputPorts', () => {
         expect(modules.transportStores.captureGestureClock().beat).toBe(12.25);
     });
 
-    it('binds the Transport synth onset preparation', () => {
+    it('binds the Transport monitored synth preparation', () => {
         modules.registrar.registerLiveMidiInputPorts();
 
-        expect(synthOnsetPortFills).toEqual([prepareSynthOnset]);
         expect(monitoredFills).toEqual([prepareMonitored]);
     });
 
