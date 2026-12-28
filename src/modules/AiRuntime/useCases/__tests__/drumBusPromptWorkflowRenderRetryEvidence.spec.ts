@@ -364,9 +364,6 @@ describe('drum bus prompt workflow', () => {
             throw new Error('Expected materialized EX-11 render jobs');
         }
         const sourceRevision = confirmation.projectRevision;
-        if (sourceRevision === null) {
-            throw new Error('Expected project revision for materialized EX-11 render jobs');
-        }
         await retryAgentProjectSectionRenders({
             approvedJobs: jobs,
             jobs,
@@ -610,9 +607,6 @@ describe('drum bus prompt workflow', () => {
         });
         runtimeMocks.renderOffline.mockResolvedValue(createTestAudioBuffer());
         const sourceRevision = committedConfirmation.followUpProjectRevision;
-        if (sourceRevision === null) {
-            throw new Error('Expected retryable follow-up project revision');
-        }
         await retryAgentProjectSectionRenders({
             approvedJobs: [missingJob],
             jobs: [missingJob],

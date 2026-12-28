@@ -600,7 +600,7 @@ describe('drum bus prompt workflow', () => {
             },
             {
                 label: 'confirmation batch graft must fail closed',
-                candidate: { ...committedConfirmation, groupId: `${committedConfirmation.groupId}:graft` },
+                candidate: { ...committedConfirmation, groupId: `${String(committedConfirmation.groupId)}:graft` },
             },
             {
                 label: 'confirmation base revision graft must fail closed',
