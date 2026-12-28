@@ -6,6 +6,7 @@ import {
     type SemanticProjectQueryFilters,
 } from '../models/SemanticProjectQuery';
 
+import { getProjectScopedBriefLock } from './getProjectScopedBriefLock';
 import { readYeastDeviceControls } from './readYeastDeviceControls';
 import { MAX_SEMANTIC_QUERY_OUTPUT_TEXT_LENGTH, semanticProjectQueryBounding } from './semanticProjectQueryBounding';
 import { semanticProjectQueryFilters } from './semanticProjectQueryFilters';
@@ -22,6 +23,7 @@ function identityFitsQuery(trackId: string, deviceId: string, processorId: strin
 
 export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilters, warnings: string[]) {
     const result = [];
+    const projectLocked = getProjectScopedBriefLock() !== null;
     for (const track of trackStore.value?.tracks ?? []) {
         for (const device of track.devices) {
             if (device.type !== 'yeast' || (filters.parentId !== undefined && filters.parentId !== device.id)) {
@@ -59,7 +61,7 @@ export function readYeastProcessorQueryItems(filters: SemanticProjectQueryFilter
                     tags: [],
                     roles: [],
                     selected: false,
-                    locked: false,
+                    locked: projectLocked,
                     deviceTypes: [],
                     deviceCategories: [],
                     routeFromIds: [],

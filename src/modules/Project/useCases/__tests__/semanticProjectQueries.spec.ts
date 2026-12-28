@@ -58,6 +58,7 @@ import { yeastScalarReadPort } from '../../ports/yeastScalarReadPort';
 import { defaultProjectStoreState, projectStore } from '../../stores/projectStore';
 import { bindMusicalContentQuery } from '../bindMusicalContentQuery';
 import { captureMusicalContentBinding } from '../captureMusicalContentBinding';
+import { getProjectHandlers } from '../getProjectHandlers';
 import { getSemanticProjectIndexDiagnostics } from '../getSemanticProjectIndexDiagnostics';
 import { parseSemanticProjectQueryInput } from '../parseSemanticProjectQueryInput';
 import { readYeastCommandGrounding } from '../readYeastCommandGrounding';
@@ -280,6 +281,65 @@ describe('semantic project queries', () => {
         await indexedDb?.dispose();
         indexedDb = null;
         vi.unstubAllGlobals();
+    });
+
+    it('reports project-wide production protection on scoped Yeast processor rows', async () => {
+        registerSupportingServicePorts();
+        registerCrdtStorageRuntime();
+        registerHandlerMap(getYeastHandlers());
+        registerHandlerMap(getProjectHandlers());
+        const track = createTrack({ id: 'lock-track', name: 'Lock track', kind: 'midi', withoutDefaultDevice: true });
+        track.devices = [{ id: 'lock-device', name: 'Yeast', type: 'yeast', bypassed: false, parameterValues: {} }];
+        setTrackStoreState({ ...structuredClone(defaultTrackState), tracks: [track], selectedTrackId: track.id });
+        yeastStore.hydrate();
+        await executeAppAction({
+            type: 'addYeastProcessor',
+            payload: { deviceId: 'lock-device', processorId: 'lock-processor', type: 'chord', name: 'Chord' },
+        });
+        const filters = { kind: 'yeast-processor', parentId: 'lock-device' };
+        const read = (locked: boolean) =>
+            querySemanticProject({ type: 'object', filters: { ...filters, locked }, page: { limit: 1 } });
+        expect(read(true).items).toEqual([]);
+        const unlocked = read(false).items;
+        expect(unlocked).toHaveLength(1);
+        expect(unlocked[0]).toMatchObject({ processorId: 'lock-processor', locked: false });
+        const id = unlocked[0]?.id;
+        if (!id) {
+            throw new Error('Expected processor identity');
+        }
+        const brief = projectStore.value?.productionBrief;
+        if (!brief) {
+            throw new Error('Expected production brief');
+        }
+        await executeAppAction({
+            type: 'setProductionBrief',
+            payload: {
+                expectedRevision: brief.revision,
+                brief: {
+                    ...brief,
+                    revision: brief.revision + 1,
+                    locks: [
+                        ...brief.locks,
+                        {
+                            id: 'lock-project',
+                            scope: { kind: 'project' },
+                            statement: 'Protect project',
+                            createdAt: 200,
+                        },
+                    ],
+                },
+            },
+        });
+        expect(projectStore.value?.productionBrief.locks).toEqual(
+            expect.arrayContaining([expect.objectContaining({ id: 'lock-project' })])
+        );
+        expect(read(true).items).toEqual([
+            expect.objectContaining({ id, processorId: 'lock-processor', locked: true }),
+        ]);
+        expect(read(false).items).toEqual([]);
+        expect(querySemanticProject({ type: 'object', filters: { stableId: id } }).items).toEqual([
+            expect.objectContaining({ id, locked: true }),
+        ]);
     });
 
     it('reads and pages the exact saved Yeast rack without following selection', async () => {
