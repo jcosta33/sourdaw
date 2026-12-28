@@ -652,17 +652,51 @@ function readTranslationSwitch(source: string): Map<string, string> {
 
 function readProofCeilingDispatch(text: string): string | null {
     const source = ts.createSourceFile('ProofPanel.tsx', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-    let handler: ts.ArrowFunction | undefined;
-    function findHandler(node: ts.Node): void {
-        if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === 'handlePatchChange') {
-            if (node.initializer && ts.isArrowFunction(node.initializer)) {
-                handler = node.initializer;
+    function directArrow(statements: readonly ts.Statement[], name: string): ts.ArrowFunction | undefined {
+        for (const statement of statements) {
+            if (!ts.isVariableStatement(statement)) {
+                continue;
+            }
+            for (const declaration of statement.declarationList.declarations) {
+                if (
+                    ts.isIdentifier(declaration.name) &&
+                    declaration.name.text === name &&
+                    declaration.initializer &&
+                    ts.isArrowFunction(declaration.initializer)
+                ) {
+                    return declaration.initializer;
+                }
             }
         }
-        ts.forEachChild(node, findHandler);
+        return undefined;
     }
-    findHandler(source);
+
+    const panel = directArrow(source.statements, 'ProofPanel');
+    if (!panel || !ts.isBlock(panel.body)) {
+        return null;
+    }
+    const handler = directArrow(panel.body.statements, 'handlePatchChange');
     if (!handler || !ts.isBlock(handler.body)) {
+        return null;
+    }
+    function hasConnection(node: ts.Node): boolean {
+        if (
+            ts.isJsxAttribute(node) &&
+            node.name.getText(source) === 'onPatchChange' &&
+            node.initializer &&
+            ts.isJsxExpression(node.initializer) &&
+            node.initializer.expression?.getText(source) === 'handlePatchChange'
+        ) {
+            return true;
+        }
+        return ts.forEachChild(node, hasConnection) ?? false;
+    }
+    if (
+        !panel.body.statements.some(
+            (statement) =>
+                ts.isReturnStatement(statement) && statement.expression && hasConnection(statement.expression)
+        )
+    ) {
         return null;
     }
     const settlement = handler.body.statements.find(
@@ -769,6 +803,15 @@ it.each([
 ])('rejects a ceiling dispatch behind a %s', (_name, mutate) => {
     const panel = proofPanelText();
     const changed = mutate(panel);
+    expect(changed).not.toBe(panel);
+    expect(readProofCeilingDispatch(changed)).toBeNull();
+});
+
+it('rejects a disconnected same-name handler outside ProofPanel', () => {
+    const panel = proofPanelText();
+    const disconnectedPanel = panel.replace('const handlePatchChange:', 'const disconnectedPatchChange:');
+    const changed = `${disconnectedPanel}
+const handlePatchChange = (edit) => { afterCeilingSettlement(() => { if (edit.key === 'limCeiling') { proofLimiterCeiling.change(deviceId, edit.value); } }); };`;
     expect(changed).not.toBe(panel);
     expect(readProofCeilingDispatch(changed)).toBeNull();
 });
