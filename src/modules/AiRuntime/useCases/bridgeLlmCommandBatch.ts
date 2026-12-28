@@ -194,6 +194,17 @@ function resolveCallBindings(input: {
     };
 }
 
+function hasUnresolvedYeastTarget(call: ToolCallResult): boolean {
+    if (!isYeastProcessorActionType(call.name)) {
+        return false;
+    }
+    const { deviceId, processorId } = call.arguments;
+    return (
+        (typeof deviceId === 'string' && deviceId.startsWith('$')) ||
+        (typeof processorId === 'string' && processorId.startsWith('$'))
+    );
+}
+
 function groundAndValidateCalls(input: {
     effectiveCalls: readonly ToolCallResult[];
     context: ProjectContext;
@@ -220,11 +231,7 @@ function groundAndValidateCalls(input: {
             validationRejections.push(rejection(callIndex, call.name, 'Expected command arguments object'));
             continue;
         }
-        if (
-            isYeastProcessorActionType(call.name) &&
-            ((typeof call.arguments.deviceId === 'string' && call.arguments.deviceId.startsWith('$')) ||
-                (typeof call.arguments.processorId === 'string' && call.arguments.processorId.startsWith('$')))
-        ) {
+        if (hasUnresolvedYeastTarget(call)) {
             validationRejections.push(rejection(callIndex, call.name, 'Yeast device must name an existing rack'));
             continue;
         }
@@ -299,6 +306,40 @@ function checkBridgedGraphAndProtections(input: {
     });
 }
 
+function readGroundedYeastRacks(groundedCalls: readonly ToolCallResult[]) {
+    const yeastDeviceIds = new Set<string>();
+    for (const call of groundedCalls) {
+        if (isYeastProcessorActionType(call.name) && typeof call.arguments.deviceId === 'string') {
+            yeastDeviceIds.add(call.arguments.deviceId);
+        }
+    }
+    const racks = [];
+    for (const deviceId of yeastDeviceIds) {
+        const rack = readYeastDeviceControls(deviceId);
+        if (!rack) {
+            continue;
+        }
+        const needsGrounding = groundedCalls.some(
+            (call) =>
+                (call.name === 'removeYeastProcessor' || call.name === 'setYeastArpPattern') &&
+                call.arguments.deviceId === deviceId
+        );
+        let grounding;
+        if (needsGrounding) {
+            grounding = readYeastCommandGrounding(deviceId) ?? undefined;
+        }
+        racks.push({
+            deviceId: rack.deviceId,
+            trackId: rack.trackId,
+            trackFrozen: rack.trackFrozen,
+            processorTypes: rack.processorTypes,
+            processors: rack.processors,
+            grounding,
+        });
+    }
+    return racks;
+}
+
 function finalizeBridgedBatch(input: {
     batchInput: BridgeLlmCommandBatchInput;
     effectiveCalls: readonly ToolCallResult[];
@@ -318,34 +359,7 @@ function finalizeBridgedBatch(input: {
         ...input.workflowSidechainAdmissions,
         ...getCompilerSidechainRouteDeviceAdmissions(groundedCalls, input.compilerTargetOverridesByCallIndex),
     ];
-    const yeastDeviceIds = new Set(
-        groundedCalls.flatMap((call) =>
-            isYeastProcessorActionType(call.name) && typeof call.arguments.deviceId === 'string'
-                ? [call.arguments.deviceId]
-                : []
-        )
-    );
-    const yeastRacks = [...yeastDeviceIds].flatMap((deviceId) => {
-        const rack = readYeastDeviceControls(deviceId);
-        return rack
-            ? [
-                  {
-                      deviceId: rack.deviceId,
-                      trackId: rack.trackId,
-                      trackFrozen: rack.trackFrozen,
-                      processorTypes: rack.processorTypes,
-                      processors: rack.processors,
-                      grounding: groundedCalls.some(
-                          (call) =>
-                              (call.name === 'removeYeastProcessor' || call.name === 'setYeastArpPattern') &&
-                              call.arguments.deviceId === deviceId
-                      )
-                          ? (readYeastCommandGrounding(deviceId) ?? undefined)
-                          : undefined,
-                  },
-              ]
-            : [];
-    });
+    const yeastRacks = readGroundedYeastRacks(groundedCalls);
     const bridged = bridgeLlmToolCalls({
         acceptsSidechainInput,
         calls: groundedCalls,
@@ -479,6 +493,27 @@ function validateEffectiveBatchAuthorities(input: {
     };
 }
 
+function bridgeOversizedBatch(input: BridgeLlmCommandBatchInput): LlmActionBridgeResult {
+    return bridgeLlmToolCalls({
+        acceptsSidechainInput,
+        calls: input.calls,
+        context: input.context,
+        markerSignatures: input.markerSignatures ?? [],
+        projectPunchRegion: createPunchRegionPatch,
+        sectionSignatures: input.sectionSignatures ?? [],
+        timelineEditPorts,
+    });
+}
+
+function readWithheldRejection(calls: readonly ToolCallResult[]): LlmActionRejection | null {
+    for (const [index, call] of calls.entries()) {
+        if (isProviderWithheldAppActionType(call.name)) {
+            return rejection(index, call.name, 'Action is withheld from provider proposals');
+        }
+    }
+    return null;
+}
+
 /**
  * Deterministic execution-side command-batch bridge (ADR 0076 Option 1).
  * Validates batch/creation budgets, transform proofs, compiler evidence, `$binding` creation
@@ -486,39 +521,18 @@ function validateEffectiveBatchAuthorities(input: {
  * structured `protectionFacts` without scraping English prompt text.
  */
 export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): BridgeLlmCommandBatchResult {
-    const {
-        calls,
-        context,
-        markerSignatures = [],
-        sectionSignatures = [],
-        compilerEvidence,
-        workflowCapabilityId,
-        creativeAuthority,
-        midiNoteEditClipId,
-    } = input;
+    const { calls, context, compilerEvidence, workflowCapabilityId, creativeAuthority, midiNoteEditClipId } = input;
 
-    const withheldIndex = calls.findIndex((call) => isProviderWithheldAppActionType(call.name));
-    if (withheldIndex >= 0) {
-        const call = calls[withheldIndex]!;
-        return {
-            actions: [],
-            rejections: [rejection(withheldIndex, call.name, 'Action is withheld from provider proposals')],
-        };
+    const withheld = readWithheldRejection(calls);
+    if (withheld) {
+        return { actions: [], rejections: [withheld] };
     }
     const proofCheck = bridgeLlmCommandBatchValidation.validateBatchProofs(input);
     if (proofCheck.status === 'rejected') {
         return { actions: [], rejections: [proofCheck.rejection] };
     }
     if (calls.length > MAX_LLM_ACTIONS_PER_BATCH) {
-        return bridgeLlmToolCalls({
-            acceptsSidechainInput,
-            calls,
-            context,
-            markerSignatures,
-            projectPunchRegion: createPunchRegionPatch,
-            sectionSignatures,
-            timelineEditPorts,
-        });
+        return bridgeOversizedBatch(input);
     }
 
     const workflowResult = bridgeSpecializedWorkflowPlan({
@@ -535,13 +549,9 @@ export function bridgeLlmCommandBatch(input: BridgeLlmCommandBatchInput): Bridge
     }
 
     const effectiveCalls = workflowResult.effectiveCalls;
-    const effectiveWithheldIndex = effectiveCalls.findIndex((call) => isProviderWithheldAppActionType(call.name));
-    if (effectiveWithheldIndex >= 0) {
-        const call = effectiveCalls[effectiveWithheldIndex]!;
-        return {
-            actions: [],
-            rejections: [rejection(effectiveWithheldIndex, call.name, 'Action is withheld from provider proposals')],
-        };
+    const effectiveWithheld = readWithheldRejection(effectiveCalls);
+    if (effectiveWithheld) {
+        return { actions: [], rejections: [effectiveWithheld] };
     }
     const authorityCheck = validateEffectiveBatchAuthorities({ effectiveCalls, context, creativeAuthority });
     if (authorityCheck.status === 'rejected') {

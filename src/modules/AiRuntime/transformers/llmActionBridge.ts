@@ -63,6 +63,22 @@ type ProjectPunchRegion = (input: {
     edge: 'in' | 'out';
 }) => Partial<PunchRegion> | null;
 
+type BridgeToolCallInput = {
+    acceptsSidechainInput: (deviceType: string) => boolean;
+    call: ToolCallResult;
+    context: ProjectContext;
+    index: number;
+    markerSignatures: readonly MarkerPlanningSignature[];
+    projectPunchRegion: ProjectPunchRegion;
+    sectionSignatures: readonly SectionPlanningSignature[];
+    sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
+    timelineEditPorts: TimelineEditPorts | undefined;
+    yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
+    parseYeastArpPattern: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
+    isYeastScalarValue: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
+    mintYeastProcessorId: (() => string) | undefined;
+};
+
 function bridgeToolCall({
     acceptsSidechainInput,
     call,
@@ -77,21 +93,7 @@ function bridgeToolCall({
     parseYeastArpPattern,
     isYeastScalarValue,
     mintYeastProcessorId,
-}: {
-    acceptsSidechainInput: (deviceType: string) => boolean;
-    call: ToolCallResult;
-    context: ProjectContext;
-    index: number;
-    markerSignatures: readonly MarkerPlanningSignature[];
-    projectPunchRegion: ProjectPunchRegion;
-    sectionSignatures: readonly SectionPlanningSignature[];
-    sidechainRouteDeviceAdmissions: readonly SidechainRouteDeviceAdmission[];
-    timelineEditPorts: TimelineEditPorts | undefined;
-    yeastRacks: Parameters<typeof bridgeDeviceToolCall>[0]['yeastRacks'];
-    parseYeastArpPattern: Parameters<typeof bridgeDeviceToolCall>[0]['parseYeastArpPattern'];
-    isYeastScalarValue: Parameters<typeof bridgeDeviceToolCall>[0]['isYeastScalarValue'];
-    mintYeastProcessorId: (() => string) | undefined;
-}): RuntimeAction | LlmActionRejection {
+}: BridgeToolCallInput): RuntimeAction | LlmActionRejection {
     const transportTimelineResult = bridgeTransportTimelineToolCall({ call, context, index, projectPunchRegion });
     if (transportTimelineResult !== null) {
         return transportTimelineResult;
