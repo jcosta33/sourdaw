@@ -28,6 +28,7 @@ export const THREAD_CONTEXT_MAX_BYTES = { hosted: 16_384, local: 5_120 } as cons
 export type ThreadCommand = {
     name: string;
     label: string;
+    commandId?: string;
     /** A recorded owner of the command's target, as historical reference evidence. */
     targetTrackId?: string;
     arguments?: Record<string, unknown>;
@@ -40,6 +41,7 @@ export type ThreadCommand = {
  * application's own `prompt-confirmation-<uuid>`, well inside it.
  */
 export const PROPOSAL_REFINES_MAX_LENGTH = 128;
+export const PENDING_CREATION_COMMAND_ID_MAX_LENGTH = 256;
 
 /** One `preview − baseline` figure a measured preview of the committed batch reported. */
 export type ThreadMeasuredDelta = {

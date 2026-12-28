@@ -27,13 +27,10 @@ type AudioWorkletProcessorLike = {
     _faulted: boolean;
 };
 
-// Mock WASM heap layout, in bytes (inputs at 0 / 256). 128 frames = 512 bytes per
-// window, so the windows deliberately overlap — the assertions below read
-// expectations back out of the heap after the call rather than assuming what
-// landed where.
-const IN_RIGHT_PTR = 256;
-const OUT_LEFT_PTR = 512;
-const OUT_RIGHT_PTR = 768;
+// Each channel has its own 128-frame window in the mock WASM heap.
+const IN_RIGHT_PTR = 512;
+const OUT_LEFT_PTR = 1024;
+const OUT_RIGHT_PTR = 1536;
 const FRAMES = 128;
 
 vi.stubGlobal('AudioWorkletProcessor', AudioWorkletProcessorShim);
@@ -91,14 +88,14 @@ class KneadInstanceMock {
         return 0;
     }
     get_input_right_ptr(): number {
-        return 256;
+        return IN_RIGHT_PTR;
     }
     process(frames: number): number {
         processCalls.push(frames);
-        return 512;
+        return OUT_LEFT_PTR;
     }
     get_right_ptr(): number {
-        return 768;
+        return OUT_RIGHT_PTR;
     }
     get_latency_samples(): number {
         return latencyFollowsShifts ? 10 + shiftCalls.length : KNEAD_LATENCY_SAMPLES;
@@ -113,11 +110,11 @@ class KneadInstanceLegacyMock {
         return 0;
     }
     get_input_right_ptr(): number {
-        return 256;
+        return IN_RIGHT_PTR;
     }
     process(frames: number): number {
         processCalls.push(frames);
-        return 512;
+        return OUT_LEFT_PTR;
     }
     get_latency_samples(): number {
         return KNEAD_LATENCY_SAMPLES;
@@ -423,7 +420,7 @@ describe('KneadProcessor pitch-shift computation', () => {
         const rightOut = new Float32Array(FRAMES);
         proc.process([input], [[leftOut, rightOut]]);
 
-        // Mock layout: process() -> 512 (left), get_right_ptr() -> 768. Each output
+        // Mock layout: process() returns OUT_LEFT_PTR and get_right_ptr() returns OUT_RIGHT_PTR. Each output
         // channel must carry its own wasm window, read back out of the heap as it
         // stands after the call.
         const expectedLeft = heapWindow(OUT_LEFT_PTR);
@@ -554,13 +551,53 @@ describe('KneadProcessor message handling & process guards', () => {
         expect(Array.from(output2[0]!)).toEqual([9, 9, 9, 9]);
     });
 
-    it('returns early when the left input channel is absent (ready instance)', async () => {
+    it('feeds silence and emits the held output when input channels disappear', async () => {
         const proc = await loadProcessor();
         sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
-        const output = [new Float32Array(4).fill(0), new Float32Array(4).fill(0)];
-        // input[0] absent → !in0 guard → early return, no shift applied.
-        proc.process([[]], [output]);
-        expect(shiftCalls.every((s) => s === 0)).toBe(true);
+        const frames = 64;
+        const heap = new Float32Array(WASM_HEAP);
+        heap.fill(0.75, 0, frames);
+        heap.fill(-0.5, IN_RIGHT_PTR / 4, IN_RIGHT_PTR / 4 + frames);
+        heap.fill(0.25, OUT_LEFT_PTR / 4, OUT_LEFT_PTR / 4 + frames);
+        heap.fill(-0.25, OUT_RIGHT_PTR / 4, OUT_RIGHT_PTR / 4 + frames);
+        const leftOut = new Float32Array(frames);
+        const rightOut = new Float32Array(frames);
+
+        proc.process([[]], [[leftOut, rightOut]]);
+
+        expect(processCalls).toEqual([frames]);
+        expect(Array.from(heap.subarray(0, frames))).toEqual(Array(frames).fill(0));
+        expect(Array.from(heap.subarray(IN_RIGHT_PTR / 4, IN_RIGHT_PTR / 4 + frames))).toEqual(Array(frames).fill(0));
+        expect(Array.from(leftOut)).toEqual(Array(frames).fill(0.25));
+        expect(Array.from(rightOut)).toEqual(Array(frames).fill(-0.25));
+    });
+
+    it('ignores a malformed nonempty input without a left channel', async () => {
+        const proc = await loadProcessor();
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const output = [new Float32Array(4).fill(9), new Float32Array(4).fill(9)];
+
+        const input: Float32Array[] = [];
+        input.length = 1;
+        proc.process([input], [output]);
+
+        expect(processCalls).toEqual([]);
+        expect(Array.from(output[0]!)).toEqual([9, 9, 9, 9]);
+    });
+
+    it('mirrors connected mono and preserves distinct stereo inputs', async () => {
+        const proc = await loadProcessor();
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        const left = new Float32Array(4).fill(0.5);
+        const right = new Float32Array(4).fill(-0.25);
+        const output = [new Float32Array(4), new Float32Array(4)];
+
+        proc.process([[left]], [output]);
+        expect(Array.from(new Float32Array(WASM_HEAP, IN_RIGHT_PTR, 4))).toEqual(Array.from(left));
+
+        proc.process([[left, right]], [output]);
+        expect(Array.from(new Float32Array(WASM_HEAP, 0, 4))).toEqual(Array.from(left));
+        expect(Array.from(new Float32Array(WASM_HEAP, IN_RIGHT_PTR, 4))).toEqual(Array.from(right));
     });
 
     it('computes zero shift when transport is not playing', async () => {
@@ -808,8 +845,7 @@ describe('KneadProcessor bypass', () => {
         proc.process([[leftIn, rightIn]], [[leftOut, rightOut]]);
         proc.process([[leftIn, rightIn]], [[leftOut, rightOut]]);
 
-        // Read the wasm windows back as they stand after the call — the mock
-        // heap layout deliberately overlaps, so the expectation is the heap.
+        // Read the output windows from the mock heap after the call.
         expect(Array.from(leftOut)).toEqual(heapWindow(OUT_LEFT_PTR));
         expect(Array.from(rightOut)).toEqual(heapWindow(OUT_RIGHT_PTR));
         expect(Array.from(leftOut)).not.toEqual(Array.from(leftIn));
@@ -870,6 +906,24 @@ describe('KneadProcessor bypass', () => {
         expect(processCalls).toEqual([FRAMES]);
         expect(heapWindow(IN_RIGHT_PTR)).toEqual(Array.from(rightIn));
         expect(shiftCalls).toEqual([0]);
+    });
+
+    it('drains the engine while bypassed and leaves disconnected dry output silent', async () => {
+        const proc = await loadProcessor();
+        sendMessage(proc, { type: 'init', wasmModule: MINIMAL_WASM_MODULE });
+        sendMessage(proc, { type: 'bypass', bypassed: true });
+        const silence = new Float32Array(FRAMES);
+        proc.process([[silence]], [[new Float32Array(FRAMES), new Float32Array(FRAMES)]]);
+        processCalls.length = 0;
+        seedHeapRamp();
+        const output = [new Float32Array(FRAMES).fill(9), new Float32Array(FRAMES).fill(9)];
+
+        proc.process([[]], [output]);
+
+        expect(processCalls).toEqual([FRAMES]);
+        expect(heapWindow(IN_RIGHT_PTR)).toEqual(Array(FRAMES).fill(0));
+        expect(Array.from(output[0]!)).toEqual(Array(FRAMES).fill(0));
+        expect(Array.from(output[1]!)).toEqual(Array(FRAMES).fill(0));
     });
 
     it('keeps reporting its group delay across a bypass toggle so the track stays time-aligned', async () => {

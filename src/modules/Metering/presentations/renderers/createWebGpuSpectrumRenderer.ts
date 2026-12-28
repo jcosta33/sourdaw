@@ -92,27 +92,40 @@ export type SpectrumRenderer = {
     dispose(): void;
 };
 
+export type WebGpuSpectrumRendererOptions = {
+    onDeviceLost?: () => void;
+};
+
 export async function createWebGpuSpectrumRenderer(
     canvas: HTMLCanvasElement,
     numBins: number,
-    sampleRate: number
+    sampleRate: number,
+    options?: WebGpuSpectrumRendererOptions
 ): Promise<SpectrumRenderer | null> {
     if (!navigator.gpu) {
         return null;
     }
 
+    let device: GPUDevice | null = null;
     try {
         const adapter = await navigator.gpu.requestAdapter();
         if (!adapter) {
             return null;
         }
-        const device = await adapter.requestDevice();
-        const context = canvas.getContext('webgpu')!;
+        const activeDevice = await adapter.requestDevice();
+        device = activeDevice;
+        const canvasContext = canvas.getContext('webgpu');
+        if (!canvasContext) {
+            activeDevice.destroy();
+            device = null;
+            return null;
+        }
+        const context: GPUCanvasContext = canvasContext;
         const format = navigator.gpu.getPreferredCanvasFormat();
-        context.configure({ device, format });
+        context.configure({ device: activeDevice, format });
 
-        const shader = device.createShaderModule({ code: SHADER });
-        const pipeline = device.createRenderPipeline({
+        const shader = activeDevice.createShaderModule({ code: SHADER });
+        const pipeline = activeDevice.createRenderPipeline({
             layout: 'auto',
             vertex: { module: shader, entryPoint: 'vs_main' },
             fragment: {
@@ -132,20 +145,20 @@ export async function createWebGpuSpectrumRenderer(
         });
 
         const HISTORY_COUNT = 120;
-        const freqBuf = device.createBuffer({
+        const freqBuf = activeDevice.createBuffer({
             size: numBins * 4,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
-        const heatmapBuf = device.createBuffer({
+        const heatmapBuf = activeDevice.createBuffer({
             size: numBins * HISTORY_COUNT * 4,
             usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
         });
-        const paramBuf = device.createBuffer({
+        const paramBuf = activeDevice.createBuffer({
             size: 32, // 6 floats
             usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
         });
 
-        const bindGroup = device.createBindGroup({
+        const bindGroup = activeDevice.createBindGroup({
             layout: pipeline.getBindGroupLayout(0),
             entries: [
                 { binding: 0, resource: { buffer: freqBuf } },
@@ -157,22 +170,44 @@ export async function createWebGpuSpectrumRenderer(
         let currentHistoryHead = 0;
         const heatmapHistory = new Float32Array(numBins * HISTORY_COUNT);
 
+        let disposed = false;
+        let lost = false;
+
+        const watchDeviceLoss = async (): Promise<void> => {
+            try {
+                const info = await activeDevice.lost;
+                lost = true;
+                if (!disposed && info.reason !== 'destroyed') {
+                    options?.onDeviceLost?.();
+                }
+            } catch {
+                lost = true;
+                if (!disposed) {
+                    options?.onDeviceLost?.();
+                }
+            }
+        };
+        void watchDeviceLoss();
+
         function render(freqData: Float32Array, showHeatmap: boolean): void {
+            if (disposed || lost) {
+                return;
+            }
             // Update heatmap history
             if (showHeatmap) {
                 heatmapHistory.set(freqData, currentHistoryHead * numBins);
                 currentHistoryHead = (currentHistoryHead + 1) % HISTORY_COUNT;
-                device.queue.writeBuffer(heatmapBuf, 0, heatmapHistory);
+                activeDevice.queue.writeBuffer(heatmapBuf, 0, heatmapHistory);
             }
 
-            device.queue.writeBuffer(freqBuf, 0, freqData);
-            device.queue.writeBuffer(
+            activeDevice.queue.writeBuffer(freqBuf, 0, freqData);
+            activeDevice.queue.writeBuffer(
                 paramBuf,
                 0,
                 new Float32Array([canvas.width, canvas.height, numBins, sampleRate, showHeatmap ? 1 : 0, HISTORY_COUNT])
             );
 
-            const encoder = device.createCommandEncoder();
+            const encoder = activeDevice.createCommandEncoder();
             const view = context.getCurrentTexture().createView();
             const pass = encoder.beginRenderPass({
                 colorAttachments: [
@@ -188,10 +223,13 @@ export async function createWebGpuSpectrumRenderer(
             pass.setBindGroup(0, bindGroup);
             pass.draw(4);
             pass.end();
-            device.queue.submit([encoder.finish()]);
+            activeDevice.queue.submit([encoder.finish()]);
         }
 
         function resize(w: number, h: number): void {
+            if (disposed || lost) {
+                return;
+            }
             const dpr = window.devicePixelRatio || 1;
             canvas.width = w * dpr;
             canvas.height = h * dpr;
@@ -200,11 +238,16 @@ export async function createWebGpuSpectrumRenderer(
         }
 
         function dispose(): void {
-            device.destroy();
+            if (disposed) {
+                return;
+            }
+            disposed = true;
+            activeDevice.destroy();
         }
 
         return { render, resize, dispose };
     } catch (error) {
+        device?.destroy();
         console.error('Failed to create WebGPU Spectrum Renderer:', error);
         return null;
     }

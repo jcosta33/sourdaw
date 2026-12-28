@@ -7,6 +7,7 @@ import {
     getCompensationDelay,
     getDeviceChainTailSeconds,
 } from '#/modules/AudioEngine/useCases';
+import { buildOfflineModulatorPlans } from '#/modules/Automation/useCases';
 import { executeAppAction, isAppActionCommittedError } from '#/modules/Command/useCases';
 import {
     captureProjectRevision,
@@ -169,6 +170,7 @@ async function readFreezeTailSeconds(freezeRender: FreezeRender, task: FreezeTas
     return getDeviceChainTailSeconds({
         devices: target.devices,
         automationLanes: source.project.automationLanes.filter((lane) => lane.trackId === target.id),
+        modulatorPlans: buildOfflineModulatorPlans({ tracks: [target], modulators: source.session.modulators }),
         tailForDeviceType: (deviceType) => getPluginById(deviceType)?.tail,
         hostedTailSamplesByInstanceId: (externalPluginTailStore.value ?? defaultExternalPluginTailState)
             .tailSamplesByInstanceId,

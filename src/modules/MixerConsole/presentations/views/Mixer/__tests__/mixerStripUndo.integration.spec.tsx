@@ -351,6 +351,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
         openCachedAudioBufferHold: vi.fn(() => ({ retain: vi.fn(), release: vi.fn() })),
         takesCarriedNativeNotes: vi.fn(() => false),
         updateDeviceParam: vi.fn(),
+        updateDeviceParameters: vi.fn(),
         holdWebFallbackDeviceParam: vi.fn(),
         getAudioContext: vi.fn(() => ({ currentTime: 0, sampleRate: 48000 })),
         // The rate `projectTrackToLiveStrip` activates external plugins at. It must
@@ -462,6 +463,7 @@ vi.mock('#/modules/AudioEngine/useCases', async (importOriginal) => {
     };
 });
 vi.mock('#/modules/Routing/useCases', () => ({
+    prepareLiveClapAuxReturnRemoval: vi.fn(() => ({ reason: 'The selected CLAP return is unavailable.' })),
     captureClapAuxReturnProject: vi.fn(() => () => true),
     describeClapAuxReturnEndpointRefusal: vi.fn(() => 'The CLAP instrument is unavailable on its source track.'),
     getClapAuxReturn: vi.fn(() => null),
