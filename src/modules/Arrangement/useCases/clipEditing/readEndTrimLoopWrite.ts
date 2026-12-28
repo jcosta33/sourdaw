@@ -3,8 +3,9 @@ import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFie
 /**
  * What a trim of the end does to a clip's loop fields. `played` is a fresh trim:
  * write out the loop the clip played, if it stores no length. `unchanged` leaves
- * them, as a history entry that recorded none expects. A recorded change writes
- * `to` while the clip still holds `from`.
+ * them, as a history entry that recorded none expects. A recorded change
+ * restores each field whose current value still holds that field's `from`,
+ * independently of fields changed since the trim.
  */
 export type ClipEndTrimLoopWrite =
     'played' | 'unchanged' | Readonly<{ from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot }>;

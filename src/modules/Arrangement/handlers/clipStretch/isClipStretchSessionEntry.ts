@@ -4,10 +4,11 @@ import { isRecord, valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { clampRatio } from '../../useCases/clipStretch/helpers';
+import { effectiveStretchRate, STRETCH_LOOP_KEYS } from '../../useCases/clipStretch/planStretchLoopFields';
 
 const RESTORE_KEYS = ['clipId', 'expected', 'replacement'] as const;
 const SNAPSHOT_KEYS = ['startBeat', 'endBeat', 'mode', 'ratio'] as const;
-const SNAPSHOT_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPassOriginBeat'] as const;
+const SNAPSHOT_LOOP_KEYS = STRETCH_LOOP_KEYS;
 const FIELD_KEYS = ['present', 'value'] as const;
 const SET_MODE_KEYS = ['clipId', 'mode'] as const;
 const SET_RATIO_KEYS = ['clipId', 'ratio'] as const;
@@ -94,11 +95,7 @@ function readStretchCore(snapshot: ClipStretchStateSnapshot) {
     return { startBeat, endBeat, mode, ratio };
 }
 
-function hasStretchLoopFields(snapshot: ClipStretchStateSnapshot): boolean {
-    return SNAPSHOT_LOOP_KEYS.some((key) => Object.hasOwn(snapshot, key));
-}
-
-/** The loop fields a stretch changes must scale from the previous snapshot by its duration factor. */
+/** The loop fields a stretch changes must scale by the effective source-rate ratio. */
 function stretchLoopTransitionValid(previous: ClipStretchStateSnapshot, next: ClipStretchStateSnapshot): boolean {
     const previousKeys = SNAPSHOT_LOOP_KEYS.filter((key) => previous[key] !== undefined);
     const nextKeys = SNAPSHOT_LOOP_KEYS.filter((key) => next[key] !== undefined);
@@ -108,7 +105,9 @@ function stretchLoopTransitionValid(previous: ClipStretchStateSnapshot, next: Cl
     if (previousKeys.length === 0) {
         return true;
     }
-    const factor = (next.endBeat - previous.startBeat) / (previous.endBeat - previous.startBeat);
+    const factor =
+        effectiveStretchRate(previous.mode.value, previous.ratio.value) /
+        effectiveStretchRate(next.mode.value, next.ratio.value);
     if (!Number.isFinite(factor) || factor <= 0 || factor === 1) {
         return false;
     }
@@ -181,15 +180,16 @@ export function isSetClipStretchModeSessionEntry(entry: HandlerSessionActionEntr
         return false;
     }
     const pair = extractStretchPair(entry, payload.clipId);
-    if (
-        !pair ||
-        pair.previous.mode.value === payload.mode ||
-        hasStretchLoopFields(pair.previous) ||
-        hasStretchLoopFields(pair.next)
-    ) {
+    if (!pair || pair.previous.mode.value === payload.mode) {
         return false;
     }
-    return valuesEqual(pair.next, { ...pair.previous, mode: { present: true, value: payload.mode } });
+    const expectedNext = {
+        ...readStretchCore(pair.previous),
+        mode: { present: true, value: payload.mode },
+    };
+    return (
+        valuesEqual(readStretchCore(pair.next), expectedNext) && stretchLoopTransitionValid(pair.previous, pair.next)
+    );
 }
 
 export function isSetClipStretchRatioSessionEntry(entry: HandlerSessionActionEntry): boolean {

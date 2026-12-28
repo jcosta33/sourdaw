@@ -743,6 +743,29 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expect(readClip().endBeat).toBe(edited.endBeat);
             expect(mocks.notifyUser).not.toHaveBeenCalled();
         });
+
+        it('restores an end-trim anchor independently of a later loop-length change', async () => {
+            seedClip({ type: 'audio', audioBufferId: 'buffer-1', endBeat: 4, loopEnabled: true });
+            await trimEnd(8);
+            const trimmed = readClip();
+            expect(trimmed).toMatchObject({ loopLength: 4, loopOriginBeat: 0 });
+            setLengthElsewhere(2);
+
+            await stepBack();
+
+            const undone = readClip();
+            expect(undone.loopLength).toBe(2);
+            expect(undone.endBeat).toBe(4);
+            expect(Object.hasOwn(undone, 'loopOriginBeat')).toBe(false);
+
+            await stepForward();
+
+            const redone = readClip();
+            expect(redone.loopLength).toBe(2);
+            expect(redone.endBeat).toBe(8);
+            expect(redone.loopOriginBeat).toBe(0);
+            expect(mocks.notifyUser).not.toHaveBeenCalled();
+        });
     });
 
     describe('stretching an extended loop', () => {
@@ -852,6 +875,66 @@ describe('a looped clip repeats when its end is dragged out', () => {
             expect(readClip().loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
             await stepBack();
             expect(readClip()).toStrictEqual(extended);
+        });
+
+        it('scales the loop when a timestretch ratio changes only the source rate', async () => {
+            const extended = await extendAudio({ stretchMode: 'timestretch' });
+
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
+
+            const stretched = readClip();
+            expect(stretched.endBeat).toBeCloseTo(EXTENDED_END, 9);
+            expect(stretched.loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
+            expectPasses(2, (TRIPLET_LENGTH * 2) / 2, (EXTENDED_END - TRIPLET_LENGTH * 2) / 2);
+            await stepBack();
+            expect(readClip()).toStrictEqual(extended);
+            await stepForward();
+            expect(readClip()).toStrictEqual(stretched);
+        });
+
+        it('scales the loop when a retained ratio starts stretching the audio', async () => {
+            const extended = await extendAudio({ stretchMode: 'off', stretchRatio: 2 });
+
+            await run({ type: 'setClipStretchMode', payload: { clipId: CLIP_ID, mode: 'timestretch' } });
+
+            const stretched = readClip();
+            expect(stretched.endBeat).toBeCloseTo(EXTENDED_END, 9);
+            expect(stretched.loopLength).toBeCloseTo(TRIPLET_LENGTH / 2, 9);
+            expectPasses(7, TRIPLET_LENGTH / 2 / 2, (EXTENDED_END - 6 * (TRIPLET_LENGTH / 2)) / 2);
+            await stepBack();
+            expect(readClip()).toStrictEqual(extended);
+            await stepForward();
+            expect(readClip()).toStrictEqual(stretched);
+        });
+
+        it('scales a loop-off pass grid so re-enabling keeps the seams', async () => {
+            await extendAudio();
+            await run({ type: 'trimClipStart', payload: { clipId: CLIP_ID, newStartBeat: 0.5 } });
+            const looped = readClip();
+            const passesBefore = exportedAudioPasses();
+            expect(passesBefore).toHaveLength(6);
+
+            await disableLoop();
+            await run({ type: 'setClipStretchRatio', payload: { clipId: CLIP_ID, ratio: 0.5 } });
+
+            const stretchedOff = readClip();
+            expect(stretchedOff.loopLength).toBeCloseTo(TRIPLET_LENGTH * 2, 9);
+            expect(stretchedOff.audioLoopPassOriginBeat).toBeCloseTo(
+                0.5 + (looped.audioLoopPassOriginBeat! - 0.5) * 2,
+                9
+            );
+
+            await enableLoop();
+            const reenabled = readClip();
+            expect(reenabled.loopOriginBeat).toBeCloseTo(0.5, 9);
+            const passesAfter = exportedAudioPasses();
+            expect(passesAfter).toHaveLength(passesBefore.length);
+            // Re-enabling restamps the loop anchor at the head, so its seams restart there.
+            for (const [index, pass] of passesAfter.entries()) {
+                const before = passesBefore[index]!;
+                expect(pass.startSec - 0.25).toBeCloseTo((before.startSec - 0.25) * 2, 9);
+                expect(pass.playDuration).toBeCloseTo(before.playDuration * 2, 9);
+            }
         });
 
         it('refuses to step back over a stretch whose loop length was changed elsewhere', async () => {

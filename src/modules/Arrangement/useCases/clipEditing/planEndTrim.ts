@@ -1,10 +1,8 @@
 import { holdsLoopAnchorBeat, unstoredLoopLengthEntry } from '#/utils/clipLoopOrigin';
-import { valuesEqual } from '#/utils/structuralEquality';
 
 import { type ClipLoopFieldsSnapshot } from '../../events/arrangementClipLoopFieldSnapshots';
 import { type Clip } from '../../models/Track';
 
-import { readEndTrimLoopChange } from './readEndTrimLoopChange';
 import { type ClipEndTrimLoopWrite } from './readEndTrimLoopWrite';
 
 /**
@@ -30,111 +28,73 @@ export function planEndTrim(clip: Clip, newEndBeat: number, loopWrite: ClipEndTr
     if (loopWrite === 'played') {
         return writePlayedLoop(clip, trimmed);
     }
-    if (holdsLoopFields(clip, loopWrite.from)) {
-        const recorded = usableRecordedLoopWrite(loopWrite);
-        if (!recorded) {
-            return trimmed;
+    return restoreRecordedLoop(clip, trimmed, loopWrite);
+}
+
+type RecordedLoopWrite = Readonly<{ from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot }>;
+type RecordedLoopKey = 'loopLength' | 'loopOriginBeat';
+
+function restoreRecordedLoop(clip: Clip, trimmed: Clip, recorded: RecordedLoopWrite): Clip | null {
+    for (const key of ['loopLength', 'loopOriginBeat'] as const) {
+        const from = recorded.from[key];
+        const to = recorded.to[key];
+        if (from === undefined || to === undefined || !holdsRecordedFrom(clip, key, from)) {
+            continue;
         }
-        if (!isRecordedLoopWrite(clip, newEndBeat, recorded)) {
+        const lawful = recordedWriteIsLawful(clip, key, from, to);
+        if (lawful === null) {
+            continue;
+        }
+        if (!lawful) {
             return null;
         }
-        writeLoopFields(trimmed, recorded.to);
+        writeLoopField(trimmed, key, to);
     }
     return trimmed;
 }
 
-type RecordedLoopWrite = Readonly<{ from: ClipLoopFieldsSnapshot; to: ClipLoopFieldsSnapshot }>;
-
-function usableRecordedLoopWrite(recorded: RecordedLoopWrite): RecordedLoopWrite | undefined {
-    const from: ClipLoopFieldsSnapshot = {};
-    const to: ClipLoopFieldsSnapshot = {};
-    let keys = 0;
-    for (const key of ['loopLength', 'loopOriginBeat'] as const) {
-        if (!Object.hasOwn(recorded.from, key) || !Object.hasOwn(recorded.to, key)) {
-            continue;
-        }
-        const fromValue = recorded.from[key];
-        const toValue = recorded.to[key];
-        if (fromValue === undefined || toValue === undefined) {
-            continue;
-        }
-        const usableTo =
-            toValue === null ||
-            (key === 'loopLength' ? Number.isFinite(toValue) && toValue > 0 : Number.isFinite(toValue));
-        if (!usableTo) {
-            continue;
-        }
-        from[key] = fromValue;
-        to[key] = toValue;
-        keys += 1;
+function holdsRecordedFrom(clip: Clip, key: RecordedLoopKey, from: number | null): boolean {
+    if (key === 'loopLength') {
+        return Object.is(clip.loopLength ?? null, from);
     }
-    return keys > 0 ? { from, to } : undefined;
-}
-
-function loopFieldsOf(clip: Clip, fields: ClipLoopFieldsSnapshot): boolean {
-    for (const key of ['loopLength', 'loopOriginBeat'] as const) {
-        const value = fields[key];
-        if (value === undefined) {
-            continue;
-        }
-        if (value === null) {
-            if (clip[key] !== undefined) {
-                return false;
-            }
-            continue;
-        }
-        if (!Number.isFinite(value) || (key === 'loopLength' && value <= 0) || !Object.is(clip[key], value)) {
-            return false;
-        }
+    if (from === null) {
+        return clip.loopOriginBeat === undefined;
     }
-    return true;
-}
-
-function recordedFieldsOf(clip: Clip, endBeat: number, fields: ClipLoopFieldsSnapshot): Clip | null {
-    const held: Clip = { ...clip, endBeat };
-    for (const key of ['loopLength', 'loopOriginBeat'] as const) {
-        const value = fields[key];
-        if (value === undefined) {
-            continue;
-        }
-        if (value === null) {
-            delete held[key];
-        } else if (Number.isFinite(value) && (key !== 'loopLength' || value > 0)) {
-            held[key] = value;
-        } else {
-            return null;
-        }
-    }
-    return loopFieldsOf(held, fields) ? held : null;
+    return holdsLoopAnchorBeat(clip.loopOriginBeat, from);
 }
 
 /**
- * The loop fields an end trim's recorded write restores must be exactly what the
- * trim law produces, in either direction. Its predecessor has the end the recorded
- * write restores, and its forward law must land on the clip the replay starts from.
+ * Whether one recorded field write is still the trim law, or null when its stored
+ * target is unusable and must be ignored. An add must restore the exact length
+ * the clip played or the audio anchor at its head; a removal restores absence.
  */
-function isRecordedLoopWrite(clip: Clip, newEndBeat: number, recorded: RecordedLoopWrite): boolean {
-    const forward = planEndTrim(clip, newEndBeat, 'played');
-    const forwardChange = forward ? readEndTrimLoopChange(clip, forward) : undefined;
-    if (
-        forwardChange &&
-        valuesEqual(forwardChange.before, recorded.from) &&
-        valuesEqual(forwardChange.after, recorded.to)
-    ) {
-        return true;
+function recordedWriteIsLawful(
+    clip: Clip,
+    key: RecordedLoopKey,
+    from: number | null,
+    to: number | null
+): boolean | null {
+    if (to !== null && !isUsableRecordedField(key, to)) {
+        return null;
     }
-
-    const predecessor = recordedFieldsOf(clip, newEndBeat, recorded.to);
-    if (!predecessor) {
+    if (key === 'loopOriginBeat' && clip.type !== 'audio') {
         return false;
     }
-    const restored = planEndTrim(predecessor, clip.endBeat, 'played');
-    const restoredChange = restored ? readEndTrimLoopChange(predecessor, restored) : undefined;
-    return (
-        restoredChange !== undefined &&
-        valuesEqual(restoredChange.before, recorded.to) &&
-        valuesEqual(restoredChange.after, recorded.from)
-    );
+    if (to === null) {
+        return isUsableRecordedField(key, from);
+    }
+    if (from !== null) {
+        return false;
+    }
+    if (key === 'loopLength') {
+        const entry = unstoredLoopLengthEntry(clip);
+        return 'loopLength' in entry && Object.is(to, entry.loopLength);
+    }
+    return Object.is(to, clip.startBeat);
+}
+
+function isUsableRecordedField(key: RecordedLoopKey, value: number | null): boolean {
+    return typeof value === 'number' && Number.isFinite(value) && (key !== 'loopLength' || value > 0);
 }
 
 function writePlayedLoop(before: Clip, trimmed: Clip): Clip {
@@ -152,31 +112,11 @@ function writePlayedLoop(before: Clip, trimmed: Clip): Clip {
     return { ...lengthOnly, loopOriginBeat: before.loopOriginBeat ?? before.startBeat };
 }
 
-function holdsLoopFields(clip: Clip, { loopLength, loopOriginBeat }: ClipLoopFieldsSnapshot): boolean {
-    if (loopLength !== undefined && !Object.is(clip.loopLength ?? null, loopLength)) {
-        return false;
-    }
-    if (loopOriginBeat === undefined) {
-        return true;
-    }
-    if (loopOriginBeat === null) {
-        return clip.loopOriginBeat === undefined;
-    }
-    return holdsLoopAnchorBeat(clip.loopOriginBeat, loopOriginBeat);
-}
-
-/**
- * Writes each recorded field onto `clip`. A persisted `1e999` decodes as Infinity:
- * corrupted, not restored. A loop length also has to be usable; a recorded zero
- * or negative value is ignored rather than stored.
- */
-function writeLoopFields(clip: Clip, fields: ClipLoopFieldsSnapshot): void {
-    for (const key of ['loopLength', 'loopOriginBeat'] as const) {
-        const value = fields[key];
-        if (value === null) {
-            delete clip[key];
-        } else if (value !== undefined && Number.isFinite(value) && (key !== 'loopLength' || value > 0)) {
-            clip[key] = value;
-        }
+/** The recorded write has already been checked as usable and lawful. */
+function writeLoopField(clip: Clip, key: RecordedLoopKey, value: number | null): void {
+    if (value === null) {
+        delete clip[key];
+    } else {
+        clip[key] = value;
     }
 }

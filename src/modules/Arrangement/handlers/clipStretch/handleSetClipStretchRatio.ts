@@ -126,7 +126,10 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
             };
         }
         const next = getNextStretchState(clip, action.payload.ratio);
-        const loopFields = planStretchLoopFields(clip, { endBeat: next.endBeat, stretchMode: clip.stretchMode });
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: clip.stretchMode,
+            stretchRatio: next.ratio.value,
+        });
         const previousState = { ...readStretchState(clip), ...readStretchLoopFields(clip, loopFields) };
         if ((context?.actionIndex ?? 0) === 0) {
             capturedStretchStates.set(action, previousState);
@@ -155,7 +158,10 @@ export const handleSetClipStretchRatio = createHandler<'setClipStretchRatio'>({
             return false;
         }
         const next = getNextStretchState(clip, action.payload.ratio);
-        const loopFields = planStretchLoopFields(clip, { endBeat: next.endBeat, stretchMode: clip.stretchMode });
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: clip.stretchMode,
+            stretchRatio: next.ratio.value,
+        });
         return stretchLoopFieldsMatch(clip, loopFields);
     },
     validateSessionEntry: isSetClipStretchRatioSessionEntry,

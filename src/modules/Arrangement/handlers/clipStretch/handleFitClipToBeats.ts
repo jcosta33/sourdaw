@@ -122,7 +122,10 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
             };
         }
         const next = getNextStretchState(clip, action.payload.targetBeats);
-        const loopFields = planStretchLoopFields(clip, { endBeat: next.endBeat, stretchMode: next.mode.value });
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: next.mode.value,
+            stretchRatio: next.ratio.value,
+        });
         const previousState = { ...readStretchState(clip), ...readStretchLoopFields(clip, loopFields) };
         if ((context?.actionIndex ?? 0) === 0) {
             capturedStretchStates.set(action, previousState);
@@ -151,7 +154,10 @@ export const handleFitClipToBeats = createHandler<'fitClipToBeats'>({
             return false;
         }
         const next = getNextStretchState(clip, action.payload.targetBeats);
-        const loopFields = planStretchLoopFields(clip, { endBeat: next.endBeat, stretchMode: next.mode.value });
+        const loopFields = planStretchLoopFields(clip, {
+            stretchMode: next.mode.value,
+            stretchRatio: next.ratio.value,
+        });
         return statesMatch(readStretchState(clip), next) && stretchLoopFieldsMatch(clip, loopFields);
     },
     previewExecution: 'isolated-project',

@@ -1,3 +1,5 @@
+import { boundStretchRatio } from '#/utils/stretchRatioBound';
+
 import { type ClipStretchStateSnapshot } from '../../events/arrangementClipAppActions';
 import { type Clip } from '../../models/Track';
 
@@ -8,33 +10,49 @@ export type StretchLoopFields = Pick<
 >;
 
 type StretchResult = Readonly<{
-    endBeat: number;
     stretchMode: Clip['stretchMode'];
+    stretchRatio?: number;
 }>;
 
 export const STRETCH_LOOP_KEYS = ['loopLength', 'loopOriginBeat', 'audioLoopPassOriginBeat'] as const;
 
+type LoopAnchorKey = 'loopOriginBeat' | 'audioLoopPassOriginBeat';
+
+/** The rate at which the scheduler and offline projector play the clip's source. */
+export function effectiveStretchRate(stretchMode: Clip['stretchMode'], stretchRatio: number | undefined): number {
+    return stretchMode !== undefined && stretchMode !== 'off' ? boundStretchRatio(stretchRatio ?? 1) : 1;
+}
+
 /**
- * The loop fields of a clip stretched from its start to `endBeat`, so the whole
- * loop stretches with its source (#8996). A source that does not stretch, MIDI
- * notes or audio with no stretch mode after the edit, is read in its own beats
- * and keeps every loop field: a stored length repeats it as moving the end
- * would, and a looped clip with none still loops its own new duration.
+ * The loop fields of a clip whose source rate changes, so the whole loop keeps
+ * its source spans (#8996). MIDI notes, and audio whose effective playback rate
+ * does not change, keep every loop field: a stored length repeats them, and a
+ * looped clip with none still loops its own new duration.
  *
- * Where the source stretches, a stored loop length scales with the clip, loop
- * on or off. The two loop anchors are timeline beats on the repeat grid and
- * scale about the clip start while the loop is on. An audio clip with only a
- * beat offset keeps them, as that offset does not scale either.
+ * Where the rate changes, the loop length scales by the before/after rate ratio,
+ * loop on or off. The loop anchor is restamped at the head when the loop turns
+ * on, so it scales while the loop is on. The audio pass origin is the repeat
+ * grid that survives cuts and loop-off stretches, so it scales even while the
+ * loop is off. An audio clip with only a beat offset keeps both anchors, as that
+ * offset does not scale either.
  */
-export function planStretchLoopFields(clip: Clip, { endBeat, stretchMode }: StretchResult): StretchLoopFields {
-    const factor = (endBeat - clip.startBeat) / (clip.endBeat - clip.startBeat);
+export function planStretchLoopFields(clip: Clip, { stretchMode, stretchRatio }: StretchResult): StretchLoopFields {
+    if (clip.type !== 'audio') {
+        return {};
+    }
+    const beforeRate = effectiveStretchRate(clip.stretchMode, clip.stretchRatio);
+    const afterRate = effectiveStretchRate(stretchMode, stretchRatio ?? clip.stretchRatio);
+    const factor = beforeRate / afterRate;
     // Scaling an anchor by one can still move it a rounding step, so no stretch writes nothing.
-    if (factor === 1 || !Number.isFinite(factor) || factor <= 0 || !stretchesSource(clip, stretchMode)) {
+    if (factor === 1 || !Number.isFinite(factor) || factor <= 0) {
         return {};
     }
     const fields = scaledLoopLength(clip, factor);
-    if (clip.loopEnabled && clip.audioOffsetSeconds !== undefined) {
-        Object.assign(fields, scaledLoopAnchors(clip, factor));
+    if (clip.audioOffsetSeconds !== undefined) {
+        Object.assign(fields, scaledLoopAnchors(clip, factor, ['audioLoopPassOriginBeat']));
+        if (clip.loopEnabled) {
+            Object.assign(fields, scaledLoopAnchors(clip, factor, ['loopOriginBeat']));
+        }
     }
     return fields;
 }
@@ -47,13 +65,9 @@ function scaledLoopLength(clip: Clip, factor: number): StretchLoopFields {
     return { loopLength: scaled };
 }
 
-function stretchesSource(clip: Clip, stretchMode: Clip['stretchMode']): boolean {
-    return clip.type === 'audio' && stretchMode !== undefined && stretchMode !== 'off';
-}
-
-function scaledLoopAnchors(clip: Clip, factor: number): StretchLoopFields {
+function scaledLoopAnchors(clip: Clip, factor: number, keys: readonly LoopAnchorKey[]): StretchLoopFields {
     const fields: StretchLoopFields = {};
-    for (const key of ['loopOriginBeat', 'audioLoopPassOriginBeat'] as const) {
+    for (const key of keys) {
         const anchorBeat = clip[key];
         if (anchorBeat === undefined) {
             continue;

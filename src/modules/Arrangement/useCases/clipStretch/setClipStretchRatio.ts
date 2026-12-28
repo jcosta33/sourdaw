@@ -21,8 +21,8 @@ export function setClipStretchRatio(clipId: string, ratio: number): boolean {
         }
 
         const loopFields = planStretchLoopFields(context, {
-            endBeat: updated.endBeat,
             stretchMode: context.stretchMode,
+            stretchRatio: clamped,
         });
         return { ...updated, ...loopFields };
     });
