@@ -6,6 +6,7 @@ import {
     DOC_PREFIX_ROOT,
     subscribeToActiveRootInstallations,
     subscribeToCrdtChanges,
+    subscribeToProjectStoreProjections,
 } from '#/modules/CrdtDocument/useCases';
 import { configureCrumbsSampleProjectAccess, reconcileCrumbsDeviceStatesFromProject } from '#/modules/Crumbs/useCases';
 import { reconcileGrinderNeuralModelsFromProject } from '#/modules/Grinder/useCases';
@@ -20,6 +21,14 @@ type RetiredCrumbsPending = {
     root: string;
     retirement: ReturnType<typeof retireCrumbsWorkletsForRootReplacement>;
     pending: Set<string>;
+    installedAtProjection: number;
+};
+
+type DeviceStateReconciliationState = {
+    subscribed: boolean;
+    shouldReconcileExternalPlugins: boolean;
+    retired: RetiredCrumbsPending | undefined;
+    projectionEpoch: number;
 };
 
 function processRetiredCrumbs(current: RetiredCrumbsPending, isCurrent: () => boolean, clear: () => void): void {
@@ -39,6 +48,49 @@ function processRetiredCrumbs(current: RetiredCrumbsPending, isCurrent: () => bo
         if (isCurrent() && current.pending.size === 0) {
             clear();
         }
+    }
+}
+
+function scheduleMicrotaskOnce(run: () => void): () => void {
+    let scheduled = false;
+    return () => {
+        if (scheduled) {
+            return;
+        }
+        scheduled = true;
+        queueMicrotask(() => {
+            scheduled = false;
+            run();
+        });
+    };
+}
+
+function runDeviceStateSweep(state: DeviceStateReconciliationState): void {
+    const reconcileExternalPlugins = state.shouldReconcileExternalPlugins;
+    state.shouldReconcileExternalPlugins = false;
+    if (!state.subscribed) {
+        return;
+    }
+    reconcileToasterKitsFromProject();
+    reconcileLevainDeviceStatesFromProject();
+    reconcileCrumbsDeviceStatesFromProject();
+    reconcileGrinderNeuralModelsFromProject();
+    if (reconcileExternalPlugins) {
+        reconcileExternalPluginStatesFromProject();
+    }
+    const current = state.retired;
+    if (
+        current &&
+        current.root === captureProjectRootIdentity() &&
+        state.projectionEpoch > current.installedAtProjection
+    ) {
+        processRetiredCrumbs(
+            current,
+            () => state.subscribed && state.retired === current && captureProjectRootIdentity() === current.root,
+            () => {
+                state.retired = undefined;
+            }
+        );
     }
 }
 
@@ -69,57 +121,44 @@ function processRetiredCrumbs(current: RetiredCrumbsPending, isCurrent: () => bo
  * projection bridge has re-projected this same change into it — this
  * registers at bootstrap, the bridge at session start, and listeners run in
  * registration order — and the guard collapses a burst of notifications into
- * one pass instead of one sweep per document write.
+ * one pass instead of one sweep per document write. A local branch switch
+ * projects its incoming root only after the branch write commits; retired
+ * Crumbs rehydration therefore waits for a projection completed after that
+ * root installation instead of reading the outgoing stores under the new token.
  */
 export function initDeviceStateReconciliation(): () => void {
-    let subscribed = true;
-    let sweepScheduled = false;
-    let shouldReconcileExternalPlugins = false;
+    const state: DeviceStateReconciliationState = {
+        subscribed: true,
+        shouldReconcileExternalPlugins: false,
+        retired: undefined,
+        projectionEpoch: 0,
+    };
     const sampleAccess = createCrumbsSampleProjectAccess();
     const disposeSampleAccess = configureCrumbsSampleProjectAccess(sampleAccess.capture);
     const disposeSamplePush = initCrumbsSamplePush();
     let root = captureProjectRootIdentity();
-    let retired: RetiredCrumbsPending | undefined;
-    let changedRoot: string | undefined;
+    const scheduleSweep = scheduleMicrotaskOnce(() => runDeviceStateSweep(state));
     const unsubscribe = subscribeToCrdtChanges((docId, hint) => {
         if (docId !== undefined && docId !== DOC_PREFIX_ROOT) {
             return;
         }
         if (hint === undefined) {
-            shouldReconcileExternalPlugins = true;
+            state.shouldReconcileExternalPlugins = true;
         }
         // Observe removal/replacement before burst coalescing can hide an owner ABA.
         sampleAccess.refresh();
-        changedRoot = captureProjectRootIdentity();
-        if (sweepScheduled) {
-            return;
+        scheduleSweep();
+    });
+    const unsubscribeProjection = subscribeToProjectStoreProjections(() => {
+        state.projectionEpoch += 1;
+        const current = state.retired;
+        if (
+            current &&
+            current.root === captureProjectRootIdentity() &&
+            state.projectionEpoch > current.installedAtProjection
+        ) {
+            scheduleSweep();
         }
-        sweepScheduled = true;
-        queueMicrotask(() => {
-            sweepScheduled = false;
-            const reconcileExternalPlugins = shouldReconcileExternalPlugins;
-            shouldReconcileExternalPlugins = false;
-            if (!subscribed) {
-                return;
-            }
-            reconcileToasterKitsFromProject();
-            reconcileLevainDeviceStatesFromProject();
-            reconcileCrumbsDeviceStatesFromProject();
-            reconcileGrinderNeuralModelsFromProject();
-            if (reconcileExternalPlugins) {
-                reconcileExternalPluginStatesFromProject();
-            }
-            const current = retired;
-            if (current && current.root === changedRoot && current.root === captureProjectRootIdentity()) {
-                processRetiredCrumbs(
-                    current,
-                    () => subscribed && retired === current && captureProjectRootIdentity() === current.root,
-                    () => {
-                        retired = undefined;
-                    }
-                );
-            }
-        });
     });
     const unsubscribeRoot = subscribeToActiveRootInstallations(() => {
         const installed = captureProjectRootIdentity();
@@ -131,16 +170,22 @@ export function initDeviceStateReconciliation(): () => void {
         if (root !== installed || captureProjectRootIdentity() !== installed) {
             return;
         }
-        retired = { root: installed, retirement, pending: new Set(retirement.trackIds) };
+        state.retired = {
+            root: installed,
+            retirement,
+            pending: new Set(retirement.trackIds),
+            installedAtProjection: state.projectionEpoch,
+        };
         for (const diagnostic of retirement.diagnostics) {
             logger.warn(diagnostic);
         }
     });
     return () => {
-        subscribed = false;
-        retired = undefined;
+        state.subscribed = false;
+        state.retired = undefined;
         unsubscribe();
         unsubscribeRoot();
+        unsubscribeProjection();
         disposeSamplePush();
         disposeSampleAccess();
         sampleAccess.dispose();

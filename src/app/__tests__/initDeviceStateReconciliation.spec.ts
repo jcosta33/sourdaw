@@ -5,6 +5,7 @@ const mocks = vi.hoisted(() => ({
         vi.fn()
     ),
     subscribeRoot: vi.fn((_listener: () => void) => vi.fn()),
+    subscribeProjections: vi.fn((_listener: () => void) => vi.fn()),
     retire: vi.fn(),
     retireWorklets: vi.fn(() => ({ token: Symbol('root'), trackIds: ['track-1'], diagnostics: [] })),
     project: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('#/modules/CrdtDocument/useCases', () => ({
     DOC_PREFIX_ROOT: 'root',
     subscribeToCrdtChanges: mocks.subscribe,
     subscribeToActiveRootInstallations: mocks.subscribeRoot,
+    subscribeToProjectStoreProjections: mocks.subscribeProjections,
     getCrdtDoc: mocks.getDocument,
     captureProjectRootIdentity: mocks.captureRootIdentity,
 }));
@@ -58,6 +60,14 @@ function documentOriginListener(): (docId?: string, hint?: { readonly localSlots
         throw new Error('subscription was not registered');
     }
     return listener;
+}
+
+function completeProjection(): void {
+    const listener = mocks.subscribeProjections.mock.calls.at(-1)?.[0];
+    if (listener === undefined) {
+        throw new Error('projection subscription was not registered');
+    }
+    listener();
 }
 
 describe('initDeviceStateReconciliation', () => {
@@ -149,6 +159,7 @@ describe('initDeviceStateReconciliation', () => {
         expect(mocks.retireWorklets).toHaveBeenCalledOnce();
         expect(mocks.project).not.toHaveBeenCalled();
         documentOriginListener()('root');
+        completeProjection();
         await flushSweep();
         expect(mocks.project).toHaveBeenCalledWith({
             mode: 'retired-crumbs',
@@ -170,7 +181,7 @@ describe('initDeviceStateReconciliation', () => {
         listener();
         await flushSweep();
         expect(mocks.project).not.toHaveBeenCalled();
-        documentOriginListener()('root');
+        completeProjection();
         await flushSweep();
         expect(mocks.project).toHaveBeenCalledOnce();
     });
@@ -191,6 +202,7 @@ describe('initDeviceStateReconciliation', () => {
         mocks.captureRootIdentity.mockReturnValue('root-B');
         listener();
         documentOriginListener()('root');
+        completeProjection();
         await flushSweep();
         expect(mocks.project).toHaveBeenCalledExactlyOnceWith({
             mode: 'retired-crumbs',
@@ -224,6 +236,7 @@ describe('initDeviceStateReconciliation', () => {
         mocks.captureRootIdentity.mockReturnValue('root-1');
         listener();
         documentOriginListener()('root');
+        completeProjection();
         await flushSweep();
         documentOriginListener()('root');
         await flushSweep();
@@ -260,6 +273,7 @@ describe('initDeviceStateReconciliation', () => {
                 .mockReturnValue({ status: 'rehydrated' });
             mocks.captureRootIdentity.mockReturnValue('root-1');
             listener();
+            completeProjection();
             documentOriginListener()('root');
             const sweep = queued.shift();
             if (!sweep) {
@@ -282,6 +296,7 @@ describe('initDeviceStateReconciliation', () => {
         }
         mocks.captureRootIdentity.mockReturnValue('root-1');
         listener();
+        completeProjection();
         documentOriginListener()('root');
         stop?.();
         stop = undefined;
@@ -305,8 +320,10 @@ describe('initDeviceStateReconciliation', () => {
         mocks.captureRootIdentity.mockReturnValue('root-B');
         listener();
         documentOriginListener()('root');
+        completeProjection();
         await flushSweep();
         expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual(['first']);
+        completeProjection();
         documentOriginListener()('root');
         await flushSweep();
         expect(mocks.project.mock.calls.map(([input]) => input.trackId)).toEqual(['first', 'new']);
@@ -321,6 +338,65 @@ describe('initDeviceStateReconciliation', () => {
         stop?.();
         stop = undefined;
         expect(dispose).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('registers and disposes the project projection subscription', () => {
+        expect(mocks.subscribeProjections).toHaveBeenCalledExactlyOnceWith(expect.any(Function));
+        const dispose = mocks.subscribeProjections.mock.results.at(-1)?.value;
+        if (!dispose) {
+            throw new Error('Expected the project projection subscription disposer');
+        }
+        stop?.();
+        stop = undefined;
+        expect(dispose).toHaveBeenCalledExactlyOnceWith();
+    });
+
+    it('does not rehydrate retired Crumbs until the stores project after the new root installs', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected the root installation listener');
+        }
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        documentOriginListener()('root');
+        await flushSweep();
+
+        expect(mocks.crumbsSweep).toHaveBeenCalledOnce();
+        expect(mocks.project).not.toHaveBeenCalled();
+
+        completeProjection();
+        await flushSweep();
+
+        expect(mocks.crumbsSweep).toHaveBeenCalledTimes(2);
+        expect(mocks.crumbsSweep.mock.invocationCallOrder[1]).toBeLessThan(mocks.project.mock.invocationCallOrder[0]!);
+        expect(mocks.project).toHaveBeenCalledExactlyOnceWith({
+            mode: 'retired-crumbs',
+            trackId: 'track-1',
+            token: expect.any(Symbol),
+        });
+    });
+
+    it('requires a projection completed after the root install', async () => {
+        const listener = mocks.subscribeRoot.mock.calls.at(-1)?.[0];
+        if (!listener) {
+            throw new Error('Expected the root installation listener');
+        }
+        completeProjection();
+        mocks.captureRootIdentity.mockReturnValue('root-1');
+        listener();
+        documentOriginListener()('root');
+        await flushSweep();
+
+        expect(mocks.project).not.toHaveBeenCalled();
+
+        completeProjection();
+        await flushSweep();
+
+        expect(mocks.project).toHaveBeenCalledExactlyOnceWith({
+            mode: 'retired-crumbs',
+            trackId: 'track-1',
+            token: expect.any(Symbol),
+        });
     });
 
     it('runs the sweeps on a bulk change that names no document', async () => {
