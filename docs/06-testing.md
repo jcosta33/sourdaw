@@ -1031,7 +1031,7 @@ latest observed guard peak or the nearest command; without an estimate the guard
 measured budget it records for known scripts (with a lower focused budget for a single ordinary
 Vitest spec file), or the profile ceiling otherwise, and an RSS
 kill prints the budget it applied — record a budget above the observed peak in the guard's
-`measuredScriptBudgets`, never in a note. The guard reserves that budget and waits until measured
+`scripts/resourceGuardBudgets.ts`, never in a note. The guard reserves that budget and waits until measured
 free RAM covers the new command and the 2 GiB system reserve. It still
 enforces timeouts, process cleanup, host pressure, and the command RSS ceiling. Admission waits up to
 30 seconds for each continuous validation-lock recovery contention, then fails with the recovery cause.
