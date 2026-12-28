@@ -285,7 +285,10 @@ describe('WASM freshness shell selection', () => {
             expect(missing.stderr).toContain(`WASM freshness checker missing from workflow revision ${workflowHead}`);
 
             mkdirSync(join(source, 'scripts'));
-            writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(0);\n');
+            writeFileSync(
+                join(source, 'scripts/wasmFreshness.ts'),
+                "require('node:fs').appendFileSync(process.env.CALLS, 'source\\n');\n"
+            );
             runGit(source, 'add', '.');
             runGit(source, 'commit', '--quiet', '-m', 'source checker');
             head = runGit(source, 'rev-parse', 'HEAD');
@@ -303,12 +306,13 @@ describe('WASM freshness shell selection', () => {
             expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
             rmSync(join(source, 'untracked'));
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(0);
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\nsource\n');
             writeFileSync(join(source, 'scripts/wasmFreshness.ts'), 'process.exit(23);\n');
             runGit(source, 'add', '-A');
             runGit(source, 'commit', '--quiet', '-m', 'failing checker');
             head = runGit(source, 'rev-parse', 'HEAD');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head }).status).toBe(23);
-            expect(readFileSync(calls, 'utf8')).toBe('fallback\n');
+            expect(readFileSync(calls, 'utf8')).toBe('fallback\nsource\n');
             expect(runStep(workflow, step, source, { ...env, HEAD_SHA: head, BASE_SHA: head }).status).not.toBe(0);
         }
     );

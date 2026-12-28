@@ -369,13 +369,17 @@ describe('workflow-controlled freshness CLI', () => {
         chmodSync(join(bin, 'pnpm'), 0o755);
         const output = join(workspace, 'output');
         writeFileSync(output, '');
+        const inheritedPath = process.env.PATH;
+        if (inheritedPath === undefined) {
+            throw new Error('Fixture requires PATH to locate Git and system tools');
+        }
         const run = (mode: string, head: string, overrides: Record<string, string> = {}) =>
             spawnSync(process.execPath, [join(control, 'scripts/wasmFreshness.ts'), mode, '--source', source], {
                 cwd: source,
                 encoding: 'utf8',
                 env: {
                     ...process.env,
-                    PATH: `${bin}:${process.env.PATH}`,
+                    PATH: `${bin}:${inheritedPath}`,
                     BASE_SHA: base,
                     HEAD_SHA: head,
                     WORKFLOW_SHA: workflow,
