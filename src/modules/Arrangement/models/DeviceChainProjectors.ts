@@ -3,6 +3,10 @@ import { DEVICE_TYPE_IDS } from '#/utils/nativeDspDeviceTypes';
 import { valuesEqual } from '#/utils/structuralEquality';
 
 import { projectCapturedDevicePatch, projectCapturedDevicePatchWithMetadata } from './CapturedDevicePatchProjection';
+import {
+    composeAddedDeviceParameterValues,
+    resolveAddedDeviceInternalParameters,
+} from './composeAddedDeviceParameterValues';
 import { clampDeviceParameterValue } from './DeviceParameterLaw';
 import { type PluginDescriptor } from './DeviceParameterTypes';
 import { type DevicePatchState } from './DevicePatchState';
@@ -13,16 +17,16 @@ type AddDeviceAction = Extract<AppAction, { type: 'addDevice' }>;
 
 function createProjectedDevice(
     deviceId: string,
-    { deviceType, initialDeviceState }: AddDeviceAction['payload'],
+    { deviceType, initialDeviceState, initialBacteriaLinearCrossoverRevision }: AddDeviceAction['payload'],
     plugins: readonly PluginDescriptor[]
 ): Device {
     const plugin = plugins.find(
         (candidate) => candidate.id === deviceType || candidate.name.toLowerCase() === deviceType.toLowerCase()
     );
-    const parameterValues = Object.fromEntries<number>(Object.entries(plugin?.internalParameterValues ?? {}));
-    for (const parameter of plugin?.parameters ?? []) {
-        parameterValues[parameter.id] = parameter.value;
-    }
+    const parameterValues = composeAddedDeviceParameterValues(
+        plugin,
+        resolveAddedDeviceInternalParameters(plugin, initialBacteriaLinearCrossoverRevision)
+    );
     const device: Device = {
         id: deviceId,
         name: plugin?.name ?? deviceType,

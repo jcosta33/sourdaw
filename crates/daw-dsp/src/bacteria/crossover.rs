@@ -367,7 +367,7 @@ impl CrossoverPoint {
             fir_l: FirState::new(),
             fir_r: FirState::new(),
         };
-        point.configure(freq, sample_rate, CrossoverSlope::Db24);
+        point.configure(freq, sample_rate, CrossoverSlope::Db24, false);
         point
     }
 
@@ -376,7 +376,13 @@ impl CrossoverPoint {
     /// Control-rate arithmetic only — called from `set_bands`, `set_slope`
     /// and `set_mode`, all of which reach here through `set_param` on the
     /// audio thread. Nothing allocates.
-    fn configure(&mut self, freq: f32, sample_rate: f32, slope: CrossoverSlope) {
+    fn configure(
+        &mut self,
+        freq: f32,
+        sample_rate: f32,
+        slope: CrossoverSlope,
+        corrected_linear: bool,
+    ) {
         self.freq = freq;
         let recipe = &BRANCH_SECTIONS[slope as usize];
         let count = BRANCH_SECTION_COUNT[slope as usize];
@@ -392,6 +398,11 @@ impl CrossoverPoint {
             CrossoverSlope::Db24 | CrossoverSlope::Db48 => 1.0,
         };
 
+        if corrected_linear && (!freq.is_finite() || freq >= sample_rate * 0.5) {
+            self.set_identity_fir();
+            return;
+        }
+
         for (index, spec) in recipe.iter().take(count).enumerate() {
             if spec.first_order {
                 self.lp[index].set_first_order_lp(freq, sample_rate);
@@ -402,25 +413,18 @@ impl CrossoverPoint {
             }
         }
 
-        self.design_fir();
+        if corrected_linear {
+            self.design_corrected_fir();
+        } else {
+            self.design_fir();
+        }
     }
 
     /// Derive the linear-phase taps from this point's own low-pass prototype:
     /// run the cascade with an impulse, window its autocorrelation (the
     /// zero-phase magnitude-squared response), normalize to exact DC gain.
     fn design_fir(&mut self) {
-        let mut prototype = self.lp.clone();
-        for stage in &mut prototype {
-            stage.reset();
-        }
-        let mut impulse = [0.0_f32; DESIGN_FRAMES];
-        for (frame, slot) in impulse.iter_mut().enumerate() {
-            let mut sample = if frame == 0 { 1.0 } else { 0.0 };
-            for stage in prototype.iter_mut().take(self.section_count) {
-                sample = stage.process_sample(sample);
-            }
-            *slot = sample;
-        }
+        let impulse = self.prototype_impulse();
 
         let mut taps = [0.0_f32; FIR_TAPS];
         for n in 0..=FIR_DELAY {
@@ -445,6 +449,59 @@ impl CrossoverPoint {
             }
         }
         self.fir_taps = taps;
+    }
+
+    fn design_corrected_fir(&mut self) {
+        let impulse = self.prototype_impulse();
+
+        let mut taps = [0.0_f64; FIR_TAPS];
+        for lag in 0..=FIR_DELAY {
+            let mut correlation = 0.0_f64;
+            for frame in 0..DESIGN_FRAMES - lag {
+                correlation += f64::from(impulse[frame]) * f64::from(impulse[frame + lag]);
+            }
+            let phase = std::f64::consts::PI * lag as f64 / FIR_DELAY as f64;
+            let window = 0.42 + 0.5 * phase.cos() + 0.08 * (2.0 * phase).cos();
+            taps[FIR_DELAY - lag] = window * correlation;
+            taps[FIR_DELAY + lag] = window * correlation;
+        }
+
+        let sum: f64 = taps.iter().sum();
+        if !sum.is_finite() || sum <= 0.0 {
+            self.set_identity_fir();
+            return;
+        }
+        let mut normalized = [0.0_f32; FIR_TAPS];
+        for (output, tap) in normalized.iter_mut().zip(taps) {
+            *output = (tap / sum) as f32;
+            if !output.is_finite() {
+                self.set_identity_fir();
+                return;
+            }
+        }
+        self.fir_taps = normalized;
+    }
+
+    // An undefined prototype has no usable split; retain its delay and signal.
+    fn set_identity_fir(&mut self) {
+        self.fir_taps = [0.0; FIR_TAPS];
+        self.fir_taps[FIR_DELAY] = 1.0;
+    }
+
+    fn prototype_impulse(&self) -> [f32; DESIGN_FRAMES] {
+        let mut prototype = self.lp.clone();
+        for stage in &mut prototype {
+            stage.reset();
+        }
+        let mut impulse = [0.0_f32; DESIGN_FRAMES];
+        for (frame, slot) in impulse.iter_mut().enumerate() {
+            let mut sample = if frame == 0 { 1.0 } else { 0.0 };
+            for stage in prototype.iter_mut().take(self.section_count) {
+                sample = stage.process_sample(sample);
+            }
+            *slot = sample;
+        }
+        impulse
     }
 
     /// Process one sample in minimum-phase mode, returns (low, high).
@@ -477,6 +534,12 @@ impl CrossoverPoint {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum LinearCrossoverRevision {
+    Legacy,
+    Corrected,
+}
+
 /// Multi-band crossover engine. Splits stereo input into up to 6 bands.
 pub struct CrossoverEngine {
     /// Crossover points for left channel (up to 5)
@@ -494,6 +557,7 @@ pub struct CrossoverEngine {
     band_count: usize,
     slope: CrossoverSlope,
     linear_phase: bool,
+    linear_revision: LinearCrossoverRevision,
     sample_rate: f32,
 }
 
@@ -506,6 +570,13 @@ const MAX_BANDS: usize = 6;
 
 impl CrossoverEngine {
     pub fn new(sample_rate: f32) -> Self {
+        Self::with_linear_revision(sample_rate, LinearCrossoverRevision::Legacy)
+    }
+
+    pub fn with_linear_revision(
+        sample_rate: f32,
+        linear_revision: LinearCrossoverRevision,
+    ) -> Self {
         // Pre-allocate the full topology at construction: set_bands runs on the
         // audio rendering thread (via set_param), so it must never grow these
         // Vecs — activity is gated by band_count, not Vec length.
@@ -524,6 +595,7 @@ impl CrossoverEngine {
             band_count: 1,
             slope: CrossoverSlope::Db24,
             linear_phase: false,
+            linear_revision,
             sample_rate,
         }
     }
@@ -571,13 +643,25 @@ impl CrossoverEngine {
         let mut ap_idx = 0;
         for i in 0..num_xovers {
             let freq = freqs.get(i).copied().unwrap_or(1000.0).clamp(20.0, 20000.0);
-            self.points_l[i].configure(freq, self.sample_rate, self.slope);
-            self.points_r[i].configure(freq, self.sample_rate, self.slope);
+            let corrected_linear =
+                self.linear_phase && self.linear_revision == LinearCrossoverRevision::Corrected;
+            self.points_l[i].configure(freq, self.sample_rate, self.slope, corrected_linear);
+            self.points_r[i].configure(freq, self.sample_rate, self.slope, false);
 
             if i > 0 {
                 for _j in 0..i {
-                    self.allpass_points_l[ap_idx].configure(freq, self.sample_rate, self.slope);
-                    self.allpass_points_r[ap_idx].configure(freq, self.sample_rate, self.slope);
+                    self.allpass_points_l[ap_idx].configure(
+                        freq,
+                        self.sample_rate,
+                        self.slope,
+                        false,
+                    );
+                    self.allpass_points_r[ap_idx].configure(
+                        freq,
+                        self.sample_rate,
+                        self.slope,
+                        false,
+                    );
                     ap_idx += 1;
                 }
             }
@@ -957,6 +1041,347 @@ mod tests {
                 worst_db.abs() <= 0.5,
                 "{slope:?} sum not flat: {worst_db:+.2} dB at {worst_freq} Hz"
             );
+        }
+    }
+
+    #[test]
+    fn linear_band_isolation_high_corner_routes_low_tone_to_low_band() {
+        let freqs = [19_726.0];
+        let mut xover =
+            CrossoverEngine::with_linear_revision(48_000.0, LinearCrossoverRevision::Corrected);
+        xover.set_bands(2, &freqs);
+        xover.set_slope(CrossoverSlope::Db24, &freqs);
+        xover.set_mode(true, &freqs);
+        let mut left = [0.0; 2];
+        let mut right = [0.0; 2];
+        let mut energy = [[0.0_f64; 2]; 2];
+        let mut input_energy = [0.0_f64; 2];
+        for n in 0..4096 {
+            let tone = (2.0 * PI * 1000.0 * n as f32 / 48_000.0).sin();
+            let input = [tone * 0.75, tone * -0.4];
+            xover.process_sample(input[0], input[1], &mut left, &mut right);
+            if n >= 1024 {
+                for channel in 0..2 {
+                    input_energy[channel] += f64::from(input[channel]).powi(2);
+                    let bands = if channel == 0 { left } else { right };
+                    for band in 0..2 {
+                        energy[channel][band] += f64::from(bands[band]).powi(2);
+                    }
+                }
+            }
+        }
+        for channel in 0..2 {
+            assert!(input_energy[channel] > 1.0);
+            let low = (energy[channel][0] / input_energy[channel]).sqrt();
+            let high = (energy[channel][1] / input_energy[channel]).sqrt();
+            assert!(
+                (low - 1.0).abs() < 0.05,
+                "channel {channel}: low gain {low}"
+            );
+            assert!(high < 0.05, "channel {channel}: high gain {high}");
+        }
+    }
+
+    #[test]
+    fn linear_band_isolation_low_corner_routes_dc_to_low_band() {
+        let freqs = [20.0];
+        let mut xover =
+            CrossoverEngine::with_linear_revision(96_000.0, LinearCrossoverRevision::Corrected);
+        xover.set_bands(2, &freqs);
+        xover.set_slope(CrossoverSlope::Db36, &freqs);
+        xover.set_mode(true, &freqs);
+        let mut left = [0.0; 2];
+        let mut right = [0.0; 2];
+        for _ in 0..512 {
+            xover.process_sample(0.75, -0.4, &mut left, &mut right);
+        }
+        for (bands, input) in [(left, 0.75_f32), (right, -0.4_f32)] {
+            assert!(
+                (bands[0] - input).abs() < 0.01,
+                "low {} expected {input}",
+                bands[0]
+            );
+            assert!(bands[1].abs() < 0.01, "high {} expected zero", bands[1]);
+        }
+    }
+
+    #[test]
+    fn linear_legacy_preserves_observed_low_band_failures() {
+        let freqs = [20.0];
+        let mut xover = CrossoverEngine::new(96_000.0);
+        xover.set_bands(2, &freqs);
+        xover.set_slope(CrossoverSlope::Db36, &freqs);
+        xover.set_mode(true, &freqs);
+        let mut left = [0.0; 2];
+        let mut right = [0.0; 2];
+        for _ in 0..512 {
+            xover.process_sample(0.75, -0.4, &mut left, &mut right);
+        }
+        assert!(left[0].abs() < 0.00001 && right[0].abs() < 0.00001);
+        assert!((left[1] - 0.75).abs() < 0.00001);
+        assert!((right[1] + 0.4).abs() < 0.00001);
+
+        let freqs = [19_726.0];
+        let mut xover = CrossoverEngine::new(48_000.0);
+        xover.set_bands(2, &freqs);
+        xover.set_mode(true, &freqs);
+        let mut low_energy = 0.0_f64;
+        let mut input_energy = 0.0_f64;
+        for frame in 0..4096 {
+            let input = 0.75 * (2.0 * PI * 1000.0 * frame as f32 / 48_000.0).sin();
+            xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+            if frame >= 1024 {
+                low_energy += f64::from(left[0]).powi(2);
+                input_energy += f64::from(input).powi(2);
+            }
+        }
+        assert!(input_energy > 1.0);
+        assert!((low_energy / input_energy).sqrt() < 0.00001);
+    }
+
+    #[test]
+    fn linear_corrected_recombines_signed_impulses_and_dc_across_topologies() {
+        let freqs = [100.0, 300.0, 900.0, 2000.0, 3500.0];
+        for rate in [8000.0, 16000.0, 32000.0, 48000.0, 96000.0, 384000.0] {
+            for slope in [
+                CrossoverSlope::Db12,
+                CrossoverSlope::Db24,
+                CrossoverSlope::Db36,
+                CrossoverSlope::Db48,
+            ] {
+                for (count, delay) in [(1, 0), (2, 63), (3, 126), (6, 315)] {
+                    let mut xover = CrossoverEngine::with_linear_revision(
+                        rate,
+                        LinearCrossoverRevision::Corrected,
+                    );
+                    xover.set_bands(count, &freqs);
+                    xover.set_slope(slope, &freqs);
+                    xover.set_mode(true, &freqs);
+                    assert_eq!(xover.latency_samples(), delay);
+                    let mut left = [0.0; MAX_BANDS];
+                    let mut right = [0.0; MAX_BANDS];
+                    for frame in 0..(2 * delay + 1) {
+                        let input = if frame == 0 { 0.75 } else { 0.0 };
+                        xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+                        for band in 0..count {
+                            assert!(left[band].is_finite() && left[band].abs() < 4.0);
+                            assert!(right[band].is_finite() && right[band].abs() < 4.0);
+                        }
+                        let expected = if frame == delay { 0.75 } else { 0.0 };
+                        assert!((left[..count].iter().sum::<f32>() - expected).abs() < 1e-4);
+                        assert!((right[..count].iter().sum::<f32>() + expected * 0.4).abs() < 1e-4);
+                    }
+                    for _ in 0..1024 {
+                        xover.process_sample(0.75, -0.4, &mut left, &mut right);
+                    }
+                    assert!(
+                        (left[0] - 0.75).abs() < 0.002,
+                        "rate {rate} slope {slope:?} bands {count}: {}",
+                        left[0]
+                    );
+                    assert!((right[0] + 0.4).abs() < 0.002);
+                    for band in 1..count {
+                        assert!(left[band].abs() < 0.002 && right[band].abs() < 0.002);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linear_corrected_nyquist_boundaries_remain_finite_and_approach_identity() {
+        for rate in [8000.0, 16000.0, 32000.0] {
+            for slope in [
+                CrossoverSlope::Db12,
+                CrossoverSlope::Db24,
+                CrossoverSlope::Db36,
+                CrossoverSlope::Db48,
+            ] {
+                for ratio in [0.99, 0.999, 1.0, 1.001] {
+                    let freqs = [rate * 0.5 * ratio];
+                    let mut xover = CrossoverEngine::with_linear_revision(
+                        rate,
+                        LinearCrossoverRevision::Corrected,
+                    );
+                    xover.set_bands(2, &freqs);
+                    xover.set_slope(slope, &freqs);
+                    xover.set_mode(true, &freqs);
+                    let mut left = [0.0; 2];
+                    let mut right = [0.0; 2];
+                    for frame in 0..FIR_TAPS {
+                        let input = if frame == 0 { 0.75 } else { 0.0 };
+                        xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+                        let expected = if frame == FIR_DELAY { 0.75 } else { 0.0 };
+                        assert!(left[0].is_finite() && left[0].abs() < 2.0);
+                        assert!(left[1].is_finite() && left[1].abs() < 2.0);
+                        assert!((left[0] + left[1] - expected).abs() < 1e-5);
+                        assert!((right[0] + right[1] + expected * 0.4).abs() < 1e-5);
+                        if ratio >= 1.0 {
+                            assert_eq!(left[0], expected);
+                            assert_eq!(left[1], 0.0);
+                            assert_eq!(right[0], -expected * 0.4);
+                            assert_eq!(right[1], 0.0);
+                        } else {
+                            assert!(
+                                (left[0] - expected).abs() < 0.1,
+                                "rate {rate} slope {slope:?} ratio {ratio} frame {frame}: {}",
+                                left[0]
+                            );
+                            assert!((right[0] + expected * 0.4).abs() < 0.04);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linear_corrected_individual_impulses_are_symmetric_and_bounded() {
+        for (rate, corner) in [
+            (8000.0, 200.0),
+            (16000.0, 1000.0),
+            (32000.0, 8000.0),
+            (48000.0, 19726.0),
+            (96000.0, 20.0),
+            (384000.0, 20.0),
+        ] {
+            for slope in [
+                CrossoverSlope::Db12,
+                CrossoverSlope::Db24,
+                CrossoverSlope::Db36,
+                CrossoverSlope::Db48,
+            ] {
+                let freqs = [corner];
+                let mut xover =
+                    CrossoverEngine::with_linear_revision(rate, LinearCrossoverRevision::Corrected);
+                xover.set_bands(2, &freqs);
+                xover.set_slope(slope, &freqs);
+                xover.set_mode(true, &freqs);
+                let mut left = [0.0; 2];
+                let mut right = [0.0; 2];
+                let mut response = [[0.0_f32; FIR_TAPS]; 2];
+                let mut right_dc = [0.0_f32; 2];
+                for frame in 0..FIR_TAPS {
+                    let input = if frame == 0 { 1.0 } else { 0.0 };
+                    xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+                    for band in 0..2 {
+                        response[band][frame] = left[band];
+                        right_dc[band] += right[band];
+                        assert!(left[band].is_finite() && right[band].is_finite());
+                        assert!((right[band] + 0.4 * left[band]).abs() < 1e-5);
+                    }
+                }
+                for (band, impulse) in response.iter().enumerate() {
+                    let l1 = impulse.iter().map(|sample| sample.abs()).sum::<f32>();
+                    let expected_dc = if band == 0 { 1.0 } else { 0.0 };
+                    let dc = impulse.iter().sum::<f32>();
+                    assert!(
+                        (dc - expected_dc).abs() < 1e-4,
+                        "rate {rate} corner {corner} slope {slope:?} band {band} DC {dc}"
+                    );
+                    assert!((right_dc[band] + 0.4 * expected_dc).abs() < 1e-4);
+                    assert!(
+                        l1 < 4.0,
+                        "rate {rate} corner {corner} slope {slope:?} band {band} L1 {l1}"
+                    );
+                    for frame in 0..FIR_TAPS {
+                        assert!((impulse[frame] - impulse[FIR_TAPS - 1 - frame]).abs() < 1e-5);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn linear_revision_does_not_change_minimum_phase_pcm() {
+        let freqs = [200.0, 1000.0, 5000.0, 10000.0, 15000.0];
+        for slope in [
+            CrossoverSlope::Db12,
+            CrossoverSlope::Db24,
+            CrossoverSlope::Db36,
+            CrossoverSlope::Db48,
+        ] {
+            let mut legacy = CrossoverEngine::new(48000.0);
+            let mut corrected =
+                CrossoverEngine::with_linear_revision(48000.0, LinearCrossoverRevision::Corrected);
+            legacy.set_bands(6, &freqs);
+            corrected.set_bands(6, &freqs);
+            legacy.set_slope(slope, &freqs);
+            corrected.set_slope(slope, &freqs);
+            let mut legacy_l = [0.0; MAX_BANDS];
+            let mut legacy_r = [0.0; MAX_BANDS];
+            let mut corrected_l = [0.0; MAX_BANDS];
+            let mut corrected_r = [0.0; MAX_BANDS];
+            for frame in 0..2048 {
+                let left = 0.75 * (2.0 * PI * 713.0 * frame as f32 / 48000.0).sin();
+                let right = -0.4 * (2.0 * PI * 2137.0 * frame as f32 / 48000.0).cos();
+                legacy.process_sample(left, right, &mut legacy_l, &mut legacy_r);
+                corrected.process_sample(left, right, &mut corrected_l, &mut corrected_r);
+                assert_eq!(legacy_l, corrected_l);
+                assert_eq!(legacy_r, corrected_r);
+            }
+        }
+    }
+
+    #[test]
+    fn linear_corrected_nonfinite_corner_keeps_delayed_signal() {
+        let freqs = [f32::NAN];
+        let mut xover =
+            CrossoverEngine::with_linear_revision(48000.0, LinearCrossoverRevision::Corrected);
+        xover.set_bands(2, &freqs);
+        xover.set_mode(true, &freqs);
+        let mut left = [0.0; 2];
+        let mut right = [0.0; 2];
+        for frame in 0..FIR_TAPS {
+            let input = if frame == 0 { 0.75 } else { 0.0 };
+            xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+            let expected = if frame == FIR_DELAY { 0.75 } else { 0.0 };
+            assert_eq!(left, [expected, 0.0]);
+            assert_eq!(right, [-expected * 0.4, 0.0]);
+        }
+    }
+
+    #[test]
+    fn linear_corrected_in_band_corner_splits_tones() {
+        for rate in [8000.0, 16000.0, 32000.0] {
+            let freqs = [rate * 0.125];
+            for slope in [
+                CrossoverSlope::Db12,
+                CrossoverSlope::Db24,
+                CrossoverSlope::Db36,
+                CrossoverSlope::Db48,
+            ] {
+                for (tone, low_expected) in [(rate * 0.015625, true), (rate * 0.375, false)] {
+                    let mut xover = CrossoverEngine::with_linear_revision(
+                        rate,
+                        LinearCrossoverRevision::Corrected,
+                    );
+                    xover.set_bands(2, &freqs);
+                    xover.set_slope(slope, &freqs);
+                    xover.set_mode(true, &freqs);
+                    let mut left = [0.0; 2];
+                    let mut right = [0.0; 2];
+                    let mut energy = [0.0_f64; 2];
+                    for frame in 0..2048 {
+                        let input = 0.75 * (2.0 * PI * tone * frame as f32 / rate).sin();
+                        xover.process_sample(input, -input * 0.4, &mut left, &mut right);
+                        if frame >= 512 {
+                            for band in 0..2 {
+                                energy[band] += f64::from(left[band]).powi(2);
+                            }
+                        }
+                    }
+                    let (pass, stop) = if low_expected {
+                        (energy[0], energy[1])
+                    } else {
+                        (energy[1], energy[0])
+                    };
+                    assert!(
+                        pass > 1.0 && pass > stop * 16.0,
+                        "rate {rate} slope {slope:?} tone {tone}: {energy:?}"
+                    );
+                }
+            }
         }
     }
 
