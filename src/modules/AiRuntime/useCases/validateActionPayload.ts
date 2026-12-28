@@ -27,25 +27,32 @@
  * transient AI lifecycle events. The line is "would a malformed payload
  * cause data loss, persistent corruption, or an exploit".
  */
+import { transportTimelinePayloadValidators } from '#/modules/Transport/useCases';
 import { TRACK_FADER_LAW } from '#/utils/audioLevelLaw';
 import { MIN_CLIP_LOOP_LENGTH_BEATS } from '#/utils/clipLoopProjection';
 import { countCodePoints } from '#/utils/countCodePoints';
 import { normalizeDeviceParameterValueUnit } from '#/utils/deviceParameterValueUnit';
+import { hasAdmissibleLevel, isLevelDelta, LEVEL_PAYLOAD_FIELDS, statesLevelOnce } from '#/utils/levelPayloadFields';
 import { resolveMarkerColorName } from '#/utils/markerColorPalette';
+import {
+    hasExactKeys,
+    hasNoPayload,
+    hasOnlyKeys,
+    isInRange,
+    isNonNegativeNumber,
+    isNumber,
+    isObj,
+    isOptionalOwn,
+    isPositiveNumber,
+} from '#/utils/payloadValidationPrimitives';
 import { MAX_TRACK_HEIGHT, MIN_TRACK_HEIGHT } from '#/utils/trackHeightLimits';
 import { MAX_TRACK_NOTES_LENGTH } from '#/utils/trackNotesLimits';
 import { MAX_TRANSPORT_BARS, MIN_TRANSPORT_BARS } from '#/utils/transportBarsLimits';
 
 import { type RuntimeAction, type RuntimeActionType } from '../models/RuntimeAction';
 import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
+import { transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
-
-import {
-    LEVEL_PAYLOAD_FIELDS,
-    MAX_LEVEL_DELTA_DB,
-    statesLevelOnce,
-    type LevelPayloadFields,
-} from './levelPayloadFields';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
@@ -55,11 +62,9 @@ export type PayloadValidator<ActionType extends RuntimeActionType> = (
     payload: unknown
 ) => payload is PayloadOf<ActionType>;
 
-// ── Primitive helpers ───────────────────────────────────────────────────
+type TransportContributedActionType = keyof typeof transportTimelinePayloadValidators & RuntimeActionType;
 
-function isObj(value: unknown): value is Record<string, unknown> {
-    return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
+// ── Primitive helpers ───────────────────────────────────────────────────
 
 function isString(value: unknown): value is string {
     return typeof value === 'string';
@@ -73,40 +78,8 @@ function isNonEmptyStringArray(value: unknown): value is string[] {
 function isSafeTrackColor(value: unknown): value is string {
     return isString(value) && /^#[\dA-Fa-f]{6}$/.test(value);
 }
-function isNumber(value: unknown): value is number {
-    return typeof value === 'number' && Number.isFinite(value);
-}
-function isInRange(value: unknown, min: number, max: number): value is number {
-    return isNumber(value) && value >= min && value <= max;
-}
-function isPositiveNumber(value: unknown): value is number {
-    return isNumber(value) && value > 0;
-}
-function isNonNegativeNumber(value: unknown): value is number {
-    return isNumber(value) && value >= 0;
-}
 function isOptional<Value>(value: unknown, check: (value: unknown) => value is Value): value is Value | undefined {
     return value === undefined || check(value);
-}
-
-function isOptionalOwn<Value>(
-    object: Record<string, unknown>,
-    key: string,
-    check: (value: unknown) => value is Value
-): boolean {
-    if (!Object.hasOwn(object, key)) {
-        return !(key in object);
-    }
-
-    return isOptional(object[key], check);
-}
-
-function hasExactKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    return Reflect.ownKeys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
-}
-
-function hasOnlyKeys(value: Record<string, unknown>, keys: readonly string[]): boolean {
-    return Reflect.ownKeys(value).every((key) => typeof key === 'string' && keys.includes(key));
 }
 
 const VELOCITY_CURVE_NAMES = new Set(['linear', 'exponential', 'logarithmic', 's-curve', 'compress', 'expand']);
@@ -138,21 +111,6 @@ const CHORD_QUALITY_NAMES: Readonly<Record<string, true>> = {
     min9: true,
     '7sus4': true,
 };
-
-function isLevelDelta(value: unknown): value is number {
-    return isInRange(value, -MAX_LEVEL_DELTA_DB, MAX_LEVEL_DELTA_DB);
-}
-
-function hasAdmissibleLevel(param: Record<string, unknown>, fields: LevelPayloadFields): boolean {
-    return (
-        statesLevelOnce(param, fields.linearKey, fields.absoluteKey) &&
-        isOptionalOwn(param, fields.linearKey, (value): value is number => isInRange(value, 0, fields.linearMax)) &&
-        isOptionalOwn(param, fields.absoluteKey, (value): value is number =>
-            isInRange(value, fields.law.floorDb, fields.law.ceilingDb)
-        ) &&
-        isOptionalOwn(param, 'deltaDb', isLevelDelta)
-    );
-}
 
 function isBarNumber(value: unknown): value is number {
     return isNumber(value) && Number.isInteger(value) && value >= 1;
@@ -271,30 +229,6 @@ function isYeastArpStep(value: unknown): boolean {
     );
 }
 
-function hasValidPunchInBeat(param: unknown): param is PayloadOf<'setPunchIn'> {
-    return (
-        isObj(param) &&
-        hasExactKeys(param, ['beat']) &&
-        isNumber(param.beat) &&
-        param.beat >= 0 &&
-        param.beat < Number.MAX_VALUE
-    );
-}
-
-function hasValidPunchOutBeat(param: unknown): param is PayloadOf<'setPunchOut'> {
-    return (
-        isObj(param) &&
-        hasExactKeys(param, ['beat']) &&
-        isNumber(param.beat) &&
-        param.beat > 0 &&
-        param.beat <= Number.MAX_VALUE
-    );
-}
-
-function hasNoPayload(value: unknown): value is undefined {
-    return value === undefined;
-}
-
 // ── Validators (destructive / high-risk actions) ─────────────────────────
 
 function hasTrackId(param: unknown): param is { trackId: string } {
@@ -354,7 +288,7 @@ function isClipMoveTarget(value: unknown): boolean {
     );
 }
 
-const validators = {
+const remainingValidators = {
     // Track lifecycle
     importStemSet: (param): param is PayloadOf<'importStemSet'> =>
         isObj(param) &&
@@ -497,19 +431,6 @@ const validators = {
         isOptional(param.expectedValuePresent, (value): value is boolean => typeof value === 'boolean') &&
         isOptional(param.expectedTrackFrozen, (value): value is boolean => typeof value === 'boolean'),
 
-    // Transport (pre-existing range checks from §91)
-    // `tempoChangeId` is internal undo/redo routing: it pins a tempo write to one
-    // tempo-map event. An AI-supplied id would let a prompt edit an arbitrary
-    // tempo event without naming a position, so the exact-keys check rejects it.
-    setTempo: (param): param is PayloadOf<'setTempo'> =>
-        isObj(param) && hasExactKeys(param, ['bpm']) && isInRange(param.bpm, 20, 300),
-    // `expectedNumerator` and `expectedDenominator` are internal undo/redo conflict guards
-    // rejected through the AI action boundary.
-    setTimeSignature: (param): param is PayloadOf<'setTimeSignature'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['numerator', 'denominator']) &&
-        isInRange(param.numerator, 1, 32) &&
-        (param.denominator === 2 || param.denominator === 4 || param.denominator === 8 || param.denominator === 16),
     // Only the application composes a brief write (`brief.compile`), and the Project handler reads
     // the whole brief again before writing, so this checks the envelope it arrives in.
     setProductionBrief: (param): param is PayloadOf<'setProductionBrief'> =>
@@ -518,8 +439,7 @@ const validators = {
         Number.isInteger(param.expectedRevision) &&
         isNonNegativeNumber(param.expectedRevision) &&
         isObj(param.brief),
-    setPlayback: (param): param is PayloadOf<'setPlayback'> =>
-        isObj(param) && hasExactKeys(param, ['playing']) && typeof param.playing === 'boolean',
+    // Transport (pre-existing range checks from §91)
     // `setMasterGain`'s `gain` is the same linear-amplitude fraction as
     // `setTrackGain`'s, not the transport store's 0–100 `masterGain` percent
     // field — `handleSetMasterGain` multiplies it by 100 before writing that
@@ -531,22 +451,6 @@ const validators = {
         isObj(param) &&
         hasOnlyKeys(param, ['gain', 'gainDb', 'deltaDb']) &&
         hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setMasterGain),
-    setMetronomeVolume: (param): param is PayloadOf<'setMetronomeVolume'> =>
-        isObj(param) &&
-        hasOnlyKeys(param, ['volume', 'volumeDb', 'deltaDb']) &&
-        hasAdmissibleLevel(param, LEVEL_PAYLOAD_FIELDS.setMetronomeVolume),
-    setLoopEnabled: (param): param is PayloadOf<'setLoopEnabled'> =>
-        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
-    setMetronomeEnabled: (param): param is PayloadOf<'setMetronomeEnabled'> =>
-        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
-    setPunchEnabled: (param): param is PayloadOf<'setPunchEnabled'> =>
-        isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
-    setLoopRegion: (param): param is PayloadOf<'setLoopRegion'> =>
-        isObj(param) &&
-        hasExactKeys(param, ['startBeat', 'endBeat']) &&
-        isNonNegativeNumber(param.startBeat) &&
-        isPositiveNumber(param.endBeat) &&
-        param.endBeat > param.startBeat,
 
     // Automation
     addAutomationLane: (param): param is PayloadOf<'addAutomationLane'> =>
@@ -772,14 +676,11 @@ const validators = {
     toggleInspector: 'unchecked',
     toggleChatPanel: 'unchecked',
     togglePlayback: 'unchecked',
-    stopPlayback: hasNoPayload,
     toggleRecording: 'unchecked',
     toggleCountIn: (param): param is PayloadOf<'toggleCountIn'> =>
         isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
     togglePreRoll: (param): param is PayloadOf<'togglePreRoll'> =>
         isObj(param) && hasExactKeys(param, ['enabled']) && typeof param.enabled === 'boolean',
-    setPunchIn: hasValidPunchInBeat,
-    setPunchOut: hasValidPunchOutBeat,
     setCountInBars: (param): param is PayloadOf<'setCountInBars'> =>
         isObj(param) &&
         hasExactKeys(param, ['bars']) &&
@@ -790,8 +691,6 @@ const validators = {
         hasExactKeys(param, ['bars']) &&
         isInRange(param.bars, MIN_TRANSPORT_BARS, MAX_TRANSPORT_BARS) &&
         Number.isInteger(param.bars),
-    seekPlayhead: (param): param is PayloadOf<'seekPlayhead'> =>
-        isObj(param) && hasExactKeys(param, ['beat']) && isNonNegativeNumber(param.beat),
     setEditingTool: 'unchecked',
     setMarqueeSelection: 'unchecked',
     setWorkspaceMode: 'unchecked',
@@ -1350,6 +1249,18 @@ const validators = {
 
     // Node view
     toggleNodeView: 'unchecked',
+} as const satisfies {
+    [ActionType in Exclude<RuntimeActionType, TransportContributedActionType>]:
+        PayloadValidator<ActionType> | 'unchecked';
+};
+
+const transportContribution = transportTimelinePayloadValidators satisfies {
+    [ActionType in (typeof transportTimelineActionNames)[number]]: PayloadValidator<ActionType> | 'unchecked';
+};
+
+const validators = {
+    ...transportContribution,
+    ...remainingValidators,
 } as const satisfies {
     [ActionType in RuntimeActionType]: PayloadValidator<ActionType> | 'unchecked';
 };
