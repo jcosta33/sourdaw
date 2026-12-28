@@ -498,6 +498,13 @@ pub struct ProcessorReportProducer {
 }
 
 impl ProcessorReportProducer {
+    pub(crate) fn belongs_to(&self, queue: &PluginParameterEventQueue) -> bool {
+        match (&self.vst3_clock, &queue.vst3_clock) {
+            (Some(producer), Some(queue)) => Arc::ptr_eq(producer, queue),
+            _ => false,
+        }
+    }
+
     /// Record one event on the processor-report lane. **Wait-free; safe on the
     /// audio thread.**
     pub fn push(&mut self, event: PluginParameterEvent) -> bool {

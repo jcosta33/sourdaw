@@ -131,6 +131,22 @@ struct WaitingValue {
     value: ParamValue,
 }
 
+// The matching VST3 processor handle is unique. Foreign handles poison the
+// witness before they mutate it. A large staging refusal poisons before its
+// count changes; smaller increments cannot cross the remaining guard band in
+// the one supported producer operation before the terminal store.
+const CONTROLLER_SEQUENCE_LIMIT: u64 = u64::MAX / 2;
+const CONTROLLER_DROP_LIMIT: u32 = u32::MAX / 2;
+const CONTROLLER_DROP_GUARD: u32 = u32::MAX / 4;
+
+#[cfg(test)]
+#[derive(Default)]
+struct ControllerReportInterposition {
+    after_store_reservation: Option<Box<dyn FnOnce() + Send>>,
+    after_drop_reservation: Option<Box<dyn FnOnce() + Send>>,
+    before_oversize_drop: Option<Box<dyn FnOnce() + Send>>,
+}
+
 /// The editor gestures a plugin has performed that the processor has not seen.
 ///
 /// VST3 forbids the processor and the controller from talking to each other, so
@@ -148,6 +164,9 @@ struct WaitingValue {
 struct ParameterGestureQueue {
     slots: [GestureSlot; MAX_PARAMETER_GESTURES],
     next_sequence: AtomicU64,
+    controller_terminal: AtomicBool,
+    #[cfg(test)]
+    controller_interposition: std::sync::Mutex<ControllerReportInterposition>,
     /// Values meant for this queue that nothing kept.
     dropped: AtomicU32,
 }
@@ -157,6 +176,11 @@ impl ParameterGestureQueue {
         Self {
             slots: std::array::from_fn(|_| GestureSlot::new()),
             next_sequence: AtomicU64::new(0),
+            controller_terminal: AtomicBool::new(false),
+            #[cfg(test)]
+            controller_interposition: std::sync::Mutex::new(
+                ControllerReportInterposition::default(),
+            ),
             dropped: AtomicU32::new(0),
         }
     }
@@ -175,10 +199,92 @@ impl ParameterGestureQueue {
     /// Store a value into a slot this caller holds in `SLOT_WRITING`, stamped
     /// newer than every value stored before it. The caller's `Release` store
     /// of `SLOT_READY` publishes both.
-    fn store_value(&self, slot: &GestureSlot, value_bits: u64) {
+    fn store_value<const CONTROLLER: bool>(&self, slot: &GestureSlot, value_bits: u64) {
         slot.value_bits.store(value_bits, Ordering::Relaxed);
-        let sequence = self.next_sequence.fetch_add(1, Ordering::Relaxed);
+        let sequence = self.next_sequence.fetch_add(
+            1,
+            if CONTROLLER {
+                Ordering::SeqCst
+            } else {
+                Ordering::Relaxed
+            },
+        );
+        #[cfg(test)]
+        if CONTROLLER {
+            let hook = self
+                .controller_interposition
+                .lock()
+                .unwrap()
+                .after_store_reservation
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        if CONTROLLER && sequence >= CONTROLLER_SEQUENCE_LIMIT - 1 {
+            self.controller_terminal.store(true, Ordering::SeqCst);
+        }
         slot.sequence.store(sequence, Ordering::Relaxed);
+    }
+
+    fn count_controller_dropped(&self, lost: u32) {
+        if lost == 0 {
+            return;
+        }
+        if lost >= CONTROLLER_DROP_GUARD {
+            self.controller_terminal.store(true, Ordering::SeqCst);
+            #[cfg(test)]
+            {
+                let hook = self
+                    .controller_interposition
+                    .lock()
+                    .unwrap()
+                    .before_oversize_drop
+                    .take();
+                if let Some(hook) = hook {
+                    hook();
+                }
+            }
+        }
+        let previous = self.dropped.fetch_add(lost, Ordering::SeqCst);
+        #[cfg(test)]
+        {
+            let hook = self
+                .controller_interposition
+                .lock()
+                .unwrap()
+                .after_drop_reservation
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+        if previous >= CONTROLLER_DROP_LIMIT.saturating_sub(lost) {
+            self.controller_terminal.store(true, Ordering::SeqCst);
+        }
+        if previous == 0 {
+            signal_pending_process_refusal();
+        }
+    }
+
+    /// A control-seam sample; it is not valid without excluding the real producer.
+    fn controller_cut(&self) -> Option<(u64, u32)> {
+        let sequence = self.next_sequence.load(Ordering::SeqCst);
+        let dropped = self.dropped.load(Ordering::SeqCst);
+        if self.controller_terminal.load(Ordering::SeqCst)
+            || sequence >= CONTROLLER_SEQUENCE_LIMIT
+            || dropped >= CONTROLLER_DROP_LIMIT
+            || self
+                .slots
+                .iter()
+                .any(|slot| slot.state.load(Ordering::Acquire) == SLOT_WRITING)
+            || self.next_sequence.load(Ordering::SeqCst) != sequence
+            || self.dropped.load(Ordering::SeqCst) != dropped
+            || self.controller_terminal.load(Ordering::SeqCst)
+        {
+            return None;
+        }
+        Some((sequence, dropped))
     }
 
     /// Record one `performEdit`. A parameter already waiting is overwritten
@@ -186,8 +292,16 @@ impl ParameterGestureQueue {
     /// user landed on, and a drag that outran the block rate would otherwise
     /// fill the queue with values nobody will ever hear.
     fn record(&self, param_id: ParamID, value: ParamValue) {
+        self.record_inner::<false>(param_id, value);
+    }
+
+    fn record_controller(&self, param_id: ParamID, value: ParamValue) {
+        self.record_inner::<true>(param_id, value);
+    }
+
+    fn record_inner<const CONTROLLER: bool>(&self, param_id: ParamID, value: ParamValue) {
         let value_bits = value.to_bits();
-        if self.overwrite(param_id, value_bits) {
+        if self.overwrite::<CONTROLLER>(param_id, value_bits) {
             return;
         }
 
@@ -205,7 +319,7 @@ impl ParameterGestureQueue {
                 continue;
             }
             slot.param_id.store(param_id, Ordering::Relaxed);
-            self.store_value(slot, value_bits);
+            self.store_value::<CONTROLLER>(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return;
         }
@@ -214,8 +328,12 @@ impl ParameterGestureQueue {
         // run. Retry the overwrite once — a slot may have been claimed by this
         // same parameter in between — and otherwise drop the gesture, which is
         // the only option that does not allocate here.
-        if !self.overwrite(param_id, value_bits) {
-            self.count_dropped(1);
+        if !self.overwrite::<CONTROLLER>(param_id, value_bits) {
+            if CONTROLLER {
+                self.count_controller_dropped(1);
+            } else {
+                self.count_dropped(1);
+            }
         }
     }
 
@@ -231,7 +349,7 @@ impl ParameterGestureQueue {
     /// through to a free slot. A slot reclaimed for this same id needs no
     /// generation counter: the overwrite then lands after that racing edit, and
     /// the processor is owed whichever of the two arrived last.
-    fn overwrite(&self, param_id: ParamID, value_bits: u64) -> bool {
+    fn overwrite<const CONTROLLER: bool>(&self, param_id: ParamID, value_bits: u64) -> bool {
         for slot in &self.slots {
             if slot.state.load(Ordering::Acquire) != SLOT_READY
                 || slot.param_id.load(Ordering::Relaxed) != param_id
@@ -256,7 +374,7 @@ impl ParameterGestureQueue {
                 slot.state.store(SLOT_READY, Ordering::Release);
                 continue;
             }
-            self.store_value(slot, value_bits);
+            self.store_value::<CONTROLLER>(slot, value_bits);
             slot.state.store(SLOT_READY, Ordering::Release);
             return true;
         }
@@ -705,7 +823,7 @@ impl Vst3HostState {
 
     /// Count reports refused before they reached the store. **Audio thread.**
     pub(crate) fn add_dropped_controller_updates(&self, lost: u32) {
-        self.controller_updates.count_dropped(lost);
+        self.controller_updates.count_controller_dropped(lost);
     }
 
     /// The restart flags this host has been asked for and does not act on.
@@ -796,15 +914,25 @@ impl Vst3HostState {
         let Some(value) = accepted_processor_report(value) else {
             return;
         };
+        if !processor_reports.belongs_to(&self.parameter_events) {
+            self.controller_updates
+                .controller_terminal
+                .store(true, Ordering::SeqCst);
+        }
         if observed {
             processor_reports.push_with(PluginParameterEvent::value(param_id, value), || {
-                self.controller_updates.record(param_id, value);
+                self.controller_updates.record_controller(param_id, value);
                 signal_pending_parameter_flush();
             });
         } else {
-            self.controller_updates.record(param_id, value);
+            self.controller_updates.record_controller(param_id, value);
             signal_pending_parameter_flush();
         }
+    }
+
+    /// The controller report words sampled while the caller excludes processing.
+    pub fn controller_report_cut(&self) -> Option<(u64, u32)> {
+        self.controller_updates.controller_cut()
     }
 
     /// Whether a processor report still waits for the controller.
@@ -1539,6 +1667,149 @@ mod tests {
 
     use vst3::com_scrape_types::Unknown;
     use vst3::Steinberg::kNoInterface;
+
+    #[test]
+    fn controller_report_cut_rejects_a_held_terminal_store() {
+        use std::sync::mpsc;
+        let (state, mut producer) = Vst3HostState::with_processor_producer();
+        let state = Arc::new(state);
+        state
+            .controller_updates
+            .next_sequence
+            .store(CONTROLLER_SEQUENCE_LIMIT - 1, Ordering::SeqCst);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        state
+            .controller_updates
+            .controller_interposition
+            .lock()
+            .unwrap()
+            .after_store_reservation = Some(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }));
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            worker_state.record_processor_output(4, 0.4, false, &mut producer)
+        });
+        entered_rx.recv().unwrap();
+        assert!(!state
+            .controller_updates
+            .controller_terminal
+            .load(Ordering::SeqCst));
+        assert_eq!(state.controller_report_cut(), None);
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(state
+            .controller_updates
+            .controller_terminal
+            .load(Ordering::SeqCst));
+        assert_eq!(state.controller_report_cut(), None);
+        let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(state.drain_controller_updates(&mut updates), 1);
+        assert_eq!((updates[0].param_id, updates[0].value), (4, 0.4));
+    }
+
+    #[test]
+    fn controller_report_cut_rejects_a_held_terminal_refusal() {
+        use std::sync::mpsc;
+        let (state, mut producer) = Vst3HostState::with_processor_producer();
+        let state = Arc::new(state);
+        for id in 0..MAX_PARAMETER_GESTURES as u32 {
+            state.record_processor_output(id, 0.2, false, &mut producer);
+        }
+        state
+            .controller_updates
+            .dropped
+            .store(CONTROLLER_DROP_LIMIT - 1, Ordering::SeqCst);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        state
+            .controller_updates
+            .controller_interposition
+            .lock()
+            .unwrap()
+            .after_drop_reservation = Some(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }));
+        let worker_state = Arc::clone(&state);
+        let worker = std::thread::spawn(move || {
+            worker_state.record_processor_output(
+                MAX_PARAMETER_GESTURES as u32,
+                0.4,
+                false,
+                &mut producer,
+            )
+        });
+        entered_rx.recv().unwrap();
+        assert!(!state
+            .controller_updates
+            .controller_terminal
+            .load(Ordering::SeqCst));
+        assert_eq!(state.controller_report_cut(), None);
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert!(state
+            .controller_updates
+            .controller_terminal
+            .load(Ordering::SeqCst));
+        assert_eq!(state.dropped_controller_updates(), CONTROLLER_DROP_LIMIT);
+    }
+
+    #[test]
+    fn controller_report_cut_poison_precedes_an_oversized_staging_refusal() {
+        use std::sync::mpsc;
+        let (state, _) = Vst3HostState::with_processor_producer();
+        let state = Arc::new(state);
+        let (entered_tx, entered_rx) = mpsc::channel();
+        let (release_tx, release_rx) = mpsc::channel();
+        state
+            .controller_updates
+            .controller_interposition
+            .lock()
+            .unwrap()
+            .before_oversize_drop = Some(Box::new(move || {
+            entered_tx.send(()).unwrap();
+            release_rx.recv().unwrap();
+        }));
+        let worker_state = Arc::clone(&state);
+        let worker =
+            std::thread::spawn(move || worker_state.add_dropped_controller_updates(u32::MAX));
+        entered_rx.recv().unwrap();
+        assert!(state
+            .controller_updates
+            .controller_terminal
+            .load(Ordering::SeqCst));
+        assert_eq!(state.dropped_controller_updates(), 0);
+        assert_eq!(state.controller_report_cut(), None);
+        release_tx.send(()).unwrap();
+        worker.join().unwrap();
+        assert_eq!(state.dropped_controller_updates(), u32::MAX);
+    }
+
+    #[test]
+    fn controller_report_cut_distinguishes_real_producer_and_preserves_delivery() {
+        use crate::parameter_events::Vst3EventOrigin;
+        let (state, mut producer) = Vst3HostState::with_processor_producer();
+        assert_eq!(state.controller_report_cut(), Some((0, 0)));
+        state.record_processor_output(8, 0.25, false, &mut producer);
+        state.record_processor_output(4, 0.41, true, &mut producer);
+        assert_eq!(state.controller_report_cut(), Some((2, 0)));
+        let source = state.parameter_event_queue().drain_vst3().unwrap();
+        assert_eq!(source.events.len(), 1);
+        assert_eq!(source.events[0].origin, Some(Vst3EventOrigin::Processor));
+        assert_eq!(source.events[0].event.param_id, 4);
+        let mut updates = [HostParameterUpdate::default(); MAX_PARAMETER_GESTURES];
+        assert_eq!(state.drain_controller_updates(&mut updates), 2);
+        assert_eq!((updates[0].param_id, updates[0].value), (4, 0.41));
+        assert_eq!((updates[1].param_id, updates[1].value), (8, 0.25));
+        let (_, mut foreign) = Vst3HostState::with_processor_producer();
+        state.record_processor_output(9, 0.7, false, &mut foreign);
+        assert_eq!(state.controller_report_cut(), None);
+        assert_eq!(state.drain_controller_updates(&mut updates), 1);
+        assert_eq!((updates[0].param_id, updates[0].value), (9, 0.7));
+    }
 
     #[test]
     fn full_vst3_event_queue_wakes_consumer_when_handler_close_is_refused() {
