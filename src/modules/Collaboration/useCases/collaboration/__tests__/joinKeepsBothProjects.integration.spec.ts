@@ -417,7 +417,7 @@ describe('joining with a project already open', () => {
 
     it('does not start the playhead broadcast when the host leaves during go-live', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
-        const host = createHost(clone(hostProject));
+        createHost(clone(hostProject));
         const branchSession = await beginBranchSession();
         const starting = Promise.withResolvers<void>();
         vi.mocked(beginBranchSession).mockClear();

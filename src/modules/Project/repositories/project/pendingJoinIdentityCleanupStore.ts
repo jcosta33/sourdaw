@@ -26,7 +26,44 @@ function optionalString(value: unknown, field: string): string | undefined {
     return value;
 }
 
-export async function readPendingJoinIdentityCleanup(
+function isCleanupEnvelope(value: unknown): value is Record<string, unknown> {
+    return typeof value === 'object' && value !== null && 'version' in value && value.version === VERSION;
+}
+
+function readStoredOpenedProjectId(record: Record<string, unknown>): string | undefined {
+    if (!('openedProjectId' in record)) {
+        return undefined;
+    }
+    return optionalString(record.openedProjectId, 'opened project');
+}
+
+function readStoredKeptCopyKey(record: Record<string, unknown>): string | null {
+    if (!('keptCopyKey' in record) || record.keptCopyKey === null) {
+        return null;
+    }
+    return optionalString(record.keptCopyKey, 'kept copy');
+}
+
+function readStoredStaleProjectId(record: Record<string, unknown>): string | undefined {
+    if (!('staleProjectId' in record)) {
+        return undefined;
+    }
+    return optionalString(record.staleProjectId, 'stale project');
+}
+
+function assertCleanupIdentity(
+    record: Record<string, unknown>,
+    key: string,
+    openedProjectId: string | undefined
+): void {
+    const storedKey = 'key' in record ? record.key : undefined;
+    const storedOpenedProjectId = readStoredOpenedProjectId(record);
+    if (storedKey !== key || storedOpenedProjectId !== openedProjectId) {
+        throw new Error('Pending join identity cleanup does not name the expected project');
+    }
+}
+
+async function readPendingJoinIdentityCleanup(
     key: string,
     openedProjectId: string | undefined
 ): Promise<PendingJoinIdentityCleanup | null> {
@@ -36,37 +73,34 @@ export async function readPendingJoinIdentityCleanup(
     }
 
     const parsed: unknown = JSON.parse(raw);
-    if (typeof parsed !== 'object' || parsed === null || !('version' in parsed) || parsed.version !== VERSION) {
+    if (!isCleanupEnvelope(parsed)) {
         throw new Error('Pending join identity cleanup has an unsupported format');
     }
+    assertCleanupIdentity(parsed, key, openedProjectId);
 
-    const storedKey = 'key' in parsed ? parsed.key : undefined;
-    const storedOpenedProjectId =
-        'openedProjectId' in parsed ? optionalString(parsed.openedProjectId, 'opened project') : undefined;
-    if (storedKey !== key || storedOpenedProjectId !== openedProjectId) {
-        throw new Error('Pending join identity cleanup does not name the expected project');
-    }
-
-    const keptCopyKey =
-        'keptCopyKey' in parsed && parsed.keptCopyKey !== null ? optionalString(parsed.keptCopyKey, 'kept copy') : null;
+    const keptCopyKey = readStoredKeptCopyKey(parsed);
+    const staleProjectId = readStoredStaleProjectId(parsed);
     return {
         key,
         openedProjectId,
-        staleProjectId: 'staleProjectId' in parsed ? optionalString(parsed.staleProjectId, 'stale project') : undefined,
+        staleProjectId,
         keptCopyKey,
     };
 }
 
-export async function writePendingJoinIdentityCleanup(pending: PendingJoinIdentityCleanup): Promise<void> {
+async function writePendingJoinIdentityCleanup(pending: PendingJoinIdentityCleanup): Promise<void> {
     await storageSupport.putIndexedDb(
         recordKey(pending.key, pending.openedProjectId),
         JSON.stringify({ version: VERSION, ...pending })
     );
 }
 
-export async function removePendingJoinIdentityCleanup(
-    key: string,
-    openedProjectId: string | undefined
-): Promise<void> {
+async function removePendingJoinIdentityCleanup(key: string, openedProjectId: string | undefined): Promise<void> {
     await storageSupport.deleteIndexedDb(recordKey(key, openedProjectId));
 }
+
+export const pendingJoinIdentityCleanupStore = {
+    read: readPendingJoinIdentityCleanup,
+    write: writePendingJoinIdentityCleanup,
+    remove: removePendingJoinIdentityCleanup,
+};

@@ -15,12 +15,15 @@ import { collectMissingMedia } from './collectMissingMedia';
 export function publishMissingMediaScan(): MissingMediaItem[] {
     // A shared project receives its audio through the session. Local absence is
     // not missing media until the project is next opened on its own.
-    const items = readOpenProjectAudioArrivesFromSession()
-        ? []
-        : collectMissingMedia(
-              trackStore.value?.tracks ?? [],
-              (bufferId) => getCachedAudioBuffer({ bufferId }) !== null
-          );
+    let items: MissingMediaItem[];
+    if (readOpenProjectAudioArrivesFromSession()) {
+        items = [];
+    } else {
+        items = collectMissingMedia(
+            trackStore.value?.tracks ?? [],
+            (bufferId) => getCachedAudioBuffer({ bufferId }) !== null
+        );
+    }
     missingMediaStore.set({ items });
     return items;
 }

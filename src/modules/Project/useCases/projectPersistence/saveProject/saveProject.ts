@@ -23,7 +23,7 @@ import { addToRecentProjects } from '../../recentProjects/addToRecentProjects';
 import { getRecentProjects } from '../../recentProjects/helpers';
 import { type buildProjectData } from '../fileIO/buildProjectData';
 import { getProjectSnapshotKey } from '../getProjectSnapshotKey';
-import { retryStaleOwnIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
+import { staleJoinIdentityCleanup } from '../helpers/clearStaleJoinIdentity';
 import { collectProjectFreezeOnlyBufferIds } from '../helpers/collectProjectFreezeOnlyBufferIds';
 import { collectProjectOriginalHashes } from '../helpers/collectProjectOriginalHashes';
 import { unsavedClosedTakes } from '../helpers/unsavedClosedTakes';
@@ -487,6 +487,26 @@ function captureSaveOwnership(outgoing: OutgoingSave | undefined): () => boolean
     };
 }
 
+async function settlePendingJoinIdentityCleanupForSave(
+    recentKey: string,
+    projectId: string | undefined,
+    isCurrent: () => boolean
+): Promise<boolean> {
+    const staleIdentityCleared = await staleJoinIdentityCleanup.retry({ key: recentKey, projectId });
+    if (!staleIdentityCleared) {
+        throw new Error('[saveProject] The saved version from before joining could not be cleared');
+    }
+    return isCurrent();
+}
+
+function assertSavedProjectCurrent(project: ProjectStoreState, isCurrent: () => boolean): ProjectStoreState {
+    const current = projectStore.value;
+    if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
+        throw new Error('[saveProject] Active project changed before persistence');
+    }
+    return current;
+}
+
 async function persistProjectSnapshot(
     selectedRoot: Promise<FileSystemDirectoryHandle> | null,
     outgoing: OutgoingSave | undefined,
@@ -535,14 +555,7 @@ async function persistProjectSnapshot(
     }
 
     try {
-        const staleIdentityCleared = await retryStaleOwnIdentityCleanup({
-            key: recentKey,
-            projectId: project.projectId,
-        });
-        if (!staleIdentityCleared) {
-            throw new Error('[saveProject] The saved version from before joining could not be cleared');
-        }
-        if (!isCurrent()) {
+        if (!(await settlePendingJoinIdentityCleanupForSave(recentKey, project.projectId, isCurrent))) {
             return false;
         }
         assertRecentKeyOwnedByProject(recentKey, project.projectId);
@@ -563,10 +576,7 @@ async function persistProjectSnapshot(
         const pluginEditsAtCapture = pluginStateEditCount.read();
         const everyPluginCaptured = await captureEveryPluginState(() => shouldNotifyOutgoingSaveFailure(outgoing));
 
-        const current = projectStore.value;
-        if (!isCurrent() || !current?.projectId || current.createdAt !== project.createdAt) {
-            throw new Error('[saveProject] Active project changed before persistence');
-        }
+        const current = assertSavedProjectCurrent(project, isCurrent);
         const persistedProject = current;
         assertRecentKeyOwnedByProject(recentKey, persistedProject.projectId);
 

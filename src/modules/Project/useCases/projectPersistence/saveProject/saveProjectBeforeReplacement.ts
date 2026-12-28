@@ -117,13 +117,20 @@ async function settleCollidingRecentProject(
     return confirmLeavingUnsavedProject(shouldContinue);
 }
 
+async function branchLossStopsReplacement(
+    branchLossAlreadyApproved: boolean,
+    shouldContinue: (() => boolean) | undefined
+): Promise<boolean> {
+    return !branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay';
+}
+
 export async function saveProjectBeforeReplacement({
     shouldContinue,
     targetRecentKey,
     targetRecentProjectId,
     branchLossAlreadyApproved = false,
 }: SaveProjectBeforeReplacementOptions = {}): Promise<PreReplacementDisposition> {
-    if (!branchLossAlreadyApproved && (await confirmBranchLoss({ shouldContinue })) === 'stay') {
+    if (await branchLossStopsReplacement(branchLossAlreadyApproved, shouldContinue)) {
         return 'stay';
     }
     if (isCollidingDistinctRecent(targetRecentKey, targetRecentProjectId)) {

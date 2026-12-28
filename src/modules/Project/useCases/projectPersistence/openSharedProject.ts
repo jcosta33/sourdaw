@@ -9,11 +9,12 @@ import { projectStore } from '../../stores/projectStore';
 import { getRecentProjects } from '../recentProjects/helpers';
 
 import { getProjectSnapshotKey } from './getProjectSnapshotKey';
-import { clearStaleOwnIdentityAfterJoin } from './helpers/clearStaleJoinIdentity';
+import { staleJoinIdentityCleanup } from './helpers/clearStaleJoinIdentity';
 import { detachSharedProjectFolder } from './helpers/detachSharedProjectFolder';
 import { discardKeptVersion } from './helpers/discardKeptVersion';
 import { isSameAsOpenProject } from './helpers/isSameAsOpenProject';
 import { keepOwnSavedVersion, type KeptOwnVersion } from './helpers/keepOwnSavedVersion';
+import { type OutgoingProjectDisposition } from './helpers/resetCrdtProjectWithTransportStopped';
 import { runProjectLoadTransaction, type ProjectLoadTransaction } from './helpers/runProjectLoadTransaction';
 import { watchOutgoingProject } from './helpers/watchOutgoingProject';
 import { loadProject } from './loadProject';
@@ -105,6 +106,31 @@ async function settleKeptVersion(
         return;
     }
     announceOwnCopies(kept, folderCopyName);
+}
+
+async function settleOpenedSharedProject(
+    shared: PreparedProjectDirectoryRead,
+    kept: Exclude<KeptOwnVersion, { status: 'failed' }>,
+    folderCopyName: string | null,
+    outgoingProject: OutgoingProjectDisposition
+): Promise<OpenSharedProjectOutcome> {
+    const sharedKey = getProjectSnapshotKey(shared.createdAt);
+    const openedProjectId = projectStore.value?.projectId;
+    const copyWasSameAsOpen = kept.status === 'kept' ? await isSameAsOpenProject(kept.original) : false;
+    const staleIdentityCleared = await staleJoinIdentityCleanup.clearAfterJoin({
+        sharedKey,
+        kept,
+        openedProjectId,
+        keptCopyKey: kept.status === 'kept' && !copyWasSameAsOpen ? kept.copyKey : null,
+    });
+    await settleKeptVersion(kept, copyWasSameAsOpen, folderCopyName);
+    if (!staleIdentityCleared) {
+        notifyUser(
+            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
+            'error'
+        );
+    }
+    return outgoingProject === 'discard' ? 'opened-without-saving' : 'opened';
 }
 
 type ExplainUnloadedInput = {
@@ -258,7 +284,7 @@ async function switchToSharedProject({
         if (!replacement.switched) {
             await undoPreparation(kept, folder.restore);
         } else if (!loaded) {
-            await clearStaleOwnIdentityAfterJoin({
+            await staleJoinIdentityCleanup.clearAfterJoin({
                 sharedKey: getProjectSnapshotKey(shared.createdAt),
                 kept,
                 openedProjectId: shared.projectId,
@@ -276,23 +302,7 @@ async function switchToSharedProject({
         const stopNotice = replacement.switched ? null : watch.stopNotice();
         return explainUnloaded({ stopNotice, transaction, isStillWanted, failureBefore });
     }
-    const sharedKey = getProjectSnapshotKey(shared.createdAt);
-    const openedProjectId = projectStore.value?.projectId;
-    const copyWasSameAsOpen = kept.status === 'kept' ? await isSameAsOpenProject(kept.original) : false;
-    const staleIdentityCleared = await clearStaleOwnIdentityAfterJoin({
-        sharedKey,
-        kept,
-        openedProjectId,
-        keptCopyKey: kept.status === 'kept' && !copyWasSameAsOpen ? kept.copyKey : null,
-    });
-    await settleKeptVersion(kept, copyWasSameAsOpen, folder.folderCopyName);
-    if (!staleIdentityCleared) {
-        notifyUser(
-            'The shared project opened, but the saved version from before joining could not be cleared. Saving it may be refused; try joining again if your next save fails.',
-            'error'
-        );
-    }
-    return outgoingProject === 'discard' ? 'opened-without-saving' : 'opened';
+    return settleOpenedSharedProject(shared, kept, folder.folderCopyName, outgoingProject);
 }
 
 /**

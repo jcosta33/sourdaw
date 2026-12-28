@@ -671,11 +671,21 @@ function clonePreviewValue<Value>(value: Value): Value {
     return value === undefined ? value : (JSON.parse(JSON.stringify(value)) as Value);
 }
 
+function clonePreviewDocuments(
+    sourceDocuments: ReadonlyMap<string, Doc<AutomergeStorageMutableDoc>>
+): Map<string, Doc<AutomergeStorageMutableDoc>> {
+    const documents = new Map(sourceDocuments);
+    for (const [docId, document] of documents) {
+        documents.set(docId, clone(document));
+    }
+    return documents;
+}
+
 export function createAutomergeStoragePreview(
     sourceDocuments: ReadonlyMap<string, Doc<AutomergeStorageMutableDoc>>
 ): AutomergeStoragePreview {
     const context: AutomergeStoragePreviewContext = {
-        documents: new Map([...sourceDocuments].map(([docId, document]) => [docId, clone(document)])),
+        documents: clonePreviewDocuments(sourceDocuments),
         values: new Map(),
         metadata: new Map(),
         released: false,
@@ -1156,7 +1166,7 @@ function flushMatchingAutomergeStorageWrites(
     const groups = new Map<string, Map<object, ClaimedAutomergeStorageWrite[]>>();
     const claims: ClaimedAutomergeStorageWrite[] = [];
 
-    const selectedWrites = [...pendingAutomergeStorageWrites].filter(
+    const selectedWrites = Array.from(pendingAutomergeStorageWrites).filter(
         (pending) => matches(pending) && !openAutomergeStorageCommitOwners.has(pending.commitOwner)
     );
     const port = getAutomergeStoragePort();
@@ -1371,12 +1381,10 @@ export function countPendingAutomergeStorageWrites(): number {
  * animation frame flushes, which is the state a hard switch must not discard.
  */
 export function capturePendingAutomergeStorageDurableWrites(docId: AutomergeStorageDocId): string {
-    return JSON.stringify(
-        [...pendingAutomergeStorageWrites]
-            .filter((pending) => pending.docId === docId)
-            .map((pending) => pending.readDurableWitness())
-            .filter((witness): witness is string => witness !== null)
-    );
+    const matchingWrites = Array.from(pendingAutomergeStorageWrites).filter((pending) => pending.docId === docId);
+    const durableWitnesses = matchingWrites.map((pending) => pending.readDurableWitness());
+    const witnesses = durableWitnesses.filter((witness): witness is string => witness !== null);
+    return JSON.stringify(witnesses);
 }
 
 /** Pending writes from another owner can make projected stores newer than the committed document. */

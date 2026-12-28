@@ -96,9 +96,7 @@ function trackSharedOpening(operation: Promise<OpenedShared | null>): Promise<Op
         () => undefined
     );
     pendingSharedOpenings.add(settled);
-    void settled.then(() => {
-        pendingSharedOpenings.delete(settled);
-    });
+    void settled.then(() => pendingSharedOpenings.delete(settled));
     return operation;
 }
 

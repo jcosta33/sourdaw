@@ -2,7 +2,6 @@ import { captureDurableDocumentWitness, capturePendingProjectWriteWitness } from
 import { countSettledTakes, isTransportIdle } from '#/modules/Transport/useCases';
 
 import { projectStore } from '../../../stores/projectStore';
-
 import { pluginStateEditCount } from '../saveProject/pluginStateEditCount';
 
 import { retainedProjectTransition } from './retainedProjectTransition';
