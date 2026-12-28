@@ -93,16 +93,18 @@ function isLoopChange(value: unknown): value is {
     if (!isRecord(value) || !hasExactKeys(value, LOOP_CHANGE_KEYS)) {
         return false;
     }
-    if (!isLoopFieldsSnapshot(value.from) || !isLoopFieldsSnapshot(value.to)) {
+    const from = value.from;
+    const to = value.to;
+    if (!isLoopFieldsSnapshot(from) || !isLoopFieldsSnapshot(to)) {
         return false;
     }
-    if (!hasSameLoopFieldKeys(value.from, value.to) || hasAnchorOnlyChange(value.from)) {
+    if (!hasSameLoopFieldKeys(from, to) || hasAnchorOnlyChange(from)) {
         return false;
     }
-    const keys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(value.from, key));
+    const keys = SNAPSHOT_KEYS.filter((key) => Object.hasOwn(from, key));
     return (
-        keys.every((key) => addsLoopField(key, value.from[key], value.to[key])) ||
-        keys.every((key) => removesLoopField(key, value.from[key], value.to[key]))
+        keys.every((key) => addsLoopField(key, from[key], to[key])) ||
+        keys.every((key) => removesLoopField(key, from[key], to[key]))
     );
 }
 
