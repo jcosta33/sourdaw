@@ -1315,6 +1315,8 @@ describe('openSharedProject', () => {
     it('keeps undo, redo and later scans quiet while shared audio is still arriving', async () => {
         const { document } = await createHostThenOwn({ seedHost: addHostAudioClip });
         expect(await join(document)).toBe('opened');
+        // Let the join's replacement persistence land before the user's first edit.
+        runtime.storage.flushAutomergeStorageWrites();
         const hostTrack = runtime.arrangementStores.trackStore.value!.tracks.find(
             (track) => track.name === 'Host audio not-yet-arrived'
         )!;
