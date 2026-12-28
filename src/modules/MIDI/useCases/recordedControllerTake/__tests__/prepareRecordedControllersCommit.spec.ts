@@ -22,11 +22,11 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { transportStore } from '#/modules/Transport/stores';
 import { createHandler } from '#/utils/createHandler';
 
 import { recordedControllerTakeState as state } from '../../../repositories/webMidi/recordedControllerTakeState';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
 import { midiLearnRouting } from '../../webMidiInput/midiLearnRouting';
 import { beginRecordedControllerTake } from '../beginRecordedControllerTake';
 import { bufferRecordedMidiCC } from '../bufferRecordedMidiCC';

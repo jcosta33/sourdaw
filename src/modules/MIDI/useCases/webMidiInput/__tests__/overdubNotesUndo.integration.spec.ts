@@ -48,25 +48,23 @@ import {
     resetCrdtProjectAuthority,
     transactSnapshot,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
-import {
-    destroyWebMidi,
-    getWebMidiInputHandlers,
-    initWebMidi,
-    isOverdubLanding,
-    resetMidiState,
-    setMidiInputTrack,
-    setRecordingMidiAdmissionPort,
-    setWebMidiRuntimeEventBus,
-    waitForOverdubLanding,
-} from '#/modules/MIDI/useCases';
 import { playheadPositionRef, setGestureClockSource, transportStore } from '#/modules/Transport/stores';
 import { isTransportIdle, stopPlayback } from '#/modules/Transport/useCases';
 
 import { recordedControllerTakeState } from '../../../repositories/webMidi/recordedControllerTakeState';
 import { activeNotes } from '../../../repositories/webMidi/state';
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
+import { getWebMidiInputHandlers } from '../../getWebMidiInputHandlers';
+import { isOverdubLanding } from '../../recordedControllerTake/isOverdubLanding';
+import { waitForOverdubLanding } from '../../recordedControllerTake/waitForOverdubLanding';
+import { destroyWebMidi } from '../destroyWebMidi';
 import { disposeWebMidiSubscriptions } from '../disposeWebMidiSubscriptions';
 import { handleWebMidiMessage } from '../handleWebMidiMessage';
+import { initWebMidi } from '../initWebMidi';
+import { setRecordingMidiAdmissionPort } from '../recordingMidiAdmissionPort';
+import { resetMidiState } from '../resetMidiState';
+import { setMidiInputTrack } from '../setMidiInputTrack';
+import { setWebMidiRuntimeEventBus } from '../setWebMidiRuntimeEventBus';
 import { subscribeToRecordedControllerTake } from '../subscribeToRecordedControllerTake';
 
 fillCommandRegisteredPorts();
@@ -224,14 +222,17 @@ describe('overdub notes and controller undo integration', () => {
             gainNode,
             preFaderTap: gainNode,
             faderNode: gainNode,
+            vcaGainNode: gainNode,
             postFaderGain: gainNode,
             carrierGate: gainNode,
+            postFaderSendGate: gainNode,
             preFaderSendGate: gainNode,
             panNode: {} as StereoPannerNode,
             analyserNode: {} as AnalyserNode,
             meterNode: null,
             muted: false,
             nativeCarried: false,
+            directOutputMuted: false,
             soloGated: false,
             soloed: false,
             deviceNodes: [],

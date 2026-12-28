@@ -25,9 +25,9 @@ import {
     removeCrdtDoc,
     resetCrdtProjectAuthority,
 } from '#/modules/CrdtDocument/useCases';
-import { defaultMidiStoreState, midiStore } from '#/modules/MIDI/stores';
 import { isRecord } from '#/utils/structuralEquality';
 
+import { defaultMidiStoreState, midiStore } from '../../../stores/midiStore';
 import { handleAppendOverdubControllers } from '../handleAppendOverdubControllers';
 import { handleRemoveOverdubControllers } from '../handleRemoveOverdubControllers';
 
