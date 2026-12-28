@@ -324,6 +324,7 @@ describe('actual registered EQ graph gesture through real project and history', 
         expect(dragEntries[0]?.groupId).toBeTruthy();
         expect(dragEntries[0]?.groupId).toBe(dragEntries[1]?.groupId);
         expect(dragEntries[0]?.groupLabel).toBe('Change EQ band');
+        expect(dragEntries[1]?.groupLabel).toBe('Change EQ band');
         expect(depth()).toBe(3);
 
         await waitFor(() => expect(sessionStorage.getItem(SESSION_KEY)).toContain(MID_FREQ));
@@ -346,13 +347,16 @@ describe('actual registered EQ graph gesture through real project and history', 
         expect(values()[MID_GAIN]).toBe(DRAG_GAIN);
         expect(values()[MID_FREQ]).toBe(DRAG_FREQ);
         clearHandlerRegistry();
-        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }), {
+            deferSessionRestore: true,
+        });
         reconcileSessionUndoForProject({ projectId: PROJECT_ID, captureWitness: captureDurableDocumentWitness });
         expect(depth()).toBe(3);
         const restoredEntries = undoHistoryStore.value?.past.slice(-2) ?? [];
         expect(restoredEntries[0]?.groupId).toBeTruthy();
         expect(restoredEntries[0]?.groupId).toBe(restoredEntries[1]?.groupId);
         expect(restoredEntries[0]?.groupLabel).toBe('Change EQ band');
+        expect(restoredEntries[1]?.groupLabel).toBe('Change EQ band');
         render(<Layout />);
 
         await act(() => undo());
