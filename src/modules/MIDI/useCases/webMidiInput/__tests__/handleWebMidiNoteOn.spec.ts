@@ -1518,7 +1518,13 @@ describe('handleWebMidiNoteOn', () => {
 
     it('starts a monitored voice at the compensated beat while preserving recording placement', async () => {
         const previous = transportStore.value;
-        const previousClock = { ...playheadClockRef };
+        const previousClock = {
+            beat: playheadClockRef.beat,
+            audioTimeSeconds: playheadClockRef.audioTimeSeconds,
+            generation: playheadClockRef.generation,
+            pendingLoopSeam: playheadClockRef.pendingLoopSeam,
+            hold: playheadClockRef.hold,
+        };
         transportStore.set({ ...defaultTransportState, isPlaying: true, tempo: 120, playheadPosition: 4 });
         playheadClockRef.beat = 4;
         playheadClockRef.audioTimeSeconds = 1.9;

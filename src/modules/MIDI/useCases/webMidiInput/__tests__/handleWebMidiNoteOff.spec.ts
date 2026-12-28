@@ -877,15 +877,22 @@ describe('handleWebMidiNoteOff', () => {
         await fn(0, 64);
 
         expect(retire).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME);
-        expect(retire.mock.invocationCallOrder[0]).toBeLessThan(target.mock.invocationCallOrder[0]!);
-        if (held) {
-            expect(cancel).not.toHaveBeenCalled();
-        } else {
-            expect(cancel).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME);
-            expect(retire.mock.invocationCallOrder[0]).toBeLessThan(cancel.mock.invocationCallOrder[0]!);
-        }
+        expect(cancel.mock.calls).toEqual({ true: [], false: [[LIVE_DISPATCH_TIME]] }[held ? 'true' : 'false']);
         expect(target).toHaveBeenCalledExactlyOnceWith(0, LIVE_DISPATCH_TIME, 0.6 / 3);
         expect(stop).toHaveBeenCalledExactlyOnceWith(LIVE_DISPATCH_TIME + 0.6 + 0.05);
+        const order = [
+            ...retire.mock.invocationCallOrder.map((index) => ({ index, name: 'retire' })),
+            ...cancel.mock.invocationCallOrder.map((index) => ({ index, name: 'cancel' })),
+            ...target.mock.invocationCallOrder.map((index) => ({ index, name: 'target' })),
+            ...stop.mock.invocationCallOrder.map((index) => ({ index, name: 'stop' })),
+        ]
+            .sort((a, b) => a.index - b.index)
+            .map(({ name }) => name);
+        expect(order).toEqual(
+            { true: ['retire', 'target', 'stop'], false: ['retire', 'cancel', 'target', 'stop'] }[
+                held ? 'true' : 'false'
+            ]
+        );
         expect(siblingRetire).not.toHaveBeenCalled();
         expect(activeNotes.has(sibling)).toBe(true);
         expect(activeNotes.has(key)).toBe(false);

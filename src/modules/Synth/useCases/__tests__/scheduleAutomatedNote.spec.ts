@@ -559,7 +559,7 @@ describe('scheduleAutomatedNote retirement', () => {
         expect(envelope.cancels.at(-1)).toBe(0.1);
         expect(filter.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[0]! : 1111);
         expect(envelope.events.at(-1)?.value).toBeCloseTo(mode === 'hold' ? held[1]! : 0.33);
-        if (mode === 'hold') expect(holds).toEqual([0.1, 0.1]);
+        expect(holds).toEqual({ hold: [0.1, 0.1], fallback: [] }[mode]);
         const firstEvents = [...filter.events];
         const envelopeEvents = [...envelope.events];
         expect(first.retireAutomation(0.2)).toBe(false);
