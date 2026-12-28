@@ -74,19 +74,21 @@ test('project replacement keeps Crumbs sample state with its owner', async ({ pa
             throw new Error('Missing project fixture');
         }
         await page.evaluate(
-            async ({ data, deviceId, trackId }) => {
+            async ({ serializedData, deviceId, trackId }) => {
                 const [{ applyImportedProjectData }, { executeAppAction }, { showDevicePanel }] = await Promise.all([
                     import('/src/modules/Project/useCases/projectPersistence/fileIO/applyImportedProjectData.ts'),
                     import('/src/modules/Command/useCases/index.ts'),
                     import('/src/modules/WorkspaceShell/useCases/index.ts'),
                 ]);
+                // Serialize the deep fixture so Playwright's typed evaluate argument stays shallow.
+                const data: unknown = JSON.parse(serializedData);
                 if (!(await applyImportedProjectData({ data, outgoingProject: 'discard' }))) {
                     throw new Error('Import refused');
                 }
                 await executeAppAction({ type: 'selectTrack', payload: { trackId } });
                 showDevicePanel('builtin-crumbs', deviceId);
             },
-            { data, deviceId: DEVICE, trackId: TRACK }
+            { serializedData: JSON.stringify(data), deviceId: DEVICE, trackId: TRACK }
         );
     }
 
