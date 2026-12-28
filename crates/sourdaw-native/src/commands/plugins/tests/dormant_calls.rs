@@ -471,7 +471,7 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     use crate::host::ui_thread::{UiThread, UiThreadTask};
     use daw_engine::plugin_slot::NativePlugin;
     use daw_plugin_host::vst3_wrapper::native_vst3_command_fixture;
-    use daw_plugin_host::AudioPlugin;
+    use daw_plugin_host::{AudioPlugin, HostedPluginRuntime};
     use std::sync::mpsc;
 
     let _gate_serial = serialize_against_exclusive_gate_holds();
@@ -556,6 +556,89 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .unwrap()
         .eligible_baseline()
         .is_some();
+    let roster_before = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .queue
+        .vst3_roster_revision();
+    let (fixture_tx, fixture_rx) = mpsc::channel();
+    ui.run_on_ui_thread(&UiThreadTask::new(move || {
+        fixture.request_parameter_titles_changed();
+        fixture_tx.send(fixture).unwrap();
+    }))
+    .unwrap();
+    let fixture = fixture_rx.recv().unwrap();
+    let runtime_for_refresh = Arc::clone(&state.plugins.lock().unwrap()["dormant-vst3"].plugin);
+    let consumed_rescan = runtime_for_refresh
+        .with_control(Duration::from_secs(2), |plugin| {
+            Ok::<_, std::convert::Infallible>(plugin.take_parameters_rescan())
+        })
+        .unwrap();
+    let old_roster_stale = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_none();
+    let roster_after = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .queue
+        .vst3_roster_revision();
+    drop(restore);
+    let pending_refresh = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let pending_refresh_result = pending_refresh.apply(&state, &bytes, &document).unwrap();
+    let pending_refresh_withheld = pending_refresh_result.baseline.is_none();
+    drop(pending_refresh);
+    let visit = runtime_for_refresh.control_visit().unwrap();
+    let (refresh_was_pending, refresh_still_pending) = visit
+        .on_ui_thread_within(
+            ui.as_ref(),
+            Duration::from_secs(2),
+            Duration::from_secs(2),
+            |plugin| {
+                let before = plugin.has_pending_vst3_controller_refresh();
+                plugin.re_read_controller();
+                (before, plugin.has_pending_vst3_controller_refresh())
+            },
+        )
+        .unwrap();
+    drop(visit);
+    drop(runtime_for_refresh);
+    let refreshed = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
+    let refreshed_result = refreshed.apply(&state, &bytes, &document).unwrap();
+    let refreshed_revision = refreshed_result
+        .baseline
+        .as_ref()
+        .map(|candidate| candidate.baseline.roster_revision);
+    refreshed
+        .publish(
+            &state,
+            "dormant-vst3",
+            &document,
+            None,
+            None,
+            refreshed_result.baseline,
+        )
+        .unwrap();
+    let refreshed_installed = receipt
+        .lock()
+        .unwrap()
+        .vst3_stream
+        .as_ref()
+        .unwrap()
+        .eligible_baseline()
+        .is_some();
+    let refreshed_read_threads = fixture.take_normalized_getter_threads();
+    drop(refreshed);
     let replacement = Arc::new(DedicatedUiWindowHost::start());
     use_ui_thread(Arc::clone(&replacement) as Arc<dyn UiThread>);
     let revoked = receipt
@@ -567,7 +650,6 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
         .eligible_baseline()
         .is_none();
     use_ui_thread(Arc::clone(&ui) as Arc<dyn UiThread>);
-    drop(restore);
 
     let later = PluginStateRestore::begin(&state, "dormant-vst3", &document).unwrap();
     let later_parameters = later.apply(&state, &bytes, &document).unwrap();
@@ -737,6 +819,12 @@ fn dormant_vst3_restore_reads_the_accepted_controller_value_on_registered_ui_thr
     assert_eq!(controller, 0.35);
     assert!(ordinary_was_none);
     assert!(installed);
+    assert!(consumed_rescan && old_roster_stale && pending_refresh_withheld);
+    assert!(roster_before.is_some() && roster_after > roster_before);
+    assert!(refresh_was_pending && !refresh_still_pending);
+    assert_eq!(refreshed_revision, roster_after);
+    assert!(refreshed_installed);
+    assert_eq!(refreshed_read_threads, vec![ui.thread_id]);
     assert!(revoked);
     assert!(later_candidate_exists);
     assert!(replaced_before_publish);

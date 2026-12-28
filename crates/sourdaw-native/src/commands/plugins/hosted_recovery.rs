@@ -230,6 +230,7 @@ impl HostedRecovery {
                     let cuts = original_stream.as_ref().and_then(|stream| {
                         let prior = stream.starting_baseline()?;
                         let source = stream.queue.vst3_quiescent_cut()?;
+                        let roster = stream.queue.vst3_roster_revision()?;
                         let write = stream.write_fence.quiescent_cut()?;
                         let same_fence = read_runtime
                             .vst3_write_fence
@@ -239,8 +240,9 @@ impl HostedRecovery {
                         (same_fence
                             && is_registered_ui_thread(ui) == Ok(true)
                             && !read_runtime.has_pending_parameter_writes()
-                            && !plugin.has_pending_vst3_controller_updates())
-                        .then_some((prior, source, write))
+                            && !plugin.has_pending_vst3_controller_updates()
+                            && !plugin.has_pending_vst3_controller_refresh())
+                        .then_some((prior, source, write, roster))
                     });
                     let (instance, read_live) = inspect_retained_runtime(
                         plugin,
@@ -250,17 +252,22 @@ impl HostedRecovery {
                         &read_instance_id,
                     )?;
                     let baseline = match (cuts, original_stream.as_ref(), registered_ui.as_ref()) {
-                        (Some((prior, source_cut, write_cut)), Some(stream), Some(ui))
-                            if read_live
-                                && is_registered_ui_thread(ui) == Ok(true)
-                                && !read_runtime.has_pending_parameter_writes()
-                                && !plugin.has_pending_vst3_controller_updates()
-                                && stream.queue.vst3_quiescent_cut() == Some(source_cut)
-                                && stream.write_fence.quiescent_cut() == Some(write_cut)
-                                && instance
-                                    .parameters
-                                    .iter()
-                                    .all(|parameter| parameter.value.is_finite()) =>
+                        (
+                            Some((prior, source_cut, write_cut, roster_revision)),
+                            Some(stream),
+                            Some(ui),
+                        ) if read_live
+                            && is_registered_ui_thread(ui) == Ok(true)
+                            && !read_runtime.has_pending_parameter_writes()
+                            && !plugin.has_pending_vst3_controller_updates()
+                            && !plugin.has_pending_vst3_controller_refresh()
+                            && stream.queue.vst3_roster_revision() == Some(roster_revision)
+                            && stream.queue.vst3_quiescent_cut() == Some(source_cut)
+                            && stream.write_fence.quiescent_cut() == Some(write_cut)
+                            && instance
+                                .parameters
+                                .iter()
+                                .all(|parameter| parameter.value.is_finite()) =>
                         {
                             Some((
                                 stream.id.clone(),
@@ -269,6 +276,7 @@ impl HostedRecovery {
                                     parameters: instance.parameters.clone(),
                                     source_cut,
                                     write_cut,
+                                    roster_revision,
                                     ui_registration: Arc::downgrade(ui),
                                 },
                             ))

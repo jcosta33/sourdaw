@@ -95,6 +95,7 @@ pub(crate) struct Vst3Baseline {
     pub parameters: Vec<daw_plugin_host::PluginParameter>,
     pub source_cut: usize,
     pub write_cut: usize,
+    pub roster_revision: usize,
     pub ui_registration: Weak<dyn UiThread>,
 }
 
@@ -134,6 +135,7 @@ impl HostedVst3Stream {
         if is_registered_ui_thread(&ui) != Ok(true)
             || self.queue.vst3_quiescent_cut() != Some(baseline.source_cut)
             || self.write_fence.quiescent_cut() != Some(baseline.write_cut)
+            || self.queue.vst3_roster_revision() != Some(baseline.roster_revision)
         {
             return None;
         }

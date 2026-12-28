@@ -208,10 +208,12 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
         // SAFETY: the synchronous lend finishes or withdraws before the state borrow ends.
         let current_before = unsafe { before.with(|state| document.is_current(state)) };
         let source_cut = stream.queue.vst3_quiescent_cut();
+        let roster_revision = stream.queue.vst3_roster_revision();
         let write_cut = stream.write_fence.quiescent_cut();
         let initially_eligible = current_before
             && is_registered_ui_thread(&ui) == Ok(true)
-            && !runtime.has_pending_vst3_controller_updates();
+            && !runtime.has_pending_vst3_controller_updates()
+            && !runtime.has_pending_vst3_controller_refresh();
         let mut parameters = runtime.get_parameters();
         let started = Instant::now();
         for parameter in &mut parameters {
@@ -223,12 +225,14 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
         let has_gui = runtime.has_gui();
         // SAFETY: the same synchronous lend still owns the state borrow.
         let current_after = unsafe { after.with(|state| document.is_current(state)) };
-        let baseline = match (source_cut, write_cut) {
-            (Some(source_cut), Some(write_cut))
+        let baseline = match (source_cut, write_cut, roster_revision) {
+            (Some(source_cut), Some(write_cut), Some(roster_revision))
                 if initially_eligible
                     && current_after
                     && is_registered_ui_thread(&ui) == Ok(true)
                     && !runtime.has_pending_vst3_controller_updates()
+                    && !runtime.has_pending_vst3_controller_refresh()
+                    && stream.queue.vst3_roster_revision() == Some(roster_revision)
                     && stream.queue.vst3_quiescent_cut() == Some(source_cut)
                     && stream.write_fence.quiescent_cut() == Some(write_cut)
                     && parameters
@@ -239,6 +243,7 @@ pub(crate) fn inspect_fresh_vst3_on_ui_thread(
                     parameters: parameters.clone(),
                     source_cut,
                     write_cut,
+                    roster_revision,
                     ui_registration: Arc::downgrade(&ui),
                 })
             }

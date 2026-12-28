@@ -114,6 +114,12 @@ impl NativeVst3CommandFixture {
         self.state.perform_edit_on(GAIN_PARAM, value);
     }
 
+    /// Ask the real fake-COM handler to reread controller parameter titles.
+    pub fn request_parameter_titles_changed(&self) {
+        self.state
+            .request_restart(RestartFlags_::kParamTitlesChanged);
+    }
+
     /// Make the fake processor report its read-only meter on the next block.
     pub fn report_read_only_meter(&self, value: f64) {
         *self

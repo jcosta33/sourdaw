@@ -206,6 +206,7 @@ impl PluginStateRestore {
             .as_ref()
             .is_some_and(|fence| Arc::ptr_eq(fence, &stream.write_fence));
         let source_cut = stream.queue.vst3_quiescent_cut();
+        let roster_revision = stream.queue.vst3_roster_revision();
         let write_cut = fence_matches
             .then(|| stream.write_fence.quiescent_cut())
             .flatten();
@@ -221,10 +222,11 @@ impl PluginStateRestore {
             return Err(PluginCommandError::HostedRestoreSuperseded);
         };
         let mut baseline = None;
-        if let (Some(true), Some(source_cut), Some(write_cut), Some(ui)) = (
+        if let (Some(true), Some(source_cut), Some(write_cut), Some(roster_revision), Some(ui)) = (
             controller_accepted,
             source_cut,
             write_cut,
+            roster_revision,
             registered_ui_thread(),
         ) {
             let ui_registration = Arc::downgrade(&ui);
@@ -244,6 +246,8 @@ impl PluginStateRestore {
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
                     || plugin.has_pending_vst3_controller_updates()
+                    || plugin.has_pending_vst3_controller_refresh()
+                    || read_stream.queue.vst3_roster_revision() != Some(roster_revision)
                     || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
                     || read_stream.write_fence.quiescent_cut() != Some(write_cut)
                 {
@@ -258,6 +262,8 @@ impl PluginStateRestore {
                     || !runtime.state_restore_is_current(ticket)
                     || runtime.has_pending_parameter_writes()
                     || plugin.has_pending_vst3_controller_updates()
+                    || plugin.has_pending_vst3_controller_refresh()
+                    || read_stream.queue.vst3_roster_revision() != Some(roster_revision)
                     || read_stream.queue.vst3_quiescent_cut() != Some(source_cut)
                     || read_stream.write_fence.quiescent_cut() != Some(write_cut)
                     || parameters
@@ -275,6 +281,7 @@ impl PluginStateRestore {
                         parameters,
                         source_cut,
                         write_cut,
+                        roster_revision,
                         ui_registration,
                     },
                 });

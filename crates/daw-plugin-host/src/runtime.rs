@@ -76,6 +76,17 @@ impl HostedRuntime {
         matches!(self, Self::Vst3(plugin) if plugin.has_pending_controller_updates())
     }
 
+    /// Whether the VST3 controller's queued reread or restart is still pending.
+    pub fn has_pending_vst3_controller_refresh(&self) -> bool {
+        match self {
+            Self::Vst3(plugin) => {
+                let state = plugin.host_state();
+                state.re_read_is_pending() || state.component_restart_pending()
+            }
+            Self::Clap(_) => false,
+        }
+    }
+
     pub fn resolve_clap_detector_input(&self, port_id: u32) -> Option<ClapDetectorBinding> {
         match self {
             Self::Clap(plugin) => plugin.resolve_detector_input(port_id),
