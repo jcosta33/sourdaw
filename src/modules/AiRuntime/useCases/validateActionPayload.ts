@@ -54,7 +54,7 @@ import { isMidiNoteEditProposal } from '../transformers/isMidiNoteEditProposal';
 import { type transportTimelineActionNames } from '../transformers/llmActionStrategies/transportTimelineStrategy';
 import { normalizeSafeProjectName } from '../validators/normalizeSafeProjectName';
 
-import { isYeastProcessorType, isYeastSavedProcessor } from './validateYeastProcessorSnapshot';
+import { isYeastProcessorType, isYeastSavedProcessor } from '../validators/validateYeastProcessorSnapshot';
 
 type Extract2<ActionUnion, TypeString> = ActionUnion extends { type: TypeString } ? ActionUnion : never;
 type PayloadOf<ActionType extends RuntimeActionType> =
