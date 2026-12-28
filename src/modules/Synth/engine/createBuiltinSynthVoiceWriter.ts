@@ -73,7 +73,7 @@ type BuiltinSynthVoiceWriter = {
     writeProvisionalEnding: (previousPoint: number | null, read: BuiltinSynthRead) => void;
     /** Removes the provisional ending, or returns its release if the audio is already playing it. */
     takeBackProvisionalEnding: () => number | null;
-    retireAutomation: (audioTime: number) => void;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
 export function createBuiltinSynthVoiceWriter({
@@ -147,9 +147,10 @@ export function createBuiltinSynthVoiceWriter({
         return release;
     }
 
-    function retireAutomation(audioTime: number): void {
+    function retireAutomation(audioTime: number): boolean {
         const currentTime = now();
         const holdTime = Math.max(currentTime, audioTime);
+        let envelopeHeld = false;
         for (const target of written.keys()) {
             const audioParam = targets.get(target)!;
             if (typeof audioParam.cancelAndHoldAtTime === 'function') {
@@ -160,7 +161,11 @@ export function createBuiltinSynthVoiceWriter({
                 audioParam.cancelScheduledValues(currentTime);
                 audioParam.setValueAtTime(value, holdTime);
             }
+            if (target === 'envelope') {
+                envelopeHeld = true;
+            }
         }
+        return envelopeHeld;
     }
 
     return { write, writeProvisionalEnding, takeBackProvisionalEnding, retireAutomation };

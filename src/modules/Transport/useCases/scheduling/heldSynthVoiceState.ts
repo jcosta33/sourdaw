@@ -30,21 +30,21 @@ export const heldSynthVoicesByTrack = new Map<string, HeldSynthVoice[]>();
 type MonitoredSynthVoice = {
     trackId: string;
     voice: HeldSynthVoice;
-    retireAutomation: (audioTime: number) => void;
+    retireAutomation: ReturnType<BuiltinSynthVoicePort['scheduleAutomatedNote']>['retireAutomation'];
 };
 
 export const monitoredSynthVoices = new Set<MonitoredSynthVoice>();
 
-export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): (audioTime: number) => void {
+export function registerMonitoredSynthVoice(record: MonitoredSynthVoice): MonitoredSynthVoice['retireAutomation'] {
     const registration = { ...record };
     monitoredSynthVoices.add(registration);
     let retired = false;
     return (audioTime) => {
         if (retired) {
-            return;
+            return false;
         }
         retired = true;
         monitoredSynthVoices.delete(registration);
-        registration.retireAutomation(audioTime);
+        return registration.retireAutomation(audioTime);
     };
 }

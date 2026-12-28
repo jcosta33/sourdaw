@@ -91,7 +91,7 @@ export type BuiltinSynthAutomatedNote = {
      * the note sounds. Never call it on a voice the caller has stopped.
      */
     advance: (slice: BuiltinSynthAutomationSlice) => boolean;
-    retireAutomation: (audioTime: number) => void;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
 export type BuiltinSynthVoice = {

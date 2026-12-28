@@ -26,7 +26,7 @@ type Voice = ReturnType<typeof builtinSynthVoice.read>;
 type MonitoredNote = Omit<Parameters<Voice['scheduleAutomatedNote']>[0], 'followedParams'>;
 type MonitoredResult = {
     source: ReturnType<Voice['scheduleAutomatedNote']>['source'];
-    retire: (audioTime: number) => void;
+    retire: ReturnType<Voice['scheduleAutomatedNote']>['retireAutomation'];
 };
 type PrepareMonitoredSynthVoice = (
     trackId: string,

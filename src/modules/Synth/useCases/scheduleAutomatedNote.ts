@@ -24,7 +24,7 @@ type ScheduleAutomatedNoteInput = BuiltinSynthVoiceAutomation & {
 export function scheduleAutomatedNote({ followedParams, clipGain = 1, ...note }: ScheduleAutomatedNoteInput): {
     source: OscillatorNode & { _env: GainNode };
     advance: BuiltinSynthAdvance;
-    retireAutomation: (audioTime: number) => void;
+    retireAutomation: (audioTime: number) => boolean;
 } {
     return scheduleBuiltinSynthNote({ ...note, clipGain, automation: { followedParams } });
 }

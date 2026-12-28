@@ -65,7 +65,7 @@ type BuiltinSynthSource = OscillatorNode & { _env: GainNode };
 type AutomatedBuiltinSynthNote = {
     source: BuiltinSynthSource;
     advance: BuiltinSynthAdvance;
-    retireAutomation: (audioTime: number) => void;
+    retireAutomation: (audioTime: number) => boolean;
 };
 
 // Skip `onended` teardown on OfflineAudioContext: asynchronous main-thread

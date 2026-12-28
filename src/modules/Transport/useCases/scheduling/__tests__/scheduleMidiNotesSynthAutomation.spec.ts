@@ -421,7 +421,7 @@ describe('monitored synth voice registry', () => {
         });
         try {
             window.advanceHeldVoices(() => true);
-            first.retire(0.6);
+            expect(first.retire(0.6)).toBe(false);
             const firstCount = graph.filters[0]!.frequency.events.length;
             const siblingCount = graph.filters[1]!.frequency.events.length;
             const nextWindow = createSynthAutomationWindow({
@@ -444,8 +444,8 @@ describe('monitored synth voice registry', () => {
     });
 
     it('captures the registration callback against later caller mutation', () => {
-        const retire = vi.fn();
-        const other = vi.fn();
+        const retire = vi.fn(() => true);
+        const other = vi.fn(() => false);
         const track = trackStore.value!.tracks[0]!;
         const record = {
             trackId: track.id,
@@ -460,7 +460,8 @@ describe('monitored synth voice registry', () => {
         };
         const release = registerMonitoredSynthVoice(record);
         record.retireAutomation = other;
-        release(1);
+        expect(release(1)).toBe(true);
+        expect(release(1)).toBe(false);
         expect(retire).toHaveBeenCalledOnce();
         expect(other).not.toHaveBeenCalled();
     });
@@ -485,8 +486,8 @@ describe('monitored synth voice registry', () => {
         const a = makeHeld();
         const b = makeHeld();
         const scheduled = makeHeld();
-        const retireA = vi.fn();
-        const retireB = vi.fn();
+        const retireA = vi.fn(() => true);
+        const retireB = vi.fn(() => true);
         const releaseA = registerMonitoredSynthVoice({ trackId: track.id, voice: a, retireAutomation: retireA });
         const releaseB = registerMonitoredSynthVoice({ trackId: track.id, voice: b, retireAutomation: retireB });
         heldSynthVoicesByTrack.set(track.id, [scheduled]);
@@ -501,8 +502,8 @@ describe('monitored synth voice registry', () => {
             beatAtFrameOnTrack: () => (frame) => frame / 48000,
         });
         try {
-            releaseA(0.5);
-            releaseA(0.6);
+            expect(releaseA(0.5)).toBe(true);
+            expect(releaseA(0.6)).toBe(false);
             expect(retireA).toHaveBeenCalledOnce();
             expect(retireA).toHaveBeenCalledWith(0.5);
             window.advanceHeldVoices(() => false);
@@ -522,8 +523,8 @@ describe('monitored synth voice registry', () => {
             b.advance.mockReturnValueOnce(true);
             window.advanceHeldVoices(() => true);
             expect(monitoredSynthVoices.size).toBe(0);
-            releaseB(0.9);
-            releaseB(1);
+            expect(releaseB(0.9)).toBe(true);
+            expect(releaseB(1)).toBe(false);
             expect(retireB).toHaveBeenCalledOnce();
             expect(retireB).toHaveBeenCalledWith(0.9);
         } finally {

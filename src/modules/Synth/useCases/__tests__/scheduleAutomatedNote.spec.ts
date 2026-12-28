@@ -378,8 +378,43 @@ describe('scheduleAutomatedNote retirement', () => {
         graph.clock.now = 0.45;
         expect(advance({ valueAt: () => 0.4, untilTime: 0.5 })).toBe(true);
         const envelope = envelopeOf(graph);
-        retireAutomation(0.45);
+        expect(retireAutomation(0.45)).toBe(true);
         expect(envelope.cancels.at(-1)).toBe(0.45);
+    });
+
+    it('reports false before an envelope is written and for a stale callback', () => {
+        const { graph, retireAutomation } = playAutomated({ followed: ['gain'] });
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        expect(retireAutomation(0.1)).toBe(false);
+        expect(retireAutomation(0.2)).toBe(false);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
+    });
+
+    it('returns false after the source has ended', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['gain'] });
+        advance({ valueAt: () => 0.4, untilTime: 0.1 });
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        graph.oscillators[0]!.onended!();
+        expect(retireAutomation(0.2)).toBe(false);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
+    });
+
+    it('retires a written filter without claiming the untouched amplitude envelope', () => {
+        const { graph, advance, retireAutomation } = playAutomated({ followed: ['filterCutoff'] });
+        advance({ valueAt: () => 1000, untilTime: 0.1 });
+        const filter = filterOf(graph).frequency;
+        const envelope = envelopeOf(graph);
+        const events = [...envelope.events];
+        graph.clock.now = 0.05;
+        expect(retireAutomation(0.08)).toBe(false);
+        expect(filter.cancels.at(-1)).toBe(0.05);
+        expect(filter.events.at(-1)?.time).toBe(0.08);
+        expect(envelope.events).toEqual(events);
+        expect(envelope.cancels).toEqual([]);
     });
 
     it.each(['hold', 'fallback'] as const)('retires one voice with %s without affecting its sibling', (mode) => {
@@ -422,7 +457,7 @@ describe('scheduleAutomatedNote retirement', () => {
             envelope.value = 0.33;
         }
         graph.clock.now = 0.1;
-        first.retireAutomation(0.05);
+        expect(first.retireAutomation(0.05)).toBe(true);
         expect(graph.oscillators[0]!.stops).toEqual(stops);
         expect(filter.cancels.at(-1)).toBe(0.1);
         expect(envelope.cancels.at(-1)).toBe(0.1);
@@ -431,7 +466,7 @@ describe('scheduleAutomatedNote retirement', () => {
         if (mode === 'hold') expect(holds).toEqual([0.1, 0.1]);
         const firstEvents = [...filter.events];
         const envelopeEvents = [...envelope.events];
-        first.retireAutomation(0.2);
+        expect(first.retireAutomation(0.2)).toBe(false);
         expect(first.advance({ valueAt, untilTime: 0.3 })).toBe(true);
         expect(filter.events).toEqual(firstEvents);
         expect(envelope.events).toEqual(envelopeEvents);
