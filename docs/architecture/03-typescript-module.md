@@ -392,43 +392,43 @@ This is where meaningful writes begin.
 ```typescript
 // src/modules/Arrangement/handlers/clip/handleMoveClip.ts (abridged)
 export const handleMoveClip = createHandler<'moveClip'>({
-  validateSessionEntry: isMoveClipSessionEntry,
-  execute: (action) => {
-    // Native after-commit handling is omitted in this example.
-    if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat)) {
-      return { status: 'no-write' };
-    }
-    return { status: 'written' };
-  },
-  describe: (action) => {
-    // Capture the previous placement and the placement this move targets.
-    // `describe` returns the inverse and redo as `restoreClipPlacement`.
-    return {
-      label: `Move clip ${action.payload.clipId} to track ${action.payload.trackId} at beat ${action.payload.startBeat}`,
-      inverseAction: { type: 'restoreClipPlacement', payload: { /* previous / target placement */ } },
-      redoAction: { type: 'restoreClipPlacement', payload: { /* target / previous placement */ } },
-    };
-  },
-  undoable: true,
+    validateSessionEntry: isMoveClipSessionEntry,
+    execute: (action) => {
+        // Native after-commit handling is omitted in this example.
+        if (!moveClip(action.payload.clipId, action.payload.trackId, action.payload.startBeat)) {
+            return { status: 'no-write' };
+        }
+        return { status: 'written' };
+    },
+    describe: (action) => {
+        // Capture the previous placement and the placement this move targets.
+        // `describe` returns the inverse and redo as `restoreClipPlacement`.
+        return {
+            label: `Move clip ${action.payload.clipId} to track ${action.payload.trackId} at beat ${action.payload.startBeat}`,
+            inverseAction: { type: 'restoreClipPlacement', payload: {/* previous / target placement */} },
+            redoAction: { type: 'restoreClipPlacement', payload: {/* target / previous placement */} },
+        };
+    },
+    undoable: true,
 });
 
 // src/modules/Arrangement/useCases/clip/moveClip.ts (abridged)
 export function moveClip(
-  clipId: string,
-  targetTrackId: string,
-  startBeat: number,
-  originalStartBeat?: number,
-  moveAutomation = true,
-  options?: MoveClipOptions
+    clipId: string,
+    targetTrackId: string,
+    startBeat: number,
+    originalStartBeat?: number,
+    moveAutomation = true,
+    options?: MoveClipOptions
 ): boolean {
-  // Validate the source clip and destination, write the new placement through
-  // the module's store/repository, and return whether it wrote.
+    // Validate the source clip and destination, write the new placement through
+    // the module's store/repository, and return whether it wrote.
 }
 
 // src/modules/Arrangement/handlers/clip/clipHandlers.ts (abridged)
 export const clipHandlers = {
-  // ...
-  moveClip: handleMoveClip,
+    // ...
+    moveClip: handleMoveClip,
 };
 ```
 

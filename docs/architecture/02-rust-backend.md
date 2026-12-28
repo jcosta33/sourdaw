@@ -65,20 +65,20 @@ The UI, shell, and bridge layers are conceptual; they show how the desktop reach
 the Cargo dependency graph. The Cargo workspace graph is the table below, which lists all 12
 workspace members and their path dependencies, read from the manifests.
 
-| Crate                    | Depends on (workspace path dependencies)                                                                                    |
-| ------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `daw-core`               | — (leaf)                                                                                                                    |
-| `daw-collab`             | `daw-core`                                                                                                                  |
-| `daw-engine`             | `daw-dsp`, `proof-chamber`, `scoring`                                                                                       |
-| `daw-dsp`                | — (leaf)                                                                                                                    |
-| `daw-io`                 | — (leaf)                                                                                                                    |
-| `daw-wasm-decoder`       | `daw-io`                                                                                                                    |
-| `daw-plugin-host`        | — (leaf)                                                                                                                    |
-| `proof-chamber`          | — (leaf)                                                                                                                    |
-| `scoring`                | `daw-dsp`                                                                                                                   |
-| `sourdaw-harness-fx`     | `daw-plugin-host` (dev)                                                                                                     |
-| `sourdaw-harness-tone`   | `daw-plugin-host` (dev)                                                                                                     |
-| `sourdaw-native`         | `daw-core`, `daw-collab`, `daw-engine`, `daw-dsp`, `daw-plugin-host`, `daw-io`; `sourdaw-harness-fx` (dev)                  |
+| Crate                  | Depends on (workspace path dependencies)                                                                   |
+| ---------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `daw-core`             | — (leaf)                                                                                                   |
+| `daw-collab`           | `daw-core`                                                                                                 |
+| `daw-engine`           | `daw-dsp`, `proof-chamber`, `scoring`                                                                      |
+| `daw-dsp`              | — (leaf)                                                                                                   |
+| `daw-io`               | — (leaf)                                                                                                   |
+| `daw-wasm-decoder`     | `daw-io`                                                                                                   |
+| `daw-plugin-host`      | — (leaf)                                                                                                   |
+| `proof-chamber`        | — (leaf)                                                                                                   |
+| `scoring`              | `daw-dsp`                                                                                                  |
+| `sourdaw-harness-fx`   | `daw-plugin-host` (dev)                                                                                    |
+| `sourdaw-harness-tone` | `daw-plugin-host` (dev)                                                                                    |
+| `sourdaw-native`       | `daw-core`, `daw-collab`, `daw-engine`, `daw-dsp`, `daw-plugin-host`, `daw-io`; `sourdaw-harness-fx` (dev) |
 
 Leaves: `daw-core`, `daw-dsp`, `daw-io`, `daw-plugin-host`, `proof-chamber`. The three `(dev)` edges
 exist only in `[dev-dependencies]`: the two harness crates are built as real plugin files for
@@ -902,24 +902,24 @@ contract, not a file inventory.
 
 ## 18. What belongs where: quick lookup table
 
-| Problem                                                                          | Put it in                                                                                                                                                    |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| TrackId, ClipId, PluginId, PluginInstanceId, BusId, tuning primitives            | `daw-core`                                                                                                                                                   |
-| Project truth / project state shape                                              | TypeScript `CrdtDocument` (Automerge); native DTOs cross command boundaries                                                                                  |
-| Engine handle and RT command protocol                                            | `daw-engine`                                                                                                                                                 |
-| Audio-thread callback                                                            | `daw-engine`                                                                                                                                                 |
-| Rust-built device DSP                                                            | `daw-dsp`; `proof-chamber` and `scoring` for those devices                                                                                                   |
-| Faust-compiled built-in effects and instruments                                  | `registerFaustDSP` in `PluginHost/useCases/faustEngine/` and `Synth/useCases/proSynthInstruments.ts`; descriptors in `Arrangement/models/PluginDescriptors/` |
-| Pure filter/dynamics math and metering                                           | `daw-dsp`                                                                                                                                                    |
-| Plugin scanning/instantiation/editor lifecycle                                   | `daw-plugin-host`                                                                                                                                            |
-| Audio codec decode                                                               | `daw-io`                                                                                                                                                     |
-| Browser audio decode wrapper                                                     | `daw-wasm-decoder`                                                                                                                                           |
-| `.sdaw` bundle persistence                                                       | `daw-collab`                                                                                                                                                 |
-| MIDI / dictation command bodies                                                  | `sourdaw-native/commands` (`midi.rs`, `speech/`)                                                                                                             |
-| native command bodies                                                            | `sourdaw-native/commands`                                                                                                                                    |
-| frontend-safe meter snapshot (transport-position payload)                        | `sourdaw-native/commands/engine_transport.rs`                                                                                                                |
-| host-agnostic event push and response streams                                    | `sourdaw-native/events`                                                                                                                                      |
-| app-wide native handles/managers                                                 | `sourdaw-native/state`                                                                                                                                       |
+| Problem                                                               | Put it in                                                                                                                                                    |
+| --------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| TrackId, ClipId, PluginId, PluginInstanceId, BusId, tuning primitives | `daw-core`                                                                                                                                                   |
+| Project truth / project state shape                                   | TypeScript `CrdtDocument` (Automerge); native DTOs cross command boundaries                                                                                  |
+| Engine handle and RT command protocol                                 | `daw-engine`                                                                                                                                                 |
+| Audio-thread callback                                                 | `daw-engine`                                                                                                                                                 |
+| Rust-built device DSP                                                 | `daw-dsp`; `proof-chamber` and `scoring` for those devices                                                                                                   |
+| Faust-compiled built-in effects and instruments                       | `registerFaustDSP` in `PluginHost/useCases/faustEngine/` and `Synth/useCases/proSynthInstruments.ts`; descriptors in `Arrangement/models/PluginDescriptors/` |
+| Pure filter/dynamics math and metering                                | `daw-dsp`                                                                                                                                                    |
+| Plugin scanning/instantiation/editor lifecycle                        | `daw-plugin-host`                                                                                                                                            |
+| Audio codec decode                                                    | `daw-io`                                                                                                                                                     |
+| Browser audio decode wrapper                                          | `daw-wasm-decoder`                                                                                                                                           |
+| `.sdaw` bundle persistence                                            | `daw-collab`                                                                                                                                                 |
+| MIDI / dictation command bodies                                       | `sourdaw-native/commands` (`midi.rs`, `speech/`)                                                                                                             |
+| native command bodies                                                 | `sourdaw-native/commands`                                                                                                                                    |
+| frontend-safe meter snapshot (transport-position payload)             | `sourdaw-native/commands/engine_transport.rs`                                                                                                                |
+| host-agnostic event push and response streams                         | `sourdaw-native/events`                                                                                                                                      |
+| app-wide native handles/managers                                      | `sourdaw-native/state`                                                                                                                                       |
 
 ---
 
