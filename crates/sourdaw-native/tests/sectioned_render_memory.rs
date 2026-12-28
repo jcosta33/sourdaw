@@ -57,8 +57,13 @@ fn account_allocation(previous: usize, next: usize) {
     PEAK_BYTES.fetch_max(live, Ordering::SeqCst);
 }
 
+// SAFETY: every request is forwarded unchanged to `System`, which upholds the
+// `GlobalAlloc` contract; the only extra work is updating const-initialised
+// atomic counters, which neither allocate nor unwind.
 unsafe impl GlobalAlloc for CountingAllocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: `layout` is the caller's, who must satisfy `GlobalAlloc::alloc`'s contract
+        // (non-zero size); it is passed to `System` untouched.
         let pointer = unsafe { System.alloc(layout) };
         if !pointer.is_null() {
             let size = layout.size();
@@ -69,6 +74,8 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        // SAFETY: `layout` is the caller's, who must satisfy `GlobalAlloc::alloc_zeroed`'s
+        // contract (non-zero size); it is passed to `System` untouched.
         let pointer = unsafe { System.alloc_zeroed(layout) };
         if !pointer.is_null() {
             let size = layout.size();
@@ -79,11 +86,17 @@ unsafe impl GlobalAlloc for CountingAllocator {
     }
 
     unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
+        // SAFETY: `GlobalAlloc::dealloc`'s contract makes `pointer` a block this allocator
+        // allocated under `layout`, and every allocation and reallocation forwards to
+        // `System`, so `System` allocated that block.
         unsafe { System.dealloc(pointer, layout) };
         LIVE_BYTES.fetch_sub(layout.size(), Ordering::SeqCst);
     }
 
     unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        // SAFETY: `GlobalAlloc::realloc`'s contract makes `pointer` a block this allocator
+        // allocated under `layout` and `new_size` non-zero; both are passed to `System`
+        // unchanged.
         let new_pointer = unsafe { System.realloc(pointer, layout, new_size) };
         if !new_pointer.is_null() {
             account_allocation(layout.size(), new_size);
@@ -144,7 +157,7 @@ fn empty_batch() -> serde_json::Value {
 
 /// Begin an empty-batch programme, pull every section and drop each reply
 /// before the next, so only the one reply currently in hand can be live.
-async fn measure_phase(label: &str, frames: u32) -> PhaseMemory {
+async fn measure_phase(label: &str, frames: u32) -> Result<PhaseMemory, String> {
     let state = AppState::default();
     let ui: Arc<dyn UiThread> = Arc::new(NoWindowHost);
     let render_id = format!("sectioned-memory-{label}");
@@ -161,7 +174,7 @@ async fn measure_phase(label: &str, frames: u32) -> PhaseMemory {
         &state,
     )
     .await
-    .expect("the empty-batch session begins");
+    .map_err(|error| format!("the empty-batch session begins: {error}"))?;
 
     let target = frames as usize;
     let mut delivered = 0usize;
@@ -170,7 +183,7 @@ async fn measure_phase(label: &str, frames: u32) -> PhaseMemory {
     while delivered < target {
         let reply = next_graph_offline_section(render_id.clone(), &state)
             .await
-            .expect("the next section arrives");
+            .map_err(|error| format!("the next section arrives: {error}"))?;
         assert_eq!(
             reply.len() % (2 * std::mem::size_of::<f32>()),
             0,
@@ -192,18 +205,18 @@ async fn measure_phase(label: &str, frames: u32) -> PhaseMemory {
     assert_eq!(delivered, target, "every requested frame was delivered");
 
     wait_until_worker_released(&state);
-    PhaseMemory {
+    Ok(PhaseMemory {
         peak_growth: peak_growth_since(baseline),
         live_growth: live_growth_since(baseline),
         frames: delivered,
         sections,
         max_reply_frames,
-    }
+    })
 }
 
 /// Render one no-head one-shot programme, hold its whole returned reply, and
 /// read peak and live growth while it is still held.
-async fn measure_one_shot(label: &str, frames: u32) -> OneShotMemory {
+async fn measure_one_shot(label: &str, frames: u32) -> Result<OneShotMemory, String> {
     let state = AppState::default();
     let ui: Arc<dyn UiThread> = Arc::new(NoWindowHost);
     let baseline = reset_peak_to_live();
@@ -217,7 +230,7 @@ async fn measure_one_shot(label: &str, frames: u32) -> OneShotMemory {
         &state,
     )
     .await
-    .expect("the no-head one-shot renders");
+    .map_err(|error| format!("the no-head one-shot renders: {error}"))?;
     let reply_frames = reply.len() / (2 * std::mem::size_of::<f32>());
     let measured = OneShotMemory {
         peak_growth: peak_growth_since(baseline),
@@ -230,22 +243,22 @@ async fn measure_one_shot(label: &str, frames: u32) -> OneShotMemory {
         "the one-shot reply must fit one section"
     );
     drop(reply);
-    measured
+    Ok(measured)
 }
 
 #[tokio::test(flavor = "current_thread")]
-async fn a_longer_sectioned_programme_retains_no_whole_programme_buffer() {
+async fn a_longer_sectioned_programme_retains_no_whole_programme_buffer() -> Result<(), String> {
     let short_frames = SECTION_FRAMES + 1;
     let long_frames = ONE_SHOT_FRAME_LIMIT + 1;
 
     // Warm up both allocation shapes once, unmeasured, so the measured phases
     // start from populated allocation caches.
-    let _section_warmup = measure_phase("warmup", short_frames as u32).await;
-    let _one_shot_warmup = measure_one_shot("warmup", SECTION_FRAMES as u32).await;
+    let _section_warmup = measure_phase("warmup", short_frames as u32).await?;
+    let _one_shot_warmup = measure_one_shot("warmup", SECTION_FRAMES as u32).await?;
 
-    let short = measure_phase("short", short_frames as u32).await;
-    let one_shot = measure_one_shot("one-shot", SECTION_FRAMES as u32).await;
-    let long = measure_phase("long", long_frames as u32).await;
+    let short = measure_phase("short", short_frames as u32).await?;
+    let one_shot = measure_one_shot("one-shot", SECTION_FRAMES as u32).await?;
+    let long = measure_phase("long", long_frames as u32).await?;
 
     eprintln!("sectioned memory short: {short:?}");
     eprintln!("sectioned memory one-shot: {one_shot:?}");
@@ -338,4 +351,5 @@ async fn a_longer_sectioned_programme_retains_no_whole_programme_buffer() {
         section_stereo_bytes,
         slack,
     );
+    Ok(())
 }

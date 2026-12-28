@@ -274,7 +274,7 @@ pub(super) const MAX_OFFLINE_RENDER_FRAMES: usize = 48_000 * 600;
 /// to a one-shot render of the same programme.
 pub(crate) const OFFLINE_SECTION_FRAMES: usize = 1_048_576;
 const _: () = assert!(
-    OFFLINE_SECTION_FRAMES % daw_engine::offline::OFFLINE_BLOCK_FRAMES == 0,
+    OFFLINE_SECTION_FRAMES.is_multiple_of(daw_engine::offline::OFFLINE_BLOCK_FRAMES),
     "a section must end on an offline block boundary"
 );
 
@@ -26600,8 +26600,10 @@ mod tests {
     fn assert_prints_equal(actual: &[u8], expected: &[u8], what: &str) {
         assert_eq!(actual.len(), expected.len(), "{what}: lengths differ");
         for (frame, (actual, expected)) in actual
-            .chunks_exact(8)
-            .zip(expected.chunks_exact(8))
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .zip(expected.as_chunks::<8>().0.iter())
             .enumerate()
         {
             if actual != expected {

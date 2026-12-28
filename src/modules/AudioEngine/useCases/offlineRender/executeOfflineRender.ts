@@ -56,6 +56,19 @@ function readNativeRender(
     return { ...native, dynamicsWarmupFrameCount: 0, alreadyCropped: native.cropped === true };
 }
 
+function renderedCropStartFrame(params: {
+    alreadyCropped: boolean;
+    historyFrameCount: number;
+    compensationHeadFrameCount: number;
+    dynamicsWarmupFrameCount: number;
+}): number {
+    return (
+        (params.alreadyCropped ? 0 : params.historyFrameCount) +
+        params.compensationHeadFrameCount +
+        params.dynamicsWarmupFrameCount
+    );
+}
+
 function createConfiguredOfflineBackend(params: {
     offlineCtx: OfflineAudioContext;
     masterGain: GainNode;
@@ -188,8 +201,12 @@ export async function executeOfflineRender(
         // the timeline history and printed head in bounded sections; a Web
         // Audio render (and any native result that returns its whole span)
         // still carries them at the front here.
-        const cropStart =
-            (alreadyCropped ? 0 : historyFrameCount) + compensationHeadFrameCount + dynamicsWarmupFrameCount;
+        const cropStart = renderedCropStartFrame({
+            alreadyCropped,
+            historyFrameCount,
+            compensationHeadFrameCount,
+            dynamicsWarmupFrameCount,
+        });
         const window = { buffer, historyFrameCount: cropStart, outputFrameCount };
         if (options.onRendered) {
             await options.onRendered(cropHistoryFromRenderedBuffer({ ...window, borrowed: true }));

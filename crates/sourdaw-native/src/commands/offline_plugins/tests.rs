@@ -6390,10 +6390,12 @@ fn a_sectioned_hosted_effect_print_matches_the_one_shot_across_the_boundary_in(f
     dry_right[SECTIONED_IMPULSE_FRAME] = -0.5;
     let raw_left = through_the_effect(&dry_left, |_| LIVE_GAIN as f32);
     let raw_right = through_the_effect(&dry_right, |_| LIVE_GAIN as f32);
-    assert!(
-        SECTIONED_IMPULSE_FRAME + LATENCY_FRAMES + ECHO_FRAMES > OFFLINE_SECTION_FRAMES,
-        "the echo must land in the next section"
-    );
+    const {
+        assert!(
+            SECTIONED_IMPULSE_FRAME + LATENCY_FRAMES + ECHO_FRAMES > OFFLINE_SECTION_FRAMES,
+            "the echo must land in the next section"
+        );
+    };
 
     for head in [
         OfflineRenderHead::EngineFrameZero,

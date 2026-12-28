@@ -243,6 +243,17 @@ function resolveAllProjectTracks(input: NativeOfflineRenderInput): readonly Trac
     return input.projectTracks ?? input.captured?.renderContext.tracks?.tracks ?? input.renderableTracks;
 }
 
+function resolveNativeOutputWindow(input: NativeOfflineRenderInput): {
+    outputFrameCount: number;
+    destination: AudioBuffer;
+    cropStartFrame: number;
+} {
+    const outputFrameCount = input.outputWindow?.frameCount ?? input.frameCount;
+    const destination = createPrintedStereoBuffer({ frameCount: outputFrameCount, sampleRate: input.sampleRate });
+    const cropStartFrame = input.outputWindow?.startFrame ?? 0;
+    return { outputFrameCount, destination, cropStartFrame };
+}
+
 export async function renderOfflineWithNativeEngine(
     input: NativeOfflineRenderInput
 ): Promise<NativeOfflineRenderResult> {
@@ -542,8 +553,7 @@ export async function renderOfflineWithNativeEngine(
         checkCancel(abortSignal, cancelOptions);
         onProgress?.(0.5);
 
-        const outputFrameCount = input.outputWindow?.frameCount ?? frameCount;
-        const destination = createPrintedStereoBuffer({ frameCount: outputFrameCount, sampleRate });
+        const { outputFrameCount, destination, cropStartFrame } = resolveNativeOutputWindow(input);
         try {
             await backend.renderInto(
                 {
@@ -555,7 +565,7 @@ export async function renderOfflineWithNativeEngine(
                 {
                     abortSignal,
                     printsCompensationHead: input.printsCompensationHead === true,
-                    cropStartFrame: input.outputWindow?.startFrame ?? 0,
+                    cropStartFrame,
                 }
             );
         } catch (error: unknown) {

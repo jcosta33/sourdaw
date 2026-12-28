@@ -168,7 +168,10 @@ function streamingTransport(options: {
             try {
                 return Promise.resolve(options.reply(begins.at(-1)!, index));
             } catch (error) {
-                return Promise.reject(error);
+                if (error instanceof Error) {
+                    return Promise.reject(error);
+                }
+                return Promise.reject(new Error(String(error)));
             }
         },
         cancelGraphOfflineRender: (renderId) => {
