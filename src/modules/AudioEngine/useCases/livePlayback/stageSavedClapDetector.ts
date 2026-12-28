@@ -169,7 +169,7 @@ async function submitDetector(input: {
         });
         reportAttachedPlugins(admitted);
         if (admitted.acceptance === 'rejected') {
-            if (!ownsStartWithSource(capture)) {
+            if (!ownsStartWithSource(capture) || !attachment.isCurrent()) {
                 publishStatus(capture, 'unavailable', ROUTE_CHANGED);
                 return { outcome: 'declined', reason: ROUTE_CHANGED };
             }
@@ -228,7 +228,11 @@ export async function stageSavedClapDetector(input: {
         publishStatus(capture, 'unavailable', ROUTE_CHANGED);
         return { outcome: 'declined', reason: ROUTE_CHANGED };
     }
-    if (stoppedFence === undefined || !attachment.isCurrent()) {
+    if (!attachment.isCurrent()) {
+        publishStatus(capture, 'unavailable', ROUTE_CHANGED);
+        return { outcome: 'declined', reason: ROUTE_CHANGED };
+    }
+    if (stoppedFence === undefined) {
         publishStatus(capture, 'unavailable', 'The stopped native graph or CLAP attachment could not be verified');
         return { outcome: 'dry' };
     }

@@ -771,6 +771,7 @@ const CLAP_DETECTOR_ROUTE = {
         portId: 47,
     },
 };
+const SAVED_DETECTOR_ROUTE_CHANGED = 'Saved CLAP detector route or attachment changed before playback';
 
 function prepareSavedClapDetector(instanceId: string, externalPluginId = CLAP_DETECTOR_ROUTE.clapDetector.pluginId) {
     const device = { ...externalPluginDevice(instanceId), id: CLAP_DETECTOR_ROUTE.targetDeviceId, externalPluginId };
@@ -2013,6 +2014,90 @@ describe('startNativeLiveGraphSession', () => {
         expect(detectorCommands()).toEqual([]);
         expect(detectorRolls()).toEqual([]);
         expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'unavailable' });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('declines a saved detector start when its attachment changes while the detector batch prepares', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-prepare-race';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(fixture.stopped);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound)
+            .mockResolvedValueOnce(fixture.connected);
+
+        const lifecycle = transport.timelineSampleLifecycle;
+        if (!lifecycle) {
+            throw new Error('the protocol fixture must expose timeline leases');
+        }
+        const materialEntered = Promise.withResolvers<void>();
+        const materialAnswer = Promise.withResolvers<void>();
+        let paused = false;
+        const timelineSampleLifecycle = vi.fn(async (request: Parameters<typeof lifecycle>[0]) => {
+            const answer = await lifecycle(request);
+            if (request.action === 'prepare' && mocks.applyGraphCommands.mock.calls.length === 2 && !paused) {
+                paused = true;
+                materialEntered.resolve();
+                await materialAnswer.promise;
+            }
+            return answer;
+        });
+        mocks.availability = { available: true, transport: { ...transport, timelineSampleLifecycle } };
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await materialEntered.promise;
+            expect(detectorCommands()).toEqual([]);
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            materialAnswer.resolve();
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_DETECTOR_ROUTE_CHANGED,
+        });
+        expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
+    });
+
+    it('declines a saved detector start when its attachment changes while waiting for the stopped fence', async () => {
+        sidechainStore.set({ routes: [], clapDetectorRoute: CLAP_DETECTOR_ROUTE });
+        const instanceId = 'clap-detector-fence-race';
+        const fixture = prepareSavedClapDetector(instanceId);
+        attachReportedInstancesInStore();
+        const callback = Promise.withResolvers<EngineTransportPosition>();
+        const readStoppedCallback = vi.fn(() => callback.promise);
+        vi.mocked(getEngineTransportPosition).mockImplementationOnce(readStoppedCallback);
+        mocks.applyGraphCommands
+            .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
+            .mockResolvedValueOnce(fixture.rebound);
+
+        const start = startHeldSession({ positionSeconds: 0, transportMaps: FLAT_MAPS, sampleRate: SAMPLE_RATE });
+        try {
+            await vi.waitFor(() => expect(readStoppedCallback).toHaveBeenCalledOnce());
+            expect(nativeClapDetectorStatusStore.value).toMatchObject({ state: 'waiting' });
+            externalPluginParameterStore.set(defaultExternalPluginParameterState);
+        } finally {
+            callback.resolve(fixture.stopped);
+            await start;
+        }
+
+        expect(await start).toMatchObject({ outcome: 'declined' });
+        expect(detectorCommands()).toEqual([]);
+        expect(detectorRolls()).toEqual([]);
+        expect(nativeLiveGraphSession.backend).toBeNull();
+        expect(nativeClapDetectorStatusStore.value).toMatchObject({
+            state: 'unavailable',
+            reason: SAVED_DETECTOR_ROUTE_CHANGED,
+        });
         expect(sidechainStore.value?.clapDetectorRoute).toEqual(CLAP_DETECTOR_ROUTE);
     });
 
