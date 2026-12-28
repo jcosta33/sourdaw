@@ -2107,7 +2107,8 @@ describe('startNativeLiveGraphSession', () => {
         const instanceId = 'clap-detector-unverified-fence';
         const fixture = prepareSavedClapDetector(instanceId);
         attachReportedInstancesInStore();
-        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce(null);
+        // A position that cannot name the installed engine cannot witness its stopped fence.
+        vi.mocked(getEngineTransportPosition).mockResolvedValueOnce({ ...fixture.stopped, engineIncarnation: null });
         mocks.applyGraphCommands
             .mockResolvedValueOnce({ ...fixture.first, attachedPlugins: [{ instanceId }] })
             .mockResolvedValueOnce(fixture.rebound);
