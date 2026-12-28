@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { collaborationStore } from '#/modules/Collaboration/stores';
 import { configureCollaborationAssetOwner } from '#/modules/Collaboration/ports';
+import { collaborationStore } from '#/modules/Collaboration/stores';
 import { getAssetTransfer, SharedAssetSizeError } from '#/modules/Collaboration/useCases';
 
 import { audioBufferToWav } from '../audioBufferToWav';

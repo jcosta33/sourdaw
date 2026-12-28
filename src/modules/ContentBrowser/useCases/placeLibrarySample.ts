@@ -359,7 +359,7 @@ async function promoteCommittedSample(
     if (!prepared.assetLeaseId) {
         return;
     }
-    let promoted = false;
+    let promoted: boolean;
     if (prepared.promoteAsset) {
         promoted = prepared.promoteAsset();
     } else {
@@ -446,8 +446,12 @@ async function commitPreparedPlacement(
  * asset is promoted once on commit and released on every other path.
  */
 function notifyPreparedWarning(prepared: PreparedSample, authority: Authority): void {
-    if (!authority.isCurrent()) return;
-    if (prepared.assetWarning) notifyUser(prepared.assetWarning, 'warning');
+    if (!authority.isCurrent()) {
+        return;
+    }
+    if (prepared.assetWarning) {
+        notifyUser(prepared.assetWarning, 'warning');
+    }
 }
 
 export async function placeLibrarySample(input: PlaceLibrarySampleInput): Promise<void> {

@@ -407,8 +407,12 @@ export const useTimelineFileDrop = ({
                     }
                 } finally {
                     if (!committed) {
-                        if (stagedAssetLeaseId) assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
-                        if (decoded) discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
+                        if (stagedAssetLeaseId) {
+                            assetTransfer?.releaseStagedAsset(stagedAssetLeaseId);
+                        }
+                        if (decoded) {
+                            discardDecodedAudioFileIfCurrent(decoded.id, decoded.buffer);
+                        }
                     }
                     hold.release();
                 }

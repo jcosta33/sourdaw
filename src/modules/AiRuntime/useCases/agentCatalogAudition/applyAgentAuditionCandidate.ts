@@ -275,7 +275,9 @@ function retainsPlacedMedia(result: BatchResult): boolean {
 }
 
 function releaseAuditionStage(staged: StagedAsset | undefined, transfer: AssetTransfer): void {
-    if (!staged) return;
+    if (!staged) {
+        return;
+    }
     if (staged.release) {
         staged.release();
         return;
@@ -284,7 +286,9 @@ function releaseAuditionStage(staged: StagedAsset | undefined, transfer: AssetTr
 }
 
 function auditionStageFailure(failure: string): ApplyAgentAuditionCandidateResult {
-    if (failure) return { status: 'rejected', reason: 'asset-staging-failed', detail: failure };
+    if (failure) {
+        return { status: 'rejected', reason: 'asset-staging-failed', detail: failure };
+    }
     return { status: 'rejected', reason: 'asset-staging-failed' };
 }
 
@@ -309,12 +313,16 @@ export async function applyAgentAuditionCandidate({
     const assetTransfer = getAssetTransfer();
     const clipName = receipt.candidate.displayName;
     const staged = await stageAuditionedAsset(assetTransfer, verified, clipName);
-    if (staged && 'failure' in staged) return auditionStageFailure(staged.failure);
+    if (staged && 'failure' in staged) {
+        return auditionStageFailure(staged.failure);
+    }
     if (!canCommitProject()) {
         releaseAuditionStage(staged, assetTransfer);
         return { status: 'rejected', reason: 'project-write-refused' };
     }
-    if (staged?.warning) notifyUser(staged.warning, 'warning');
+    if (staged?.warning) {
+        notifyUser(staged.warning, 'warning');
+    }
 
     const plan: PlacementPlan = {
         canCommitProject,
