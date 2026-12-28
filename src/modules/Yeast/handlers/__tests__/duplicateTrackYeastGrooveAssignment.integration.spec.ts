@@ -3,29 +3,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { fillActionDispatchRegisteredPorts } from '#/app/__tests__/fillActionDispatchRegisteredPorts';
 import { fillAudioEngineToken } from '#/app/__tests__/fillAudioEngineToken';
+import { getProductionCommandHandlerMaps } from '#/app/getProductionCommandHandlerMaps';
 import { registerDeviceStateCopiers } from '#/app/registerDeviceStateCopiers';
 import {
     configureAutomergeStoragePort,
     flushAutomergeStorageWrites,
 } from '#/infra/store/storage/createAutomergeStorage';
 import { trackStore } from '#/modules/Arrangement/stores';
-import { createTrack, getArrangementHandlers, setArrangementEventBus } from '#/modules/Arrangement/useCases';
+import { createTrack, setArrangementEventBus } from '#/modules/Arrangement/useCases';
 import { configureInputMonitoringProjectAccess } from '#/modules/AudioEngine/useCases';
 import { clearHandlerRegistry, undoHistoryStore } from '#/modules/Command/stores';
-import {
-    executeAppAction,
-    getUndoRedoHandlers,
-    redo,
-    registerProductionCommandHandlers,
-    undo,
-} from '#/modules/Command/useCases';
+import { executeAppAction, redo, registerProductionCommandHandlers, undo } from '#/modules/Command/useCases';
 import { defaultGrooveTemplateState, grooveTemplateStore } from '#/modules/MIDI/stores';
-import { getMidiGrooveHandlers, getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
+import { getScopedGrooveConsumerId } from '#/modules/MIDI/useCases';
 
 import { readYeastRack, setActiveYeastDevice, yeastStore } from '../../stores/yeastStore';
 import { copyYeastRack } from '../../useCases/copyYeastRack';
 import { YEAST_GROOVE_OWNER_ID } from '../../useCases/getYeastGrooveAssignment';
-import { getYeastHandlers } from '../../useCases/getYeastHandlers';
 
 vi.mock('#/utils/Notification/notifyUser', () => ({ notifyUser: vi.fn() }));
 
@@ -142,12 +136,7 @@ describe('duplicating a track whose Yeast rack has a Groove processor', () => {
         yeastStore.hydrate();
         setActiveYeastDevice(SOURCE_DEVICE_ID);
         clearHandlerRegistry();
-        registerProductionCommandHandlers([
-            getArrangementHandlers(),
-            getMidiGrooveHandlers(),
-            getYeastHandlers(),
-            getUndoRedoHandlers(),
-        ]);
+        registerProductionCommandHandlers(getProductionCommandHandlerMaps({ canMutateBranchMetadata: () => true }));
         await executeAppAction({
             type: 'addYeastProcessor',
             payload: { processorId: ARP_ID, type: 'arpeggiator', name: 'Arpeggiator' },
