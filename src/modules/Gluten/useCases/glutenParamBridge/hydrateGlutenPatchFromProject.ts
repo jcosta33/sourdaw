@@ -131,7 +131,23 @@ function hydrateEncodedField<Key extends keyof GlutenPatch>(
     return withField(patch, key, decode(stored));
 }
 
-export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: string): void {
+function restoreRemovedField<Key extends keyof GlutenPatch>(
+    patch: GlutenPatch,
+    key: Key,
+    previous: Readonly<Record<string, number>>,
+    encoded: Readonly<Record<string, number>>
+): GlutenPatch {
+    if (Object.hasOwn(previous, key) && !Object.hasOwn(encoded, key)) {
+        return withField(patch, key, DEFAULT_PATCH[key]);
+    }
+    return patch;
+}
+
+export function hydrateGlutenPatchFromProject(
+    deviceId: string,
+    committedName?: string,
+    previousValues?: Readonly<Record<string, number>>
+): void {
     const tracks = trackStore.value?.tracks;
     if (!tracks) {
         return;
@@ -146,38 +162,64 @@ export function hydrateGlutenPatchFromProject(deviceId: string, committedName?: 
     const currentPatch = getGlutenState(deviceId).patch;
     let patch = committedName === undefined ? currentPatch : { ...DEFAULT_PATCH, name: committedName };
 
+    // Keep unrelated previews while restoring fields removed by Undo.
+    if (previousValues !== undefined && committedName === undefined) {
+        for (const field of [
+            ...NUMERIC_FIELDS,
+            ...BOOLEAN_FIELDS,
+            GLUTEN_PARAM_IDS.topology,
+            GLUTEN_PARAM_IDS.blendTopology,
+            GLUTEN_PARAM_IDS.style,
+            GLUTEN_PARAM_IDS.detection,
+            GLUTEN_PARAM_IDS.stereoMode,
+        ] as const) {
+            patch = restoreRemovedField(patch, field, previousValues, encoded);
+        }
+    }
+
+    const changed =
+        previousValues === undefined || committedName !== undefined
+            ? encoded
+            : Object.fromEntries(
+                  Object.entries(encoded).filter(([key, value]) => !Object.is(previousValues[key], value))
+              );
+
     for (const field of NUMERIC_FIELDS) {
-        patch = hydrateEncodedField(patch, encoded, field, NUMERIC_NORMALIZERS[field]);
+        patch = hydrateEncodedField(patch, changed, field, NUMERIC_NORMALIZERS[field]);
     }
 
     // Amount and the values it sets show what plays even when unsaved, so an undo moves them back.
+    const amountChanged =
+        previousValues === undefined ||
+        committedName !== undefined ||
+        AMOUNT_FIELDS.some((field) => !Object.is(previousValues[field], encoded[field]));
     for (const field of AMOUNT_FIELDS) {
-        if (!Object.hasOwn(encoded, field)) {
+        if (amountChanged && !Object.hasOwn(encoded, field)) {
             const played = derivedDeviceParameterValue(device.type, field, encoded) ?? DEFAULT_PATCH[field];
             patch = withField(patch, field, NUMERIC_NORMALIZERS[field](played));
         }
     }
 
     for (const field of BOOLEAN_FIELDS) {
-        patch = hydrateEncodedField(patch, encoded, field, (value) => value > 0.5);
+        patch = hydrateEncodedField(patch, changed, field, (value) => value > 0.5);
     }
 
-    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.topology, (value) =>
+    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.topology, (value) =>
         topologyFromWire(value, DEFAULT_PATCH.topology)
     );
-    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.blendTopology, (value) =>
+    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.blendTopology, (value) =>
         topologyFromWire(value, DEFAULT_PATCH.blendTopology)
     );
     patch = hydrateEncodedField(
         patch,
-        encoded,
+        changed,
         GLUTEN_PARAM_IDS.style,
         (value) => STYLES[rustU8(value)] ?? DEFAULT_PATCH.style
     );
-    patch = hydrateEncodedField(patch, encoded, GLUTEN_PARAM_IDS.detection, (value) => (value > 0.5 ? 'peak' : 'rms'));
+    patch = hydrateEncodedField(patch, changed, GLUTEN_PARAM_IDS.detection, (value) => (value > 0.5 ? 'peak' : 'rms'));
     patch = hydrateEncodedField(
         patch,
-        encoded,
+        changed,
         GLUTEN_PARAM_IDS.stereoMode,
         (value) => STEREO_MODES[rustU8(value)] ?? DEFAULT_PATCH.stereoMode
     );

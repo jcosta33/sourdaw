@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { type Track, trackStore } from '#/modules/Arrangement/stores';
 import { createTrack } from '#/modules/Arrangement/useCases';
 
-import { getGlutenState, glutenMeterStore, glutenStore } from '../../../stores/glutenStore';
+import { getGlutenState, glutenMeterStore, glutenStore, setGlutenParam } from '../../../stores/glutenStore';
 import { hydrateGlutenPatchFromProject } from '../../../useCases/glutenParamBridge/hydrateGlutenPatchFromProject';
 import { GlutenPanel } from '../GlutenPanel';
 
@@ -82,5 +82,70 @@ describe('GlutenPanel project hydration', () => {
         hydrateGlutenPatchFromProject(DEVICE_ID);
 
         expect(getGlutenState(DEVICE_ID).patch.oversampling).toBe(1);
+    });
+
+    it('restores removed project fields while preserving an unrelated preview and the preset name', async () => {
+        trackStore.set({
+            tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 })],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        await waitFor(() => expect(getGlutenState(DEVICE_ID).patch.blendAmount).toBe(1));
+        act(() => {
+            setGlutenParam(DEVICE_ID, 'name', 'Drum Glue');
+            setGlutenParam(DEVICE_ID, 'attack', 30);
+            trackStore.set({
+                tracks: [glutenTrack({ mix: 0.6 })],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+        });
+        await waitFor(() => expect(getGlutenState(DEVICE_ID).patch.blendAmount).toBe(0));
+        expect(getGlutenState(DEVICE_ID).patch).toMatchObject({
+            autoMakeup: false,
+            topology: 'vca',
+            attack: 30,
+            mix: 0.6,
+            name: 'Drum Glue',
+        });
+        expect(screen.getByRole('slider', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '0');
+
+        act(() => {
+            trackStore.set({
+                tracks: [glutenTrack({ blendAmount: 1, autoMakeup: 1, topology: 2, mix: 0.6 })],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+        });
+        await waitFor(() =>
+            expect(screen.getByRole('slider', { name: 'Stage 2' })).toHaveAttribute('aria-valuenow', '1')
+        );
+        expect(getGlutenState(DEVICE_ID).patch.attack).toBe(30);
+    });
+
+    it('restores the linked Amount values when the project removes Amount', async () => {
+        trackStore.set({
+            tracks: [glutenTrack({ amount: 80, threshold: -12 })],
+            selectedTrackId: 'track-1',
+            ghostClips: [],
+        });
+        render(<GlutenPanel deviceId={DEVICE_ID} />);
+        await waitFor(() => expect(getGlutenState(DEVICE_ID).patch.ratio).toBeCloseTo(6.8));
+
+        act(() => {
+            trackStore.set({
+                tracks: [glutenTrack({ threshold: -12 })],
+                selectedTrackId: 'track-1',
+                ghostClips: [],
+            });
+        });
+        await waitFor(() =>
+            expect(getGlutenState(DEVICE_ID).patch).toMatchObject({
+                amount: 50,
+                threshold: -12,
+                ratio: 4,
+            })
+        );
     });
 });

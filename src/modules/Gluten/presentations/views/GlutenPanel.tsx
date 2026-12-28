@@ -446,9 +446,16 @@ export const GlutenPanel = ({ deviceId }: { deviceId: string }): ReactElement =>
     const projectDevice = trackState.tracks.flatMap((track) => track.devices).find((device) => device.id === deviceId);
     const projectParameterValues = projectDevice?.parameterValues;
     const projectDeviceState = projectDevice?.deviceState;
+    const previousProjectValues = useRef<{ deviceId: string; values: Readonly<Record<string, number>> } | null>(null);
 
     useEffect(() => {
-        hydrateGlutenPatchFromProject(deviceId);
+        const previous = previousProjectValues.current;
+        hydrateGlutenPatchFromProject(
+            deviceId,
+            undefined,
+            previous?.deviceId === deviceId ? previous.values : undefined
+        );
+        previousProjectValues.current = projectParameterValues ? { deviceId, values: projectParameterValues } : null;
     }, [deviceId, projectParameterValues]);
 
     // A project restore can clear the session instance without changing absent metadata.
