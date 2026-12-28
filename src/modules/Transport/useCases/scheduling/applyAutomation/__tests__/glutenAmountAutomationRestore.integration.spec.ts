@@ -258,6 +258,76 @@ describe('Gluten Amount automation release', () => {
         expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40], ['threshold', -12]]), 5);
     });
 
+    it('hands a surviving Amount and Threshold back when the later lane is disabled', () => {
+        const earlier = {
+            ...lane('amount', 40, 0, 100),
+            points: [
+                { id: 'a', beat: 0, value: 40, curve: 'step' as const, tension: 0 },
+                { id: 'b', beat: 8, value: 40, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('amount', 80, 0, 100),
+            id: 'later-amount',
+            parameterId: 'gluten:amount',
+            points: [
+                { id: 'c', beat: 0, value: 80, curve: 'step' as const, tension: 0 },
+                { id: 'd', beat: 8, value: 80, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [earlier, later, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier, { ...later, enabled: false }, threshold] });
+        const beforeRelease = writes.length;
+        const beforeSequence = readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence ?? 0;
+        applyAutomation(1);
+        expect(readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence).toBeGreaterThan(beforeSequence);
+        expect(writes.slice(beforeRelease)).toEqual([
+            ['amount', 40],
+            ['threshold', -12],
+        ]);
+        const afterRelease = writes.length;
+        applyAutomation(1);
+        expect(writes.slice(afterRelease)).toEqual([]);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40], ['threshold', -12]]), 5);
+    });
+
+    it('hands a surviving Amount and Threshold back when the later lane is deleted', () => {
+        const earlier = {
+            ...lane('amount', 40, 0, 100),
+            points: [
+                { id: 'a', beat: 0, value: 40, curve: 'step' as const, tension: 0 },
+                { id: 'b', beat: 8, value: 40, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const later = {
+            ...lane('amount', 80, 0, 100),
+            id: 'later-amount',
+            parameterId: 'gluten:amount',
+            points: [
+                { id: 'c', beat: 0, value: 80, curve: 'step' as const, tension: 0 },
+                { id: 'd', beat: 8, value: 80, curve: 'step' as const, tension: 0 },
+            ],
+        };
+        const threshold = lane('threshold', -12, -60, 0);
+        automationStore.set({ lanes: [earlier, later, threshold] });
+        applyAutomation(1);
+        automationStore.set({ lanes: [earlier, threshold] });
+        const beforeRelease = writes.length;
+        const beforeSequence = readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence ?? 0;
+        applyAutomation(1);
+        expect(readAppliedAutomationValue(DEVICE_ID, 'amount')?.writeSequence).toBeGreaterThan(beforeSequence);
+        expect(writes.slice(beforeRelease)).toEqual([
+            ['amount', 40],
+            ['threshold', -12],
+        ]);
+        const afterRelease = writes.length;
+        applyAutomation(1);
+        expect(writes.slice(afterRelease)).toEqual([]);
+        expect(render(writes)).toBeCloseTo(render([...baseline, ['amount', 40], ['threshold', -12]]), 5);
+    });
+
     it('keeps a surviving carried Amount handback on the Web fallback only', () => {
         const earlier = {
             ...lane('amount', 40, 0, 100),
