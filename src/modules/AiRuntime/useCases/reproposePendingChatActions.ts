@@ -2,7 +2,7 @@ import { logger } from '#/infra/logger/appLogger';
 import { batchStoreUpdates } from '#/infra/store/createStore';
 import {
     parseVersionedCommandBatchEnvelope,
-    previewVersionedCommandBatchEnvelope,
+    type previewVersionedCommandBatchEnvelope,
     refreshVersionedCommandBatchForApproval,
 } from '#/modules/Command/useCases';
 import { captureProjectIdentity } from '#/modules/CrdtDocument/useCases';
@@ -17,16 +17,17 @@ import {
 } from '../stores/pendingActionConfirmationStore';
 
 import { admitBatchPreviewEvidence } from './agentRequestOrchestration/admitBatchPreviewEvidence';
-import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePreviewedCard';
 import { compileSelectedSubset } from './agentRequestOrchestration/compileSelectedReproposal';
+import { composeRePreviewedCard } from './agentRequestOrchestration/composeRePreviewedCard';
 import { persistPromptActionConfirmation } from './agentRequestOrchestration/persistPromptActionConfirmation';
+import { prepareRefreshedMetricProof } from './agentRequestOrchestration/prepareRefreshedMetricProof';
+import { proofRefreshStillCurrent } from './agentRequestOrchestration/proofRefreshStillCurrent';
 import { readRePreviewedPlannedLines } from './agentRequestOrchestration/readRePreviewedPlannedLines';
 import { readVibeRunBriefDrift } from './agentRequestOrchestration/readVibeRunBriefDrift';
 import { reportRePreviewRefusal } from './agentRequestOrchestration/reportRePreviewRefusal';
+import { restorePreviewRecipeSource } from './agentRequestOrchestration/restorePreviewRecipeSource';
 import { retireSupersededConfirmation } from './agentRequestOrchestration/retireSupersededConfirmation';
 import { revalidateApprovedMatchSelectors } from './agentRequestOrchestration/revalidateApprovedMatchSelectors';
-import { prepareRefreshedMetricProof } from './agentRequestOrchestration/prepareRefreshedMetricProof';
-import { restorePreviewRecipeSource } from './agentRequestOrchestration/restorePreviewRecipeSource';
 import { agentRunLifecycle } from './agentRunLifecycle';
 import { approvedProjectRevision } from './approvedProjectRevision';
 import { bindMetricGoalsToBatch } from './bindMetricGoalsToBatch';
@@ -410,19 +411,6 @@ type PreparedReproposal = Extract<ReturnType<typeof prepareReproposal>, { status
 
 const TERMINAL_RUN_PHASES = new Set(['completed', 'failed', 'cancelled', 'partially-completed']);
 
-function proofRefreshStillCurrent(
-    live: PendingAppActionConfirmation,
-    liveRun: NonNullable<ReturnType<typeof agentRunLifecycle.get>>,
-    confirmation: PendingAppActionConfirmation
-): boolean {
-    return (
-        live.status === 'proposed' &&
-        live.supersededBy === null &&
-        live.approvalSnapshot.metricGoalState === confirmation.approvalSnapshot.metricGoalState &&
-        !TERMINAL_RUN_PHASES.has(liveRun.phase)
-    );
-}
-
 function admitRefreshedReproposalProof(
     prepared: PreparedReproposal,
     proof: Awaited<ReturnType<typeof prepareMetricGoalPreview>>
@@ -430,7 +418,7 @@ function admitRefreshedReproposalProof(
     const { confirmation, selectsSubset, refreshed } = prepared;
     const live = getPendingActionConfirmation(confirmation.id);
     const liveRun = agentRunLifecycle.get(confirmation.runId);
-    if (live === null || liveRun === null || !proofRefreshStillCurrent(live, liveRun, confirmation)) {
+    if (live === null || liveRun === null || !proofRefreshStillCurrent(live, TERMINAL_RUN_PHASES.has(liveRun.phase), confirmation)) {
         return {
             status: 'rejected' as const,
             reason: 'The proposal changed or stopped while its metric proof was being refreshed.',

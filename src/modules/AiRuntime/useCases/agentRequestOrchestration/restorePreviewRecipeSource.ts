@@ -1,5 +1,5 @@
 import { type PendingAppActionConfirmation } from '../../stores/pendingActionConfirmationStore';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { type metricGoalStateCodec } from '../metricGoalStateCodec';
 
 /**
  * Recipe identity is provenance, not a figure: a whole re-preview whose fresh proofs measure the

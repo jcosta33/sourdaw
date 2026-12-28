@@ -97,6 +97,25 @@ function partitionDurableStemLease(
     };
 }
 
+async function prepareDurableStemPromotion(
+    recoveryId: string,
+    bindings: ReturnType<typeof getDurablePromotionBindings>,
+    commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]
+): Promise<void> {
+    if (!commandBatch) {
+        throw new Error('Command batch commit proof input is unavailable for stem promotion recovery');
+    }
+    const transfer = getAssetTransfer();
+    if (!transfer) {
+        throw new Error('Asset transfer is unavailable for committed stem promotion recovery');
+    }
+    const commitProof = await getVersionedCommandBatchCommitProof(commandBatch);
+    const prepared = await transfer.prepareDurablePromotionRecovery(recoveryId, bindings, commitProof);
+    if (prepared.status === 'failed') {
+        throw new Error(`Could not prepare committed stem promotion recovery: ${prepared.reason}`);
+    }
+}
+
 function createDurablePromotionLease(
     stems: readonly StemImportActionStem[],
     recoveryId: string | undefined,
@@ -114,20 +133,7 @@ function createDurablePromotionLease(
     let commit: (() => Promise<void>) | undefined;
     let retain: (() => Promise<void>) | undefined;
     if (recoveryId) {
-        prepareForCommit = async (commandBatch?: Parameters<typeof getVersionedCommandBatchCommitProof>[0]) => {
-            if (!commandBatch) {
-                throw new Error('Command batch commit proof input is unavailable for stem promotion recovery');
-            }
-            const transfer = getAssetTransfer();
-            if (!transfer) {
-                throw new Error('Asset transfer is unavailable for committed stem promotion recovery');
-            }
-            const commitProof = await getVersionedCommandBatchCommitProof(commandBatch);
-            const prepared = await transfer.prepareDurablePromotionRecovery(recoveryId, bindings, commitProof);
-            if (prepared.status === 'failed') {
-                throw new Error(`Could not prepare committed stem promotion recovery: ${prepared.reason}`);
-            }
-        };
+        prepareForCommit = (commandBatch) => prepareDurableStemPromotion(recoveryId, bindings, commandBatch);
         commit = async () => {
             const transfer = getAssetTransfer();
             if (!transfer) {

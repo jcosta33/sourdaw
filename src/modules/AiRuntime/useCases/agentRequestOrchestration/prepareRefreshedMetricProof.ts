@@ -1,7 +1,8 @@
 import { type PendingAppActionConfirmation } from '../../stores/pendingActionConfirmationStore';
-import { getProjectContext } from '../getProjectContext';
-import { metricGoalStateCodec } from '../metricGoalStateCodec';
+import { type getProjectContext } from '../getProjectContext';
+import { type metricGoalStateCodec } from '../metricGoalStateCodec';
 import { prepareMetricGoalPreview } from '../prepareMetricGoalPreview';
+
 import { watchVibeBatchRePreview } from './watchVibeBatchRePreview';
 
 type PreparedMetricProof = {
