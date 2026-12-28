@@ -652,7 +652,7 @@ jobs:
     # contract checks answer to files a prose-classified path can still touch.
     if: needs.decide.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - name: Start checkout observation
         if: ${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}
@@ -781,7 +781,21 @@ jobs:
           (root / 'done').touch()
           PYOBSERVER
 
+      # A checkout fetch can stall before the action's internal retry sees a
+      # failed child. The 10-minute cap kills this attempt, and the soft failure
+      # lets the retry below open a fresh connection. The retry is blocking:
+      # setup, install, and lint keep the default success() condition and are
+      # skipped if it fails.
       - name: Checkout
+        id: lint-checkout
+        timeout-minutes: 10
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Retry re-enters the pinned checkout action as a fresh step and removes
+      # stale locks from the cancelled attempt. A failed retry is blocking.
+      - name: Retry stalled checkout
+        if: steps.lint-checkout.outcome == 'failure'
         timeout-minutes: 10
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

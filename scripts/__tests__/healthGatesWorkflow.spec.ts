@@ -75,6 +75,7 @@ const CONTINUE_ON_ERROR_STEP_ALLOWLIST = new Set<string>([
     'validation.yml:build:Checkout',
     'validation.yml:static:Checkout',
     'validation.yml:static:List surviving processes',
+    'validation.yml:lint:Checkout',
     'validation.yml:lint:Start checkout observation',
     'validation.yml:lint:Report checkout observation',
     'validation.yml:pr-secrets:Checkout scan target',
@@ -904,23 +905,36 @@ describe('health-gate workflow contracts', () => {
         });
     });
 
-    it('sandwiches the hard Lint checkout with bounded first-attempt diagnostics', () => {
+    it('orders the Lint observer around the soft checkout and blocking retry', () => {
         const job = getJob(workflows, 'validation.yml', 'lint');
         const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
         const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
         expect(checkoutIndex).toBeGreaterThan(0);
         const before = steps[checkoutIndex - 1];
         const checkout = steps[checkoutIndex];
-        const after = steps[checkoutIndex + 1];
+        const retry = steps[checkoutIndex + 1];
+        const after = steps[checkoutIndex + 2];
         expect(before).toMatchObject({
             name: 'Start checkout observation',
             if: "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}",
             'continue-on-error': true,
             'timeout-minutes': 1,
         });
-        expect(checkout).toMatchObject({ name: 'Checkout', 'timeout-minutes': 10 });
+        expect(checkout).toMatchObject({
+            name: 'Checkout',
+            id: 'lint-checkout',
+            'continue-on-error': true,
+            'timeout-minutes': 10,
+        });
         expect(checkout?.uses).toMatch(/^actions\/checkout@[0-9a-f]{40}$/);
-        expect(checkout?.['continue-on-error']).toBeUndefined();
+        expect(checkout?.if).toBeUndefined();
+        expect(retry).toMatchObject({
+            name: 'Retry stalled checkout',
+            if: "steps.lint-checkout.outcome == 'failure'",
+            'timeout-minutes': 10,
+        });
+        expect(retry?.uses).toBe(checkout?.uses);
+        expect(retry?.['continue-on-error']).toBeUndefined();
         expect(after).toMatchObject({
             name: 'Report checkout observation',
             if: "${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}",
@@ -928,13 +942,6 @@ describe('health-gate workflow contracts', () => {
             'timeout-minutes': 1,
         });
         expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
-        const softened = cloneWorkflows(workflows);
-        const softenedJob = getJob(softened, 'validation.yml', 'lint');
-        const softenedSteps = toArray(softenedJob.steps, 'lint steps').map((step) => toObject(step, 'step'));
-        softenedSteps[checkoutIndex] = { ...softenedSteps[checkoutIndex], 'continue-on-error': true };
-        softenedJob.steps = softenedSteps;
-        setJob(softened, 'validation.yml', 'lint', softenedJob);
-        expect(() => assertNoContinueOnError(softened, localActions)).toThrow('continue-on-error');
     });
 
     it('observes only attributed checkout counters and stops cleanly before the first sample', () => {
@@ -3399,6 +3406,541 @@ print('fixture passed')
                     })
                 )
             ).toThrow('ref');
+        });
+    });
+
+    describe('Lint checkout stall retry', () => {
+        const LINT_CHECKOUT_ID = 'lint-checkout';
+        const LINT_CHECKOUT_USES = 'actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1';
+        const LINT_RETRY_STEP_NAME = 'Retry stalled checkout';
+        const LINT_RETRY_CONDITION = `steps.${LINT_CHECKOUT_ID}.outcome == 'failure'`;
+
+        const assertLintValidationCheckoutBounds = (targetWorkflows: WorkflowSnapshot): void => {
+            const job = getJob(targetWorkflows, 'validation.yml', 'lint');
+            const jobTimeout = job['timeout-minutes'];
+            if (typeof jobTimeout !== 'number' || !Number.isInteger(jobTimeout) || jobTimeout <= 0) {
+                throw new Error('validation.yml lint job must declare an integer timeout-minutes');
+            }
+            if (jobTimeout !== 60) {
+                throw new Error(
+                    'validation.yml lint job must keep timeout-minutes: 60 covering both checkout attempts'
+                );
+            }
+
+            const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+            const startIndex = steps.findIndex((step) => step.name === 'Start checkout observation');
+            const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+            const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+            const reportIndex = steps.findIndex((step) => step.name === 'Report checkout observation');
+            const setupPnpmIndex = steps.findIndex((step) => step.name === 'Set up pnpm');
+            if (startIndex < 0) {
+                throw new Error('validation.yml lint must define Start checkout observation');
+            }
+            if (checkoutIndex < 0) {
+                throw new Error('validation.yml lint must define Checkout');
+            }
+            if (retryIndex < 0) {
+                throw new Error(`validation.yml lint must define ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (reportIndex < 0) {
+                throw new Error('validation.yml lint must define Report checkout observation');
+            }
+            if (setupPnpmIndex < 0) {
+                throw new Error('validation.yml lint must define Set up pnpm');
+            }
+            if (!(startIndex < checkoutIndex)) {
+                throw new Error('Start checkout observation must precede Lint Checkout');
+            }
+            if (checkoutIndex !== startIndex + 1) {
+                throw new Error('Start checkout observation must run immediately before Lint Checkout');
+            }
+            if (retryIndex !== checkoutIndex + 1) {
+                throw new Error(`validation.yml lint ${LINT_RETRY_STEP_NAME} must run immediately after Checkout`);
+            }
+            if (reportIndex !== retryIndex + 1) {
+                throw new Error(`Report checkout observation must run immediately after ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (setupPnpmIndex !== reportIndex + 1) {
+                throw new Error('Set up pnpm must run immediately after Report checkout observation');
+            }
+
+            const checkout = steps[checkoutIndex];
+            if (checkout === undefined) {
+                throw new Error('validation.yml lint must define Checkout');
+            }
+            if (checkout.id !== LINT_CHECKOUT_ID) {
+                throw new Error(`Lint Checkout must set id: ${LINT_CHECKOUT_ID}`);
+            }
+            if (checkout.if !== undefined) {
+                throw new Error('Lint Checkout must be unconditional without an if condition');
+            }
+            if (checkout['continue-on-error'] !== true) {
+                throw new Error('Lint Checkout must set continue-on-error: true');
+            }
+            if (checkout['timeout-minutes'] !== 10) {
+                throw new Error('Lint Checkout must keep timeout-minutes: 10');
+            }
+            if (checkout.uses !== LINT_CHECKOUT_USES) {
+                throw new Error('Lint Checkout must keep the pinned actions/checkout ref');
+            }
+            const checkoutKeys = Object.keys(checkout).sort();
+            if (!isDeepStrictEqual(checkoutKeys, ['continue-on-error', 'id', 'name', 'timeout-minutes', 'uses'])) {
+                throw new Error(
+                    'Lint Checkout must keep only its name, id, timeout-minutes, continue-on-error, and pinned action'
+                );
+            }
+
+            const start = steps[startIndex];
+            if (start === undefined) {
+                throw new Error('validation.yml lint must define Start checkout observation');
+            }
+            if (start.if !== "${{ github.event_name == 'pull_request' && github.run_attempt == 1 }}") {
+                throw new Error('Start checkout observation must keep its first-attempt condition');
+            }
+            if (start['continue-on-error'] !== true || start['timeout-minutes'] !== 1) {
+                throw new Error('Start checkout observation must keep its soft failure and 1-minute timeout');
+            }
+
+            const retry = steps[retryIndex];
+            if (retry === undefined) {
+                throw new Error(`validation.yml lint must define ${LINT_RETRY_STEP_NAME}`);
+            }
+            if (retry.if !== LINT_RETRY_CONDITION) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must run only when ${LINT_RETRY_CONDITION}`);
+            }
+            if (retry['timeout-minutes'] !== 10) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must keep timeout-minutes: 10`);
+            }
+            if (retry['continue-on-error'] !== undefined) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must not set continue-on-error`);
+            }
+            if (retry.uses !== checkout.uses) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} must use the same pinned action as Checkout`);
+            }
+            if (!isDeepStrictEqual(retry.env, checkout.env)) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} env must deep-equal Checkout env`);
+            }
+            if (!isDeepStrictEqual(retry.with, checkout.with)) {
+                throw new Error(`${LINT_RETRY_STEP_NAME} with must deep-equal Checkout with`);
+            }
+            if (retry.run !== undefined || retry['working-directory'] !== undefined) {
+                throw new Error(
+                    `${LINT_RETRY_STEP_NAME} must be a checkout uses step without run or working-directory`
+                );
+            }
+
+            const report = steps[reportIndex];
+            if (report === undefined) {
+                throw new Error('validation.yml lint must define Report checkout observation');
+            }
+            if (report.if !== "${{ !cancelled() && github.event_name == 'pull_request' && github.run_attempt == 1 }}") {
+                throw new Error('Report checkout observation must keep its diagnostic condition');
+            }
+            if (report['continue-on-error'] !== true || report['timeout-minutes'] !== 1) {
+                throw new Error('Report checkout observation must keep its soft failure and 1-minute timeout');
+            }
+
+            const softStepNames = steps
+                .filter((step) => step['continue-on-error'] === true)
+                .map((step) => (typeof step.name === 'string' ? step.name : ''));
+            softStepNames.sort();
+            if (
+                !isDeepStrictEqual(softStepNames, [
+                    'Checkout',
+                    'Report checkout observation',
+                    'Set up Node',
+                    'Start checkout observation',
+                ])
+            ) {
+                throw new Error(
+                    'validation.yml lint may soft-fail only Checkout (allowlisted for the retry), Start checkout observation, Report checkout observation, and Set up Node'
+                );
+            }
+
+            const downstreamTimeouts = new Map<string, number>([
+                ['Set up pnpm', 10],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ]);
+            for (const [name, expectedTimeout] of downstreamTimeouts) {
+                const index = steps.findIndex((step) => step.name === name);
+                if (index < 0) {
+                    throw new Error(`validation.yml lint must define ${name}`);
+                }
+                if (index <= reportIndex) {
+                    throw new Error(`validation.yml lint ${name} must run after Report checkout observation`);
+                }
+                const downstream = steps[index];
+                if (downstream === undefined) {
+                    throw new Error(`validation.yml lint must define ${name}`);
+                }
+                if (downstream.if !== undefined) {
+                    throw new Error(
+                        `validation.yml lint ${name} must keep the default success() condition after the retry`
+                    );
+                }
+                if (downstream['timeout-minutes'] !== expectedTimeout) {
+                    throw new Error(
+                        `validation.yml lint ${name} must keep timeout-minutes: ${String(expectedTimeout)}`
+                    );
+                }
+            }
+            for (const step of steps.slice(reportIndex + 1)) {
+                if (step.if !== undefined) {
+                    const label = typeof step.name === 'string' ? step.name : 'unnamed step';
+                    throw new Error(
+                        `validation.yml lint ${label} must keep the default success() condition after the retry`
+                    );
+                }
+            }
+
+            const declaredStepTimeouts = steps.reduce(
+                (total, step) => total + (typeof step['timeout-minutes'] === 'number' ? step['timeout-minutes'] : 0),
+                0
+            );
+            if (declaredStepTimeouts > jobTimeout) {
+                throw new Error(
+                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} exceeds the job timeout ${String(jobTimeout)}`
+                );
+            }
+            if (declaredStepTimeouts !== 60) {
+                throw new Error(
+                    `validation.yml lint declared step timeout-minutes sum ${String(declaredStepTimeouts)} must be 1 + 10 + 10 + 1 + 10 + 3 + 5 + 20 = 60`
+                );
+            }
+        };
+
+        const mutateLintSteps = (mutate: (steps: JsonObject[]) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'lint');
+            const steps = toArray(job.steps, 'lint steps').map((step) => toObject(step, 'step'));
+            mutate(steps);
+            job.steps = steps;
+            setJob(cloned, 'validation.yml', 'lint', job);
+            return cloned;
+        };
+
+        const lintStepNamed = (steps: JsonObject[], name: string): JsonObject => {
+            const step = steps.find((candidate) => candidate.name === name);
+            if (step === undefined) {
+                throw new Error(`missing ${name} step`);
+            }
+            return step;
+        };
+
+        const mutateLintCheckout = (mutate: (step: JsonObject) => void): WorkflowSnapshot =>
+            mutateLintSteps((steps) => {
+                mutate(lintStepNamed(steps, 'Checkout'));
+            });
+
+        const mutateLintRetry = (mutate: (retry: JsonObject) => void): WorkflowSnapshot =>
+            mutateLintSteps((steps) => {
+                mutate(lintStepNamed(steps, LINT_RETRY_STEP_NAME));
+            });
+
+        const mutateLintJob = (mutate: (job: JsonObject) => void): WorkflowSnapshot => {
+            const cloned = cloneWorkflows(workflows);
+            const job = getJob(cloned, 'validation.yml', 'lint');
+            mutate(job);
+            setJob(cloned, 'validation.yml', 'lint', job);
+            return cloned;
+        };
+
+        it('gives the Lint checkout a bounded blocking retry inside the 60-minute job budget', () => {
+            expect(() => assertLintValidationCheckoutBounds(workflows)).not.toThrow();
+            expect(() => assertNoContinueOnError(workflows, localActions)).not.toThrow();
+        });
+
+        it('rejects a first Checkout with missing or wrong id, missing or false continue-on-error, or an if condition', () => {
+            const missingId = mutateLintCheckout((step) => {
+                delete step.id;
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingId)).toThrow(`id: ${LINT_CHECKOUT_ID}`);
+
+            const wrongId = mutateLintCheckout((step) => {
+                step.id = 'wrong-checkout';
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongId)).toThrow(`id: ${LINT_CHECKOUT_ID}`);
+
+            const missingSoftFailure = mutateLintCheckout((step) => {
+                delete step['continue-on-error'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingSoftFailure)).toThrow('continue-on-error');
+
+            const falseSoftFailure = mutateLintCheckout((step) => {
+                step['continue-on-error'] = false;
+            });
+            expect(() => assertLintValidationCheckoutBounds(falseSoftFailure)).toThrow('continue-on-error');
+
+            const conditionalCheckout = mutateLintCheckout((step) => {
+                step.if = 'failure()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(conditionalCheckout)).toThrow('unconditional');
+        });
+
+        it('rejects extra Lint Checkout settings such as env, with, or persisted credentials', () => {
+            const addedEnv = mutateLintCheckout((step) => {
+                step.env = { GIT_CONFIG_COUNT: '1' };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedEnv)).toThrow('must keep only');
+
+            const addedWith = mutateLintCheckout((step) => {
+                step.with = { 'persist-credentials': true };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWith)).toThrow('must keep only');
+        });
+
+        it('rejects a Checkout with a missing or changed timeout or a changed action pin', () => {
+            const missingTimeout = mutateLintCheckout((step) => {
+                delete step['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 10');
+
+            for (const timeout of [9, 11]) {
+                const changedTimeout = mutateLintCheckout((step) => {
+                    step['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 10'
+                );
+            }
+
+            const unpinned = mutateLintCheckout((step) => {
+                step.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertLintValidationCheckoutBounds(unpinned)).toThrow('pinned actions/checkout ref');
+
+            const wrongPin = mutateLintCheckout((step) => {
+                step.uses = 'actions/checkout@0000000000000000000000000000000000000000';
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongPin)).toThrow('pinned actions/checkout ref');
+        });
+
+        it('rejects a missing retry or a retry misplaced between Checkout and Report', () => {
+            const missingRetry = mutateLintSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                steps.splice(retryIndex, 1);
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingRetry)).toThrow(LINT_RETRY_STEP_NAME);
+
+            const movedRetry = mutateLintSteps((steps) => {
+                const retryIndex = steps.findIndex((step) => step.name === LINT_RETRY_STEP_NAME);
+                if (retryIndex < 0) {
+                    throw new Error('missing retry step');
+                }
+                const retry = steps.splice(retryIndex, 1)[0];
+                if (retry === undefined) {
+                    throw new Error('missing retry step');
+                }
+                const reportIndex = steps.findIndex((step) => step.name === 'Report checkout observation');
+                if (reportIndex < 0) {
+                    throw new Error('missing Report checkout observation step');
+                }
+                steps.splice(reportIndex + 1, 0, retry);
+            });
+            expect(() => assertLintValidationCheckoutBounds(movedRetry)).toThrow('immediately after Checkout');
+
+            const separatedRetry = mutateLintSteps((steps) => {
+                const checkoutIndex = steps.findIndex((step) => step.name === 'Checkout');
+                if (checkoutIndex < 0) {
+                    throw new Error('missing Checkout step');
+                }
+                steps.splice(checkoutIndex + 1, 0, { name: 'Interleaved step', run: 'true' });
+            });
+            expect(() => assertLintValidationCheckoutBounds(separatedRetry)).toThrow('immediately after Checkout');
+        });
+
+        it('rejects a retry with a missing, widened, wrong-step, or success condition', () => {
+            const removedIf = mutateLintRetry((retry) => {
+                delete retry.if;
+            });
+            expect(() => assertLintValidationCheckoutBounds(removedIf)).toThrow(LINT_RETRY_CONDITION);
+
+            const unconditional = mutateLintRetry((retry) => {
+                retry.if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(unconditional)).toThrow(LINT_RETRY_CONDITION);
+
+            const wrongStepCondition = mutateLintRetry((retry) => {
+                retry.if = "steps.build-checkout.outcome == 'failure'";
+            });
+            expect(() => assertLintValidationCheckoutBounds(wrongStepCondition)).toThrow(LINT_RETRY_CONDITION);
+
+            const successCondition = mutateLintRetry((retry) => {
+                retry.if = "${{ steps.lint-checkout.outcome == 'success' }}";
+            });
+            expect(() => assertLintValidationCheckoutBounds(successCondition)).toThrow(LINT_RETRY_CONDITION);
+        });
+
+        it('rejects a softened retry or a missing, narrowed, or widened retry timeout', () => {
+            const softenedRetry = mutateLintRetry((retry) => {
+                retry['continue-on-error'] = true;
+            });
+            expect(() => assertNoContinueOnError(softenedRetry, localActions)).toThrow('continue-on-error');
+            expect(() => assertLintValidationCheckoutBounds(softenedRetry)).toThrow('must not set continue-on-error');
+
+            const missingTimeout = mutateLintRetry((retry) => {
+                delete retry['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingTimeout)).toThrow('timeout-minutes: 10');
+
+            for (const timeout of [9, 10.5, 11]) {
+                const changedTimeout = mutateLintRetry((retry) => {
+                    retry['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changedTimeout), String(timeout)).toThrow(
+                    'timeout-minutes: 10'
+                );
+            }
+        });
+
+        it('rejects a retry that changes action, env, or with, or adds run or working-directory', () => {
+            const changedUses = mutateLintRetry((retry) => {
+                retry.uses = 'actions/checkout@v7';
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedUses)).toThrow('same pinned action');
+
+            const changedEnv = mutateLintRetry((retry) => {
+                retry.env = { GIT_CONFIG_COUNT: '1' };
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedEnv)).toThrow('deep-equal Checkout env');
+
+            const addedWith = mutateLintRetry((retry) => {
+                retry.with = { 'fetch-depth': 1 };
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWith)).toThrow('deep-equal Checkout with');
+
+            const addedRun = mutateLintRetry((retry) => {
+                retry.run = 'true';
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedRun)).toThrow('without run or working-directory');
+
+            const addedWorkingDirectory = mutateLintRetry((retry) => {
+                retry['working-directory'] = '.';
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedWorkingDirectory)).toThrow(
+                'without run or working-directory'
+            );
+        });
+
+        it('rejects altered Start or Report observer conditions, soft-failure allowances, or timeouts', () => {
+            const startCondition = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Start checkout observation').if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(startCondition)).toThrow('first-attempt condition');
+
+            const reportCondition = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Report checkout observation').if = 'always()';
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportCondition)).toThrow('diagnostic condition');
+
+            const reportHardFailure = mutateLintSteps((steps) => {
+                delete lintStepNamed(steps, 'Report checkout observation')['continue-on-error'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportHardFailure)).toThrow(
+                'soft failure and 1-minute timeout'
+            );
+
+            const reportWidenedTimeout = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Report checkout observation')['timeout-minutes'] = 2;
+            });
+            expect(() => assertLintValidationCheckoutBounds(reportWidenedTimeout)).toThrow(
+                'soft failure and 1-minute timeout'
+            );
+        });
+
+        it('rejects softening Install dependencies or Lint or adding another soft step', () => {
+            for (const name of ['Install dependencies', 'Lint']) {
+                const softened = mutateLintSteps((steps) => {
+                    lintStepNamed(steps, name)['continue-on-error'] = true;
+                });
+                expect(() => assertNoContinueOnError(softened, localActions), name).toThrow('continue-on-error');
+                expect(() => assertLintValidationCheckoutBounds(softened), name).toThrow('soft-fail only');
+            }
+
+            const extraSoft = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra diagnostic', 'continue-on-error': true, run: 'true' });
+            });
+            expect(() => assertNoContinueOnError(extraSoft, localActions)).toThrow('continue-on-error');
+            expect(() => assertLintValidationCheckoutBounds(extraSoft)).toThrow('soft-fail only');
+        });
+
+        it('rejects conditional steps after Report so a failed retry skips setup, install, and lint', () => {
+            for (const condition of ['always()', 'failure()']) {
+                for (const name of ['Set up pnpm', 'Set up Node', 'Install dependencies', 'Lint']) {
+                    const conditional = mutateLintSteps((steps) => {
+                        lintStepNamed(steps, name).if = condition;
+                    });
+                    expect(() => assertLintValidationCheckoutBounds(conditional), `${name} ${condition}`).toThrow(name);
+                }
+
+                const inserted = mutateLintSteps((steps) => {
+                    steps.push({ name: 'Inserted after retry', if: condition, run: 'true' });
+                });
+                expect(() => assertLintValidationCheckoutBounds(inserted), condition).toThrow('Inserted after retry');
+            }
+        });
+
+        it('rejects a missing or wrong job timeout or a changed declared step timeout sum', () => {
+            const missingJobTimeout = mutateLintJob((job) => {
+                delete job['timeout-minutes'];
+            });
+            expect(() => assertLintValidationCheckoutBounds(missingJobTimeout)).toThrow('integer timeout-minutes');
+
+            for (const timeout of [50, 61]) {
+                const altered = mutateLintJob((job) => {
+                    job['timeout-minutes'] = timeout;
+                });
+                expect(() => assertLintValidationCheckoutBounds(altered), String(timeout)).toThrow(
+                    'timeout-minutes: 60'
+                );
+            }
+
+            const changedLintCap = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 21;
+            });
+            expect(() => assertLintValidationCheckoutBounds(changedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const widenedLintCap = mutateLintSteps((steps) => {
+                lintStepNamed(steps, 'Lint')['timeout-minutes'] = 30;
+            });
+            expect(() => assertLintValidationCheckoutBounds(widenedLintCap)).toThrow(
+                'validation.yml lint Lint must keep timeout-minutes: 20'
+            );
+
+            const addedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 1 });
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedStepTimeout)).toThrow('exceeds the job timeout');
+
+            const addedOversizedStepTimeout = mutateLintSteps((steps) => {
+                steps.push({ name: 'Extra timed step', run: 'true', 'timeout-minutes': 10 });
+            });
+            expect(() => assertLintValidationCheckoutBounds(addedOversizedStepTimeout)).toThrow(
+                'exceeds the job timeout'
+            );
+        });
+
+        it('rejects a changed timeout cap on each downstream Lint budget step', () => {
+            for (const [name, timeout] of new Map<string, number>([
+                ['Set up pnpm', 10],
+                ['Set up Node', 3],
+                ['Install dependencies', 5],
+                ['Lint', 20],
+            ])) {
+                const changed = mutateLintSteps((steps) => {
+                    lintStepNamed(steps, name)['timeout-minutes'] = timeout - 1;
+                });
+                expect(() => assertLintValidationCheckoutBounds(changed), name).toThrow(
+                    `validation.yml lint ${name} must keep timeout-minutes: ${String(timeout)}`
+                );
+            }
         });
     });
 });
